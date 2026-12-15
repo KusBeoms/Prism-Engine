@@ -43,7 +43,7 @@ int main() {
       {.validation = true, .validation_error_sink = &validation_errors, .surface = &surface}, &error);
   if (!device) {
     std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
-    return 2;
+    return std::getenv("PRISM_REQUIRE_GPU") ? 1 : 2;
   }
   if (!device->info().validation && std::getenv("PRISM_REQUIRE_VALIDATION")) {
     std::fprintf(stderr, "검증 레이어가 없다\n");

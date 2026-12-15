@@ -600,6 +600,20 @@ private:
     if (portability) ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
     if (validation) ici.pNext = &features;
     VkResult r = vkCreateInstance(&ici, nullptr, &instance_);
+    if (r == VK_ERROR_LAYER_NOT_PRESENT && validation) {
+      // 레이어 목록엔 있는데 라이브러리를 못 여는 경우(예: brew 설치 후 DYLD 경로 없음).
+      // 검증 없이 다시 만든다. 검증이 꼭 필요한 CI는 PRISM_REQUIRE_VALIDATION으로 실패시킨다.
+      std::fprintf(stderr, "[vulkan] 검증 레이어를 열지 못해 검증 없이 시작합니다\n");
+      validation = false;
+      layer_names.clear();
+      std::erase_if(extensions, [](const char* e) { return std::strcmp(e, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0; });
+      ici.enabledLayerCount = 0;
+      ici.ppEnabledLayerNames = nullptr;
+      ici.enabledExtensionCount = uint32_t(extensions.size());
+      ici.ppEnabledExtensionNames = extensions.data();
+      ici.pNext = nullptr;
+      r = vkCreateInstance(&ici, nullptr, &instance_);
+    }
     if (r != VK_SUCCESS) return fail("vkCreateInstance -> " + std::to_string(r));
     if (validation) {
       auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(

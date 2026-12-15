@@ -71,6 +71,7 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=1
           PRISM_REQUIRE_VALIDATION: '1'
+          PRISM_REQUIRE_GPU: '1'
           PRISM_REQUIRE_WINDOW: '1'
           SDL_VIDEO_DRIVER: offscreen
       - if: always()
@@ -96,6 +97,8 @@ jobs:
           test -n "$icd"
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
           echo "VK_LAYER_PATH=$prefix/share/vulkan/explicit_layer.d" >> "$GITHUB_ENV"
+          # brew 검증 레이어 JSON은 라이브러리 이름만 적어 둔다. dlopen이 찾도록 lib 경로를 알려 준다.
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
       - name: naga 캐시
         id: naga
         uses: actions/cache@v4
@@ -110,6 +113,7 @@ jobs:
       - run: ctest --test-dir build/macos --output-on-failure --verbose
         env:
           PRISM_REQUIRE_VALIDATION: '1'
+          PRISM_REQUIRE_GPU: '1'
           PRISM_REQUIRE_WINDOW: '1'
       - if: always()
         uses: actions/upload-artifact@v4
