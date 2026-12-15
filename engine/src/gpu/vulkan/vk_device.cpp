@@ -1,10 +1,13 @@
 // Vulkan 백엔드: 인스턴스, 장치, 오프스크린 색·깊이 타깃, 버퍼, 동적 렌더링 파이프라인, 픽셀 읽기.
-// 기준: Vulkan 1.3 코어의 dynamic rendering과 synchronization2. 큐는 그래픽 하나.
+// 기준: Vulkan 1.3 코어의 dynamic rendering과 synchronization2. 큐는 그래픽 하나(창이 있으면 표시도 같은 큐).
+// 창에 보여 줄 때는 오프스크린 색 텍스처를 스왑체인 이미지로 blit한다(형식·크기 변환을 blit이 맡는다).
+// macOS(MoltenVK)는 portability 확장을 켜야 장치가 보인다.
 // 메모리는 아직 리소스마다 직접 할당한다. 버퍼는 호스트에서 보이는 메모리에 두고 계속 매핑해 둔다
 // (render가 끝날 때까지 기다리므로 write_buffer가 그리는 중인 데이터를 건드리지 않는다).
 // 리소스가 많아지는 스트리밍 단계(C3)에서 VMA와 스테이징 업로드로 바꾼다.
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -83,6 +86,12 @@ public:
   bool init(const DeviceDesc& desc) {
     error_sink_ = desc.validation_error_sink;
     if (!create_instance(desc)) return false;
+    if (desc.surface) {
+      if (!desc.surface->create_surface) return fail("surface: create_surface missing");
+      uint64_t raw = desc.surface->create_surface(static_cast<void*>(instance_));
+      if (!raw) return fail("surface: create_surface failed");
+      std::memcpy(&surface_, &raw, sizeof surface_);  // 32비트에서는 VkSurfaceKHR가 uint64, 64비트에서는 포인터
+    }
     if (!pick_device()) return false;
     if (!create_device()) return false;
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -156,6 +165,16 @@ public:
     VK_TRY(vkCreateImageView(device_, &vci, nullptr, &t.view));
     textures_.push_back(t);
     return {static_cast<uint32_t>(textures_.size())};
+  }
+
+  void destroy_texture(TextureHandle handle) override {
+    Texture* t = texture(handle);
+    if (!t || !t->image) return;
+    vkDeviceWaitIdle(device_);
+    vkDestroyImageView(device_, t->view, nullptr);
+    vkDestroyImage(device_, t->image, nullptr);
+    vkFreeMemory(device_, t->memory, nullptr);
+    *t = Texture{};
   }
 
   BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial) override {
@@ -373,6 +392,91 @@ public:
     submit_and_wait();
   }
 
+  bool present(TextureHandle handle, uint32_t width, uint32_t height) override {
+    if (!surface_) return fail("present: device has no surface");
+    Texture* t = texture(handle);
+    if (!t || is_depth(t->desc.format)) return fail("present: bad color texture");
+    if (width == 0 || height == 0) return true;  // 창이 접혀 있다
+    if (!swapchain_ || swap_dirty_ || width != swap_request_[0] || height != swap_request_[1]) {
+      if (!create_swapchain(width, height)) return false;
+      if (!swapchain_) return true;  // 표면 크기가 0(접힘)
+    }
+    uint32_t index = 0;
+    VkResult r = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, acquire_semaphore_, VK_NULL_HANDLE, &index);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+      swap_dirty_ = true;  // 다음 프레임에 다시 만든다
+      return true;
+    }
+    if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return fail("vkAcquireNextImageKHR -> " + std::to_string(r));
+    if (r == VK_SUBOPTIMAL_KHR) swap_dirty_ = true;
+    if (!begin()) return false;
+    transition(*t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkImage image = swap_images_[index];
+    // 획득 세마포어를 BLIT 단계에서 기다리므로 같은 단계에서 배리어를 시작해 사슬을 잇는다.
+    VkImageMemoryBarrier2 to_dst{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    to_dst.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+    to_dst.srcAccessMask = VK_ACCESS_2_NONE;
+    to_dst.dstStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+    to_dst.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    to_dst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // 통째로 덮어쓴다
+    to_dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    to_dst.srcQueueFamilyIndex = to_dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_dst.image = image;
+    to_dst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.imageMemoryBarrierCount = 1;
+    dep.pImageMemoryBarriers = &to_dst;
+    vkCmdPipelineBarrier2(cmd_, &dep);
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.srcOffsets[1] = {int32_t(t->desc.width), int32_t(t->desc.height), 1};
+    blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstOffsets[1] = {int32_t(swap_extent_.width), int32_t(swap_extent_.height), 1};
+    vkCmdBlitImage(cmd_, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                   &blit, VK_FILTER_LINEAR);
+    VkImageMemoryBarrier2 to_present = to_dst;
+    to_present.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+    to_present.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    to_present.dstStageMask = VK_PIPELINE_STAGE_2_NONE;  // 표시 엔진은 세마포어로 기다린다
+    to_present.dstAccessMask = VK_ACCESS_2_NONE;
+    to_present.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    to_present.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    dep.pImageMemoryBarriers = &to_present;
+    vkCmdPipelineBarrier2(cmd_, &dep);
+    if (vkEndCommandBuffer(cmd_) != VK_SUCCESS) return fail("vkEndCommandBuffer");
+    VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+    wait.semaphore = acquire_semaphore_;
+    wait.stageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+    VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+    signal.semaphore = present_semaphores_[index];  // 이미지마다 따로: 표시가 아직 기다리는 세마포어를 다시 쓰지 않는다
+    signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkCommandBufferSubmitInfo cbsi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+    cbsi.commandBuffer = cmd_;
+    VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+    si.waitSemaphoreInfoCount = 1;
+    si.pWaitSemaphoreInfos = &wait;
+    si.commandBufferInfoCount = 1;
+    si.pCommandBufferInfos = &cbsi;
+    si.signalSemaphoreInfoCount = 1;
+    si.pSignalSemaphoreInfos = &signal;
+    if (vkQueueSubmit2(queue_, 1, &si, fence_) != VK_SUCCESS) return fail("vkQueueSubmit2 (present)");
+    if (vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX) != VK_SUCCESS) return fail("vkWaitForFences");
+    vkResetFences(device_, 1, &fence_);
+    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &present_semaphores_[index];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &swapchain_;
+    pi.pImageIndices = &index;
+    r = vkQueuePresentKHR(queue_, &pi);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
+      swap_dirty_ = true;
+      return true;
+    }
+    if (r != VK_SUCCESS) return fail("vkQueuePresentKHR -> " + std::to_string(r));
+    return true;
+  }
+
   void read_texture(TextureHandle handle, ReadCallback done) override {
     Texture* t = texture(handle);
     if (!t || is_depth(t->desc.format)) {
@@ -463,6 +567,17 @@ private:
       layer_names.push_back("VK_LAYER_KHRONOS_validation");
       extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
+    if (desc.surface)
+      for (const char* e : desc.surface->instance_extensions) extensions.push_back(e);
+    // macOS의 MoltenVK처럼 완전히 맞지 않는 구현은 이 확장을 켜고 플래그를 줘야 목록에 나온다.
+    uint32_t ext_count = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, nullptr);
+    std::vector<VkExtensionProperties> available(ext_count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, available.data());
+    bool portability = false;
+    for (auto& e : available)
+      if (std::strcmp(e.extensionName, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0) portability = true;
+    if (portability) extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
     VkDebugUtilsMessengerCreateInfoEXT dbg{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
     dbg.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
     dbg.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
@@ -482,8 +597,23 @@ private:
     ici.ppEnabledLayerNames = layer_names.data();
     ici.enabledExtensionCount = uint32_t(extensions.size());
     ici.ppEnabledExtensionNames = extensions.data();
+    if (portability) ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
     if (validation) ici.pNext = &features;
     VkResult r = vkCreateInstance(&ici, nullptr, &instance_);
+    if (r == VK_ERROR_LAYER_NOT_PRESENT && validation) {
+      // 레이어 목록엔 있는데 라이브러리를 못 여는 경우(예: brew 설치 후 DYLD 경로 없음).
+      // 검증 없이 다시 만든다. 검증이 꼭 필요한 CI는 PRISM_REQUIRE_VALIDATION으로 실패시킨다.
+      std::fprintf(stderr, "[vulkan] 검증 레이어를 열지 못해 검증 없이 시작합니다\n");
+      validation = false;
+      layer_names.clear();
+      std::erase_if(extensions, [](const char* e) { return std::strcmp(e, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0; });
+      ici.enabledLayerCount = 0;
+      ici.ppEnabledLayerNames = nullptr;
+      ici.enabledExtensionCount = uint32_t(extensions.size());
+      ici.ppEnabledExtensionNames = extensions.data();
+      ici.pNext = nullptr;
+      r = vkCreateInstance(&ici, nullptr, &instance_);
+    }
     if (r != VK_SUCCESS) return fail("vkCreateInstance -> " + std::to_string(r));
     if (validation) {
       auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
@@ -509,12 +639,18 @@ private:
       std::vector<VkQueueFamilyProperties> qs(qn);
       vkGetPhysicalDeviceQueueFamilyProperties(d, &qn, qs.data());
       int family = -1;
-      for (uint32_t i = 0; i < qn; ++i)
-        if (qs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
-          family = int(i);
-          break;
+      for (uint32_t i = 0; i < qn; ++i) {
+        if (!(qs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
+        if (surface_) {
+          VkBool32 can_present = VK_FALSE;
+          vkGetPhysicalDeviceSurfaceSupportKHR(d, i, surface_, &can_present);
+          if (!can_present) continue;
         }
+        family = int(i);
+        break;
+      }
       if (family < 0) continue;
+      if (surface_ && !has_device_extension(d, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) continue;
       int score = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
                   : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
                                                                                  : 1;
@@ -525,7 +661,9 @@ private:
         info_.adapter = props.deviceName;
       }
     }
-    if (!physical_) return fail("no Vulkan 1.3 device with a graphics queue");
+    if (!physical_)
+      return fail(surface_ ? "no Vulkan 1.3 device that can draw and present to this window"
+                           : "no Vulkan 1.3 device with a graphics queue");
     VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
     VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
     p2.pNext = &p12;
@@ -548,16 +686,119 @@ private:
     q.queueFamilyIndex = queue_family_;
     q.queueCount = 1;
     q.pQueuePriorities = &priority;
+    std::vector<const char*> extensions;
+    if (surface_) extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    // 이 확장을 내놓는 구현(MoltenVK)에서는 반드시 켜야 한다.
+    if (has_device_extension(physical_, "VK_KHR_portability_subset")) extensions.push_back("VK_KHR_portability_subset");
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &want13;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &q;
+    dci.enabledExtensionCount = uint32_t(extensions.size());
+    dci.ppEnabledExtensionNames = extensions.data();
     VkResult r = vkCreateDevice(physical_, &dci, nullptr, &device_);
     if (r != VK_SUCCESS) return fail("vkCreateDevice -> " + std::to_string(r));
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory_props_);
+    if (surface_) {
+      VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+      if (vkCreateSemaphore(device_, &sci, nullptr, &acquire_semaphore_) != VK_SUCCESS) return fail("semaphore");
+    }
     info_.backend = Backend::Vulkan;
     return true;
+  }
+
+  static bool has_device_extension(VkPhysicalDevice d, const char* name) {
+    uint32_t n = 0;
+    vkEnumerateDeviceExtensionProperties(d, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> exts(n);
+    vkEnumerateDeviceExtensionProperties(d, nullptr, &n, exts.data());
+    for (auto& e : exts)
+      if (std::strcmp(e.extensionName, name) == 0) return true;
+    return false;
+  }
+
+  // 스왑체인을 (다시) 만든다. 표면 크기가 0이면 스왑체인 없이 true를 돌려준다.
+  bool create_swapchain(uint32_t width, uint32_t height) {
+    vkDeviceWaitIdle(device_);
+    swap_request_[0] = width;
+    swap_request_[1] = height;
+    swap_dirty_ = false;
+    VkSurfaceCapabilitiesKHR caps;
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps) != VK_SUCCESS)
+      return fail("vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+    VkExtent2D extent = caps.currentExtent;
+    if (extent.width == 0xFFFFFFFFu) {  // 표면이 크기를 정하지 않음: 창 크기를 쓴다
+      extent.width = std::clamp(width, caps.minImageExtent.width, caps.maxImageExtent.width);
+      extent.height = std::clamp(height, caps.minImageExtent.height, caps.maxImageExtent.height);
+    }
+    destroy_swapchain();
+    if (extent.width == 0 || extent.height == 0) return true;
+    if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+      return fail("present: swapchain images cannot be blit targets");
+    uint32_t n = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physical_, surface_, &n, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(n);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physical_, surface_, &n, formats.data());
+    // 오프스크린 색은 이미 화면용 값(감마 적용)이므로 UNORM 스왑체인을 먼저 고른다(SRGB면 두 번 밝아진다).
+    auto blit_ok = [&](VkFormat f) {
+      VkFormatProperties fp;
+      vkGetPhysicalDeviceFormatProperties(physical_, f, &fp);
+      return (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0;
+    };
+    const VkSurfaceFormatKHR* chosen = nullptr;
+    for (auto& f : formats)
+      if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) && blit_ok(f.format)) {
+        chosen = &f;
+        break;
+      }
+    if (!chosen)
+      for (auto& f : formats)
+        if (blit_ok(f.format)) {
+          chosen = &f;
+          break;
+        }
+    if (!chosen) return fail("present: no surface format can be a blit target");
+    VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    sci.surface = surface_;
+    sci.minImageCount = caps.minImageCount + 1;
+    if (caps.maxImageCount && sci.minImageCount > caps.maxImageCount) sci.minImageCount = caps.maxImageCount;
+    sci.imageFormat = chosen->format;
+    sci.imageColorSpace = chosen->colorSpace;
+    sci.imageExtent = extent;
+    sci.imageArrayLayers = 1;
+    sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    sci.preTransform = caps.currentTransform;
+    sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if (!(caps.supportedCompositeAlpha & sci.compositeAlpha))
+      for (uint32_t bit = 1; bit <= VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR; bit <<= 1)
+        if (caps.supportedCompositeAlpha & bit) {
+          sci.compositeAlpha = VkCompositeAlphaFlagBitsKHR(bit);
+          break;
+        }
+    sci.presentMode = VK_PRESENT_MODE_FIFO_KHR;  // 모든 구현이 지원한다(수직 동기)
+    sci.clipped = VK_TRUE;
+    VkResult r = vkCreateSwapchainKHR(device_, &sci, nullptr, &swapchain_);
+    if (r != VK_SUCCESS) return fail("vkCreateSwapchainKHR -> " + std::to_string(r));
+    swap_extent_ = extent;
+    vkGetSwapchainImagesKHR(device_, swapchain_, &n, nullptr);
+    swap_images_.resize(n);
+    vkGetSwapchainImagesKHR(device_, swapchain_, &n, swap_images_.data());
+    present_semaphores_.assign(n, VK_NULL_HANDLE);
+    VkSemaphoreCreateInfo semi{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (auto& s : present_semaphores_)
+      if (vkCreateSemaphore(device_, &semi, nullptr, &s) != VK_SUCCESS) return fail("semaphore");
+    return true;
+  }
+
+  void destroy_swapchain() {
+    for (VkSemaphore s : present_semaphores_)
+      if (s) vkDestroySemaphore(device_, s, nullptr);
+    present_semaphores_.clear();
+    swap_images_.clear();
+    if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
+    swapchain_ = VK_NULL_HANDLE;
   }
 
   VkDeviceMemory allocate(const VkMemoryRequirements& req, VkMemoryPropertyFlags flags) {
@@ -574,7 +815,9 @@ private:
     return VK_NULL_HANDLE;
   }
 
-  Texture* texture(TextureHandle h) { return h.id && h.id <= textures_.size() ? &textures_[h.id - 1] : nullptr; }
+  Texture* texture(TextureHandle h) {
+    return h.id && h.id <= textures_.size() && textures_[h.id - 1].image ? &textures_[h.id - 1] : nullptr;
+  }
   Buffer* buffer(BufferHandle h) { return h.id && h.id <= buffers_.size() ? &buffers_[h.id - 1] : nullptr; }
   Pipeline* pipeline(PipelineHandle h) {
     return h.id && h.id <= pipelines_.size() ? &pipelines_[h.id - 1] : nullptr;
@@ -650,8 +893,8 @@ private:
         b.srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
         b.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         break;
-      default:  // 복사 원본(읽기만 했으므로 실행 순서만 지킨다)
-        b.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+      default:  // 복사·blit 원본(읽기만 했으므로 실행 순서만 지킨다)
+        b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
         b.srcAccessMask = VK_ACCESS_2_NONE;
         break;
     }
@@ -680,7 +923,10 @@ private:
       if (descriptor_pool_) vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr);
       if (uniform_layout_) vkDestroyPipelineLayout(device_, uniform_layout_, nullptr);
       if (uniform_set_layout_) vkDestroyDescriptorSetLayout(device_, uniform_set_layout_, nullptr);
+      destroy_swapchain();
+      if (acquire_semaphore_) vkDestroySemaphore(device_, acquire_semaphore_, nullptr);
       for (auto& t : textures_) {
+        if (!t.image) continue;  // destroy_texture로 이미 지움
         vkDestroyImageView(device_, t.view, nullptr);
         vkDestroyImage(device_, t.image, nullptr);
         vkFreeMemory(device_, t.memory, nullptr);
@@ -695,10 +941,19 @@ private:
           vkGetInstanceProcAddr(instance_, "vkDestroyDebugUtilsMessengerEXT"));
       if (destroy_fn) destroy_fn(instance_, messenger_, nullptr);
     }
+    if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
     if (instance_) vkDestroyInstance(instance_, nullptr);
   }
 
   VkInstance instance_ = VK_NULL_HANDLE;
+  VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+  VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+  VkExtent2D swap_extent_{};
+  uint32_t swap_request_[2] = {0, 0};
+  bool swap_dirty_ = false;
+  std::vector<VkImage> swap_images_;
+  std::vector<VkSemaphore> present_semaphores_;
+  VkSemaphore acquire_semaphore_ = VK_NULL_HANDLE;
   VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
   VkPhysicalDevice physical_ = VK_NULL_HANDLE;
   VkDevice device_ = VK_NULL_HANDLE;

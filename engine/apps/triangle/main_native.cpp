@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
   auto device = gpu::create_vulkan_device({.validation = true, .validation_error_sink = &validation_errors}, &error);
   if (!device) {
     std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
-    return 2;
+    return std::getenv("PRISM_REQUIRE_GPU") ? 1 : 2;
   }
   auto info = device->info();
   std::printf("장치: %s (%s), 검증 레이어 %s\n", info.adapter.c_str(), info.driver.c_str(),

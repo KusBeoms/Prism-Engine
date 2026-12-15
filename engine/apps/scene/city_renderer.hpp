@@ -1,0 +1,70 @@
+// 도시 그리기: 표본 도시를 GPU에 한 번 올려 두고, 카메라가 바뀔 때마다 다시 그린다.
+// 장면 검사(C1-3)와 뷰어 창·캔버스(C1-4)가 같이 쓴다. 그래서 창과 캔버스에 같은 그림이 나온다.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "city_view.hpp"
+#include "prism/gpu/device.hpp"
+#include "prism/math.hpp"
+#include "prism/world/camera.hpp"
+
+namespace prism::scene {
+
+// shaders/mesh.wgsl의 Uniforms와 같은 배치(160바이트)
+struct MeshUniforms {
+  Mat4 view_proj;
+  Mat4 model;
+  Vec4 sun_dir;  // xyz 방향, w 세기
+  Vec4 tint;     // xyz 곱할 색, w 하늘빛 세기
+};
+static_assert(sizeof(MeshUniforms) == 160 && sizeof(MeshUniforms) <= gpu::kUniformAlign);
+
+// 위치·법선·색(float 3개씩) 정점을 쓰는 메시 파이프라인(뒷면 컬링, reverse-Z 깊이)
+gpu::PipelineDesc mesh_pipeline_desc();
+
+// 도시가 놓이는 월드 위치. 원점에서 4000 km 떨어져 있다(카메라 상대 렌더링 검사).
+inline const DVec3 kCityBase{4'000'000.0, 0.0, -4'000'000.0};
+inline constexpr float kSkyClear[4] = {0.45f, 0.60f, 0.85f, 1.0f};
+
+// 도시 주위를 도는 카메라. 각도는 도, 거리는 미터. 목표점은 kCityBase에서 잰 오프셋.
+struct OrbitCamera {
+  double yaw = 40.2;     // +z에서 +x 쪽으로 돈 각도
+  double pitch = 29.3;   // 땅에서 올려다본 각도(위에서 내려다봄)
+  double distance = 337.6;
+  DVec3 target{-15, 0, -10};
+  float fov_deg = 55.0f;
+
+  Camera camera() const;
+  // 마우스 끌기(픽셀)와 휠(눈금)로 움직인다. 각도와 거리는 알맞은 범위로 묶는다.
+  void orbit(double dx_px, double dy_px);
+  void zoom(double wheel_steps);
+  void pan(double dx_px, double dy_px, double viewport_height_px);
+};
+
+class CityRenderer {
+public:
+  // 도시를 짓고 GPU에 올린다. 실패하면 false와 이유.
+  bool init(gpu::Device& device, std::string* error);
+  // color(RGBA8)·depth(Depth32Float) 타깃에 그린다. 둘은 크기가 같아야 한다.
+  void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width, uint32_t height,
+            const Camera& camera);
+  const CityMesh& mesh() const { return mesh_; }
+
+private:
+  CityMesh mesh_;
+  gpu::PipelineHandle pipeline_;
+  gpu::BufferHandle vertices_;
+  gpu::BufferHandle uniforms_;
+};
+
+// 창이나 캔버스 크기에 맞춰 색·깊이 타깃을 다시 만든다.
+struct RenderTargets {
+  gpu::TextureHandle color, depth;
+  uint32_t width = 0, height = 0;
+  // 크기가 그대로면 아무것도 안 한다. 실패하면 false.
+  bool ensure(gpu::Device& device, uint32_t w, uint32_t h);
+};
+
+}  // namespace prism::scene

@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "city_view.hpp"
+#include "city_renderer.hpp"
 #include "image.hpp"
 #include "prism/kit/samples.hpp"
 #include "prism/math.hpp"
@@ -25,14 +25,7 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 36);
 
-// shaders/mesh.wgsl의 Uniforms와 같은 배치(160바이트)
-struct Uniforms {
-  Mat4 view_proj;
-  Mat4 model;
-  Vec4 sun_dir;
-  Vec4 tint;
-};
-static_assert(sizeof(Uniforms) == 160 && sizeof(Uniforms) <= gpu::kUniformAlign);
+using Uniforms = MeshUniforms;
 
 struct Mesh {
   std::vector<Vertex> vertices;
@@ -66,8 +59,7 @@ Mesh make_ground(float half, Vec3 color) {
 }
 
 // 장면 배치. 위치는 base에서 잰 미터.
-const DVec3 kBase{4'000'000.0, 0.0, -4'000'000.0};
-constexpr float kSkyClear[4] = {0.45f, 0.60f, 0.85f, 1.0f};
+const DVec3 kBase = kCityBase;
 
 struct Object {
   Mesh mesh;
@@ -95,19 +87,9 @@ std::vector<Object> make_objects() {
   return objects;
 }
 
-gpu::PipelineDesc mesh_pipeline() {
-  gpu::PipelineDesc pd;
-  pd.shader = &shaders::mesh;
-  pd.vertex.stride = sizeof(Vertex);
-  pd.vertex.attribute_count = 3;
-  pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x3, offsetof(Vertex, position)};
-  pd.vertex.attributes[1] = {1, gpu::VertexFormat::Float32x3, offsetof(Vertex, normal)};
-  pd.vertex.attributes[2] = {2, gpu::VertexFormat::Float32x3, offsetof(Vertex, color)};
-  pd.cull = gpu::CullMode::Back;
-  pd.depth_format = gpu::Format::Depth32Float;
-  pd.uniform_size = sizeof(Uniforms);
-  return pd;
-}
+static_assert(sizeof(CityVertex) == sizeof(Vertex) && offsetof(Vertex, normal) == offsetof(CityVertex, nx) &&
+              offsetof(Vertex, color) == offsetof(CityVertex, r));
+gpu::PipelineDesc mesh_pipeline() { return mesh_pipeline_desc(); }
 
 // 바이트로 본 Uniforms 블록 여러 개(256바이트 간격)
 struct UniformBlocks {
@@ -179,8 +161,6 @@ Camera city_camera() {
   cam.near_plane = 1.0f;
   return cam;
 }
-
-const Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
 
 }  // namespace
 
@@ -266,28 +246,12 @@ Targets draw(gpu::Device& device) {
   gpu::TextureHandle city = device.create_texture({kWidth, kHeight, gpu::Format::RGBA8Unorm});
   if (!city.id) return out;
   std::string city_error;
-  const CityMesh cm = build_city_mesh(&city_error);
-  if (cm.triangles.empty()) {
+  CityRenderer city_renderer;
+  if (!city_renderer.init(device, &city_error)) {
     std::fprintf(stderr, "도시 짓기 실패: %s\n", city_error.c_str());
     return out;
   }
-  const Camera ccam = city_camera();
-  UniformBlocks cblocks;
-  const uint32_t clit = cblocks.add({ccam.view_proj(float(kWidth) / float(kHeight)), ccam.model_relative(kBase), kCitySun, {1, 1, 1, 0.6f}});
-  gpu::BufferHandle cuniforms = upload(device, gpu::BufferUsage::Uniform, cblocks.bytes);
-  static_assert(sizeof(CityVertex) == sizeof(Vertex));
-  gpu::Draw cdraw;
-  cdraw.pipeline = pipeline;
-  cdraw.vertices = upload(device, gpu::BufferUsage::Vertex, gpu::as_bytes(std::span<const CityVertex>(cm.triangles)));
-  cdraw.count = uint32_t(cm.triangles.size());
-  cdraw.uniforms = cuniforms;
-  cdraw.uniform_offset = clit;
-  if (!cuniforms.id || !cdraw.vertices.id) return out;
-  gpu::PassDesc cpass;
-  cpass.color = city;
-  cpass.depth = depth;
-  for (int i = 0; i < 4; ++i) cpass.clear[i] = kSkyClear[i];
-  device.render(cpass, std::span(&cdraw, 1));
+  city_renderer.draw(device, city, depth, kWidth, kHeight, city_camera());
 
   out.main = color;
   out.probe = probe;
