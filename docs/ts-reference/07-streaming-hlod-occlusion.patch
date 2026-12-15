@@ -1,0 +1,1032 @@
+From 1972ddcecc55fe88b78bfe744edc34825d422578 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 03:54:30 +0000
+Subject: [PATCH 7/9] =?UTF-8?q?feat:=20=EC=9B=94=EB=93=9C=20=EC=8A=A4?=
+ =?UTF-8?q?=ED=8A=B8=EB=A6=AC=EB=B0=8D=C2=B7HLOD=C2=B7=EA=B0=80=EB=A6=BC?=
+ =?UTF-8?q?=20=EC=BB=AC=EB=A7=81(2=EB=8B=A8=EA=B3=84=203:=20=EC=B9=B8=20?=
+ =?UTF-8?q?=EC=A7=93=EA=B8=B0/=EB=B2=84=EB=A6=AC=EA=B8=B0,=20=EB=8C=80?=
+ =?UTF-8?q?=EB=A6=AC=20=EC=83=81=EC=9E=90=20=ED=83=80=EC=9D=BC,=20?=
+ =?UTF-8?q?=EC=86=8C=ED=94=84=ED=8A=B8=EC=9B=A8=EC=96=B4=20=EA=B0=80?=
+ =?UTF-8?q?=EB=A6=BC=20=EB=B2=84=ED=8D=BC)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                          |  12 ++
+ kit/samples.ts                     |  14 +-
+ plugins/index.ts                   |   3 +-
+ plugins/prism.glass/index.ts       |   6 +-
+ plugins/prism.glass/plugin.json    |   4 +-
+ plugins/prism.material/index.ts    |   5 +-
+ plugins/prism.material/plugin.json |   4 +-
+ plugins/prism.stream/index.ts      | 200 +++++++++++++++++++++++++++++
+ plugins/prism.stream/plugin.json   |  37 ++++++
+ tests/browser/stream.spec.mjs      |  64 +++++++++
+ tests/stream.test.mjs              | 168 ++++++++++++++++++++++++
+ world/occlusion.ts                 | 113 ++++++++++++++++
+ world/stream-city.ts               |  87 +++++++++++++
+ world/stream.ts                    |  90 +++++++++++++
+ world/topics.ts                    |   5 +
+ 15 files changed, 804 insertions(+), 8 deletions(-)
+ create mode 100644 plugins/prism.stream/index.ts
+ create mode 100644 plugins/prism.stream/plugin.json
+ create mode 100644 tests/browser/stream.spec.mjs
+ create mode 100644 tests/stream.test.mjs
+ create mode 100644 world/occlusion.ts
+ create mode 100644 world/stream-city.ts
+ create mode 100644 world/stream.ts
+ create mode 100644 world/topics.ts
+
+diff --git a/README.md b/README.md
+index d1799d1..32394fd 100644
+--- a/README.md
++++ b/README.md
+@@ -58,6 +58,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ | prism.lights | `lights_status`, `lights_list`, `lights_add`, `lights_clear`, `lights_fromGlow`(빛나는 메시에서 광원 뽑기), `lights_setNight`(밤 배율 자동·수동) |
+ | prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시) |
+ | prism.fog | `fog_get`, `fog_set`(볼륨 안개 밀도·높이·산란 색·해 쪽 몰림·밤 조명 산란) |
++| prism.stream | `stream_get`, `stream_set`(시험장 둘레 도시 스트리밍: 칸 크기·상세/대리 반경·버리기 여유·대리 타일·프레임당 짓기·가림 컬링·가리개 수·시드) |
+ | prism.glass | `glass_get`, `glass_set`(유리 뒤 방 속: 방 크기·층 높이·밤에 불 켜진 방 비율·방 밝기·낮 하늘빛·유리 색) |
+ | prism.env | `env_get`, `env_set`(하늘 모델 analytic·atmosphere, 대기 값 포함), `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
+ | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+@@ -88,6 +89,17 @@ HDR 경로에서 `?ssr=1`이나 `gfx_setPost {ssr: true}`로 켠다. PrismMateri
+ 
+ HDR 경로에서 `?vfog=1`이나 `fog_set {on: true}`로 켠다. 반 해상도에서 픽셀마다 시선을 깊이까지(최대 `maxDistance`) 24걸음 걸으며 높이 지수 안개(`density`, `baseHeight`, `falloff`)의 산란과 투과율을 모은다. 걸음마다 에너지 보존 적분(Hillaire 2015)이라 걸음 수를 바꿔도 밝기가 같다. 빛은 셋이다: 해(Henyey-Greenstein 위상 `anisotropy`, 캐스케이드 그림자가 켜져 있으면 걸음마다 그림자를 읽어 빛줄기가 생긴다), 하늘(반구광·주변광, 고른 위상), 밤 점광원(광원 격자 칸의 앞 8개, `lightScatter`). 합치는 패스가 장면 색 × 투과율 + 산란으로 섞고, 걸음 지터는 TAA가 지운다. `gfx_setPost {view: "fog"}`로 산란만 본다. 계획서의 프록셀(3D 격자)은 r128에 3D 렌더 타깃이 없어 반 해상도 화면 광선 걷기로 바꿨다. 반 해상도를 쌍선형으로 키우므로 건물 가장자리에 얇은 번짐이 남을 수 있다.
+ 
++## 월드: 스트리밍, HLOD, 가림 컬링
++
++`?stream=1`이나 `stream_set {on: true}`로 켜면 시험장(±120m) 둘레에 같은 모양의 도시 블록(60m 칸: 48m 블록 + 12m 길, 건물 4채, 가로등 4개)을 끝없이 깐다. 칸 내용은 칸 좌표와 시드로 정해져 다시 지어도 같다.
++
++- 스트리밍: 카메라에서 `detailRadius`(300m) 안의 칸을 가까운 순서로 프레임마다 `buildsPerFrame`(2)칸씩 상세하게 짓고(칸마다 메시 2개), `detailRadius + hysteresis`보다 멀어지면 버린다(지오메트리 해제). 원점 이동을 하면 스트림 뿌리도 같이 밀린다.
++- HLOD: 상세 반경 밖 `hlodRadius`(1500m)까지는 건물마다 몸통 상자 하나(12 삼각형)로 대신한다. 상세 반경에 걸치는 타일은 칸마다 대리를 두어 상세가 지어지면 그 칸 대리만 숨기고, 먼 타일(`hlodTile`×`hlodTile` 칸)은 메시 하나로 합쳐 그리기 수를 줄인다. 대리 짓기도 프레임당 `hlodPerFrame`개로 나눈다.
++- 가림 컬링: 그림자 패스 뒤, 본 장면 직전에 가까운 상세 칸의 건물 몸통 상자(`maxOccluders`개)를 128×64 소프트웨어 깊이 버퍼에 그리고, 상세 칸·칸 대리·타일 대리의 경계 상자가 완전히 숨었으면 이번 프레임에 그리지 않는다. 가리개는 투영한 볼록 껍질에 통째로 덮인 픽셀만 가장 먼 꼭짓점 깊이로 칠하고, 시험은 상자가 닿는 모든 픽셀을 봐서 보이는 것을 숨기지 않는다(무작위 장면에서 광선으로 검사한다). 그림자 패스는 가리기 전에 돌아서 가려진 건물도 그림자는 드리운다. 평면 반사(classic 경로의 물)는 가린 뒤에 그려서, 물에 비칠 건물이 빠질 수 있다.
++- PrismMaterial·유리는 장면 토픽 `scene/added`를 받아 나중에 지은 칸도 바꾼다. 밤 점광원은 아직 처음 뽑은 것만 쓴다(스트리밍한 칸의 창·가로등은 빛나기만 하고 주변을 비추지 않는다). 대리 상자는 밤에 창 불빛이 없다.
++
++`stream_get`이 상세·대리 수, 메시·삼각형 수, 짓기 시간, 가림 컬링 통계(가리개·시험·가려짐, ms)를 준다.
++
+ ## 렌더링: 유리와 방 속
+ 
+ `?glass=1`이나 `glass_set {on: true}`로 켠다(pbr 경로는 데스크톱·모바일 모두 켠다). 팔레트 `glass` 칸은 확산 대신 프레넬 반사(직접광·환경광·SSR) + (1 − 프레넬) × 유리 뒤 방의 빛으로 그린다. 방은 월드 축 격자(`roomSize` × `roomHeight`)라 UV가 없는 합친 메시에도 된다: 시선이 유리에서 방 칸을 나가는 면(바닥·천장·벽)을 찾아 칠하고, 낮에는 하늘 조도의 `daylight`만큼, 밤에는 방마다 해시로 `litFraction`만큼 불을 켠다(밤 배율은 밤 조명과 같다). 시험장과 도시의 창문은 빛나는 Basic 재질 메시라서, 켜져 있는 동안 창용 PrismMaterial로 바꿔 둔다: 유리 색 창은 방 속, 불 켜진 창 색(`amber`)은 늘 불 켜진 방, 가로등 머리 같은 나머지는 예전처럼 빛나는 정점색(`glowBoost`)이다. 끄면 원래 재질로 돌아가고, `lights_fromGlow`는 바뀐 창 메시에서도 그대로 점광원을 뽑는다. 방은 평면 칸이라 가구·커튼은 없고, 창 크기와 방 격자가 맞지 않으면 한 창에 방 경계가 보일 수 있다.
+diff --git a/kit/samples.ts b/kit/samples.ts
+index 7fc475a..794f4d9 100644
+--- a/kit/samples.ts
++++ b/kit/samples.ts
+@@ -8,12 +8,14 @@ import {mulberry32, pick, range} from './rng.js';
+ export interface Part {
+   solid: Geo;
+   glow?: Geo;
++  /** 몸통 직육면체(바닥 y=0, 가운데 x=z=0). 가림 컬링이 가리는 물체로 쓴다(모양 안에 들어 있어야 한다). */
++  body?: {w: number; h: number; d: number};
+ }
+ 
+ const FLOOR = 6; // 문 높이 5u 가 들어가는 층고
+ 
+-/** 문법식 건물: 몸통 + 층 띠 + 지붕(flat/gable/tower) + 문 + 창문 판 */
+-export function sampleBuilding(seed: number): Part {
++/** 건물 모양 값만(지오메트리 없이). 멀리 보이는 대리 상자(HLOD)가 같은 크기·색을 쓴다. r은 이어서 창문에 쓰는 난수. */
++export function buildingParams(seed: number) {
+   const r = mulberry32(seed),
+     w = 4 * Math.round(range(r, 4, 6)),
+     d = 4 * Math.round(range(r, 3.5, 5)),
+@@ -22,6 +24,12 @@ export function sampleBuilding(seed: number): Part {
+     wall = pick(r, [CITY.plaster, CITY.brick, NEUTRAL.bone, NEUTRAL.ash]),
+     roofC = pick(r, [CITY.tileRed, CITY.tileBlue, NEUTRAL.slate]),
+     roof = pick(r, ['flat', 'gable', 'tower'] as const);
++  return {r, w, d, floors, h, wall, roofC, roof};
++}
++
++/** 문법식 건물: 몸통 + 층 띠 + 지붕(flat/gable/tower) + 문 + 창문 판 */
++export function sampleBuilding(seed: number): Part {
++  const {r, w, d, floors, h, wall, roofC, roof} = buildingParams(seed);
+   const solid: Geo[] = [box(w, h, d, wall), box(2.4, 0.3, 1.6, CITY.awning, 0, 5, d / 2 + 0.6), panel(4, 5, NEUTRAL.wood, 0, 2.5, d / 2 + 0.05)];
+   for (let f = 1; f < floors; f++) solid.push(box(w + 0.4, 0.4, d + 0.4, NEUTRAL.stone, 0, f * FLOOR - 0.2));
+   if (roof === 'flat') solid.push(box(w + 0.6, 0.6, d + 0.6, NEUTRAL.slate, 0, h));
+@@ -44,7 +52,7 @@ export function sampleBuilding(seed: number): Part {
+       }
+     }
+   }
+-  return {solid: mergeGeometries(solid), glow: mergeGeometries(win)};
++  return {solid: mergeGeometries(solid), glow: mergeGeometries(win), body: {w, h, d}};
+ }
+ 
+ /** 나무 3종: 0 소나무, 1 둥근 나무, 2 포플러 (30~60 tris) */
+diff --git a/plugins/index.ts b/plugins/index.ts
+index 9231716..19d604a 100644
+--- a/plugins/index.ts
++++ b/plugins/index.ts
+@@ -15,5 +15,6 @@ import {plugin as lights} from './prism.lights/index.js';
+ import {plugin as shadows} from './prism.shadows/index.js';
+ import {plugin as fog} from './prism.fog/index.js';
+ import {plugin as glass} from './prism.glass/index.js';
++import {plugin as stream} from './prism.stream/index.js';
+ 
+-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, fog, glass, render];
++export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, fog, glass, stream, render];
+diff --git a/plugins/prism.glass/index.ts b/plugins/prism.glass/index.ts
+index 8467c2a..ff62555 100644
+--- a/plugins/prism.glass/index.ts
++++ b/plugins/prism.glass/index.ts
+@@ -7,6 +7,7 @@ import {createPrismMaterial, type PrismMaterialHandle} from '../../gfx/prism-mat
+ import {applyWindows, restoreWindows} from '../../gfx/glass/windows.js';
+ import {hasThree} from '../../gfx/three-compat.js';
+ import {glowMat} from '../../kit/merge.js';
++import {SceneAdded} from '../../world/topics.js';
+ 
+ export const manifest: PluginManifest = {
+   name: 'prism.glass',
+@@ -16,7 +17,7 @@ export const manifest: PluginManifest = {
+   dependsOn: {},
+   components: [],
+   systems: [{name: 'glass.windows', phase: 'late', reads: [], writes: []}],
+-  topics: {publishes: [], subscribes: []},
++  topics: {publishes: [], subscribes: ['scene/added']},
+   services: {provides: [], uses: []},
+   commands: ['glass.get', 'glass.set'],
+   editorPanels: ['glass.panel'],
+@@ -55,6 +56,9 @@ export const plugin = definePlugin({
+       }
+       return windows;
+     };
++    ctx.bus.subscribe(SceneAdded, batch => {
++      if (glassState().settings.on && swapped) for (const m of batch) swapped += applyWindows(m.root, getWindows().material);
++    });
+     ctx.addSystem({name: 'glass.windows', phase: 'late', run() {
+       if (!scene || !hasThree()) return;
+       const on = glassState().settings.on;
+diff --git a/plugins/prism.glass/plugin.json b/plugins/prism.glass/plugin.json
+index b995d0e..31f430b 100644
+--- a/plugins/prism.glass/plugin.json
++++ b/plugins/prism.glass/plugin.json
+@@ -15,7 +15,9 @@
+   ],
+   "topics": {
+     "publishes": [],
+-    "subscribes": []
++    "subscribes": [
++      "scene/added"
++    ]
+   },
+   "services": {
+     "provides": [],
+diff --git a/plugins/prism.material/index.ts b/plugins/prism.material/index.ts
+index b7466c5..84a3204 100644
+--- a/plugins/prism.material/index.ts
++++ b/plugins/prism.material/index.ts
+@@ -4,6 +4,7 @@
+ import {definePlugin, emptyObject, type PluginManifest} from '../../kernel/index.js';
+ import {buildForm, h} from '../../editor/forms.js';
+ import {getSurface, listSurfaces, PAL_NAMES, resetMaterialTable, setSurface, type SurfaceParams} from '../../gfx/material-table.js';
++import {SceneAdded} from '../../world/topics.js';
+ import {applyPrismMaterial, createPrismMaterial, DEBUG_VIEWS, restoreMaterials, type DebugView, type PrismMaterialHandle} from '../../gfx/prism-material.js';
+ import {hasThree} from '../../gfx/three-compat.js';
+ 
+@@ -15,7 +16,7 @@ export const manifest: PluginManifest = {
+   dependsOn: {},
+   components: [],
+   systems: [{name: 'material.sync', phase: 'late', reads: [], writes: []}],
+-  topics: {publishes: [], subscribes: []},
++  topics: {publishes: [], subscribes: ['scene/added']},
+   services: {provides: [], uses: []},
+   commands: ['material.list', 'material.get', 'material.set', 'material.reset', 'material.apply', 'material.debugView', 'material.status'],
+   editorPanels: ['material.table'],
+@@ -46,6 +47,8 @@ export const plugin = definePlugin({
+     };
+     // ?mat=prism이면 첫 프레임에 켠다(시험장·테스트용). 장면이 다 만들어진 뒤라야 해서 setup이 아니라 시스템에서 한다.
+     let auto = !!scene && hasThree() && typeof location !== 'undefined' && new URLSearchParams(location.search).get('mat') === 'prism';
++    // 나중에 장면에 들어온 메시(스트리밍 칸 등)도 켜져 있으면 바꾼다.
++    ctx.bus.subscribe(SceneAdded, batch => {if (applied) for (const m of batch) applyPrismMaterial(m.root, getHandle());});
+     ctx.addSystem({name: 'material.sync', phase: 'late', run() {
+       if (auto) {auto = false; apply(true);}
+       handle?.sync();
+diff --git a/plugins/prism.material/plugin.json b/plugins/prism.material/plugin.json
+index 3c76afa..00b8ef0 100644
+--- a/plugins/prism.material/plugin.json
++++ b/plugins/prism.material/plugin.json
+@@ -15,7 +15,9 @@
+   ],
+   "topics": {
+     "publishes": [],
+-    "subscribes": []
++    "subscribes": [
++      "scene/added"
++    ]
+   },
+   "services": {
+     "provides": [],
+diff --git a/plugins/prism.stream/index.ts b/plugins/prism.stream/index.ts
+new file mode 100644
+index 0000000..0fd9ad7
+--- /dev/null
++++ b/plugins/prism.stream/index.ts
+@@ -0,0 +1,200 @@
++// prism.stream: 시험장 둘레에 끝없는 도시 블록을 스트리밍한다. 가까운 칸은 상세, 먼 칸은 HLOD 대리 상자(먼 타일은 합침),
++// 가까운 건물 몸통으로 소프트웨어 가림 버퍼를 그려 가려진 칸·대리를 그리지 않는다.
++import {definePlugin, emptyObject, type PluginManifest} from '../../kernel/index.js';
++import {buildForm, h} from '../../editor/forms.js';
++import {hasThree, three} from '../../gfx/three-compat.js';
++import {OcclusionBuffer, type Aabb} from '../../world/occlusion.js';
++import {cellKey, defaultStream, parseKey, planStream, type StreamSettings} from '../../world/stream.js';
++import {buildCellDetail, buildProxyMesh, type CellDetail} from '../../world/stream-city.js';
++import {SceneAdded} from '../../world/topics.js';
++
++export const manifest: PluginManifest = {
++  name: 'prism.stream',
++  version: '0.1.0',
++  engineApi: '^1.0.0',
++  description: '월드 스트리밍: 카메라 둘레 칸을 가까운 순서로 짓고 버린다. 먼 곳은 HLOD 대리 상자, 가려진 칸은 소프트웨어 가림 컬링으로 뺀다',
++  dependsOn: {},
++  components: [],
++  systems: [{name: 'stream.update', phase: 'simulate', reads: [], writes: []}],
++  topics: {publishes: ['scene/added'], subscribes: []},
++  services: {provides: [], uses: []},
++  commands: ['stream.get', 'stream.set'],
++  editorPanels: ['stream.panel'],
++  mcpTools: ['stream_get', 'stream_set'],
++};
++
++export const streamSchema = {
++  type: 'object' as const, additionalProperties: false, properties: {
++    on: {type: 'boolean' as const, title: '스트리밍 켜기'},
++    cellSize: {type: 'number' as const, minimum: 20, maximum: 400, title: '칸 크기(m)'},
++    detailRadius: {type: 'number' as const, minimum: 0, maximum: 2000, title: '상세 반경(m)'},
++    hysteresis: {type: 'number' as const, minimum: 0, maximum: 500, title: '버리기 여유(m)'},
++    hlodRadius: {type: 'number' as const, minimum: 0, maximum: 10000, title: '대리 반경(m)'},
++    hlodTile: {type: 'integer' as const, minimum: 1, maximum: 16, title: '대리 타일(칸 수)'},
++    buildsPerFrame: {type: 'integer' as const, minimum: 1, maximum: 64, title: '프레임당 상세 칸'},
++    hlodPerFrame: {type: 'integer' as const, minimum: 1, maximum: 256, title: '프레임당 대리'},
++    occlusion: {type: 'boolean' as const, title: '가림 컬링'},
++    maxOccluders: {type: 'integer' as const, minimum: 0, maximum: 512, title: '가리개 수'},
++    seed: {type: 'integer' as const, minimum: 0, maximum: 1e9, title: '시드'},
++  },
++};
++
++interface Proxy {mesh: any; bounds: Aabb; tris: number}
++
++export const plugin = definePlugin({
++  manifest,
++  setup(ctx) {
++    const host = ctx.host as any, scene = host.scene, cameraOf = host.camera as (() => any) | undefined;
++    let settings: StreamSettings = defaultStream();
++    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('stream') === '1') settings.on = true;
++    const detail = new Map<string, CellDetail>(), cellHlod = new Map<string, Proxy>(), tiles = new Map<string, Proxy>();
++    const occ = new OcclusionBuffer(128, 64);
++    let root: any = null;
++    const stat = {builds: 0, buildMs: 0, lastBuildMs: 0, occlusionMs: 0, culled: 0};
++    // 시험장 자리(±hole m)는 비운다
++    const hole = 120;
++    const skip = (cx: number, cz: number) => {
++      const s = settings.cellSize;
++      return (cx + 1) * s > -hole && cx * s < hole && (cz + 1) * s > -hole && cz * s < hole;
++    };
++    const boundsOf = (cells: [number, number][]): Aabb => {
++      const s = settings.cellSize;
++      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
++      for (const [cx, cz] of cells) {x0 = Math.min(x0, cx * s); z0 = Math.min(z0, cz * s); x1 = Math.max(x1, (cx + 1) * s); z1 = Math.max(z1, (cz + 1) * s);}
++      return {min: [x0, -0.5, z0], max: [x1, 80, z1]};
++    };
++    const dispose = (o: any) => o.traverse((m: any) => m.geometry?.dispose?.());
++    const clear = () => {
++      for (const d of detail.values()) {root?.remove(d.root); dispose(d.root);}
++      for (const p of [...cellHlod.values(), ...tiles.values()]) {root?.remove(p.mesh); dispose(p.mesh);}
++      detail.clear(); cellHlod.clear(); tiles.clear();
++      if (root) scene.remove(root);
++      root = null;
++    };
++    const add = (o: any) => {root.add(o); ctx.bus.publish(SceneAdded, {root: o});};
++
++    /** 카메라 world 위치(스트림 뿌리는 원점 이동으로 밀리므로 뺀다) */
++    const camWorld = () => {
++      const p = cameraOf!().position;
++      return {x: p.x - (root?.position.x ?? 0), z: p.z - (root?.position.z ?? 0)};
++    };
++
++    function update() {
++      if (!settings.on || !scene || !hasThree() || typeof cameraOf !== 'function') {if (root) clear(); return;}
++      const T = three();
++      if (!root) {root = new T.Group(); root.name = 'stream'; scene.add(root);}
++      const {x, z} = camWorld();
++      const plan = planStream(x, z, settings, skip);
++      // 버리기
++      for (const [k, d] of detail) if (!plan.keep.has(k)) {root.remove(d.root); dispose(d.root); detail.delete(k);}
++      const wantCell = new Set(plan.cellHlod), wantTile = new Set(plan.tiles);
++      for (const [k, p] of cellHlod) if (!wantCell.has(k)) {root.remove(p.mesh); dispose(p.mesh); cellHlod.delete(k);}
++      for (const [k, p] of tiles) if (!wantTile.has(k)) {root.remove(p.mesh); dispose(p.mesh); tiles.delete(k);}
++      // 짓기: 상세(가까운 순, 프레임당 buildsPerFrame), 대리(가까운 순, hlodPerFrame)
++      const t0 = performance.now();
++      let n = 0;
++      for (const k of plan.detail) {
++        if (detail.has(k)) continue;
++        if (n++ >= settings.buildsPerFrame) break;
++        const [cx, cz] = parseKey(k), d = buildCellDetail(cx, cz, settings.cellSize, settings.seed);
++        detail.set(k, d); add(d.root); stat.builds++;
++      }
++      let m = 0;
++      for (const k of plan.cellHlod) {
++        if (cellHlod.has(k)) continue;
++        if (m++ >= settings.hlodPerFrame) break;
++        const [cx, cz] = parseKey(k), mesh = buildProxyMesh([[cx, cz]], settings.cellSize, settings.seed, `stream:hlod:${k}`);
++        cellHlod.set(k, {mesh, bounds: boundsOf([[cx, cz]]), tris: mesh.geometry.attributes.position.count / 3}); add(mesh);
++      }
++      for (const k of plan.tiles) {
++        if (tiles.has(k)) continue;
++        if (m++ >= settings.hlodPerFrame) break;
++        const [tx, tz] = parseKey(k), t = Math.max(1, Math.round(settings.hlodTile)), cells: [number, number][] = [];
++        for (let i = 0; i < t * t; i++) {const cx = tx * t + (i % t), cz = tz * t + Math.floor(i / t); if (!skip(cx, cz)) cells.push([cx, cz]);}
++        const mesh = buildProxyMesh(cells, settings.cellSize, settings.seed, `stream:tile:${k}`);
++        tiles.set(k, {mesh, bounds: boundsOf(cells), tris: mesh.geometry.attributes.position.count / 3}); add(mesh);
++      }
++      const ms = performance.now() - t0;
++      if (n || m) {stat.lastBuildMs = ms; stat.buildMs += ms;}
++      // 보이기: 상세가 지어진 칸은 상세, 아니면 칸 대리. 이번 프레임 가림 결과는 렌더 직전에 다시 정한다.
++      const inDetail = (k: string) => detail.has(k) && plan.keep.has(k);
++      for (const d of detail.values()) d.root.visible = true;
++      for (const [k, p] of cellHlod) p.mesh.visible = !inDetail(k);
++      for (const p of tiles.values()) p.mesh.visible = true;
++    }
++
++    /** 가림 컬링: 가까운 상세 칸의 건물 몸통을 그리고, 보이는 칸·대리 상자를 시험한다. 그림자 패스 뒤, 본 장면 전에 돈다. */
++    function cull(camera: any) {
++      stat.culled = 0;
++      if (!root || !settings.occlusion || !camera) return;
++      const t0 = performance.now(), T = three();
++      camera.updateMatrixWorld?.();
++      root.updateMatrixWorld();
++      const vp = new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(root.matrixWorld);
++      occ.begin(vp.elements);
++      const {x, z} = camWorld();
++      const bodies: [Aabb, number][] = [];
++      for (const d of detail.values()) for (const b of d.occluders) {
++        bodies.push([b, Math.hypot((b.min[0] + b.max[0]) / 2 - x, (b.min[2] + b.max[2]) / 2 - z)]);
++      }
++      bodies.sort((a, b) => a[1] - b[1]);
++      for (let i = 0; i < bodies.length && occ.stats.occluders < settings.maxOccluders; i++) occ.addOccluder(bodies[i][0]);
++      const test = (o: any, b: Aabb) => {if (o.visible && occ.occluded(b)) {o.visible = false; stat.culled++;}};
++      for (const d of detail.values()) test(d.root, d.bounds);
++      for (const p of cellHlod.values()) test(p.mesh, p.bounds);
++      for (const p of tiles.values()) test(p.mesh, p.bounds);
++      stat.occlusionMs = performance.now() - t0;
++    }
++
++    const pre = host.pipeline?.addPrePass?.('stream.occlusion', (camera: any) => cull(camera));
++    ctx.addSystem({name: 'stream.update', phase: 'simulate', run() {
++      update();
++      // 파이프라인이 없으면(시험 등) 여기서 가림을 정한다
++      if (!pre && root && typeof cameraOf === 'function') cull(cameraOf());
++    }});
++
++    const status = () => {
++      let tris = 0, draws = 0, visibleTris = 0;
++      const count = (o: any, t: number) => {tris += t; if (o.visible) {draws += o.isMesh ? 1 : o.children.length; visibleTris += t;}};
++      for (const d of detail.values()) count(d.root, d.tris);
++      for (const p of [...cellHlod.values(), ...tiles.values()]) count(p.mesh, p.tris);
++      return {
++        ...settings, detailCells: detail.size, hlodCells: cellHlod.size, hlodTiles: tiles.size,
++        drawCalls: draws, tris: Math.round(tris), visibleTris: Math.round(visibleTris),
++        builds: stat.builds, lastBuildMs: +stat.lastBuildMs.toFixed(2), totalBuildMs: +stat.buildMs.toFixed(1),
++        occlusion: {...occ.stats, culled: stat.culled, ms: +stat.occlusionMs.toFixed(3)},
++      };
++    };
++    ctx.addCommand({
++      name: 'stream.get', title: '스트리밍 상태', readonly: true, schema: emptyObject,
++      description: '설정, 상세 칸·대리 칸·대리 타일 수, 그리는 메시 수와 삼각형 수, 짓기 시간, 가림 컬링(가리개·시험·가려진 수, ms).',
++      run: () => ({result: status()}),
++    });
++    ctx.addCommand({
++      name: 'stream.set', title: '스트리밍 설정',
++      description: '시험장 둘레 도시 스트리밍을 켜고 끄거나 칸 크기, 상세·대리 반경, 버리기 여유, 대리 타일, 프레임당 짓기 수, 가림 컬링, 가리개 수, 시드를 바꾼다. 칸 크기나 시드를 바꾸면 다시 짓는다. 준 값만 바꾼다. 되돌릴 수 있다.',
++      schema: streamSchema,
++      coalesce: () => 'stream',
++      run(next: Partial<StreamSettings>) {
++        const prev = {...settings};
++        const apply = (s: StreamSettings) => {
++          const rebuild = s.cellSize !== settings.cellSize || s.seed !== settings.seed || s.hlodTile !== settings.hlodTile;
++          settings = s;
++          if (rebuild) clear();
++        };
++        apply({...settings, ...next});
++        return {result: status(), undo: () => apply(prev)};
++      },
++    });
++    ctx.addPanel({id: 'stream.panel', title: '스트리밍', mount(el, api) {
++      const info = h('pre', {class: 'prism-pre'});
++      const show = () => {info.textContent = JSON.stringify(status(), null, 1);};
++      const form = buildForm(streamSchema, {...settings} as Record<string, unknown>, v => {api.execute('stream.set', v); show();});
++      const refresh = h('button', {}, '상태 새로고침');
++      refresh.addEventListener('click', show);
++      show();
++      el.append(form.el, refresh, info);
++    }});
++    return () => {pre?.(); clear();};
++  },
++});
+diff --git a/plugins/prism.stream/plugin.json b/plugins/prism.stream/plugin.json
+new file mode 100644
+index 0000000..45c57fa
+--- /dev/null
++++ b/plugins/prism.stream/plugin.json
+@@ -0,0 +1,37 @@
++{
++  "name": "prism.stream",
++  "version": "0.1.0",
++  "engineApi": "^1.0.0",
++  "description": "월드 스트리밍: 카메라 둘레 칸을 가까운 순서로 짓고 버린다. 먼 곳은 HLOD 대리 상자, 가려진 칸은 소프트웨어 가림 컬링으로 뺀다",
++  "dependsOn": {},
++  "components": [],
++  "systems": [
++    {
++      "name": "stream.update",
++      "phase": "simulate",
++      "reads": [],
++      "writes": []
++    }
++  ],
++  "topics": {
++    "publishes": [
++      "scene/added"
++    ],
++    "subscribes": []
++  },
++  "services": {
++    "provides": [],
++    "uses": []
++  },
++  "commands": [
++    "stream.get",
++    "stream.set"
++  ],
++  "editorPanels": [
++    "stream.panel"
++  ],
++  "mcpTools": [
++    "stream_get",
++    "stream_set"
++  ]
++}
+diff --git a/tests/browser/stream.spec.mjs b/tests/browser/stream.spec.mjs
+new file mode 100644
+index 0000000..f188b55
+--- /dev/null
++++ b/tests/browser/stream.spec.mjs
+@@ -0,0 +1,64 @@
++// 월드 스트리밍을 실제 WebGL2에서 검사한다: 두 three 버전, 시험장 둘레 도시가 그려지고, 가림 컬링을 켜도 화면이 같다.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 6) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++/** 더 지을 칸이 없을 때까지 기다린다 */
++async function streamed(page) {
++  let last = -1;
++  for (let i = 0; i < 60; i++) {
++    await settle(page, 4);
++    const b = (await exec(page, 'stream.get')).result.builds;
++    if (b === last) return;
++    last = b;
++  }
++}
++const draws = page => page.evaluate(() => {const s = globalThis.prism.pipeline.snapshot(); return {calls: s.passes.scene.calls, tris: s.passes.scene.triangles};});
++
++for (const ver of ['latest', 'r128']) {
++  test(`스트리밍 도시가 ${ver}에서 오류 없이 그려지고 PrismMaterial로 바뀐다`, async ({page}, testInfo) => {
++    const errors = await openDemo(page, `shot=street&time=day&orbit=0&mat=prism&hdr=1&stream=1${ver === 'r128' ? '&three=r128' : ''}`);
++    await streamed(page);
++    const st = (await exec(page, 'stream.get')).result;
++    expect(st.detailCells).toBeGreaterThan(10);
++    expect(st.hlodTiles).toBeGreaterThan(0);
++    const prismSolids = await page.evaluate(() => {
++      let all = 0, prism = 0;
++      globalThis.prism.scene.getObjectByName('stream').traverse(o => {if (o.name === 'stream:solid') {all++; if (o.material.userData.prism) prism++;}});
++      return {all, prism};
++    });
++    expect(prismSolids.prism).toBe(prismSolids.all);
++    const on = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`stream-${ver}.png`)});
++    await exec(page, 'stream.set', {on: false});
++    await settle(page);
++    const d = diff(on, await canvasPixels(page));
++    console.log(`${ver} 스트리밍 켬 대 끔: 평균차 ${d.mean.toFixed(2)}; 상세 ${st.detailCells}칸, 대리 ${st.hlodCells}칸 + ${st.hlodTiles}타일, 메시 ${st.drawCalls}, 삼각형 ${st.tris}, 짓기 마지막 ${st.lastBuildMs}ms`);
++    expect(d.mean).toBeGreaterThan(0.3);
++    expectNoErrors(errors);
++  });
++}
++
++test('도시 안 거리 눈높이에서 가림 컬링을 켜도 화면이 같고 그리는 양이 준다', async ({page}, testInfo) => {
++  const errors = await openDemo(page, 'shot=street&time=day&orbit=0&mat=prism&hdr=1&stream=1');
++  await page.evaluate(() => {const c = globalThis.prism.camera; c.position.set(300, 1.7, 420); c.lookAt(300, 4, 0);});
++  await streamed(page);
++  await settle(page, 10);
++  const st = (await exec(page, 'stream.get')).result;
++  const on = await canvasPixels(page), dOn = await draws(page);
++  await page.screenshot({path: testInfo.outputPath('stream-occlusion.png')});
++  await exec(page, 'stream.set', {occlusion: false});
++  await settle(page, 10);
++  const off = await canvasPixels(page), dOff = await draws(page);
++  const d = diff(on, off);
++  console.log(`가림 컬링: 가리개 ${st.occlusion.occluders}, 시험 ${st.occlusion.tests}, 가려짐 ${st.occlusion.occluded}, ${st.occlusion.ms}ms; 그리기 ${dOn.calls}/${dOff.calls}, 삼각형 ${dOn.tris}/${dOff.tris}; 화면 평균차 ${d.mean.toFixed(3)}, 다른 픽셀 ${(d.badRatio * 100).toFixed(2)}%`);
++  expect(st.occlusion.occluded).toBeGreaterThan(0);
++  expect(dOn.tris).toBeLessThan(dOff.tris);
++  expect(d.mean).toBeLessThan(0.3);
++  expect(d.badRatio).toBeLessThan(0.005);
++  expectNoErrors(errors);
++});
+diff --git a/tests/stream.test.mjs b/tests/stream.test.mjs
+new file mode 100644
+index 0000000..90a91be
+--- /dev/null
++++ b/tests/stream.test.mjs
+@@ -0,0 +1,168 @@
++import * as THREE from 'three';
++import * as THREE128 from 'three-r128';
++import {describe, expect, it} from 'vitest';
++import {useThree} from '../gfx/three-compat.ts';
++import {defaultStream, planStream, cellDistance, parseKey} from '../world/stream.ts';
++import {OcclusionBuffer, convexHull} from '../world/occlusion.ts';
++import {cellLots, lotBody, buildCellDetail} from '../world/stream-city.ts';
++import {createEngine} from '../kernel/index.ts';
++import {builtinPlugins} from '../plugins/index.ts';
++
++describe('스트리밍 계획', () => {
++  const s = {...defaultStream(), on: true, detailRadius: 200, hysteresis: 40, hlodRadius: 900, hlodTile: 4};
++  const skip = (cx, cz) => cx >= -2 && cx <= 1 && cz >= -2 && cz <= 1;
++  it('상세 칸은 가까운 순이고 반경 안이며, 남길 칸은 상세 칸을 모두 품는다', () => {
++    const p = planStream(37, -410, s, skip);
++    expect(p.detail.length).toBeGreaterThan(20);
++    const d = p.detail.map(k => cellDistance(...parseKey(k), 37, -410, 60));
++    for (let i = 1; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1]);
++    expect(Math.max(...d)).toBeLessThanOrEqual(200);
++    for (const k of p.detail) {expect(p.keep.has(k)).toBe(true); expect(p.cellHlod).toContain(k);}
++    for (const k of p.keep) expect(cellDistance(...parseKey(k), 37, -410, 60)).toBeLessThanOrEqual(240);
++  });
++  it('시험장 자리는 비우고, 먼 타일은 상세 칸과 겹치지 않는다', () => {
++    const p = planStream(0, 0, s, skip);
++    for (const k of p.detail) expect(skip(...parseKey(k))).toBe(false);
++    for (const k of p.tiles) {
++      const [tx, tz] = parseKey(k);
++      for (let i = 0; i < 16; i++) expect(p.keep.has(`${tx * 4 + (i % 4)},${tz * 4 + Math.floor(i / 4)}`)).toBe(false);
++    }
++    expect(p.tiles.length).toBeGreaterThan(10);
++  });
++});
++
++function camera(T, pos, target, aspect = 2) {
++  const c = new T.PerspectiveCamera(60, aspect, 0.5, 3000);
++  c.position.set(...pos);
++  c.lookAt(...target);
++  c.updateMatrixWorld();
++  return c;
++}
++const vpOf = (T, c) => new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements;
++
++// 광선이 상자를 지나는 구간 [t0, t1](없으면 null)
++function rayBox(o, d, b) {
++  let t0 = 0, t1 = Infinity;
++  for (let k = 0; k < 3; k++) {
++    if (Math.abs(d[k]) < 1e-12) {if (o[k] < b.min[k] || o[k] > b.max[k]) return null; continue;}
++    let a = (b.min[k] - o[k]) / d[k], c = (b.max[k] - o[k]) / d[k];
++    if (a > c) [a, c] = [c, a];
++    t0 = Math.max(t0, a); t1 = Math.min(t1, c);
++    if (t0 > t1) return null;
++  }
++  return [t0, t1];
++}
++
++describe('가림 버퍼', () => {
++  it('볼록 껍질은 반시계이고 안쪽 점을 뺀다', () => {
++    const h = convexHull([[0, 0], [2, 0], [1, 1], [2, 2], [0, 2]]);
++    expect(h).toHaveLength(4);
++    let area = 0;
++    for (let i = 0; i < h.length; i++) {const [a, b] = [h[i], h[(i + 1) % h.length]]; area += a[0] * b[1] - b[0] * a[1];}
++    expect(area).toBeGreaterThan(0);
++  });
++  it('벽 뒤 상자는 가려지고, 옆·앞·위로 삐져나온 상자는 아니다', () => {
++    const c = camera(THREE, [0, 2, 0], [0, 2, -1]), o = new OcclusionBuffer();
++    o.begin(vpOf(THREE, c));
++    expect(o.addOccluder({min: [-3, 0, -12], max: [3, 4, -10]})).toBe(true);
++    expect(o.occluded({min: [-2, 0, -30], max: [2, 5, -26]})).toBe(true);
++    expect(o.occluded({min: [20, 0, -60], max: [24, 5, -56]})).toBe(false);
++    expect(o.occluded({min: [-1, 0, -8], max: [1, 2, -6]})).toBe(false);
++    expect(o.occluded({min: [-2, 10, -32], max: [2, 14, -28]})).toBe(false);
++    // 카메라 뒤를 가로지르는 상자는 가리개가 못 되고 시험도 안 가린다
++    expect(o.addOccluder({min: [-5, 0, -5], max: [5, 5, 5]})).toBe(false);
++    expect(o.occluded({min: [-5, 0, -5], max: [5, 5, 5]})).toBe(false);
++  });
++  it('보수적이다: 가려졌다고 한 상자의 어느 점도 카메라에서 곧장 보이지 않는다', () => {
++    let seed = 7;
++    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
++    let occludedCount = 0;
++    for (let trial = 0; trial < 30; trial++) {
++      const cam = [rnd() * 40 - 20, 1 + rnd() * 6, rnd() * 40 - 20];
++      const c = camera(THREE, cam, [rnd() * 200 - 100, 2, rnd() * 200 - 100]), o = new OcclusionBuffer();
++      o.begin(vpOf(THREE, c));
++      const walls = [];
++      for (let i = 0; i < 25; i++) {
++        const x = rnd() * 200 - 100, z = rnd() * 200 - 100, w = 4 + rnd() * 20, d = 4 + rnd() * 20, h = 4 + rnd() * 30;
++        const b = {min: [x, 0, z], max: [x + w, h, z + d]};
++        if (rayBox(cam, [0, 0, 0], b) || (cam[0] >= x - 1 && cam[0] <= x + w + 1 && cam[2] >= z - 1 && cam[2] <= z + d + 1)) continue;
++        walls.push(b); o.addOccluder(b);
++      }
++      for (let i = 0; i < 60; i++) {
++        const x = rnd() * 300 - 150, z = rnd() * 300 - 150, b = {min: [x, 0, z], max: [x + 3, 1 + rnd() * 8, z + 3]};
++        if (!o.occluded(b)) continue;
++        occludedCount++;
++        // 상자 표면 점 샘플: 카메라에서 그 점까지 가는 길에 벽이 있어야 한다
++        for (let k = 0; k < 64; k++) {
++          const p = [b.min[0] + rnd() * 3, b.min[1] + rnd() * (b.max[1] - b.min[1]), b.min[2] + rnd() * 3];
++          const dir = p.map((v, j) => v - cam[j]);
++          const hit = walls.some(w => {const r = rayBox(cam, dir, w); return r && r[0] < 1;});
++          expect(hit).toBe(true);
++        }
++      }
++    }
++    expect(occludedCount).toBeGreaterThan(20);
++  });
++});
++
++describe('스트리밍 칸 내용', () => {
++  it('같은 칸과 시드면 같은 배치이고, 몸통 상자는 실제 건물 안에 든다', () => {
++    useThree(THREE);
++    expect(cellLots(5, -7, 60, 1)).toEqual(cellLots(5, -7, 60, 1));
++    expect(cellLots(5, -7, 60, 1)).not.toEqual(cellLots(5, -7, 60, 2));
++    const d = buildCellDetail(5, -7, 60, 1);
++    const g = d.root.children[0].geometry;
++    g.computeBoundingBox();
++    for (const b of d.occluders) {
++      expect(b.max[1]).toBeLessThanOrEqual(g.boundingBox.max.y);
++      for (let k = 0; k < 3; k++) expect(b.min[k]).toBeGreaterThanOrEqual(d.bounds.min[k]);
++      expect(b.max[1]).toBeLessThanOrEqual(d.bounds.max[1]);
++    }
++    expect(d.tris).toBeGreaterThan(500);
++  });
++});
++
++describe('prism.stream 플러그인', () => {
++  for (const [name, T] of [['latest', THREE], ['r128', THREE128]]) {
++    it(`${name}: 가까운 순으로 나눠 짓고, 멀어지면 버리고, 가려진 칸을 뺀다`, () => {
++      useThree(T);
++      const scene = new T.Scene(), cam = camera(T, [300, 1.7, 300], [300, 1.7, 0]);
++      const engine = createEngine({plugins: builtinPlugins, host: {scene, camera: () => cam}});
++      const ex = (n, i) => engine.commands.execute(n, i);
++      expect(ex('stream.set', {on: true, detailRadius: 150, hlodRadius: 600, buildsPerFrame: 3}).ok).toBe(true);
++      engine.frame(0);
++      expect(ex('stream.get').result.detailCells).toBe(3);
++      for (let f = 1; f < 40; f++) engine.frame(f * 16);
++      const st = ex('stream.get').result;
++      expect(st.detailCells).toBeGreaterThan(15);
++      expect(st.hlodTiles).toBeGreaterThan(0);
++      expect(scene.getObjectByName('stream')).toBeTruthy();
++      // 거리 눈높이에서 앞 건물이 뒤 칸·대리를 가린다
++      expect(st.occlusion.occluders).toBeGreaterThan(10);
++      expect(st.occlusion.occluded).toBeGreaterThan(0);
++      expect(st.drawCalls).toBeLessThan(st.detailCells * 2 + st.hlodCells + st.hlodTiles);
++      // 멀리 옮기면 예전 칸은 버린다
++      cam.position.set(3000, 1.7, 3000); cam.updateMatrixWorld();
++      for (let f = 40; f < 80; f++) engine.frame(f * 16);
++      const far = ex('stream.get').result;
++      expect(far.detailCells).toBeLessThanOrEqual(st.detailCells + 3);
++      expect(scene.getObjectByName('stream:5,5')).toBeUndefined();
++      ex('history.undo');
++      engine.frame(2000);
++      expect(scene.getObjectByName('stream')).toBeUndefined();
++    });
++  }
++  it('PrismMaterial이 켜져 있으면 나중에 지은 칸도 PrismMaterial로 바뀐다', () => {
++    useThree(THREE);
++    const scene = new THREE.Scene(), cam = camera(THREE, [300, 1.7, 300], [300, 1.7, 0]);
++    const engine = createEngine({plugins: builtinPlugins, host: {scene, camera: () => cam}});
++    const ex = (n, i) => engine.commands.execute(n, i);
++    ex('material.apply', {on: true});
++    ex('stream.set', {on: true, detailRadius: 100, hlodRadius: 300});
++    for (let f = 0; f < 5; f++) engine.frame(f * 16);
++    const solids = [];
++    scene.getObjectByName('stream').traverse(o => {if (o.name === 'stream:solid') solids.push(o);});
++    expect(solids.length).toBeGreaterThan(0);
++    for (const m of solids) expect(m.material.userData.prism).toBe(true);
++  });
++});
+diff --git a/world/occlusion.ts b/world/occlusion.ts
+new file mode 100644
+index 0000000..aa363f3
+--- /dev/null
++++ b/world/occlusion.ts
+@@ -0,0 +1,113 @@
++// 소프트웨어 가림 버퍼: 큰 가리개(건물 몸통 직육면체)를 작은 깊이 버퍼(기본 128×64)에 그리고, 물체의 경계 상자가
++// 그 뒤에 완전히 숨었는지 본다. CPU에서 그 프레임 카메라로 바로 하므로 GPU 질의처럼 한 프레임 늦지 않다.
++// 보수적이다: 가리개는 투영한 볼록 껍질 안에 "통째로" 들어간 픽셀만 칠하고 깊이는 상자의 가장 먼 꼭짓점 값으로 둔다.
++// 시험할 물체는 상자가 닿는 픽셀 전부가 그보다 앞에 칠해져 있어야 가려졌다고 본다. 그래서 보이는 것을 숨기지 않는다.
++// three 없이 순수하다(행렬은 three의 열 우선 elements 배열 16개).
++
++export type Vec3 = readonly [number, number, number];
++export interface Aabb {min: Vec3; max: Vec3}
++
++export class OcclusionBuffer {
++  readonly depth: Float32Array;
++  private m: ArrayLike<number> = new Float64Array(16);
++  /** 이번 프레임에 그린 가리개 수, 시험한 상자 수, 가려진 상자 수 */
++  stats = {occluders: 0, tests: 0, occluded: 0};
++
++  constructor(readonly width = 128, readonly height = 64) {
++    this.depth = new Float32Array(width * height).fill(1);
++  }
++
++  /** viewProj: 투영 × 시점 행렬(열 우선 16개) */
++  begin(viewProj: ArrayLike<number>): void {
++    this.m = viewProj;
++    this.depth.fill(1);
++    this.stats = {occluders: 0, tests: 0, occluded: 0};
++  }
++
++  /** 상자 꼭짓점 8개를 화면 좌표(픽셀)와 NDC 깊이로. 하나라도 가까운 면 뒤면 null. */
++  private corners(b: Aabb): number[] | null {
++    const m = this.m, out: number[] = [];
++    for (let i = 0; i < 8; i++) {
++      const x = i & 1 ? b.max[0] : b.min[0], y = i & 2 ? b.max[1] : b.min[1], z = i & 4 ? b.max[2] : b.min[2];
++      const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
++      if (cw < 1e-3) return null;
++      const cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13], cz = m[2] * x + m[6] * y + m[10] * z + m[14];
++      out.push((cx / cw * 0.5 + 0.5) * this.width, (cy / cw * 0.5 + 0.5) * this.height, cz / cw);
++    }
++    return out;
++  }
++
++  /** 가리개 하나를 그린다. 그렸으면 true(카메라 앞을 가로지르면 그리지 않는다). */
++  addOccluder(b: Aabb): boolean {
++    const c = this.corners(b);
++    if (!c) return false;
++    let far = -Infinity;
++    const pts: [number, number][] = [];
++    for (let i = 0; i < 8; i++) {pts.push([c[i * 3], c[i * 3 + 1]]); far = Math.max(far, c[i * 3 + 2]);}
++    if (far > 1) return false;
++    const hull = convexHull(pts);
++    if (hull.length < 3) return false;
++    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
++    for (const [x, y] of hull) {x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);}
++    const px0 = Math.max(0, Math.ceil(x0)), py0 = Math.max(0, Math.ceil(y0));
++    const px1 = Math.min(this.width, Math.floor(x1)), py1 = Math.min(this.height, Math.floor(y1));
++    // 껍질은 반시계. 변마다 (a, b) → 안쪽이면 cross ≥ 0. 픽셀 네 모서리가 모두 안이면 통째로 덮인 것.
++    const n = hull.length;
++    for (let py = py0; py < py1; py++) {
++      for (let px = px0; px < px1; px++) {
++        let inside = true;
++        for (let k = 0; k < n && inside; k++) {
++          const [ax, ay] = hull[k], [bx, by] = hull[(k + 1) % n], ex = bx - ax, ey = by - ay;
++          for (let q = 0; q < 4; q++) {
++            const qx = px + (q & 1), qy = py + (q >> 1);
++            if (ex * (qy - ay) - ey * (qx - ax) < 0) {inside = false; break;}
++          }
++        }
++        if (!inside) continue;
++        const i = py * this.width + px;
++        if (far < this.depth[i]) this.depth[i] = far;
++      }
++    }
++    this.stats.occluders++;
++    return true;
++  }
++
++  /** 상자가 이미 그린 가리개들 뒤에 완전히 숨었으면 true. 화면 밖이거나 카메라에 걸치면 false(판단은 절두체 컬링에 맡긴다). */
++  occluded(b: Aabb): boolean {
++    this.stats.tests++;
++    const c = this.corners(b);
++    if (!c) return false;
++    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, near = Infinity;
++    for (let i = 0; i < 8; i++) {
++      x0 = Math.min(x0, c[i * 3]); x1 = Math.max(x1, c[i * 3]);
++      y0 = Math.min(y0, c[i * 3 + 1]); y1 = Math.max(y1, c[i * 3 + 1]);
++      near = Math.min(near, c[i * 3 + 2]);
++    }
++    const px0 = Math.max(0, Math.floor(x0)), py0 = Math.max(0, Math.floor(y0));
++    const px1 = Math.min(this.width, Math.ceil(x1)), py1 = Math.min(this.height, Math.ceil(y1));
++    if (px0 >= px1 || py0 >= py1) return false;
++    for (let py = py0; py < py1; py++) {
++      for (let px = px0; px < px1; px++) if (this.depth[py * this.width + px] >= near) return false;
++    }
++    this.stats.occluded++;
++    return true;
++  }
++}
++
++/** 2D 볼록 껍질(반시계, 단조 사슬) */
++export function convexHull(points: [number, number][]): [number, number][] {
++  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
++  if (p.length < 3) return p;
++  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
++  const lower: [number, number][] = [], upper: [number, number][] = [];
++  for (const q of p) {
++    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
++    lower.push(q);
++  }
++  for (let i = p.length - 1; i >= 0; i--) {
++    const q = p[i];
++    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
++    upper.push(q);
++  }
++  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
++}
+diff --git a/world/stream-city.ts b/world/stream-city.ts
+new file mode 100644
+index 0000000..f3515f3
+--- /dev/null
++++ b/world/stream-city.ts
+@@ -0,0 +1,87 @@
++// 스트리밍 칸 내용: 시험장과 같은 블록(48m 블록 + 12m 길)에 시드로 고른 건물 4채와 가로등 4개.
++// 상세(실제 건물 메시), 대리(건물마다 몸통 상자 하나, HLOD), 가리개(건물 몸통 상자, 가림 컬링용)를 같은 배치에서 만든다.
++import {three} from '../gfx/three-compat.js';
++import {CITY, NEUTRAL} from '../kit/palette.js';
++import {box} from '../kit/prim.js';
++import {buildingParams, sampleBuilding, sampleLamp} from '../kit/samples.js';
++import {glowMat, lowMat, mergePlaced, type Placed} from '../kit/merge.js';
++import {mulberry32, pick} from '../kit/rng.js';
++import type {Aabb} from './occlusion.js';
++
++export interface Lot {seed: number; x: number; z: number; ry: number; s: number}
++
++/** 칸 시드(정수) */
++export function cellSeed(cx: number, cz: number, seed: number): number {
++  let h = (Math.imul(cx | 0, 73856093) ^ Math.imul(cz | 0, 19349663) ^ Math.imul(seed | 0, 83492791)) >>> 0;
++  h = Math.imul(h ^ (h >>> 16), 2246822507) >>> 0;
++  return (h ^ (h >>> 13)) >>> 0;
++}
++
++/** 칸의 건물 배치(world 좌표). 같은 칸·시드 → 같은 배치. */
++export function cellLots(cx: number, cz: number, size: number, seed: number): Lot[] {
++  const r = mulberry32(cellSeed(cx, cz, seed)), x0 = (cx + 0.5) * size, z0 = (cz + 0.5) * size, block = size * 0.8;
++  const lots: Lot[] = [];
++  for (let i = 0; i < 4; i++) {
++    const ox = (i % 2 ? 1 : -1) * block / 4, oz = (i < 2 ? 1 : -1) * block / 4;
++    const s = r() < 0.08 ? 1.8 : 1 + r() * 0.3;
++    lots.push({seed: Math.floor(r() * 1e6), x: x0 + ox, z: z0 + oz, ry: pick(r, [0, Math.PI / 2, Math.PI, -Math.PI / 2]), s});
++  }
++  return lots;
++}
++
++/** 몸통 상자(world). ry가 90도 배수라 가로·세로만 바꾼다. 조금 줄여 모양 안에 들게 한다. */
++export function lotBody(l: Lot): Aabb {
++  const p = buildingParams(l.seed), turned = Math.abs(Math.sin(l.ry)) > 0.5;
++  const hw = (turned ? p.d : p.w) / 2 * l.s - 0.05, hd = (turned ? p.w : p.d) / 2 * l.s - 0.05;
++  return {min: [l.x - hw, 0.35, l.z - hd], max: [l.x + hw, p.h * l.s - 0.05, l.z + hd]};
++}
++
++export interface CellDetail {root: any; occluders: Aabb[]; bounds: Aabb; tris: number}
++
++/** 상세 칸: 바닥·블록·건물·가로등을 메시 2개(조명 받는 면, 빛나는 면)로 합친다. */
++export function buildCellDetail(cx: number, cz: number, size: number, seed: number): CellDetail {
++  const T = three(), x0 = (cx + 0.5) * size, z0 = (cz + 0.5) * size, block = size * 0.8;
++  const solids: Placed[] = [{g: box(size, 0.5, size, CITY.asphalt, x0, -0.5, z0)}, {g: box(block, 0.3, block, NEUTRAL.ash, x0, 0, z0)}];
++  const glows: Placed[] = [], occluders: Aabb[] = [];
++  let top = 1;
++  for (const l of cellLots(cx, cz, size, seed)) {
++    const p = sampleBuilding(l.seed);
++    solids.push({g: p.solid, x: l.x, z: l.z, ry: l.ry, s: l.s});
++    if (p.glow) glows.push({g: p.glow, x: l.x, z: l.z, ry: l.ry, s: l.s});
++    const b = lotBody(l);
++    occluders.push(b);
++    top = Math.max(top, b.max[1] + 9 * l.s);
++  }
++  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
++    const lamp = sampleLamp();
++    solids.push({g: lamp.solid, x: x0 + lx * (block / 2 + 2), z: z0 + lz * (block / 2 + 2)});
++    if (lamp.glow) glows.push({g: lamp.glow, x: x0 + lx * (block / 2 + 2), z: z0 + lz * (block / 2 + 2)});
++  }
++  const root = new T.Group();
++  root.name = `stream:${cx},${cz}`;
++  const solid = new T.Mesh(mergePlaced(solids), lowMat()), glow = new T.Mesh(mergePlaced(glows), glowMat());
++  solid.name = 'stream:solid'; glow.name = 'stream:glow';
++  root.add(solid, glow);
++  const tris = (solid.geometry.attributes.position.count + glow.geometry.attributes.position.count) / 3;
++  return {root, occluders, bounds: {min: [cx * size, -0.5, cz * size], max: [(cx + 1) * size, top, (cz + 1) * size]}, tris};
++}
++
++/** 대리 상자들: 블록 판 1 + 건물마다 몸통(지붕 높이까지) 1. 상자당 12 삼각형. */
++export function cellProxies(cx: number, cz: number, size: number, seed: number): Placed[] {
++  const x0 = (cx + 0.5) * size, z0 = (cz + 0.5) * size, block = size * 0.8;
++  const out: Placed[] = [{g: box(block, 0.3, block, NEUTRAL.ash), x: x0, z: z0}];
++  for (const l of cellLots(cx, cz, size, seed)) {
++    const p = buildingParams(l.seed), roof = p.roof === 'flat' ? 0.6 : p.roof === 'gable' ? 1.5 : 4;
++    out.push({g: box(p.w, p.h + roof, p.d, p.wall), x: l.x, z: l.z, ry: l.ry, s: l.s});
++  }
++  return out;
++}
++
++/** 대리 메시 하나(칸 하나 또는 타일 하나의 칸들) */
++export function buildProxyMesh(cells: [number, number][], size: number, seed: number, name: string): any {
++  const T = three(), placed: Placed[] = [];
++  for (const [cx, cz] of cells) placed.push(...cellProxies(cx, cz, size, seed));
++  const mesh = new T.Mesh(mergePlaced(placed), lowMat());
++  mesh.name = name;
++  return mesh;
++}
+diff --git a/world/stream.ts b/world/stream.ts
+new file mode 100644
+index 0000000..23ac1c2
+--- /dev/null
++++ b/world/stream.ts
+@@ -0,0 +1,90 @@
++// 월드 스트리밍 계획(순수): 카메라 주변 칸을 가까운 순서로 상세하게 짓고, 멀어진 칸은 히스테리시스를 두고 버린다.
++// 상세 반경 밖은 HLOD(건물 대리 상자)로 보인다. 가까운 타일은 칸별 대리, 먼 타일(tile×tile 칸)은 한 메시로 합친 대리.
++// three 없이 계산만 한다. 실제 짓기·버리기는 prism.stream이 한다.
++
++export interface StreamSettings {
++  on: boolean;
++  /** 칸 한 변(m). 시험장 블록(48m) + 길(12m) = 60 */
++  cellSize: number;
++  /** 이 거리 안 칸은 상세하게 */
++  detailRadius: number;
++  /** 상세 칸을 버리기 전 여유 거리 */
++  hysteresis: number;
++  /** 이 거리 안은 대리 상자로 보인다 */
++  hlodRadius: number;
++  /** 먼 대리를 합치는 타일 한 변(칸 수) */
++  hlodTile: number;
++  /** 프레임마다 지을 상세 칸 수 */
++  buildsPerFrame: number;
++  /** 프레임마다 지을 대리(칸 또는 타일) 수 */
++  hlodPerFrame: number;
++  /** 소프트웨어 가림 컬링 */
++  occlusion: boolean;
++  /** 프레임마다 그릴 가리개(가까운 건물 몸통) 수 */
++  maxOccluders: number;
++  /** 시드 */
++  seed: number;
++}
++
++export const defaultStream = (): StreamSettings => ({
++  on: false, cellSize: 60, detailRadius: 300, hysteresis: 45, hlodRadius: 1500, hlodTile: 4,
++  buildsPerFrame: 2, hlodPerFrame: 4, occlusion: true, maxOccluders: 48, seed: 1,
++});
++
++export const cellKey = (cx: number, cz: number) => `${cx},${cz}`;
++export const parseKey = (k: string): [number, number] => k.split(',').map(Number) as [number, number];
++
++/** 칸 가운데까지 거리 */
++export function cellDistance(cx: number, cz: number, x: number, z: number, size: number): number {
++  return Math.hypot((cx + 0.5) * size - x, (cz + 0.5) * size - z);
++}
++
++/** 사각형(타일)에서 점까지 가장 가까운 거리 */
++export function rectDistance(x0: number, z0: number, x1: number, z1: number, x: number, z: number): number {
++  const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
++  return Math.hypot(dx, dz);
++}
++
++export interface StreamPlan {
++  /** 상세하게 보여야 할 칸(가까운 순) */
++  detail: string[];
++  /** 이미 지었다면 남겨 둘 칸(상세 반경 + 여유) */
++  keep: Set<string>;
++  /** 칸별 대리로 보일 칸(가까운 타일 안, 상세 반경 밖이거나 아직 안 지은 칸 후보) */
++  cellHlod: string[];
++  /** 합친 대리로 보일 타일 */
++  tiles: string[];
++}
++
++/**
++ * 카메라 world 위치(x, z)에서 계획을 세운다. skip(cx, cz)가 true인 칸은 비운다(시험장 자리 등).
++ * 타일은 가장 가까운 점이 상세 반경 + 여유보다 멀면 합친 대리로 보이고, 아니면 칸마다 대리를 쓴다(그 안의 칸이 상세로 바뀔 수 있으니).
++ */
++export function planStream(x: number, z: number, s: StreamSettings, skip: (cx: number, cz: number) => boolean = () => false): StreamPlan {
++  const size = s.cellSize, keepR = s.detailRadius + s.hysteresis;
++  const detail: [string, number][] = [], keep = new Set<string>(), cellHlod: [string, number][] = [], tiles: [string, number][] = [];
++  const t = Math.max(1, Math.round(s.hlodTile)), tsz = t * size;
++  const r = Math.ceil(s.hlodRadius / tsz) + 1, tcx = Math.floor(x / tsz), tcz = Math.floor(z / tsz);
++  for (let tz = tcz - r; tz <= tcz + r; tz++) for (let tx = tcx - r; tx <= tcx + r; tx++) {
++    const near = rectDistance(tx * tsz, tz * tsz, (tx + 1) * tsz, (tz + 1) * tsz, x, z);
++    if (near > s.hlodRadius) continue;
++    const far = near > keepR;
++    if (far) {
++      // 비어 있는 타일(모두 skip)은 건너뛴다
++      let any = false;
++      for (let k = 0; k < t * t && !any; k++) any = !skip(tx * t + (k % t), tz * t + Math.floor(k / t));
++      if (any) tiles.push([cellKey(tx, tz), near]);
++      continue;
++    }
++    for (let k = 0; k < t * t; k++) {
++      const cx = tx * t + (k % t), cz = tz * t + Math.floor(k / t);
++      if (skip(cx, cz)) continue;
++      const d = cellDistance(cx, cz, x, z, size), key = cellKey(cx, cz);
++      if (d <= s.detailRadius) detail.push([key, d]);
++      if (d <= keepR) keep.add(key);
++      if (d <= s.hlodRadius) cellHlod.push([key, d]);
++    }
++  }
++  const byDist = (a: [string, number], b: [string, number]) => a[1] - b[1];
++  return {detail: detail.sort(byDist).map(e => e[0]), keep, cellHlod: cellHlod.sort(byDist).map(e => e[0]), tiles: tiles.sort(byDist).map(e => e[0])};
++}
+diff --git a/world/topics.ts b/world/topics.ts
+new file mode 100644
+index 0000000..cdc0c92
+--- /dev/null
++++ b/world/topics.ts
+@@ -0,0 +1,5 @@
++// 장면 토픽: 플러그인이 장면에 메시를 더하면 알린다. 재질(PrismMaterial)·유리처럼 장면 전체를 한 번 바꾸는 플러그인이
++// 나중에 들어온 메시도 같은 모양으로 바꾸게 한다(스트리밍 칸 등).
++import {defineTopic} from '../kernel/index.js';
++
++export const SceneAdded = defineTopic<{root: any}>('scene/added');
+-- 
+2.43.0
+

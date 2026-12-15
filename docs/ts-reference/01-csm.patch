@@ -1,0 +1,927 @@
+From 5fd5510b473a91abeb2f0f041fbce28e0692e80e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 03:05:10 +0000
+Subject: [PATCH 1/9] =?UTF-8?q?feat:=20=EC=BA=90=EC=8A=A4=EC=BC=80?=
+ =?UTF-8?q?=EC=9D=B4=EB=93=9C=20=EA=B7=B8=EB=A6=BC=EC=9E=90(2=EB=8B=A8?=
+ =?UTF-8?q?=EA=B3=84=202:=20CSM=20=EC=95=84=ED=8B=80=EB=9D=BC=EC=8A=A4,=20?=
+ =?UTF-8?q?=ED=85=8D=EC=85=80=20=EB=A7=9E=EC=B6=A4,=20=EC=8C=8D=EC=84=A0?=
+ =?UTF-8?q?=ED=98=95=20PCF,=20=EC=A1=B0=EA=B0=81=20=EA=B2=BD=EA=B3=84=20?=
+ =?UTF-8?q?=EC=84=9E=EA=B8=B0)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+prism.shadows: 카메라 앞을 2~4 조각으로 나눠 해 방향 깊이 지도를 아틀라스 한 장에 그리고 PrismMaterial이 읽는다.
+경계 구로 조각 크기를 고정하고 중심을 빛 공간 텍셀에 맞춰 반짝임을 없앤다. 4×4 쌍선형 PCF, 법선 밀기, 조각 경계 섞기.
+파이프라인에 본 장면 전 패스(addPrePass)를 더했다. 명령 shadows.get/set, 에디터 패널, MCP 도구, 디버그 보기 cascade.
+렌더 경로 pbr이 품질 프로필에 맞춰 켠다(desktop 4×2048 250m, mobile 2×1024 120m).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                         |   9 +-
+ gfx/pipeline.ts                   |  10 +-
+ gfx/prism-material.ts             |  13 +-
+ gfx/shadows/csm-math.ts           | 105 +++++++++++++
+ gfx/shadows/csm.ts                | 244 ++++++++++++++++++++++++++++++
+ plugins/index.ts                  |   3 +-
+ plugins/prism.render/index.ts     |  15 +-
+ plugins/prism.render/plugin.json  |   3 +-
+ plugins/prism.shadows/index.ts    |  79 ++++++++++
+ plugins/prism.shadows/plugin.json |  28 ++++
+ tests/browser/csm.spec.mjs        |  52 +++++++
+ tests/gfx/csm.test.mjs            | 109 +++++++++++++
+ tests/render-path.test.mjs        |   4 +
+ 13 files changed, 662 insertions(+), 12 deletions(-)
+ create mode 100644 gfx/shadows/csm-math.ts
+ create mode 100644 gfx/shadows/csm.ts
+ create mode 100644 plugins/prism.shadows/index.ts
+ create mode 100644 plugins/prism.shadows/plugin.json
+ create mode 100644 tests/browser/csm.spec.mjs
+ create mode 100644 tests/gfx/csm.test.mjs
+
+diff --git a/README.md b/README.md
+index a681847..3d72d69 100644
+--- a/README.md
++++ b/README.md
+@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ // requestAnimationFrame 안에서: engine.frame(now)
+ ```
+ 
+-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?taa=1` TAA(HDR 켰을 때), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께).
++주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?taa=1` TAA(HDR 켰을 때), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께), `?csm=1` 캐스케이드 그림자(`?mat=prism`과 함께).
+ 
+ ## MCP로 에이전트 붙이기
+ 
+@@ -56,6 +56,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ | prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
+ | prism.render | `render_getPath`, `render_setPath`(classic, pbr: 품질 프로필에 맞춰 효과를 한꺼번에 켜고 끈다) |
+ | prism.lights | `lights_status`, `lights_list`, `lights_add`, `lights_clear`, `lights_fromGlow`(빛나는 메시에서 광원 뽑기), `lights_setNight`(밤 배율 자동·수동) |
++| prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값) |
+ | prism.env | `env_get`, `env_set`, `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
+ | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+ | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
+@@ -79,12 +80,16 @@ HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레
+ 
+ ## 렌더링: 렌더 경로
+ 
+-`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광, 밤 조명, TAA를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA와 밤 조명 1024개, mobile은 TAA 대신 FXAA와 밤 조명 256개, power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
++`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광, 밤 조명, 캐스케이드 그림자, TAA를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
+ 
+ ## 렌더링: 밤 조명
+ 
+ 가로등 머리, 창문, 네온처럼 빛나는 정점색 메시를 3m 칸으로 묶어 칸마다 점광원 하나(무게중심, 평균 색)를 둔다(`lights_fromGlow`). 손으로 더할 수도 있다(`lights_add`). 광원은 최대 1024개이고, 월드 XZ 격자(기본 16m 칸, 한 축 최대 128칸)에 칸마다 16개까지 담아 텍스처 두 장으로 PrismMaterial에 넘긴다. 픽셀은 자기 칸의 광원만 돌아서 광원 수가 늘어도 비용이 칸당 16개로 묶인다. 칸이 넘치면 칸 중심에서 가깝고 밝은 것부터 남기고 빠진 수를 `lights_status`가 알려 준다. 감쇠는 반경에서 0이 되는 창 함수(UE4와 같은 꼴)다. 밤 배율은 자동이면 하늘·안개 밝기에서 정해서 낮에는 꺼지고 밤에는 켜진다(`lights_setNight`로 고정 가능). 그림자는 아직 없다.
+ 
++## 렌더링: 캐스케이드 그림자
++
++`?csm=1`이나 `shadows_set {on: true}`로 켠다. 카메라 앞을 2~4 조각으로 나누고(로그와 균등 분할을 `lambda`로 섞는다), 조각마다 해 방향 정사영 깊이 지도를 아틀라스 한 장에 그린다. 조각 크기는 꼭짓점 경계 구로 정해서 카메라가 돌아도 바뀌지 않고, 중심을 빛 공간 텍셀에 맞춰 걸을 때 그림자 가장자리가 반짝이지 않는다. PrismMaterial은 시점 깊이로 조각을 고르고, 법선 쪽으로 텍셀만큼 밀어 여드름을 줄인 뒤 4×4 쌍선형 PCF로 읽는다. 조각 경계는 섞고 마지막 조각 끝은 서서히 뺀다. 그림자를 드리우지 않는 것은 투명, 빛나는 재질, 하늘 돔이다. three 재질(classic 경로)은 예전 그림자 지도를 그대로 쓴다. `material_debugView {view: "cascade"}`로 조각을 색으로 본다. 메모리는 조각 4개·2048이면 80MB(색 1바이트 + 깊이 4바이트)다.
++
+ ## 렌더링: 환경광(IBL)
+ 
+ `?ibl=1`이나 `env_set {on: true}`로 켠다. 장면의 반구광·방향광·안개에서 해석적 하늘(`gfx/ibl/sky-model.ts`)을 만들고, 위·아래 반구 조도가 반구광 색과 같도록 크기를 맞춘다. 그래서 켜도 전체 밝기는 그대로고 방향에 따른 분포만 바뀐다. 해 원반은 방향광이 맡으므로 하늘에는 달무리만 넣는다.
+diff --git a/gfx/pipeline.ts b/gfx/pipeline.ts
+index 22abb0a..c8015ef 100644
+--- a/gfx/pipeline.ts
++++ b/gfx/pipeline.ts
+@@ -32,6 +32,13 @@ export function createGraphicsPipeline(host: PipelineHost) {
+     reflection: ReturnType<typeof createPlanarReflection> | null = null,
+     hdrPost: ReturnType<typeof createHdrPost> | null = null;
+ 
++  /** 본 장면 전에 도는 패스(캐스케이드 그림자 등). 플러그인이 붙이고 떼어 낸다. */
++  const prePasses = new Map<string, (camera: any) => void>();
++  function addPrePass(name: string, run: (camera: any) => void): () => void {
++    prePasses.set(name, run);
++    return () => {prePasses.delete(name);};
++  }
++
+   /** 하늘이 태양 방향을 정한 직후 프레임당 1회 */
+   function updateLighting(now: number) {
+     if (!shadows) shadows = createGraphicsShadow(scene, renderer, host.player());
+@@ -49,6 +56,7 @@ export function createGraphicsPipeline(host: PipelineHost) {
+     renderer.toneMapping = effects.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+     renderer.toneMappingExposure = host.exposure;
+     metrics.beginFrame();
++    for (const run of prePasses.values()) metrics.measure('shadow', () => run(camera));
+     const reflectEnabled = effects.reflection && Q.postprocessing && !host.inside();
+     if (reflectEnabled && !reflection) reflection = createPlanarReflection(renderer, scene, metrics, host.surfaceFinder);
+     if (!reflectEnabled && reflection) {reflection.dispose(); reflection = null;}
+@@ -84,5 +92,5 @@ export function createGraphicsPipeline(host: PipelineHost) {
+     } else if (bloom) {bloom.dispose(); bloom = null;}
+   }
+ 
+-  return {metrics, snapshot: () => metrics.snapshot(), updateLighting, render};
++  return {metrics, snapshot: () => metrics.snapshot(), updateLighting, render, addPrePass};
+ }
+diff --git a/gfx/prism-material.ts b/gfx/prism-material.ts
+index ef5b7ae..258d4c8 100644
+--- a/gfx/prism-material.ts
++++ b/gfx/prism-material.ts
+@@ -10,11 +10,12 @@ import {ENV_GLSL} from './ibl/prefilter.js';
+ import {SH_GLSL} from './ibl/sh.js';
+ import {LIGHT_GRID_GLSL} from './lights/light-grid.js';
+ import {lightsState, lightTextures} from './lights/lights-state.js';
++import {CSM_GLSL, csmUniforms} from './shadows/csm.js';
+ import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
+ import {three, threeRevision} from './three-compat.js';
+ 
+ /** 디버그 보기: 0 끔, 1 기반색, 2 법선, 3 거칠기, 4 금속도, 5 디퓨즈만, 6 스펙큘러만, 7 그림자, 8 재질 칸 */
+-export const DEBUG_VIEWS = ['off', 'baseColor', 'normal', 'roughness', 'metallic', 'diffuse', 'specular', 'shadow', 'slot'] as const;
++export const DEBUG_VIEWS = ['off', 'baseColor', 'normal', 'roughness', 'metallic', 'diffuse', 'specular', 'shadow', 'slot', 'cascade'] as const;
+ export type DebugView = typeof DEBUG_VIEWS[number];
+ 
+ const VERTEX = /* glsl */ `
+@@ -71,6 +72,7 @@ ${BRDF_GLSL}
+ ${SH_GLSL}
+ ${ENV_GLSL}
+ ${LIGHT_GRID_GLSL}
++${CSM_GLSL}
+ 
+ #ifdef PRISM_LEGACY_LIGHTS
+   #define PRISM_LIGHT_SCALE PRISM_PI
+@@ -93,6 +95,12 @@ void main() {
+   vec2 dfg = texture2D(uDfgLut, vec2(NoV, s.roughness)).xy;
+   vec3 comp = prismEnergyCompensation(s.f0, dfg.y);
+   float shadow = getShadowMask();
++  int csmIndex = -1;
++  if (uCsmInfo.w > 0.5) {
++    // 캐스케이드 그림자가 켜져 있으면 three의 그림자 지도 대신 쓴다.
++    shadow = prismCsmShadow(vPrismWorld, inverseTransformDirection(n, viewMatrix), vPrismView.z);
++    csmIndex = vPrismView.z < uCsmInfo.z ? prismCsmIndex(vPrismView.z) : -1;
++  }
+ 
+   vec3 directDiffuse = vec3(0.0), directSpecular = vec3(0.0);
+   #if NUM_DIR_LIGHTS > 0
+@@ -146,6 +154,7 @@ void main() {
+   else if (uPrismDebug == 6) color = (directSpecular + ambientSpec) * uPrismExposure;
+   else if (uPrismDebug == 7) color = vec3(shadow);
+   else if (uPrismDebug == 8) color = vec3(fract(float(slot) * 0.618), fract(float(slot) * 0.371), fract(float(slot) * 0.137));
++  else if (uPrismDebug == 9) color = (csmIndex == 0 ? vec3(1.0, 0.3, 0.3) : csmIndex == 1 ? vec3(0.3, 1.0, 0.3) : csmIndex == 2 ? vec3(0.3, 0.4, 1.0) : csmIndex == 3 ? vec3(1.0, 1.0, 0.3) : vec3(0.5)) * (0.4 + 0.6 * shadow);
+ 
+   gl_FragColor = vec4(color, 1.0);
+   #include <tonemapping_fragment>
+@@ -195,6 +204,8 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
+     uPrismLightCount: {value: 0},
+     uPrismLightScale: {value: 0},
+   });
++  // 캐스케이드 그림자 uniform은 모든 PrismMaterial이 같은 객체를 나눠 쓴다(그림자 패스가 한 번 고치면 모두 따라간다).
++  Object.assign(uniforms, csmUniforms());
+   const material = new T.ShaderMaterial({
+     name: 'PrismMaterial',
+     uniforms, vertexShader: VERTEX, fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
+diff --git a/gfx/shadows/csm-math.ts b/gfx/shadows/csm-math.ts
+new file mode 100644
+index 0000000..883c22b
+--- /dev/null
++++ b/gfx/shadows/csm-math.ts
+@@ -0,0 +1,105 @@
++// 캐스케이드 그림자 수학(three 없이): 분할 거리, 조각 경계 구, 빛 공간 행렬, 텍셀 맞춤.
++// 행렬은 three와 같은 열 우선 16개 배열이다.
++export type Vec3 = [number, number, number];
++export type Mat4 = number[];
++
++/** 실용 분할(로그와 균등을 lambda로 섞는다). 각 캐스케이드의 먼 끝 거리를 돌려준다. */
++export function cascadeSplits(near: number, far: number, count: number, lambda: number): number[] {
++  const n = Math.max(near, 0.05), out: number[] = [];
++  for (let i = 1; i <= count; i++) {
++    const t = i / count;
++    out.push(lambda * n * Math.pow(far / n, t) + (1 - lambda) * (n + (far - n) * t));
++  }
++  return out;
++}
++
++const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
++const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
++const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
++const norm = (a: Vec3): Vec3 => {const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l];};
++
++/** 원근 카메라 조각 [near, far]의 꼭짓점 8개(월드). world는 카메라 matrixWorld. */
++export function sliceCorners(world: ArrayLike<number>, fovDeg: number, aspect: number, near: number, far: number): Vec3[] {
++  const t = Math.tan((fovDeg * Math.PI) / 360), out: Vec3[] = [];
++  for (const d of [near, far]) for (const sy of [-1, 1]) for (const sx of [-1, 1]) {
++    const x = sx * d * t * aspect, y = sy * d * t, z = -d;
++    out.push([
++      world[0] * x + world[4] * y + world[8] * z + world[12],
++      world[1] * x + world[5] * y + world[9] * z + world[13],
++      world[2] * x + world[6] * y + world[10] * z + world[14],
++    ]);
++  }
++  return out;
++}
++
++/** 경계 구: 꼭짓점 평균을 중심으로, 가장 먼 꼭짓점까지를 반지름으로(회전해도 크기가 같아 흔들리지 않는다). */
++export function boundingSphere(points: Vec3[], quantum = 1 / 16): {center: Vec3; radius: number} {
++  const c: Vec3 = [0, 0, 0];
++  for (const p of points) {c[0] += p[0]; c[1] += p[1]; c[2] += p[2];}
++  c[0] /= points.length; c[1] /= points.length; c[2] /= points.length;
++  let r = 0;
++  for (const p of points) r = Math.max(r, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
++  return {center: c, radius: Math.ceil(r / quantum) * quantum};
++}
++
++/** 해 방향(표면에서 해 쪽)에서 빛 공간 축(x, y, z=해 쪽). */
++export function lightBasis(sun: Vec3): {x: Vec3; y: Vec3; z: Vec3} {
++  const z = norm(sun), up: Vec3 = Math.abs(z[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0];
++  const x = norm(cross(up, z)), y = cross(z, x);
++  return {x, y, z};
++}
++
++export interface Cascade {
++  /** 빛 카메라 → 월드(three Object3D.matrix로 쓴다) */
++  lightToWorld: Mat4;
++  /** 정사영 투영 */
++  projection: Mat4;
++  /** 월드 → 그림자 지도 [0,1]³ */
++  shadowMatrix: Mat4;
++  /** 월드 단위 텍셀 크기 */
++  texel: number;
++  radius: number;
++  center: Vec3;
++}
++
++export function mul(a: Mat4, b: Mat4): Mat4 {
++  const o = new Array(16).fill(0);
++  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
++    let s = 0;
++    for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
++    o[c * 4 + r] = s;
++  }
++  return o;
++}
++
++export function transformPoint(m: Mat4, p: Vec3): Vec3 {
++  const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
++  return [
++    (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w,
++    (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w,
++    (m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]) / w,
++  ];
++}
++
++/**
++ * 조각 하나의 빛 카메라. 중심을 빛 공간 텍셀에 맞춰 카메라가 움직여도 그림자 가장자리가 반짝이지 않게 한다.
++ * pad: 화면 밖(해 쪽)에 있는 가림막까지 담으려고 해 쪽으로 더 늘리는 거리.
++ */
++export function fitCascade(corners: Vec3[], sun: Vec3, size: number, pad: number): Cascade {
++  const {center, radius} = boundingSphere(corners);
++  const {x, y, z} = lightBasis(sun);
++  const texel = (2 * radius) / size;
++  const lx = Math.round(dot(center, x) / texel) * texel, ly = Math.round(dot(center, y) / texel) * texel, lz = dot(center, z);
++  const back = radius + pad;
++  const P: Vec3 = [
++    x[0] * lx + y[0] * ly + z[0] * (lz + back),
++    x[1] * lx + y[1] * ly + z[1] * (lz + back),
++    x[2] * lx + y[2] * ly + z[2] * (lz + back),
++  ];
++  const lightToWorld = [x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, P[0], P[1], P[2], 1];
++  const worldToLight = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, P), -dot(y, P), -dot(z, P), 1];
++  const near = 0.05, far = back + radius;
++  const projection = [1 / radius, 0, 0, 0, 0, 1 / radius, 0, 0, 0, 0, -2 / (far - near), 0, 0, 0, -(far + near) / (far - near), 1];
++  const bias = [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1];
++  return {lightToWorld, projection, shadowMatrix: mul(bias, mul(projection, worldToLight)), texel, radius, center: sub(center, [0, 0, 0])};
++}
+diff --git a/gfx/shadows/csm.ts b/gfx/shadows/csm.ts
+new file mode 100644
+index 0000000..c93c95d
+--- /dev/null
++++ b/gfx/shadows/csm.ts
+@@ -0,0 +1,244 @@
++// 캐스케이드 그림자(CSM): 카메라 앞을 2~4 조각으로 나눠 조각마다 해 방향 깊이 지도를 그리고(아틀라스 한 장),
++// PrismMaterial이 월드 위치로 조각을 골라 4×4 쌍선형 PCF로 읽는다. three의 그림자 지도와 따로 돈다.
++import {three} from '../three-compat.js';
++import {cascadeSplits, fitCascade, sliceCorners, type Cascade, type Vec3} from './csm-math.js';
++
++export interface CsmSettings {
++  on: boolean;
++  /** 조각 수 1~4 */
++  cascades: number;
++  /** 조각 하나의 지도 크기(텍셀) */
++  size: number;
++  /** 그림자를 그리는 가장 먼 거리(m) */
++  maxDistance: number;
++  /** 0 = 균등 분할, 1 = 로그 분할 */
++  lambda: number;
++  /** 법선 쪽 밀기(텍셀 수) */
++  normalBias: number;
++  /** 깊이 비교 여유 */
++  depthBias: number;
++  /** 조각 경계에서 섞는 폭(조각 길이 비율) */
++  blend: number;
++  /** 화면 밖 해 쪽 가림막까지 담는 거리(m) */
++  pad: number;
++}
++
++export const defaultCsmSettings = (): CsmSettings => ({
++  on: false, cascades: 4, size: 2048, maxDistance: 250, lambda: 0.8, normalBias: 1.5, depthBias: 0.0004, blend: 0.15, pad: 150,
++});
++
++interface State {
++  settings: CsmSettings;
++  cascades: Cascade[];
++  splits: number[];
++  renderMs: number;
++  renders: number;
++  casters: number;
++  version: number;
++}
++const state: State = {settings: defaultCsmSettings(), cascades: [], splits: [], renderMs: 0, renders: 0, casters: 0, version: 0};
++let uniforms: Record<string, {value: any}> | null = null;
++let target: any = null, depthMat: any = null, cams: any[] = [];
++let hidden: any[] = [], hiddenAt = -1e9;
++
++export const csmState = (): Readonly<State> => state;
++export function setCsmSettings(next: Partial<CsmSettings>): void {
++  Object.assign(state.settings, next);
++  state.settings.cascades = Math.max(1, Math.min(4, Math.round(state.settings.cascades)));
++  state.version++;
++  if (uniforms) uniforms.uCsmInfo.value.w = state.settings.on ? 1 : 0;
++}
++
++/** PrismMaterial이 그대로 붙여 쓰는 uniform(같은 객체라 매 프레임 따로 옮기지 않아도 된다). */
++export function csmUniforms(): Record<string, {value: any}> {
++  if (!uniforms) {
++    const T = three();
++    uniforms = {
++      uCsmMap: {value: null},
++      uCsmMatrix: {value: [0, 1, 2, 3].map(() => new T.Matrix4())},
++      uCsmSplits: {value: new T.Vector4(1e9, 1e9, 1e9, 1e9)},
++      uCsmInfo: {value: new T.Vector4(1, 0.15, 0, state.settings.on ? 1 : 0)},
++      uCsmTexel: {value: new T.Vector4(1, 1, 1, 1)},
++      uCsmBias: {value: new T.Vector4(1.5, 0.0004, 1, 1)},
++    };
++  }
++  return uniforms;
++}
++
++/** 해 방향: 가장 밝은 방향광의 위치 − 대상(표면에서 해 쪽). 없으면 null. */
++export function sunDirection(scene: any): Vec3 | null {
++  let best: any = null;
++  scene.traverse((o: any) => {if (o.isDirectionalLight && o.visible && o.intensity > 0 && (!best || o.intensity > best.intensity)) best = o;});
++  if (!best) return null;
++  best.updateMatrixWorld?.();
++  best.target?.updateMatrixWorld?.();
++  const a = best.matrixWorld.elements, b = best.target?.matrixWorld?.elements ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
++  const d: Vec3 = [a[12] - b[12], a[13] - b[13], a[14] - b[14]];
++  const l = Math.hypot(...d);
++  return l > 1e-6 ? [d[0] / l, d[1] / l, d[2] / l] : null;
++}
++
++/** 카메라와 해 방향에서 조각들을 정하고 uniform을 채운다(그리지는 않는다). */
++export function updateCascades(camera: any, sun: Vec3): Cascade[] {
++  const s = state.settings;
++  if (!camera?.isPerspectiveCamera) return (state.cascades = []);
++  camera.updateMatrixWorld?.();
++  const near = Math.max(camera.near, 0.1), far = Math.min(s.maxDistance, camera.far);
++  state.splits = cascadeSplits(near, far, s.cascades, s.lambda);
++  state.cascades = state.splits.map((f, i) => {
++    const n = i === 0 ? near : state.splits[i - 1];
++    return fitCascade(sliceCorners(camera.matrixWorld.elements, camera.fov, camera.aspect, n, f), sun, s.size, s.pad);
++  });
++  const u = csmUniforms();
++  state.cascades.forEach((c, i) => u.uCsmMatrix.value[i].fromArray(c.shadowMatrix));
++  const sp = [...state.splits, 1e9, 1e9, 1e9].slice(0, 4), tx = [...state.cascades.map(c => c.texel), 1, 1, 1].slice(0, 4);
++  u.uCsmSplits.value.set(sp[0], sp[1], sp[2], sp[3]);
++  u.uCsmTexel.value.set(tx[0], tx[1], tx[2], tx[3]);
++  u.uCsmInfo.value.set(s.cascades, s.blend, far, s.on ? 1 : 0);
++  u.uCsmBias.value.set(s.normalBias, s.depthBias, 1 / (s.size * s.cascades), 1 / s.size);
++  return state.cascades;
++}
++
++/** 그림자를 드리우지 않는 것: 투명, 빛나는 재질(조명 무시), 하늘 돔, 점·선. */
++const skip = (o: any) => {
++  if (o.userData?.prismSky || o.isPoints || o.isLine || o.isSprite) return true;
++  if (!o.isMesh) return false;
++  const m = Array.isArray(o.material) ? o.material[0] : o.material;
++  return !m || m.transparent || m.isMeshBasicMaterial || m.userData?.noShadow;
++};
++
++/** 조각을 아틀라스에 그린다. 장면에 방향광이 없거나 카메라가 원근이 아니면 아무것도 안 한다. */
++export function renderCascades(renderer: any, scene: any, camera: any, now = typeof performance !== 'undefined' ? performance.now() : 0): boolean {
++  const s = state.settings;
++  if (!s.on || !renderer?.render) return false;
++  const sun = sunDirection(scene);
++  if (!sun || !updateCascades(camera, sun).length) return false;
++  const t0 = now;
++  const T = three(), n = s.cascades, size = s.size, u = csmUniforms();
++  if (!target || target.width !== size * n || target.height !== size) {
++    target?.dispose();
++    target = new T.WebGLRenderTarget(size * n, size, {format: T.RedFormat ?? T.RGBAFormat, depthBuffer: true, stencilBuffer: false});
++    target.texture.generateMipmaps = false;
++    const dt = new T.DepthTexture(size * n, size);
++    dt.type = T.UnsignedIntType;
++    dt.minFilter = dt.magFilter = T.NearestFilter;
++    target.depthTexture = dt;
++  }
++  if (!depthMat) {
++    depthMat = new T.MeshBasicMaterial({side: T.DoubleSide, colorWrite: false});
++    depthMat.polygonOffset = true; depthMat.polygonOffsetFactor = 1; depthMat.polygonOffsetUnits = 1;
++  }
++  while (cams.length < n) {const c = new T.OrthographicCamera(); c.matrixAutoUpdate = false; cams.push(c);}
++  if (now - hiddenAt > 500) {
++    hidden = [];
++    let casters = 0;
++    scene.traverse((o: any) => {if (o.visible && skip(o)) hidden.push(o); else if (o.isMesh) casters++;});
++    state.casters = casters;
++    hiddenAt = now;
++  }
++  const prev = {rt: renderer.getRenderTarget(), override: scene.overrideMaterial, bg: scene.background, auto: renderer.autoClear,
++    shadow: renderer.shadowMap?.enabled ?? false};
++  const vis = hidden.map(o => o.visible);
++  try {
++    hidden.forEach(o => {o.visible = false;});
++    scene.overrideMaterial = depthMat; scene.background = null; renderer.autoClear = false;
++    if (renderer.shadowMap) renderer.shadowMap.enabled = false;
++    target.scissorTest = false;
++    target.viewport.set(0, 0, size * n, size);
++    renderer.setRenderTarget(target);
++    renderer.clear(true, true, false);
++    target.scissorTest = true;
++    state.cascades.forEach((c, i) => {
++      const cam = cams[i];
++      cam.matrix.fromArray(c.lightToWorld);
++      cam.matrixWorldNeedsUpdate = true;
++      cam.updateMatrixWorld(true);
++      cam.projectionMatrix.fromArray(c.projection);
++      if (cam.projectionMatrixInverse.invert) cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
++      else cam.projectionMatrixInverse.getInverse(cam.projectionMatrix);
++      target.viewport.set(i * size, 0, size, size);
++      target.scissor.set(i * size, 0, size, size);
++      renderer.setRenderTarget(target);
++      renderer.render(scene, cam);
++    });
++  } finally {
++    hidden.forEach((o, k) => {o.visible = vis[k];});
++    target.scissorTest = false;
++    scene.overrideMaterial = prev.override; scene.background = prev.bg; renderer.autoClear = prev.auto;
++    if (renderer.shadowMap) renderer.shadowMap.enabled = prev.shadow;
++    renderer.setRenderTarget(prev.rt);
++  }
++  u.uCsmMap.value = target.depthTexture;
++  state.renders++;
++  state.renderMs = (typeof performance !== 'undefined' ? performance.now() : t0) - t0;
++  return true;
++}
++
++/** 아틀라스 메모리(바이트): 색 1바이트 + 깊이 4바이트. */
++export const csmBytes = (s: CsmSettings = state.settings) => s.size * s.size * s.cascades * 5;
++
++export function resetCsm(): void {
++  target?.dispose(); target = null;
++  depthMat?.dispose(); depthMat = null;
++  cams = []; hidden = []; hiddenAt = -1e9;
++  // uniform 객체는 남긴다: 이미 만든 PrismMaterial이 같은 객체를 붙들고 있다.
++  if (uniforms) {uniforms.uCsmMap.value = null; uniforms.uCsmInfo.value.w = 0;}
++  state.settings = defaultCsmSettings(); state.cascades = []; state.splits = []; state.renders = 0; state.renderMs = 0; state.casters = 0; state.version++;
++}
++
++export const CSM_GLSL = /* glsl */ `
++uniform sampler2D uCsmMap;
++uniform mat4 uCsmMatrix[4];
++uniform vec4 uCsmSplits;  // 조각마다 먼 끝 시점 깊이
++uniform vec4 uCsmInfo;    // 조각 수, 섞는 폭, 최대 거리, 켜짐
++uniform vec4 uCsmTexel;   // 조각마다 월드 텍셀 크기
++uniform vec4 uCsmBias;    // 법선 밀기(텍셀), 깊이 여유, 1/아틀라스 가로, 1/아틀라스 세로
++mat4 prismCsmM(int i) {
++  if (i == 0) return uCsmMatrix[0];
++  if (i == 1) return uCsmMatrix[1];
++  if (i == 2) return uCsmMatrix[2];
++  return uCsmMatrix[3];
++}
++float prismCsmV(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
++int prismCsmIndex(float depth) {
++  int count = int(uCsmInfo.x + 0.5), idx = 0;
++  for (int k = 0; k < 3; k++) if (k < count - 1 && depth > prismCsmV(uCsmSplits, k)) idx = k + 1;
++  return idx;
++}
++// 4×4 텍셀을 쌍선형 가중치로 비교한다(3×3 쌍선형 PCF와 같다).
++float prismCsmPcf(vec3 c, float i) {
++  float size = 1.0 / uCsmBias.w;
++  vec2 t = vec2((c.x + i) * size, c.y * size) - 0.5;
++  vec2 base = floor(t), f = t - base;
++  float lo = i * size, hi = (i + 1.0) * size - 1.0;
++  float sum = 0.0;
++  for (int y = -1; y <= 2; y++) {
++    float wy = y == -1 ? 1.0 - f.y : (y == 2 ? f.y : 1.0);
++    for (int x = -1; x <= 2; x++) {
++      float wx = x == -1 ? 1.0 - f.x : (x == 2 ? f.x : 1.0);
++      vec2 q = base + vec2(float(x), float(y));
++      q = vec2(clamp(q.x, lo, hi), clamp(q.y, 0.0, size - 1.0));
++      float d = texture2D(uCsmMap, (q + 0.5) * uCsmBias.zw).r;
++      sum += (c.z - uCsmBias.y <= d ? 1.0 : 0.0) * wx * wy;
++    }
++  }
++  return sum / 9.0;
++}
++float prismCsmOne(int i, vec3 wp, vec3 nW) {
++  vec4 c = prismCsmM(i) * vec4(wp + nW * (prismCsmV(uCsmTexel, i) * uCsmBias.x), 1.0);
++  if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
++  return prismCsmPcf(c.xyz, float(i));
++}
++// depth: 시점 깊이(카메라 앞 거리). 조각 경계는 섞고, 마지막 조각 끝은 그림자를 서서히 뺀다.
++float prismCsmShadow(vec3 wp, vec3 nW, float depth) {
++  int count = int(uCsmInfo.x + 0.5);
++  if (depth >= prismCsmV(uCsmSplits, count - 1)) return 1.0;
++  int i = prismCsmIndex(depth);
++  float s = prismCsmOne(i, wp, nW);
++  float far = prismCsmV(uCsmSplits, i), near = i == 0 ? 0.0 : prismCsmV(uCsmSplits, i - 1);
++  float band = (far - near) * uCsmInfo.y;
++  float t = band > 0.0 ? (depth - (far - band)) / band : 0.0;
++  if (t > 0.0) s = mix(s, i < count - 1 ? prismCsmOne(i + 1, wp, nW) : 1.0, clamp(t, 0.0, 1.0));
++  return s;
++}
++`;
+diff --git a/plugins/index.ts b/plugins/index.ts
+index a6dd5ce..d6e57d0 100644
+--- a/plugins/index.ts
++++ b/plugins/index.ts
+@@ -12,5 +12,6 @@ import {plugin as material} from './prism.material/index.js';
+ import {plugin as env} from './prism.env/index.js';
+ import {plugin as render} from './prism.render/index.js';
+ import {plugin as lights} from './prism.lights/index.js';
++import {plugin as shadows} from './prism.shadows/index.js';
+ 
+-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, render];
++export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, render];
+diff --git a/plugins/prism.render/index.ts b/plugins/prism.render/index.ts
+index 9c99481..10a5c0a 100644
+--- a/plugins/prism.render/index.ts
++++ b/plugins/prism.render/index.ts
+@@ -11,7 +11,7 @@ export const manifest: PluginManifest = {
+   version: '0.1.0',
+   engineApi: '^1.0.0',
+   description: '렌더 경로(classic, pbr)와 품질 프로필별 효과 묶음',
+-  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0'},
++  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0', 'prism.shadows': '^0.1.0'},
+   components: [],
+   systems: [{name: 'render.boot', phase: 'late', reads: [], writes: []}],
+   topics: {publishes: [], subscribes: []},
+@@ -28,6 +28,8 @@ export interface Tier {
+   hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean;
+   /** 밤 조명(빛나는 메시에서 뽑은 점광원) 최대 수. 0이면 끈다 */
+   nightLights: number;
++  /** 캐스케이드 그림자(켜면 three 그림자 지도는 끈다). null이면 three 그림자 */
++  csm: {cascades: number; size: number; maxDistance: number} | null;
+ }
+ 
+ /**
+@@ -35,9 +37,9 @@ export interface Tier {
+  * 하늘 돔은 아직 낮 하늘이 희게 나와서 묶음에서 뺐다(3단계 하늘 모델에서 다시 넣는다). 따로 켜려면 env.set {dome: true}.
+  */
+ export function tierFor(path: RenderPath, profile: Profile): Tier {
+-  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, nightLights: 0};
+-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: false, fxaa: true, nightLights: 256};
+-  return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: true, fxaa: false, nightLights: 1024};
++  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, nightLights: 0, csm: null};
++  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: false, fxaa: true, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
++  return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: true, fxaa: false, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
+ }
+ 
+ export const plugin = definePlugin({
+@@ -53,7 +55,8 @@ export const plugin = definePlugin({
+         const r = ctx.execute(name, input);
+         if (!r.ok) throw new Error(`${name}: ${r.error}`);
+       };
+-      run('gfx.setEffects', {hdr: t.hdr});
++      run('gfx.setEffects', {hdr: t.hdr, shadows: !t.csm});
++      run('shadows.set', t.csm ? {on: true, ...t.csm} : {on: false});
+       run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa});
+       run('material.apply', {on: t.prismMaterial});
+       run('env.set', {on: t.ibl, dome: t.sky});
+@@ -85,7 +88,7 @@ export const plugin = definePlugin({
+     });
+     ctx.addCommand({
+       name: 'render.setPath', title: '렌더 경로 바꾸기',
+-      description: 'classic: 예전 화면. pbr: 엔진 BRDF 재질, HDR 후처리, 환경광, 밤 조명, (desktop이면) TAA. 품질 프로필이 power면 pbr도 classic처럼 가볍게 돈다. 되돌리기 한 번에 묶음 전체가 돌아간다.',
++      description: 'classic: 예전 화면. pbr: 엔진 BRDF 재질, HDR 후처리, 환경광, 밤 조명, 캐스케이드 그림자, (desktop이면) TAA. 품질 프로필이 power면 pbr도 classic처럼 가볍게 돈다. 되돌리기 한 번에 묶음 전체가 돌아간다.',
+       schema: {type: 'object', additionalProperties: false, required: ['path'], properties: {path: {type: 'string', enum: [...RENDER_PATHS], title: '경로'}}},
+       run({path: next}: {path: RenderPath}) {
+         const prevPath = path, prevApplied = applied;
+diff --git a/plugins/prism.render/plugin.json b/plugins/prism.render/plugin.json
+index b75f223..85dc9cb 100644
+--- a/plugins/prism.render/plugin.json
++++ b/plugins/prism.render/plugin.json
+@@ -7,7 +7,8 @@
+     "prism.gfx": "^0.1.0",
+     "prism.material": "^0.1.0",
+     "prism.env": "^0.1.0",
+-    "prism.lights": "^0.1.0"
++    "prism.lights": "^0.1.0",
++    "prism.shadows": "^0.1.0"
+   },
+   "components": [],
+   "systems": [
+diff --git a/plugins/prism.shadows/index.ts b/plugins/prism.shadows/index.ts
+new file mode 100644
+index 0000000..c6448ac
+--- /dev/null
++++ b/plugins/prism.shadows/index.ts
+@@ -0,0 +1,79 @@
++// prism.shadows: 해 그림자를 캐스케이드(CSM)로 그린다. PrismMaterial만 읽는다(three 재질은 예전 그림자 그대로).
++// 게임 host가 pipeline.addPrePass를 주면 본 장면 직전에 조각 지도를 그린다.
++import {definePlugin, emptyObject, type PluginManifest} from '../../kernel/index.js';
++import {buildForm, h} from '../../editor/forms.js';
++import {csmBytes, csmState, defaultCsmSettings, renderCascades, resetCsm, setCsmSettings, type CsmSettings} from '../../gfx/shadows/csm.js';
++
++export const manifest: PluginManifest = {
++  name: 'prism.shadows',
++  version: '0.1.0',
++  engineApi: '^1.0.0',
++  description: '해 그림자 캐스케이드(CSM): 카메라 앞을 2~4 조각으로 나눈 깊이 지도 아틀라스, 텍셀 맞춤, 4×4 쌍선형 PCF, 조각 경계 섞기',
++  dependsOn: {},
++  components: [],
++  systems: [],
++  topics: {publishes: [], subscribes: []},
++  services: {provides: [], uses: []},
++  commands: ['shadows.get', 'shadows.set'],
++  editorPanels: ['shadows.panel'],
++  mcpTools: ['shadows_get', 'shadows_set'],
++};
++
++export const csmSchema = {
++  type: 'object' as const, additionalProperties: false, properties: {
++    on: {type: 'boolean' as const, title: '켜기'},
++    cascades: {type: 'integer' as const, minimum: 1, maximum: 4, title: '조각 수'},
++    size: {type: 'integer' as const, enum: [512, 1024, 1536, 2048, 4096], title: '조각 지도 크기'},
++    maxDistance: {type: 'number' as const, minimum: 10, maximum: 2000, title: '최대 거리(m)'},
++    lambda: {type: 'number' as const, minimum: 0, maximum: 1, title: '분할(0 균등, 1 로그)'},
++    normalBias: {type: 'number' as const, minimum: 0, maximum: 8, title: '법선 밀기(텍셀)'},
++    depthBias: {type: 'number' as const, minimum: 0, maximum: 0.01, title: '깊이 여유'},
++    blend: {type: 'number' as const, minimum: 0, maximum: 0.5, title: '조각 경계 섞기'},
++    pad: {type: 'number' as const, minimum: 0, maximum: 1000, title: '화면 밖 가림막 거리(m)'},
++  },
++};
++
++export const plugin = definePlugin({
++  manifest,
++  setup(ctx) {
++    resetCsm();
++    const host = ctx.host as any;
++    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('csm') === '1') setCsmSettings({on: true});
++    const off = host.pipeline?.addPrePass?.('csm', (camera: any) => renderCascades(host.renderer, host.scene, camera));
++
++    const status = () => {
++      const st = csmState();
++      return {
++        ...st.settings,
++        splits: st.splits.map(v => +v.toFixed(2)),
++        texels: st.cascades.map(c => +c.texel.toFixed(4)),
++        renders: st.renders, renderMs: +st.renderMs.toFixed(2), casters: st.casters,
++        megabytes: +(csmBytes() / 2 ** 20).toFixed(1), attached: !!off,
++      };
++    };
++    ctx.addCommand({
++      name: 'shadows.get', title: '캐스케이드 그림자 상태', readonly: true, schema: emptyObject,
++      description: '설정, 조각 경계 거리(m), 조각마다 월드 텍셀 크기(m), 그린 횟수, 마지막 그리기 CPU 시간(ms), 그림자 드리우는 메시 수, 아틀라스 메모리(MB).',
++      run: () => ({result: status()}),
++    });
++    ctx.addCommand({
++      name: 'shadows.set', title: '캐스케이드 그림자 설정', schema: csmSchema,
++      description: '캐스케이드 그림자를 켜고 끄거나 조각 수, 지도 크기, 거리, 분할, 여유 값을 바꾼다. PrismMaterial(material.apply)에만 보인다. 되돌릴 수 있다.',
++      coalesce: () => 'csm',
++      run(next: Partial<CsmSettings>) {
++        const prev = {...csmState().settings};
++        setCsmSettings(next);
++        return {result: status(), undo: () => setCsmSettings(prev)};
++      },
++    });
++
++    ctx.addPanel({id: 'shadows.panel', title: '캐스케이드 그림자', mount(el, api) {
++      const info = h('pre', {class: 'prism-pre'});
++      const show = () => {info.textContent = JSON.stringify(status(), null, 1);};
++      const form = buildForm(csmSchema, {...defaultCsmSettings(), ...csmState().settings}, v => {api.execute('shadows.set', v); show();});
++      show();
++      el.append(form.el, info);
++    }});
++    return () => {off?.();};
++  },
++});
+diff --git a/plugins/prism.shadows/plugin.json b/plugins/prism.shadows/plugin.json
+new file mode 100644
+index 0000000..5c743c4
+--- /dev/null
++++ b/plugins/prism.shadows/plugin.json
+@@ -0,0 +1,28 @@
++{
++  "name": "prism.shadows",
++  "version": "0.1.0",
++  "engineApi": "^1.0.0",
++  "description": "해 그림자 캐스케이드(CSM): 카메라 앞을 2~4 조각으로 나눈 깊이 지도 아틀라스, 텍셀 맞춤, 4×4 쌍선형 PCF, 조각 경계 섞기",
++  "dependsOn": {},
++  "components": [],
++  "systems": [],
++  "topics": {
++    "publishes": [],
++    "subscribes": []
++  },
++  "services": {
++    "provides": [],
++    "uses": []
++  },
++  "commands": [
++    "shadows.get",
++    "shadows.set"
++  ],
++  "editorPanels": [
++    "shadows.panel"
++  ],
++  "mcpTools": [
++    "shadows_get",
++    "shadows_set"
++  ]
++}
+diff --git a/tests/browser/csm.spec.mjs b/tests/browser/csm.spec.mjs
+new file mode 100644
+index 0000000..f92ff00
+--- /dev/null
++++ b/tests/browser/csm.spec.mjs
+@@ -0,0 +1,52 @@
++// 캐스케이드 그림자를 실제 WebGL2에서 검사한다: 조각 지도가 그려지고, 그림자가 생기고, 조각이 거리에 따라 바뀐다.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 4) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++/** 화면 픽셀 중 어두운(그림자) 비율 */
++const darkRatio = px => {let d = 0; for (let i = 0; i < px.length; i += 4) if (px[i] < 60) d++; return d / (px.length / 4);};
++
++for (const ver of ['latest', 'r128']) {
++  test(`캐스케이드 그림자가 ${ver}에서 오류 없이 그려진다`, async ({page}, testInfo) => {
++    const errors = await openDemo(page, `shot=street&time=day&orbit=0&mat=prism&shadows=0${ver === 'r128' ? '&three=r128' : ''}`);
++    const off = await canvasPixels(page);
++    expect((await exec(page, 'shadows.set', {on: true})).ok).toBe(true);
++    await settle(page, 6);
++    const st = (await exec(page, 'shadows.get')).result;
++    console.log(`${ver} CSM: 조각 ${st.cascades}개 경계 ${st.splits.join(', ')} m, 텍셀 ${st.texels.join(', ')} m, 가림막 ${st.casters}, 그리기 CPU ${st.renderMs} ms, ${st.megabytes} MB`);
++    expect(st.attached).toBe(true);
++    expect(st.renders).toBeGreaterThan(0);
++    const on = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`csm-${ver}-on.png`)});
++    const d = diff(on, off);
++    console.log(`${ver} CSM 켬 대 끔 평균차 ${d.mean.toFixed(2)}`);
++    expect(d.mean).toBeGreaterThan(0.5);
++    // 그림자 보기: 그림자 진 곳이 있어야 하고 전부 그림자여서도 안 된다
++    await exec(page, 'material.debugView', {view: 'shadow'});
++    await settle(page);
++    const sh = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`csm-${ver}-shadow.png`)});
++    const dark = darkRatio(sh);
++    console.log(`${ver} 그림자 픽셀 비율 ${(dark * 100).toFixed(1)}%`);
++    expect(dark).toBeGreaterThan(0.01);
++    expect(dark).toBeLessThan(0.8);
++    // 조각 보기: 거리에 따라 두 가지 이상 조각 색이 보인다
++    await exec(page, 'material.debugView', {view: 'cascade'});
++    await settle(page);
++    const cs = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`csm-${ver}-cascades.png`)});
++    const hues = new Set();
++    for (let i = 0; i < cs.length; i += 4) {
++      const [r, g, b] = [cs[i], cs[i + 1], cs[i + 2]], m = Math.max(r, g, b);
++      if (m < 40) continue;
++      hues.add(r === m && g < m * 0.8 ? 'r' : g === m && r < m * 0.8 ? 'g' : b === m ? 'b' : r > m * 0.8 && g > m * 0.8 && b < m * 0.6 ? 'y' : 'x');
++    }
++    console.log(`${ver} 조각 색 ${[...hues].join(',')}`);
++    expect([...hues].filter(h => h !== 'x').length).toBeGreaterThanOrEqual(2);
++    expectNoErrors(errors);
++  });
++}
+diff --git a/tests/gfx/csm.test.mjs b/tests/gfx/csm.test.mjs
+new file mode 100644
+index 0000000..969c9ab
+--- /dev/null
++++ b/tests/gfx/csm.test.mjs
+@@ -0,0 +1,109 @@
++import * as THREE from 'three';
++import * as THREE128 from 'three-r128';
++import {describe, expect, it} from 'vitest';
++import {useThree} from '../../gfx/three-compat.ts';
++import {boundingSphere, cascadeSplits, fitCascade, lightBasis, sliceCorners, transformPoint} from '../../gfx/shadows/csm-math.ts';
++import {csmState, csmUniforms, sunDirection, updateCascades} from '../../gfx/shadows/csm.ts';
++import {createPrismMaterial} from '../../gfx/prism-material.ts';
++import {buildProvingGround} from '../../kit/proving-ground.ts';
++import {createEngine} from '../../kernel/index.ts';
++import {builtinPlugins} from '../../plugins/index.ts';
++
++const camAt = (T, pos, look) => {
++  const c = new T.PerspectiveCamera(60, 16 / 9, 0.3, 2000);
++  c.position.set(...pos); c.lookAt(...look); c.updateMatrixWorld(true);
++  return c;
++};
++
++describe('캐스케이드 분할과 맞춤', () => {
++  it('분할은 늘어나고 마지막이 최대 거리다', () => {
++    for (const lambda of [0, 0.5, 1]) {
++      const s = cascadeSplits(0.3, 250, 4, lambda);
++      expect(s).toHaveLength(4);
++      for (let i = 1; i < 4; i++) expect(s[i]).toBeGreaterThan(s[i - 1]);
++      expect(s[3]).toBeCloseTo(250, 6);
++    }
++    expect(cascadeSplits(0.3, 250, 4, 1)[0]).toBeLessThan(cascadeSplits(0.3, 250, 4, 0)[0]);
++  });
++  it('빛 공간 축은 직교하고 z가 해 쪽이다', () => {
++    for (const sun of [[0.3, 0.8, 0.2], [0, 1, 0], [0.99, 0.05, 0]]) {
++      const {x, y, z} = lightBasis(sun);
++      const d = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
++      expect(Math.abs(d(x, y)) + Math.abs(d(y, z)) + Math.abs(d(x, z))).toBeLessThan(1e-9);
++      expect(d(z, sun) / Math.hypot(...sun)).toBeCloseTo(1, 9);
++    }
++  });
++  it('조각 꼭짓점이 모두 그림자 지도 [0,1] 안에 들어간다', () => {
++    useThree(THREE);
++    const cam = camAt(THREE, [10, 20, 40], [0, 0, 0]);
++    const sun = [0.4, 0.8, 0.3].map(v => v / Math.hypot(0.4, 0.8, 0.3));
++    const splits = cascadeSplits(0.3, 250, 4, 0.8);
++    splits.forEach((f, i) => {
++      const corners = sliceCorners(cam.matrixWorld.elements, cam.fov, cam.aspect, i ? splits[i - 1] : 0.3, f);
++      const c = fitCascade(corners, sun, 2048, 150);
++      for (const p of corners) {
++        const q = transformPoint(c.shadowMatrix, p);
++        for (const v of q) {expect(v).toBeGreaterThanOrEqual(-1e-6); expect(v).toBeLessThanOrEqual(1 + 1e-6);}
++      }
++      // 해 쪽으로 pad만큼 떨어진 가림막도 깊이 0 위에 있다
++      const above = transformPoint(c.shadowMatrix, [c.center[0] + sun[0] * 140, c.center[1] + sun[1] * 140, c.center[2] + sun[2] * 140]);
++      expect(above[2]).toBeGreaterThan(0);
++    });
++  });
++  it('카메라가 텍셀보다 조금 움직이면 지도는 텍셀 단위로만 옮겨 간다(반짝임 없음)', () => {
++    useThree(THREE);
++    const sun = [0.4, 0.8, 0.3].map(v => v / Math.hypot(0.4, 0.8, 0.3));
++    const fit = x => {
++      const cam = camAt(THREE, [x, 20, 40], [x, 0, 0]);
++      return fitCascade(sliceCorners(cam.matrixWorld.elements, cam.fov, cam.aspect, 0.3, 30), sun, 1024, 100);
++    };
++    const a = fit(0), b = fit(0.013);
++    expect(a.radius).toBe(b.radius);
++    // 같은 월드 점이 지도에서 정확히 정수 텍셀만큼 옮겨 간다
++    const p = [3, 1, 2], pa = transformPoint(a.shadowMatrix, p), pb = transformPoint(b.shadowMatrix, p);
++    for (const k of [0, 1]) {
++      const shift = (pb[k] - pa[k]) * 1024;
++      expect(Math.abs(shift - Math.round(shift))).toBeLessThan(1e-3);
++    }
++  });
++  it('경계 구 크기는 카메라 방향과 상관없다', () => {
++    useThree(THREE);
++    const r = look => {
++      const cam = camAt(THREE, [0, 10, 0], look);
++      return boundingSphere(sliceCorners(cam.matrixWorld.elements, cam.fov, cam.aspect, 5, 40)).radius;
++    };
++    expect(r([10, 0, 3])).toBe(r([-4, 12, -9]));
++  });
++});
++
++describe('prism.shadows 플러그인', () => {
++  for (const [name, T] of [['latest', THREE], ['r128', THREE128]]) {
++    it(`${name}: 켜면 PrismMaterial이 같은 uniform을 보고, 해 방향으로 조각을 맞추고, 되돌린다`, () => {
++      useThree(T);
++      const scene = new T.Scene(), pg = buildProvingGround(1);
++      scene.add(pg.root);
++      pg.setTime('day', {}, scene);
++      const engine = createEngine({plugins: builtinPlugins, host: {scene}});
++      const ex = (n, i) => engine.commands.execute(n, i);
++      const handle = createPrismMaterial();
++      const u = handle.material.uniforms;
++      expect(u.uCsmInfo.value.w).toBe(0);
++      expect(ex('shadows.set', {on: true, cascades: 3, size: 1024}).ok).toBe(true);
++      expect(u.uCsmInfo).toBe(csmUniforms().uCsmInfo);
++      expect(u.uCsmInfo.value.w).toBe(1);
++      const sun = sunDirection(scene);
++      expect(sun[1]).toBeGreaterThan(0);
++      const cam = camAt(T, [0, 30, 120], [0, 0, 0]);
++      const cs = updateCascades(cam, sun);
++      expect(cs).toHaveLength(3);
++      expect(u.uCsmSplits.value.z).toBeCloseTo(csmState().splits[2], 4);
++      expect(u.uCsmMatrix.value[2].elements[0]).toBeCloseTo(cs[2].shadowMatrix[0], 6);
++      const st = ex('shadows.get').result;
++      expect(st.splits).toHaveLength(3);
++      expect(st.megabytes).toBeCloseTo(1024 * 1024 * 3 * 5 / 2 ** 20, 1);
++      ex('history.undo');
++      expect(ex('shadows.get').result.on).toBe(false);
++      expect(u.uCsmInfo.value.w).toBe(0);
++    });
++  }
++});
+diff --git a/tests/render-path.test.mjs b/tests/render-path.test.mjs
+index b9dfdf9..77b2667 100644
+--- a/tests/render-path.test.mjs
++++ b/tests/render-path.test.mjs
+@@ -73,6 +73,8 @@ describe('렌더 경로', () => {
+       expect(ex('material.status').result.on).toBe(tier.prismMaterial);
+       expect(ex('env.get').result.on).toBe(tier.ibl);
+       expect(ex('lights.status').result.count > 0).toBe(tier.nightLights > 0);
++      expect(ex('shadows.get').result.on).toBe(!!tier.csm);
++      expect(effects.shadows).toBe(!tier.csm);
+       expect(engine.commands.history().undo.at(-1).name).toBe('render.setPath');
+       ex('history.undo');
+       expect(effects.hdr).toBe(false);
+@@ -80,6 +82,8 @@ describe('렌더 경로', () => {
+       expect(ex('material.status').result).toMatchObject({on: false, meshes: 0});
+       expect(ex('env.get').result).toMatchObject({on: false, dome: false});
+       expect(ex('lights.status').result.count).toBe(0);
++      expect(ex('shadows.get').result.on).toBe(false);
++      expect(effects.shadows).toBe(true);
+       expect(ex('render.getPath').result.path).toBe('classic');
+     });
+   }
+-- 
+2.43.0
+

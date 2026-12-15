@@ -1,0 +1,755 @@
+From ac223c1997c448b7cb9986963f6ed3cc5c5af8ae Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 03:38:09 +0000
+Subject: [PATCH 5/9] =?UTF-8?q?feat:=20=EB=B3=BC=EB=A5=A8=20=EC=95=88?=
+ =?UTF-8?q?=EA=B0=9C(3=EB=8B=A8=EA=B3=84=203:=20=EB=86=92=EC=9D=B4=20?=
+ =?UTF-8?q?=EC=95=88=EA=B0=9C=20=ED=95=B4=20=EC=82=B0=EB=9E=80=C2=B7?=
+ =?UTF-8?q?=EB=B9=9B=EC=A4=84=EA=B8=B0,=20=ED=95=98=EB=8A=98=20=EC=A3=BC?=
+ =?UTF-8?q?=EB=B3=80=EA=B4=91,=20=EB=B0=A4=20=EC=A0=90=EA=B4=91=EC=9B=90)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                        |   9 +-
+ gfx/fog/volumetric.ts            | 227 +++++++++++++++++++++++++++++++
+ gfx/post/hdr-post.ts             |  35 ++++-
+ plugins/index.ts                 |   3 +-
+ plugins/prism.fog/index.ts       |  98 +++++++++++++
+ plugins/prism.fog/plugin.json    |  35 +++++
+ plugins/prism.render/index.ts    |  11 +-
+ plugins/prism.render/plugin.json |   3 +-
+ tests/browser/fog.spec.mjs       |  49 +++++++
+ tests/gfx/fog.test.mjs           |  62 +++++++++
+ tests/render-path.test.mjs       |   2 +
+ 11 files changed, 520 insertions(+), 14 deletions(-)
+ create mode 100644 gfx/fog/volumetric.ts
+ create mode 100644 plugins/prism.fog/index.ts
+ create mode 100644 plugins/prism.fog/plugin.json
+ create mode 100644 tests/browser/fog.spec.mjs
+ create mode 100644 tests/gfx/fog.test.mjs
+
+diff --git a/README.md b/README.md
+index f4a8386..6d82d10 100644
+--- a/README.md
++++ b/README.md
+@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ // requestAnimationFrame 안에서: engine.frame(now)
+ ```
+ 
+-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?sky=atmo` 물리 하늘(대기 산란)과 공기 원근, `?taa=1` TAA(HDR 켰을 때), `?ssr=1` 화면 공간 반사(HDR과 `?mat=prism`과 함께), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께), `?csm=1` 캐스케이드 그림자(`?mat=prism`과 함께).
++주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?sky=atmo` 물리 하늘(대기 산란)과 공기 원근, `?taa=1` TAA(HDR 켰을 때), `?ssr=1` 화면 공간 반사(HDR과 `?mat=prism`과 함께), `?vfog=1` 볼륨 안개(HDR에서), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께), `?csm=1` 캐스케이드 그림자(`?mat=prism`과 함께).
+ 
+ ## MCP로 에이전트 붙이기
+ 
+@@ -57,6 +57,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ | prism.render | `render_getPath`, `render_setPath`(classic, pbr: 품질 프로필에 맞춰 효과를 한꺼번에 켜고 끈다) |
+ | prism.lights | `lights_status`, `lights_list`, `lights_add`, `lights_clear`, `lights_fromGlow`(빛나는 메시에서 광원 뽑기), `lights_setNight`(밤 배율 자동·수동) |
+ | prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시) |
++| prism.fog | `fog_get`, `fog_set`(볼륨 안개 밀도·높이·산란 색·해 쪽 몰림·밤 조명 산란) |
+ | prism.env | `env_get`, `env_set`(하늘 모델 analytic·atmosphere, 대기 값 포함), `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
+ | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+ | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
+@@ -82,9 +83,13 @@ HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레
+ 
+ HDR 경로에서 `?ssr=1`이나 `gfx_setPost {ssr: true}`로 켠다. PrismMaterial은 불투명 픽셀의 알파에 반사 몫(split-sum 스펙큘러 반사율, 거칠기 0.25~0.5에서 0으로 줄임)을 적고, 후처리의 SSR 패스가 깊이에서 시점 위치와 법선을 되살려 반사 방향으로 화면을 걷는다(원근 보정 깊이 보간 32걸음, 픽셀마다 지터, 이분 다듬기 5번, 두께 `ssrThickness`). 맞은 곳의 HDR 색으로 그 픽셀의 반사 몫을 바꾸고, 화면 가장자리·카메라 쪽 광선·먼 광선은 서서히 빼서 환경광에 넘긴다. TAA 앞에서 돌아서 지터 띠는 TAA가 지운다. `gfx_setPost {view: "ssr"}`로 반사만 본다. three 재질과 거친 면(아스팔트 기본값 0.95)에는 반사가 없다. 법선을 깊이에서 되살리므로 노멀맵 세부는 반사에 안 들어간다.
+ 
++## 렌더링: 볼륨 안개
++
++HDR 경로에서 `?vfog=1`이나 `fog_set {on: true}`로 켠다. 반 해상도에서 픽셀마다 시선을 깊이까지(최대 `maxDistance`) 24걸음 걸으며 높이 지수 안개(`density`, `baseHeight`, `falloff`)의 산란과 투과율을 모은다. 걸음마다 에너지 보존 적분(Hillaire 2015)이라 걸음 수를 바꿔도 밝기가 같다. 빛은 셋이다: 해(Henyey-Greenstein 위상 `anisotropy`, 캐스케이드 그림자가 켜져 있으면 걸음마다 그림자를 읽어 빛줄기가 생긴다), 하늘(반구광·주변광, 고른 위상), 밤 점광원(광원 격자 칸의 앞 8개, `lightScatter`). 합치는 패스가 장면 색 × 투과율 + 산란으로 섞고, 걸음 지터는 TAA가 지운다. `gfx_setPost {view: "fog"}`로 산란만 본다. 계획서의 프록셀(3D 격자)은 r128에 3D 렌더 타깃이 없어 반 해상도 화면 광선 걷기로 바꿨다. 반 해상도를 쌍선형으로 키우므로 건물 가장자리에 얇은 번짐이 남을 수 있다.
++
+ ## 렌더링: 렌더 경로
+ 
+-`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광과 물리 하늘, 밤 조명, 캐스케이드 그림자, TAA, 화면 공간 반사(desktop만)를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
++`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광과 물리 하늘, 밤 조명, 캐스케이드 그림자, TAA, 화면 공간 반사와 볼륨 안개(desktop만)를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
+ 
+ ## 렌더링: 밤 조명
+ 
+diff --git a/gfx/fog/volumetric.ts b/gfx/fog/volumetric.ts
+new file mode 100644
+index 0000000..09b1012
+--- /dev/null
++++ b/gfx/fog/volumetric.ts
+@@ -0,0 +1,227 @@
++// 볼륨 안개: 반 해상도에서 픽셀마다 시선을 따라 걸으며(지터, 걸음마다 에너지 보존 적분 — Hillaire 2015)
++// 높이 지수 안개의 산란(해: Henyey-Greenstein 위상 × 캐스케이드 그림자 = 빛줄기, 하늘 주변광, 밤 점광원 격자)과 투과율을 모은다.
++// 합치는 패스가 장면 색 × 투과율 + 산란으로 섞는다. TAA가 지터 띠를 지운다.
++// 계획서는 프록셀(3D 격자)이었지만 r128에는 3D 렌더 타깃이 없어 반 해상도 화면 광선 걷기로 했다.
++import {three} from '../three-compat.js';
++import {CSM_GLSL, csmUniforms} from '../shadows/csm.js';
++import {lightsState, lightTextures} from '../lights/lights-state.js';
++
++export type Vec3 = [number, number, number];
++
++export interface FogSettings {
++  on: boolean;
++  /** 바닥 높이에서 소광 계수(1/m) */
++  density: number;
++  /** 이 높이(m) 아래는 density 그대로 */
++  baseHeight: number;
++  /** 높이에 따른 감쇠(1/m): base 위로 exp(−falloff·h) */
++  falloff: number;
++  /** 산란 반사율(색) */
++  albedo: Vec3;
++  /** 해 위상 비대칭 g(0 = 고르게, 0.8 = 해 쪽으로 강하게) */
++  anisotropy: number;
++  /** 시선 최대 길이(m) */
++  maxDistance: number;
++  /** 걸음 수(최대 32) */
++  steps: number;
++  /** 밤 점광원이 안개를 비추는 배율 */
++  lightScatter: number;
++}
++export const defaultFog = (): FogSettings => ({on: false, density: 0.004, baseHeight: 2, falloff: 0.05, albedo: [0.9, 0.9, 0.92], anisotropy: 0.6,
++  maxDistance: 220, steps: 24, lightScatter: 1});
++
++/** 높이 안개 밀도(소광, 1/m) — GLSL과 같은 식 */
++export function fogDensity(s: FogSettings, y: number): number {
++  return s.density * Math.exp(-s.falloff * Math.max(0, y - s.baseHeight));
++}
++/** Henyey-Greenstein 위상(1/sr) */
++export function hgPhase(cos: number, g: number): number {
++  const d = 1 + g * g - 2 * g * cos;
++  return (1 - g * g) / (4 * Math.PI * d * Math.sqrt(d));
++}
++/**
++ * CPU 기준값: 카메라 o에서 방향 d로 dist까지, 고른 빛(sun·phase + ambient)에서의 산란과 투과율.
++ * GLSL과 같은 걸음 적분(지터 0.5)을 쓴다.
++ */
++export function integrateFog(s: FogSettings, o: Vec3, d: Vec3, dist: number, sunDir: Vec3, sun: Vec3, ambient: Vec3, steps = s.steps, jitter = 0.5): {scatter: Vec3; transmittance: number} {
++  const len = Math.min(dist, s.maxDistance), dt = len / steps;
++  const ph = hgPhase(d[0] * sunDir[0] + d[1] * sunDir[1] + d[2] * sunDir[2], s.anisotropy);
++  const scatter: Vec3 = [0, 0, 0];
++  let T = 1;
++  for (let i = 0; i < steps; i++) {
++    const y = o[1] + d[1] * dt * (i + jitter);
++    const sigma = fogDensity(s, y);
++    if (sigma <= 0) continue;
++    const ext = Math.exp(-sigma * dt);
++    for (let k = 0; k < 3; k++) {
++      const S = s.albedo[k] * sigma * (sun[k] * ph + ambient[k] / (4 * Math.PI));
++      scatter[k] += T * (S - S * ext) / sigma;
++    }
++    T *= ext;
++  }
++  return {scatter, transmittance: T};
++}
++
++interface State {settings: FogSettings; sunDir: Vec3; sun: Vec3; ambient: Vec3; lightK: number; frames: number}
++const state: State = {settings: defaultFog(), sunDir: [0, 1, 0], sun: [0, 0, 0], ambient: [0, 0, 0], lightK: 1, frames: 0};
++export const fogState = (): Readonly<State> => state;
++export function setFog(next: Partial<FogSettings>): void {
++  state.settings = {...state.settings, ...next, albedo: next.albedo ? [...next.albedo] as Vec3 : state.settings.albedo};
++}
++/** 장면 빛(프레임마다): 해 방향(표면에서 해 쪽), 해 조도, 주변 하늘 조도(rgb), 점광원 단위 배율 */
++export function setFogLighting(sunDir: Vec3, sun: Vec3, ambient: Vec3, lightK: number): void {
++  state.sunDir = [...sunDir] as Vec3; state.sun = [...sun] as Vec3; state.ambient = [...ambient] as Vec3; state.lightK = lightK;
++}
++export function resetFog(): void {
++  Object.assign(state, {settings: defaultFog(), sunDir: [0, 1, 0], sun: [0, 0, 0], ambient: [0, 0, 0], lightK: 1, frames: 0});
++}
++
++const SCATTER_FRAG = /* glsl */ `
++uniform sampler2D depthTex;
++uniform mat4 invViewProj;
++uniform mat4 fogView;
++uniform vec3 camPos;
++uniform vec4 fogA;      // 밀도, 바닥 높이, 높이 감쇠, g
++uniform vec4 fogB;      // 최대 거리, 걸음 수, 점광원 배율, 프레임
++uniform vec3 fogAlbedo;
++uniform vec3 sunDir;
++uniform vec3 sunColor;
++uniform vec3 ambient;
++uniform sampler2D uPrismLights;
++uniform sampler2D uPrismLightGrid;
++uniform vec4 uPrismGridInfo;
++uniform vec2 uPrismGridSize;
++uniform float uPrismLightCount;
++uniform float uPrismLightScale;
++varying vec2 vUv;
++${CSM_GLSL}
++float fogAtten(float d, float r) {
++  float x = d / r;
++  float w = clamp(1.0 - x * x * x * x, 0.0, 1.0);
++  return w * w / (d * d + 1.0);
++}
++// 이 점을 비추는 밤 점광원(고른 위상, 칸의 앞 8개만)
++vec3 fogPointLights(vec3 wp) {
++  if (uPrismLightCount < 0.5 || uPrismLightScale <= 0.0 || fogB.z <= 0.0) return vec3(0.0);
++  vec2 c = floor((wp.xz - uPrismGridInfo.xy) * uPrismGridInfo.z);
++  float nz = uPrismGridSize.y;
++  if (c.x < 0.0 || c.y < 0.0 || c.x >= uPrismGridInfo.w || c.y >= nz) return vec3(0.0);
++  vec3 sum = vec3(0.0);
++  for (int t = 0; t < 2; t++) {
++    vec4 ids = texture2D(uPrismLightGrid, vec2((c.x * 4.0 + float(t) + 0.5) / uPrismGridSize.x, (c.y + 0.5) / nz));
++    for (int k = 0; k < 4; k++) {
++      float id = k == 0 ? ids.x : k == 1 ? ids.y : k == 2 ? ids.z : ids.w;
++      if (id < 0.5) return sum;
++      float i = id - 1.0;
++      float col = mod(i, 512.0) * 2.0, row = floor(i / 512.0);
++      vec4 pr = texture2D(uPrismLights, vec2((col + 0.5) / 1024.0, (row + 0.5) / 2.0));
++      vec3 color = texture2D(uPrismLights, vec2((col + 1.5) / 1024.0, (row + 0.5) / 2.0)).rgb;
++      float d = length(pr.xyz - wp);
++      if (d < pr.w) sum += color * fogAtten(d, pr.w);
++    }
++  }
++  return sum * uPrismLightScale * fogB.z * 0.0795775;
++}
++float fogShadow(vec3 wp) {
++  if (uCsmInfo.w < 0.5) return 1.0;
++  float depth = -(fogView * vec4(wp, 1.0)).z;
++  int count = int(uCsmInfo.x + 0.5);
++  if (depth >= prismCsmV(uCsmSplits, count - 1)) return 1.0;
++  int i = prismCsmIndex(depth);
++  vec4 c = prismCsmM(i) * vec4(wp, 1.0);
++  if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
++  float size = 1.0 / uCsmBias.w;
++  vec2 q = clamp(floor(c.xy * size), 0.0, size - 1.0);
++  float d = texture2D(uCsmMap, (vec2(q.x + float(i) * size, q.y) + 0.5) * uCsmBias.zw).r;
++  return c.z - uCsmBias.y <= d ? 1.0 : 0.0;
++}
++float ign(vec2 px) { return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715)))); }
++void main() {
++  float depth = texture2D(depthTex, vUv).r;
++  vec4 h = invViewProj * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
++  vec3 wp = h.xyz / h.w;
++  vec3 ray = wp - camPos;
++  float dist = depth >= 1.0 ? fogB.x : min(length(ray), fogB.x);
++  vec3 d = normalize(ray);
++  float steps = fogB.y, dt = dist / steps;
++  float g = fogA.w, cosT = dot(d, sunDir);
++  float den = 1.0 + g * g - 2.0 * g * cosT;
++  float phase = (1.0 - g * g) / (12.5663706 * den * sqrt(den));
++  float jitter = ign(gl_FragCoord.xy + fogB.w * 5.588238);
++  vec3 scatter = vec3(0.0);
++  float T = 1.0;
++  for (int i = 0; i < 32; i++) {
++    if (float(i) >= steps) break;
++    vec3 p = camPos + d * (dt * (float(i) + jitter));
++    float sigma = fogA.x * exp(-fogA.z * max(0.0, p.y - fogA.y));
++    if (sigma < 1e-6) continue;
++    vec3 L = sunColor * phase * fogShadow(p) + ambient * 0.0795775 + fogPointLights(p);
++    vec3 S = fogAlbedo * sigma * L;
++    float ext = exp(-sigma * dt);
++    scatter += T * (S - S * ext) / sigma;
++    T *= ext;
++    if (T < 0.003) break;
++  }
++  gl_FragColor = vec4(scatter, T);
++}
++`;
++
++const COMPOSITE_FRAG = /* glsl */ `
++uniform sampler2D color;
++uniform sampler2D fog;
++uniform int debug;
++varying vec2 vUv;
++void main() {
++  vec4 c = texture2D(color, vUv);
++  vec4 f = texture2D(fog, vUv);
++  gl_FragColor = debug == 1 ? vec4(f.rgb, 1.0) : vec4(c.rgb * f.a + f.rgb, c.a);
++}
++`;
++
++/** 후처리 사슬이 쓰는 두 재료. 프레임마다 sync로 uniform을 채운다. */
++export function createFogPass(vertexShader: string) {
++  const T = three();
++  const scatter = new T.ShaderMaterial({
++    vertexShader, fragmentShader: SCATTER_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
++    uniforms: {
++      depthTex: {value: null}, invViewProj: {value: new T.Matrix4()}, fogView: {value: new T.Matrix4()}, camPos: {value: new T.Vector3()},
++      fogA: {value: new T.Vector4()}, fogB: {value: new T.Vector4()}, fogAlbedo: {value: new T.Vector3()},
++      sunDir: {value: new T.Vector3(0, 1, 0)}, sunColor: {value: new T.Vector3()}, ambient: {value: new T.Vector3()},
++      uPrismLights: {value: null}, uPrismLightGrid: {value: null}, uPrismGridInfo: {value: new T.Vector4()}, uPrismGridSize: {value: new T.Vector2(1, 1)},
++      uPrismLightCount: {value: 0}, uPrismLightScale: {value: 0},
++      ...csmUniforms(),
++    },
++  });
++  const composite = new T.ShaderMaterial({
++    vertexShader, fragmentShader: COMPOSITE_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
++    uniforms: {color: {value: null}, fog: {value: null}, debug: {value: 0}},
++  });
++  let lightsSeen = -1;
++  function sync(depthTex: any, invViewProj: any, view: any, camPos: any) {
++    const s = state.settings, u = scatter.uniforms;
++    u.depthTex.value = depthTex;
++    u.invViewProj.value.copy(invViewProj);
++    u.fogView.value.copy(view);
++    u.camPos.value.copy(camPos);
++    u.fogA.value.set(s.density, s.baseHeight, s.falloff, Math.max(-0.95, Math.min(0.95, s.anisotropy)));
++    u.fogB.value.set(s.maxDistance, Math.max(1, Math.min(32, Math.round(s.steps))), s.lightScatter * state.lightK, state.frames++ % 64);
++    u.fogAlbedo.value.set(...s.albedo);
++    u.sunDir.value.set(...state.sunDir);
++    u.sunColor.value.set(...state.sun);
++    u.ambient.value.set(...state.ambient);
++    const l = lightsState();
++    if (lightsSeen !== l.version) {
++      lightsSeen = l.version;
++      u.uPrismLightCount.value = l.grid.count;
++      u.uPrismLightScale.value = l.scale;
++      if (l.grid.count > 0) {
++        const tex = lightTextures();
++        u.uPrismLights.value = tex.lights;
++        u.uPrismLightGrid.value = tex.grid;
++        u.uPrismGridInfo.value.set(...tex.info);
++        u.uPrismGridSize.value.set(...tex.gridSize);
++      }
++    }
++  }
++  return {scatter, composite, sync, dispose() {scatter.dispose(); composite.dispose();}};
++}
+diff --git a/gfx/post/hdr-post.ts b/gfx/post/hdr-post.ts
+index 1e9e008..bf5a570 100644
+--- a/gfx/post/hdr-post.ts
++++ b/gfx/post/hdr-post.ts
+@@ -6,12 +6,13 @@ import {three, planeGeometry} from '../three-compat.js';
+ import {TONEMAP_GLSL, TONEMAPS, type ToneMap} from './tonemap.js';
+ import {jitterProjection, restoreProjection, TAA_FRAG, taaJitter} from './taa.js';
+ import {createSsrMaterial, setSsrWrite} from './ssr.js';
++import {createFogPass, fogState} from '../fog/volumetric.js';
+ import {srgbToLinear} from '../../kit/color-space.js';
+ import type {createGraphicsMetrics} from '../graphics-metrics.js';
+ 
+ type Metrics = ReturnType<typeof createGraphicsMetrics>;
+ 
+-export const POST_VIEWS = ['final', 'hdr', 'bloom', 'luminance', 'ssr'] as const;
++export const POST_VIEWS = ['final', 'hdr', 'bloom', 'luminance', 'ssr', 'fog'] as const;
+ export type PostView = typeof POST_VIEWS[number];
+ 
+ export interface PostSettings {
+@@ -174,6 +175,10 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+   const ssr = createSsrMaterial(VERT), ssrTarget = new T.WebGLRenderTarget(1, 1, halfOpts);
+   const ssrProj = new T.Matrix4();
+   let ssrReady = false, ssrFrame = 0;
++  // 볼륨 안개: 반 해상도 산란·투과율 → 합치기
++  const fog = createFogPass(VERT), fogHalf = new T.WebGLRenderTarget(1, 1, halfOpts), fogTarget = new T.WebGLRenderTarget(1, 1, halfOpts);
++  const fogInvViewProj = new T.Matrix4(), fogView = new T.Matrix4(), fogCam = new T.Vector3();
++  let fogReady = false;
+   const quadGeo = planeGeometry(2, 2), quad = new T.Mesh(quadGeo, down), screen = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+   quad.frustumCulled = false;
+   screen.add(quad);
+@@ -188,7 +193,8 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     const w = Math.max(1, size.x), h = Math.max(1, size.y);
+     if (w === width && h === height) return;
+     width = w; height = h;
+-    hdr.setSize(w, h); ldr.setSize(w, h); ssrTarget.setSize(w, h);
++    hdr.setSize(w, h); ldr.setSize(w, h); ssrTarget.setSize(w, h); fogTarget.setSize(w, h);
++    fogHalf.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+     // r128의 setSize는 깊이 텍스처 크기를 안 바꾼다: 새로 만든다.
+     hdr.depthTexture.dispose();
+     hdr.depthTexture = new T.DepthTexture(w, h);
+@@ -206,6 +212,7 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     metrics?.trackTarget('ldr', {width: w, height: h, colorBytes: [4]});
+     metrics?.trackTarget('taa-history', {width: w, height: h, colorBytes: [8, 8]});
+     metrics?.trackTarget('ssr', {width: w, height: h, colorBytes: [8]});
++    metrics?.trackTarget('fog', {width: w, height: h * 1.25, colorBytes: [8]});
+     let bytes = 0;
+     for (const b of bloom) bytes += b.width * b.height * 8;
+     metrics?.trackTarget('bloom-chain', {width: bytes / 8, height: 1, colorBytes: [8]});
+@@ -237,6 +244,13 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+       renderer.setRenderTarget(hdr);
+       renderer.clear(true, true, true);
+       renderer.render(scene, camera);
++      // 안개가 쓸 월드 재구성 행렬(흔들린 투영 그대로, 깊이와 맞게)
++      fogReady = fogState().settings.on;
++      if (fogReady) {
++        fogView.copy(camera.matrixWorldInverse);
++        fogInvViewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
++        fogCam.setFromMatrixPosition(camera.matrixWorld);
++      }
+     } finally {
+       setSsrWrite(false);
+       if (saved) restoreProjection(camera.projectionMatrix, saved);
+@@ -271,6 +285,16 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+         draw(ssr, ssrTarget);
+         sceneTarget = ssrTarget;
+       }
++      // 볼륨 안개: 반 해상도에서 산란과 투과율을 모아 장면 색에 섞는다.
++      if (fogReady && fogState().settings.on) {
++        fog.sync(hdr.depthTexture, fogInvViewProj, fogView, fogCam);
++        draw(fog.scatter, fogHalf);
++        fog.composite.uniforms.color.value = sceneTarget.texture;
++        fog.composite.uniforms.fog.value = fogHalf.texture;
++        fog.composite.uniforms.debug.value = settings.view === 'fog' ? 1 : 0;
++        draw(fog.composite, fogTarget);
++        sceneTarget = fogTarget;
++      }
+       // TAA: 흔들어 그린 이번 프레임과 기록을 섞어 새 기록을 만든다. 이후 단계는 이 기록을 장면으로 본다.
+       if (settings.taa && jittered) {
+         const t = taa.uniforms, next = history[1 - taaPing];
+@@ -352,10 +376,11 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     if (disposed) return;
+     disposed = true;
+     hdr.depthTexture?.dispose();
+-    for (const t of [hdr, ldr, ssrTarget, ...history, ...bloom, ...lum, ...expo]) t.dispose();
++    for (const t of [hdr, ldr, ssrTarget, fogHalf, fogTarget, ...history, ...bloom, ...lum, ...expo]) t.dispose();
+     for (const m of [down, up, lumMat, adapt, composite, fxaa, taa, ssr]) m.dispose();
++    fog.dispose();
+     quadGeo.dispose();
+-    for (const k of ['hdr', 'ldr', 'taa-history', 'ssr', 'bloom-chain']) metrics?.untrackTarget(k);
++    for (const k of ['hdr', 'ldr', 'taa-history', 'ssr', 'fog', 'bloom-chain']) metrics?.untrackTarget(k);
+   }
+-  return {renderScene, finish, dispose, state: () => ({width, height, bloomMips: bloom.length, disposed, taaFrame, jitter: [jx, jy], ssrReady}), resetHistory: () => {taaReset = true;}};
++  return {renderScene, finish, dispose, state: () => ({width, height, bloomMips: bloom.length, disposed, taaFrame, jitter: [jx, jy], ssrReady, fogReady}), resetHistory: () => {taaReset = true;}};
+ }
+diff --git a/plugins/index.ts b/plugins/index.ts
+index d6e57d0..e4c027d 100644
+--- a/plugins/index.ts
++++ b/plugins/index.ts
+@@ -13,5 +13,6 @@ import {plugin as env} from './prism.env/index.js';
+ import {plugin as render} from './prism.render/index.js';
+ import {plugin as lights} from './prism.lights/index.js';
+ import {plugin as shadows} from './prism.shadows/index.js';
++import {plugin as fog} from './prism.fog/index.js';
+ 
+-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, render];
++export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, fog, render];
+diff --git a/plugins/prism.fog/index.ts b/plugins/prism.fog/index.ts
+new file mode 100644
+index 0000000..dcbb49a
+--- /dev/null
++++ b/plugins/prism.fog/index.ts
+@@ -0,0 +1,98 @@
++// prism.fog: 볼륨 안개(높이 지수 안개의 해 산란·빛줄기, 하늘 주변광, 밤 점광원). HDR 후처리 안에서 반 해상도로 그린다.
++// 프레임마다 장면의 방향광·반구광에서 해와 하늘 빛을 읽어 안개에 넘긴다.
++import {definePlugin, emptyObject, type PluginManifest} from '../../kernel/index.js';
++import {buildForm, h} from '../../editor/forms.js';
++import {defaultFog, fogState, resetFog, setFog, setFogLighting, type FogSettings, type Vec3} from '../../gfx/fog/volumetric.js';
++import {usesLegacyLights} from '../../gfx/prism-material.js';
++import {effects} from '../../gfx/graphics-effects.js';
++import {hasThree, three} from '../../gfx/three-compat.js';
++
++export const manifest: PluginManifest = {
++  name: 'prism.fog',
++  version: '0.1.0',
++  engineApi: '^1.0.0',
++  description: '볼륨 안개: 높이 지수 안개의 해 산란(캐스케이드 그림자로 빛줄기), 하늘 주변광, 밤 점광원을 반 해상도 광선 걷기로 모은다',
++  dependsOn: {},
++  components: [],
++  systems: [{name: 'fog.lighting', phase: 'late', reads: [], writes: []}],
++  topics: {publishes: [], subscribes: []},
++  services: {provides: [], uses: []},
++  commands: ['fog.get', 'fog.set'],
++  editorPanels: ['fog.panel'],
++  mcpTools: ['fog_get', 'fog_set'],
++};
++
++const vec3 = {type: 'array' as const, items: {type: 'number' as const, minimum: 0, maximum: 1}, minItems: 3, maxItems: 3};
++export const fogSchema = {
++  type: 'object' as const, additionalProperties: false, properties: {
++    on: {type: 'boolean' as const, title: '켜기(HDR 후처리에서만 보인다)'},
++    density: {type: 'number' as const, minimum: 0, maximum: 0.2, title: '바닥 밀도(1/m)'},
++    baseHeight: {type: 'number' as const, minimum: -100, maximum: 500, title: '바닥 높이(m)'},
++    falloff: {type: 'number' as const, minimum: 0, maximum: 1, title: '높이 감쇠(1/m)'},
++    albedo: {...vec3, title: '산란 색(반사율)'},
++    anisotropy: {type: 'number' as const, minimum: -0.9, maximum: 0.95, title: '해 쪽 몰림(g)'},
++    maxDistance: {type: 'number' as const, minimum: 10, maximum: 2000, title: '최대 거리(m)'},
++    steps: {type: 'integer' as const, minimum: 4, maximum: 32, title: '걸음 수'},
++    lightScatter: {type: 'number' as const, minimum: 0, maximum: 10, title: '밤 조명 산란 배율'},
++  },
++};
++
++export const plugin = definePlugin({
++  manifest,
++  setup(ctx) {
++    resetFog();
++    const host = ctx.host as any;
++    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('vfog') === '1') setFog({on: true});
++    let lastSun: Vec3 = [0, 0, 0], lastAmbient: Vec3 = [0, 0, 0];
++    // 장면 빛 읽기: 가장 밝은 방향광(해 조도·방향)과 반구광·주변광(하늘 조도).
++    const readLighting = () => {
++      const scene = host.scene;
++      if (!scene || !hasThree()) return;
++      const k = usesLegacyLights(host.renderer) ? Math.PI : 1;
++      let sun: any = null;
++      const ambient: Vec3 = [0, 0, 0];
++      scene.traverse((o: any) => {
++        if (!o.visible) return;
++        if (o.isDirectionalLight && (!sun || o.intensity > sun.intensity)) sun = o;
++        else if (o.isHemisphereLight) for (let c = 0; c < 3; c++) ambient[c] += 0.5 * (o.color.toArray()[c] + o.groundColor.toArray()[c]) * o.intensity * k;
++        else if (o.isAmbientLight) for (let c = 0; c < 3; c++) ambient[c] += o.color.toArray()[c] * o.intensity * k;
++      });
++      let dir: Vec3 = [0, 1, 0], E: Vec3 = [0, 0, 0];
++      if (sun) {
++        const T = three(), p = sun.getWorldPosition(new T.Vector3()), t = sun.target.getWorldPosition(new T.Vector3());
++        const d = p.sub(t).normalize();
++        dir = [d.x, d.y, d.z];
++        E = sun.color.toArray().map((c: number) => c * sun.intensity * k) as Vec3;
++      }
++      lastSun = E; lastAmbient = ambient;
++      setFogLighting(dir, E, ambient, k);
++    };
++    ctx.addSystem({name: 'fog.lighting', phase: 'late', run() {if (fogState().settings.on) readLighting();}});
++
++    const status = () => ({...fogState().settings, visible: fogState().settings.on && effects.hdr,
++      sun: lastSun.map(v => +v.toFixed(3)), ambient: lastAmbient.map(v => +v.toFixed(3))});
++    ctx.addCommand({
++      name: 'fog.get', title: '볼륨 안개 상태', readonly: true, schema: emptyObject,
++      description: '설정, 화면에 보이는지(HDR 후처리가 켜져 있어야 한다), 안개에 넘긴 해 조도와 하늘 조도.',
++      run: () => ({result: status()}),
++    });
++    ctx.addCommand({
++      name: 'fog.set', title: '볼륨 안개 설정', schema: fogSchema,
++      description: '볼륨 안개를 켜고 끄거나 밀도, 높이, 산란 색, 해 쪽 몰림, 거리, 걸음 수, 밤 조명 산란 배율을 바꾼다. 준 값만 바꾼다. 되돌릴 수 있다.',
++      coalesce: () => 'fog',
++      run(next: Partial<FogSettings>) {
++        const prev = {...fogState().settings};
++        setFog(next);
++        if (fogState().settings.on) readLighting();
++        return {result: status(), undo: () => setFog(prev)};
++      },
++    });
++    ctx.addPanel({id: 'fog.panel', title: '볼륨 안개', mount(el, api) {
++      const info = h('pre', {class: 'prism-pre'});
++      const show = () => {info.textContent = JSON.stringify(status(), null, 1);};
++      const form = buildForm(fogSchema, {...defaultFog(), ...fogState().settings}, v => {api.execute('fog.set', v); show();});
++      show();
++      el.append(form.el, info);
++    }});
++  },
++});
+diff --git a/plugins/prism.fog/plugin.json b/plugins/prism.fog/plugin.json
+new file mode 100644
+index 0000000..e71c9e0
+--- /dev/null
++++ b/plugins/prism.fog/plugin.json
+@@ -0,0 +1,35 @@
++{
++  "name": "prism.fog",
++  "version": "0.1.0",
++  "engineApi": "^1.0.0",
++  "description": "볼륨 안개: 높이 지수 안개의 해 산란(캐스케이드 그림자로 빛줄기), 하늘 주변광, 밤 점광원을 반 해상도 광선 걷기로 모은다",
++  "dependsOn": {},
++  "components": [],
++  "systems": [
++    {
++      "name": "fog.lighting",
++      "phase": "late",
++      "reads": [],
++      "writes": []
++    }
++  ],
++  "topics": {
++    "publishes": [],
++    "subscribes": []
++  },
++  "services": {
++    "provides": [],
++    "uses": []
++  },
++  "commands": [
++    "fog.get",
++    "fog.set"
++  ],
++  "editorPanels": [
++    "fog.panel"
++  ],
++  "mcpTools": [
++    "fog_get",
++    "fog_set"
++  ]
++}
+diff --git a/plugins/prism.render/index.ts b/plugins/prism.render/index.ts
+index b019aae..b6b6fa2 100644
+--- a/plugins/prism.render/index.ts
++++ b/plugins/prism.render/index.ts
+@@ -11,7 +11,7 @@ export const manifest: PluginManifest = {
+   version: '0.1.0',
+   engineApi: '^1.0.0',
+   description: '렌더 경로(classic, pbr)와 품질 프로필별 효과 묶음',
+-  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0', 'prism.shadows': '^0.1.0'},
++  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0', 'prism.shadows': '^0.1.0', 'prism.fog': '^0.1.0'},
+   components: [],
+   systems: [{name: 'render.boot', phase: 'late', reads: [], writes: []}],
+   topics: {publishes: [], subscribes: []},
+@@ -25,7 +25,7 @@ export const RENDER_PATHS = ['classic', 'pbr'] as const;
+ export type RenderPath = typeof RENDER_PATHS[number];
+ 
+ export interface Tier {
+-  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean;
++  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean; fog: boolean;
+   /** 밤 조명(빛나는 메시에서 뽑은 점광원) 최대 수. 0이면 끈다 */
+   nightLights: number;
+   /** 캐스케이드 그림자(켜면 three 그림자 지도는 끈다). null이면 three 그림자 */
+@@ -37,9 +37,9 @@ export interface Tier {
+  * pbr은 물리 하늘(대기 산란 LUT)로 하늘 돔과 환경광, 공기 원근을 만든다.
+  */
+ export function tierFor(path: RenderPath, profile: Profile): Tier {
+-  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, nightLights: 0, csm: null};
+-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
+-  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
++  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, fog: false, nightLights: 0, csm: null};
++  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, fog: false, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
++  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, fog: true, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
+ }
+ 
+ export const plugin = definePlugin({
+@@ -58,6 +58,7 @@ export const plugin = definePlugin({
+       run('gfx.setEffects', {hdr: t.hdr, shadows: !t.csm});
+       run('shadows.set', t.csm ? {on: true, ...t.csm} : {on: false});
+       run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa, ssr: t.ssr});
++      run('fog.set', {on: t.fog});
+       run('material.apply', {on: t.prismMaterial});
+       run('env.set', {on: t.ibl, dome: t.sky, model: t.ibl ? 'atmosphere' : 'analytic'});
+       if (t.nightLights > 0) run('lights.fromGlow', {maxLights: t.nightLights});
+diff --git a/plugins/prism.render/plugin.json b/plugins/prism.render/plugin.json
+index 85dc9cb..4d95182 100644
+--- a/plugins/prism.render/plugin.json
++++ b/plugins/prism.render/plugin.json
+@@ -8,7 +8,8 @@
+     "prism.material": "^0.1.0",
+     "prism.env": "^0.1.0",
+     "prism.lights": "^0.1.0",
+-    "prism.shadows": "^0.1.0"
++    "prism.shadows": "^0.1.0",
++    "prism.fog": "^0.1.0"
+   },
+   "components": [],
+   "systems": [
+diff --git a/tests/browser/fog.spec.mjs b/tests/browser/fog.spec.mjs
+new file mode 100644
+index 0000000..7a475f8
+--- /dev/null
++++ b/tests/browser/fog.spec.mjs
+@@ -0,0 +1,49 @@
++// 볼륨 안개를 실제 WebGL2에서 검사한다: 두 three 버전, 해질녘 빛줄기(캐스케이드 그림자), 밤 점광원.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 6) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++
++for (const ver of ['latest', 'r128']) {
++  test(`볼륨 안개가 ${ver}에서 오류 없이 그려지고 켜고 끄면 화면이 바뀐다`, async ({page}, testInfo) => {
++    const errors = await openDemo(page, `shot=street&time=dusk&orbit=0&mat=prism&hdr=1&csm=1&vfog=1${ver === 'r128' ? '&three=r128' : ''}`);
++    expect((await exec(page, 'fog.set', {density: 0.01})).ok).toBe(true);
++    await settle(page);
++    const on = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`fog-${ver}-dusk.png`)});
++    const st = (await exec(page, 'fog.get')).result;
++    expect(st.visible).toBe(true);
++    await exec(page, 'gfx.setPost', {view: 'fog'});
++    await settle(page);
++    const only = await canvasPixels(page);
++    let lit = 0;
++    for (let i = 0; i < only.length; i += 4) if (only[i] + only[i + 1] + only[i + 2] > 6) lit++;
++    await exec(page, 'gfx.setPost', {view: 'final'});
++    await exec(page, 'fog.set', {on: false});
++    await settle(page);
++    const off = await canvasPixels(page);
++    const d = diff(on, off);
++    console.log(`${ver} 볼륨 안개 켬 대 끔: 평균차 ${d.mean.toFixed(2)}, 다른 픽셀 ${(d.badRatio * 100).toFixed(1)}%, 산란이 보이는 픽셀 ${(lit / (only.length / 4) * 100).toFixed(1)}%; 해 ${st.sun}, 하늘 ${st.ambient}`);
++    expect(d.mean).toBeGreaterThan(0.5);
++    expect(lit / (only.length / 4)).toBeGreaterThan(0.2);
++    expectNoErrors(errors);
++  });
++}
++
++test('밤 점광원이 안개를 비춘다', async ({page}, testInfo) => {
++  const errors = await openDemo(page, 'shot=street&time=night&orbit=0&mat=prism&hdr=1&lights=glow&vfog=1');
++  expect((await exec(page, 'fog.set', {density: 0.02, lightScatter: 3})).ok).toBe(true);
++  await settle(page);
++  const lit = await canvasPixels(page);
++  await page.screenshot({path: testInfo.outputPath('fog-night.png')});
++  await exec(page, 'fog.set', {lightScatter: 0});
++  await settle(page);
++  const d = diff(lit, await canvasPixels(page));
++  console.log(`밤 점광원 안개 산란 있음 대 없음: 평균차 ${d.mean.toFixed(2)}`);
++  expect(d.mean).toBeGreaterThan(0.2);
++  expectNoErrors(errors);
++});
+diff --git a/tests/gfx/fog.test.mjs b/tests/gfx/fog.test.mjs
+new file mode 100644
+index 0000000..50f5f88
+--- /dev/null
++++ b/tests/gfx/fog.test.mjs
+@@ -0,0 +1,62 @@
++import * as THREE from 'three';
++import * as THREE128 from 'three-r128';
++import {afterEach, describe, expect, it} from 'vitest';
++import {useThree} from '../../gfx/three-compat.ts';
++import {defaultFog, fogDensity, fogState, hgPhase, integrateFog, resetFog} from '../../gfx/fog/volumetric.ts';
++import {buildProvingGround} from '../../kit/proving-ground.ts';
++import {createEngine} from '../../kernel/index.ts';
++import {builtinPlugins} from '../../plugins/index.ts';
++
++afterEach(() => resetFog());
++const s = {...defaultFog(), density: 0.01, falloff: 0, steps: 32};
++
++describe('볼륨 안개 수식', () => {
++  it('HG 위상은 구 전체 적분이 1이고 g>0이면 앞쪽이 크다', () => {
++    let sum = 0;
++    const n = 4000;
++    for (let i = 0; i < n; i++) {const c = -1 + (2 * (i + 0.5)) / n; sum += hgPhase(c, 0.6) * 2 * Math.PI * (2 / n);}
++    expect(sum).toBeCloseTo(1, 3);
++    expect(hgPhase(1, 0.6)).toBeGreaterThan(hgPhase(-1, 0.6));
++    expect(hgPhase(0.3, 0)).toBeCloseTo(1 / (4 * Math.PI), 9);
++  });
++  it('고른 안개: 투과율은 exp(−σd), 산란은 해석해 L(1−T)와 같다', () => {
++    const amb = [1, 1, 1], r = integrateFog({...s, albedo: [1, 1, 1]}, [0, 1, 0], [1, 0, 0], 100, [0, 1, 0], [0, 0, 0], amb);
++    expect(r.transmittance).toBeCloseTo(Math.exp(-1), 6);
++    const L = 1 / (4 * Math.PI);
++    expect(r.scatter[0]).toBeCloseTo(L * (1 - Math.exp(-1)), 6);
++  });
++  it('걸음 수를 바꿔도 결과가 같다(에너지 보존 적분)', () => {
++    const a = integrateFog({...s, falloff: 0.05}, [0, 1.5, 0], [0.8, 0.6, 0], 150, [0.6, 0.8, 0], [3, 3, 3], [0.5, 0.6, 0.9], 8);
++    const b = integrateFog({...s, falloff: 0.05}, [0, 1.5, 0], [0.8, 0.6, 0], 150, [0.6, 0.8, 0], [3, 3, 3], [0.5, 0.6, 0.9], 256);
++    expect(Math.abs(a.transmittance - b.transmittance)).toBeLessThan(0.02);
++    for (let k = 0; k < 3; k++) expect(Math.abs(a.scatter[k] - b.scatter[k]) / b.scatter[k]).toBeLessThan(0.05);
++  });
++  it('높을수록 옅다, 최대 거리에서 끊는다', () => {
++    const f = {...defaultFog()};
++    expect(fogDensity(f, 0)).toBe(f.density);
++    expect(fogDensity(f, 50)).toBeLessThan(f.density * 0.2);
++    const near = integrateFog({...s, maxDistance: 50}, [0, 1, 0], [1, 0, 0], 1000, [0, 1, 0], [0, 0, 0], [1, 1, 1]);
++    expect(near.transmittance).toBeCloseTo(Math.exp(-0.5), 6);
++  });
++});
++
++describe('prism.fog 플러그인', () => {
++  for (const [name, T] of [['latest', THREE], ['r128', THREE128]]) {
++    it(`${name}: 켜면 장면 빛을 읽고, 되돌리면 꺼진다`, () => {
++      useThree(T);
++      const scene = new T.Scene(), pg = buildProvingGround(1);
++      scene.add(pg.root);
++      pg.setTime('day', {}, scene);
++      const engine = createEngine({plugins: builtinPlugins, host: {scene}});
++      const ex = (n, i) => engine.commands.execute(n, i);
++      const r = ex('fog.set', {on: true, density: 0.01});
++      expect(r.ok).toBe(true);
++      expect(r.result.sun.some(v => v > 0)).toBe(true);
++      expect(fogState().sunDir[1]).toBeGreaterThan(0);
++      engine.frame(16);
++      expect(ex('fog.set', {anisotropy: 2}).ok).toBe(false);
++      ex('history.undo');
++      expect(ex('fog.get').result).toMatchObject({on: false, density: defaultFog().density});
++    });
++  }
++});
+diff --git a/tests/render-path.test.mjs b/tests/render-path.test.mjs
+index 34a6f23..3a8535e 100644
+--- a/tests/render-path.test.mjs
++++ b/tests/render-path.test.mjs
+@@ -71,6 +71,7 @@ describe('렌더 경로', () => {
+       expect(effects.hdr).toBe(tier.hdr);
+       expect(post.taa).toBe(tier.taa);
+       expect(post.ssr).toBe(tier.ssr);
++      expect(ex('fog.get').result.on).toBe(tier.fog);
+       expect(ex('material.status').result.on).toBe(tier.prismMaterial);
+       expect(ex('env.get').result.on).toBe(tier.ibl);
+       expect(ex('env.get').result.model).toBe(tier.ibl ? 'atmosphere' : 'analytic');
+@@ -83,6 +84,7 @@ describe('렌더 경로', () => {
+       expect(effects.hdr).toBe(false);
+       expect(post.taa).toBe(false);
+       expect(post.ssr).toBe(false);
++      expect(ex('fog.get').result.on).toBe(false);
+       expect(ex('material.status').result).toMatchObject({on: false, meshes: 0});
+       expect(ex('env.get').result).toMatchObject({on: false, dome: false, model: 'analytic'});
+       expect(ex('lights.status').result.count).toBe(0);
+-- 
+2.43.0
+

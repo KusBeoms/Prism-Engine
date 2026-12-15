@@ -1,8 +1,27 @@
 name: check
+# TS 판 검사. C++ 판(engine/, shaders/, cmake/)과 문서만 바꾼 변경에서는 돌지 않는다.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'engine/**'
+      - 'shaders/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'docs/**'
+      - '.github/workflows/native.yml'
+      - '.github/workflows/web.yml'
   pull_request:
+    paths-ignore:
+      - 'engine/**'
+      - 'shaders/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'docs/**'
+      - '.github/workflows/native.yml'
+      - '.github/workflows/web.yml'
 permissions:
   contents: read
 jobs:

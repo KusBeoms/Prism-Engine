@@ -1,0 +1,1016 @@
+From 4a819e55638cc59af6f0476a51505fd04dd970c9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 03:17:14 +0000
+Subject: [PATCH 3/9] =?UTF-8?q?feat:=20=EB=AC=BC=EB=A6=AC=20=ED=95=98?=
+ =?UTF-8?q?=EB=8A=98=EA=B3=BC=20=EA=B3=B5=EA=B8=B0=20=EC=9B=90=EA=B7=BC(3?=
+ =?UTF-8?q?=EB=8B=A8=EA=B3=84=201:=20=EB=8C=80=EA=B8=B0=20=EC=82=B0?=
+ =?UTF-8?q?=EB=9E=80=20LUT,=20=ED=95=98=EB=8A=98=20=EB=8F=94,=20=ED=99=98?=
+ =?UTF-8?q?=EA=B2=BD=EA=B4=91=20=EC=97=B0=EA=B2=B0)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                         |  14 ++-
+ demo/main.ts                      |   4 +-
+ gfx/ibl/environment.ts            |  19 ++-
+ gfx/prism-material.ts             |  11 +-
+ gfx/sky/atmo-dome.ts              |  61 ++++++++++
+ gfx/sky/atmo-state.ts             | 115 ++++++++++++++++++
+ gfx/sky/atmosphere.ts             | 189 ++++++++++++++++++++++++++++++
+ plugins/prism.env/index.ts        |  65 ++++++++--
+ plugins/prism.env/plugin.json     |   2 +-
+ plugins/prism.render/index.ts     |   8 +-
+ tests/browser/atmosphere.spec.mjs | 113 ++++++++++++++++++
+ tests/gfx/atmosphere.test.mjs     |  96 +++++++++++++++
+ tests/render-path.test.mjs        |   4 +-
+ 13 files changed, 670 insertions(+), 31 deletions(-)
+ create mode 100644 gfx/sky/atmo-dome.ts
+ create mode 100644 gfx/sky/atmo-state.ts
+ create mode 100644 gfx/sky/atmosphere.ts
+ create mode 100644 tests/browser/atmosphere.spec.mjs
+ create mode 100644 tests/gfx/atmosphere.test.mjs
+
+diff --git a/README.md b/README.md
+index 9c7afb3..8971ed7 100644
+--- a/README.md
++++ b/README.md
+@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ // requestAnimationFrame 안에서: engine.frame(now)
+ ```
+ 
+-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?taa=1` TAA(HDR 켰을 때), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께), `?csm=1` 캐스케이드 그림자(`?mat=prism`과 함께).
++주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?sky=atmo` 물리 하늘(대기 산란)과 공기 원근, `?taa=1` TAA(HDR 켰을 때), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께), `?csm=1` 캐스케이드 그림자(`?mat=prism`과 함께).
+ 
+ ## MCP로 에이전트 붙이기
+ 
+@@ -57,7 +57,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ | prism.render | `render_getPath`, `render_setPath`(classic, pbr: 품질 프로필에 맞춰 효과를 한꺼번에 켜고 끈다) |
+ | prism.lights | `lights_status`, `lights_list`, `lights_add`, `lights_clear`, `lights_fromGlow`(빛나는 메시에서 광원 뽑기), `lights_setNight`(밤 배율 자동·수동) |
+ | prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시) |
+-| prism.env | `env_get`, `env_set`, `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
++| prism.env | `env_get`, `env_set`(하늘 모델 analytic·atmosphere, 대기 값 포함), `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
+ | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+ | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
+ | prism.bench | `bench_run`, `bench_status`, `bench_result`, `bench_compare` |
+@@ -80,7 +80,7 @@ HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레
+ 
+ ## 렌더링: 렌더 경로
+ 
+-`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광, 밤 조명, 캐스케이드 그림자, TAA를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
++`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광과 물리 하늘, 밤 조명, 캐스케이드 그림자, TAA를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
+ 
+ ## 렌더링: 밤 조명
+ 
+@@ -98,6 +98,14 @@ HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레
+ - 스펙큘러: 팔면체 사상 아틀라스에 거칠기 6단계로 GGX 사전 필터(`gfx/ibl/prefilter.ts`)하고, DFG LUT와 곱한다(split-sum). 큐브맵·PMREM을 쓰지 않아 r128과 최신 three에서 같게 돈다.
+ - 광원이 바뀔 때만 CPU에서 다시 굽는다(시간은 `env_get`의 buildMs). `?sky=1`은 같은 하늘을 배경 돔으로 그려 반사와 배경이 맞는다.
+ 
++## 렌더링: 물리 하늘과 공기 원근
++
++`?sky=atmo`나 `env_set {model: "atmosphere", dome: true}`로 켠다(pbr 경로는 기본으로 켠다). 해석적 하늘 대신 지구 대기(레일리, 미, 오존 흡수)의 단일 산란을 CPU에서 적분해 64×64 하늘 보기 LUT를 만든다(`gfx/sky/atmosphere.ts`). 세로축은 고도각의 제곱근으로 지평선 근처에 칸을 몰고, 가로축은 해와의 방위각이다. 해 방향과 세기는 장면에서 가장 밝은 방향광에서 가져와서, 해가 움직일 때만 LUT를 다시 만든다(1/500 단위로 양자화, 시간은 `env_get`의 atmosphere.buildMs).
++
++- 같은 LUT를 하늘 돔(해 원반 포함, 해까지 투과율로 저녁 해가 붉어진다), 환경광(SH와 사전 필터 지도), PrismMaterial의 공기 원근이 함께 읽어서 지평선과 반사가 이어진다.
++- 공기 원근: 픽셀까지 거리만큼 땅 가까운 공기의 소광으로 색을 줄이고 그 방향 하늘빛을 섞는다. 게임 장면은 몇백 m라서 실제 공기면 거의 안 보이므로 밀도를 `aerial`(기본 30배)로 키운다. 켜져 있으면 PrismMaterial은 three 안개 대신 이것을 쓴다.
++- `rayleigh`(파란 정도), `mie`(뿌연 정도)로 대기를 바꾼다. 다중 산란과 구름, 볼륨 안개는 아직 없다.
++
+ ## 검사
+ 
+ `npm install && npm run check` (타입 검사, 테스트, plugin.json 일치).
+diff --git a/demo/main.ts b/demo/main.ts
+index d98a231..a5fcc96 100644
+--- a/demo/main.ts
++++ b/demo/main.ts
+@@ -15,6 +15,8 @@ import * as tonemap from '../gfx/post/tonemap.js';
+ import * as iblPrefilter from '../gfx/ibl/prefilter.js';
+ import * as iblSh from '../gfx/ibl/sh.js';
+ import * as iblEnv from '../gfx/ibl/environment.js';
++import * as atmosphere from '../gfx/sky/atmosphere.js';
++import * as atmoState from '../gfx/sky/atmo-state.js';
+ 
+ const q = new URLSearchParams(location.search);
+ // ?three=r128이면 옛 three(0.128)를 불러 같은 장면을 그린다(업그레이드 전후 비교용).
+@@ -83,4 +85,4 @@ function tick(now: number) {
+   requestAnimationFrame(tick);
+ }
+ requestAnimationFrame(tick);
+-(globalThis as any).prism = {engine, scene, camera, renderer, pipeline, bench, glsl: {BRDF_GLSL}, brdf, tonemap, ibl: {...iblPrefilter, ...iblSh, ...iblEnv}};
++(globalThis as any).prism = {engine, scene, camera, renderer, pipeline, bench, glsl: {BRDF_GLSL}, brdf, tonemap, ibl: {...iblPrefilter, ...iblSh, ...iblEnv}, atmo: {...atmosphere, ...atmoState}};
+diff --git a/gfx/ibl/environment.ts b/gfx/ibl/environment.ts
+index 32eb592..9cd3a2c 100644
+--- a/gfx/ibl/environment.ts
++++ b/gfx/ibl/environment.ts
+@@ -17,9 +17,11 @@ export interface EnvState {
+   version: number;
+   buildMs: number;
+   builds: number;
++  /** 하늘을 해석적 모델이 아닌 다른 함수(물리 하늘)로 구웠으면 그 열쇠 */
++  key: string;
+ }
+ 
+-const state: EnvState = {on: false, intensity: 1, sky: null, sh: new Float64Array(27), atlas: null, version: 0, buildMs: 0, builds: 0};
++const state: EnvState = {on: false, intensity: 1, sky: null, sh: new Float64Array(27), atlas: null, version: 0, buildMs: 0, builds: 0, key: ''};
+ let texture: any = null;
+ 
+ export const envState = (): Readonly<EnvState> => state;
+@@ -29,13 +31,18 @@ export function setEnvOptions(o: {on?: boolean; intensity?: number}): void {
+   if (o.intensity !== undefined && o.intensity !== state.intensity) {state.intensity = Math.max(0, o.intensity); state.version++;}
+ }
+ 
+-/** 하늘이 바뀌었으면 다시 굽는다. 다시 구웠으면 true. */
+-export function updateEnvironment(sky: SkyParams | null, force = false): boolean {
+-  if (!force && sameSky(sky, state.sky)) return false;
++/**
++ * 하늘이 바뀌었으면 다시 굽는다. 다시 구웠으면 true.
++ * source를 주면 해석적 모델 대신 그 휘도 함수로 굽고, 바뀌었는지는 source.key로 본다(물리 하늘).
++ */
++export function updateEnvironment(sky: SkyParams | null, force = false, source?: {key: string; radiance: (d: [number, number, number]) => [number, number, number]}): boolean {
++  const key = source?.key ?? '';
++  if (!force && key === state.key && sameSky(sky, state.sky)) return false;
+   state.sky = sky ? structuredClone(sky) : null;
++  state.key = key;
+   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+   if (sky) {
+-    const L = (d: [number, number, number]) => skyRadiance(sky, d);
++    const L = source?.radiance ?? ((d: [number, number, number]) => skyRadiance(sky, d));
+     state.sh = irradianceSH(projectSH(L, 2048));
+     state.atlas = buildPrefilteredAtlas(L, ENV_SIZE, ENV_LEVELS, 64);
+   } else {
+@@ -70,7 +77,7 @@ function fillTexture(tex: any): void {
+ 
+ /** 테스트용: 처음 상태로. */
+ export function resetEnvironment(): void {
+-  Object.assign(state, {on: false, intensity: 1, sky: null, sh: new Float64Array(27), atlas: null, buildMs: 0, builds: 0});
++  Object.assign(state, {on: false, intensity: 1, sky: null, sh: new Float64Array(27), atlas: null, buildMs: 0, builds: 0, key: ''});
+   state.version++;
+   if (texture) fillTexture(texture);
+ }
+diff --git a/gfx/prism-material.ts b/gfx/prism-material.ts
+index 258d4c8..0df16e9 100644
+--- a/gfx/prism-material.ts
++++ b/gfx/prism-material.ts
+@@ -11,6 +11,8 @@ import {SH_GLSL} from './ibl/sh.js';
+ import {LIGHT_GRID_GLSL} from './lights/light-grid.js';
+ import {lightsState, lightTextures} from './lights/lights-state.js';
+ import {CSM_GLSL, csmUniforms} from './shadows/csm.js';
++import {ATMO_GLSL} from './sky/atmosphere.js';
++import {atmoUniforms} from './sky/atmo-state.js';
+ import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
+ import {three, threeRevision} from './three-compat.js';
+ 
+@@ -73,6 +75,7 @@ ${SH_GLSL}
+ ${ENV_GLSL}
+ ${LIGHT_GRID_GLSL}
+ ${CSM_GLSL}
++${ATMO_GLSL}
+ 
+ #ifdef PRISM_LEGACY_LIGHTS
+   #define PRISM_LIGHT_SCALE PRISM_PI
+@@ -145,6 +148,8 @@ void main() {
+ 
+   vec3 color = directDiffuse + directSpecular + ambientDiffuse + ambientSpec + baseColor * m.w;
+   color *= uPrismExposure;
++  // 물리 하늘이 켜져 있으면 three 안개 대신 공기 원근(거리에 따른 소광과 하늘빛)을 쓴다.
++  if (uAtmoInfo.x > 0.5) color = prismAerial(color, vPrismWorld);
+ 
+   if (uPrismDebug == 1) color = baseColor;
+   else if (uPrismDebug == 2) color = n * 0.5 + 0.5;
+@@ -159,7 +164,9 @@ void main() {
+   gl_FragColor = vec4(color, 1.0);
+   #include <tonemapping_fragment>
+   #include <${colorspaceChunk}>
+-  #include <fog_fragment>
++  if (uAtmoInfo.x < 0.5) {
++    #include <fog_fragment>
++  }
+ }
+ `;
+ 
+@@ -205,7 +212,7 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
+     uPrismLightScale: {value: 0},
+   });
+   // 캐스케이드 그림자 uniform은 모든 PrismMaterial이 같은 객체를 나눠 쓴다(그림자 패스가 한 번 고치면 모두 따라간다).
+-  Object.assign(uniforms, csmUniforms());
++  Object.assign(uniforms, csmUniforms(), atmoUniforms());
+   const material = new T.ShaderMaterial({
+     name: 'PrismMaterial',
+     uniforms, vertexShader: VERTEX, fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
+diff --git a/gfx/sky/atmo-dome.ts b/gfx/sky/atmo-dome.ts
+new file mode 100644
+index 0000000..77b9ff7
+--- /dev/null
++++ b/gfx/sky/atmo-dome.ts
+@@ -0,0 +1,61 @@
++// 물리 하늘 돔: 하늘 보기 LUT를 배경으로 그리고 해 원반을 더한다. 환경광·공기 원근과 같은 LUT를 읽어 지평선이 이어진다.
++import {three, threeRevision} from '../three-compat.js';
++import {ATMO_GLSL} from './atmosphere.js';
++import {atmoUniforms} from './atmo-state.js';
++
++const VERTEX = /* glsl */ `
++varying vec3 vSkyDir;
++void main() {
++  vSkyDir = position;
++  vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
++  gl_Position = vec4(p.xy, p.w * 0.99999, p.w);
++}
++`;
++
++const fragment = (colorspaceChunk: string) => /* glsl */ `
++${ATMO_GLSL}
++uniform vec3 uSunTr;     // 관찰자에서 해까지 투과율
++uniform float uSunSize;  // 해 원반 반지름 코사인
++uniform float uSunGain;  // 해 원반 밝기(해 조도 배율)
++varying vec3 vSkyDir;
++void main() {
++  vec3 d = normalize(vSkyDir);
++  vec3 c = prismAtmoRadiance(d);
++  float sd = dot(d, normalize(uAtmoSun));
++  // 가장자리를 부드럽게(주변 어두워짐 근사)
++  float disc = smoothstep(uSunSize, mix(uSunSize, 1.0, 0.25), sd) * step(-0.02, d.y);
++  c += uAtmoE * uSunTr * uSunGain * disc;
++  gl_FragColor = vec4(c * uAtmoInfo.z, 1.0);
++  #include <tonemapping_fragment>
++  #include <${colorspaceChunk}>
++}
++`;
++
++export interface AtmoDome {mesh: any; setSun(tr: [number, number, number]): void; dispose(): void}
++
++export function createAtmoDome(): AtmoDome {
++  const T = three();
++  const uniforms: Record<string, {value: any}> = {
++    ...atmoUniforms(),
++    uSunTr: {value: new T.Vector3(1, 1, 1)},
++    uSunSize: {value: Math.cos(0.0095)},
++    uSunGain: {value: 30},
++  };
++  const geometry = new T.SphereGeometry(1, 48, 24);
++  const material = new T.ShaderMaterial({
++    name: 'PrismAtmosphere', uniforms, vertexShader: VERTEX,
++    fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
++    side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
++  });
++  material.userData.keep = true;
++  const mesh = new T.Mesh(geometry, material);
++  mesh.name = 'PrismAtmosphereDome';
++  mesh.frustumCulled = false;
++  mesh.renderOrder = -1e6;
++  mesh.userData.prismSky = true;
++  return {
++    mesh,
++    setSun(tr) {uniforms.uSunTr.value.set(tr[0], tr[1], tr[2]);},
++    dispose() {geometry.dispose(); material.dispose(); mesh.removeFromParent?.();},
++  };
++}
+diff --git a/gfx/sky/atmo-state.ts b/gfx/sky/atmo-state.ts
+new file mode 100644
+index 0000000..521457f
+--- /dev/null
++++ b/gfx/sky/atmo-state.ts
+@@ -0,0 +1,115 @@
++// 물리 하늘 상태(엔진 하나에 하나): 하늘 보기 LUT와 텍스처, 모든 셰이더가 나눠 쓰는 uniform.
++// 해 방향·대기 값이 바뀔 때만 LUT를 다시 만든다.
++import {toHalf} from '../dfg-lut.js';
++import {three} from '../three-compat.js';
++import {defaultAtmo, groundExtinction, sampleSkyView, skyViewLut, SKY_H, SKY_W, sunTransmittance, transmittanceLut, type AtmoParams, type Vec3} from './atmosphere.js';
++
++interface State {
++  on: boolean;
++  params: AtmoParams;
++  /** 공기 원근 밀도 배율(실제 공기의 몇 배) */
++  aerial: number;
++  sun: Vec3;
++  /** 해 조도(장면 단위, rgb) */
++  E: Vec3;
++  lut: Float32Array | null;
++  tr: Float32Array | null;
++  key: string;
++  buildMs: number;
++  builds: number;
++}
++const state: State = {on: false, params: defaultAtmo(), aerial: 30, sun: [0, 1, 0], E: [1, 1, 1], lut: null, tr: null, key: '', buildMs: 0, builds: 0};
++let uniforms: Record<string, {value: any}> | null = null;
++let texture: any = null;
++
++export const atmoState = (): Readonly<State> => state;
++
++export function atmoUniforms(): Record<string, {value: any}> {
++  if (!uniforms) {
++    const T = three();
++    uniforms = {
++      uAtmoLut: {value: null},
++      uAtmoSun: {value: new T.Vector3(0, 1, 0)},
++      uAtmoE: {value: new T.Vector3(1, 1, 1)},
++      uAtmoInfo: {value: new T.Vector4(0, state.aerial, 1, 0)},
++      uAtmoExt: {value: new T.Vector3()},
++    };
++    syncInfo();
++  }
++  return uniforms;
++}
++
++function syncInfo(): void {
++  if (!uniforms) return;
++  uniforms.uAtmoInfo.value.x = state.on ? 1 : 0;
++  uniforms.uAtmoInfo.value.y = state.aerial;
++  const e = groundExtinction(state.params);
++  uniforms.uAtmoExt.value.set(e[0] / 1000, e[1] / 1000, e[2] / 1000);
++}
++
++export function setAtmo(o: {on?: boolean; rayleigh?: number; mie?: number; aerial?: number}): void {
++  if (o.on !== undefined) state.on = o.on;
++  if (o.rayleigh !== undefined) state.params.rayleigh = o.rayleigh;
++  if (o.mie !== undefined) state.params.mie = o.mie;
++  if (o.aerial !== undefined) state.aerial = o.aerial;
++  syncInfo();
++}
++
++/** 해 방향(정규화)과 해 조도가 바뀌었으면 LUT를 다시 만든다. 다시 만들었으면 true. */
++export function updateAtmosphere(sun: Vec3, E: Vec3, force = false): boolean {
++  const q = (v: number) => Math.round(v * 500) / 500;
++  const p = state.params;
++  const key = `${sun.map(q)}|${p.rayleigh}|${p.mie}`;
++  const u = atmoUniforms();
++  state.E = [...E] as Vec3;
++  u.uAtmoE.value.set(E[0], E[1], E[2]);
++  if (!force && key === state.key && state.lut) return false;
++  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
++  state.sun = [...sun] as Vec3;
++  state.tr = transmittanceLut(p);
++  state.lut = skyViewLut(sun, p, state.tr);
++  state.key = key;
++  state.buildMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
++  state.builds++;
++  u.uAtmoSun.value.set(sun[0], sun[1], sun[2]);
++  const tex = atmoTexture();
++  const data: Uint16Array = tex.image.data;
++  for (let i = 0; i < SKY_W * SKY_H; i++) {
++    for (let k = 0; k < 3; k++) data[i * 4 + k] = toHalf(state.lut[i * 3 + k]);
++    data[i * 4 + 3] = toHalf(1);
++  }
++  tex.needsUpdate = true;
++  u.uAtmoLut.value = tex;
++  return true;
++}
++
++export function atmoTexture(): any {
++  if (texture) return texture;
++  const T = three();
++  texture = new T.DataTexture(new Uint16Array(SKY_W * SKY_H * 4), SKY_W, SKY_H, T.RGBAFormat, T.HalfFloatType);
++  texture.minFilter = texture.magFilter = T.LinearFilter;
++  texture.wrapS = texture.wrapT = T.ClampToEdgeWrapping;
++  texture.generateMipmaps = false;
++  texture.name = 'PrismSkyView';
++  return texture;
++}
++
++/** 장면 단위 하늘 휘도(환경광 굽기용). 지평선 아래는 땅(반사율 0.2)이 해와 하늘빛을 받아 내는 휘도. */
++export function atmoRadiance(d: Vec3): Vec3 {
++  const lut = state.lut;
++  if (!lut) return [0, 0, 0];
++  const E = state.E, sun = state.sun;
++  const sky = sampleSkyView(lut, [d[0], Math.max(d[1], 0), d[2]], sun);
++  if (d[1] >= 0) return [sky[0] * E[0], sky[1] * E[1], sky[2] * E[2]];
++  const tr = sunTransmittance(state.tr!, sun[1], state.params), up = sampleSkyView(lut, [0, 1, 0], sun);
++  const albedo = 0.2, k = Math.min(1, -d[1] * 8);
++  return [0, 1, 2].map(c => {
++    const ground = (albedo / Math.PI) * E[c] * (Math.max(sun[1], 0) * tr[c] + Math.PI * up[c]);
++    return sky[c] * E[c] * (1 - k) + ground * k;
++  }) as Vec3;
++}
++
++export function resetAtmosphere(): void {
++  Object.assign(state, {on: false, params: defaultAtmo(), aerial: 30, sun: [0, 1, 0], E: [1, 1, 1], lut: null, tr: null, key: '', buildMs: 0, builds: 0});
++  if (uniforms) {uniforms.uAtmoInfo.value.x = 0; uniforms.uAtmoLut.value = null;}
++}
+diff --git a/gfx/sky/atmosphere.ts b/gfx/sky/atmosphere.ts
+new file mode 100644
+index 0000000..b2f896b
+--- /dev/null
++++ b/gfx/sky/atmosphere.ts
+@@ -0,0 +1,189 @@
++// 물리 하늘: 지구 대기(레일리, 미, 오존)의 단일 산란을 적분해 하늘 보기 LUT(방위 × 고도)를 만든다(Hillaire 2020의 sky-view LUT 꼴).
++// 해 방향이 바뀔 때만 CPU에서 다시 만든다(투과율 LUT를 먼저 만들어 두어 몇 ms 안에 끝난다).
++// 값은 해 조도 1당 휘도라서, 장면의 해 색·세기를 곱해 쓴다. 하늘 돔, 환경광(IBL), 먼 거리 공기 원근이 같은 LUT를 읽는다.
++export type Vec3 = [number, number, number];
++
++/** 대기 상수(km 단위). */
++export const EARTH = {
++  ground: 6360, top: 6460,
++  rayleigh: [5.802e-3, 13.558e-3, 33.1e-3] as Vec3, rayleighH: 8,
++  mieScatter: 3.996e-3, mieExtinct: 4.4e-3, mieH: 1.2, mieG: 0.8,
++  ozone: [0.65e-3, 1.881e-3, 0.085e-3] as Vec3, ozoneCenter: 25, ozoneWidth: 15,
++};
++
++export interface AtmoParams {
++  /** 레일리 산란 배율(하늘의 파란 정도) */
++  rayleigh: number;
++  /** 미 산란 배율(뿌연 정도, 해 둘레 빛무리) */
++  mie: number;
++  /** 관찰자 고도(km) */
++  altitude: number;
++}
++export const defaultAtmo = (): AtmoParams => ({rayleigh: 1, mie: 1, altitude: 0.2});
++
++export const SKY_W = 64, SKY_H = 64;
++const TR_W = 128, TR_H = 32;
++
++const density = (h: number, p: AtmoParams) => {
++  const r = Math.exp(-h / EARTH.rayleighH) * p.rayleigh, m = Math.exp(-h / EARTH.mieH) * p.mie;
++  const o = Math.max(0, 1 - Math.abs(h - EARTH.ozoneCenter) / EARTH.ozoneWidth);
++  return {r, m, o};
++};
++const extinction = (h: number, p: AtmoParams): Vec3 => {
++  const {r, m, o} = density(h, p);
++  return [0, 1, 2].map(k => EARTH.rayleigh[k] * r + EARTH.mieExtinct * m + EARTH.ozone[k] * o) as Vec3;
++};
++
++/** 반지름 r에서 천정 코사인 mu로 쏜 빛이 대기 꼭대기(또는 땅)까지 가는 거리. 땅에 닿으면 hitGround. */
++function rayLength(r: number, mu: number): {t: number; hitGround: boolean} {
++  const disc = r * r * (mu * mu - 1) + EARTH.ground * EARTH.ground;
++  if (mu < 0 && disc >= 0) {
++    const t = -r * mu - Math.sqrt(disc);
++    if (t > 0) return {t, hitGround: true};
++  }
++  return {t: Math.max(0, -r * mu + Math.sqrt(Math.max(0, r * r * (mu * mu - 1) + EARTH.top * EARTH.top))), hitGround: false};
++}
++
++/** 투과율 LUT: (고도, 천정 코사인) → 대기 꼭대기까지의 투과율(땅에 막히면 0). */
++export function transmittanceLut(p: AtmoParams): Float32Array {
++  const out = new Float32Array(TR_W * TR_H * 3);
++  for (let j = 0; j < TR_H; j++) {
++    const h = ((j / (TR_H - 1)) ** 2) * (EARTH.top - EARTH.ground), r = EARTH.ground + h;
++    for (let i = 0; i < TR_W; i++) {
++      const mu = -1 + (2 * i) / (TR_W - 1);
++      const {t, hitGround} = rayLength(r, mu);
++      const o = (j * TR_W + i) * 3;
++      if (hitGround) continue;
++      const N = 40, dt = t / N, tau = [0, 0, 0];
++      for (let s = 0; s < N; s++) {
++        const x = (s + 0.5) * dt, hh = Math.sqrt(r * r + x * x + 2 * r * mu * x) - EARTH.ground;
++        const e = extinction(Math.max(0, hh), p);
++        for (let k = 0; k < 3; k++) tau[k] += e[k] * dt;
++      }
++      for (let k = 0; k < 3; k++) out[o + k] = Math.exp(-tau[k]);
++    }
++  }
++  return out;
++}
++
++function sampleTr(lut: Float32Array, h: number, mu: number, out: number[]): void {
++  const fj = Math.sqrt(Math.min(1, Math.max(0, h / (EARTH.top - EARTH.ground)))) * (TR_H - 1);
++  const fi = ((Math.min(1, Math.max(-1, mu)) + 1) / 2) * (TR_W - 1);
++  const i0 = Math.min(TR_W - 2, Math.floor(fi)), j0 = Math.min(TR_H - 2, Math.floor(fj)), a = fi - i0, b = fj - j0;
++  for (let k = 0; k < 3; k++) {
++    const v = (ii: number, jj: number) => lut[(jj * TR_W + ii) * 3 + k];
++    out[k] = (v(i0, j0) * (1 - a) + v(i0 + 1, j0) * a) * (1 - b) + (v(i0, j0 + 1) * (1 - a) + v(i0 + 1, j0 + 1) * a) * b;
++  }
++}
++
++/** 관찰자에서 해까지의 투과율(해 원반 색, 해질녘 붉어짐). */
++export function sunTransmittance(trLut: Float32Array, sunY: number, p: AtmoParams): Vec3 {
++  const o = [0, 0, 0];
++  sampleTr(trLut, p.altitude, sunY, o);
++  return o as Vec3;
++}
++
++const rayleighPhase = (c: number) => (3 / (16 * Math.PI)) * (1 + c * c);
++const miePhase = (c: number, g: number) => {
++  // Cornette-Shanks
++  const g2 = g * g;
++  return (3 / (8 * Math.PI)) * ((1 - g2) * (1 + c * c)) / ((2 + g2) * Math.pow(1 + g2 - 2 * g * c, 1.5));
++};
++
++/** 하늘 보기 LUT의 (u, v) ↔ (해 기준 방위 φ ∈ [0, π], 고도 l). 지평선 근처에 칸을 몰아 준다. */
++export function skyViewUv(d: Vec3, sun: Vec3): [number, number] {
++  const l = Math.asin(Math.max(-1, Math.min(1, d[1])));
++  const v = 0.5 + 0.5 * Math.sign(l) * Math.sqrt(Math.abs(l) / (Math.PI / 2));
++  const a = Math.hypot(d[0], d[2]), s = Math.hypot(sun[0], sun[2]);
++  let c = 1;
++  if (a > 1e-5 && s > 1e-5) c = (d[0] * sun[0] + d[2] * sun[2]) / (a * s);
++  const phi = Math.acos(Math.max(-1, Math.min(1, c)));
++  return [phi / Math.PI, v];
++}
++
++/**
++ * 하늘 보기 LUT를 만든다. 칸마다 그 방향으로 대기를 32점 적분한다(땅에 닿으면 거기서 멈춘다).
++ * 결과는 해 조도 1당 휘도(rgb), 크기 SKY_W × SKY_H.
++ */
++export function skyViewLut(sun: Vec3, p: AtmoParams, trLut = transmittanceLut(p)): Float32Array {
++  const out = new Float32Array(SKY_W * SKY_H * 3);
++  const sy = sun[1], sh = Math.sqrt(Math.max(0, 1 - sy * sy));
++  const r0 = EARTH.ground + p.altitude, tr = [0, 0, 0];
++  for (let j = 0; j < SKY_H; j++) {
++    const v = j / (SKY_H - 1), x = 2 * v - 1, l = Math.sign(x) * x * x * (Math.PI / 2);
++    for (let i = 0; i < SKY_W; i++) {
++      const phi = (i / (SKY_W - 1)) * Math.PI;
++      const d: Vec3 = [Math.cos(l) * Math.cos(phi), Math.sin(l), Math.cos(l) * Math.sin(phi)];
++      const s: Vec3 = [sh, sy, 0];
++      const cosT = d[0] * s[0] + d[1] * s[1];
++      const pr = rayleighPhase(cosT), pm = miePhase(cosT, EARTH.mieG);
++      const {t} = rayLength(r0, d[1]);
++      const N = 32, L = [0, 0, 0], T = [1, 1, 1];
++      let prev = 0;
++      for (let k = 0; k < N; k++) {
++        const tk = t * ((k + 0.5) / N) ** 2, dt = tk - prev;
++        prev = tk;
++        // 표본 위치(지구 중심 원점, 관찰자는 (0, r0, 0))
++        const px = d[0] * tk, py = r0 + d[1] * tk, pz = d[2] * tk;
++        const rr = Math.hypot(px, py, pz), hh = Math.max(0, rr - EARTH.ground);
++        const den = density(hh, p), e = extinction(hh, p);
++        const muS = (px * s[0] + py * s[1] + pz * s[2]) / rr;
++        sampleTr(trLut, hh, muS, tr);
++        for (let c = 0; c < 3; c++) {
++          const scat = EARTH.rayleigh[c] * den.r * pr + EARTH.mieScatter * den.m * pm;
++          const stepT = Math.exp(-e[c] * dt);
++          // 구간 안에서 투과율이 지수로 줄어드는 것을 적분한 꼴(에너지 보존)
++          const inte = e[c] > 1e-9 ? (1 - stepT) / e[c] : dt;
++          L[c] += T[c] * tr[c] * scat * inte;
++          T[c] *= stepT;
++        }
++      }
++      out.set(L, (j * SKY_W + i) * 3);
++    }
++  }
++  return out;
++}
++
++/** CPU에서 LUT를 셰이더와 같은 방식(칸 중심, 쌍선형)으로 읽는다. */
++export function sampleSkyView(lut: Float32Array, d: Vec3, sun: Vec3): Vec3 {
++  const [u, v] = skyViewUv(d, sun);
++  const fi = u * (SKY_W - 1), fj = v * (SKY_H - 1);
++  const i0 = Math.min(SKY_W - 2, Math.floor(fi)), j0 = Math.min(SKY_H - 2, Math.floor(fj)), a = fi - i0, b = fj - j0;
++  const o: Vec3 = [0, 0, 0];
++  for (let k = 0; k < 3; k++) {
++    const g = (ii: number, jj: number) => lut[(jj * SKY_W + ii) * 3 + k];
++    o[k] = (g(i0, j0) * (1 - a) + g(i0 + 1, j0) * a) * (1 - b) + (g(i0, j0 + 1) * (1 - a) + g(i0 + 1, j0 + 1) * a) * b;
++  }
++  return o;
++}
++
++/** 땅 가까이의 소광 계수(1/km): 먼 거리 공기 원근에 쓴다. */
++export const groundExtinction = (p: AtmoParams): Vec3 => extinction(p.altitude, p);
++
++export const ATMO_GLSL = /* glsl */ `
++uniform sampler2D uAtmoLut;
++uniform vec3 uAtmoSun;    // 표면에서 해 쪽(월드)
++uniform vec3 uAtmoE;      // 해 조도(장면 단위, rgb)
++uniform vec4 uAtmoInfo;   // 켜짐, 공기 원근 밀도, 노출, 0
++uniform vec3 uAtmoExt;    // 땅 가까이 소광(1/m, 밀도 곱하기 전)
++vec2 prismAtmoUv(vec3 d) {
++  float l = asin(clamp(d.y, -1.0, 1.0));
++  float v = 0.5 + 0.5 * sign(l) * sqrt(abs(l) / 1.5707963);
++  vec2 a = d.xz, s = uAtmoSun.xz;
++  float c = (length(a) > 1e-5 && length(s) > 1e-5) ? dot(normalize(a), normalize(s)) : 1.0;
++  float u = acos(clamp(c, -1.0, 1.0)) / 3.14159265;
++  // 칸 중심에 맞춘다(CPU 쪽과 같게)
++  return vec2(u * ${(SKY_W - 1) / SKY_W} + ${0.5 / SKY_W}, v * ${(SKY_H - 1) / SKY_H} + ${0.5 / SKY_H});
++}
++vec3 prismAtmoRadiance(vec3 d) { return texture2D(uAtmoLut, prismAtmoUv(d)).rgb * uAtmoE; }
++// 카메라에서 wp까지의 공기 원근: 소광과 하늘빛 섞기.
++vec3 prismAerial(vec3 color, vec3 wp) {
++  vec3 ray = wp - cameraPosition;
++  float dist = length(ray);
++  vec3 d = ray / max(dist, 1e-4);
++  vec3 tau = uAtmoExt * (uAtmoInfo.y * dist);
++  vec3 tr = exp(-tau);
++  vec3 sky = prismAtmoRadiance(vec3(d.x, max(d.y, 0.01), d.z)) * uAtmoInfo.z;
++  return color * tr + sky * (1.0 - tr);
++}
++`;
+diff --git a/plugins/prism.env/index.ts b/plugins/prism.env/index.ts
+index a570e9b..61e1d3e 100644
+--- a/plugins/prism.env/index.ts
++++ b/plugins/prism.env/index.ts
+@@ -10,12 +10,15 @@ import {createSkyDome, type SkyDome} from '../../gfx/ibl/sky-dome.js';
+ import {normalize, skyFromScene, type SkyParams, type Vec3} from '../../gfx/ibl/sky-model.js';
+ import {usesLegacyLights} from '../../gfx/prism-material.js';
+ import {hasThree} from '../../gfx/three-compat.js';
++import {sunTransmittance} from '../../gfx/sky/atmosphere.js';
++import {createAtmoDome, type AtmoDome} from '../../gfx/sky/atmo-dome.js';
++import {atmoRadiance, atmoState, resetAtmosphere, setAtmo, updateAtmosphere} from '../../gfx/sky/atmo-state.js';
+ 
+ export const manifest: PluginManifest = {
+   name: 'prism.env',
+   version: '0.1.0',
+   engineApi: '^1.0.0',
+-  description: '환경광(IBL): 장면 광원에서 만든 해석적 하늘, SH 조도, 사전 필터 환경 지도, 하늘 돔',
++  description: '환경광(IBL)과 하늘: 해석적 하늘 또는 물리 하늘(대기 산란 LUT), SH 조도, 사전 필터 환경 지도, 하늘 돔, 공기 원근',
+   dependsOn: {},
+   components: [],
+   systems: [{name: 'env.update', phase: 'late', reads: [], writes: []}],
+@@ -34,22 +37,30 @@ const setSchema = {
+     intensity: {type: 'number' as const, minimum: 0, maximum: 8, title: '환경광 세기'},
+     dome: {type: 'boolean' as const, title: '하늘 돔 그리기'},
+     source: {type: 'string' as const, enum: ['scene', 'manual'], title: '하늘 출처', description: 'scene: 장면 광원에서 매 프레임 만든다. manual: 아래 값으로 고정.'},
++    model: {type: 'string' as const, enum: ['analytic', 'atmosphere'], title: '하늘 모델', description: 'analytic: 반구광에 맞춘 해석적 하늘. atmosphere: 대기 산란으로 계산한 물리 하늘(해 방향·세기는 장면의 방향광)과 공기 원근.'},
++    rayleigh: {type: 'number' as const, minimum: 0, maximum: 5, title: '레일리 배율(파란 정도)'},
++    mie: {type: 'number' as const, minimum: 0, maximum: 20, title: '미 배율(뿌연 정도)'},
++    aerial: {type: 'number' as const, minimum: 0, maximum: 500, title: '공기 원근 밀도(실제 공기의 배수)'},
+     haloPower: {type: 'number' as const, minimum: 1, maximum: 256, title: '달무리 날카로움'},
+     horizonSharpness: {type: 'number' as const, minimum: 0.05, maximum: 2, title: '지평선 띠 두께'},
+     sunDir: vec3('해 방향(월드)'), zenith: vec3('천정 휘도'), horizon: vec3('지평선 휘도'), ground: vec3('땅 휘도'), halo: vec3('달무리 휘도'),
+   },
+ };
+ 
+-type Options = {on: boolean; intensity: number; dome: boolean; source: 'scene' | 'manual'; manual: Partial<SkyParams>};
++type Options = {on: boolean; intensity: number; dome: boolean; source: 'scene' | 'manual'; manual: Partial<SkyParams>;
++  model: 'analytic' | 'atmosphere'; rayleigh: number; mie: number; aerial: number};
+ 
+ export const plugin = definePlugin({
+   manifest,
+   setup(ctx) {
+     const scene = ctx.host.scene as any, renderer = ctx.host.renderer as any;
+     const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+-    const opt: Options = {on: q.get('ibl') === '1', intensity: 1, dome: q.get('sky') === '1', source: 'scene', manual: {}};
++    const atmo = q.get('sky') === 'atmo';
++    const opt: Options = {on: q.get('ibl') === '1', intensity: 1, dome: q.get('sky') === '1' || atmo, source: 'scene', manual: {},
++      model: atmo ? 'atmosphere' : 'analytic', rayleigh: 1, mie: 1, aerial: 30};
+     setEnvOptions({on: opt.on, intensity: opt.intensity});
+-    let dome: SkyDome | null = null, lastKey = '', base: SkyParams | null = null;
++    resetAtmosphere();
++    let dome: SkyDome | null = null, atmoDome: AtmoDome | null = null, lastKey = '', base: SkyParams | null = null;
+ 
+     // 장면 광원을 싸게 요약한 열쇠. 바뀔 때만 하늘을 다시 만든다(하늘 만들기는 조도 적분이 들어 있어 매 프레임 하기엔 아깝다).
+     const lightKey = () => {
+@@ -71,15 +82,39 @@ export const plugin = definePlugin({
+       if (opt.manual.sunDir) m.sunDir = normalize(opt.manual.sunDir as Vec3);
+       return m;
+     };
++    /** 해 조도(장면 단위): 가장 밝은 방향광의 색 × 세기(옛 조명 단위면 ×π). */
++    const sunIrradiance = (): Vec3 => {
++      let best: any = null;
++      scene.traverse((o: any) => {if (o.isDirectionalLight && o.visible && (!best || o.intensity > best.intensity)) best = o;});
++      const k = (best?.intensity ?? 0) * (usesLegacyLights(renderer) ? Math.PI : 1);
++      return best ? [best.color.r * k, best.color.g * k, best.color.b * k] : [0, 0, 0];
++    };
+     const tick = (force = false) => {
+-      if (!opt.on && !opt.dome) return;
++      const physical = opt.model === 'atmosphere';
++      setAtmo({on: physical && (opt.on || opt.dome), rayleigh: opt.rayleigh, mie: opt.mie, aerial: opt.aerial});
++      if (!opt.on && !opt.dome) {
++        if (atmoDome) atmoDome.mesh.visible = false;
++        return;
++      }
+       const sky = currentSky();
+-      updateEnvironment(sky, force);
++      if (physical && sky) {
++        const E = sunIrradiance();
++        updateAtmosphere(sky.sunDir, E, force);
++        const a = atmoState();
++        updateEnvironment(sky, force, {key: `${a.key}|${E.map(v => v.toFixed(3))}`, radiance: atmoRadiance});
++      } else updateEnvironment(sky, force);
+       if (opt.dome && sky && scene) {
+-        if (!dome) {dome = createSkyDome(); scene.add(dome.mesh);}
+-        dome.update(sky, scene.fog?.color ?? null);
++        if (physical) {
++          if (!atmoDome) {atmoDome = createAtmoDome(); scene.add(atmoDome.mesh);}
++          const a = atmoState();
++          if (a.tr) atmoDome.setSun(sunTransmittance(a.tr, a.sun[1], a.params));
++        } else {
++          if (!dome) {dome = createSkyDome(); scene.add(dome.mesh);}
++          dome.update(sky, scene.fog?.color ?? null);
++        }
+       }
+-      if (dome) dome.mesh.visible = opt.dome && !!sky;
++      if (dome) dome.mesh.visible = opt.dome && !!sky && !physical;
++      if (atmoDome) atmoDome.mesh.visible = opt.dome && !!sky && physical;
+     };
+     ctx.addSystem({name: 'env.update', phase: 'late', run() {tick();}});
+ 
+@@ -87,6 +122,8 @@ export const plugin = definePlugin({
+       const e = envState();
+       return {
+         on: opt.on, intensity: opt.intensity, dome: opt.dome, source: opt.source, manual: opt.manual,
++        model: opt.model, rayleigh: opt.rayleigh, mie: opt.mie, aerial: opt.aerial,
++        atmosphere: opt.model === 'atmosphere' ? {builds: atmoState().builds, buildMs: +atmoState().buildMs.toFixed(2), sun: atmoState().sun.map(v => +v.toFixed(3))} : null,
+         sky: e.sky, builds: e.builds, buildMs: +e.buildMs.toFixed(2),
+         irradianceUp: e.sky ? evalSH(e.sh, [0, 1, 0]).map(x => +x.toFixed(4)) : null,
+         irradianceDown: e.sky ? evalSH(e.sh, [0, -1, 0]).map(x => +x.toFixed(4)) : null,
+@@ -95,7 +132,8 @@ export const plugin = definePlugin({
+     const applyOptions = (o: Options) => {
+       Object.assign(opt, {...o, manual: {...o.manual}});
+       setEnvOptions({on: opt.on, intensity: opt.intensity});
+-      if (dome) dome.mesh.visible = opt.dome;
++      if (dome) dome.mesh.visible = opt.dome && opt.model !== 'atmosphere';
++      if (atmoDome) atmoDome.mesh.visible = opt.dome && opt.model === 'atmosphere';
+       tick(true);
+     };
+ 
+@@ -106,12 +144,12 @@ export const plugin = definePlugin({
+     });
+     ctx.addCommand({
+       name: 'env.set', title: '환경광 설정',
+-      description: '환경광 켜기·세기, 하늘 돔, 하늘 출처(scene 또는 manual)와 손으로 정한 하늘 값. 준 값만 바꾼다. 되돌릴 수 있다. 하늘 값을 주면 출처가 manual이 된다.',
++      description: '환경광 켜기·세기, 하늘 돔, 하늘 모델(analytic, atmosphere)과 대기 값, 하늘 출처(scene 또는 manual)와 손으로 정한 하늘 값. 준 값만 바꾼다. 되돌릴 수 있다. 해석적 하늘 값을 주면 출처가 manual이 된다.',
+       schema: setSchema, coalesce: () => 'env',
+       run(input: any) {
+         const prev: Options = {...opt, manual: {...opt.manual}};
+         const next: Options = {...opt, manual: {...opt.manual}};
+-        for (const k of ['on', 'intensity', 'dome', 'source'] as const) if (input[k] !== undefined) (next as any)[k] = input[k];
++        for (const k of ['on', 'intensity', 'dome', 'source', 'model', 'rayleigh', 'mie', 'aerial'] as const) if (input[k] !== undefined) (next as any)[k] = input[k];
+         const skyKeys = ['haloPower', 'horizonSharpness', 'sunDir', 'zenith', 'horizon', 'ground', 'halo'] as const;
+         let manual = false;
+         for (const k of skyKeys) if (input[k] !== undefined) {(next.manual as any)[k] = input[k]; manual = true;}
+@@ -146,10 +184,11 @@ export const plugin = definePlugin({
+ 
+     ctx.addPanel({id: 'env.panel', title: '환경광', mount(el, api) {
+       const props = {on: setSchema.properties.on, intensity: setSchema.properties.intensity, dome: setSchema.properties.dome,
++        model: setSchema.properties.model, rayleigh: setSchema.properties.rayleigh, mie: setSchema.properties.mie, aerial: setSchema.properties.aerial,
+         source: setSchema.properties.source, haloPower: setSchema.properties.haloPower, horizonSharpness: setSchema.properties.horizonSharpness};
+       const s = snapshot();
+       const form = buildForm({type: 'object', properties: props},
+-        {on: s.on, intensity: s.intensity, dome: s.dome, source: s.source, haloPower: s.sky?.haloPower ?? 8, horizonSharpness: s.sky?.horizonSharpness ?? 0.45},
++        {on: s.on, intensity: s.intensity, dome: s.dome, model: s.model, rayleigh: s.rayleigh, mie: s.mie, aerial: s.aerial, source: s.source, haloPower: s.sky?.haloPower ?? 8, horizonSharpness: s.sky?.horizonSharpness ?? 0.45},
+         v => api.execute('env.set', v));
+       const info = h('pre', {class: 'prism-pre'});
+       const show = () => {const x = snapshot(); info.textContent = `굽기 ${x.builds}번, 마지막 ${x.buildMs} ms\n위 조도 ${x.irradianceUp?.join(', ') ?? '-'}\n아래 조도 ${x.irradianceDown?.join(', ') ?? '-'}`;};
+diff --git a/plugins/prism.env/plugin.json b/plugins/prism.env/plugin.json
+index 285e897..a59b226 100644
+--- a/plugins/prism.env/plugin.json
++++ b/plugins/prism.env/plugin.json
+@@ -2,7 +2,7 @@
+   "name": "prism.env",
+   "version": "0.1.0",
+   "engineApi": "^1.0.0",
+-  "description": "환경광(IBL): 장면 광원에서 만든 해석적 하늘, SH 조도, 사전 필터 환경 지도, 하늘 돔",
++  "description": "환경광(IBL)과 하늘: 해석적 하늘 또는 물리 하늘(대기 산란 LUT), SH 조도, 사전 필터 환경 지도, 하늘 돔, 공기 원근",
+   "dependsOn": {},
+   "components": [],
+   "systems": [
+diff --git a/plugins/prism.render/index.ts b/plugins/prism.render/index.ts
+index 10a5c0a..40c6e70 100644
+--- a/plugins/prism.render/index.ts
++++ b/plugins/prism.render/index.ts
+@@ -34,12 +34,12 @@ export interface Tier {
+ 
+ /**
+  * 경로와 프로필에서 효과 묶음. power(저전력)는 pbr을 골라도 classic과 같다(예산 27ms를 못 지킨다).
+- * 하늘 돔은 아직 낮 하늘이 희게 나와서 묶음에서 뺐다(3단계 하늘 모델에서 다시 넣는다). 따로 켜려면 env.set {dome: true}.
++ * pbr은 물리 하늘(대기 산란 LUT)로 하늘 돔과 환경광, 공기 원근을 만든다.
+  */
+ export function tierFor(path: RenderPath, profile: Profile): Tier {
+   if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, nightLights: 0, csm: null};
+-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: false, fxaa: true, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
+-  return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: true, fxaa: false, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
++  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
++  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
+ }
+ 
+ export const plugin = definePlugin({
+@@ -59,7 +59,7 @@ export const plugin = definePlugin({
+       run('shadows.set', t.csm ? {on: true, ...t.csm} : {on: false});
+       run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa});
+       run('material.apply', {on: t.prismMaterial});
+-      run('env.set', {on: t.ibl, dome: t.sky});
++      run('env.set', {on: t.ibl, dome: t.sky, model: t.ibl ? 'atmosphere' : 'analytic'});
+       if (t.nightLights > 0) run('lights.fromGlow', {maxLights: t.nightLights});
+       else run('lights.clear', {});
+       path = p;
+diff --git a/tests/browser/atmosphere.spec.mjs b/tests/browser/atmosphere.spec.mjs
+new file mode 100644
+index 0000000..d5bd90e
+--- /dev/null
++++ b/tests/browser/atmosphere.spec.mjs
+@@ -0,0 +1,113 @@
++// 물리 하늘(대기 산란 LUT), 하늘 돔, 공기 원근을 실제 WebGL2에서 검사한다.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 4) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++
++test('하늘 보기 LUT의 GLSL 읽기가 CPU와 같다', async ({page}) => {
++  await openDemo(page, 'shot=horizon&time=dusk&orbit=0&sky=atmo', 4);
++  const r = await page.evaluate(() => {
++    const a = globalThis.prism.atmo, s = a.atmoState();
++    if (!s.lut) return {skip: '하늘 LUT가 만들어지지 않았다'};
++    const gl = document.createElement('canvas').getContext('webgl2');
++    if (!gl.getExtension('EXT_color_buffer_float')) return {skip: 'EXT_color_buffer_float 없음'};
++    const dirs = [];
++    for (let i = 0; i < 48; i++) {
++      const t = Math.acos(1 - 2 * ((i * 0.618 + 0.05) % 1)), p = i * 2.399;
++      dirs.push([Math.sin(t) * Math.cos(p), Math.cos(t), Math.sin(t) * Math.sin(p)]);
++    }
++    const N = dirs.length;
++    const fs = `#version 300 es
++precision highp float;
++#define texture2D texture
++uniform vec3 cameraPosition;
++${a.ATMO_GLSL}
++uniform vec3 uQ[${N}]; out vec4 o;
++void main() { o = vec4(prismAtmoRadiance(normalize(uQ[int(gl_FragCoord.x)])), 1.0); }`;
++    const vs = '#version 300 es\nin vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
++    const sh = (t, src) => {const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x;};
++    const prog = gl.createProgram();
++    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
++    gl.useProgram(prog);
++    gl.uniform3fv(gl.getUniformLocation(prog, 'uQ'), new Float32Array(dirs.flat()));
++    gl.uniform3fv(gl.getUniformLocation(prog, 'uAtmoSun'), new Float32Array(s.sun));
++    gl.uniform3fv(gl.getUniformLocation(prog, 'uAtmoE'), new Float32Array([1, 1, 1]));
++    const W = a.SKY_W, H = a.SKY_H, data = new Float32Array(W * H * 4);
++    for (let i = 0; i < W * H; i++) {for (let k = 0; k < 3; k++) data[i * 4 + k] = s.lut[i * 3 + k]; data[i * 4 + 3] = 1;}
++    const lut = gl.createTexture();
++    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, lut);
++    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, W, H, 0, gl.RGBA, gl.FLOAT, data);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
++    gl.uniform1i(gl.getUniformLocation(prog, 'uAtmoLut'), 0);
++    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, N, 1);
++    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
++    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
++    gl.bindTexture(gl.TEXTURE_2D, lut);
++    gl.viewport(0, 0, N, 1);
++    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
++    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
++    const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
++    gl.drawArrays(gl.TRIANGLES, 0, 3);
++    const out = new Float32Array(N * 4); gl.readPixels(0, 0, N, 1, gl.RGBA, gl.FLOAT, out);
++    let err = 0, scale = 1e-6;
++    dirs.forEach((d, i) => {
++      const c = a.sampleSkyView(s.lut, d, s.sun);
++      for (let k = 0; k < 3; k++) {scale = Math.max(scale, Math.abs(c[k])); err = Math.max(err, Math.abs(c[k] - out[i * 4 + k]));}
++    });
++    return {err: err / scale, sun: s.sun};
++  });
++  test.skip(!!r.skip, r.skip);
++  console.log(`하늘 LUT GLSL 대 CPU 최대 오차(최대 휘도 대비) ${r.err.toExponential(2)}, 해 방향 ${r.sun}`);
++  expect(r.err).toBeLessThan(0.02);
++});
++
++for (const ver of ['latest', 'r128']) {
++  test(`물리 하늘 돔이 ${ver}에서 파란 낮 하늘을 그린다`, async ({page}, testInfo) => {
++    const errors = await openDemo(page, `shot=horizon&time=day&orbit=0&sky=atmo${ver === 'r128' ? '&three=r128' : ''}`);
++    await page.screenshot({path: testInfo.outputPath(`atmo-${ver}-day.png`)});
++    const px = await canvasPixels(page);
++    const col = y => [px[(y * 192 + 96) * 4], px[(y * 192 + 96) * 4 + 1], px[(y * 192 + 96) * 4 + 2]];
++    const st = (await exec(page, 'env.get')).result;
++    console.log(`${ver} 물리 하늘 맨 위 ${col(1)} / 1/4 지점 ${col(26)}; LUT ${st.atmosphere?.buildMs} ms, 해 ${st.atmosphere?.sun}`);
++    expect(st.model).toBe('atmosphere');
++    const top = col(1);
++    // 해석적 돔은 거의 흰색(214,217,219)이었다. 물리 하늘 천정은 파랑이 빨강보다 분명히 크다.
++    expect(top[2] - top[0]).toBeGreaterThan(20);
++    // 땅을 덮지 않는다(아래쪽은 하늘색 하나로 칠해지지 않는다)
++    const bottom = [px[(100 * 192 + 96) * 4], px[(100 * 192 + 96) * 4 + 1], px[(100 * 192 + 96) * 4 + 2]];
++    expect(Math.abs(bottom[0] - top[0]) + Math.abs(bottom[1] - top[1]) + Math.abs(bottom[2] - top[2])).toBeGreaterThan(10);
++    await exec(page, 'env.set', {dome: false});
++    await settle(page);
++    const off = await canvasPixels(page);
++    expect(diff(px.slice(0, 192 * 27 * 4), off.slice(0, 192 * 27 * 4)).mean).toBeGreaterThan(1);
++    expectNoErrors(errors);
++  });
++}
++
++test('공기 원근이 먼 물체를 하늘빛 쪽으로 섞는다', async ({page}, testInfo) => {
++  const errors = await openDemo(page, 'shot=street&time=day&orbit=0&mat=prism&ibl=1&sky=atmo');
++  await exec(page, 'env.set', {aerial: 0});
++  await settle(page);
++  const none = await canvasPixels(page);
++  await exec(page, 'env.set', {aerial: 300});
++  await settle(page);
++  const thick = await canvasPixels(page);
++  await page.screenshot({path: testInfo.outputPath('aerial-300.png')});
++  const d = diff(none, thick);
++  console.log(`공기 원근 0 대 300: 평균차 ${d.mean.toFixed(2)}, 다른 픽셀 ${(d.badRatio * 100).toFixed(1)}%`);
++  expect(d.mean).toBeGreaterThan(0.5);
++  expectNoErrors(errors);
++});
++
++test('pbr 경로는 물리 하늘을 켠다', async ({page}) => {
++  const errors = await openDemo(page, 'shot=street&time=dusk&orbit=0&path=pbr');
++  const st = (await exec(page, 'env.get')).result;
++  expect(st).toMatchObject({on: true, dome: true, model: 'atmosphere'});
++  expect(st.atmosphere.builds).toBeGreaterThan(0);
++  expectNoErrors(errors);
++});
+diff --git a/tests/gfx/atmosphere.test.mjs b/tests/gfx/atmosphere.test.mjs
+new file mode 100644
+index 0000000..e5bdcf9
+--- /dev/null
++++ b/tests/gfx/atmosphere.test.mjs
+@@ -0,0 +1,96 @@
++import * as THREE from 'three';
++import * as THREE128 from 'three-r128';
++import {afterEach, describe, expect, it} from 'vitest';
++import {useThree} from '../../gfx/three-compat.ts';
++import {defaultAtmo, sampleSkyView, skyViewLut, skyViewUv, sunTransmittance, transmittanceLut} from '../../gfx/sky/atmosphere.ts';
++import {atmoRadiance, atmoState, resetAtmosphere} from '../../gfx/sky/atmo-state.ts';
++import {envState, resetEnvironment} from '../../gfx/ibl/environment.ts';
++import {createPrismMaterial} from '../../gfx/prism-material.ts';
++import {buildProvingGround} from '../../kit/proving-ground.ts';
++import {createEngine} from '../../kernel/index.ts';
++import {builtinPlugins} from '../../plugins/index.ts';
++
++afterEach(() => {resetEnvironment(); resetAtmosphere();});
++
++const norm = v => {const l = Math.hypot(...v); return v.map(x => x / l);};
++const p = defaultAtmo(), tr = transmittanceLut(p);
++
++describe('대기 산란 LUT', () => {
++  it('투과율: 해가 높으면 거의 1, 지평선 근처면 붉게 줄어든다', () => {
++    const hi = sunTransmittance(tr, 1, p), lo = sunTransmittance(tr, 0.03, p);
++    for (const v of hi) expect(v).toBeGreaterThan(0.7);
++    expect(lo[2]).toBeLessThan(lo[0]);
++    expect(lo[0]).toBeLessThan(hi[0]);
++  });
++  it('한낮 천정은 파랗다(파랑 > 빨강)', () => {
++    const sun = norm([0.3, 0.9, 0.2]);
++    const L = sampleSkyView(skyViewLut(sun, p, tr), [0, 1, 0], sun);
++    expect(L[2]).toBeGreaterThan(L[0] * 1.5);
++  });
++  it('해 질 녘 해 쪽 지평선은 반대쪽보다 붉고 밝다', () => {
++    const sun = norm([1, 0.02, 0]), lut = skyViewLut(sun, p, tr);
++    const toward = sampleSkyView(lut, norm([1, 0.05, 0]), sun), away = sampleSkyView(lut, norm([-1, 0.05, 0]), sun);
++    expect(toward[0]).toBeGreaterThan(away[0]);
++    expect(toward[0] / toward[2]).toBeGreaterThan(away[0] / away[2]);
++  });
++  it('해가 지평선 한참 아래면 하늘이 거의 검다', () => {
++    const day = sampleSkyView(skyViewLut(norm([0, 1, 0.3]), p, tr), [0, 1, 0], norm([0, 1, 0.3]));
++    const sun = norm([1, -0.3, 0]);
++    const night = sampleSkyView(skyViewLut(sun, p, tr), [0, 1, 0], sun);
++    expect(night[2]).toBeLessThan(day[2] * 0.05);
++  });
++  it('하늘 보기 uv는 [0,1] 안이고 지평선이 v=0.5', () => {
++    const sun = norm([0.5, 0.5, 0.5]);
++    for (const d of [[0, 1, 0], [0, -1, 0], [1, 0, 0], norm([0.2, 0.3, -0.9])]) {
++      const [u, v] = skyViewUv(d, sun);
++      for (const x of [u, v]) {expect(x).toBeGreaterThanOrEqual(0); expect(x).toBeLessThanOrEqual(1);}
++    }
++    expect(skyViewUv([1, 0, 0], sun)[1]).toBeCloseTo(0.5, 6);
++  });
++  it('레일리를 키우면 천정이 더 파래진다', () => {
++    const sun = norm([0, 1, 0.3]);
++    const a = sampleSkyView(skyViewLut(sun, p, tr), [0, 1, 0], sun);
++    const p2 = {...p, rayleigh: 2}, b = sampleSkyView(skyViewLut(sun, p2, transmittanceLut(p2)), [0, 1, 0], sun);
++    expect(b[2]).toBeGreaterThan(a[2]);
++  });
++});
++
++describe('prism.env 물리 하늘', () => {
++  for (const [name, T] of [['latest', THREE], ['r128', THREE128]]) {
++    it(`${name}: atmosphere 모델로 켜면 LUT와 환경광을 굽고, 되돌리면 꺼진다`, () => {
++      useThree(T);
++      const scene = new T.Scene(), pg = buildProvingGround(1);
++      scene.add(pg.root);
++      pg.setTime('day', {}, scene);
++      const engine = createEngine({plugins: builtinPlugins, host: {scene}});
++      const ex = (n, i) => engine.commands.execute(n, i);
++      const handle = createPrismMaterial();
++      expect(handle.material.uniforms.uAtmoInfo.value.x).toBe(0);
++      const r = ex('env.set', {on: true, dome: true, model: 'atmosphere'});
++      expect(r.ok).toBe(true);
++      expect(atmoState().builds).toBe(1);
++      expect(envState().builds).toBe(1);
++      expect(handle.material.uniforms.uAtmoInfo.value.x).toBe(1);
++      engine.frame(16); engine.frame(32);
++      expect(atmoState().builds).toBe(1);
++      // 환경광 천정은 파랗다(해석적 하늘보다 덜 하얗다)
++      const z = atmoRadiance([0, 1, 0]);
++      expect(z[2]).toBeGreaterThan(z[0]);
++      const probe = ex('env.probe', {dir: [0, 1, 0], roughness: 0}).result;
++      expect(probe.radiance[2]).toBeGreaterThan(probe.radiance[0]);
++      let atmoDome, oldDome;
++      scene.traverse(o => {if (o.userData?.prismSky) (o.material?.uniforms?.uSunGain ? (atmoDome = o) : (oldDome = o));});
++      expect(atmoDome?.visible).toBe(true);
++      expect(oldDome?.visible ?? false).toBe(false);
++      expect(ex('env.get').result.atmosphere.builds).toBe(1);
++      // 해가 지면 다시 만든다
++      pg.setTime('dusk', {}, scene);
++      engine.frame(48);
++      expect(atmoState().builds).toBe(2);
++      ex('history.undo');
++      expect(ex('env.get').result).toMatchObject({on: false, dome: false, model: 'analytic'});
++      expect(handle.material.uniforms.uAtmoInfo.value.x).toBe(0);
++      expect(atmoDome.visible).toBe(false);
++    });
++  }
++});
+diff --git a/tests/render-path.test.mjs b/tests/render-path.test.mjs
+index 77b2667..3e04006 100644
+--- a/tests/render-path.test.mjs
++++ b/tests/render-path.test.mjs
+@@ -72,6 +72,8 @@ describe('렌더 경로', () => {
+       expect(post.taa).toBe(tier.taa);
+       expect(ex('material.status').result.on).toBe(tier.prismMaterial);
+       expect(ex('env.get').result.on).toBe(tier.ibl);
++      expect(ex('env.get').result.model).toBe(tier.ibl ? 'atmosphere' : 'analytic');
++      expect(ex('env.get').result.dome).toBe(tier.sky);
+       expect(ex('lights.status').result.count > 0).toBe(tier.nightLights > 0);
+       expect(ex('shadows.get').result.on).toBe(!!tier.csm);
+       expect(effects.shadows).toBe(!tier.csm);
+@@ -80,7 +82,7 @@ describe('렌더 경로', () => {
+       expect(effects.hdr).toBe(false);
+       expect(post.taa).toBe(false);
+       expect(ex('material.status').result).toMatchObject({on: false, meshes: 0});
+-      expect(ex('env.get').result).toMatchObject({on: false, dome: false});
++      expect(ex('env.get').result).toMatchObject({on: false, dome: false, model: 'analytic'});
+       expect(ex('lights.status').result.count).toBe(0);
+       expect(ex('shadows.get').result.on).toBe(false);
+       expect(effects.shadows).toBe(true);
+-- 
+2.43.0
+

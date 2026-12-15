@@ -1,0 +1,633 @@
+From 3b09576ba095f7ada4c18f6a611de03cd13d3280 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 03:43:53 +0000
+Subject: [PATCH 6/9] =?UTF-8?q?feat:=20=EC=9C=A0=EB=A6=AC=EC=99=80=20?=
+ =?UTF-8?q?=EB=B0=A9=20=EC=86=8D(3=EB=8B=A8=EA=B3=84=204:=20=ED=94=84?=
+ =?UTF-8?q?=EB=A0=88=EB=84=AC=20=EB=B0=98=EC=82=AC=20+=20=EC=9B=94?=
+ =?UTF-8?q?=EB=93=9C=20=EA=B2=A9=EC=9E=90=20=EB=B0=A9,=20=EC=B0=BD=20?=
+ =?UTF-8?q?=EB=A9=94=EC=8B=9C=20=EC=97=B0=EA=B2=B0)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                        |  5 ++
+ gfx/glass/interior.ts            | 93 ++++++++++++++++++++++++++++++++
+ gfx/glass/windows.ts             | 28 ++++++++++
+ gfx/lights/from-glow.ts          |  3 +-
+ gfx/prism-material.ts            | 27 ++++++++--
+ plugins/index.ts                 |  3 +-
+ plugins/prism.glass/index.ts     | 92 +++++++++++++++++++++++++++++++
+ plugins/prism.glass/plugin.json  | 35 ++++++++++++
+ plugins/prism.render/index.ts    | 11 ++--
+ plugins/prism.render/plugin.json |  3 +-
+ tests/browser/glass.spec.mjs     | 31 +++++++++++
+ tests/gfx/glass.test.mjs         | 71 ++++++++++++++++++++++++
+ tests/render-path.test.mjs       |  2 +
+ 13 files changed, 393 insertions(+), 11 deletions(-)
+ create mode 100644 gfx/glass/interior.ts
+ create mode 100644 gfx/glass/windows.ts
+ create mode 100644 plugins/prism.glass/index.ts
+ create mode 100644 plugins/prism.glass/plugin.json
+ create mode 100644 tests/browser/glass.spec.mjs
+ create mode 100644 tests/gfx/glass.test.mjs
+
+diff --git a/README.md b/README.md
+index 6d82d10..d1799d1 100644
+--- a/README.md
++++ b/README.md
+@@ -58,6 +58,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ | prism.lights | `lights_status`, `lights_list`, `lights_add`, `lights_clear`, `lights_fromGlow`(빛나는 메시에서 광원 뽑기), `lights_setNight`(밤 배율 자동·수동) |
+ | prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시) |
+ | prism.fog | `fog_get`, `fog_set`(볼륨 안개 밀도·높이·산란 색·해 쪽 몰림·밤 조명 산란) |
++| prism.glass | `glass_get`, `glass_set`(유리 뒤 방 속: 방 크기·층 높이·밤에 불 켜진 방 비율·방 밝기·낮 하늘빛·유리 색) |
+ | prism.env | `env_get`, `env_set`(하늘 모델 analytic·atmosphere, 대기 값 포함), `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
+ | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+ | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
+@@ -87,6 +88,10 @@ HDR 경로에서 `?ssr=1`이나 `gfx_setPost {ssr: true}`로 켠다. PrismMateri
+ 
+ HDR 경로에서 `?vfog=1`이나 `fog_set {on: true}`로 켠다. 반 해상도에서 픽셀마다 시선을 깊이까지(최대 `maxDistance`) 24걸음 걸으며 높이 지수 안개(`density`, `baseHeight`, `falloff`)의 산란과 투과율을 모은다. 걸음마다 에너지 보존 적분(Hillaire 2015)이라 걸음 수를 바꿔도 밝기가 같다. 빛은 셋이다: 해(Henyey-Greenstein 위상 `anisotropy`, 캐스케이드 그림자가 켜져 있으면 걸음마다 그림자를 읽어 빛줄기가 생긴다), 하늘(반구광·주변광, 고른 위상), 밤 점광원(광원 격자 칸의 앞 8개, `lightScatter`). 합치는 패스가 장면 색 × 투과율 + 산란으로 섞고, 걸음 지터는 TAA가 지운다. `gfx_setPost {view: "fog"}`로 산란만 본다. 계획서의 프록셀(3D 격자)은 r128에 3D 렌더 타깃이 없어 반 해상도 화면 광선 걷기로 바꿨다. 반 해상도를 쌍선형으로 키우므로 건물 가장자리에 얇은 번짐이 남을 수 있다.
+ 
++## 렌더링: 유리와 방 속
++
++`?glass=1`이나 `glass_set {on: true}`로 켠다(pbr 경로는 데스크톱·모바일 모두 켠다). 팔레트 `glass` 칸은 확산 대신 프레넬 반사(직접광·환경광·SSR) + (1 − 프레넬) × 유리 뒤 방의 빛으로 그린다. 방은 월드 축 격자(`roomSize` × `roomHeight`)라 UV가 없는 합친 메시에도 된다: 시선이 유리에서 방 칸을 나가는 면(바닥·천장·벽)을 찾아 칠하고, 낮에는 하늘 조도의 `daylight`만큼, 밤에는 방마다 해시로 `litFraction`만큼 불을 켠다(밤 배율은 밤 조명과 같다). 시험장과 도시의 창문은 빛나는 Basic 재질 메시라서, 켜져 있는 동안 창용 PrismMaterial로 바꿔 둔다: 유리 색 창은 방 속, 불 켜진 창 색(`amber`)은 늘 불 켜진 방, 가로등 머리 같은 나머지는 예전처럼 빛나는 정점색(`glowBoost`)이다. 끄면 원래 재질로 돌아가고, `lights_fromGlow`는 바뀐 창 메시에서도 그대로 점광원을 뽑는다. 방은 평면 칸이라 가구·커튼은 없고, 창 크기와 방 격자가 맞지 않으면 한 창에 방 경계가 보일 수 있다.
++
+ ## 렌더링: 렌더 경로
+ 
+ `render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광과 물리 하늘, 밤 조명, 캐스케이드 그림자, TAA, 화면 공간 반사와 볼륨 안개(desktop만)를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
+diff --git a/gfx/glass/interior.ts b/gfx/glass/interior.ts
+new file mode 100644
+index 0000000..8f108c8
+--- /dev/null
++++ b/gfx/glass/interior.ts
+@@ -0,0 +1,93 @@
++// 유리와 방 속(interior mapping): 팔레트 'glass' 칸을 불투명 반사면 대신
++//   프레넬 반사(직접광·환경광·SSR) + (1 − 프레넬) × 유리 뒤 방의 빛
++// 으로 그린다. 방은 월드 축에 맞춘 격자(가로 roomSize, 높이 roomHeight)로 두고, 시선이 유리에서 방 칸을 나가는
++// 면(바닥·천장·벽)을 찾아 색을 칠한다(UV 없이 월드 공간에서 해서 합친 메시에도 된다). 낮에는 하늘빛이 어둡게 들고,
++// 밤에는 방마다 해시로 litFraction만큼 불이 켜진다(밤 배율은 밤 조명과 같다).
++import {three} from '../three-compat.js';
++
++export type Vec3 = [number, number, number];
++export interface GlassSettings {
++  on: boolean;
++  /** 방 가로·세로 크기(m) */
++  roomSize: number;
++  /** 층 높이(m) */
++  roomHeight: number;
++  /** 밤에 불 켜진 방 비율 */
++  litFraction: number;
++  /** 켜진 방 밝기(장면 단위) */
++  roomLight: number;
++  /** 낮에 방 안으로 드는 하늘빛 비율 */
++  daylight: number;
++  /** 유리 투과 색 */
++  tint: Vec3;
++}
++export const defaultGlass = (): GlassSettings => ({on: false, roomSize: 4, roomHeight: 3.2, litFraction: 0.45, roomLight: 3, daylight: 0.12, tint: [0.85, 0.92, 0.95]});
++
++/** 시선 o + d·t가 o가 든 방 칸을 나가는 거리와 면(0 x, 1 y, 2 z). GLSL prismRoomExit과 같다. */
++export function roomExit(o: Vec3, d: Vec3, size: Vec3): {t: number; axis: number; cell: Vec3} {
++  const cell = o.map((v, k) => Math.floor(v / size[k])) as Vec3;
++  let t = Infinity, axis = 0;
++  for (let k = 0; k < 3; k++) {
++    const dk = Math.abs(d[k]) < 1e-5 ? (d[k] < 0 ? -1e-5 : 1e-5) : d[k];
++    const plane = (cell[k] + (dk > 0 ? 1 : 0)) * size[k];
++    const tk = (plane - o[k]) / dk;
++    if (tk < t) {t = tk; axis = k;}
++  }
++  return {t, axis, cell};
++}
++
++let shared: Record<string, {value: any}> | null = null;
++const state = {settings: defaultGlass(), slot: -1, litSlot: -1};
++export const glassState = () => state as Readonly<typeof state>;
++export function glassUniforms(): Record<string, {value: any}> {
++  if (!shared) {
++    const T = three();
++    shared = {uGlassA: {value: new T.Vector4(0, -1, 4, 3.2)}, uGlassB: {value: new T.Vector4(0.45, 3, 0.12, 0)}, uGlassTint: {value: new T.Vector3(1, 1, 1)}};
++    sync();
++  }
++  return shared;
++}
++function sync() {
++  if (!shared) return;
++  const s = state.settings;
++  shared.uGlassA.value.set(s.on ? 1 : 0, state.slot, s.roomSize, s.roomHeight);
++  shared.uGlassB.value.set(s.litFraction, s.roomLight, s.daylight, state.litSlot);
++  shared.uGlassTint.value.set(...s.tint);
++}
++/** slot: 유리 칸 번호(팔레트 순서 + 1), litSlot: 늘 불 켜진 창 칸(창 메시에서만 쓴다) */
++export function setGlass(next: Partial<GlassSettings>, slot = state.slot, litSlot = state.litSlot): void {
++  state.litSlot = litSlot;
++  state.settings = {...state.settings, ...next, tint: next.tint ? [...next.tint] as Vec3 : state.settings.tint};
++  state.slot = slot;
++  sync();
++}
++export function resetGlass(): void {state.settings = defaultGlass(); state.slot = -1; state.litSlot = -1; sync();}
++
++export const GLASS_GLSL = /* glsl */ `
++uniform vec4 uGlassA;   // 켜짐, 칸, 방 크기, 층 높이
++uniform vec4 uGlassB;   // 켜진 방 비율, 방 밝기, 낮 하늘빛 비율, 늘 켜진 창 칸(amber)
++uniform vec3 uGlassTint;
++float prismRoomHash(vec3 c) { return fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
++// wp: 유리 표면(월드), nW: 바깥쪽 법선, d: 카메라 → 표면 방향, sky: 표면의 하늘 조도, night: 밤 배율
++// forceLit: 1이면 해시와 상관없이 불 켜진 방(빛나는 창 색), 낮에도 조금 보이게 한다.
++vec3 prismInterior(vec3 wp, vec3 nW, vec3 d, vec3 sky, float night, float forceLit) {
++  vec3 size = vec3(uGlassA.z, uGlassA.w, uGlassA.z);
++  vec3 o = wp - nW * 0.02;
++  vec3 cell = floor(o / size);
++  vec3 dd = vec3(abs(d.x) < 1e-5 ? 1e-5 : d.x, abs(d.y) < 1e-5 ? 1e-5 : d.y, abs(d.z) < 1e-5 ? 1e-5 : d.z);
++  vec3 t = ((cell + step(0.0, dd)) * size - o) / dd;
++  float tm = min(t.x, min(t.y, t.z));
++  vec3 hit = o + dd * tm;
++  float h = prismRoomHash(cell), h2 = prismRoomHash(cell + 17.0);
++  vec3 wall = mix(vec3(0.55, 0.5, 0.45), vec3(0.75, 0.72, 0.68), h);
++  vec3 albedo = t.y <= tm + 1e-4 ? (dd.y < 0.0 ? vec3(0.35, 0.28, 0.22) : vec3(0.85)) : wall;
++  // 방 안쪽 깊이에 따라 어두워지고, 천장 근처가 밝다
++  float up = clamp((hit.y - cell.y * size.y) / size.y, 0.0, 1.0);
++  float lit = forceLit > 0.5 ? 1.0 : (h2 < uGlassB.x ? 1.0 : 0.03);
++  night = forceLit > 0.5 ? max(night, 0.25) : night;
++  vec3 warm = vec3(1.0, 0.78, 0.52);
++  vec3 lamp = warm * uGlassB.y * night * lit * (0.55 + 0.45 * up);
++  vec3 day = sky * uGlassB.z;
++  return albedo * (lamp + day) * exp(-0.12 * tm) * 0.3183099;
++}
++`;
+diff --git a/gfx/glass/windows.ts b/gfx/glass/windows.ts
+new file mode 100644
+index 0000000..6dcb027
+--- /dev/null
++++ b/gfx/glass/windows.ts
+@@ -0,0 +1,28 @@
++// 창 메시: 빛나는 정점색 Basic 재질(창문·가로등 머리)을 창용 PrismMaterial로 바꾼다.
++// 유리 칸과 빛나는 창 칸(amber)은 방 속으로, 나머지는 예전처럼 빛나는 정점색으로 그린다. 원래 재질은 userData에 둔다.
++import {isGlowMaterial} from '../lights/from-glow.js';
++import {ensureMaterialSlots} from '../prism-material.js';
++
++/** 바꾼 메시 수 */
++export function applyWindows(root: any, material: any): number {
++  let n = 0;
++  root.traverse((o: any) => {
++    if (!o.isMesh || o.userData.prismGlassOriginal || !isGlowMaterial(o.material)) return;
++    ensureMaterialSlots(o.geometry);
++    o.userData.prismGlassOriginal = o.material;
++    o.material = material;
++    n++;
++  });
++  return n;
++}
++
++export function restoreWindows(root: any): number {
++  let n = 0;
++  root.traverse((o: any) => {
++    if (!o.userData?.prismGlassOriginal) return;
++    o.material = o.userData.prismGlassOriginal;
++    delete o.userData.prismGlassOriginal;
++    n++;
++  });
++  return n;
++}
+diff --git a/gfx/lights/from-glow.ts b/gfx/lights/from-glow.ts
+index 41614c3..0be06b6 100644
+--- a/gfx/lights/from-glow.ts
++++ b/gfx/lights/from-glow.ts
+@@ -12,7 +12,8 @@ export function lightsFromGlow(root: any, opts: GlowOptions = {}): PointLight[]
+   const acc = new Map<string, {x: number; y: number; z: number; r: number; g: number; b: number; n: number}>();
+   root.updateMatrixWorld?.(true);
+   root.traverse((o: any) => {
+-    if (!o.isMesh || !o.visible || !isGlowMaterial(o.material)) return;
++    // 유리 방 속이 창 메시 재질을 바꿔 두었어도 원래 재질로 본다.
++    if (!o.isMesh || !o.visible || !isGlowMaterial(o.userData?.prismGlassOriginal ?? o.material)) return;
+     const pos = o.geometry?.attributes?.position, col = o.geometry?.attributes?.color;
+     if (!pos) return;
+     const e = o.matrixWorld.elements;
+diff --git a/gfx/prism-material.ts b/gfx/prism-material.ts
+index 4fb4564..1a92a29 100644
+--- a/gfx/prism-material.ts
++++ b/gfx/prism-material.ts
+@@ -14,6 +14,7 @@ import {CSM_GLSL, csmUniforms} from './shadows/csm.js';
+ import {ATMO_GLSL} from './sky/atmosphere.js';
+ import {atmoUniforms} from './sky/atmo-state.js';
+ import {SSR_WEIGHT_GLSL, ssrUniforms} from './post/ssr.js';
++import {GLASS_GLSL, glassUniforms} from './glass/interior.js';
+ import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
+ import {three, threeRevision} from './three-compat.js';
+ 
+@@ -59,6 +60,7 @@ uniform float uPrismExposure;
+ uniform vec4 uPrismOverride; // x ≥ 0이면 표 대신 이 값(갤러리 구처럼 칸이 아닌 물체별 값)
+ uniform float uPrismEnvOn;
+ uniform float uPrismEnvIntensity;
++uniform vec3 uPrismGlow; // 창 메시에서 빛나는 정점색 배율(빛나는 Basic 재질의 color를 나눠 쓴다)
+ varying float vPrismMat;
+ varying vec3 vPrismNormal;
+ varying vec3 vPrismView;
+@@ -78,6 +80,7 @@ ${LIGHT_GRID_GLSL}
+ ${CSM_GLSL}
+ ${ATMO_GLSL}
+ ${SSR_WEIGHT_GLSL}
++${GLASS_GLSL}
+ 
+ #ifdef PRISM_LEGACY_LIGHTS
+   #define PRISM_LIGHT_SCALE PRISM_PI
+@@ -149,6 +152,22 @@ void main() {
+   vec3 ambientSpec = mix(vec3(dfg.x), vec3(dfg.y), s.f0) * comp * envRadiance;
+ 
+   vec3 color = directDiffuse + directSpecular + ambientDiffuse + ambientSpec + baseColor * m.w;
++  bool glassSlot = abs(float(slot) - uGlassA.y) < 0.5;
++#ifdef PRISM_WINDOWS
++  // 창 메시(원래 빛나는 Basic 재질): 유리 칸과 불 켜진 창 칸은 방 속, 나머지(가로등 등)는 예전처럼 빛나는 정점색.
++  bool litSlot = abs(float(slot) - uGlassB.w) < 0.5;
++  bool asGlass = glassSlot || litSlot;
++  if (!asGlass) color = baseColor * uPrismGlow;
++#else
++  float litSlot = 0.0;
++  bool asGlass = uGlassA.x > 0.5 && glassSlot;
++#endif
++  if (asGlass) {
++    // 유리: 확산 대신 유리 뒤 방의 빛(프레넬로 남은 몫만 들어온다)
++    vec3 F = mix(vec3(dfg.x), vec3(dfg.y), s.f0) * comp;
++    vec3 inside = prismInterior(vPrismWorld, inverseTransformDirection(n, viewMatrix), normalize(vPrismWorld - cameraPosition), irradiance, uPrismLightScale, float(litSlot));
++    color = directSpecular + ambientSpec + (1.0 - F) * inside * uGlassTint + baseColor * m.w;
++  }
+   color *= uPrismExposure;
+   // 물리 하늘이 켜져 있으면 three 안개 대신 공기 원근(거리에 따른 소광과 하늘빛)을 쓴다.
+   if (uAtmoInfo.x > 0.5) color = prismAerial(color, vPrismWorld);
+@@ -192,7 +211,7 @@ export function usesLegacyLights(renderer?: any): boolean {
+  * PrismMaterial 하나를 만든다. renderer는 광원 단위(옛 방식인지)를 정하는 데만 쓴다.
+  * override를 주면 표를 보지 않고 그 값으로 그린다(재질 구 갤러리용).
+  */
+-export function createPrismMaterial(renderer?: any, override?: SurfaceParams): PrismMaterialHandle {
++export function createPrismMaterial(renderer?: any, override?: SurfaceParams, opts: {windows?: boolean} = {}): PrismMaterialHandle {
+   const T = three();
+   const legacy = usesLegacyLights(renderer);
+   const table = packTable();
+@@ -214,18 +233,20 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
+     uPrismGridSize: {value: new T.Vector2(1, 1)},
+     uPrismLightCount: {value: 0},
+     uPrismLightScale: {value: 0},
++    uPrismGlow: {value: new T.Color(1, 1, 1)},
+   });
+   // 캐스케이드 그림자 uniform은 모든 PrismMaterial이 같은 객체를 나눠 쓴다(그림자 패스가 한 번 고치면 모두 따라간다).
+-  Object.assign(uniforms, csmUniforms(), atmoUniforms(), ssrUniforms());
++  Object.assign(uniforms, csmUniforms(), atmoUniforms(), ssrUniforms(), glassUniforms());
+   const material = new T.ShaderMaterial({
+     name: 'PrismMaterial',
+     uniforms, vertexShader: VERTEX, fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
+     lights: true, fog: true, vertexColors: true,
+-    defines: {PRISM_ENV_SIZE: ENV_SIZE.toFixed(1), PRISM_ENV_LEVELS: ENV_LEVELS.toFixed(1), ...(legacy ? {PRISM_LEGACY_LIGHTS: ''} : {})},
++    defines: {PRISM_ENV_SIZE: ENV_SIZE.toFixed(1), PRISM_ENV_LEVELS: ENV_LEVELS.toFixed(1), ...(legacy ? {PRISM_LEGACY_LIGHTS: ''} : {}), ...(opts.windows ? {PRISM_WINDOWS: ''} : {})},
+   });
+   if (override) uniforms.uPrismOverride.value.set(override.roughness, override.metallic, override.reflectance, override.emissive);
+   material.userData.keep = true;
+   material.userData.prism = true;
++  if (opts.windows) material.name = 'PrismMaterial(windows)';
+   let seen = -1, envSeen = -1;
+   const syncEnv = () => {
+     const e = envState();
+diff --git a/plugins/index.ts b/plugins/index.ts
+index e4c027d..9231716 100644
+--- a/plugins/index.ts
++++ b/plugins/index.ts
+@@ -14,5 +14,6 @@ import {plugin as render} from './prism.render/index.js';
+ import {plugin as lights} from './prism.lights/index.js';
+ import {plugin as shadows} from './prism.shadows/index.js';
+ import {plugin as fog} from './prism.fog/index.js';
++import {plugin as glass} from './prism.glass/index.js';
+ 
+-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, fog, render];
++export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, fog, glass, render];
+diff --git a/plugins/prism.glass/index.ts b/plugins/prism.glass/index.ts
+new file mode 100644
+index 0000000..8467c2a
+--- /dev/null
++++ b/plugins/prism.glass/index.ts
+@@ -0,0 +1,92 @@
++// prism.glass: 팔레트 'glass' 칸을 프레넬 반사 + 유리 뒤 방 속(interior mapping)으로 그린다. PrismMaterial에만 보인다.
++import {definePlugin, emptyObject, type PluginManifest} from '../../kernel/index.js';
++import {buildForm, h} from '../../editor/forms.js';
++import {defaultGlass, glassState, resetGlass, setGlass, type GlassSettings} from '../../gfx/glass/interior.js';
++import {PAL_NAMES} from '../../gfx/material-table.js';
++import {createPrismMaterial, type PrismMaterialHandle} from '../../gfx/prism-material.js';
++import {applyWindows, restoreWindows} from '../../gfx/glass/windows.js';
++import {hasThree} from '../../gfx/three-compat.js';
++import {glowMat} from '../../kit/merge.js';
++
++export const manifest: PluginManifest = {
++  name: 'prism.glass',
++  version: '0.1.0',
++  engineApi: '^1.0.0',
++  description: '유리: 팔레트 유리 칸을 프레넬 반사와 유리 뒤 방 속(월드 격자 방, 밤에는 방마다 불)으로 그린다',
++  dependsOn: {},
++  components: [],
++  systems: [{name: 'glass.windows', phase: 'late', reads: [], writes: []}],
++  topics: {publishes: [], subscribes: []},
++  services: {provides: [], uses: []},
++  commands: ['glass.get', 'glass.set'],
++  editorPanels: ['glass.panel'],
++  mcpTools: ['glass_get', 'glass_set'],
++};
++
++export const GLASS_SLOT = PAL_NAMES.indexOf('glass' as any) + 1;
++/** 시험장·도시의 불 켜진 창 색 */
++export const LIT_SLOT = PAL_NAMES.indexOf('amber' as any) + 1;
++const tint = {type: 'array' as const, items: {type: 'number' as const, minimum: 0, maximum: 1}, minItems: 3, maxItems: 3, title: '유리 투과 색'};
++export const glassSchema = {
++  type: 'object' as const, additionalProperties: false, properties: {
++    on: {type: 'boolean' as const, title: '방 속 켜기'},
++    roomSize: {type: 'number' as const, minimum: 1, maximum: 30, title: '방 크기(m)'},
++    roomHeight: {type: 'number' as const, minimum: 2, maximum: 10, title: '층 높이(m)'},
++    litFraction: {type: 'number' as const, minimum: 0, maximum: 1, title: '밤에 불 켜진 방 비율'},
++    roomLight: {type: 'number' as const, minimum: 0, maximum: 50, title: '켜진 방 밝기'},
++    daylight: {type: 'number' as const, minimum: 0, maximum: 1, title: '낮에 드는 하늘빛 비율'},
++    tint,
++  },
++};
++
++export const plugin = definePlugin({
++  manifest,
++  setup(ctx) {
++    const scene = ctx.host.scene as any, renderer = ctx.host.renderer as any;
++    resetGlass();
++    setGlass({}, GLASS_SLOT, LIT_SLOT);
++    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('glass') === '1') setGlass({on: true});
++    // 창 메시(빛나는 Basic 재질)는 켜져 있는 동안 창용 PrismMaterial로 바꿔 둔다. 새로 생긴 메시도 잡도록 30프레임마다 훑는다.
++    let windows: PrismMaterialHandle | null = null, swapped = 0, frame = 0;
++    const getWindows = () => {
++      if (!windows) {
++        windows = createPrismMaterial(renderer, undefined, {windows: true});
++        windows.material.uniforms.uPrismGlow.value = glowMat().color; // HDR 경로의 빛나는 재질 배율을 함께 쓴다
++      }
++      return windows;
++    };
++    ctx.addSystem({name: 'glass.windows', phase: 'late', run() {
++      if (!scene || !hasThree()) return;
++      const on = glassState().settings.on;
++      if (!on) {
++        if (swapped) {restoreWindows(scene); swapped = 0;}
++        return;
++      }
++      if (frame++ % 30 === 0 || !swapped) swapped += applyWindows(scene, getWindows().material);
++      windows?.sync();
++    }});
++    const status = () => ({...glassState().settings, slot: glassState().slot, litSlot: glassState().litSlot, palette: 'glass', windowMeshes: swapped});
++    ctx.addCommand({
++      name: 'glass.get', title: '유리 상태', readonly: true, schema: emptyObject,
++      description: '방 속 설정과 유리로 그리는 재질 표 칸.',
++      run: () => ({result: status()}),
++    });
++    ctx.addCommand({
++      name: 'glass.set', title: '유리 설정', schema: glassSchema,
++      description: '유리 뒤 방 속을 켜고 끄거나 방 크기, 층 높이, 밤에 불 켜진 방 비율과 밝기, 낮 하늘빛, 유리 색을 바꾼다. 준 값만 바꾼다. 되돌릴 수 있다.',
++      coalesce: () => 'glass',
++      run(next: Partial<GlassSettings>) {
++        const prev = {...glassState().settings};
++        setGlass(next);
++        return {result: status(), undo: () => setGlass(prev)};
++      },
++    });
++    ctx.addPanel({id: 'glass.panel', title: '유리', mount(el, api) {
++      const info = h('pre', {class: 'prism-pre'});
++      const show = () => {info.textContent = JSON.stringify(status(), null, 1);};
++      const form = buildForm(glassSchema, {...defaultGlass(), ...glassState().settings}, v => {api.execute('glass.set', v); show();});
++      show();
++      el.append(form.el, info);
++    }});
++  },
++});
+diff --git a/plugins/prism.glass/plugin.json b/plugins/prism.glass/plugin.json
+new file mode 100644
+index 0000000..b995d0e
+--- /dev/null
++++ b/plugins/prism.glass/plugin.json
+@@ -0,0 +1,35 @@
++{
++  "name": "prism.glass",
++  "version": "0.1.0",
++  "engineApi": "^1.0.0",
++  "description": "유리: 팔레트 유리 칸을 프레넬 반사와 유리 뒤 방 속(월드 격자 방, 밤에는 방마다 불)으로 그린다",
++  "dependsOn": {},
++  "components": [],
++  "systems": [
++    {
++      "name": "glass.windows",
++      "phase": "late",
++      "reads": [],
++      "writes": []
++    }
++  ],
++  "topics": {
++    "publishes": [],
++    "subscribes": []
++  },
++  "services": {
++    "provides": [],
++    "uses": []
++  },
++  "commands": [
++    "glass.get",
++    "glass.set"
++  ],
++  "editorPanels": [
++    "glass.panel"
++  ],
++  "mcpTools": [
++    "glass_get",
++    "glass_set"
++  ]
++}
+diff --git a/plugins/prism.render/index.ts b/plugins/prism.render/index.ts
+index b6b6fa2..451380a 100644
+--- a/plugins/prism.render/index.ts
++++ b/plugins/prism.render/index.ts
+@@ -11,7 +11,7 @@ export const manifest: PluginManifest = {
+   version: '0.1.0',
+   engineApi: '^1.0.0',
+   description: '렌더 경로(classic, pbr)와 품질 프로필별 효과 묶음',
+-  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0', 'prism.shadows': '^0.1.0', 'prism.fog': '^0.1.0'},
++  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0', 'prism.shadows': '^0.1.0', 'prism.fog': '^0.1.0', 'prism.glass': '^0.1.0'},
+   components: [],
+   systems: [{name: 'render.boot', phase: 'late', reads: [], writes: []}],
+   topics: {publishes: [], subscribes: []},
+@@ -25,7 +25,7 @@ export const RENDER_PATHS = ['classic', 'pbr'] as const;
+ export type RenderPath = typeof RENDER_PATHS[number];
+ 
+ export interface Tier {
+-  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean; fog: boolean;
++  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean; fog: boolean; glass: boolean;
+   /** 밤 조명(빛나는 메시에서 뽑은 점광원) 최대 수. 0이면 끈다 */
+   nightLights: number;
+   /** 캐스케이드 그림자(켜면 three 그림자 지도는 끈다). null이면 three 그림자 */
+@@ -37,9 +37,9 @@ export interface Tier {
+  * pbr은 물리 하늘(대기 산란 LUT)로 하늘 돔과 환경광, 공기 원근을 만든다.
+  */
+ export function tierFor(path: RenderPath, profile: Profile): Tier {
+-  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, fog: false, nightLights: 0, csm: null};
+-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, fog: false, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
+-  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, fog: true, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
++  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, fog: false, glass: false, nightLights: 0, csm: null};
++  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, fog: false, glass: true, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
++  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, fog: true, glass: true, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
+ }
+ 
+ export const plugin = definePlugin({
+@@ -59,6 +59,7 @@ export const plugin = definePlugin({
+       run('shadows.set', t.csm ? {on: true, ...t.csm} : {on: false});
+       run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa, ssr: t.ssr});
+       run('fog.set', {on: t.fog});
++      run('glass.set', {on: t.glass});
+       run('material.apply', {on: t.prismMaterial});
+       run('env.set', {on: t.ibl, dome: t.sky, model: t.ibl ? 'atmosphere' : 'analytic'});
+       if (t.nightLights > 0) run('lights.fromGlow', {maxLights: t.nightLights});
+diff --git a/plugins/prism.render/plugin.json b/plugins/prism.render/plugin.json
+index 4d95182..9dc188c 100644
+--- a/plugins/prism.render/plugin.json
++++ b/plugins/prism.render/plugin.json
+@@ -9,7 +9,8 @@
+     "prism.env": "^0.1.0",
+     "prism.lights": "^0.1.0",
+     "prism.shadows": "^0.1.0",
+-    "prism.fog": "^0.1.0"
++    "prism.fog": "^0.1.0",
++    "prism.glass": "^0.1.0"
+   },
+   "components": [],
+   "systems": [
+diff --git a/tests/browser/glass.spec.mjs b/tests/browser/glass.spec.mjs
+new file mode 100644
+index 0000000..00d0d2c
+--- /dev/null
++++ b/tests/browser/glass.spec.mjs
+@@ -0,0 +1,31 @@
++// 유리와 방 속을 실제 WebGL2에서 검사한다: 두 three 버전, 밤에 창 메시가 방 속으로 바뀌고 켜고 끄면 화면이 바뀐다.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo, variance} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 6) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++
++for (const ver of ['latest', 'r128']) {
++  for (const time of ['night', 'day']) {
++    test(`유리 방 속이 ${ver} ${time}에서 오류 없이 그려지고 켜고 끄면 창이 바뀐다`, async ({page}, testInfo) => {
++      const errors = await openDemo(page, `shot=facade&time=${time}&orbit=0&mat=prism&hdr=1&glass=1${ver === 'r128' ? '&three=r128' : ''}`);
++      await settle(page);
++      const st = (await exec(page, 'glass.get')).result;
++      expect(st.on).toBe(true);
++      expect(st.windowMeshes).toBeGreaterThan(0);
++      const on = await canvasPixels(page);
++      await page.screenshot({path: testInfo.outputPath(`glass-${ver}-${time}.png`)});
++      expect(variance(on)).toBeGreaterThan(20);
++      await exec(page, 'glass.set', {on: false});
++      await settle(page);
++      const off = await canvasPixels(page);
++      const d = diff(on, off);
++      console.log(`${ver} ${time} 유리 방 속 켬 대 끔: 평균차 ${d.mean.toFixed(2)}, 다른 픽셀 ${(d.badRatio * 100).toFixed(1)}%`);
++      expect(d.mean).toBeGreaterThan(0.3);
++      expectNoErrors(errors);
++    });
++  }
++}
+diff --git a/tests/gfx/glass.test.mjs b/tests/gfx/glass.test.mjs
+new file mode 100644
+index 0000000..2f0b40d
+--- /dev/null
++++ b/tests/gfx/glass.test.mjs
+@@ -0,0 +1,71 @@
++import * as THREE from 'three';
++import * as THREE128 from 'three-r128';
++import {afterEach, describe, expect, it} from 'vitest';
++import {useThree} from '../../gfx/three-compat.ts';
++import {glassUniforms, resetGlass, roomExit} from '../../gfx/glass/interior.ts';
++import {createPrismMaterial} from '../../gfx/prism-material.ts';
++import {PAL_NAMES} from '../../gfx/material-table.ts';
++import {buildProvingGround} from '../../kit/proving-ground.ts';
++import {createEngine} from '../../kernel/index.ts';
++import {builtinPlugins} from '../../plugins/index.ts';
++import {lightsFromGlow} from '../../gfx/lights/from-glow.ts';
++
++afterEach(() => resetGlass());
++
++describe('방 칸 나가기', () => {
++  it('정면으로 보면 뒷벽까지 방 깊이만큼 간다', () => {
++    const r = roomExit([0.5, 1, 0.02], [0, 0, 1], [4, 3.2, 4]);
++    expect(r.axis).toBe(2);
++    expect(r.t).toBeCloseTo(3.98, 9);
++    expect(r.cell).toEqual([0, 0, 0]);
++  });
++  it('내려다보면 바닥에서, 올려다보면 천장에서 나간다', () => {
++    const down = roomExit([2, 1, 0.01], [0, -0.8, 0.6], [4, 3.2, 4]);
++    expect(down.axis).toBe(1);
++    expect(down.t).toBeCloseTo(1 / 0.8, 9);
++    const up = roomExit([2, 1, 0.01], [0, 0.8, 0.6], [4, 3.2, 4]);
++    expect(up.axis).toBe(1);
++    expect(up.t).toBeCloseTo(2.2 / 0.8, 9);
++  });
++  it('음수 좌표와 축에 나란한 시선도 칸 안에서 끝난다', () => {
++    for (const d of [[1, 0, 0], [-1, 0, 0], [0.3, -0.2, -0.93]]) {
++      const o = [-5.5, 7.1, -2.2], r = roomExit(o, d, [4, 3.2, 4]);
++      expect(r.t).toBeGreaterThan(0);
++      const hit = o.map((v, k) => v + d[k] * r.t * 0.999);
++      expect(hit.map((v, k) => Math.floor(v / [4, 3.2, 4][k]))).toEqual(r.cell);
++    }
++  });
++});
++
++describe('prism.glass 플러그인', () => {
++  for (const [name, T] of [['latest', THREE], ['r128', THREE128]]) {
++    it(`${name}: 유리 칸에 켜지고 되돌리면 꺼진다`, () => {
++      useThree(T);
++      const scene = new T.Scene(), pg = buildProvingGround(1);
++      scene.add(pg.root);
++      const engine = createEngine({plugins: builtinPlugins, host: {scene}});
++      const ex = (n, i) => engine.commands.execute(n, i);
++      const handle = createPrismMaterial();
++      expect(handle.material.uniforms.uGlassA).toBe(glassUniforms().uGlassA);
++      expect(handle.material.uniforms.uGlassA.value.y).toBe(PAL_NAMES.indexOf('glass') + 1);
++      expect(ex('glass.set', {on: true, roomSize: 5}).ok).toBe(true);
++      expect(handle.material.uniforms.uGlassA.value.x).toBe(1);
++      expect(handle.material.uniforms.uGlassA.value.z).toBe(5);
++      expect(ex('glass.set', {litFraction: 2}).ok).toBe(false);
++      // 창 메시(빛나는 Basic)가 창용 PrismMaterial로 바뀌고, 점광원 뽑기는 그대로 된다
++      const glow = pg.root.getObjectByName('pg:glow');
++      const before = lightsFromGlow(scene, {maxLights: 200}).length;
++      engine.frame(0);
++      expect(glow.material.name).toBe('PrismMaterial(windows)');
++      expect(glow.material.defines.PRISM_WINDOWS).toBe('');
++      expect(glow.geometry.attributes.prismMat).toBeTruthy();
++      expect(ex('glass.get').result.windowMeshes).toBe(1);
++      expect(lightsFromGlow(scene, {maxLights: 200}).length).toBe(before);
++      ex('history.undo');
++      expect(ex('glass.get').result.on).toBe(false);
++      expect(handle.material.uniforms.uGlassA.value.x).toBe(0);
++      engine.frame(16);
++      expect(glow.material.isMeshBasicMaterial).toBe(true);
++    });
++  }
++});
+diff --git a/tests/render-path.test.mjs b/tests/render-path.test.mjs
+index 3a8535e..a1a3bfe 100644
+--- a/tests/render-path.test.mjs
++++ b/tests/render-path.test.mjs
+@@ -72,6 +72,7 @@ describe('렌더 경로', () => {
+       expect(post.taa).toBe(tier.taa);
+       expect(post.ssr).toBe(tier.ssr);
+       expect(ex('fog.get').result.on).toBe(tier.fog);
++      expect(ex('glass.get').result.on).toBe(tier.glass);
+       expect(ex('material.status').result.on).toBe(tier.prismMaterial);
+       expect(ex('env.get').result.on).toBe(tier.ibl);
+       expect(ex('env.get').result.model).toBe(tier.ibl ? 'atmosphere' : 'analytic');
+@@ -85,6 +86,7 @@ describe('렌더 경로', () => {
+       expect(post.taa).toBe(false);
+       expect(post.ssr).toBe(false);
+       expect(ex('fog.get').result.on).toBe(false);
++      expect(ex('glass.get').result.on).toBe(false);
+       expect(ex('material.status').result).toMatchObject({on: false, meshes: 0});
+       expect(ex('env.get').result).toMatchObject({on: false, dome: false, model: 'analytic'});
+       expect(ex('lights.status').result.count).toBe(0);
+-- 
+2.43.0
+
