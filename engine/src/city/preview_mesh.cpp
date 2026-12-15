@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "prism/city/ground_cover.hpp"
 #include "prism/city/place_types.hpp"
 
 namespace prism::city {
@@ -78,7 +79,7 @@ Color building_color(const std::string& owner) {
   return kWallColors[h % (sizeof kWallColors / sizeof kWallColors[0])];
 }
 
-void add_terrain(PreviewMesh& m, const Terrain& t) {
+void add_terrain(PreviewMesh& m, const Terrain& t, const std::vector<std::array<float, 3>>& layers) {
   if (t.cols < 2 || t.rows < 2) return;
   const auto cols = std::size_t(t.cols), rows = std::size_t(t.rows);
   double lo = t.h[0], hi = t.h[0];
@@ -98,6 +99,18 @@ void add_terrain(PreviewMesh& m, const Terrain& t) {
   auto color = [&](std::size_t i, std::size_t j) {
     const std::size_t k = j * cols + i;
     Color c = mix(grass, hill, (t.h[k] - lo) / span);
+    if (k < layers.size()) {
+      // 칠한 층: 흙·풀·바위 무게만큼 그 색으로 섞는다
+      static constexpr Color kLayer[3] = {{0.42f, 0.32f, 0.22f}, {0.28f, 0.52f, 0.20f}, {0.50f, 0.50f, 0.50f}};
+      const auto& w = layers[k];
+      const float sum = std::min(1.0f, w[0] + w[1] + w[2]);
+      if (sum > 1e-4f) {
+        Color paint{0, 0, 0};
+        for (std::size_t l = 0; l < 3; ++l)
+          for (std::size_t q = 0; q < 3; ++q) paint[q] += kLayer[l][q] * w[l] / (w[0] + w[1] + w[2]);
+        c = mix(c, paint, sum);
+      }
+    }
     if (k < t.road.size() && t.road[k]) c = mix(c, graded, 0.6);
     return c;
   };
@@ -172,14 +185,45 @@ void add_colliders(PreviewMesh& m, const Json& colliders) {
   }
 }
 
+// 칠한 풀·나무. 나무는 줄기 상자 + 잎 상자, 풀 포기는 엇갈린 잎 3장(양면)
+void add_foliage(PreviewMesh& m, const Foliage& f) {
+  const Color trunk{0.36f, 0.26f, 0.18f}, leaf{0.18f, 0.44f, 0.20f}, blade{0.36f, 0.58f, 0.24f};
+  for (const auto& it : f.items) {
+    const double s = it.scale;
+    if (it.tree) {
+      const double tr = 0.18 * s, cr = 1.5 * s;
+      prism4(m.triangles, {{{it.x - tr, it.z - tr}, {it.x + tr, it.z - tr}, {it.x + tr, it.z + tr}, {it.x - tr, it.z + tr}}}, it.y, it.y + 2.0 * s, trunk, trunk);
+      const double c = std::cos(it.yaw) * cr, sn = std::sin(it.yaw) * cr;
+      prism4(m.triangles, {{{it.x - c + sn, it.z - sn - c}, {it.x + c + sn, it.z + sn - c}, {it.x + c - sn, it.z + sn + c}, {it.x - c - sn, it.z - sn + c}}},
+             it.y + 1.8 * s, it.y + 5.0 * s, leaf, leaf);
+      ++m.painted_trees;
+      continue;
+    }
+    const double h = 0.45 * s, w = 0.18 * s;
+    for (int k = 0; k < 3; ++k) {
+      const double a = it.yaw + double(k) * 2.0943951023931953;
+      const double dx = std::cos(a) * w, dz = std::sin(a) * w;
+      const P3 p0{it.x - dx, it.y, it.z - dz}, p1{it.x + dx, it.y, it.z + dz}, top{it.x + dz * 0.3, it.y + h, it.z - dx * 0.3};
+      tri(m.triangles, p0, p1, top, blade);
+      tri(m.triangles, p0, top, p1, blade);
+    }
+    ++m.grass;
+  }
+  m.foliage_capped = f.capped;
+}
+
 }  // namespace
 
-PreviewMesh preview_mesh(const CityBuildResult& r) {
+PreviewMesh preview_mesh(const CityBuildResult& r, const Json* terrain) {
   PreviewMesh m;
   const Json& c = r.base.compiled;
-  add_terrain(m, r.base.debug.terrainFinal);
+  const Terrain& t = r.base.debug.terrainFinal;
+  std::vector<std::array<float, 3>> layers;
+  if (terrain && terrain->is_obj() && (*terrain)["paint"].is_arr()) layers = layer_weights(t, (*terrain)["paint"]);
+  add_terrain(m, t, layers);
   add_ribbons(m, c["ribbons"]);
   add_colliders(m, c["colliders"]);
+  if (terrain && terrain->is_obj() && (*terrain)["foliage"].is_arr()) add_foliage(m, scatter_foliage(t, (*terrain)["foliage"], c["colliders"]));
   return m;
 }
 

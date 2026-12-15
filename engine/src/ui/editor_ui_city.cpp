@@ -30,8 +30,14 @@ constexpr const char* kClasses[] = {"expressway", "arterial1", "arterial2", "col
 constexpr const char* kClassNames[] = {"고속도로", "간선 1", "간선 2", "집산", "국지"};
 constexpr const char* kSides[] = {"both", "left", "right", "stagger", "median"};
 constexpr const char* kSideNames[] = {"양쪽", "왼쪽", "오른쪽", "엇갈려", "가운데 띠"};
-constexpr const char* kTerrainModes[] = {"raise", "lower", "flatten", "smooth", "path"};
-constexpr const char* kTerrainModeNames[] = {"올리기", "내리기", "평평하게", "부드럽게", "길 깎고 메우기"};
+constexpr const char* kTerrainModes[] = {"raise", "lower", "flatten", "smooth", "path", "layer", "foliage", "place"};
+constexpr const char* kTerrainModeNames[] = {"올리기", "내리기", "평평하게", "부드럽게", "길 깎고 메우기", "땅 층 칠하기", "풀·나무 칠하기", "칠해 놓기"};
+constexpr const char* kLayers[] = {"dirt", "grass", "rock", "clear"};
+constexpr const char* kLayerNames[] = {"흙", "풀", "바위", "층 지우기"};
+constexpr const char* kFoliage[] = {"grass", "tree"};
+constexpr const char* kFoliageNames[] = {"풀", "나무"};
+constexpr const char* kPlaceSources[] = {"tree", "bush", "rock", "box", "node"};
+constexpr const char* kPlaceSourceNames[] = {"나무", "덤불", "바위", "상자", "고른 노드"};
 constexpr const char* kFits[] = {"grid", "image"};
 constexpr const char* kFitNames[] = {"지금 땅 넓이에 맞춤", "화소 하나 = 5m 칸"};
 
@@ -170,8 +176,46 @@ void EditorUi::draw_city() {
       ImGui::PopID();
       if (tip) help_marker(tip);
     };
-    if (mode < 4) {
-      num_row("반경", "terrain_radius", 15, 0.5, 200, "%.1f m", nullptr);
+    auto pick_row = [&](const char* label, const char* key, const char* def, const auto& values, const auto& names) {
+      int k = index_of(values, st.str(key, def));
+      ImGui::TextUnformatted(tr(label));
+      ImGui::SameLine(120);
+      ImGui::PushID(key);
+      if (combo("##v", &k, names)) set(key, values[k]);
+      ImGui::PopID();
+    };
+    if (mode != 4) num_row("반경", "terrain_radius", 15, 0.5, 200, "%.1f m", nullptr);
+    if (mode >= 5) {
+      if (mode == 5) {
+        pick_row("땅 층", "terrain_layer", "grass", kLayers, kLayerNames);
+        num_row("붓 세기", "terrain_paint_strength", 0.6, 0, 1, "%.2f", "0이면 그대로, 1이면 한 획에 끝까지");
+      } else if (mode == 6) {
+        pick_row("심을 것", "terrain_foliage", "grass", kFoliage, kFoliageNames);
+        num_row("밀도", "terrain_density", 40, 0, 100, "%.1f", "100m²마다 그루 수");
+      } else {
+        pick_row("놓을 것", "place_source", "tree", kPlaceSources, kPlaceSourceNames);
+        num_row("밀도", "place_density", 4, 0.01, 100, "%.2f", "100m²마다 개수");
+        if (st.str("place_source", "tree") == "node") {
+          const auto& sel = ed_.selection();
+          ImGui::TextColored(kDim, "%s %d", tr("노드 id"), int(st.num("place_node", 0)));
+          ImGui::SameLine();
+          ImGui::BeginDisabled(sel.empty());
+          if (ImGui::SmallButton(tr("고른 것으로"))) set("place_node", double(sel.front()));
+          ImGui::EndDisabled();
+        }
+      }
+      if (mode >= 6) {
+        bool erase = st.flag("terrain_erase", false);
+        ImGui::TextUnformatted("");
+        ImGui::SameLine(120);
+        if (ImGui::Checkbox(tr("지우개"), &erase)) set("terrain_erase", erase);
+      }
+      if (mode == 6) {
+        const auto& mesh = model.mesh();
+        ImGui::TextColored(kDim, "%s %d · %s %d%s", tr("풀"), mesh.grass, tr("나무"), mesh.painted_trees,
+                           mesh.foliage_capped ? tr(" (상한에 닿음)") : "");
+      }
+    } else if (mode < 4) {
       if (mode < 2) num_row("한 획 높이", "terrain_strength", 2, 0, 50, "%.2f m", "한 획에 가운데가 올라가거나 내려가는 높이");
       else num_row("붓 세기", "terrain_strength", 1, 0, 1, "%.2f", "0이면 그대로, 1이면 한 획에 끝까지");
     } else {
@@ -213,7 +257,9 @@ void EditorUi::draw_city() {
         invoke("terrain.edit.remove", a);
       }
       ImGui::SameLine();
-      const std::string label = e.str("id") + "  " + e.str("kind") + (e["mode"].is_str() ? " " + e.str("mode") : std::string());
+      std::string label = e.str("id") + "  " + e.str("kind") + (e["mode"].is_str() ? " " + e.str("mode") : std::string());
+      if (e["layer"].is_str()) label += " " + e.str("layer");
+      if (e["plant"].is_str()) label += " " + e.str("plant") + (e.flag("erase", false) ? " erase" : "");
       if (ImGui::Selectable(label.c_str()) && e["at"].is_arr()) {
         Json a = Json::object();
         Json p = Json::array();

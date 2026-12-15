@@ -505,6 +505,24 @@ void check_terrain(Ctx& c, V v, const Coll& roads) {
       c.num(p + ".y1", at(e, "y1"), -kHeight, kHeight, false);
     }
   });
+  // C3b 281·283: 붓으로 칠한 땅 층과 풀·나무 (C++ 에디터에서 생긴 선택 칸)
+  if (at(v, "paint"))
+    c.coll("terrain.paint", at(v, "paint"), 2000, [&](V e, const std::string& p, std::size_t) {
+      c.one_of(p + ".layer", at(e, "layer"), {"dirt", "grass", "rock", "clear"});
+      c.pts(p + ".pts", at(e, "pts"), 500, 1);
+      auto r = c.num(p + ".r", at(e, "r"), 0, 200);
+      if (r && *r <= 0) c.err(p + ".r", "bad-width", "반경은 0 보다 커야 합니다");
+      c.num(p + ".strength", at(e, "strength"), 0, 1);
+    });
+  if (at(v, "foliage"))
+    c.coll("terrain.foliage", at(v, "foliage"), 2000, [&](V e, const std::string& p, std::size_t) {
+      c.one_of(p + ".kind", at(e, "kind"), {"grass", "tree"});
+      c.pts(p + ".pts", at(e, "pts"), 500, 1);
+      auto r = c.num(p + ".r", at(e, "r"), 0, 200);
+      if (r && *r <= 0) c.err(p + ".r", "bad-width", "반경은 0 보다 커야 합니다");
+      c.num(p + ".density", at(e, "density"), 0, 100);
+      if (V er = at(e, "erase"); er && !er->is_bool()) c.err(p + ".erase", "type", "erase 는 참/거짓이어야 합니다");
+    });
 }
 
 // ───────── 항구 ─────────

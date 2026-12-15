@@ -201,11 +201,28 @@ void Viewport::city_mouse(bool hovered) {
           Json pts = Json::array();
           for (const DVec3& p : city_pts_) pts.push(at2(p));
           Json a = Json::object();
-          a.set("mode", mode);
           a.set("pts", std::move(pts));
           a.set("radius", radius);
-          a.set("strength", st.num("terrain_strength", 2));
-          city_run("terrain.brush", std::move(a));
+          if (mode == "layer") {
+            a.set("layer", st.str("terrain_layer", "grass"));
+            a.set("strength", st.num("terrain_paint_strength", 0.6));
+            city_run("terrain.paint", std::move(a));
+          } else if (mode == "foliage") {
+            a.set("kind", st.str("terrain_foliage", "grass"));
+            a.set("density", st.num("terrain_density", 40));
+            if (st.flag("terrain_erase", false)) a.set("erase", true);
+            city_run("terrain.foliage", std::move(a));
+          } else if (mode == "place") {
+            a.set("source", st.str("place_source", "tree"));
+            a.set("density", std::max(0.01, st.num("place_density", 4)));
+            if (st.str("place_source", "tree") == "node") a.set("node", st.num("place_node", 0));
+            if (st.flag("terrain_erase", false)) a.set("erase", true);
+            city_run("place.paint", std::move(a));
+          } else {
+            a.set("mode", mode);
+            a.set("strength", st.num("terrain_strength", 2));
+            city_run("terrain.brush", std::move(a));
+          }
           city_pts_.clear();
         }
       }
@@ -433,9 +450,14 @@ void Viewport::city_draw(ImDrawList* dl) {
     case CityTool::Building: help = "건물: 눌러 고르기 · 끌어 옮기기 · R 15도 돌리기 · Delete 없애기"; break;
     case CityTool::Snap: help = "붙이기: 도로 가운데·차로·가장자리·보도에 3D 커서를 놓는다"; break;
     case CityTool::Terrain:
-      help = st.str("terrain_mode", "raise") == "path"
-                 ? "길 깎기: 점을 누르고 Enter(또는 더블클릭)로 길을 따라 깎고 메운다 · Backspace 한 점 빼기 · Esc 그만"
-                 : "지형 붓: 끌어 지나간 땅을 올리고·내리고·평평하게·부드럽게 한다 (한 획이 되돌리기 하나)";
+      {
+        const std::string tm = st.str("terrain_mode", "raise");
+        help = tm == "path"      ? "길 깎기: 점을 누르고 Enter(또는 더블클릭)로 길을 따라 깎고 메운다 · Backspace 한 점 빼기 · Esc 그만"
+               : tm == "layer"   ? "땅 층: 끌어 지나간 땅을 흙·풀·바위로 칠한다 (지우기는 칠한 층을 걷는다)"
+               : tm == "foliage" ? "풀·나무: 끌어 지나간 곳에 밀도대로 심는다 (지우개를 켜면 비운다)"
+               : tm == "place"   ? "칠해 놓기: 끌어 지나간 땅 위에 나무·덤불·바위·노드를 놓는다 (지우개를 켜면 걷는다)"
+                                 : "지형 붓: 끌어 지나간 땅을 올리고·내리고·평평하게·부드럽게 한다 (한 획이 되돌리기 하나)";
+      }
       break;
     case CityTool::Off: break;
   }

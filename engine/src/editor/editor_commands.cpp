@@ -241,6 +241,11 @@ void Editor::Impl::register_builtin_components() {
       "angle":{"type":"number","minimum":0,"maximum":180,"default":80,"title":"놓을 면의 최대 기울기(도)"},
       "world":{"type":"boolean","default":true,"title":"도시·땅에도 놓기"}
     }})J");
+  add("painted", "칠해 놓은 것", "칠해 놓기 붓이 놓은 노드 (같은 붓 지우개가 이것만 걷는다)", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{"brush":{"type":"string","maxLength":80,"default":"","title":"붓"}}})J");
+  add("paint_layer", "칠해 놓기 묶음", "칠해 놓기 붓이 놓은 노드를 담는 묶음", R"J({
+    "type":"object","additionalProperties":false,"properties":{}})J");
   add("tag", "태그", "찾기와 묶기에 쓰는 이름표", R"J({
     "type":"object","additionalProperties":false,
     "properties":{
@@ -1417,6 +1422,7 @@ void Editor::Impl::register_commands() {
   register_perf_commands();
   register_city_commands();
   register_terrain_commands();
+  register_paint_commands();
   register_render_commands();
   register_material_commands();
   register_light_commands();
