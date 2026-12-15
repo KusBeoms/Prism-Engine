@@ -6,6 +6,7 @@ import {effects, setGraphicsEffects, type GraphicsEffects} from '../../gfx/graph
 import {Q, getGfxChoice, setGfxChoice, type GfxChoice} from '../../gfx/quality.js';
 import {getColorMode, setColorMode, type ColorMode} from '../../kit/color-space.js';
 import {applyColorManagement, hasThree, threeRevision} from '../../gfx/three-compat.js';
+import {integrateDFG, whiteFurnace} from '../../gfx/brdf.js';
 
 export const manifest: PluginManifest = {
   name: 'prism.gfx',
@@ -17,9 +18,9 @@ export const manifest: PluginManifest = {
   systems: [{name: 'gfx.reportGpu', phase: 'late', reads: [], writes: []}],
   topics: {publishes: [], subscribes: []},
   services: {provides: [], uses: []},
-  commands: ['gfx.getEffects', 'gfx.setEffects', 'gfx.setQuality', 'gfx.setColorMode', 'gfx.metrics'],
+  commands: ['gfx.getEffects', 'gfx.setEffects', 'gfx.setQuality', 'gfx.setColorMode', 'gfx.metrics', 'gfx.furnace'],
   editorPanels: ['gfx.settings'],
-  mcpTools: ['gfx_getEffects', 'gfx_setEffects', 'gfx_setQuality', 'gfx_setColorMode', 'gfx_metrics'],
+  mcpTools: ['gfx_getEffects', 'gfx_setEffects', 'gfx_setQuality', 'gfx_setColorMode', 'gfx_metrics', 'gfx_furnace'],
 };
 
 const EFFECT_KEYS = ['tone', 'shadows', 'bloom', 'reflection'] as const;
@@ -91,12 +92,38 @@ export const plugin = definePlugin({
       run: () => ({result: pipeline ? pipeline.snapshot() : null}),
     });
 
+    ctx.addCommand({
+      name: 'gfx.furnace', title: '백색로 검사(BRDF 에너지)', readonly: true,
+      description: 'BRDF가 에너지를 보존하는지 CPU에서 잰다. 거칠기마다, 사방에서 세기 1인 빛을 받을 때 나가는 빛의 양을 돌려준다. '
+        + 'specular는 F=1 스펙큘러만(다중 산란 보정 없음, 1 이하여야 함), compensated는 보정 후(1에 가까워야 함), lambert는 흰 디퓨즈(1에 가까워야 함), dfgY는 LUT 값.',
+      schema: {type: 'object', additionalProperties: false, properties: {
+        NoV: {type: 'number', minimum: 0.05, maximum: 1, default: 0.7, title: '시선 각 cos(NoV)'},
+        steps: {type: 'integer', minimum: 2, maximum: 11, default: 6, title: '거칠기 단계 수'},
+      }},
+      run({NoV = 0.7, steps = 6}: {NoV?: number; steps?: number}) {
+        const rows = [];
+        for (let i = 0; i < steps; i++) {
+          const roughness = 0.1 + 0.9 * i / (steps - 1), r3 = (x: number) => Math.round(x * 1000) / 1000;
+          rows.push({
+            roughness: r3(roughness),
+            specular: r3(whiteFurnace({NoV, roughness, lobe: 'specular', samples: 1024})),
+            compensated: r3(whiteFurnace({NoV, roughness, lobe: 'specular', compensate: true, samples: 1024})),
+            lambert: r3(whiteFurnace({NoV, roughness, f0: 0, diffuse: 1, lobe: 'diffuse', samples: 512})),
+            dfgY: r3(integrateDFG(NoV, roughness, 512)[1]),
+          });
+        }
+        return {result: {NoV, rows}};
+      },
+    });
+
     ctx.addPanel({id: 'gfx.settings', title: '그래픽', mount(el, api) {
       const form = buildForm(effectsSchema, {...effects}, v => api.execute('gfx.setEffects', v));
       const out = h('pre', {class: 'prism-out'});
       const btn = h('button', {}, '측정값');
       btn.onclick = () => { out.textContent = JSON.stringify(api.execute('gfx.metrics', {}), null, 1); };
-      el.append(form.el, btn, out);
+      const furnace = h('button', {}, '백색로 검사');
+      furnace.onclick = () => { out.textContent = JSON.stringify(api.execute('gfx.furnace', {}), null, 1); };
+      el.append(form.el, btn, furnace, out);
     }});
   },
 });
