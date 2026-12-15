@@ -17,6 +17,9 @@ include(PrismShaders)
 
 if(EMSCRIPTEN)
   set(PRISM_PLATFORM_WEB ON)
+  # 레포 루트 package.json의 "type": "module" 때문에 node가 Emscripten이 만든
+  # .js(CommonJS)를 ES 모듈로 읽는다. 빌드 폴더에 더 가까운 package.json을 둬 막는다.
+  file(WRITE ${CMAKE_BINARY_DIR}/package.json "{ \"type\": \"commonjs\" }\n")
 else()
   set(PRISM_PLATFORM_WEB OFF)
 endif()

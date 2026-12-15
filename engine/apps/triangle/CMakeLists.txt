@@ -2,7 +2,14 @@ add_library(prism_triangle_scene STATIC triangle.cpp)
 target_include_directories(prism_triangle_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(prism_triangle_scene PUBLIC prism_gpu prism_shaders PRIVATE prism_warnings)
 
-if(NOT EMSCRIPTEN)
+if(EMSCRIPTEN)
+  add_executable(prism_triangle main_web.cpp)
+  target_link_libraries(prism_triangle PRIVATE prism_triangle_scene prism_kernel prism_warnings)
+  target_link_options(prism_triangle PRIVATE
+    -sMODULARIZE=1 -sEXPORT_NAME=createPrismTriangle -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1
+    -sEXPORTED_FUNCTIONS=_main,_prism_triangle_result -sEXPORTED_RUNTIME_METHODS=UTF8ToString,FS)
+  configure_file(web/index.html ${CMAKE_CURRENT_BINARY_DIR}/index.html COPYONLY)
+else()
   add_executable(prism_triangle main_native.cpp)
   target_link_libraries(prism_triangle PRIVATE prism_triangle_scene prism_warnings)
   if(PRISM_BUILD_TESTS)

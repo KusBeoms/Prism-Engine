@@ -78,7 +78,11 @@ public:
   virtual std::string last_error() const = 0;
 };
 
-#if !defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
+// 브라우저의 WebGPU는 비동기라서 장치가 준비되면 ready를 부른다. 실패하면 장치는 nullptr, 이유는 error.
+using DeviceReadyFn = std::function<void(std::unique_ptr<Device> device, std::string error)>;
+void create_webgpu_device(const DeviceDesc& desc, DeviceReadyFn ready);
+#else
 // 장치가 없으면 nullptr를 돌려주고 이유를 error에 적는다.
 std::unique_ptr<Device> create_vulkan_device(const DeviceDesc& desc, std::string* error);
 #endif

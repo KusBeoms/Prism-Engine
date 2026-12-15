@@ -1,0 +1,59 @@
+# C++ 판 검사(웹). 같은 엔진 코드를 Emscripten으로 WASM + WebGPU로 빌드하고,
+# 커널 테스트는 node로, 삼각형은 헤드리스 Chrome의 WebGPU(SwiftShader)로 돈다.
+name: web
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'engine/**'
+      - 'shaders/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - '.github/workflows/web.yml'
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'shaders/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - '.github/workflows/web.yml'
+permissions:
+  contents: read
+env:
+  EMSDK_VERSION: 7.0.5
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 도구 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: 빌드
+        run: |
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DPRISM_WARNINGS_AS_ERRORS=ON
+          cmake --build build/web
+      - name: 커널 테스트 (node)
+        run: ctest --test-dir build/web --output-on-failure
+      - name: 삼각형 (Chrome WebGPU)
+        run: node engine/tests/web/run_triangle.mjs build/web/engine/apps/triangle build/web/triangle.png
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: triangle-web
+          path: build/web/triangle.png
+          if-no-files-found: ignore
+          retention-days: 14

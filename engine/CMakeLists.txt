@@ -20,7 +20,11 @@ add_library(prism_gpu_api INTERFACE)
 target_include_directories(prism_gpu_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 if(EMSCRIPTEN)
-  message(FATAL_ERROR "웹(WebGPU) 백엔드는 아직 없다")
+  # emdawnwebgpu: Dawn이 관리하는 webgpu.h 구현(브라우저 WebGPU 위). Emscripten 4.0.10 이상.
+  add_library(prism_gpu STATIC src/gpu/webgpu/wgpu_device.cpp)
+  target_link_libraries(prism_gpu PUBLIC prism_gpu_api PRIVATE prism_warnings)
+  target_compile_options(prism_gpu PUBLIC --use-port=emdawnwebgpu)
+  target_link_options(prism_gpu PUBLIC --use-port=emdawnwebgpu)
 else()
   find_package(Vulkan REQUIRED)
   add_library(prism_gpu STATIC src/gpu/vulkan/vk_device.cpp)
