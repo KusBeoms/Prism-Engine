@@ -47,8 +47,11 @@ test('r128과 최신 three의 24장면 비교', async ({browser}, testInfo) => {
   console.log(['r128 대 최신 three (기본 색 모드)', ...lines].join('\n'));
   writeFileSync(testInfo.outputPath('compare.json'), JSON.stringify(rows, null, 1));
   await testInfo.attach('compare.json', {path: testInfo.outputPath('compare.json')});
-  // 통과 기준(계획서 0단계): 의도한 색 변화 외에는 같다. 첫 측정 전이라 크게 어긋날 때만 실패로 본다.
-  for (const r of rows) expect(r.mean, `${r.shot}/${r.time}`).toBeLessThan(25);
+  // 통과 기준(계획서 0단계): 의도한 색 변화 외에는 같다. 첫 측정(4번 PR)에서 평균차 최대 3.0, 다른 픽셀 최대 10%였다.
+  for (const r of rows) {
+    expect(r.mean, `${r.shot}/${r.time} 평균차`).toBeLessThan(5);
+    expect(r.badRatio, `${r.shot}/${r.time} 다른 픽셀 비율`).toBeLessThan(0.15);
+  }
 });
 
 test('색 모드 srgb는 오류 없이 그려진다', async ({page}) => {

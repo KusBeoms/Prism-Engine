@@ -1,0 +1,45 @@
+{
+  "name": "prism.material",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "엔진 BRDF(GGX·Smith·Schlick, 다중 산란 보정)로 그리는 PrismMaterial, 팔레트 재질 표, 재질 디버그 보기",
+  "dependsOn": {},
+  "components": [],
+  "systems": [
+    {
+      "name": "material.sync",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "material.list",
+    "material.get",
+    "material.set",
+    "material.reset",
+    "material.apply",
+    "material.debugView",
+    "material.status"
+  ],
+  "editorPanels": [
+    "material.table"
+  ],
+  "mcpTools": [
+    "material_list",
+    "material_get",
+    "material_set",
+    "material_reset",
+    "material_apply",
+    "material_debugView",
+    "material_status"
+  ]
+}

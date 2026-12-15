@@ -7,6 +7,10 @@ import {builtinPlugins} from '../plugins/index.js';
 import {maybeOpenEditor} from '../editor/shell.js';
 import {createGraphicsPipeline} from '../gfx/pipeline.js';
 import {buildProvingGround, provingGroundBench, SHOTS} from '../kit/proving-ground.js';
+import {buildMaterialGallery} from '../kit/material-gallery.js';
+import {createPrismMaterial} from '../gfx/prism-material.js';
+import {BRDF_GLSL} from '../gfx/glsl/brdf.js';
+import * as brdf from '../gfx/brdf.js';
 
 const q = new URLSearchParams(location.search);
 // ?three=r128이면 옛 three(0.128)를 불러 같은 장면을 그린다(업그레이드 전후 비교용).
@@ -31,9 +35,17 @@ const bench = provingGroundBench(pg, camera, renderer, scene);
 const engine = createEngine({plugins: builtinPlugins, host: {renderer, scene, camera: () => camera, pipeline, bench}});
 maybeOpenEditor(engine);
 
+// ?gallery=materials: 거칠기 × 금속도 재질 구를 시험장 남쪽에 세우고 그쪽을 본다.
+const gallery = q.get('gallery') === 'materials';
+if (gallery) {
+  const g = buildMaterialGallery(p => createPrismMaterial(renderer, p).material);
+  g.position.set(0, 0, 150);
+  scene.add(g);
+}
 const fixed = SHOTS.find(s => s.id === q.get('shot'));
 const time = (q.get('time') ?? 'day') as 'day' | 'dusk' | 'night';
 bench.apply(fixed?.id ?? 'oblique', time);
+if (gallery) {camera.position.set(0, 8, 176); camera.lookAt(0, 7.5, 150);}
 
 const resize = () => {
   const w = innerWidth, h = innerHeight;
@@ -51,7 +63,7 @@ let frames = 0;
 function tick(now: number) {
   engine.frame(now);
   const st = engine.commands.execute<{running: boolean}>('bench.status');
-  if (!fixed && !(st.ok && st.result?.running) && q.get('orbit') !== '0') {
+  if (!fixed && !gallery && !(st.ok && st.result?.running) && q.get('orbit') !== '0') {
     az += 0.002;
     camera.position.set(Math.sin(az) * 130, 60, Math.cos(az) * 130);
     camera.lookAt(0, 0, 0);
@@ -67,4 +79,4 @@ function tick(now: number) {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
-(globalThis as any).prism = {engine, scene, camera, renderer, pipeline, bench};
+(globalThis as any).prism = {engine, scene, camera, renderer, pipeline, bench, glsl: {BRDF_GLSL}, brdf};

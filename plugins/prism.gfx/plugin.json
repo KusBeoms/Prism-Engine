@@ -26,7 +26,8 @@
     "gfx.setEffects",
     "gfx.setQuality",
     "gfx.setColorMode",
-    "gfx.metrics"
+    "gfx.metrics",
+    "gfx.furnace"
   ],
   "editorPanels": [
     "gfx.settings"
@@ -36,6 +37,7 @@
     "gfx_setEffects",
     "gfx_setQuality",
     "gfx_setColorMode",
-    "gfx_metrics"
+    "gfx_metrics",
+    "gfx_furnace"
   ]
 }

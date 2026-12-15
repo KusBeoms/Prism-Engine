@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 // requestAnimationFrame 안에서: engine.frame(now)
 ```
 
-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음).
+주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리.
 
 ## MCP로 에이전트 붙이기
 
@@ -46,6 +46,25 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 3. 에이전트 설정 예(Claude Code): `claude mcp add prism -- node /경로/mcp/server.mjs --token <고정 토큰>`
 
 서버는 127.0.0.1에서만 열고, 토큰과 Origin(localhost만)을 확인한다. 도구는 엔진 명령 그대로이고, 상태를 바꾼 도구는 `history_undo`로 되돌린다.
+
+### 도구 목록
+
+| 플러그인 | 도구 |
+|---|---|
+| 커널 | `history_undo`, `history_redo`, `history_list`, `profiler_get` 등 커널 명령 |
+| prism.gfx | `gfx_getEffects`, `gfx_setEffects`, `gfx_setQuality`, `gfx_setColorMode`, `gfx_metrics`, `gfx_furnace`(BRDF 백색로 검사) |
+| prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
+| prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+| prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
+| prism.bench | `bench_run`, `bench_status`, `bench_result`, `bench_compare` |
+
+정확한 목록과 입력 스키마는 MCP `tools/list`가 돌려준다(명령에서 자동으로 만든다). 각 플러그인의 `plugin.json`에도 적혀 있다.
+
+## 렌더링: BRDF와 재질
+
+- `gfx/glsl/brdf.ts`(GLSL)와 `gfx/brdf.ts`(CPU)는 같은 식이다: GGX 분포, 높이 상관 Smith 가시성, Schlick 프레넬, Lambert 디퓨즈, DFG LUT를 쓴 다중 산란 에너지 보정. 브라우저 테스트가 둘의 값을 비교한다.
+- 재질은 팔레트 색마다 거칠기·금속도·반사율·발광을 정하는 표(`gfx/material-table.ts`)로 정한다. 지오메트리는 지금처럼 정점색으로 굽고, PrismMaterial이 정점색에서 팔레트 칸을 찾는다.
+- 에디터의 "재질" 탭이나 `material_set`으로 값을 바꾸면 다시 굽지 않고 바로 화면이 바뀐다.
 
 ## 검사
 
