@@ -92,6 +92,7 @@ add_library(prism_editor STATIC
   src/editor/editor_paint_commands.cpp
   src/editor/editor_world_commands.cpp
   src/editor/world.cpp
+  src/editor/simplify.cpp
   src/editor/editor_render_commands.cpp
   src/editor/editor_material_commands.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp

@@ -7,6 +7,8 @@
 #include <map>
 #include <span>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "city_view.hpp"
 #include "prism/gfx/lights.hpp"
@@ -101,6 +103,21 @@ struct CityDrawOptions {
   DrawTarget target = DrawTarget::Ldr;
   SceneLighting light;
   bool load = false;    // 참이면 색을 지우지 않는다 (하늘을 먼저 그린 HDR 장면)
+  // 월드 셀 LOD (C3c-2, 289·427)
+  struct Lod {
+    bool colors = false;  // 참이면 칸을 LOD 색으로 빛 없이 (0 초록, 1 노랑, 2 주황)
+    // 도시 칸의 LOD: -1이면 그리지 않는다(합친 메시가 대신 그린다). 비면 모두 0.
+    std::function<int(const city::CellKey&)> city_cell;
+    // 합친 메시 셀(월드 셀 x·z)을 그릴 단계: 0 아니오, 1 LOD 1, 2 LOD 2. 비면 그리지 않는다.
+    std::function<int(int64_t, int64_t)> hlod;
+  } lod;
+};
+
+// 월드 셀 하나의 합친 메시 (편집 좌표 정점). serial이 바뀌면 다시 올린다.
+struct HlodSource {
+  const std::vector<city::PreviewVertex>* lod1 = nullptr;
+  const std::vector<city::PreviewVertex>* lod2 = nullptr;
+  uint64_t serial = 0;
 };
 
 class CityRenderer {
@@ -118,6 +135,12 @@ public:
   size_t sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells,
               const std::function<bool(const city::CellKey&)>& keep = {});
   bool synced() const { return synced_; }
+  // 합친 메시(HLOD)를 맞춘다: 없어진 셀은 내리고, serial이 바뀐 셀은 다시 올린다. 다시 올린 셀 수.
+  size_t sync_hlod(gpu::Device& device, const std::map<std::pair<int64_t, int64_t>, HlodSource>& cells);
+  size_t hlod_count() const { return hlod_.size(); }
+  // 마지막 draw에서 합친 메시로 그린 셀 수와 건너뛴 도시 칸 수
+  size_t hlod_drawn() const { return hlod_drawn_; }
+  size_t cells_skipped() const { return cells_skipped_; }
   // 그림자를 드리우는 칸들 (카메라 상대). 표본 메시면 하나.
   void shadow_casters(const Camera& camera, std::vector<ShadowCaster>& out) const;
   size_t cell_count() const { return cells_.size(); }
@@ -139,6 +162,13 @@ private:
   DVec3 mesh_center_;  // 표본 메시를 감싸는 구
   double mesh_radius_ = 0;
   std::map<city::CellKey, GpuCell> cells_;
+  struct GpuHlod {
+    uint64_t serial = 0;
+    gpu::BufferHandle lod[2];
+    uint32_t count[2]{0, 0};
+  };
+  std::map<std::pair<int64_t, int64_t>, GpuHlod> hlod_;
+  size_t hlod_drawn_ = 0, cells_skipped_ = 0;
   bool synced_ = false;
   gpu::PipelineHandle pipeline_;      // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;   // RGBA16F, mesh

@@ -241,6 +241,14 @@ void Editor::Impl::register_builtin_components() {
       "angle":{"type":"number","minimum":0,"maximum":180,"default":80,"title":"놓을 면의 최대 기울기(도)"},
       "world":{"type":"boolean","default":true,"title":"도시·땅에도 놓기"}
     }})J");
+  add("lod", "LOD 단계", "카메라가 멀어지면 줄인 메시로 바꿔 그린다. 단계마다 남길 삼각형 비율과 바꾸기 시작할 거리", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "levels":{"type":"array","maxItems":4,"title":"단계","default":[{"ratio":0.5,"distance":30},{"ratio":0.25,"distance":80}],
+        "items":{"type":"object","additionalProperties":false,"required":["ratio","distance"],
+          "properties":{"ratio":{"type":"number","minimum":0.001,"maximum":1,"default":0.5,"title":"삼각형 비율"},
+                        "distance":{"type":"number","minimum":0,"maximum":100000,"default":30,"title":"거리(m)","x-unit":"length"}}}}
+    }})J");
   add("painted", "칠해 놓은 것", "칠해 놓기 붓이 놓은 노드 (같은 붓 지우개가 이것만 걷는다)", R"J({
     "type":"object","additionalProperties":false,
     "properties":{"brush":{"type":"string","maxLength":80,"default":"","title":"붓"}}})J");

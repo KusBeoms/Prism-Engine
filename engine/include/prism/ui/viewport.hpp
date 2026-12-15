@@ -50,6 +50,8 @@ public:
   // 그리기: 3D 뷰에 맞춘 카메라, 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), 도시를 그릴지, 노드를 그릴지
   Camera render_camera() const { return camera_.camera(world_origin, view_, display_w_, display_h_); }
   int render_mode() const;
+  // LOD 보기 (427): 도시 칸·합친 메시·메시 노드를 LOD 단계 색으로
+  bool lod_view() const;
   bool city_visible() const { return isolated_.empty(); }
   // 선택만 보기와 숨김(눈, 레이어)을 따진다
   bool node_visible(NodeId id) const;

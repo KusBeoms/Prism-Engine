@@ -150,6 +150,10 @@ void EditorUi::draw_world() {
       ImGui::Text("%s %" PRIu64 " (%s %" PRIu64 ") · %s %d · %s", tr("폴리곤"), c.triangles(), tr("도시"), c.city_triangles, tr("노드"),
                   c.nodes, mb(c.bytes()).c_str());
       if (c.over_budget) ImGui::TextColored(kRed, "%s", tr("예산 넘음"));
+      if (auto h = w.hlod().find(hover_key); h != w.hlod().end())
+        ImGui::Text("%s %" PRIu64 " → %" PRIu64 " / %" PRIu64 "%s", tr("합친 메시"), h->second.source_triangles,
+                    uint64_t(h->second.lod1.size() / 3), uint64_t(h->second.lod2.size() / 3),
+                    w.hlod_stale(hover_key) ? tr(" (낡음)") : w.hlod_level(hover_key) ? tr(" (그리는 중)") : "");
       if (c.user_unloaded) ImGui::TextColored(kDim, "%s", tr("사람이 내림"));
     }
     ImGui::TextColored(kDim, "%s", tr("누르면 내리기·올리기, Shift+누르기는 일하는 셀에 넣고 빼기"));
@@ -194,11 +198,42 @@ void EditorUi::draw_world() {
   legend(IM_COL32(95, 95, 102, 255), "내림");
   ImGui::NewLine();
 
+  // ---- 멀리 셀 합친 메시 (289)
+  {
+    int built = 0, stale = 0, drawn = 0;
+    uint64_t src = 0, l1 = 0, l2 = 0;
+    for (const auto& [k, h] : w.hlod()) {
+      ++built;
+      src += h.source_triangles;
+      l1 += h.lod1.size() / 3;
+      l2 += h.lod2.size() / 3;
+      if (w.hlod_stale(k)) ++stale;
+      if (w.hlod_level(k) > 0) ++drawn;
+    }
+    ImGui::SeparatorText(tr("멀리 셀 합친 메시"));
+    if (ImGui::SmallButton(tr("합친 메시 만들기"))) run("world.hlod.build");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+      ImGui::SetTooltip("%s", tr("셀마다 도시와 메시 노드를 한데 모아 줄인 것(LOD 1)과 기둥 임포스터(LOD 2)를 만든다. 멀리 있는 셀은 이것으로 그린다."));
+    ImGui::SameLine();
+    ImGui::BeginDisabled(built == 0);
+    if (ImGui::SmallButton(tr("합친 메시 지우기"))) run("world.hlod.clear");
+    ImGui::EndDisabled();
+    if (built) {
+      ImGui::TextColored(kDim, "%s %d · %s %d · %s %" PRIu64 " → LOD1 %" PRIu64 " · LOD2 %" PRIu64, tr("만든 셀"), built,
+                         tr("지금 그림"), drawn, tr("폴리곤"), src, l1, l2);
+      if (stale)
+        ImGui::TextColored(kAmber, "%d %s", stale, tr("셀이 바뀌어 합친 메시가 낡았다 (원래 메시로 그린다). 다시 만들면 된다."));
+    } else {
+      ImGui::TextColored(kDim, "%s", tr("아직 만들지 않음"));
+    }
+  }
+
   // ---- 설정
   if (ImGui::CollapsingHeader(tr("스트리밍 설정"))) {
     const Json& props = editor::Editor::settings_schema()["properties"];
     for (const char* k : {"world_streaming", "world_load_radius", "world_loads_per_frame", "world_lod1", "world_lod2",
-                          "world_budget_triangles", "world_budget_mb", "world_origin_notice"}) {
+                          "world_budget_triangles", "world_budget_mb", "world_origin_notice", "world_hlod",
+                          "world_hlod_cluster", "world_hlod_grid"}) {
       if (!props.has(k)) continue;
       ImGui::PushID(k);
       Json v = st.has(k) ? st[k] : props[k]["default"];

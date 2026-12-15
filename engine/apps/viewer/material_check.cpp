@@ -472,6 +472,32 @@ int main(int argc, char** argv) {
         ed.run("render.settings", editor::Json::parse(R"({"sun_elevation":53,"auto_exposure":true})"), "editor", &err);
         ed.run("view.isolate", editor::Json::parse(R"({"on":false})"), "editor", &err);
       }
+      // LOD 보기 (427·428): 상자에 거리 0부터 쓰는 LOD 단계를 주면 단계 1(노랑)로 그린다
+      {
+        ed.run("mesh.lod.generate", editor::Json::parse(R"({"ids":[1],"levels":[{"ratio":0.5,"distance":0}]})"), "editor", &err);
+        ed.run("selection.set", editor::Json::parse("{\"ids\":[1]}"));
+        ed.run("view.frame", editor::Json::parse("{}"));
+        ed.run("selection.set", editor::Json::parse("{\"ids\":[]}"));
+        ed.run("settings.set", editor::Json::parse(R"({"view_mode":"lod"})"), "editor", &err);
+        if (!frames(4)) return 1;
+        const auto& ld = view.nodes().lod_draws();
+        float sx = 0, sy = 0;
+        int yellow = 0;
+        if (view.ui().project && view.ui().project(1, &sx, &sy))
+          device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+            if (!ok) return;
+            for (int y = int(sy) - 3; y <= int(sy) + 3; ++y)
+              for (int x = int(sx) - 3; x <= int(sx) + 3; ++x) {
+                if (x < 0 || y < 0 || x >= int(kW) || y >= int(kH)) continue;
+                const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+                yellow += rgba[i] > 150 && rgba[i + 1] > 130 && rgba[i + 2] + 50 < rgba[i] ? 1 : 0;  // 톤매핑 뒤 노랑
+              }
+          });
+        std::printf("LOD 보기: 단계 0 %zu개, 단계 1 %zu개, 상자 자리 노랑 %d/49\n", ld[0], ld[1], yellow);
+        if (ld[1] < 1) fail("LOD 단계 1로 그리지 않음");
+        if (yellow < 30) fail("LOD 보기에서 상자가 단계 색(노랑)이 아님");
+        ed.run("settings.set", editor::Json::parse(R"({"view_mode":"lit"})"), "editor", &err);
+      }
     } else {
       // 예전 모습은 재질 값만 쓴다: 흰 바탕색이라 빨강·파랑이 보이지 않아야 한다
       const Counts c = read("예전 모습", argc > 1 ? argv[1] : "");

@@ -4,12 +4,19 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstddef>
+#include <cstring>
 #include <span>
 #include <vector>
 
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::scene {
+
+namespace {
+constexpr uint32_t kSlots = 4;  // 유니폼 칸: 보통 + LOD 색 셋
+// LOD 보기 색 (노드 쪽 lod_color와 같다): 0 초록, 1 노랑, 2 주황
+const Vec4 kLodColors[3] = {{0.25f, 0.8f, 0.3f, 0.6f}, {0.95f, 0.85f, 0.2f, 0.6f}, {0.95f, 0.5f, 0.15f, 0.6f}};
+}  // namespace
 
 gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget target) {
   gpu::PipelineDesc pd;
@@ -119,7 +126,7 @@ bool CityRenderer::init(gpu::Device& device, std::string* error) {
   hdr_pbr_ = device.create_pipeline(mesh_pipeline_desc(nullptr, DrawTarget::HdrPbr));
   vertices_ = device.create_buffer({mesh_.triangles.size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
                                    gpu::as_bytes(std::span<const CityVertex>(mesh_.triangles)));
-  uniforms_ = device.create_buffer({gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+  uniforms_ = device.create_buffer({kSlots * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
   bounds(mesh_.triangles, mesh_center_, mesh_radius_);
   if (!pipeline_.id || !hdr_classic_.id || !hdr_pbr_.id || !vertices_.id || !uniforms_.id) {
     if (error) *error = device.last_error();
@@ -135,7 +142,18 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   MeshUniforms u{cam.view_proj(aspect), cam.model_relative(kCityBase), options.light.sun_dir, {1, 1, 1, 0.6f},
                  {float(options.mode), 0, 0, 0}};
   u.sun_color = options.light.sun_color;
-  device.write_buffer(uniforms_, 0, gpu::as_bytes(u));
+  // 칸 0은 보통, 1..3은 LOD 보기 색 (빛 없이, 색만)
+  std::vector<uint8_t> staging(kSlots * gpu::kUniformAlign, 0);
+  std::memcpy(staging.data(), &u, sizeof(u));
+  for (uint32_t i = 1; i < kSlots; ++i) {
+    MeshUniforms t = u;
+    t.tint = kLodColors[i - 1];
+    t.params = {1, 1, 0, 0};
+    std::memcpy(staging.data() + i * gpu::kUniformAlign, &t, sizeof(t));
+  }
+  device.write_buffer(uniforms_, 0, std::span<const uint8_t>(staging));
+  auto slot = [&](int lod) { return options.lod.colors ? uint32_t(1 + std::clamp(lod, 0, 2)) * gpu::kUniformAlign : 0u; };
+  hlod_drawn_ = cells_skipped_ = 0;
   const gpu::PipelineHandle pipeline = options.target == DrawTarget::HdrPbr       ? hdr_pbr_
                                        : options.target == DrawTarget::HdrClassic ? hdr_classic_
                                                                                   : pipeline_;
@@ -153,15 +171,40 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   if (options.city && synced_) {
     for (auto& [key, c] : cells_) {
       if (!c.count) continue;
+      const int lod = options.lod.city_cell ? options.lod.city_cell(key) : 0;
+      if (lod < 0) {
+        ++cells_skipped_;
+        continue;
+      }
       gpu::Draw d;
       bind(d);
       d.vertices = c.vertices;
       d.count = c.count;
       d.uniforms = uniforms_;
+      d.uniform_offset = slot(lod);
       d.clip = options.clip;
       d.clip_rect = options.clip_rect;
       draws.push_back(d);
     }
+  }
+  // 멀리 셀은 합친 메시로 (도시 칸과 그 셀 노드를 대신한다)
+  if (options.city && options.lod.hlod) {
+    for (auto& [key, h] : hlod_) {
+      const int level = options.lod.hlod(key.first, key.second);
+      if (level < 1 || level > 2 || !h.count[level - 1]) continue;
+      gpu::Draw d;
+      bind(d);
+      d.vertices = h.lod[level - 1];
+      d.count = h.count[level - 1];
+      d.uniforms = uniforms_;
+      d.uniform_offset = slot(level);
+      d.clip = options.clip;
+      d.clip_rect = options.clip_rect;
+      draws.push_back(d);
+      ++hlod_drawn_;
+    }
+  }
+  if (options.city && synced_) {
   } else if (options.city) {
     gpu::Draw d;
     bind(d);
@@ -180,6 +223,38 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   pass.label = "prism.city/cells";
   for (int i = 0; i < 4; ++i) pass.clear[i] = kSkyClear[i];
   device.render(pass, draws);
+}
+
+size_t CityRenderer::sync_hlod(gpu::Device& device, const std::map<std::pair<int64_t, int64_t>, HlodSource>& cells) {
+  size_t uploaded = 0;
+  auto drop = [&](GpuHlod& g) {
+    for (gpu::BufferHandle& b : g.lod)
+      if (b.id) device.destroy_buffer(b);
+    g = GpuHlod{};
+  };
+  for (auto it = hlod_.begin(); it != hlod_.end();) {
+    if (!cells.count(it->first)) {
+      drop(it->second);
+      it = hlod_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (const auto& [key, src] : cells) {
+    GpuHlod& g = hlod_[key];
+    if (g.serial == src.serial && g.serial) continue;
+    drop(g);
+    g.serial = src.serial;
+    const std::vector<CityVertex>* lists[2] = {src.lod1, src.lod2};
+    for (int i = 0; i < 2; ++i) {
+      if (!lists[i] || lists[i]->empty()) continue;
+      g.lod[i] = device.create_buffer({lists[i]->size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
+                                      gpu::as_bytes(std::span<const CityVertex>(*lists[i])));
+      g.count[i] = g.lod[i].id ? uint32_t(lists[i]->size()) : 0;
+    }
+    ++uploaded;
+  }
+  return uploaded;
 }
 
 size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells,

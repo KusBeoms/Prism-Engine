@@ -162,6 +162,13 @@ void EditorView::sync_city() {
   // 월드 셀을 올리고 내리면(C3c) 내린 셀의 칸은 GPU에서 내린다
   const city::CityModel& m = editor_->city_model();
   const editor::World& world = editor_->world();
+  // 멀리 셀 합친 메시 (289)
+  if (world.hlod_revision() != hlod_rev_) {
+    hlod_rev_ = world.hlod_revision();
+    std::map<std::pair<int64_t, int64_t>, scene::HlodSource> src;
+    for (const auto& [k, h] : world.hlod()) src[k] = {&h.lod1, &h.lod2, h.serial};
+    city_->sync_hlod(*device_, src);
+  }
   if (&m == city_model_ && m.revision() == city_rev_ && world.revision() == world_rev_) return;
   city_model_ = &m;
   city_rev_ = m.revision();
@@ -189,6 +196,31 @@ std::vector<gfx::Light> EditorView::scene_lights() {
   return out;
 }
 
+bool EditorView::node_drawn(editor::NodeId id) const {
+  if (!viewport_->node_visible(id)) return false;
+  // 합친 메시가 대신 그리는 셀의 메시 노드는 빼고 (고른 것은 그대로 보인다)
+  const editor::World& world = editor_->world();
+  if (!world.node_in_hlod(editor_->scene(), id)) return true;
+  const auto& sel = editor_->selection();
+  return std::find(sel.begin(), sel.end(), id) != sel.end();
+}
+
+scene::CityDrawOptions::Lod EditorView::city_lod() const {
+  scene::CityDrawOptions::Lod lod;
+  lod.colors = viewport_->lod_view();
+  const editor::World& world = editor_->world();
+  if (!world.active()) return lod;
+  const city::CityModel& m = editor_->city_model();
+  const double cs = m.ok() ? m.cell_size() : 64.0;
+  const editor::World* w = &world;
+  lod.city_cell = [w, cs](const city::CellKey& k) {
+    const editor::World::Key wk = w->cell_of_local((double(k.first) + 0.5) * cs, (double(k.second) + 0.5) * cs);
+    return w->hlod_level(wk) > 0 ? -1 : w->cell_lod(wk);
+  };
+  lod.hlod = [w](int64_t x, int64_t z) { return w->hlod_level({x, z}); };
+  return lod;
+}
+
 scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
                                           uint32_t height, gpu::Rect view, float dt) {
   scene::FrameInput in;
@@ -202,12 +234,14 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.quality = editor_->render_quality();
   in.mode = viewport_->render_mode();
   in.city = viewport_->city_visible();
+  in.city_lod = city_lod();
   in.lights = scene_lights();
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;
     no.mode = viewport_->render_mode();
-    no.visible = [this](editor::NodeId id) { return viewport_->node_visible(id); };
+    no.visible = [this](editor::NodeId id) { return node_drawn(id); };
+    no.lod_colors = viewport_->lod_view();
     no.target = target;
     no.light = light;
     const bool city = viewport_->city_visible();
@@ -220,7 +254,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.casters = [this](const Camera& c, std::vector<scene::ShadowCaster>& out) {
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;
-    no.visible = [this](editor::NodeId id) { return viewport_->node_visible(id); };
+    no.visible = [this](editor::NodeId id) { return node_drawn(id); };
     nodes_.shadow_casters(*device_, editor_->scene(), c, no, out);
   };
   return in;
