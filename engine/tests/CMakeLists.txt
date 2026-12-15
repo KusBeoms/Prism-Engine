@@ -9,7 +9,8 @@ add_executable(prism_kernel_tests
 target_link_libraries(prism_kernel_tests PRIVATE prism_kernel prism_test_hello prism_test_dep prism_warnings)
 target_include_directories(prism_kernel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 prism_link_plugins(prism_kernel_tests prism_test_hello prism_test_dep)
-if(TARGET prism_test_hello_shared)
+# 공유 라이브러리 플러그인 읽기는 dlopen이 있는 곳(리눅스·맥)에서만 시험한다.
+if(TARGET prism_test_hello_shared AND NOT WIN32)
   add_dependencies(prism_kernel_tests prism_test_hello_shared)
   target_compile_definitions(prism_kernel_tests PRIVATE
     PRISM_TEST_HELLO_LIB="$<TARGET_FILE:prism_test_hello_shared>")

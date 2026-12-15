@@ -21,6 +21,51 @@
 규칙: 이 디렉터리는 게임 코드(`core/ game/ systems/ data/ render/ …`)를 import 하지 않는다. 게임 데이터는 인자로 주입받는다.
 검사는 게임 레포의 `client/tools/check-boundaries.mjs`.
 
+## C++ 판 빌드하고 써 보기
+
+지금 C++ 판에서 써 볼 수 있는 것은 뷰어(`prism_viewer`)다. 표본 도시를 창(네이티브)이나 크롬 캔버스(웹)에 그린다.
+
+- 왼쪽 끌기: 돌리기, 오른쪽(또는 가운데) 끌기: 옮기기, 휠: 확대·축소, `F`: 처음 자리, `Esc`: 끝(창)
+
+### macOS (Apple Silicon)
+
+```sh
+xcode-select --install   # 처음 한 번
+brew install cmake ninja rust molten-vk vulkan-loader vulkan-headers vulkan-validationlayers spirv-tools sdl3
+cargo install naga-cli --version 31.0.1 --locked   # WGSL 셰이더를 SPIR-V로 바꾼다
+cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+cmake --build build/mac
+
+# Vulkan 로더가 MoltenVK와 검증 레이어를 찾게 한다(터미널을 새로 열면 다시)
+export VK_DRIVER_FILES="$(brew --prefix)/etc/vulkan/icd.d/MoltenVK_icd.json"
+export VK_LAYER_PATH="$(brew --prefix)/share/vulkan/explicit_layer.d"
+export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"
+
+./build/mac/engine/apps/viewer/prism_viewer
+ctest --test-dir build/mac --output-on-failure   # 검사(삼각형·장면·화면 표시·뷰어·커널·kit·도시)
+```
+
+검증 레이어를 못 찾으면 뷰어는 검증 없이 그대로 뜬다. CI(`native.yml`의 macos 작업)가 Apple Silicon에서 같은 단계를 돈다.
+
+### 웹 (크롬)
+
+```sh
+# Emscripten 4.0.10 이상(CI는 7.0.5)
+git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
+~/emsdk/emsdk install 7.0.5 && ~/emsdk/emsdk activate 7.0.5 && source ~/emsdk/emsdk_env.sh
+emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/web
+python3 -m http.server 8080 --directory build/web/engine/apps/viewer
+```
+
+크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시를 그린다.
+페이지의 `window.prismModule`이 C++ 명령 API를 내보내고, `editor/native-bridge.ts`의 `registerNativeCommands`가 그 명령(`viewer.camera.get/set/reset`, `viewer.stats`)을 에디터 명령 등록부와 MCP 도구에 올린다.
+
+### 리눅스, Windows
+
+- 리눅스: `apt install ninja-build clang libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers spirv-tools`, naga 설치 후 `cmake --preset native -DPRISM_FETCH_SDL3=ON && cmake --build --preset native`.
+- Windows: Vulkan 헤더·로더(vcpkg `vulkan-headers vulkan-loader` 또는 LunarG SDK)와 naga를 깔고 `cmake -S . -B build/win -A x64 -DPRISM_FETCH_SDL3=ON` 후 `cmake --build build/win --config Release`. 그래픽 드라이버가 Vulkan을 지원해야 창이 뜬다.
+
 ## 게임에서 쓰기
 
 지금까지의 코드는 그대로 동작한다. 아래는 고를 때만 켜진다.
