@@ -107,8 +107,9 @@ bool decode_exr(std::span<const uint8_t> d, Image* out, std::string* error) {
   out->format = "exr";
   std::vector<uint8_t> buf, tmp;
   for (size_t ci = 0; ci < nchunks; ++ci) {
-    const uint64_t off = le64(&d[p + ci * 8]);
-    if (off + 8 > d.size()) return fail("조각 자리가 틀림");
+    const uint64_t off64 = le64(&d[p + ci * 8]);
+    if (off64 + 8 > d.size()) return fail("조각 자리가 틀림");
+    const size_t off = size_t(off64);  // 위에서 파일 크기 안인지 봤다 (wasm32에서도 맞다)
     const int y0 = int32_t(le32(&d[off])) - box[1];
     const uint32_t size = le32(&d[off + 4]);
     if (size > d.size() - off - 8) return fail("조각 크기가 틀림");
@@ -179,8 +180,9 @@ bool decode_ktx2(std::span<const uint8_t> d, Image* out, std::string* error) {
   if (super != 0) return fail(super == 1 ? "Basis 초압축은 못 읽는다" : super == 2 ? "zstd 초압축은 못 읽는다" : "모르는 초압축");
   if (depth > 1 || faces > 1) return fail("3D·큐브 KTX2는 못 읽는다");
   if (w == 0 || h == 0 || w > 32768 || h > 32768) return fail("크기가 틀림");
-  const uint64_t off = le64(&d[80]), len = le64(&d[88]);
-  if (off > d.size() || len > d.size() - off) return fail("단계 0 자리가 틀림");
+  const uint64_t off64 = le64(&d[80]), len64 = le64(&d[88]);
+  if (off64 > d.size() || len64 > d.size() - off64) return fail("단계 0 자리가 틀림");
+  const size_t off = size_t(off64), len = size_t(len64);
   const uint8_t* src = &d[off];
   out->width = w;
   out->height = h;

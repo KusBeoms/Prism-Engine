@@ -2,6 +2,8 @@
 // 스펙: WebP Lossless Bitstream, RFC 6386(VP8). 손실 판은 libwebp와 같은 정수 계산을 따른다.
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdlib>
 #include <cstring>
 
 #include "prism/image/image.hpp"
@@ -374,12 +376,12 @@ struct Lossless {
             uint32_t* p = &px[size_t(y) * tw + x];
             uint32_t pred;
             if (y == 0) pred = x == 0 ? 0xff000000u : p[-1];
-            else if (x == 0) pred = p[-int64_t(tw)];
+            else if (x == 0) pred = p[-std::ptrdiff_t(tw)];
             else {
               const int mode = int((t.data[(y >> t.bits) * bw + (x >> t.bits)] >> 8) & 0xf);
-              const uint32_t l = p[-1], tt = p[-int64_t(tw)], tl = p[-int64_t(tw) - 1];
+              const uint32_t l = p[-1], tt = p[-std::ptrdiff_t(tw)], tl = p[-std::ptrdiff_t(tw) - 1];
               // 맨 오른쪽 칸의 TR은 같은 줄의 맨 왼쪽 화소다
-              const uint32_t tr = x + 1 < tw ? p[-int64_t(tw) + 1] : px[size_t(y) * tw];
+              const uint32_t tr = x + 1 < tw ? p[-std::ptrdiff_t(tw) + 1] : px[size_t(y) * tw];
               pred = predict(mode, l, tt, tr, tl);
             }
             *p = add_px(*p, pred);
