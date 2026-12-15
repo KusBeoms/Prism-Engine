@@ -67,6 +67,8 @@ bool decode_png(std::span<const uint8_t> d, Image* out, std::string* error) {
   out->height = h;
   out->rgba8.assign(size_t(w) * h * 4, 255);
   out->rgbaf.clear();
+  out->gray16.clear();
+  if (depth == 16 && ctype != 3) out->gray16.assign(size_t(w) * h, 0);
   out->block = Block::None;
   out->srgb = true;
   out->format = "png";
@@ -86,6 +88,7 @@ bool decode_png(std::span<const uint8_t> d, Image* out, std::string* error) {
   auto put_row = [&](const uint8_t* row, uint32_t rw, uint32_t y, uint32_t x0, uint32_t dx) {
     for (uint32_t i = 0; i < rw; ++i) {
       uint8_t* o = &out->rgba8[(size_t(y) * w + x0 + size_t(i) * dx) * 4];
+      if (!out->gray16.empty()) out->gray16[size_t(y) * w + x0 + size_t(i) * dx] = uint16_t(sample(row, i, 0));
       if (ctype == 3) {
         const uint32_t idx = sample(row, i, 0);
         if (idx * 3 + 2 < plte.size()) {

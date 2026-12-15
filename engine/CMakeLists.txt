@@ -88,6 +88,7 @@ add_library(prism_editor STATIC
   src/editor/editor_library_commands.cpp
   src/editor/editor_perf_commands.cpp
   src/editor/editor_city_commands.cpp
+  src/editor/editor_terrain_commands.cpp
   src/editor/editor_render_commands.cpp
   src/editor/editor_material_commands.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp

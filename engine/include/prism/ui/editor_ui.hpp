@@ -264,7 +264,10 @@ private:
   struct CityPanel {
     const void* model = nullptr;
     uint64_t revision = ~uint64_t(0);
-    Json info, issues, edits;
+    Json info, issues, edits, terrain;  // terrain: terrain.edits 결과
+    std::string heightmap_path;
+    int heightmap_fit = 0;
+    double heightmap_lo = 0, heightmap_hi = 100;
     std::string level = "all";
     std::string import_path;
     int import_mode = 0;

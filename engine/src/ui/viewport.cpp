@@ -287,9 +287,9 @@ void Viewport::register_commands() {
         r.set("id", double(elem_node_));
         return r;
       });
-  add("view.city", "3D 뷰의 도시 편집 도구를 고른다 (도로 긋기·구역 칠하기·필지 나누기·건물 고르기·도로에 붙이기). tool이 없으면 지금 도구를 알려 준다",
+  add("view.city", "3D 뷰의 도시 편집 도구를 고른다 (도로 긋기·구역 칠하기·필지 나누기·건물 고르기·도로에 붙이기·지형 붓과 길 깎기). tool이 없으면 지금 도구를 알려 준다",
       R"J({"type":"object","title":"도시 도구","x-history":false,"x-group":"view","additionalProperties":false,
-          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap"],"title":"도구"}}})J",
+          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap","terrain"],"title":"도구"}}})J",
       [this](const Json& a, std::string*) {
         if (a["tool"].is_str()) set_city_tool(city_tool_from(a.str("tool")));
         Json r = Json::object();

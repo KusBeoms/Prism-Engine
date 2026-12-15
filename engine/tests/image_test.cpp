@@ -90,6 +90,11 @@ TEST_CASE("image: PNG 모든 꼴") {
   // 16비트 회색은 v*257로 저장했으니 높은 바이트가 8비트 회색과 같아야 한다
   CHECK(load_ok("gray16.png", &g16));
   CHECK_EQ(diff(g16, gray).max, 0);
+  // 16비트 값도 그대로 남긴다 (높이 지도용): v*257이니 높은 바이트와 낮은 바이트가 같다
+  CHECK_EQ(g16.gray16.size(), size_t(g16.width) * g16.height);
+  CHECK_EQ(int(g16.gray16[0]), 3598);
+  CHECK_EQ(int(g16.gray16[1]), 4626);
+  CHECK_EQ(int(gray.gray16.size()), 0);
 }
 
 TEST_CASE("image: PNG 되읽기와 deflate 둘레") {

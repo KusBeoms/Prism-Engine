@@ -1416,6 +1416,7 @@ void Editor::Impl::register_commands() {
   register_library_commands();
   register_perf_commands();
   register_city_commands();
+  register_terrain_commands();
   register_render_commands();
   register_material_commands();
   register_light_commands();

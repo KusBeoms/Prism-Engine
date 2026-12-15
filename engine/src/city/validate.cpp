@@ -464,7 +464,7 @@ void check_terrain(Ctx& c, V v, const Coll& roads) {
   c.one_of("terrain.grid.encoding", at(g, "encoding"), {"delta-cm-b64"});
   if (!is_str(at(g, "data")) && !is_str(at(g, "ref"))) c.err("terrain.grid", "missing", "data(인라인) 또는 ref(파일) 중 하나가 필요합니다");
   c.coll("terrain.edits", at(v, "edits"), 2000, [&](V e, const std::string& p, std::size_t) {
-    auto k = c.one_of(p + ".kind", at(e, "kind"), {"pad", "corridor", "brush"});
+    auto k = c.one_of(p + ".kind", at(e, "kind"), {"pad", "corridor", "brush", "path"});
     if ((k == "pad" || k == "brush") && at(e, "warp")) {
       V w = at(e, "warp");
       if (!truthy(w) || type_of(w) != "object") c.err(p + ".warp", "type", "warp 는 {amp, lambda, seed} 객체여야 합니다");
@@ -491,7 +491,18 @@ void check_terrain(Ctx& c, V v, const Coll& roads) {
       auto r = c.num(p + ".r", at(e, "r"), 0, 200);
       if (r && *r <= 0) c.err(p + ".r", "bad-width", "반경은 0 보다 커야 합니다");
       c.num(p + ".strength", at(e, "strength"), 0, 1);
+      // 올리기·내리기의 높이 (C3b, 미터). 없으면 strength 를 미터로 쓴다 (TS 와 같다)
+      c.num(p + ".amount", at(e, "amount"), 0, 50, false);
       c.pts(p + ".pts", at(e, "pts"), 500, 1);
+    } else if (k == "path") {
+      c.pts(p + ".pts", at(e, "pts"), 500, 2);
+      auto wd = c.num(p + ".width", at(e, "width"), 0, 200);
+      if (wd && *wd < 0.5) c.err(p + ".width", "bad-width", "길 폭은 0.5m 이상이어야 합니다");
+      c.num(p + ".cut", at(e, "cut"), 0, 50);
+      c.num(p + ".fill", at(e, "fill"), 0, 50);
+      c.num(p + ".shoulder", at(e, "shoulder"), 0, 100, false);
+      c.num(p + ".y0", at(e, "y0"), -kHeight, kHeight, false);
+      c.num(p + ".y1", at(e, "y1"), -kHeight, kHeight, false);
     }
   });
 }

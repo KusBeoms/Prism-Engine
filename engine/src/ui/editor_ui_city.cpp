@@ -1,6 +1,7 @@
 // 도시 편집 패널: 도시 요약, 3D 뷰 도시 도구 고르기와 도구 설정(도로 단면, 칠할 쓰임, 필지 폭, 붙이기 방식),
 // 구역 규칙(층수·쓰임·스타일·밀도), 도로 따라 소품, 검사 목록(누르면 그 자리로), 손으로 고친 것(되돌리기),
-// 지도 가져오기(OSM·GeoJSON·Shapefile). 바꾸는 일은 모두 city.* 명령으로 한다.
+// 지도 가져오기(OSM·GeoJSON·Shapefile), 지형(붓 모드·세기·길 폭과 비탈·높이 지도·편집 목록).
+// 바꾸는 일은 모두 city.*·terrain.* 명령으로 한다.
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -29,6 +30,10 @@ constexpr const char* kClasses[] = {"expressway", "arterial1", "arterial2", "col
 constexpr const char* kClassNames[] = {"고속도로", "간선 1", "간선 2", "집산", "국지"};
 constexpr const char* kSides[] = {"both", "left", "right", "stagger", "median"};
 constexpr const char* kSideNames[] = {"양쪽", "왼쪽", "오른쪽", "엇갈려", "가운데 띠"};
+constexpr const char* kTerrainModes[] = {"raise", "lower", "flatten", "smooth", "path"};
+constexpr const char* kTerrainModeNames[] = {"올리기", "내리기", "평평하게", "부드럽게", "길 깎고 메우기"};
+constexpr const char* kFits[] = {"grid", "image"};
+constexpr const char* kFitNames[] = {"지금 땅 넓이에 맞춤", "화소 하나 = 5m 칸"};
 
 template <size_t N>
 int index_of(const char* const (&list)[N], const std::string& v) {
@@ -66,6 +71,7 @@ void EditorUi::draw_city() {
     q.set("limit", 300.0);
     city_.issues = ed_.run("city.validate", q);
     city_.edits = ed_.run("city.edits.list");
+    city_.terrain = ed_.run("terrain.edits");
   }
   const Json& info = city_.info;
   const Json& st = ed_.settings();
@@ -102,7 +108,7 @@ void EditorUi::draw_city() {
   if (city_tool) tool = city_tool();
   else if (Json r = ed_.run("view.city"); r.is_obj()) tool = r.str("tool", "off");
   static const std::pair<const char*, const char*> kTools[] = {
-      {"road", "도로"}, {"paint", "칠하기"}, {"parcels", "필지"}, {"building", "건물"}, {"snap", "붙이기"}};
+      {"road", "도로"}, {"paint", "칠하기"}, {"parcels", "필지"}, {"building", "건물"}, {"snap", "붙이기"}, {"terrain", "지형"}};
   for (size_t i = 0; i < std::size(kTools); ++i) {
     if (i) ImGui::SameLine();
     if (ImGui::RadioButton(tr(kTools[i].second), tool == kTools[i].first)) {
@@ -139,6 +145,86 @@ void EditorUi::draw_city() {
     ImGui::SameLine();
     bool drag_snap = st.flag("snap_city", false);
     if (ImGui::Checkbox(tr("물체 끌 때도"), &drag_snap)) set("snap_city", drag_snap);
+  }
+
+  // ---- 지형 (C3b)
+  char thead[96];
+  std::snprintf(thead, sizeof thead, "%s (%d)###city_terrain", tr("지형"), int(city_.terrain["edits"].size()));
+  if (ImGui::CollapsingHeader(thead)) {
+    int mode = index_of(kTerrainModes, st.str("terrain_mode", "raise"));
+    ImGui::TextUnformatted(tr("붓"));
+    ImGui::SameLine(120);
+    if (combo("##terrain_mode", &mode, kTerrainModeNames)) {
+      set("terrain_mode", kTerrainModes[mode]);
+      Json a = Json::object();
+      a.set("tool", "terrain");
+      ed_.run("view.city", a, "editor");
+    }
+    auto num_row = [&](const char* label, const char* key, double def, double lo, double hi, const char* fmt, const char* tip) {
+      double v = st.num(key, def);
+      ImGui::TextUnformatted(tr(label));
+      ImGui::SameLine(120);
+      ImGui::SetNextItemWidth(150);
+      ImGui::PushID(key);
+      if (ImGui::InputDouble("##v", &v, 0, 0, fmt, ImGuiInputTextFlags_EnterReturnsTrue)) set(key, std::clamp(v, lo, hi));
+      ImGui::PopID();
+      if (tip) help_marker(tip);
+    };
+    if (mode < 4) {
+      num_row("반경", "terrain_radius", 15, 0.5, 200, "%.1f m", nullptr);
+      if (mode < 2) num_row("한 획 높이", "terrain_strength", 2, 0, 50, "%.2f m", "한 획에 가운데가 올라가거나 내려가는 높이");
+      else num_row("붓 세기", "terrain_strength", 1, 0, 1, "%.2f", "0이면 그대로, 1이면 한 획에 끝까지");
+    } else {
+      num_row("길 폭", "terrain_width", 8, 0.5, 200, "%.1f m", nullptr);
+      num_row("깎는 비탈", "terrain_cut", 2, 0, 50, "%.1f", "가로/세로. 클수록 완만하다");
+      num_row("메우는 비탈", "terrain_fill", 2, 0, 50, "%.1f", "가로/세로. 클수록 완만하다");
+    }
+    ImGui::TextColored(kDim, "%s", tr("3D 뷰에서 끌거나(붓) 점을 찍고 Enter(길)"));
+    // 높이 지도
+    ImGui::SeparatorText(tr("높이 지도"));
+    ImGui::SetNextItemWidth(-1);
+    input_string("##heightmap", &city_.heightmap_path, 0, ".png .exr .raw .r16 .r32");
+    combo("##heightmap_fit", &city_.heightmap_fit, kFitNames, 170);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(60);
+    ImGui::InputDouble("##hm_lo", &city_.heightmap_lo, 0, 0, "%.0f m");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(60);
+    ImGui::InputDouble("##hm_hi", &city_.heightmap_hi, 0, 0, "%.0f m");
+    help_marker("검정·흰색의 높이 (EXR·32비트 RAW는 값이 곧 미터)");
+    ImGui::BeginDisabled(city_.heightmap_path.empty());
+    if (ImGui::Button(tr("높이 지도 가져오기"))) {
+      Json a = Json::object();
+      a.set("path", city_.heightmap_path);
+      a.set("fit", kFits[std::clamp(city_.heightmap_fit, 0, 1)]);
+      a.set("min_height", std::clamp(city_.heightmap_lo, -400.0, 400.0));
+      a.set("max_height", std::clamp(city_.heightmap_hi, -400.0, 400.0));
+      invoke("terrain.import", a);
+    }
+    ImGui::EndDisabled();
+    // 편집 목록
+    ImGui::SeparatorText(tr("지형 편집"));
+    int ti = 0;
+    for (const auto& e : items(city_.terrain["edits"])) {
+      ImGui::PushID(ti++);
+      if (ImGui::SmallButton("x")) {
+        Json a = Json::object();
+        a.set("id", e.str("id"));
+        invoke("terrain.edit.remove", a);
+      }
+      ImGui::SameLine();
+      const std::string label = e.str("id") + "  " + e.str("kind") + (e["mode"].is_str() ? " " + e.str("mode") : std::string());
+      if (ImGui::Selectable(label.c_str()) && e["at"].is_arr()) {
+        Json a = Json::object();
+        Json p = Json::array();
+        p.push(e["at"][0].as_num());
+        p.push(0.0);
+        p.push(e["at"][1].as_num());
+        a.set("position", std::move(p));
+        ed_.run("view.goto", a, "editor");
+      }
+      ImGui::PopID();
+    }
   }
 
   // ---- 구역 규칙
