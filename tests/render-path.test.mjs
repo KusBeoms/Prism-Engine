@@ -73,6 +73,8 @@ describe('렌더 경로', () => {
       expect(ex('material.status').result.on).toBe(tier.prismMaterial);
       expect(ex('env.get').result.on).toBe(tier.ibl);
       expect(ex('lights.status').result.count > 0).toBe(tier.nightLights > 0);
+      expect(ex('shadows.get').result.on).toBe(!!tier.csm);
+      expect(effects.shadows).toBe(!tier.csm);
       expect(engine.commands.history().undo.at(-1).name).toBe('render.setPath');
       ex('history.undo');
       expect(effects.hdr).toBe(false);
@@ -80,6 +82,8 @@ describe('렌더 경로', () => {
       expect(ex('material.status').result).toMatchObject({on: false, meshes: 0});
       expect(ex('env.get').result).toMatchObject({on: false, dome: false});
       expect(ex('lights.status').result.count).toBe(0);
+      expect(ex('shadows.get').result.on).toBe(false);
+      expect(effects.shadows).toBe(true);
       expect(ex('render.getPath').result.path).toBe('classic');
     });
   }

@@ -12,5 +12,6 @@ import {plugin as material} from './prism.material/index.js';
 import {plugin as env} from './prism.env/index.js';
 import {plugin as render} from './prism.render/index.js';
 import {plugin as lights} from './prism.lights/index.js';
+import {plugin as shadows} from './prism.shadows/index.js';
 
-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, render];
+export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, render];

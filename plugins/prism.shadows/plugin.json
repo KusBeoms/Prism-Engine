@@ -1,0 +1,28 @@
+{
+  "name": "prism.shadows",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "해 그림자 캐스케이드(CSM): 카메라 앞을 2~4 조각으로 나눈 깊이 지도 아틀라스, 텍셀 맞춤, 4×4 쌍선형 PCF, 조각 경계 섞기",
+  "dependsOn": {},
+  "components": [],
+  "systems": [],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "shadows.get",
+    "shadows.set"
+  ],
+  "editorPanels": [
+    "shadows.panel"
+  ],
+  "mcpTools": [
+    "shadows_get",
+    "shadows_set"
+  ]
+}

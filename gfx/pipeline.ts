@@ -32,6 +32,13 @@ export function createGraphicsPipeline(host: PipelineHost) {
     reflection: ReturnType<typeof createPlanarReflection> | null = null,
     hdrPost: ReturnType<typeof createHdrPost> | null = null;
 
+  /** 본 장면 전에 도는 패스(캐스케이드 그림자 등). 플러그인이 붙이고 떼어 낸다. */
+  const prePasses = new Map<string, (camera: any) => void>();
+  function addPrePass(name: string, run: (camera: any) => void): () => void {
+    prePasses.set(name, run);
+    return () => {prePasses.delete(name);};
+  }
+
   /** 하늘이 태양 방향을 정한 직후 프레임당 1회 */
   function updateLighting(now: number) {
     if (!shadows) shadows = createGraphicsShadow(scene, renderer, host.player());
@@ -49,6 +56,7 @@ export function createGraphicsPipeline(host: PipelineHost) {
     renderer.toneMapping = effects.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     renderer.toneMappingExposure = host.exposure;
     metrics.beginFrame();
+    for (const run of prePasses.values()) metrics.measure('shadow', () => run(camera));
     const reflectEnabled = effects.reflection && Q.postprocessing && !host.inside();
     if (reflectEnabled && !reflection) reflection = createPlanarReflection(renderer, scene, metrics, host.surfaceFinder);
     if (!reflectEnabled && reflection) {reflection.dispose(); reflection = null;}
@@ -84,5 +92,5 @@ export function createGraphicsPipeline(host: PipelineHost) {
     } else if (bloom) {bloom.dispose(); bloom = null;}
   }
 
-  return {metrics, snapshot: () => metrics.snapshot(), updateLighting, render};
+  return {metrics, snapshot: () => metrics.snapshot(), updateLighting, render, addPrePass};
 }

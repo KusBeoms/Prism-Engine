@@ -10,11 +10,12 @@ import {ENV_GLSL} from './ibl/prefilter.js';
 import {SH_GLSL} from './ibl/sh.js';
 import {LIGHT_GRID_GLSL} from './lights/light-grid.js';
 import {lightsState, lightTextures} from './lights/lights-state.js';
+import {CSM_GLSL, csmUniforms} from './shadows/csm.js';
 import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
 import {three, threeRevision} from './three-compat.js';
 
 /** 디버그 보기: 0 끔, 1 기반색, 2 법선, 3 거칠기, 4 금속도, 5 디퓨즈만, 6 스펙큘러만, 7 그림자, 8 재질 칸 */
-export const DEBUG_VIEWS = ['off', 'baseColor', 'normal', 'roughness', 'metallic', 'diffuse', 'specular', 'shadow', 'slot'] as const;
+export const DEBUG_VIEWS = ['off', 'baseColor', 'normal', 'roughness', 'metallic', 'diffuse', 'specular', 'shadow', 'slot', 'cascade'] as const;
 export type DebugView = typeof DEBUG_VIEWS[number];
 
 const VERTEX = /* glsl */ `
@@ -71,6 +72,7 @@ ${BRDF_GLSL}
 ${SH_GLSL}
 ${ENV_GLSL}
 ${LIGHT_GRID_GLSL}
+${CSM_GLSL}
 
 #ifdef PRISM_LEGACY_LIGHTS
   #define PRISM_LIGHT_SCALE PRISM_PI
@@ -93,6 +95,12 @@ void main() {
   vec2 dfg = texture2D(uDfgLut, vec2(NoV, s.roughness)).xy;
   vec3 comp = prismEnergyCompensation(s.f0, dfg.y);
   float shadow = getShadowMask();
+  int csmIndex = -1;
+  if (uCsmInfo.w > 0.5) {
+    // 캐스케이드 그림자가 켜져 있으면 three의 그림자 지도 대신 쓴다.
+    shadow = prismCsmShadow(vPrismWorld, inverseTransformDirection(n, viewMatrix), vPrismView.z);
+    csmIndex = vPrismView.z < uCsmInfo.z ? prismCsmIndex(vPrismView.z) : -1;
+  }
 
   vec3 directDiffuse = vec3(0.0), directSpecular = vec3(0.0);
   #if NUM_DIR_LIGHTS > 0
@@ -146,6 +154,7 @@ void main() {
   else if (uPrismDebug == 6) color = (directSpecular + ambientSpec) * uPrismExposure;
   else if (uPrismDebug == 7) color = vec3(shadow);
   else if (uPrismDebug == 8) color = vec3(fract(float(slot) * 0.618), fract(float(slot) * 0.371), fract(float(slot) * 0.137));
+  else if (uPrismDebug == 9) color = (csmIndex == 0 ? vec3(1.0, 0.3, 0.3) : csmIndex == 1 ? vec3(0.3, 1.0, 0.3) : csmIndex == 2 ? vec3(0.3, 0.4, 1.0) : csmIndex == 3 ? vec3(1.0, 1.0, 0.3) : vec3(0.5)) * (0.4 + 0.6 * shadow);
 
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
@@ -195,6 +204,8 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
     uPrismLightCount: {value: 0},
     uPrismLightScale: {value: 0},
   });
+  // 캐스케이드 그림자 uniform은 모든 PrismMaterial이 같은 객체를 나눠 쓴다(그림자 패스가 한 번 고치면 모두 따라간다).
+  Object.assign(uniforms, csmUniforms());
   const material = new T.ShaderMaterial({
     name: 'PrismMaterial',
     uniforms, vertexShader: VERTEX, fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
