@@ -159,12 +159,16 @@ void EditorView::apply_shaders() {
 
 void EditorView::sync_city() {
   // 도시를 고치면(city.* 명령, 되돌리기, 씬 바꾸기) 바뀐 칸만 다시 올린다
+  // 월드 셀을 올리고 내리면(C3c) 내린 셀의 칸은 GPU에서 내린다
   const city::CityModel& m = editor_->city_model();
-  if (&m == city_model_ && m.revision() == city_rev_) return;
+  const editor::World& world = editor_->world();
+  if (&m == city_model_ && m.revision() == city_rev_ && world.revision() == world_rev_) return;
   city_model_ = &m;
   city_rev_ = m.revision();
+  world_rev_ = world.revision();
   if (!m.ok()) return;  // 원본이 틀렸으면 앞의 그림을 둔다 (도시 패널이 오류를 보여 준다)
-  city_->sync(*device_, m.cells());
+  const double cs = m.cell_size();
+  city_->sync(*device_, m.cells(), [&](const city::CellKey& k) { return world.city_cell_loaded(k.first, k.second, cs); });
 }
 
 std::vector<gfx::Light> EditorView::scene_lights() {

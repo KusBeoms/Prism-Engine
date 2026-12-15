@@ -182,11 +182,12 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   device.render(pass, draws);
 }
 
-size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells) {
+size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells,
+                          const std::function<bool(const city::CellKey&)>& keep) {
   size_t uploaded = 0;
-  // 사라진 칸
+  // 사라진 칸과 내린 칸
   for (auto it = cells_.begin(); it != cells_.end();) {
-    if (!cells.count(it->first)) {
+    if (!cells.count(it->first) || (keep && !keep(it->first))) {
       if (it->second.vertices.id) device.destroy_buffer(it->second.vertices);
       it = cells_.erase(it);
     } else {
@@ -195,6 +196,7 @@ size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, cit
   }
   // 바뀌었거나 새로 생긴 칸
   for (const auto& [key, cell] : cells) {
+    if (keep && !keep(key)) continue;
     GpuCell& g = cells_[key];
     if (g.ready && g.hash == cell.hash) continue;
     if (g.vertices.id) device.destroy_buffer(g.vertices);

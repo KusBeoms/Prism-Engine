@@ -34,6 +34,7 @@
 #include "prism/math.hpp"
 #include "prism/editor/schema.hpp"
 #include "prism/editor/shader_live.hpp"
+#include "prism/editor/world.hpp"
 #include "prism/kernel/kernel.hpp"
 
 namespace prism::city {
@@ -265,6 +266,10 @@ public:
   city::CityModel& city_model(std::string_view scene = {});
   static const Json& city_sample();
 
+  // --- 월드 셀 (world.hpp): 셀마다 올라와 있는지·LOD·통계, 원점. 앱이 매 프레임 world().update를 부른다 ---
+  World& world() { return world_; }
+  const World& world() const { return world_; }
+
   // --- 셰이더 고쳐 보기 (shader_live.hpp). 앱이 빌드 셰이더를 넣고, 작업 폴더/shaders의 파일을 본다 ---
   ShaderLive& shaders() { return *shaders_; }
 
@@ -330,6 +335,7 @@ private:
   std::map<NodeId, std::pair<double, std::string>> ai_touched_;  // 노드 → (시각, 씬)
 
   ViewStats view_;
+  World world_;
   std::deque<double> frames_;
   std::vector<GpuPass> gpu_passes_;
   bool gpu_timing_ = false;

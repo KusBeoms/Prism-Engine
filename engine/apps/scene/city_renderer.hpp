@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <span>
 #include <string>
@@ -113,7 +114,9 @@ public:
   const CityMesh& mesh() const { return mesh_; }
   // 편집하는 도시로 바꾼다: 칸(셀)마다 해시를 비교해 바뀌었거나 새로 생긴 칸만 GPU에 다시 올리고, 사라진 칸은 지운다.
   // 한 번 부르면 그다음부터는 처음 지은 표본 메시 대신 칸들을 그린다. 다시 올린 칸 수를 돌려준다.
-  size_t sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells);
+  // keep이 있으면 거짓인 칸(내린 월드 셀)은 GPU에서 내린다. 다시 참이 되면 올린다.
+  size_t sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells,
+              const std::function<bool(const city::CellKey&)>& keep = {});
   bool synced() const { return synced_; }
   // 그림자를 드리우는 칸들 (카메라 상대). 표본 메시면 하나.
   void shadow_casters(const Camera& camera, std::vector<ShadowCaster>& out) const;

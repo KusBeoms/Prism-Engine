@@ -166,6 +166,13 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"3D 뷰에서 끌거나(붓) 점을 찍고 Enter(길)", "Drag in the 3D view (brush) or click points and press Enter (path)"},
       {"높이 지도", "Heightmap"}, {"높이 지도 가져오기", "Import heightmap"}, {"지형 편집", "Terrain edits"},
       {"땅 층", "Ground layer"}, {"심을 것", "Plant"}, {"놓을 것", "Place"}, {"밀도", "Density"}, {"지우개", "Eraser"},
+      {"월드", "World"}, {"셀", "Cell"}, {"원점 셀", "Origin cell"}, {"옮김", "moves"}, {"정밀도", "precision"}, {"올린 셀", "Loaded cells"},
+      {"기다림", "Queued"}, {"폴리곤", "Polygons"}, {"내림", "Unloaded"}, {"불러옴", "Loaded"}, {"예산 넘음", "Over budget"},
+      {"사람이 내림", "Unloaded by hand"}, {"스트리밍 설정", "Streaming settings"}, {"일하는 셀", "Working cells"},
+      {"고른 것이 든 셀만", "Only cells with the selection"}, {"일하는 셀 풀기", "Release working cells"},
+      {"누르면 내리기·올리기, Shift+누르기는 일하는 셀에 넣고 빼기", "Click to unload or load, Shift+click to add or remove a working cell"},
+      {"편집 원점에서 먼 셀이 있어 정점 위치가 1mm보다 거칠다. 그 셀을 내리거나 내용을 원점 가까이로 옮긴다.",
+       "Some cells are far from the edit origin, so vertex positions are coarser than 1 mm. Unload them or move the content closer."},
       {"노드 id", "Node id"}, {"고른 것으로", "Use selection"}, {" (상한에 닿음)", " (limit reached)"}, {"풀", "Grass"}, {"나무", "Trees"},
       {"가져오기", "Import"}, {"구역 규칙", "Zone rules"}, {"도로 따라 소품", "Props along roads"},
       {"성능", "Performance"}, {"셰이더", "Shaders"}, {"셰이더 오류", "shader error"}, {"예산", "Budget"}, {" · 예산을 넘음", " · over budget"},
@@ -320,6 +327,7 @@ void EditorUi::register_panels() {
   add_panel({"perf", "성능", {"view"}, "", "", [this] { draw_perf(); }});
   add_panel({"render", "그리기 설정", {"render"}, "", "", [this] { draw_render(); }});
   add_panel({"city", "도시 편집", {"city"}, "", "", [this] { draw_city(); }});
+  add_panel({"world", "월드", {"world"}, "", "", [this] { draw_world(); }});
   add_panel({"shaders", "셰이더", {"shader"}, "", "", [this] { draw_shaders(); }});
   add_panel({"settings", "설정", {"settings", "ui", "view"}, "", "", [this] { draw_settings(); }});
 }

@@ -287,6 +287,8 @@ private:
   std::vector<std::unique_ptr<Cmd>> commands_;
   // 화면 저장 창
   bool shot_open_ = false;
+  uint64_t origin_moves_seen_ = 0;  // 월드 원점을 옮긴 횟수 (알린 것까지)
+  bool precision_warned_ = false;
   int shot_w_ = 1920, shot_h_ = 1080;
   void draw_shot_popup();
 };

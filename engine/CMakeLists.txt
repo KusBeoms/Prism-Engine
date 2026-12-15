@@ -90,6 +90,8 @@ add_library(prism_editor STATIC
   src/editor/editor_city_commands.cpp
   src/editor/editor_terrain_commands.cpp
   src/editor/editor_paint_commands.cpp
+  src/editor/editor_world_commands.cpp
+  src/editor/world.cpp
   src/editor/editor_render_commands.cpp
   src/editor/editor_material_commands.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
@@ -155,6 +157,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_material.cpp
   src/ui/editor_ui_light.cpp
   src/ui/editor_ui_perf.cpp
+  src/ui/editor_ui_world.cpp
   src/ui/editor_ui_render.cpp
   src/ui/editor_ui_city.cpp
   src/ui/viewport.cpp

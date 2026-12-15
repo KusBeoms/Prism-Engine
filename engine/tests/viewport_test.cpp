@@ -748,3 +748,41 @@ TEST_CASE("3D 뷰 광원 손잡이: 범위 점·원뿔 점·방향 화살표를 
   CHECK(!f.vp->light_handle_screen(3).has_value());
   CHECK(!f.vp->light_handle_screen(2).has_value());
 }
+
+TEST_CASE("3D 뷰 월드 셀: 내린 셀의 노드는 고를 수 없고, 원점이 옮겨지면 알리고, 월드 패널이 그려진다") {
+  Fixture f;
+  const NodeId a = f.box(-1.5, 0.5, 0);
+  f.run("selection.clear");
+  f.frame();
+  const ImVec2 pa = f.center_of(a);
+  CHECK(f.ed.world().active());
+  const auto key = f.ed.world().cell_of_local(-1.5, 0);
+  const std::string k = prism::cell_key(key.first, key.second);
+  f.run("world.cell.unload", "{\"cells\":[\"" + k + "\"]}");
+  f.frame();
+  CHECK(!f.vp->node_visible(a));
+  f.click(pa.x, pa.y);
+  CHECK(f.ed.selection().empty());
+  f.run("world.cell.load", "{\"cells\":[\"" + k + "\"]}");
+  f.frame();
+  f.idle();
+  f.click(pa.x, pa.y);
+  CHECK_EQ(f.ed.selection().size(), size_t(1));
+  // 카메라가 다른 셀로 가면 원점을 옮겼다고 알린다
+  const uint64_t moves = f.ed.world().origin_moves();
+  f.camera.target = {600, 0, 0};
+  f.frame();
+  CHECK_EQ(f.ed.world().origin_moves(), moves + 1);
+  bool told = false;
+  for (const auto& e : f.ed.log())
+    if (e.source == "world" && e.message.find("원점을 셀") != std::string::npos) told = true;
+  CHECK(told);
+  CHECK_EQ(f.ed.view().cell_x, 2);
+  // 월드 패널과 셀 겹침
+  f.run("settings.set", R"({"show_cells":true})");
+  f.ui->show_panel("world", true);
+  f.frame();
+  f.frame();
+  CHECK(f.ui->panel_shown("world"));
+  CHECK(f.ui->panel("world") != nullptr);
+}

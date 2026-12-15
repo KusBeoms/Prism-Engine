@@ -544,9 +544,17 @@ Json Editor::status() const {
   s.set("nodes", double(sc.size()));
   s.set("triangles", double(tris));
   Json cell = Json::array();
-  cell.push(view_.cell_x);
-  cell.push(view_.cell_z);
+  if (world_.active()) {
+    cell.push(double(world_.origin().first));
+    cell.push(double(world_.origin().second));
+  } else {
+    cell.push(view_.cell_x);
+    cell.push(view_.cell_z);
+  }
   s.set("cell", std::move(cell));
+  const double prec = world_.precision_mm();
+  s.set("precision_mm", std::round(prec * 1000.0) / 1000.0);
+  s.set("precision_warn", prec > World::kPrecisionWarnMm);
   s.set("frame_ms", std::round(view_.frame_ms * 100.0) / 100.0);
   s.set("fps", view_.frame_ms > 0 ? std::round(1000.0 / view_.frame_ms) : 0.0);
   s.set("draws", double(view_.draw_calls));
@@ -631,6 +639,14 @@ const Json& Editor::settings_schema() {
       "view_mode": {"type": "string", "enum": ["lit", "unlit", "wireframe", "normals"], "default": "lit",
                     "title": "보기 방식"},
       "show_cells": {"type": "boolean", "default": false, "title": "셀 경계와 번호 보이기"},
+      "world_streaming": {"type": "boolean", "default": true, "title": "카메라 둘레 셀만 올리기 (끄면 모든 셀)"},
+      "world_load_radius": {"type": "number", "minimum": 64, "maximum": 100000, "default": 2048, "title": "셀을 올리는 반경(m)"},
+      "world_loads_per_frame": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 8, "title": "한 프레임에 올리는 셀 수"},
+      "world_lod1": {"type": "number", "minimum": 0, "maximum": 100000, "default": 300, "title": "LOD 1이 되는 거리(m)"},
+      "world_lod2": {"type": "number", "minimum": 0, "maximum": 100000, "default": 800, "title": "LOD 2(멀리, 임포스터)가 되는 거리(m)"},
+      "world_budget_triangles": {"type": "number", "minimum": 1000, "maximum": 100000000, "default": 2000000, "title": "셀 하나의 폴리곤 예산"},
+      "world_budget_mb": {"type": "number", "minimum": 1, "maximum": 100000, "default": 256, "title": "셀 하나의 메모리 예산(MB)"},
+      "world_origin_notice": {"type": "boolean", "default": true, "title": "원점(카메라가 든 셀)이 옮겨지면 알리기"},
       "show_dimensions": {"type": "boolean", "default": true, "title": "고른 것의 크기 보이기"},
       "stats_overlay": {"type": "boolean", "default": false, "title": "3D 뷰 구석에 화면 통계 보이기 (프레임, 그리기 호출, 삼각형)"},
       "frame_budget_ms": {"type": "number", "minimum": 1, "maximum": 1000, "default": 16.7,
