@@ -66,6 +66,7 @@ export function createEngine(opts: EngineOptions): Engine {
       addSystem(def) { got.systems.push(def); scheduler.add(m.name, def); },
       addCommand(def) { got.commands.push(def.name); commands.register(m.name, def); },
       addPanel(def) { got.panels.push(def.id); panels.push({...def, plugin: m.name}); },
+      execute: (name, input) => commands.execute(name, input, 'script'),
       log: msg => log(`${m.name}: ${msg}`),
     };
     const teardown = plugin.setup(ctx);

@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 // requestAnimationFrame 안에서: engine.frame(now)
 ```
 
-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?taa=1` TAA(HDR 켰을 때).
+주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?taa=1` TAA(HDR 켰을 때), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기.
 
 ## MCP로 에이전트 붙이기
 
@@ -54,6 +54,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 | 커널 | `history_undo`, `history_redo`, `history_list`, `profiler_get` 등 커널 명령 |
 | prism.gfx | `gfx_getEffects`, `gfx_setEffects`, `gfx_setQuality`, `gfx_setColorMode`, `gfx_metrics`, `gfx_furnace`(BRDF 백색로 검사), `gfx_getPost`, `gfx_setPost`(톤매핑·노출·블룸·FXAA·TAA) |
 | prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
+| prism.render | `render_getPath`, `render_setPath`(classic, pbr: 품질 프로필에 맞춰 효과를 한꺼번에 켜고 끈다) |
 | prism.env | `env_get`, `env_set`, `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
 | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
 | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
@@ -74,6 +75,10 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 ## 렌더링: TAA
 
 HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레임 투영 행렬을 할턴(2,3) 8점으로 반 픽셀 안쪽만큼 흔들어 그리고, 깊이로 이전 프레임 위치를 되짚어 기록 버퍼(반정밀, 핑퐁)에서 캐트멀롬 5탭으로 읽는다. 3×3 이웃의 YCoCg 평균·분산 상자로 기록을 잘라 유령 자국을 줄이고, 움직임이 크면 기록 비중(`taaFeedback`, 기본 0.9)을 낮춘다. 크기가 바뀌거나 카메라가 순간 이동하면 기록을 버린다. 블룸·노출·톤매핑은 TAA가 끝난 버퍼에서 한다. 물체 움직임 벡터는 아직 없어서 움직이는 물체에는 약간 번짐이 남는다.
+
+## 렌더링: 렌더 경로
+
+`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광, TAA를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, mobile은 TAA 대신 FXAA, power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
 
 ## 렌더링: 환경광(IBL)
 

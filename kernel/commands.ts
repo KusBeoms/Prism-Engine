@@ -52,6 +52,8 @@ export class CommandRegistry {
   private map = new Map<string, RegisteredCommand>();
   private undoStack: HistoryEntry[] = [];
   private redoStack: HistoryEntry[] = [];
+  /** 명령 안에서 부른 명령의 되돌리기를 모으는 곳(바깥 명령 하나로 묶는다). */
+  private collectors: (() => void)[][] = [];
   private listeners = new Set<(ev: CommandEvent) => void>();
   coalesceMs = 600;
   limit = 200;
@@ -91,20 +93,46 @@ export class CommandRegistry {
     if (!cmd) return {ok: false, error: `모르는 명령: ${name}`};
     const errors = validate(cmd.schema, input ?? {});
     if (errors.length) return {ok: false, error: `입력이 스키마와 맞지 않는다: ${errors.join('; ')}`};
-    let out: CommandOutcome<R> | void;
+    let out: CommandOutcome<R> | void, undo: (() => void) | undefined;
     try {
-      out = cmd.run(input ?? {}, {source}) as CommandOutcome<R> | void;
+      ({out, undo} = this.runCollecting<R>(cmd, input ?? {}, source));
     } catch (e) {
       this.emit({name, source, ok: false, kind: 'execute'});
       return {ok: false, error: e instanceof Error ? e.message : String(e)};
     }
-    const undo = out?.undo;
     if (undo && !cmd.readonly) this.push(cmd, input, source, undo, out?.label);
     this.emit({name, source, ok: true, kind: 'execute', label: out?.label});
     return {ok: true, result: out?.result, undoable: !!undo};
   }
 
+  /**
+   * 명령을 돌리면서, 그 안에서 실행된 다른 명령의 되돌리기를 모아 하나로 합친다.
+   * 그래서 여러 명령을 부르는 묶음 명령(예: 렌더 경로 바꾸기)도 되돌리기 한 번에 통째로 돌아간다.
+   * 실패하면 안에서 이미 바뀐 것을 되돌리고 오류를 다시 던진다.
+   */
+  private runCollecting<R>(cmd: RegisteredCommand, input: unknown, source: CommandSource): {out: CommandOutcome<R> | void; undo?: () => void} {
+    const nested: (() => void)[] = [];
+    this.collectors.push(nested);
+    let out: CommandOutcome<R> | void;
+    try {
+      out = cmd.run(input, {source}) as CommandOutcome<R> | void;
+    } catch (e) {
+      for (let i = nested.length - 1; i >= 0; i--) {try {nested[i]();} catch { /* 되돌리는 중 실패는 원래 오류를 가리지 않게 넘긴다 */ }}
+      throw e;
+    } finally {
+      this.collectors.pop();
+    }
+    const own = out?.undo;
+    if (!nested.length) return {out, undo: own};
+    return {out, undo: () => {
+      own?.();
+      for (let i = nested.length - 1; i >= 0; i--) nested[i]();
+    }};
+  }
+
   private push(cmd: RegisteredCommand, input: unknown, source: CommandSource, undo: () => void, label?: string): void {
+    const parent = this.collectors[this.collectors.length - 1];
+    if (parent) {parent.push(undo); return;}
     const key = cmd.coalesce ? cmd.name + '|' + cmd.coalesce(input) : undefined;
     const top = this.undoStack[this.undoStack.length - 1];
     const t = this.now();
@@ -133,11 +161,11 @@ export class CommandRegistry {
     if (!e) return {ok: false, error: '다시 할 것이 없다'};
     const cmd = this.map.get(e.name);
     if (!cmd) return {ok: false, error: `명령 ${e.name}가 더는 없다`};
-    let out: CommandOutcome | void;
-    try {out = cmd.run(e.input, {source});} catch (err) {return {ok: false, error: err instanceof Error ? err.message : String(err)};}
-    if (out?.undo) this.undoStack.push({...e, undo: out.undo, at: this.now(), key: undefined});
+    let undo: (() => void) | undefined;
+    try {({undo} = this.runCollecting(cmd, e.input, source));} catch (err) {return {ok: false, error: err instanceof Error ? err.message : String(err)};}
+    if (undo) this.undoStack.push({...e, undo, at: this.now(), key: undefined});
     this.emit({name: e.name, source, ok: true, kind: 'redo', label: e.label});
-    return {ok: true, result: e.label, undoable: !!out?.undo};
+    return {ok: true, result: e.label, undoable: !!undo};
   }
 
   history(): {undo: {label: string; name: string; source: CommandSource}[]; redo: {label: string; name: string; source: CommandSource}[]} {
