@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "prism/editor/editor.hpp"
+#include "prism/editor/prefab.hpp"
 #include "prism/ui/view_camera.hpp"
 
 namespace prism::ui {
@@ -62,6 +63,8 @@ public:
   std::function<bool(const std::string& key)> key_filter;
   // 3D 뷰가 오른쪽 버튼을 쓰는 중이면 참 (오른쪽 클릭 메뉴를 열지 않는다)
   std::function<bool()> busy;
+  // 화면 점 아래의 3D 점 (에셋을 3D 뷰에 끌어 놓을 때). 앱이 채운다.
+  std::function<std::optional<DVec3>(float sx, float sy)> surface_at;
   // 에디터 좌표 (0,0,0)의 월드 자리: 인스펙터의 셀 번호·월드 좌표 줄에 쓴다
   DVec3 world_origin{0, 0, 0};
 
@@ -139,6 +142,18 @@ public:
   void drop_file(const std::string& path, const std::optional<DVec3>& point);
   void answer_recovery(int choice);
 
+  // --- 에셋 브라우저 (editor_ui_assets.cpp) ---
+  // 에셋을 3D 뷰에 끌어 놓은 것과 같은 길: point가 있으면 그 자리 바닥에 놓는다
+  bool drop_asset(const std::string& id, const std::optional<DVec3>& point);
+  // 지금 보이는 목록 (asset.list 결과: items, folders, root). 바뀐 것이 있으면 다시 읽는다.
+  const Json& asset_items();
+  void refresh_assets();
+  void set_asset_query(std::string q) { asset_query_ = std::move(q); assets_dirty_ = true; }
+  void set_asset_folder(std::string f) { asset_folder_ = std::move(f); assets_dirty_ = true; }  // "*"는 모두
+  size_t asset_thumbs() const { return asset_thumbs_.size(); }
+  // 에셋 타일을 끌고 있다 (놓으면 3D 뷰 위일 때 그 자리에 놓는다)
+  void begin_asset_drag(std::string id) { asset_drag_ = std::move(id); }
+
   // 테스트가 보는 상태
   bool palette_open() const { return palette_open_; }
   const std::string& form_command() const { return form_cmd_; }
@@ -189,6 +204,9 @@ private:
   void draw_context_menu();
   void draw_toasts();
   void draw_ai_overlay();
+  void draw_assets();
+  void finish_asset_drag();
+  const editor::Thumb* asset_thumb(const std::string& id, const std::string& kind, int* budget);
   bool command_item(const std::string& name, const char* label = nullptr, bool menu = true);
   void tooltip_for(const std::string& command);
   void select_node(NodeId id, bool add = false);
@@ -236,6 +254,17 @@ private:
   Json layers_cache_;
   const void* layers_scene_ = nullptr;
   uint64_t layers_rev_ = ~uint64_t(0);
+  // 에셋 브라우저
+  Json assets_;
+  bool assets_dirty_ = true;
+  uint64_t assets_rev_ = ~uint64_t(0);
+  std::string asset_query_, asset_folder_ = "*", new_folder_;
+  int asset_kind_ = 0;  // 0 모두, 1 메시, 2 프리팹
+  std::map<std::string, editor::Thumb> asset_thumbs_;
+  std::string asset_drag_;
+  std::string asset_rename_id_, asset_rename_;
+  Json asset_usages_;
+  bool asset_usages_open_ = false;
   // 파일
   bool recovery_prompt_ = false, recovery_checked_ = false;
 

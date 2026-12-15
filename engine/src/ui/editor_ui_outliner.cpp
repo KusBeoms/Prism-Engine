@@ -434,7 +434,10 @@ void EditorUi::draw_outliner_row(NodeId id, int depth) {
     }
   } else {
     dl->PushClipRect({x, row0.y}, {icons_x - 2.0f, row0.y + h}, true);
-    const ImU32 name_col = ai ? ImGui::ColorConvertFloat4ToU32(kAi) : text_col;
+    // 프리팹 복사본 맨 위는 파란 이름
+    static const ImVec4 kPrefab{0.45f, 0.70f, 1.0f, 1.0f};
+    const ImU32 name_col = ai ? ImGui::ColorConvertFloat4ToU32(kAi)
+                              : n->components["prefab"].is_obj() ? ImGui::ColorConvertFloat4ToU32(kPrefab) : text_col;
     dl->AddText({x, row0.y + (h - ImGui::GetFontSize()) * 0.5f}, name_col, n->name.c_str());
     dl->PopClipRect();
   }

@@ -92,6 +92,20 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"간격을 숫자로...", "Exact gap..."},
       {"거울 복사", "Mirror copy"},
       {"같은 자리 교체...", "Replace in place..."},
+      {"프리팹", "Prefab"}, {"고른 것을 프리팹으로...", "Make prefab from selection..."}, {"원본에 반영", "Apply to prefab"},
+      {"원본대로 되돌리기", "Revert to prefab"}, {"프리팹 풀기", "Unpack prefab"}, {"에셋 브라우저", "Asset browser"},
+      {"에셋", "Assets"}, {"찾기", "Search"}, {"모두", "All"}, {"새 폴더", "New folder"},
+      {"새로 고침", "Refresh"}, {"프리팹 만들기", "Make prefab"}, {"폴더 이름", "Folder name"},
+      {"작업 폴더가 없어 메모리 안의 에셋만 보임", "No work folder: showing in-memory assets only"},
+      {"모든 에셋", "All assets"}, {"(맨 위)", "(top)"}, {"가운데에 놓기", "Place at center"},
+      {"폴더로 옮기기", "Move to folder"}, {"쓰는 곳 찾기", "Find usages"},
+      {"삼각형", "triangles"}, {"노드", "nodes"},
+      {"에셋이 없음. 모델을 가져오거나 고른 것을 프리팹으로 만든다", "No assets. Import a model or make a prefab from the selection"},
+      {"바꾸기", "Rename"}, {"취소", "Cancel"}, {"쓰는 곳", "Used by"}, {"프리팹 안", "Inside prefab"},
+      {"쓰는 곳이 없음", "Not used anywhere"}, {"프리팹 복사본", "Prefab instance"}, {"덮어쓴 칸", "overrides"},
+      {"원본대로", "Revert all"}, {"풀기", "Unpack"}, {"프리팹 원본을 찾지 못함", "Prefab source not found"},
+      {"원본 값으로", "Revert to prefab value"},
+      {"프리팹 원본과 다르게 바꾼 칸. 오른쪽 클릭으로 원본 값으로 되돌린다", "Overridden from the prefab. Right-click to revert"},
       {"내보내기...", "Export..."},
       {"가져오기...", "Import..."},
       {"열기...", "Open..."},
@@ -206,6 +220,7 @@ void EditorUi::register_panels() {
   add_panel({"mcp", "MCP", {"mcp"}, "", "", [this] { draw_mcp(); }});
   add_panel({"plugins", "플러그인", {"plugin"}, "", "", [this] { draw_plugins(); }});
   add_panel({"help", "도움말", {"help"}, "", "", [this] { draw_help(); }});
+  add_panel({"assets", "에셋", {"asset"}, "", "", [this] { draw_assets(); }});
   add_panel({"settings", "설정", {"settings", "ui", "view"}, "", "", [this] { draw_settings(); }});
 }
 
@@ -372,7 +387,7 @@ Json EditorUi::builtin_layout(std::string_view name) {
   if (name == "도시") {
     l.set("left", str_list({"outliner"}));
     l.set("right", str_list({"inspector", "plugins"}));
-    l.set("bottom", str_list({"log", "history", "mcp", "help", "settings"}));
+    l.set("bottom", str_list({"log", "assets", "history", "mcp", "help", "settings"}));
     l.set("left_w", 300.0);
     l.set("right_w", 360.0);
     l.set("bottom_h", 200.0);
@@ -386,7 +401,7 @@ Json EditorUi::builtin_layout(std::string_view name) {
   } else if (name == "편집") {
     l.set("left", str_list({"outliner"}));
     l.set("right", str_list({"inspector"}));
-    l.set("bottom", str_list({"history", "log", "mcp", "plugins", "help", "settings"}));
+    l.set("bottom", str_list({"history", "log", "assets", "mcp", "plugins", "help", "settings"}));
     l.set("left_w", 250.0);
     l.set("right_w", 330.0);
     l.set("bottom_h", 230.0);

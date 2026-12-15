@@ -65,7 +65,7 @@ else()
 endif()
 
 # 에디터 화면: GPU 없이 ImGui 프레임을 돌려 패널·단축키·팔레트·폼이 에디터 명령으로 이어지는지 본다
-add_executable(prism_editor_ui_tests main.cpp editor_ui_test.cpp editor_ui_panels_test.cpp editor_ui_mesh_test.cpp viewport_test.cpp)
+add_executable(prism_editor_ui_tests main.cpp editor_ui_test.cpp editor_ui_panels_test.cpp editor_ui_mesh_test.cpp editor_ui_assets_test.cpp viewport_test.cpp)
 target_link_libraries(prism_editor_ui_tests PRIVATE prism_ui prism_template prism_warnings)
 prism_link_plugins(prism_editor_ui_tests prism_template)
 target_include_directories(prism_editor_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

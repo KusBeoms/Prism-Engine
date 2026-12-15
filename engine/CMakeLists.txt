@@ -93,6 +93,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui.cpp
   src/ui/editor_ui_layout.cpp
   src/ui/editor_ui_outliner.cpp
+  src/ui/editor_ui_assets.cpp
   src/ui/viewport.cpp
   src/ui/viewport_elements.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

@@ -901,6 +901,7 @@ void EditorUi::draw() {
     context_cmds_ = ed_.run("context.commands", Json::object());
     ImGui::OpenPopup("##context");
   }
+  finish_asset_drag();
   draw_ai_overlay();
   draw_context_menu();
   draw_palette();
@@ -993,6 +994,19 @@ void EditorUi::draw_menu() {
       ImGui::EndMenu();
     }
     if (ImGui::MenuItem(tr("같은 자리 교체..."))) open_form("scene.replace", Json::object());
+    ImGui::Separator();
+    if (ImGui::BeginMenu(tr("프리팹"))) {
+      if (ImGui::MenuItem(tr("고른 것을 프리팹으로..."))) open_form("prefab.create", Json::object());
+      command_item("prefab.apply", tr("원본에 반영"));
+      command_item("prefab.revert", tr("원본대로 되돌리기"));
+      command_item("prefab.unpack", tr("프리팹 풀기"));
+      ImGui::Separator();
+      if (ImGui::MenuItem(tr("에셋 브라우저"))) {
+        show_panel("assets", true);
+        focus_panel("assets");
+      }
+      ImGui::EndMenu();
+    }
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu(tr("만들기"))) {
@@ -1110,6 +1124,49 @@ void EditorUi::draw_inspector() {
     });
     if (count > 1) ImGui::TextColored(kDim, "노드 %d개", count);
   }
+  // 프리팹 복사본이면: 원본 이름, 반영·되돌리기·풀기, 덮어쓴 칸
+  std::set<std::string> overridden;  // "컴포넌트.칸" (칸이 비면 컴포넌트 통째)
+  if (count == 1) {
+    const NodeId id = NodeId(items(info["ids"]).empty() ? 0 : items(info["ids"])[0].as_num());
+    const editor::Scene& sc = ed_.scene();
+    NodeId inst = 0;
+    for (NodeId at = id; at && sc.get(at);) {
+      if (sc.get(at)->components["prefab"].is_obj()) {
+        inst = at;
+        break;
+      }
+      at = sc.get(at)->parent;
+    }
+    if (inst) {
+      Json q = Json::object();
+      q.set("id", double(id));
+      const Json ov = ed_.run("prefab.overrides", q);
+      if (ov.is_obj()) {
+        for (auto& o : items(ov["overrides"]))
+          if (NodeId(o.num("id", 0)) == id) overridden.insert(o.str("component") + "." + o.str("key"));
+        ImGui::TextColored(kAi, "%s: %s", tr("프리팹 복사본"), ov.str("name").c_str());
+        if (!items(ov["overrides"]).empty()) {
+          ImGui::SameLine();
+          ImGui::TextColored(kDim, "(%s %d)", tr("덮어쓴 칸"), int(items(ov["overrides"]).size()));
+        }
+        Json a = Json::object();
+        a.set("id", double(id));
+        if (ImGui::SmallButton(tr("원본에 반영"))) run("prefab.apply", a);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("원본대로"))) run("prefab.revert", a);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("풀기"))) {
+          Json u = Json::object();
+          Json ids = Json::array();
+          ids.push(double(id));
+          u.set("ids", std::move(ids));
+          run("prefab.unpack", u);
+        }
+      } else {
+        ImGui::TextColored(kAmber, "%s", tr("프리팹 원본을 찾지 못함"));
+      }
+    }
+  }
   ImGui::Separator();
   for (auto& comp : items(info["components"])) {
     const std::string cname = comp.str("name");
@@ -1132,8 +1189,21 @@ void EditorUi::draw_inspector() {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         const bool bad = f["issues"].size() > 0;
+        const bool over = overridden.count(cname + "." + key) || overridden.count(cname + ".");
         if (bad) ImGui::TextColored(kRed, "%s", f.str("title", key).c_str());
+        else if (over) ImGui::TextColored(kAi, "%s *", f.str("title", key).c_str());
         else ImGui::TextUnformatted(f.str("title", key).c_str());
+        if (over && ImGui::BeginPopupContextItem(("##over_" + key).c_str())) {
+          if (ImGui::MenuItem(tr("원본 값으로"))) {
+            Json a = Json::object();
+            a.set("id", items(info["ids"])[0]);
+            a.set("component", cname);
+            a.set("key", key);
+            run("prefab.revert", a);
+          }
+          ImGui::EndPopup();
+        }
+        if (over) help_marker(tr("프리팹 원본과 다르게 바꾼 칸. 오른쪽 클릭으로 원본 값으로 되돌린다"));
         help_marker(f["schema"].str("description"));
         ImGui::TableNextColumn();
         const bool mixed = f.flag("mixed", false);

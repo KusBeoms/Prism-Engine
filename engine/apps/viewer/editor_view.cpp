@@ -52,6 +52,10 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   ui_->world_origin = origin;
   ui_->key_filter = [this](const std::string& key) { return viewport_->key_filter(key); };
   ui_->busy = [this] { return viewport_->busy(); };
+  ui_->surface_at = [this](float x, float y) -> std::optional<DVec3> {
+    if (!viewport_->view().contains(x, y)) return std::nullopt;
+    return viewport_->surface_at(x, y, {}).point;
+  };
   ui_->project = [this](editor::NodeId id, float* sx, float* sy) {
     if (!editor_->scene().get(id)) return false;
     return viewport_->camera().project(editor::node_world(editor_->scene(), id).t, viewport_->view(), sx, sy);
