@@ -30,6 +30,7 @@ struct Fixture {
     ctx = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
+    io.ConfigMacOSXBehaviors = false;  // 맥에서도 Ctrl은 Ctrl (앱은 Cmd를 Ctrl로 넣는다)
     io.DisplaySize = {1280, 800};
     io.DeltaTime = 1.0f / 60.0f;
 #if IMGUI_VERSION_NUM >= 19200

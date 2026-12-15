@@ -82,5 +82,11 @@ private:
 std::string load_fonts(ImGuiIO& io, float size_px, const std::vector<std::string>& paths);
 // 운영체제마다 흔히 있는 한국어 글꼴 경로 (PRISM_FONT 환경 변수가 있으면 맨 앞)
 std::vector<std::string> default_font_paths();
+// ImGui 기본 글꼴(영문만). 새 판은 크기로 비트맵/벡터를 고르는 짐작을 쓰지 않고 벡터 글꼴을 바로 넣는다.
+template <class Atlas>
+void add_default_font(Atlas* atlas, const ImFontConfig* cfg = nullptr) {
+  if constexpr (requires { atlas->AddFontDefaultVector(cfg); }) atlas->AddFontDefaultVector(cfg);
+  else atlas->AddFontDefault(cfg);
+}
 
 }  // namespace prism::ui

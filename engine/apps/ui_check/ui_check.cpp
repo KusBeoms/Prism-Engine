@@ -60,7 +60,7 @@ gpu::TextureHandle draw(gpu::Device& device, std::string* error) {
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
   io.LogFilename = nullptr;
-  io.Fonts->AddFontDefault();
+  ui::add_default_font(io.Fonts);
   g_renderer = std::make_unique<ui::ImGuiRenderer>();
   if (!g_renderer->init(device)) return fail("그리개: " + g_renderer->error());
 

@@ -280,7 +280,7 @@ std::string load_fonts(ImGuiIO& io, float size_px, const std::vector<std::string
   }
   ImFontConfig cfg;
   cfg.SizePixels = size_px;
-  io.Fonts->AddFontDefault(&cfg);
+  add_default_font(io.Fonts, &cfg);
   return {};
 }
 
