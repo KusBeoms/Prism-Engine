@@ -1387,6 +1387,7 @@ void Editor::Impl::register_commands() {
   register_asset_commands();
   register_mesh_commands();
   register_layout_commands();
+  register_library_commands();
 }
 
 // ---------------- 도움말 글 ----------------

@@ -41,10 +41,12 @@ add_library(prism_editor STATIC
   src/editor/scene.cpp
   src/editor/geometry.cpp
   src/editor/mesh.cpp
+  src/editor/prefab.cpp
   src/editor/mesh_io.cpp
   src/editor/editor_asset_commands.cpp
   src/editor/editor_mesh_commands.cpp
   src/editor/editor_layout_commands.cpp
+  src/editor/editor_library_commands.cpp
   src/editor/editor.cpp
   src/editor/editor_commands.cpp
   src/editor/editor_transform_commands.cpp

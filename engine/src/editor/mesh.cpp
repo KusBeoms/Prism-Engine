@@ -309,6 +309,7 @@ const MeshAsset* MeshStore::put(MeshAsset asset) {
   if (asset.data.normals.size() != asset.data.positions.size()) asset.data.compute_normals();
   index_[asset.id] = assets_.size();
   assets_.push_back(std::make_shared<const MeshAsset>(std::move(asset)));
+  ++revision_;
   return assets_.back().get();
 }
 
@@ -334,10 +335,12 @@ void MeshStore::add_folder(const std::string& dir) {
   if (dir.empty()) return;
   std::erase(folders_, dir);
   folders_.push_back(dir);
+  ++revision_;
   scan(dir);  // 나중 폴더가 같은 id를 덮어 먼저 쓰인다
 }
 
 void MeshStore::rescan() {
+  ++revision_;
   paths_.clear();
   for (const std::string& d : folders_) scan(d);
 }
@@ -367,8 +370,12 @@ const MeshAsset* MeshStore::resolve(std::string_view id) {
 bool MeshStore::save(const MeshAsset& asset, const std::string& dir, std::string* error, std::string* path) {
   auto known = paths_.find(asset.id);
   std::error_code ec;
-  if (known != paths_.end() && std::filesystem::path(known->second).parent_path() == std::filesystem::path(dir) &&
-      std::filesystem::exists(known->second, ec)) {
+  // 이미 dir 안(아래 폴더 포함)에 있으면 그대로 둔다 (브라우저에서 폴더로 옮긴 것)
+  auto inside = [&](const std::string& file) {
+    const auto rel = std::filesystem::path(file).parent_path().lexically_relative(std::filesystem::path(dir));
+    return !rel.empty() && *rel.begin() != "..";
+  };
+  if (known != paths_.end() && inside(known->second) && std::filesystem::exists(known->second, ec)) {
     if (path) *path = known->second;
     return true;
   }
@@ -377,7 +384,31 @@ bool MeshStore::save(const MeshAsset& asset, const std::string& dir, std::string
   if (!std::filesystem::exists(file, ec) && !write_pmesh(file, asset, error)) return false;
   if (std::find(folders_.begin(), folders_.end(), dir) == folders_.end()) folders_.push_back(dir);
   paths_.insert_or_assign(asset.id, file);
+  ++revision_;
   if (path) *path = file;
+  return true;
+}
+
+bool MeshStore::rename(std::string_view id, const std::string& name, std::string* error) {
+  const MeshAsset* a = resolve(id);
+  if (!a) {
+    if (error) *error = "메시 에셋을 찾지 못함: " + std::string(id);
+    return false;
+  }
+  MeshAsset copy = *a;
+  copy.name = name;
+  const std::string old = path_of(id);
+  if (!old.empty()) {
+    const std::string file = (std::filesystem::path(old).parent_path() / pmesh_file_name(copy)).string();
+    if (!write_pmesh(file, copy, error)) return false;
+    std::error_code ec;
+    if (file != old) std::filesystem::remove(old, ec);
+    paths_.insert_or_assign(std::string(id), file);
+  }
+  auto& slot = assets_[index_.at(std::string(id))];
+  retired_.push_back(slot);  // 다른 곳이 들고 있는 포인터가 살아 있게
+  slot = std::make_shared<const MeshAsset>(std::move(copy));
+  ++revision_;
   return true;
 }
 

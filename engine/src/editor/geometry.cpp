@@ -91,8 +91,8 @@ Primitive make_round(double top_r, double bottom_r) {
       const double a = 2 * kPiD * double(k) / seg;
       return xf::normalize(DVec3{std::cos(a), slope, -std::sin(a)});
     };
-    if (top_r > 0) b.tri(b0, b1, t1, side_n(i), side_n(i + 1), side_n(i + 1));
-    b.tri(b0, t1, t0, side_n(i), side_n(i + 1), side_n(i));
+    b.tri(b0, b1, t1, side_n(i), side_n(i + 1), side_n(i + 1));
+    if (top_r > 0) b.tri(b0, t1, t0, side_n(i), side_n(i + 1), side_n(i));  // 원뿔은 꼭짓점이 겹쳐 이 삼각형이 없다
     if (top_r > 0) b.tri({0, 0.5, 0}, t0, t1);
     b.tri({0, -0.5, 0}, b1, b0);
   }

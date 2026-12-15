@@ -58,6 +58,9 @@ struct Editor::Impl {
   void register_asset_commands();      // editor_asset_commands.cpp: 모델 가져오기·내보내기, 메시 에셋
   void register_mesh_commands();       // editor_mesh_commands.cpp: 나누기·합치기·묶기·요소 편집
   void register_layout_commands();     // editor_layout_commands.cpp: 오토 레이아웃·배열·맞추기·거울·교체
+  void register_library_commands();    // editor_library_commands.cpp: 에셋 목록·프리팹
+  std::string library_dir();
+  void sync_instance(Scene& sc, NodeId inst, const Json& old_tree, const Json& new_tree);
 
   // 배치 규칙 (editor_layout_commands.cpp). 명령이 씬을 바꾼 뒤 같은 기록 칸 안에서 부른다.
   void run_rules();

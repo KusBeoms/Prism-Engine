@@ -105,6 +105,12 @@ public:
   bool save(const MeshAsset& asset, const std::string& dir, std::string* error, std::string* path = nullptr);
   // 폴더를 다시 훑는다 (파일을 옮기거나 이름을 바꾼 뒤)
   void rescan();
+  // 훑어 둔 .pmesh 파일 (id → 경로)
+  const std::map<std::string, std::string, std::less<>>& files() const { return paths_; }
+  // 이름을 바꾼다 (파일이 있으면 같은 폴더에 새 이름으로 다시 쓴다). id는 그대로라 링크가 남는다.
+  bool rename(std::string_view id, const std::string& name, std::string* error);
+  // 넣거나 훑거나 이름을 바꿀 때마다 는다 (에셋 브라우저가 목록을 다시 읽을 때)
+  uint64_t revision() const { return revision_; }
 
 private:
   void scan(const std::string& dir);
@@ -112,6 +118,8 @@ private:
   std::map<std::string, size_t, std::less<>> index_;      // id → assets_ 번호
   std::vector<std::string> folders_;
   std::map<std::string, std::string, std::less<>> paths_;  // id → 파일
+  uint64_t revision_ = 1;
+  std::vector<std::shared_ptr<const MeshAsset>> retired_;  // 이름을 바꾸기 전 것
 };
 MeshStore& mesh_store();
 
