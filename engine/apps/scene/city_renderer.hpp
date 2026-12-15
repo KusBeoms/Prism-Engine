@@ -19,8 +19,9 @@ struct MeshUniforms {
   Mat4 model;
   Vec4 sun_dir;  // xyz 방향, w 세기
   Vec4 tint;     // xyz 곱할 색, w 하늘빛 세기
+  Vec4 params;   // x 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), y 1이면 정점색 대신 tint만
 };
-static_assert(sizeof(MeshUniforms) == 160 && sizeof(MeshUniforms) <= gpu::kUniformAlign);
+static_assert(sizeof(MeshUniforms) == 176 && sizeof(MeshUniforms) <= gpu::kUniformAlign);
 
 // 위치·법선·색(float 3개씩) 정점을 쓰는 메시 파이프라인(뒷면 컬링, reverse-Z 깊이)
 gpu::PipelineDesc mesh_pipeline_desc();
@@ -44,13 +45,25 @@ struct OrbitCamera {
   void pan(double dx_px, double dy_px, double viewport_height_px);
 };
 
+// 도시 그리기 방식: 에디터 보기(빛·빛 없이·선·법선)와 도시를 숨길지
+struct CityDrawOptions {
+  int mode = 0;         // 0 빛, 1 빛 없이, 2 선, 3 법선
+  bool city = true;     // 거짓이면 하늘만 (선택만 보기)
+  bool clip = false;    // 참이면 clip_rect(픽셀) 밖은 그리지 않는다 (3D 뷰 자리)
+  gpu::Rect clip_rect;
+};
+
+// 도시와 에디터 노드가 같이 쓰는 해 방향(xyz)과 세기(w)
+inline constexpr Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
+
 class CityRenderer {
 public:
   // 도시를 짓고 GPU에 올린다. 실패하면 false와 이유.
   bool init(gpu::Device& device, std::string* error);
   // color(RGBA8)·depth(Depth32Float) 타깃에 그린다. 둘은 크기가 같아야 한다.
+  // extra: 같은 패스(같은 깊이)에 함께 그릴 것(에디터 노드). 유니폼은 그리는 쪽이 채운다.
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width, uint32_t height,
-            const Camera& camera);
+            const Camera& camera, const CityDrawOptions& options = {}, std::span<const gpu::Draw> extra = {});
   const CityMesh& mesh() const { return mesh_; }
 
 private:

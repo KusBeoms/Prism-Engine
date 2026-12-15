@@ -1,0 +1,187 @@
+// 에디터 3D 뷰: 고르기(클릭·사각형·필터·그룹), 기즈모(이동·회전·크기), G/R/S 키 변형, 끌어 바닥·표면 위로 옮기기,
+// 붙이기(격자·점·표면), 거리 재기, 치수·셀 경계 표시, 카메라(궤도·날기·평면도·책갈피·이동), 보기 방식, 선택만 보기, 화면 저장.
+//
+// 마우스·키는 ImGuiIO에서 읽는다(네이티브 SDL3와 웹 캔버스가 같은 코드). 그림 위 표시(외곽선, 기즈모, 격자 글자)는
+// ImGui 뒷면 그리기 목록에 그려 패널 아래·3D 그림 위에 놓인다. 장면을 바꾸는 일은 모두 에디터 명령으로 한다
+// (transform.set, selection.set …). 그래서 끌기 한 번이 되돌리기 기록 하나가 되고, MCP와 같은 길을 지난다.
+#pragma once
+
+#include <imgui.h>
+
+#include <array>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "prism/editor/editor.hpp"
+#include "prism/editor/geometry.hpp"
+#include "prism/ui/view_camera.hpp"
+
+namespace prism::ui {
+
+using editor::Json;
+using editor::NodeId;
+
+class Viewport {
+public:
+  Viewport(editor::Editor& editor, ViewCamera& camera);
+  ~Viewport();
+  Viewport(const Viewport&) = delete;
+  Viewport& operator=(const Viewport&) = delete;
+
+  // 에디터 좌표 (0,0,0)의 월드 자리 (도시 기준점). 셀 번호와 월드 좌표 표시에 쓴다.
+  DVec3 world_origin{0, 0, 0};
+
+  // ImGui::NewFrame() 뒤, EditorUi::draw() 다음에 부른다. view는 3D 뷰 자리, hovered는 마우스가 패널 밖 뷰 위에 있는지.
+  // display는 그림 전체 크기(논리 픽셀).
+  void update(ViewRect view, bool hovered, float display_w, float display_h);
+  // EditorUi가 단축키를 명령으로 보내기 전에 묻는다. 참이면 뷰가 그 키를 썼다(G/R/S 중 X·숫자, 날기 WASD, 책갈피 1~9).
+  bool key_filter(const std::string& key);
+  // 오른쪽 클릭 메뉴를 막을 때 (G/R/S 취소, 날기, 3D 커서 놓기)
+  bool busy() const;
+
+  // 그리기: 3D 뷰에 맞춘 카메라, 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), 도시를 그릴지, 노드를 그릴지
+  Camera render_camera() const { return camera_.camera(world_origin, view_, display_w_, display_h_); }
+  int render_mode() const;
+  bool city_visible() const { return isolated_.empty(); }
+  bool node_visible(NodeId id) const { return isolated_.empty() || isolated_.count(id) > 0; }
+  NodeId hovered() const { return hovered_; }
+  ViewRect view() const { return view_; }
+  ViewCamera& camera() { return camera_; }
+
+  // 화면 저장: 앱이 채운다. 주어진 크기로 지금 카메라 그림을 그려 PNG로 남기고 경로(웹은 내려받은 이름)를 돌려준다.
+  std::function<bool(int width, int height, const std::string& path, std::string* error)> screenshot;
+
+  // 시험용: 지금 하는 일
+  enum class Tool { Select, Measure, PivotPick };
+  enum class GizmoMode { Move, Rotate, Scale };
+  enum class Modal { None, Grab, Rotate, Scale };
+  Tool tool() const { return tool_; }
+  GizmoMode gizmo_mode() const { return gizmo_mode_; }
+  Modal modal() const { return modal_; }
+  void set_gizmo_mode(GizmoMode m) { gizmo_mode_ = m; }
+  void start_modal(Modal m);  // G/R/S
+  // 거리 재기 결과 (두 점이 있으면)
+  std::optional<double> measured() const;
+
+  // 책갈피 (1~9)
+  void save_bookmark(int slot);
+  bool go_bookmark(int slot);
+
+  // 마우스 아래 표면 점 (고른 것은 건너뛸 수 있다). 없으면 땅(y=0 또는 ground_height).
+  struct SurfacePoint {
+    DVec3 point;
+    DVec3 normal{0, 1, 0};
+    NodeId id = 0;
+  };
+  SurfacePoint surface_at(float sx, float sy, const std::set<NodeId>& skip) const;
+
+  struct Cmd;  // 명령 손잡이 (cpp 안)
+
+private:
+  struct Start {
+    NodeId id = 0;
+    xf::Affine world;   // 처음 월드 변형
+    xf::Affine parent;  // 부모 월드 변형
+    xf::Trs trs;        // 처음 지역 값
+  };
+  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface };
+  enum Handle { kNone = 0, kAxisX, kAxisY, kAxisZ, kPlaneX, kPlaneY, kPlaneZ, kCenter, kViewRing };
+
+  void register_commands();
+  bool accept(const editor::Node& node) const;
+  NodeId pick_at(float sx, float sy, editor::Hit* hit = nullptr) const;
+  NodeId selectable(NodeId leaf) const;  // 그룹 고르기면 맨 위 노드
+  void click_select(NodeId id, bool add, bool toggle);
+  void marquee_select(ImVec2 a, ImVec2 b, bool add, bool remove);
+  std::vector<NodeId> moving_roots() const;
+  void begin_edit(const std::string& label);
+  void end_edit(bool cancel);
+  void apply_affine(const std::function<xf::Affine(const Start&)>& next);
+  bool snapping() const;
+  DVec3 pivot_point() const;  // 기즈모 가운데
+  xf::M3 gizmo_axes() const;  // 열 = 축 (월드 또는 고른 것의 축)
+  double gizmo_world_size() const;
+  int gizmo_hit(ImVec2 mouse) const;
+  void gizmo_begin(int handle, ImVec2 mouse);
+  void gizmo_drag(ImVec2 mouse);
+  void surface_begin(ImVec2 mouse);
+  void surface_drag(ImVec2 mouse);
+  void modal_update(ImVec2 mouse);
+  void modal_finish(bool cancel);
+  std::optional<DVec3> snap_point_near(ImVec2 mouse, const std::set<NodeId>& skip, ImVec2* screen = nullptr) const;
+  void camera_input(bool hovered);
+  void handle_mouse(bool hovered);
+  void draw_overlays();
+  void draw_toolbar();
+  void draw_goto_popup();
+  void draw_line(ImDrawList* dl, DVec3 a, DVec3 b, ImU32 color, float thickness) const;
+  bool to_screen(DVec3 p, ImVec2* out) const;
+  std::set<NodeId> selected_subtrees() const;
+  xf::Box selection_bounds() const;
+
+  editor::Editor& ed_;
+  ViewCamera& camera_;
+  ViewRect view_;
+  float display_w_ = 1, display_h_ = 1;
+  bool hovered_view_ = false;
+
+  NodeId hovered_ = 0;
+  Tool tool_ = Tool::Select;
+  GizmoMode gizmo_mode_ = GizmoMode::Move;
+  Drag drag_ = Drag::None;
+  ImVec2 press_{0, 0};
+  NodeId press_node_ = 0;
+  bool press_shift_ = false, press_ctrl_ = false;
+  int gizmo_hover_ = kNone, gizmo_active_ = kNone;
+
+  // 끌기·G/R/S 공통
+  std::vector<Start> starts_;
+  DVec3 drag_pivot_;
+  xf::M3 drag_axes_;
+  DVec3 drag_origin_;  // 축 끌기: 처음 축 위 거리(x), 평면 끌기: 처음 맞은 점
+  double drag_s0_ = 0;
+  double drag_angle_ = 0;
+  double drag_scale_ = 1;
+  bool editing_ = false;
+  bool changed_ = false;
+  std::optional<DVec3> snapped_marker_;
+  // 표면 끌기
+  DVec3 surface_p0_;
+  double surface_bottom0_ = 0;
+
+  // G/R/S
+  Modal modal_ = Modal::None;
+  ImVec2 modal_mouse0_{0, 0};
+  int modal_axis_ = -1;       // -1 없음, 0~2
+  bool modal_local_ = false;  // 같은 축을 두 번 누르면 고른 것의 축
+  std::string modal_typed_;
+  std::string modal_text_;
+
+  // 날기
+  bool rmb_used_ = false;
+  bool look_active_ = false;
+
+  // 거리 재기
+  std::vector<DVec3> measure_;
+  // 선택만 보기
+  std::set<NodeId> isolated_;
+  // 책갈피
+  std::map<int, ViewCamera> bookmarks_;
+  // 이동 창
+  bool goto_open_ = false;
+  char goto_text_[128] = {};
+  int goto_kind_ = 0;  // 0 월드 좌표, 1 셀
+
+  std::vector<std::unique_ptr<Cmd>> commands_;
+  // 화면 저장 창
+  bool shot_open_ = false;
+  int shot_w_ = 1920, shot_h_ = 1080;
+  void draw_shot_popup();
+};
+
+}  // namespace prism::ui

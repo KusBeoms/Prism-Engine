@@ -1,0 +1,45 @@
+// 노드 모양: 변형 컴포넌트 → 월드 행렬, 메시 컴포넌트 → 기본 도형 삼각형과 상자, 광선으로 고르기.
+// 뷰포트(클릭 고르기·끌어 옮기기·표면 스냅), 렌더(노드 그리기), 명령(피벗·바닥 떨어뜨리기)이 같이 쓴다.
+#pragma once
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "prism/editor/scene.hpp"
+#include "prism/editor/xform.hpp"
+
+namespace prism::editor {
+
+// 기본 도형 하나(단위 크기, 가운데가 원점): 삼각형 목록, 정점마다 위치와 법선
+struct Primitive {
+  std::vector<DVec3> positions;  // 3개씩 삼각형
+  std::vector<DVec3> normals;
+  xf::Box bounds;
+};
+// box, sphere, plane, cylinder, cone, 그리고 아이콘용 light(팔면체), camera(사각뿔). 없는 이름은 box.
+const Primitive& primitive(std::string_view shape);
+
+xf::Trs node_trs(const Node& node);
+void set_trs(Json& transform, const xf::Trs& t);
+// 부모 사슬을 모두 곱한 월드 변형
+xf::Affine node_world(const Scene& scene, NodeId id);
+// 노드의 모양 이름: 메시면 그 도형, 광원·카메라면 아이콘, 아무것도 없으면 빈 문자열
+std::string node_shape(const Node& node);
+// 노드 안 좌표의 모양: 도형 변형(메시 크기·offset)
+xf::Affine shape_local(const Node& node);
+// 노드 안 좌표에서 모양을 감싸는 상자 (빈 노드는 작은 상자)
+xf::Box node_local_bounds(const Node& node);
+// 월드 축 정렬 상자 (아래 노드는 넣지 않음)
+xf::Box node_world_bounds(const Scene& scene, NodeId id);
+
+struct Hit {
+  NodeId id = 0;
+  double t = -1;   // 광선 위 거리
+  DVec3 point;     // 월드
+  DVec3 normal;    // 월드, 정규화
+};
+// 광선에 처음 맞는 노드. 메시는 삼각형까지, 광원·카메라·빈 노드는 상자로 잰다. accept가 거짓이면 건너뛴다.
+Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const Node&)>& accept = {});
+
+}  // namespace prism::editor

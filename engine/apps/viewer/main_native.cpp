@@ -1,6 +1,6 @@
-// prism_viewer: SDL3 창에 표본 도시와 에디터 화면(패널·팔레트·인스펙터)을 그린다.
-//   3D 뷰에서 왼쪽 끌기: 돌리기, 오른쪽(또는 가운데) 끌기: 옮기기, 휠: 확대·축소, F: 처음 자리.
-//   패널 위의 마우스·키보드는 에디터가 받는다. 단축키는 에디터 키맵을 따른다(맥은 Cmd가 Ctrl).
+// prism_viewer: SDL3 창에 표본 도시와 에디터 화면(패널·팔레트·인스펙터·3D 뷰 조작)을 그린다.
+//   3D 뷰 조작(고르기·기즈모·카메라)은 웹과 같은 코드(ui::Viewport)가 한다. 조작 표는 README.
+//   단축키는 에디터 키맵을 따른다(맥은 Cmd가 Ctrl). 화면 저장 PNG는 실행한 폴더에 생긴다.
 //   창을 닫으면 끝난다 (Esc는 선택 해제).
 // 검사용: prism_viewer --frames N [--png 출력.png]
 //   N 프레임을 그리고 끝낸다. 마지막 프레임을 읽어 3D 뷰에 도시가, 옆에 패널이 그려졌는지 보고,
@@ -131,53 +131,24 @@ int main(int argc, char** argv) {
   std::string plugin_error;
   if (!kernel.plugins().add_builtin(&plugin_error) || !kernel.plugins().start(&plugin_error))
     std::fprintf(stderr, "플러그인: %s\n", plugin_error.c_str());
-  scene::OrbitCamera& orbit = state.orbit;
+  ui::ViewCamera& orbit = state.orbit;
   scene::RenderTargets targets;
   bool running = true, ok = true;
   int frame = 0;
   {  // 에디터 화면은 장치보다 먼저 사라진다
     viewer::EditorView view;
-    if (!view.init(*device, editor, &error)) {
+    if (!view.init(*device, editor, state.orbit, scene::kCityBase, city, &error)) {
       std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
       return 1;
     }
     std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
-    bool camera_drag = false;  // 3D 뷰에서 시작한 끌기만 카메라가 받는다
     Uint64 last = SDL_GetTicksNS();
     float view_ratio = 1.0f;
     while (running) {
       SDL_Event e;
       while (SDL_PollEvent(&e)) {
-        viewer::sdl_event_to_imgui(e);
-        switch (e.type) {
-          case SDL_EVENT_QUIT:
-          case SDL_EVENT_WINDOW_CLOSE_REQUESTED: running = false; break;
-          case SDL_EVENT_KEY_DOWN:
-            // F: 카메라 처음 자리. 글자 칸에 있거나 키맵이 F를 쓰면 에디터에 맡긴다.
-            if (e.key.key == SDLK_F && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) &&
-                !view.wants_text() && editor.command_for_key("F").empty())
-              orbit = scene::OrbitCamera{};
-            break;
-          case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            if (!view.wants_mouse()) camera_drag = true;
-            break;
-          case SDL_EVENT_MOUSE_BUTTON_UP:
-            if ((SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK | SDL_BUTTON_MMASK)) == 0)
-              camera_drag = false;
-            break;
-          case SDL_EVENT_MOUSE_MOTION: {
-            if (!camera_drag) break;
-            int ww = 0, wh = 0;
-            SDL_GetWindowSize(window, &ww, &wh);
-            if (e.motion.state & SDL_BUTTON_LMASK) orbit.orbit(e.motion.xrel, e.motion.yrel);
-            else if (e.motion.state & (SDL_BUTTON_RMASK | SDL_BUTTON_MMASK)) orbit.pan(e.motion.xrel, e.motion.yrel, wh);
-            break;
-          }
-          case SDL_EVENT_MOUSE_WHEEL:
-            if (!view.wants_mouse()) orbit.zoom(e.wheel.y);
-            break;
-          default: break;
-        }
+        viewer::sdl_event_to_imgui(e);  // 마우스·키는 모두 에디터 화면으로 (3D 뷰 조작도 그 안에서 한다)
+        if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
       }
       int w = 0, h = 0, lw = 0, lh = 0;
       SDL_GetWindowSizeInPixels(window, &w, &h);
@@ -198,7 +169,7 @@ int main(int argc, char** argv) {
       view_ratio = float(w) / float(lw);
       view.begin_frame(float(lw), float(lh), view_ratio, dt);
       viewer::sdl_sync_text_input(window);
-      city.draw(*device, targets.color, targets.depth, targets.width, targets.height, orbit.camera());
+      view.draw_scene(targets);
       if (!view.render(targets.color)) {
         std::fprintf(stderr, "UI 그리기 실패: %s\n", view.error().c_str());
         ok = false;

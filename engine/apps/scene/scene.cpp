@@ -183,7 +183,7 @@ Targets draw(gpu::Device& device) {
     d.vertices = upload(device, gpu::BufferUsage::Vertex, gpu::as_bytes(std::span<const Vertex>(o.mesh.vertices)));
     d.indices = upload(device, gpu::BufferUsage::Index, gpu::as_bytes(std::span<const uint32_t>(o.mesh.indices)));
     d.count = uint32_t(o.mesh.indices.size());
-    d.uniform_offset = blocks.add({view_proj, model_of(cam, o), kSun, {1, 1, 1, 0.6f}});
+    d.uniform_offset = blocks.add({view_proj, model_of(cam, o), kSun, {1, 1, 1, 0.6f}, {}});
     if (!d.vertices.id || !d.indices.id) return out;
     draws.push_back(d);
   }
@@ -193,7 +193,7 @@ Targets draw(gpu::Device& device) {
   probe_draw.vertices = upload(device, gpu::BufferUsage::Vertex, gpu::as_bytes(std::span<const Vertex>(probe_mesh.vertices)));
   probe_draw.indices = upload(device, gpu::BufferUsage::Index, gpu::as_bytes(std::span<const uint32_t>(probe_mesh.indices)));
   probe_draw.count = uint32_t(probe_mesh.indices.size());
-  probe_draw.uniform_offset = blocks.add({Mat4::identity(), Mat4::identity(), {0, 0, 1, 1}, {1, 1, 1, 0}});
+  probe_draw.uniform_offset = blocks.add({Mat4::identity(), Mat4::identity(), {0, 0, 1, 1}, {1, 1, 1, 0}, {}});
 
   gpu::BufferHandle uniforms = upload(device, gpu::BufferUsage::Uniform, blocks.bytes);
   if (!uniforms.id || !probe_draw.vertices.id || !probe_draw.indices.id) return out;
@@ -219,8 +219,8 @@ Targets draw(gpu::Device& device) {
   const Mat4 gvp = gcam.view_proj(float(kWidth) / float(kHeight));
   const Mat4 gmodel = gcam.model_relative(kBase);
   UniformBlocks gblocks;
-  const uint32_t lit = gblocks.add({gvp, gmodel, ground_sun(), {1, 1, 1, 0.6f}});
-  const uint32_t glow = gblocks.add({gvp, gmodel, {0, 1, 0, 0}, {1, 1, 1, 1.5f}});
+  const uint32_t lit = gblocks.add({gvp, gmodel, ground_sun(), {1, 1, 1, 0.6f}, {}});
+  const uint32_t glow = gblocks.add({gvp, gmodel, {0, 1, 0, 0}, {1, 1, 1, 1.5f}, {}});
   gpu::BufferHandle guniforms = upload(device, gpu::BufferUsage::Uniform, gblocks.bytes);
   if (!guniforms.id) return out;
   std::vector<gpu::Draw> gdraws;

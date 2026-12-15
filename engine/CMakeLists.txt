@@ -39,8 +39,10 @@ endif()
 add_library(prism_editor STATIC
   src/editor/schema.cpp
   src/editor/scene.cpp
+  src/editor/geometry.cpp
   src/editor/editor.cpp
   src/editor/editor_commands.cpp
+  src/editor/editor_transform_commands.cpp
   src/editor/mcp_server.cpp)
 target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_editor PUBLIC prism_kernel prism_city PRIVATE prism_warnings)
@@ -78,7 +80,8 @@ prism_add_shaders(prism_ui_shaders SHADERS
   imgui=shaders/imgui.wgsl)
 add_library(prism_ui STATIC
   src/ui/imgui_renderer.cpp
-  src/ui/editor_ui.cpp)
+  src/ui/editor_ui.cpp
+  src/ui/viewport.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)
 

@@ -1,15 +1,20 @@
-// 뷰어의 에디터 화면 층: ImGui 컨텍스트, 글꼴, RHI 그리개, EditorUi를 묶는다.
+// 뷰어의 에디터 화면 층: ImGui 컨텍스트, 글꼴, RHI 그리개, EditorUi(패널), Viewport(3D 뷰 조작), 노드 그리기를 묶는다.
 // 네이티브(SDL3)와 웹(캔버스)이 같은 코드를 쓴다. 앱은 입력만 ImGuiIO에 넣고
-// begin_frame → (도시 그리기) → render 순서로 부른다.
+// begin_frame → draw_scene → render 순서로 부른다. 카메라 조작도 모두 이 안(Viewport)에서 한다.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 
+#include "city_renderer.hpp"
+#include "node_renderer.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/ui/editor_ui.hpp"
 #include "prism/ui/imgui_renderer.hpp"
+#include "prism/ui/view_camera.hpp"
+#include "prism/ui/viewport.hpp"
 
 namespace prism::viewer {
 
@@ -20,25 +25,41 @@ public:
   EditorView(const EditorView&) = delete;
   EditorView& operator=(const EditorView&) = delete;
 
-  // ImGui 컨텍스트를 만들고 글꼴·그리개를 준비한다. font_paths가 비면 운영체제 기본 글꼴을 찾는다.
-  bool init(gpu::Device& device, editor::Editor& editor, std::string* error = nullptr);
-  // 창의 논리 크기, 픽셀 비율, 지난 프레임부터 흐른 시간(초). 이 안에서 NewFrame과 UI 그리기를 한다.
+  // ImGui 컨텍스트를 만들고 글꼴·그리개를 준비한다. camera는 3D 뷰 카메라(앱의 뷰어 명령과 같이 쓴다),
+  // origin은 에디터 좌표 (0,0,0)의 월드 자리, city는 도시 그리개(화면 저장에도 쓴다).
+  bool init(gpu::Device& device, editor::Editor& editor, ui::ViewCamera& camera, DVec3 origin,
+            scene::CityRenderer& city, std::string* error = nullptr);
+  // 창의 논리 크기, 픽셀 비율, 지난 프레임부터 흐른 시간(초). 이 안에서 NewFrame, 패널, 3D 뷰 입력을 한다.
   void begin_frame(float width, float height, float pixel_ratio, float dt);
+  // 도시와 노드를 3D 뷰 자리에 맞춰 targets에 그린다 (뷰 밖은 하늘).
+  void draw_scene(scene::RenderTargets& targets);
   // UI를 target 위에 겹쳐 그린다 (target 크기는 width×pixel_ratio).
   bool render(gpu::TextureHandle target);
   void shutdown();
 
   ui::EditorUi& ui() { return *ui_; }
-  // 마우스·키보드를 UI가 쓰는지 (아니면 카메라가 받는다)
-  bool wants_mouse() const;
+  ui::Viewport& viewport() { return *viewport_; }
   bool wants_text() const;
   const std::string& font() const { return font_; }
   const std::string& error() const { return error_; }
 
+  // 화면 저장 PNG를 다 쓴 뒤 부른다 (웹은 여기서 내려받기를 띄운다)
+  std::function<void(const std::string& path)> on_saved;
+
 private:
+  bool screenshot(int width, int height, const std::string& path, std::string* error);
+
+  gpu::Device* device_ = nullptr;
+  editor::Editor* editor_ = nullptr;
+  scene::CityRenderer* city_ = nullptr;
   ImGuiContext* context_ = nullptr;
   std::unique_ptr<ui::ImGuiRenderer> renderer_;
   std::unique_ptr<ui::EditorUi> ui_;
+  std::unique_ptr<ui::Viewport> viewport_;
+  NodeRenderer nodes_;
+  scene::RenderTargets shot_;
+  bool shot_busy_ = false;
+  float width_ = 1, height_ = 1, ratio_ = 1;
   std::string font_;
   std::string error_;
 };

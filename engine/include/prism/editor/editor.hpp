@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include "prism/editor/scene.hpp"
+#include "prism/math.hpp"
 #include "prism/editor/schema.hpp"
 #include "prism/kernel/kernel.hpp"
 
@@ -158,6 +160,14 @@ public:
   // 키 → 명령 (없으면 빈 문자열)
   std::string command_for_key(std::string_view key) const;
   static std::string normalize_key(std::string_view key);  // 잘못된 꼴이면 빈 문자열
+  // 플러그인·앱 명령의 기본 키 (사용자 키맵이 덮어쓴다)
+  void set_default_keys(std::string command, std::vector<std::string> keys);
+
+  // --- 뷰포트가 채우는 도우미 ---
+  // (x, z)에서 from_y 아래로 처음 닿는 땅 높이. NaN이면 없음. 기본은 y = 0 평면. 노드는 따로 잰다.
+  std::function<double(double x, double z, double from_y)> ground_height;
+  // 3D 커서 (피벗 옮기기, 거리 재기의 기준점)
+  DVec3 cursor{0, 0, 0};
 
   // --- MCP ---
   struct McpState {

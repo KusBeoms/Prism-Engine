@@ -1,6 +1,10 @@
 // 에디터 화면 (Dear ImGui). editor_ui.hpp 머리말 참고.
 #include "prism/ui/editor_ui.hpp"
 
+#include "prism/editor/expr.hpp"
+#include "prism/editor/geometry.hpp"
+#include "prism/world/origin.hpp"
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -98,6 +102,59 @@ FieldEvents text_like(const char* id, const std::string& current, bool mixed, co
   return ev;
 }
 
+// 숫자 칸: 왼쪽 손잡이를 좌우로 끌면 값이 바뀌고(Shift 곱게, Ctrl 크게), 오른쪽 글 칸에는 값이나 식을 넣는다.
+// 식은 "+=2", "*2", "x/2+1", "=5", "pi/4"처럼 지금 값(x)에 대해 쓸 수 있다.
+bool number_input(const char* id, const char* grip, double* v, double speed, bool integer, double lo, double hi, bool mixed,
+                  float width, FieldEvents& ev) {
+  ImGui::PushID(id);
+  bool changed = false;
+  const ImGuiIO& io = ImGui::GetIO();
+  const float grip_w = ImGui::CalcTextSize(grip).x + ImGui::GetStyle().FramePadding.x * 2;
+  ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+  ImGui::Button(grip, {grip_w, 0});
+  ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("좌우로 끌어 바꾸기 (Shift 곱게, Ctrl 크게)");
+  ev.activated = ev.activated || ImGui::IsItemActivated();
+  ev.deactivated = ev.deactivated || ImGui::IsItemDeactivated();
+  if (ImGui::IsItemActive() && io.MouseDelta.x != 0) {
+    const double k = (io.KeyShift ? 0.1 : 1.0) * (io.KeyCtrl ? 10.0 : 1.0);
+    double nv = *v + double(io.MouseDelta.x) * speed * k;
+    if (integer) nv = std::round(nv);
+    *v = std::clamp(nv, lo, hi);
+    changed = true;
+  }
+  ImGui::SameLine(0, 1);
+  const ImGuiID key = ImGui::GetID("##text");
+  auto& d = drafts();
+  auto it = d.find(key);
+  char shown[64];
+  if (mixed) shown[0] = 0;
+  else std::snprintf(shown, sizeof shown, integer ? "%.0f" : "%.4g", *v);
+  std::string buf = it != d.end() ? it->second : std::string(shown);
+  ImGui::SetNextItemWidth(width > 0 ? std::max(20.0f, width - grip_w - 1) : -FLT_MIN);
+  const bool enter = input_string("##text", &buf, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll,
+                                  mixed ? "여러 값" : nullptr);
+  if (ImGui::IsItemActive()) d[key] = buf;
+  ev.activated = ev.activated || ImGui::IsItemActivated();
+  ev.deactivated = ev.deactivated || ImGui::IsItemDeactivated();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("값이나 식: +=2, *2, x/2, =5, pi/4");
+  if (enter || ImGui::IsItemDeactivatedAfterEdit()) {
+    if (auto r = editor::eval_number_expr(buf, *v)) {
+      double nv = integer ? std::round(*r) : *r;
+      *v = std::clamp(nv, lo, hi);
+      changed = true;
+    }
+    d.erase(key);
+  } else if (ImGui::IsItemDeactivated()) {
+    d.erase(key);
+  }
+  ImGui::PopID();
+  return changed;
+}
+
 void help_marker(const std::string& text) {
   if (text.empty()) return;
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", text.c_str());
@@ -159,15 +216,11 @@ FieldEvents schema_field(const char* id, const Json& schema, Json& value, bool m
     if (schema["maximum"].is_num()) hi = schema["maximum"].as_num();
     if (schema["exclusiveMaximum"].is_num()) hi = schema["exclusiveMaximum"].as_num() - (integer ? 1.0 : 1e-6);
     const bool bounded = lo > -DBL_MAX && hi < DBL_MAX;
-    const float speed = integer ? 0.2f : bounded ? float((hi - lo) / 300.0) : float(std::max(0.01, std::abs(d) * 0.005));
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::DragScalar("##v", ImGuiDataType_Double, &d, speed, lo > -DBL_MAX ? &lo : nullptr,
-                          hi < DBL_MAX ? &hi : nullptr, mixed ? "여러 값" : integer ? "%.0f" : "%.3f",
-                          ImGuiSliderFlags_AlwaysClamp)) {
+    const double speed = integer ? 0.2 : bounded ? (hi - lo) / 300.0 : std::max(0.01, std::abs(d) * 0.005);
+    if (number_input("##v", "<>", &d, speed, integer, lo, hi, mixed, ImGui::GetContentRegionAvail().x, ev)) {
       value = integer ? std::round(d) : d;
       ev.changed = true;
     }
-    track();
   } else if (type == "string") {
     auto e = text_like("##v", value.is_str() ? value.as_str() : std::string(), mixed, [&](const std::string& s) {
       value = s;
@@ -176,6 +229,19 @@ FieldEvents schema_field(const char* id, const Json& schema, Json& value, bool m
     ev.changed = e.changed;
     ev.activated = e.activated;
     ev.deactivated = e.deactivated;
+  } else if (type == "array" && schema.str("x-widget") == "color") {
+    float c[3] = {0.8f, 0.8f, 0.8f};
+    if (value.is_arr())
+      for (size_t i = 0; i < 3 && i < value.size(); ++i)
+        if (value[i].is_num()) c[i] = float(value[i].as_num());
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::ColorEdit3("##v", c, ImGuiColorEditFlags_Float | (mixed ? ImGuiColorEditFlags_NoInputs : 0))) {
+      Json a = Json::array();
+      for (float x : c) a.push(double(std::clamp(x, 0.0f, 1.0f)));
+      value = std::move(a);
+      ev.changed = true;
+    }
+    track();
   } else if (type == "array" && (schema["items"]["type"].str("type") == "number" || schema["items"].str("type") == "number" ||
                                  schema["items"].str("type") == "integer") &&
              schema["minItems"].is_num() && schema["minItems"] == schema["maxItems"] && schema.num("minItems", 0) >= 2 &&
@@ -185,14 +251,23 @@ FieldEvents schema_field(const char* id, const Json& schema, Json& value, bool m
     if (value.is_arr())
       for (int i = 0; i < n && size_t(i) < value.size(); ++i)
         if (value[size_t(i)].is_num()) v[i] = value[size_t(i)].as_num();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::DragScalarN("##v", ImGuiDataType_Double, v, n, 0.05f, nullptr, nullptr, mixed ? "여러 값" : "%.3f")) {
+    const bool integer = schema["items"].str("type") == "integer";
+    static const char* kGrips[4] = {"X", "Y", "Z", "W"};
+    const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float each = (ImGui::GetContentRegionAvail().x - spacing * float(n - 1)) / float(n);
+    bool any = false;
+    for (int i = 0; i < n; ++i) {
+      if (i > 0) ImGui::SameLine(0, spacing);
+      const std::string sub = "##c" + std::to_string(i);
+      const double speed = std::max(0.01, std::abs(v[i]) * 0.005);
+      any = number_input(sub.c_str(), kGrips[i], &v[i], speed, integer, -DBL_MAX, DBL_MAX, mixed, each, ev) || any;
+    }
+    if (any) {
       Json a = Json::array();
-      for (int i = 0; i < n; ++i) a.push(schema["items"].str("type") == "integer" ? std::round(v[i]) : v[i]);
+      for (int i = 0; i < n; ++i) a.push(integer ? std::round(v[i]) : v[i]);
       value = std::move(a);
       ev.changed = true;
     }
-    track();
   } else if (type == "array" && schema["items"].str("type") == "string") {
     std::string joined;
     if (value.is_arr())
@@ -602,6 +677,7 @@ void EditorUi::handle_shortcuts() {
       return;
     }
     if (popup) continue;  // 창이 떠 있으면 그 창이 키를 쓴다
+    if (key_filter && key_filter(name)) continue;  // 3D 뷰가 먼저 쓴 키 (G/R/S 중 축·숫자, 날기, 책갈피)
     press_key(name);
   }
 }
@@ -671,7 +747,8 @@ void EditorUi::draw() {
   const bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
   view_hovered_ = view_.contains(io.MousePos.x, io.MousePos.y) &&
                   !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !any_popup;
-  if (view_hovered_ && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && io.MouseDragMaxDistanceSqr[1] < 16.0f) {
+  if (view_hovered_ && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && io.MouseDragMaxDistanceSqr[1] < 16.0f &&
+      !io.KeyShift && !(busy && busy())) {
     context_open_ = true;
     context_cmds_ = ed_.run("context.commands", Json::object());
     ImGui::OpenPopup("##context");
@@ -902,6 +979,7 @@ void EditorUi::draw_inspector() {
       }
       ImGui::EndTable();
     }
+    if (open && cname == "transform") draw_transform_extras(info);
     ImGui::PopID();
   }
   if (info["partial"].size() > 0) {
@@ -937,6 +1015,45 @@ void EditorUi::draw_inspector() {
     }
     if (shown == 0) ImGui::TextColored(kDim, "맞는 컴포넌트가 없음");
   }
+}
+
+// 변형 컴포넌트 아래: 기본값으로 버튼과 셀 번호·셀 안 좌표·월드 좌표 줄
+void EditorUi::draw_transform_extras(const Json& info) {
+  auto reset = [&](const char* label, const char* part, const char* tip) {
+    if (ImGui::SmallButton(label)) {
+      Json a = Json::object();
+      Json parts = Json::array();
+      if (std::strcmp(part, "all") == 0) {
+        parts.push("position");
+        parts.push("rotation");
+        parts.push("scale");
+      } else {
+        parts.push(part);
+      }
+      a.set("parts", std::move(parts));
+      run("transform.reset", a);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+  };
+  ImGui::TextColored(kDim, "기본값으로");
+  ImGui::SameLine();
+  reset("위치", "position", "위치를 0으로 (Alt+G)");
+  ImGui::SameLine();
+  reset("회전", "rotation", "회전을 0으로 (Alt+R)");
+  ImGui::SameLine();
+  reset("크기", "scale", "크기를 1로 (Alt+S)");
+  ImGui::SameLine();
+  reset("모두", "all", "위치·회전·크기 모두");
+  // 맨 마지막에 고른 노드의 월드 자리
+  const Json& ids = info["ids"];
+  if (!ids.is_arr() || ids.size() == 0) return;
+  const NodeId id = NodeId(ids[ids.size() - 1].as_num());
+  if (!ed_.scene().get(id)) return;
+  const DVec3 w = editor::node_world(ed_.scene(), id).t + world_origin;
+  const CellPos c = to_cell(w.x, w.z);
+  ImGui::TextColored(kDim, "셀 %s · 셀 안 %.2f, %.2f", cell_key(c.cx, c.cz).c_str(), c.x, c.z);
+  ImGui::TextColored(kDim, "월드 %.2f, %.2f, %.2f", w.x, w.y, w.z);
+  if (ids.size() > 1) ImGui::TextColored(kDim, "(마지막에 고른 것 기준)");
 }
 
 void EditorUi::draw_bottom() {
@@ -1170,7 +1287,7 @@ void EditorUi::draw_settings() {
     ImGui::TableSetupColumn("이름", ImGuiTableColumnFlags_WidthFixed, 150.0f);
     ImGui::TableSetupColumn("값");
     for (auto& [k, ps] : members(r["schema"]["properties"])) {
-      if (k == "keymap") continue;
+      if (k == "keymap" || ps.flag("x-hidden", false)) continue;
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(ps.str("title", k).c_str());

@@ -61,7 +61,7 @@ TEST_CASE("뷰어 명령: 카메라 읽기·바꾸기·되돌리기") {
 
   Json reset = call("viewer.camera.reset", "{}");
   CHECK(reset.flag("ok", false));
-  CHECK_EQ(state.orbit.yaw, prism::scene::OrbitCamera{}.yaw);
+  CHECK_EQ(state.orbit.yaw, prism::ui::ViewCamera{}.yaw);
 }
 
 TEST_CASE("뷰어 명령: 잘못된 인자는 오류로, 상태는 그대로") {

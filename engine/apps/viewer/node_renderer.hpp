@@ -1,0 +1,47 @@
+// 에디터 장면 노드(상자·구·원기둥… 메시, 광원·카메라 표시)를 도시와 같은 패스에 그린다.
+// 도형마다 정점 버퍼 하나를 GPU에 올려 두고, 노드마다 유니폼 칸(256바이트) 하나를 쓴다.
+// 위치는 카메라 상대(model_relative)라 도시가 원점에서 수천 km 떨어져 있어도 떨리지 않는다.
+#pragma once
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "city_renderer.hpp"
+#include "prism/editor/editor.hpp"
+#include "prism/gpu/device.hpp"
+
+namespace prism::viewer {
+
+struct NodeDrawOptions {
+  DVec3 origin{0, 0, 0};  // 에디터 좌표 (0,0,0)의 월드 자리
+  int mode = 0;           // 0 빛, 1 빛 없이, 2 선, 3 법선
+  std::function<bool(editor::NodeId)> visible;  // 비면 모두
+  bool clip = false;
+  gpu::Rect clip_rect;
+};
+
+class NodeRenderer {
+public:
+  bool init(gpu::Device& device, std::string* error = nullptr);
+  void shutdown(gpu::Device& device);
+  // 노드 그리기 목록을 만들고 유니폼을 올린다. 돌려준 목록은 CityRenderer::draw의 extra로 넘긴다.
+  std::vector<gpu::Draw> prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera, float aspect,
+                                 const NodeDrawOptions& options);
+
+private:
+  struct Shape {
+    gpu::BufferHandle vertices;
+    uint32_t count = 0;
+  };
+  const Shape* shape(gpu::Device& device, const std::string& name);
+
+  gpu::PipelineHandle pipeline_;
+  gpu::BufferHandle uniforms_;
+  size_t capacity_ = 0;  // 유니폼 칸 수
+  std::map<std::string, Shape> shapes_;
+  std::vector<uint8_t> staging_;
+};
+
+}  // namespace prism::viewer

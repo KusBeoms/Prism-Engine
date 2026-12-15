@@ -19,7 +19,7 @@ std::string num(double v) {
   return buf;
 }
 
-std::string camera_json(const scene::OrbitCamera& o) {
+std::string camera_json(const ui::ViewCamera& o) {
   return "{\"yaw\":" + num(o.yaw) + ",\"pitch\":" + num(o.pitch) + ",\"distance\":" + num(o.distance) +
          ",\"target\":[" + num(o.target.x) + "," + num(o.target.y) + "," + num(o.target.z) + "],\"fov\":" +
          num(o.fov_deg) + "}";
@@ -39,7 +39,7 @@ int32_t camera_set(void* user, const char* args, PrismCommandCtx* ctx) {
     detail::command_error(ctx, "인자가 JSON 객체가 아님");
     return 1;
   }
-  scene::OrbitCamera o = s->orbit;
+  ui::ViewCamera o = s->orbit;
   auto number = [&](const char* key, double lo, double hi, double& out) -> bool {
     const Json& v = a[key];
     if (v.is_null()) return true;
@@ -71,7 +71,7 @@ int32_t camera_set(void* user, const char* args, PrismCommandCtx* ctx) {
 
 int32_t camera_reset(void* user, const char*, PrismCommandCtx* ctx) {
   auto* s = static_cast<ViewerState*>(user);
-  s->orbit = scene::OrbitCamera{};
+  s->orbit = ui::ViewCamera{};
   detail::command_result(ctx, camera_json(s->orbit).c_str());
   return 0;
 }

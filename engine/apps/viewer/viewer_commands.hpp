@@ -8,11 +8,12 @@
 
 #include "city_renderer.hpp"
 #include "prism/kernel/kernel.hpp"
+#include "prism/ui/view_camera.hpp"
 
 namespace prism::viewer {
 
 struct ViewerState {
-  scene::OrbitCamera orbit;
+  ui::ViewCamera orbit;  // 3D 뷰 카메라 (에디터 뷰와 같은 것)
   scene::CityRenderer* city = nullptr;
   uint32_t width = 0, height = 0;  // 마지막으로 그린 크기(픽셀)
   uint64_t frames = 0;

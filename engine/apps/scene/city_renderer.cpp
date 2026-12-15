@@ -27,7 +27,6 @@ gpu::PipelineDesc mesh_pipeline_desc() {
 
 namespace {
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
-const Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
 }  // namespace
 
 Camera OrbitCamera::camera() const {
@@ -75,20 +74,29 @@ bool CityRenderer::init(gpu::Device& device, std::string* error) {
 }
 
 void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width,
-                        uint32_t height, const Camera& cam) {
+                        uint32_t height, const Camera& cam, const CityDrawOptions& options,
+                        std::span<const gpu::Draw> extra) {
   const float aspect = float(width) / float(std::max<uint32_t>(height, 1));
-  MeshUniforms u{cam.view_proj(aspect), cam.model_relative(kCityBase), kCitySun, {1, 1, 1, 0.6f}};
+  MeshUniforms u{cam.view_proj(aspect), cam.model_relative(kCityBase), kCitySun, {1, 1, 1, 0.6f},
+                 {float(options.mode), 0, 0, 0}};
   device.write_buffer(uniforms_, 0, gpu::as_bytes(u));
-  gpu::Draw d;
-  d.pipeline = pipeline_;
-  d.vertices = vertices_;
-  d.count = uint32_t(mesh_.triangles.size());
-  d.uniforms = uniforms_;
+  std::vector<gpu::Draw> draws;
+  if (options.city) {
+    gpu::Draw d;
+    d.pipeline = pipeline_;
+    d.vertices = vertices_;
+    d.count = uint32_t(mesh_.triangles.size());
+    d.uniforms = uniforms_;
+    d.clip = options.clip;
+    d.clip_rect = options.clip_rect;
+    draws.push_back(d);
+  }
+  draws.insert(draws.end(), extra.begin(), extra.end());
   gpu::PassDesc pass;
   pass.color = color;
   pass.depth = depth;
   for (int i = 0; i < 4; ++i) pass.clear[i] = kSkyClear[i];
-  device.render(pass, std::span(&d, 1));
+  device.render(pass, draws);
 }
 
 bool RenderTargets::ensure(gpu::Device& device, uint32_t w, uint32_t h) {
