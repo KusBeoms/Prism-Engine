@@ -22,6 +22,14 @@
 namespace prism::editor {
 namespace fs = std::filesystem;
 namespace {
+// 같은 파일인가: 윈도우의 \\ 와 / 차이, ./ 같은 꼴을 맞춰 본다.
+bool same_file(const std::string& a, const std::string& b) {
+  if (a == b) return true;
+  std::error_code ec;
+  if (std::filesystem::equivalent(a, b, ec) && !ec) return true;
+  return std::filesystem::path(a).lexically_normal().generic_string() ==
+         std::filesystem::path(b).lexically_normal().generic_string();
+}
 
 using Out = Editor::Impl::Out;
 Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
@@ -416,7 +424,7 @@ void Editor::Impl::register_file_commands() {
         const std::string path = a.str("path");
         // 이미 연 파일이면 그 씬으로
         for (auto& [name, f] : files)
-          if (f.path == path && E.scene(name)) {
+          if (same_file(f.path, path) && E.scene(name)) {
             E.active_ = name;
             E.selection_.clear();
             Json r = Json::object();
