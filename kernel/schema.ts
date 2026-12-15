@@ -55,8 +55,10 @@ function check(s: JsonSchema, v: unknown, path: string, out: string[]): void {
     case 'object': {
       if (typeof v !== 'object' || v === null || Array.isArray(v)) { out.push(`${path}: 객체가 아님`); return; }
       const obj = v as Record<string, unknown>;
-      for (const key of s.required ?? []) if (!(key in obj)) out.push(`${path}.${key}: 필수 값이 없음`);
+      // undefined는 JSON으로 보내면 사라지는 값이라 없는 것으로 본다.
+      for (const key of s.required ?? []) if (obj[key] === undefined) out.push(`${path}.${key}: 필수 값이 없음`);
       for (const [key, val] of Object.entries(obj)) {
+        if (val === undefined) continue;
         const prop = s.properties[key];
         if (prop) check(prop, val, `${path}.${key}`, out);
         else if (s.additionalProperties === false) out.push(`${path}.${key}: 모르는 값`);

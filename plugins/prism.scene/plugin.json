@@ -1,0 +1,42 @@
+{
+  "name": "prism.scene",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "장면 트리 읽기, 물체 만들기·옮기기·지우기, 카메라 두기, 화면 캡처",
+  "dependsOn": {},
+  "components": [],
+  "systems": [],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "scene.list",
+    "scene.get",
+    "object.create",
+    "object.transform",
+    "object.setVisible",
+    "object.delete",
+    "camera.get",
+    "camera.set",
+    "render.screenshot"
+  ],
+  "editorPanels": [
+    "scene.tree"
+  ],
+  "mcpTools": [
+    "scene_list",
+    "scene_get",
+    "object_create",
+    "object_transform",
+    "object_setVisible",
+    "object_delete",
+    "camera_get",
+    "camera_set",
+    "render_screenshot"
+  ]
+}
