@@ -10,9 +10,14 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm test && npm run plugins:json -- --check",
     "mcp": "node mcp/server.mjs",
-    "plugins:json": "vite-node tools/gen-plugin-json.mjs"
+    "plugins:json": "vite-node tools/gen-plugin-json.mjs",
+    "dev": "vite --config demo/vite.config.mjs",
+    "build:demo": "vite build --config demo/vite.config.mjs",
+    "preview:demo": "vite preview --config demo/vite.config.mjs",
+    "test:browser": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "happy-dom": "^15.11.7",
     "three": "^0.187.0",
     "three-r128": "npm:three@^0.128.0",

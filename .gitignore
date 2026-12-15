@@ -3,3 +3,6 @@ node_modules/
 coverage/
 bench-results/
 *.log
+dist-demo/
+test-results/
+playwright-report/

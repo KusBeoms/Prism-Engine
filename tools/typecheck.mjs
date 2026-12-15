@@ -8,7 +8,7 @@ import {dirname, join} from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 mkdirSync(join(root, '.typecheck'), {recursive: true});
 writeFileSync(join(root, '.typecheck', 'globals.d.ts'),
-  '// tools/typecheck.mjs가 만든 파일. 저장소에 올리지 않는다.\ndeclare const THREE: any;\n');
+  '// tools/typecheck.mjs가 만든 파일. 저장소에 올리지 않는다.\ndeclare const THREE: any;\ndeclare module \'three\';\ndeclare module \'three-r128\';\n');
 const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 const r = spawnSync(process.execPath, [tsc, '-p', join(root, 'tsconfig.json')], {stdio: 'inherit'});
 process.exit(r.status ?? 1);
