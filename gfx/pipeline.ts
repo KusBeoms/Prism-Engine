@@ -1,7 +1,9 @@
 // 엔진 그래픽 파이프라인: 그림자 → 평면 반사 → 본 장면 → 블룸을 한 프레임 순서로 묶는다.
 // 게임 상태(G)를 읽지 않고 host 로 필요한 것만 받는다. 튜닝 값(시야·안개·노출)은 게임 어댑터가 정한다.
 import {createGraphicsMetrics} from './graphics-metrics.js';
-import {effects} from './graphics-effects.js';
+import {effects, post as postSettings} from './graphics-effects.js';
+import {createHdrPost} from './post/hdr-post.js';
+import {glowMat} from '../kit/merge.js';
 import {Q} from './quality.js';
 import {createGraphicsShadow} from './graphics-shadow.js';
 import {createGraphicsBloom} from './graphics-bloom.js';
@@ -27,7 +29,8 @@ export function createGraphicsPipeline(host: PipelineHost) {
   const metrics = createGraphicsMetrics(renderer);
   let shadows: ReturnType<typeof createGraphicsShadow> | null = null,
     bloom: ReturnType<typeof createGraphicsBloom> | null = null,
-    reflection: ReturnType<typeof createPlanarReflection> | null = null;
+    reflection: ReturnType<typeof createPlanarReflection> | null = null,
+    hdrPost: ReturnType<typeof createHdrPost> | null = null;
 
   /** 하늘이 태양 방향을 정한 직후 프레임당 1회 */
   function updateLighting(now: number) {
@@ -61,6 +64,19 @@ export function createGraphicsPipeline(host: PipelineHost) {
       if (selected) {u.uReflectionMap.value = reflected!.texture; u.uReflectionMatrix.value.copy(reflected!.matrix);}
       else u.uReflectionMap.value = null;
     }
+    if (effects.hdr && Q.postprocessing) {
+      // HDR 경로: 우리 후처리가 블룸·노출·톤매핑을 맡는다. 빛나는 재질은 HDR 값으로 키워 블룸이 잡게 한다.
+      if (bloom) {bloom.dispose(); bloom = null;}
+      if (!hdrPost) hdrPost = createHdrPost(renderer, metrics);
+      const glow = glowMat();
+      glow.color.setScalar(postSettings.glowBoost);
+      try {
+        metrics.measure('scene', () => hdrPost!.renderScene(scene, camera));
+      } finally {glow.color.setScalar(1);}
+      metrics.measure('postprocess', () => hdrPost!.finish(postSettings, performance.now(), Math.log2(Math.max(host.exposure, 1e-4))));
+      return;
+    }
+    if (hdrPost) {hdrPost.dispose(); hdrPost = null;}
     metrics.measure('scene', () => renderer.render(scene, camera));
     if (effects.bloom && Q.postprocessing) {
       if (!bloom) bloom = createGraphicsBloom(renderer, metrics);

@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 // requestAnimationFrame 안에서: engine.frame(now)
 ```
 
-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리.
+주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면.
 
 ## MCP로 에이전트 붙이기
 
@@ -52,7 +52,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 | 플러그인 | 도구 |
 |---|---|
 | 커널 | `history_undo`, `history_redo`, `history_list`, `profiler_get` 등 커널 명령 |
-| prism.gfx | `gfx_getEffects`, `gfx_setEffects`, `gfx_setQuality`, `gfx_setColorMode`, `gfx_metrics`, `gfx_furnace`(BRDF 백색로 검사) |
+| prism.gfx | `gfx_getEffects`, `gfx_setEffects`, `gfx_setQuality`, `gfx_setColorMode`, `gfx_metrics`, `gfx_furnace`(BRDF 백색로 검사), `gfx_getPost`, `gfx_setPost`(톤매핑·노출·블룸·FXAA) |
 | prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
 | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
 | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
@@ -65,6 +65,10 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 - `gfx/glsl/brdf.ts`(GLSL)와 `gfx/brdf.ts`(CPU)는 같은 식이다: GGX 분포, 높이 상관 Smith 가시성, Schlick 프레넬, Lambert 디퓨즈, DFG LUT를 쓴 다중 산란 에너지 보정. 브라우저 테스트가 둘의 값을 비교한다.
 - 재질은 팔레트 색마다 거칠기·금속도·반사율·발광을 정하는 표(`gfx/material-table.ts`)로 정한다. 지오메트리는 지금처럼 정점색으로 굽고, PrismMaterial이 정점색에서 팔레트 칸을 찾는다.
 - 에디터의 "재질" 탭이나 `material_set`으로 값을 바꾸면 다시 굽지 않고 바로 화면이 바뀐다.
+
+## 렌더링: HDR 후처리
+
+`?hdr=1`이나 `gfx_setEffects {hdr: true}`로 켠다. 장면을 반정밀(HalfFloat) 타깃에 선형으로 그리고, 13탭 다운샘플과 텐트 업샘플 블룸 사슬(최대 6단), 로그 휘도 64→1 축소와 시간 적응 자동 노출, 톤매핑(ACES, AgX, Khronos PBR Neutral, Reinhard), sRGB 변환, FXAA 순서로 마친다. 톤매핑 함수는 `gfx/post/tonemap.ts`에 GLSL과 CPU 두 벌이 있고, 브라우저 테스트가 둘의 값을 맞춘다. 설정은 `gfx_setPost`로 바꾸고 되돌릴 수 있다. 기본은 꺼져 있어 기존 화면은 그대로다.
 
 ## 검사
 
