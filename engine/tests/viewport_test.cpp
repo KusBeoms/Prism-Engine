@@ -638,6 +638,55 @@ TEST_CASE("3D 뷰 지형 도구: 끌어 올리고, 길 모드로 점을 찍어 �
   CHECK(f.vp->city_tool() == Viewport::CityTool::Off);
 }
 
+TEST_CASE("3D 뷰 지형 도구: 땅 층·풀나무·칠해 놓기를 끌어 칠하고 지우개로 걷는다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":200})");
+  f.camera.yaw = 0;
+  f.camera.pitch = 80;
+  f.camera.distance = 160;
+  f.camera.target = {0, 0, 0};
+  f.frame();
+  f.run("view.city", R"({"tool":"terrain"})");
+  const ImVec2 a = f.screen({-20, 0, 0}), b = f.screen({20, 0, 0});
+  auto edits = [&] { return f.run("terrain.edits"); };
+  // 땅 층
+  f.run("settings.set", R"({"terrain_mode":"layer","terrain_layer":"rock","terrain_radius":10})");
+  f.drag(a.x, a.y, b.x, b.y);
+  f.idle();
+  CHECK(edits()["edits"].size() == 1);
+  CHECK(edits()["edits"][0].str("layer") == "rock");
+  // 풀: 칠하면 심기고, 지우개로 같은 곳을 지나면 비워진다
+  f.run("settings.set", R"({"terrain_mode":"foliage","terrain_foliage":"grass","terrain_density":60})");
+  f.drag(a.x, a.y, b.x, b.y);
+  f.idle();
+  const double grass = edits().num("grass", 0);
+  CHECK(grass > 200);
+  f.run("settings.set", R"({"terrain_erase":true})");
+  f.drag(a.x, a.y, b.x, b.y);
+  f.idle();
+  CHECK(edits().num("grass", 0) < grass * 0.2);
+  // 칠해 놓기: 덤불을 놓고 지우개로 걷는다
+  f.run("settings.set", R"({"terrain_mode":"place","terrain_erase":false,"place_source":"bush","place_density":8})");
+  f.drag(a.x, a.y, b.x, b.y);
+  f.idle();
+  std::size_t painted = 0;
+  for (const auto& [id, n] : f.ed.scene().nodes())
+    if (n.components.has("painted")) ++painted;
+  CHECK(painted > 10);
+  f.run("settings.set", R"({"terrain_erase":true})");
+  f.drag(a.x, a.y, b.x, b.y);
+  f.idle();
+  painted = 0;
+  for (const auto& [id, n] : f.ed.scene().nodes())
+    if (n.components.has("painted")) ++painted;
+  CHECK(painted == 0);
+  f.run("edit.undo");
+  painted = 0;
+  for (const auto& [id, n] : f.ed.scene().nodes())
+    if (n.components.has("painted")) ++painted;
+  CHECK(painted > 10);
+}
+
 TEST_CASE("3D 뷰 광원 손잡이: 범위 점·원뿔 점·방향 화살표를 끌면 값이 바뀌고, 한 번 되돌리면 돌아온다") {
   Fixture f;
   const NodeId a = NodeId(f.run("scene.create", R"({"shape":"light","position":[0,2,0],"components":{"light":{"type":"spot","range":3,"cone_deg":40}}})")["id"].as_num());

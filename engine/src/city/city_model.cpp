@@ -165,7 +165,7 @@ bool CityModel::update(const Json& city, double cell) {
       source_ = std::make_unique<CitySource>(read_source(city, false));
       built_ = std::make_unique<CityBuildResult>(build_city(*source_));
       build_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-      mesh_ = preview_mesh(*built_);
+      mesh_ = preview_mesh(*built_, &source_json_["terrain"]);
       next = split_cells(mesh_, cell);
     }
   }

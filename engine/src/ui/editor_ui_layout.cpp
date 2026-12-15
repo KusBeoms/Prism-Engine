@@ -165,6 +165,8 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"길 폭", "Path width"}, {"깎는 비탈", "Cut slope"}, {"메우는 비탈", "Fill slope"},
       {"3D 뷰에서 끌거나(붓) 점을 찍고 Enter(길)", "Drag in the 3D view (brush) or click points and press Enter (path)"},
       {"높이 지도", "Heightmap"}, {"높이 지도 가져오기", "Import heightmap"}, {"지형 편집", "Terrain edits"},
+      {"땅 층", "Ground layer"}, {"심을 것", "Plant"}, {"놓을 것", "Place"}, {"밀도", "Density"}, {"지우개", "Eraser"},
+      {"노드 id", "Node id"}, {"고른 것으로", "Use selection"}, {" (상한에 닿음)", " (limit reached)"}, {"풀", "Grass"}, {"나무", "Trees"},
       {"가져오기", "Import"}, {"구역 규칙", "Zone rules"}, {"도로 따라 소품", "Props along roads"},
       {"성능", "Performance"}, {"셰이더", "Shaders"}, {"셰이더 오류", "shader error"}, {"예산", "Budget"}, {" · 예산을 넘음", " · over budget"},
       {"그리기 설정", "Rendering"}, {"품질", "Quality"}, {"낮음", "Low"}, {"보통", "Medium"}, {"높음", "High"}, {"웹", "Web"},

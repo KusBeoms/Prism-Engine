@@ -1,4 +1,5 @@
 // C3b 지형: 붓(올리기·내리기·평평하게·부드럽게), 길 따라 깎고 메우기, PNG·EXR·RAW 높이 지도, 목록·지우기·되돌리기.
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "prism/city/city_model.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/kernel/kernel.hpp"
 
@@ -243,4 +245,120 @@ TEST_CASE("terrain: PNG·EXR·RAW 높이 지도 가져오기") {
   CHECK(f.fails("terrain.import", R"({"path":")" + (dir / "bad.raw").generic_string() + R"("})"));
   CHECK(f.fails("terrain.import", R"({"path":")" + (dir / "missing.png").generic_string() + R"("})"));
   fs::remove_all(dir);
+}
+
+namespace {
+// 미리보기 메시에서 (x, z)에 가장 가까운 지형 꼭짓점의 색 (지형 삼각형이 맨 앞에 온다)
+std::array<float, 3> ground_color(Editor& ed, double x, double z) {
+  const auto& m = ed.city_model().mesh();
+  double best = 1e30;
+  std::array<float, 3> c{0, 0, 0};
+  for (const auto& v : m.triangles) {
+    if (std::fabs(v.ny) < 0.9) continue;
+    const double d = std::hypot(v.px - x, v.pz - z);
+    if (d < best) best = d, c = {v.r, v.g, v.b};
+    if (d < 1e-3) break;
+  }
+  return c;
+}
+}  // namespace
+
+TEST_CASE("terrain: 흙·풀·바위 층 칠하기와 지우기 (281)") {
+  Fx f;
+  const auto base = ground_color(f.ed, 0, 0);
+  Json r = f.run("terrain.paint", R"({"layer":"dirt","pts":[[0,0]],"radius":20,"strength":1})");
+  CHECK_EQ(r.str("id"), std::string("t-l-1"));
+  auto c = ground_color(f.ed, 0, 0);
+  CHECK(std::fabs(c[0] - 0.42f) < 0.01f && std::fabs(c[1] - 0.32f) < 0.01f && std::fabs(c[2] - 0.22f) < 0.01f);
+  // 반경 밖은 그대로
+  auto out = ground_color(f.ed, 60, 0);
+  CHECK(std::fabs(out[1] - base[1]) < 0.01f);
+  f.run("terrain.paint", R"({"layer":"rock","pts":[[0,0]],"radius":20,"strength":1})");
+  c = ground_color(f.ed, 0, 0);
+  CHECK(std::fabs(c[0] - 0.5f) < 0.01f && std::fabs(c[2] - 0.5f) < 0.01f);
+  f.run("terrain.paint", R"({"layer":"clear","pts":[[0,0]],"radius":20,"strength":1})");
+  c = ground_color(f.ed, 0, 0);
+  CHECK(std::fabs(c[1] - base[1]) < 0.01f);
+  // 목록에 paint로 나오고, 지우기·되돌리기가 된다
+  Json list = f.run("terrain.edits")["edits"];
+  CHECK_EQ(list.size(), size_t(3));
+  CHECK_EQ(list[0].str("kind"), std::string("paint"));
+  CHECK_EQ(list[0].str("layer"), std::string("dirt"));
+  f.run("terrain.edit.remove", R"({"id":"t-l-3"})");
+  c = ground_color(f.ed, 0, 0);
+  CHECK(std::fabs(c[0] - 0.5f) < 0.01f);
+  CHECK(f.ed.undo());
+  CHECK(std::fabs(ground_color(f.ed, 0, 0)[1] - base[1]) < 0.01f);
+  CHECK(f.fails("terrain.paint", R"({"layer":"lava","pts":[[0,0]]})"));
+  CHECK(f.fails("terrain.paint", R"({"pts":[[0,0]],"strength":2})"));
+}
+
+TEST_CASE("terrain: 풀·나무 밀도 칠하기, 지우개, 같은 곳 다시 칠하기 (283)") {
+  Fx f;
+  f.run("terrain.foliage", R"({"kind":"grass","pts":[[0,0]],"radius":20,"density":50})");
+  Json e = f.run("terrain.edits");
+  const double grass = e.num("grass", 0);
+  CHECK(grass > 450 && grass < 800);  // 1257m² × 0.5 ≈ 630
+  CHECK_EQ(e["edits"][0].str("kind"), std::string("foliage"));
+  CHECK_EQ(e["edits"][0].str("plant"), std::string("grass"));
+  // 같은 곳을 같은 밀도로 다시 칠해도 그대로
+  f.run("terrain.foliage", R"({"kind":"grass","pts":[[0,0]],"radius":20,"density":50})");
+  CHECK_EQ(f.run("terrain.edits").num("grass", 0), grass);
+  // 지우개는 가운데를 비운다
+  f.run("terrain.foliage", R"({"kind":"grass","pts":[[0,0]],"radius":10,"erase":true})");
+  const double after = f.run("terrain.edits").num("grass", 0);
+  CHECK(after < grass - 100);  // 314m² × 0.5 ≈ 157 빠진다
+  CHECK(after > 200);
+  // 나무는 4m 칸에 하나까지
+  f.run("terrain.foliage", R"({"kind":"tree","pts":[[-60,-60],[60,60]],"radius":10,"density":100})");
+  const double trees = f.run("terrain.edits").num("trees", 0);
+  CHECK(trees > 100 && trees < 300);
+  CHECK_EQ(double(f.ed.city_model().mesh().painted_trees), trees);
+  // 되돌리면 나무가 사라지고 풀은 그대로
+  CHECK(f.ed.undo());
+  CHECK_EQ(f.run("terrain.edits").num("trees", 0), 0.0);
+  CHECK_EQ(f.run("terrain.edits").num("grass", 0), after);
+  CHECK(f.fails("terrain.foliage", R"({"kind":"cactus","pts":[[0,0]]})"));
+  CHECK(f.fails("terrain.foliage", R"({"pts":[[0,0]],"density":500})"));
+}
+
+TEST_CASE("place: 칠해 놓기와 지우개, 겹치지 않기, 노드 놓기 (144)") {
+  Fx f;
+  f.run("terrain.brush", R"({"mode":"raise","pts":[[0,0]],"radius":60,"strength":4})");
+  Json r = f.run("place.paint", R"({"pts":[[0,0]],"radius":15,"density":4,"source":"tree"})");
+  const double placed = r.num("placed", 0);
+  CHECK(placed > 15 && placed < 45);  // 707m² / 25m²
+  const auto layer = prism::editor::NodeId(r.num("layer", 0));
+  const auto* ln = f.ed.scene().get(layer);
+  CHECK(ln != nullptr);
+  CHECK_EQ(double(ln->children.size()), placed);
+  // 나무는 줄기 + 잎, 땅 높이에 선다
+  const auto* t0 = f.ed.scene().get(ln->children[0]);
+  CHECK_EQ(t0->children.size(), size_t(1));
+  CHECK_EQ(t0->components["painted"].str("brush"), std::string("tree"));
+  const auto& pos = t0->components["transform"]["position"];
+  CHECK(std::fabs(pos[1].as_num() - f.y(pos[0].as_num(), pos[2].as_num())) < 0.01);
+  CHECK(pos[1].as_num() > 1);
+  // 같은 곳을 다시 칠하면 빈자리가 없어 놓지 않는다
+  CHECK_EQ(f.run("place.paint", R"({"pts":[[0,0]],"radius":15,"density":4,"source":"tree"})").num("placed", -1), 0.0);
+  // 덤불은 다른 붓이라 따로 놓인다
+  const double bushes = f.run("place.paint", R"({"pts":[[0,0]],"radius":15,"density":4,"source":"bush"})").num("placed", 0);
+  CHECK(bushes > 15);
+  // 나무 지우개는 나무만 걷는다
+  const double gone = f.run("place.paint", R"({"pts":[[0,0]],"radius":8,"source":"tree","erase":true})").num("removed", 0);
+  CHECK(gone > 2);
+  CHECK_EQ(double(f.ed.scene().get(layer)->children.size()), placed + bushes - gone);
+  CHECK(f.ed.undo());
+  CHECK_EQ(double(f.ed.scene().get(layer)->children.size()), placed + bushes);
+  // 고른 노드를 놓으면 아래까지 복사된다
+  Json box = f.run("scene.create", R"({"shape":"box","name":"기둥"})");
+  const auto bid = prism::editor::NodeId(box.num("id", 0));
+  f.run("scene.create", R"({"shape":"sphere","parent":)" + std::to_string(bid) + "}");
+  Json n = f.run("place.paint", R"({"pts":[[60,60]],"radius":10,"density":2,"source":"node","node":)" + std::to_string(bid) + "}");
+  CHECK(n.num("placed", 0) >= 3);
+  const auto* copy = f.ed.scene().get(prism::editor::NodeId(n["ids"][0].as_num()));
+  CHECK_EQ(copy->name, std::string("기둥"));
+  CHECK_EQ(copy->children.size(), size_t(1));
+  CHECK_EQ(copy->components["painted"].str("brush"), "node:" + std::to_string(bid));
+  CHECK(f.fails("place.paint", R"({"pts":[[0,0]],"source":"node","node":99999})"));
 }

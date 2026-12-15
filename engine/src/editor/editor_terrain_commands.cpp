@@ -4,7 +4,9 @@
 // terrain.brush        올리기·내리기·평평하게·부드럽게 붓 한 획                 [280]
 // terrain.path         길을 따라 평평한 길을 내고 둘레를 깎고 메운다             [284]
 // terrain.import       PNG·EXR·RAW 높이 지도를 격자로 가져온다                   [282]
-// terrain.edits        지형 편집 목록 (붓·길·평지)
+// terrain.paint        흙·풀·바위 층을 붓으로 칠한다                            [281]
+// terrain.foliage      풀·나무를 밀도로 칠한다 (지우개 포함)                      [283]
+// terrain.edits        지형 편집 목록 (붓·길·평지·층·풀나무)
 // terrain.edit.remove  편집 하나 지우기
 // terrain.height       한 점의 땅 높이 (모든 편집과 도로가 깎은 뒤)
 #include <algorithm>
@@ -15,6 +17,8 @@
 
 #include "editor_impl.hpp"
 #include "prism/city/city_model.hpp"
+#include "prism/city/ground_cover.hpp"
+#include "prism/city/preview_mesh.hpp"
 #include "prism/city/terrain.hpp"
 #include "prism/city/validate.hpp"
 #include "prism/image/image.hpp"
@@ -92,6 +96,9 @@ Json edit_json(const Json& e) {
   if (e["x"].is_num() && e["z"].is_num()) j.set("at", pt(e["x"].as_num(), e["z"].as_num()));
   else if (e["pts"].is_arr() && e["pts"].size() > 0) j.set("at", e["pts"][0]);
   if (e["roadId"].is_str()) j.set("road", e.str("roadId"));
+  if (e["layer"].is_str()) j.set("layer", e.str("layer"));
+  if (e["density"].is_num()) j.set("density", e["density"].as_num());
+  if (e["erase"].is_bool()) j.set("erase", e["erase"].as_bool());
   return j;
 }
 
@@ -278,6 +285,68 @@ void Editor::Impl::register_terrain_commands() {
         return commit(std::move(c), "지형: 길 깎고 메우기", std::move(r));
       });
 
+  // ---------------- 땅 층 칠하기 (281) ----------------
+  static const std::string paint_schema = schema("땅 층 칠하기",
+      std::string(R"J("required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
+          "layer":{"type":"string","enum":["dirt","grass","rock","clear"],"default":"grass","title":"층 (흙·풀·바위·지우기)"},
+          "radius":{"type":"number","minimum":0.5,"maximum":200,"default":10,"title":"반경(m)"},
+          "strength":{"type":"number","minimum":0,"maximum":1,"default":0.6,"title":"세기 (0..1)"}})J");
+  def("terrain.paint", "흙(dirt)·풀(grass)·바위(rock) 층을 붓으로 칠한다. 획 가운데일수록 세게 덮고, "
+      "clear는 칠한 층을 걷어 높이에 따른 바탕색으로 돌린다",
+      paint_schema.c_str(), [current, commit](const Json& a) {
+        Json c = current();
+        Json pts;
+        if (!read_pts(a["pts"], &pts, 1)) return err("점 [x, z]가 하나 이상 있어야 한다");
+        const std::string layer = a.str("layer", "grass");
+        Json& t = slot(c, "terrain", false);
+        Json& list = slot(t, "paint", true);
+        const std::string id = fresh_id(list, "t-l-");
+        Json e = Json::object();
+        e.set("id", id);
+        e.set("layer", layer);
+        e.set("r", r2(a.num("radius", 10)));
+        e.set("strength", r2(std::clamp(a.num("strength", 0.6), 0.0, 1.0)));
+        e.set("pts", std::move(pts));
+        list.push(std::move(e));
+        Json r = Json::object();
+        r.set("id", id);
+        static const std::map<std::string, std::string> names = {
+            {"dirt", "흙"}, {"grass", "풀"}, {"rock", "바위"}, {"clear", "층 지우기"}};
+        return commit(std::move(c), "지형: " + names.at(layer) + " 칠하기", std::move(r));
+      });
+
+  // ---------------- 풀·나무 밀도 칠하기 (283) ----------------
+  static const std::string foliage_schema = schema("풀·나무 칠하기",
+      std::string(R"J("required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
+          "kind":{"type":"string","enum":["grass","tree"],"default":"grass","title":"풀 / 나무"},
+          "radius":{"type":"number","minimum":0.5,"maximum":200,"default":10,"title":"반경(m)"},
+          "density":{"type":"number","minimum":0,"maximum":100,"default":40,"title":"밀도 (100m²마다 그루 수)"},
+          "erase":{"type":"boolean","default":false,"title":"지우개 (획 안의 풀·나무를 뺀다)"}})J");
+  def("terrain.foliage", "풀이나 나무를 밀도로 칠한다. 획이 지난 곳에 100m²마다 density 그루쯤 심고 "
+      "(같은 곳을 다시 칠하면 새 밀도로 바뀐다), erase는 그 자리를 비운다. 도로와 건물 자리는 비운다",
+      foliage_schema.c_str(), [current, commit](const Json& a) {
+        Json c = current();
+        Json pts;
+        if (!read_pts(a["pts"], &pts, 1)) return err("점 [x, z]가 하나 이상 있어야 한다");
+        const std::string kind = a.str("kind", "grass");
+        const bool erase = a.flag("erase", false);
+        Json& t = slot(c, "terrain", false);
+        Json& list = slot(t, "foliage", true);
+        const std::string id = fresh_id(list, "t-f-");
+        Json e = Json::object();
+        e.set("id", id);
+        e.set("kind", kind);
+        e.set("r", r2(a.num("radius", 10)));
+        e.set("density", r2(std::clamp(a.num("density", 40), 0.0, 100.0)));
+        if (erase) e.set("erase", true);
+        e.set("pts", std::move(pts));
+        list.push(std::move(e));
+        Json r = Json::object();
+        r.set("id", id);
+        return commit(std::move(c), std::string("지형: ") + (kind == "tree" ? "나무" : "풀") + (erase ? " 지우기" : " 칠하기"),
+                      std::move(r));
+      });
+
   // ---------------- 높이 지도 가져오기 ----------------
   static const std::string import_schema = schema("높이 지도 가져오기",
       R"J("required":["path"],"properties":{"path":{"type":"string","title":"파일 (PNG·EXR·RAW·JPEG·TGA·HDR)"},
@@ -355,12 +424,24 @@ void Editor::Impl::register_terrain_commands() {
       });
 
   // ---------------- 목록·지우기·높이 ----------------
-  def("terrain.edits", "지형 편집 목록: 평지(pad)·도로 깎기(corridor)·붓(brush)·길(path)",
+  def("terrain.edits", "지형 편집 목록: 평지(pad)·도로 깎기(corridor)·붓(brush)·길(path)·층 칠하기(paint)·풀나무(foliage). "
+      "grass·trees는 지금 심긴 칠한 풀 포기·나무 수",
       R"J({"type":"object","title":"지형 편집 목록","x-readonly":true,"x-group":"terrain","additionalProperties":false,"properties":{}})J",
-      [current](const Json&) {
+      [&E, current](const Json&) {
         const Json c = current();
         Json list = Json::array();
         for (const auto& e : items(c["terrain"]["edits"])) list.push(edit_json(e));
+        for (const auto& e : items(c["terrain"]["paint"])) {
+          Json j = edit_json(e);
+          j.set("kind", "paint");
+          list.push(std::move(j));
+        }
+        for (const auto& e : items(c["terrain"]["foliage"])) {
+          Json j = edit_json(e);
+          j.set("kind", "foliage");
+          j.set("plant", e.str("kind"));
+          list.push(std::move(j));
+        }
         const Json& g = c["terrain"]["grid"];
         Json r = Json::object();
         r.set("edits", std::move(list));
@@ -370,22 +451,29 @@ void Editor::Impl::register_terrain_commands() {
         r.set("grid", std::move(size));
         r.set("origin", pt(g.num("x0", 0), g.num("z0", 0)));
         r.set("cell", g.num("cell", 5));
+        const auto& mesh = E.city_model().mesh();
+        r.set("grass", mesh.grass);
+        r.set("trees", mesh.painted_trees);
+        if (mesh.foliage_capped) r.set("capped", true);
         return ok(std::move(r));
       });
   static const std::string remove_schema = schema("지형 편집 지우기",
       R"J("required":["id"],"properties":{"id":{"type":"string","title":"편집 id"}})J");
-  def("terrain.edit.remove", "지형 편집 하나를 지운다 (붓·길·평지·도로 깎기)", remove_schema.c_str(),
+  def("terrain.edit.remove", "지형 편집 하나를 지운다 (붓·길·평지·도로 깎기·층·풀나무)", remove_schema.c_str(),
       [current, commit](const Json& a) {
         Json c = current();
         Json& t = slot(c, "terrain", false);
-        Json kept = Json::array();
         bool found = false;
-        for (const auto& e : items(t["edits"])) {
-          if (e.str("id") == a.str("id")) found = true;
-          else kept.push(e);
+        for (const char* key : {"edits", "paint", "foliage"}) {
+          if (!t[key].is_arr()) continue;
+          Json kept = Json::array();
+          for (const auto& e : items(t[key])) {
+            if (e.str("id") == a.str("id")) found = true;
+            else kept.push(e);
+          }
+          t.set(key, std::move(kept));
         }
         if (!found) return err("없는 지형 편집: " + a.str("id"));
-        t.set("edits", std::move(kept));
         return commit(std::move(c), "지형: 편집 지우기");
       });
   def("terrain.height", "한 점의 땅 높이(m). 붓·길·평지와 도로 깎기를 모두 지난 높이",
