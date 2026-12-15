@@ -83,6 +83,10 @@ struct TerrainEdit {
   std::string mode;
   double strength = 0;
   std::vector<P2> pts;
+  // path (C3b 284): pts를 따라 폭만큼 평평한 길을 내고 둘레는 cut·fill 기울기로 깎고 메운다
+  double width = 0;
+  std::optional<double> amount;  // brush 올리기·내리기 높이(m) (C3b 280). 없으면 strength
+  std::optional<double> y0, y1;  // 시작·끝 높이 (없으면 그 자리 땅 높이)
 };
 struct HeightGridRef {
   double cell = 5, x0 = 0, z0 = 0;

@@ -98,8 +98,9 @@ public:
 
   // 도시 편집 도구 (viewport_city.cpp): 도로 긋기, 구역 칠하기, 블록을 필지로 나누기, 건물 고르기·옮기기, 도로에 붙이기.
   // 도시를 바꾸는 일은 모두 city.* 명령으로 한다 (되돌리기 하나씩, MCP와 같은 길). 도구 설정은 에디터 설정에 남는다:
-  // city_road_profile, city_paint_use, city_paint_radius, city_parcel_width, city_snap_mode
-  enum class CityTool { Off, Road, Paint, Parcels, Building, Snap };
+  // city_road_profile, city_paint_use, city_paint_radius, city_parcel_width, city_snap_mode,
+  // 지형(C3b): terrain_mode(raise·lower·flatten·smooth·path), terrain_radius, terrain_strength, terrain_width, terrain_cut, terrain_fill
+  enum class CityTool { Off, Road, Paint, Parcels, Building, Snap, Terrain };
   CityTool city_tool() const { return city_tool_; }
   void set_city_tool(CityTool tool);
   static const char* city_tool_name(CityTool tool);
@@ -199,6 +200,7 @@ private:
   void city_draw(ImDrawList* dl);
   void city_toolbar();
   void city_finish_road();
+  void city_finish_path();  // 지형 길 모드: 찍은 점으로 terrain.path
   bool city_run(const char* command, Json args);
   std::optional<DVec3> city_ground(ImVec2 m) const;  // 마우스 아래 땅 점 (도시 좌표 = 에디터 좌표)
   std::optional<DVec3> city_snap_at(DVec3 p, std::string_view mode, double radius) const;

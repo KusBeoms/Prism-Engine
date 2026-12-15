@@ -20,6 +20,7 @@ struct Image {
   uint32_t height = 0;
   std::vector<uint8_t> rgba8;  // 8비트 RGBA (위에서 아래로)
   std::vector<float> rgbaf;    // 또는 float RGBA (HDR, 선형)
+  std::vector<uint16_t> gray16;  // 16비트 PNG면 첫 채널(회색이나 빨강)의 16비트 값도 (높이 지도용), 아니면 빈다
   Block block = Block::None;   // 압축 블록이면 blocks에 담는다 (rgba8·rgbaf는 비었다)
   std::vector<uint8_t> blocks;
   bool srgb = true;            // 8비트 색이 sRGB인가 (KTX2가 알려 준다, 나머지는 참)

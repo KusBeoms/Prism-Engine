@@ -4,6 +4,7 @@
 //   필지: 도로로 둘러싸인 블록 안을 누르면 앞면을 따라 필지로 나눈다.
 //   건물: 눌러 고르고, 끌어 옮기고, R로 15도 돌리고, Delete로 없앤다. 자동 건물은 손으로 고친 것으로 남는다.
 //   붙이기: 도로 가운데 선·차로 가운데·도로 가장자리·보도에 붙인 점에 3D 커서를 놓는다.
+//   지형: 끌어 올리기·내리기·평평하게·부드럽게 (한 획이 terrain.brush 하나), 길 모드는 점을 찍고 Enter로 깎고 메운다.
 // 도시를 바꾸는 일은 모두 city.* 명령으로 하므로 되돌리기 하나씩이고 MCP와 같은 길이다.
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,7 @@ const char* Viewport::city_tool_name(CityTool tool) {
     case CityTool::Parcels: return "parcels";
     case CityTool::Building: return "building";
     case CityTool::Snap: return "snap";
+    case CityTool::Terrain: return "terrain";
     case CityTool::Off: break;
   }
   return "off";
@@ -47,6 +49,7 @@ Viewport::CityTool Viewport::city_tool_from(std::string_view n) {
   if (n == "parcels") return CityTool::Parcels;
   if (n == "building") return CityTool::Building;
   if (n == "snap") return CityTool::Snap;
+  if (n == "terrain") return CityTool::Terrain;
   return CityTool::Off;
 }
 
@@ -107,6 +110,22 @@ void Viewport::city_finish_road() {
   if (city_run("city.road.add", std::move(a))) city_pts_.clear();
 }
 
+void Viewport::city_finish_path() {
+  if (city_pts_.size() < 2) {
+    if (!city_pts_.empty()) ed_.notify("info", "길은 점이 둘 이상이어야 함", "view");
+    return;
+  }
+  const Json& st = ed_.settings();
+  Json pts = Json::array();
+  for (const DVec3& p : city_pts_) pts.push(at2(p));
+  Json a = Json::object();
+  a.set("pts", std::move(pts));
+  a.set("width", st.num("terrain_width", 8));
+  a.set("cut", st.num("terrain_cut", 2));
+  a.set("fill", st.num("terrain_fill", 2));
+  if (city_run("terrain.path", std::move(a))) city_pts_.clear();
+}
+
 void Viewport::city_mouse(bool hovered) {
   ImGuiIO& io = ImGui::GetIO();
   const ImVec2 m = io.MousePos;
@@ -153,6 +172,40 @@ void Viewport::city_mouse(bool hovered) {
           a.set("pts", std::move(pts));
           a.set("radius", radius);
           city_run("city.zone.paint", std::move(a));
+          city_pts_.clear();
+        }
+      }
+      break;
+    }
+    case CityTool::Terrain: {
+      const std::string mode = st.str("terrain_mode", "raise");
+      if (mode == "path") {
+        if (!hovered || !city_hover_) break;
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) city_finish_path();
+        else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                 (city_pts_.empty() || std::hypot(city_pts_.back().x - city_hover_->x, city_pts_.back().z - city_hover_->z) > 0.5))
+          city_pts_.push_back(*city_hover_);
+        break;
+      }
+      const double radius = st.num("terrain_radius", 15);
+      if (hovered && city_hover_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        city_painting_ = true;
+        city_pts_ = {*city_hover_};
+      }
+      if (city_painting_) {
+        if (city_hover_ && std::hypot(city_pts_.back().x - city_hover_->x, city_pts_.back().z - city_hover_->z) > radius * 0.4 &&
+            city_pts_.size() < 500)
+          city_pts_.push_back(*city_hover_);
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+          city_painting_ = false;
+          Json pts = Json::array();
+          for (const DVec3& p : city_pts_) pts.push(at2(p));
+          Json a = Json::object();
+          a.set("mode", mode);
+          a.set("pts", std::move(pts));
+          a.set("radius", radius);
+          a.set("strength", st.num("terrain_strength", 2));
+          city_run("terrain.brush", std::move(a));
           city_pts_.clear();
         }
       }
@@ -241,6 +294,16 @@ bool Viewport::city_key(const std::string& key) {
       return true;
     }
   }
+  if (city_tool_ == CityTool::Terrain && ed_.settings().str("terrain_mode", "raise") == "path") {
+    if (key == "Enter") {
+      city_finish_path();
+      return true;
+    }
+    if (key == "Backspace") {
+      if (!city_pts_.empty()) city_pts_.pop_back();
+      return true;
+    }
+  }
   if (city_tool_ == CityTool::Building && !city_pick_.empty()) {
     if (key == "Delete" || key == "Backspace") {
       Json a = Json::object();
@@ -309,6 +372,37 @@ void Viewport::city_draw(ImDrawList* dl) {
       if (city_hover_) ring(*city_hover_, 3, kHover);
       break;
     }
+    case CityTool::Terrain: {
+      if (st.str("terrain_mode", "raise") == "path") {
+        // 길 가운데 선과 양쪽 폭
+        const double hw = st.num("terrain_width", 8) / 2;
+        std::vector<DVec3> line = city_pts_;
+        if (city_hover_ && !line.empty()) line.push_back(*city_hover_);
+        for (size_t i = 1; i < line.size(); ++i) {
+          const DVec3 a = line[i - 1], b = line[i];
+          const double len = std::hypot(b.x - a.x, b.z - a.z);
+          if (len < 1e-6) continue;
+          const DVec3 n{-(b.z - a.z) / len * hw, 0, (b.x - a.x) / len * hw};
+          const ImU32 col = i < city_pts_.size() ? kDraft : IM_COL32(255, 200, 60, 140);
+          draw_line(dl, a, b, col, 2.5f);
+          draw_line(dl, a + n, b + n, col, 1.0f);
+          draw_line(dl, a - n, b - n, col, 1.0f);
+        }
+        for (const DVec3& p : city_pts_) {
+          ImVec2 s;
+          if (to_screen(p, &s)) dl->AddCircleFilled(s, 4.5f, kDraft);
+        }
+        if (city_hover_ && city_pts_.empty()) ring(*city_hover_, hw, kHover);
+        break;
+      }
+      const double radius = st.num("terrain_radius", 15);
+      for (const DVec3& p : city_pts_) ring(p, radius, IM_COL32(255, 200, 60, 160));
+      if (city_hover_) {
+        ring(*city_hover_, radius, kHover);
+        ring(*city_hover_, radius * 0.5, IM_COL32(110, 210, 255, 120));
+      }
+      break;
+    }
     case CityTool::Building: {
       if (!city_hover_building_.empty() && city_hover_building_ != city_pick_)
         if (auto b = model.building(city_hover_building_)) box(*b, {b->x, b->y0, b->z}, kHover, 1.5f);
@@ -338,6 +432,11 @@ void Viewport::city_draw(ImDrawList* dl) {
     case CityTool::Parcels: help = "필지: 도로로 둘러싸인 블록 안을 누른다"; break;
     case CityTool::Building: help = "건물: 눌러 고르기 · 끌어 옮기기 · R 15도 돌리기 · Delete 없애기"; break;
     case CityTool::Snap: help = "붙이기: 도로 가운데·차로·가장자리·보도에 3D 커서를 놓는다"; break;
+    case CityTool::Terrain:
+      help = st.str("terrain_mode", "raise") == "path"
+                 ? "길 깎기: 점을 누르고 Enter(또는 더블클릭)로 길을 따라 깎고 메운다 · Backspace 한 점 빼기 · Esc 그만"
+                 : "지형 붓: 끌어 지나간 땅을 올리고·내리고·평평하게·부드럽게 한다 (한 획이 되돌리기 하나)";
+      break;
     case CityTool::Off: break;
   }
   const ImVec2 size = ImGui::CalcTextSize(help);
@@ -349,7 +448,7 @@ void Viewport::city_draw(ImDrawList* dl) {
 void Viewport::city_toolbar() {
   static const std::pair<CityTool, const char*> kTools[] = {{CityTool::Road, "도로"},     {CityTool::Paint, "칠하기"},
                                                             {CityTool::Parcels, "필지"},  {CityTool::Building, "건물"},
-                                                            {CityTool::Snap, "도로에 붙이기"}};
+                                                            {CityTool::Snap, "도로에 붙이기"}, {CityTool::Terrain, "지형"}};
   ImGui::SeparatorText("도시");
   for (auto& [t, label] : kTools) {
     ImGui::SameLine();

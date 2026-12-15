@@ -109,7 +109,13 @@ CitySource read_source(Json j, bool validate) {
         te.cut = need_num(e, "cut", te.id); te.fill = need_num(e, "fill", te.id); te.shoulder = need_num(e, "shoulder", te.id);
       } else if (te.kind == "brush") {
         te.mode = need_str(e, "mode", te.id); te.r = need_num(e, "r", te.id); te.strength = need_num(e, "strength", te.id);
+        te.amount = opt_num(e, "amount");
         te.pts = read_pts(e["pts"]); te.warp = read_warp(e["warp"]);
+      } else if (te.kind == "path") {
+        te.pts = read_pts(e["pts"]); te.width = need_num(e, "width", te.id);
+        te.cut = need_num(e, "cut", te.id); te.fill = need_num(e, "fill", te.id);
+        te.shoulder = e["shoulder"].is_num() ? e["shoulder"].as_num() : 1;
+        te.y0 = opt_num(e, "y0"); te.y1 = opt_num(e, "y1");
       }
       s.edits.push_back(std::move(te));
     }

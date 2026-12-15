@@ -598,6 +598,46 @@ TEST_CASE("3D 뷰 도시 도구: 점을 찍어 도로를 긋고, 칠하고, 필�
   CHECK(f.run("view.city").str("tool") == "off");
 }
 
+TEST_CASE("3D 뷰 지형 도구: 끌어 올리고, 길 모드로 점을 찍어 깎고 메운다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":200})");
+  f.camera.yaw = 0;
+  f.camera.pitch = 80;
+  f.camera.distance = 160;
+  f.camera.target = {0, 0, 0};
+  f.frame();
+  auto height = [&](double x, double z) {
+    return f.run("terrain.height", (R"({"x":)" + std::to_string(x) + R"(,"z":)" + std::to_string(z) + "}").c_str()).num("y", -1);
+  };
+  f.run("settings.set", R"({"terrain_mode":"raise","terrain_radius":20,"terrain_strength":4})");
+  f.run("view.city", R"({"tool":"terrain"})");
+  CHECK(f.vp->city_tool() == Viewport::CityTool::Terrain);
+  // 한 획: 서쪽에서 동쪽으로 끈다
+  const ImVec2 a = f.screen({-20, 0, 0}), b = f.screen({20, 0, 0});
+  f.drag(a.x, a.y, b.x, b.y);
+  f.idle();
+  CHECK(height(0, 0) > 3.5);
+  CHECK(f.run("terrain.edits")["edits"].size() == 1);
+  f.run("edit.undo");
+  CHECK(near(height(0, 0), 0, 1e-6));
+  f.run("edit.redo");
+  // 길 모드: 두 점을 찍고 Enter. 길 높이는 양 끝 땅 높이(0)를 잇는다
+  f.run("settings.set", R"({"terrain_mode":"path","terrain_width":6})");
+  const ImVec2 p0 = f.screen({0, 0, -60}), p1 = f.screen({0, 0, 60});
+  f.click(p0.x, p0.y);
+  f.idle();
+  f.click(p1.x, p1.y);
+  f.idle();
+  CHECK(f.vp->city_draft().size() == 2);
+  f.key(ImGuiKey_Enter);
+  CHECK(f.vp->city_draft().empty());
+  CHECK(f.run("terrain.edits")["edits"].size() == 2);
+  CHECK(std::fabs(height(0, 0)) < 0.2);  // 언덕을 가로질러 깎였다
+  CHECK(height(10, 0) > 1.0);             // 길 밖은 남는다
+  f.key(ImGuiKey_Escape);
+  CHECK(f.vp->city_tool() == Viewport::CityTool::Off);
+}
+
 TEST_CASE("3D 뷰 광원 손잡이: 범위 점·원뿔 점·방향 화살표를 끌면 값이 바뀌고, 한 번 되돌리면 돌아온다") {
   Fixture f;
   const NodeId a = NodeId(f.run("scene.create", R"({"shape":"light","position":[0,2,0],"components":{"light":{"type":"spot","range":3,"cone_deg":40}}})")["id"].as_num());

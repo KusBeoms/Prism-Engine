@@ -251,8 +251,9 @@ void apply_brush(Terrain& t, const TerrainEdit& e) {
     if (e.warp) d /= js::max(0.35, 1 + warp_at(*e.warp, x, z));
     if (d >= e.r) return;
     const double w = smooth01(1 - d / e.r), st = clamp(e.strength, 0, 1);
-    if (e.mode == "raise") t.h[idx] += e.strength * w;
-    else if (e.mode == "lower") t.h[idx] -= e.strength * w;
+    const double lift = e.amount ? *e.amount : e.strength;
+    if (e.mode == "raise") t.h[idx] += lift * w;
+    else if (e.mode == "lower") t.h[idx] -= lift * w;
     else if (e.mode == "flatten") t.h[idx] += (target - t.h[idx]) * w * st;
     else {
       const int i = static_cast<int>(idx % static_cast<std::size_t>(t.cols)), j = static_cast<int>(idx / static_cast<std::size_t>(t.cols));
@@ -270,10 +271,28 @@ void apply_pre_edits(Terrain& t, const std::vector<TerrainEdit>& edits) {
   for (const auto& e : edits) {
     if (e.kind == "pad") apply_pad(t, e);
     else if (e.kind == "brush") apply_brush(t, e);
+    else if (e.kind == "path") apply_path(t, e);
   }
 }
 
-void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut, double fill, double shoulder) {
+void apply_path(Terrain& t, const TerrainEdit& e) {
+  if (e.pts.size() < 2) return;
+  // 높이: 시작·끝 사이를 길이 비율로 곧게 잇는다
+  std::vector<double> along(e.pts.size(), 0);
+  for (std::size_t k = 1; k < e.pts.size(); ++k)
+    along[k] = along[k - 1] + hyp(e.pts[k][0] - e.pts[k - 1][0], e.pts[k][1] - e.pts[k - 1][1]);
+  const double total = js::max(along.back(), 1e-9);
+  const double ya = e.y0 ? *e.y0 : sample_bilinear(t, e.pts.front()[0], e.pts.front()[1]);
+  const double yb = e.y1 ? *e.y1 : sample_bilinear(t, e.pts.back()[0], e.pts.back()[1]);
+  std::vector<CorridorVertex> v;
+  const double hw = js::max(e.width, 0.5) / 2;
+  for (std::size_t k = 0; k < e.pts.size(); ++k)
+    v.push_back({e.pts[k][0], e.pts[k][1], ya + (yb - ya) * along[k] / total, hw, hw, hw, hw});
+  carve_corridor(t, v, e.cut, e.fill, e.shoulder, false, 0, 0);
+}
+
+void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut, double fill, double shoulder, bool mark_road,
+                    double pave_drop, double verge_rise) {
   const double cutR = js::max(cut, 0.5), fillR = js::max(fill, 0.5), reach = js::min(80, 14 * js::max(cutR, fillR));
   struct Best { double d, h0; };
   std::unordered_map<std::size_t, Best> best;
@@ -296,10 +315,10 @@ void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut
       const double y = a.y + (b.y - a.y) * f;
       const double wc = right ? a.wcR + (b.wcR - a.wcR) * f : a.wcL + (b.wcL - a.wcL) * f;
       const double hw = (right ? a.hwR + (b.hwR - a.hwR) * f : a.hwL + (b.hwL - a.hwL) * f) + shoulder;
-      if (dd <= wc) { t.h[idx] = y - kPaveDrop; t.road[idx] |= 1; }
-      else if (dd <= hw) { t.h[idx] = y + kVergeRise; t.road[idx] |= 1; }
+      if (dd <= wc) { t.h[idx] = y - pave_drop; if (mark_road) t.road[idx] |= 1; }
+      else if (dd <= hw) { t.h[idx] = y + verge_rise; if (mark_road) t.road[idx] |= 1; }
       else {
-        const double ex = dd - hw, base = y + kVergeRise;
+        const double ex = dd - hw, base = y + verge_rise;
         t.h[idx] = e.h0 > base ? js::min(e.h0, base + ex / cutR) : js::max(e.h0, base - ex / fillR);
       }
     });

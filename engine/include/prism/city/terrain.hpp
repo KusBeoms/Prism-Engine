@@ -39,12 +39,15 @@ SiteReport site_report(const Terrain& t, double cx, double cz, double w, double 
 double warp_at(const TerrainWarp& w, double x, double z);
 void apply_pad(Terrain& t, const TerrainEdit& e);
 void apply_brush(Terrain& t, const TerrainEdit& e);
+// 길 깎고 메우기 (C3b 284): 시작·끝 높이를 잇는 평평한 길 (도로 표시는 하지 않는다)
+void apply_path(Terrain& t, const TerrainEdit& e);
 void apply_pre_edits(Terrain& t, const std::vector<TerrainEdit>& edits);
 
 struct CorridorVertex { double x, z, y, wcL, wcR, hwL, hwR; };
 inline constexpr double kPaveDrop = 0.12;
 inline constexpr double kVergeRise = 0.05;
-void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut, double fill, double shoulder);
+void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut, double fill, double shoulder,
+                    bool mark_road = true, double pave_drop = kPaveDrop, double verge_rise = kVergeRise);
 void raster_triangles(Terrain& t, const std::vector<double>& tris, double drop);
 
 std::vector<std::uint8_t> terrain_mask(const Terrain& t);
