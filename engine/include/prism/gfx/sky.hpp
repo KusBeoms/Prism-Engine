@@ -27,6 +27,18 @@ struct SkyParams {
 V3 normalize3(V3 v);
 // 해 높이(도, 0 지평선 90 머리 위)와 방위(도, +z에서 +x 쪽으로)에서 해 쪽 단위 벡터
 V3 sun_direction(double elevation_deg, double azimuth_deg);
+
+// 해·달 (C3a 184): 해 높이 −90..90도. 해가 지면(높이 < 0) 반대쪽 하늘에 달이 뜨고 직사광은 달빛으로 바뀐다.
+// 하늘 색은 한낮(20도 위) → 노을(2도 둘레) → 밤(−12도 아래)으로 섞인다.
+struct DirectLight {
+  V3 dir{0, 1, 0};      // 빛이 오는 쪽 단위 벡터
+  V3 color{1, 1, 1};    // 해 세기 1일 때의 색 × 세기 (달은 아주 어둡다)
+  bool moon = false;
+  const char* phase = "day";  // day, dusk, night
+};
+DirectLight direct_light(double elevation_deg, double azimuth_deg);
+// 해 높이에 맞춘 하늘 (색과 달무리, 밤에는 달 둘레 옅은 무리)
+SkyParams sky_for_sun(double elevation_deg, double azimuth_deg);
 // 방향 d(단위, y 위)의 하늘 휘도
 V3 sky_radiance(const SkyParams& p, V3 d);
 

@@ -79,6 +79,18 @@ struct SceneLighting {
   gpu::BufferHandle frame;           // FrameLightBlock
 };
 
+// 그림자를 드리우는 것 하나 (C3a 183): 정점 버퍼의 위치(location 0, 앞 12바이트)만 쓴다.
+struct ShadowCaster {
+  gpu::BufferHandle vertices;
+  gpu::BufferHandle indices;  // 없으면 정점 순서대로
+  uint32_t count = 0;         // 정점 수, 또는 인덱스 수
+  uint32_t first = 0;         // 인덱스 시작
+  uint32_t stride = 36;       // 36 (도시) 또는 44 (노드, UV 포함)
+  Mat4 model;                 // 카메라 상대 모델 행렬
+  Vec3 center;                // 감싸는 구 (카메라 상대)
+  float radius = 0;
+};
+
 // 도시 그리기 방식: 에디터 보기(빛·빛 없이·선·법선)와 도시를 숨길지
 struct CityDrawOptions {
   int mode = 0;         // 0 빛, 1 빛 없이, 2 선, 3 법선
@@ -103,6 +115,8 @@ public:
   // 한 번 부르면 그다음부터는 처음 지은 표본 메시 대신 칸들을 그린다. 다시 올린 칸 수를 돌려준다.
   size_t sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells);
   bool synced() const { return synced_; }
+  // 그림자를 드리우는 칸들 (카메라 상대). 표본 메시면 하나.
+  void shadow_casters(const Camera& camera, std::vector<ShadowCaster>& out) const;
   size_t cell_count() const { return cells_.size(); }
   size_t triangle_count() const;  // 지금 그리는 삼각형 수
   // 셰이더를 바꾼다 (셰이더 고쳐 보기). name은 "mesh"(classic) 또는 "pbr".
@@ -115,8 +129,12 @@ private:
     gpu::BufferHandle vertices;
     uint32_t count = 0;
     bool ready = false;
+    DVec3 center;  // 감싸는 구 (kCityBase 기준)
+    double radius = 0;
   };
   CityMesh mesh_;
+  DVec3 mesh_center_;  // 표본 메시를 감싸는 구
+  double mesh_radius_ = 0;
   std::map<city::CellKey, GpuCell> cells_;
   bool synced_ = false;
   gpu::PipelineHandle pipeline_;      // RGBA8, mesh

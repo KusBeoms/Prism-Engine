@@ -385,3 +385,33 @@ TEST_CASE("도시 편집 패널: 도시 배치에 있고, 요약·검사를 보�
   CHECK(!f.run("city.info").flag("ok", true));
   f.run("edit.undo");
 }
+
+TEST_CASE("광원 패널 하늘 판 (184): 해를 끌면 높이·방위가 바뀌고 되돌리기 한 번에 돌아온다") {
+  prism::test::UiFixture f;
+  f.ui->show_panel("light", true);
+  f.frame();
+  f.frame();
+  const ImVec2 c = f.ui->sun_dial_center();
+  const float r = f.ui->sun_dial_radius();
+  CHECK(r > 0);
+  if (r <= 0) return;
+  ImGuiIO& io = ImGui::GetIO();
+  // 오른쪽(+x, 방위 90도)으로 반지름의 3/4: 지평선 아래 45도 (밤)
+  io.AddMousePosEvent(c.x + r * 0.3f, c.y);
+  f.frame();
+  io.AddMouseButtonEvent(0, true);
+  f.frame();
+  io.AddMousePosEvent(c.x + r * 0.75f, c.y);
+  f.frame();
+  f.frame();
+  io.AddMouseButtonEvent(0, false);
+  f.frame();
+  Json s = f.run("render.settings");
+  CHECK(std::abs(s["settings"].num("sun_elevation", 0) - (-45)) < 0.6);
+  CHECK(std::abs(s["settings"].num("sun_azimuth", 0) - 90) < 0.6);
+  CHECK(f.run("render.info")["sky"].str("direct") == "moon");
+  f.run("edit.undo");
+  s = f.run("render.settings");
+  CHECK(std::abs(s["settings"].num("sun_elevation", 0) - 53) < 1e-9);
+  CHECK(std::abs(s["settings"].num("sun_azimuth", 0) - 59) < 1e-9);
+}

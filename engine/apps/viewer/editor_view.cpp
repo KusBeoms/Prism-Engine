@@ -213,6 +213,12 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     last_nodes_ = draws.size();
     return draws;
   };
+  in.casters = [this](const Camera& c, std::vector<scene::ShadowCaster>& out) {
+    NodeDrawOptions no;
+    no.origin = viewport_->world_origin;
+    no.visible = [this](editor::NodeId id) { return viewport_->node_visible(id); };
+    nodes_.shadow_casters(*device_, editor_->scene(), c, no, out);
+  };
   return in;
 }
 
@@ -258,6 +264,9 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.env_bake_ms = fi.env_bake_ms;
   st.lights = fi.lights;
   st.lights_total = fi.lights_total;
+  st.shadow_cascades = fi.shadow_cascades;
+  st.shadow_draws = fi.shadow_draws;
+  st.shadow_from_light = fi.shadow_from_light;
   draw_material_preview();
 }
 
@@ -299,6 +308,7 @@ void EditorView::draw_material_preview() {
   in.quality = editor_->render_quality();
   in.quality.resolution_scale = 1.0;
   in.city = false;
+  in.shadows = false;
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;
     no.target = target;

@@ -120,7 +120,7 @@ struct Light {
   pos: vec4<f32>,    // xyz 카메라 상대 위치, w 닿는 거리
   color: vec4<f32>,  // rgb 색 × 세기, w 종류 (0 점, 1 스포트, 2 방향, 3 사각 면광, 4 원판 면광)
   dir: vec4<f32>,    // xyz 빛이 나가는 쪽, w 바깥 원뿔 cos(반각)
-  shape: vec4<f32>,  // x 안쪽 원뿔 cos(반각), y 반 가로(원판은 반지름), z 반 세로
+  shape: vec4<f32>,  // x 안쪽 원뿔 cos(반각), y 반 가로(원판은 반지름), z 반 세로, w 0이면 그림자 단계를 쓴다(-1 안 씀)
   right: vec4<f32>,  // xyz 면광 가로 쪽
 }
 
@@ -128,7 +128,7 @@ struct Frame {
   info: vec4<f32>,    // x 광원 수, y 그림자 단계 수(0 끔), z 그림자 세기, w 아틀라스 한 칸 크기(px)
   splits: vec4<f32>,  // 단계마다 끝 거리(m)
   texel: vec4<f32>,   // 단계마다 그림자 텍셀의 월드 크기(m)
-  sky: vec4<f32>,     // rgb 하늘 환경광에 곱하는 색
+  sky: vec4<f32>,     // rgb 하늘 환경광에 곱하는 색, w 1이면 해가 그림자 단계를 쓴다
   cascades: array<mat4x4<f32>, 4>,
   lights: array<Light, 128>,
 }
@@ -191,7 +191,9 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
     let kind = u32(L.color.w + 0.5);
     if (kind == 2u) {
       let l = -L.dir.xyz;
-      sum += (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb;
+      var sh = 1.0;
+      if (L.shape.w >= 0.0 && dot(n, l) > 0.0) { sh = sun_shadow(p, n, l); }  // 그림자 단계를 쓰는 방향 광원
+      sum += (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * sh;
     } else if (kind == 3u || kind == 4u) {
       // 한쪽 면으로만 낸다. 디퓨즈는 가장 가까운 점, 스펙큘러는 반사 광선이 닿는 점 (대표점 근사)
       let pd = area_point(L, p, r, false) - p;
@@ -288,7 +290,9 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let r = reflect(-v, n);
   if (dot(n, l) > 0.0) {
     let sun = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * u.sun_color.rgb;
-    color += sun * sun_shadow(in.rel, n, l);
+    var sh = 1.0;
+    if (frame.sky.w > 0.5) { sh = sun_shadow(in.rel, n, l); }
+    color += sun * sh;
   }
   // 점·스포트·방향·면광 (C3a)
   color += local_lights(in.rel, n, v, r, NoV, a, f0, diffuse_color, comp);

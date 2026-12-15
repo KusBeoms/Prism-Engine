@@ -180,6 +180,15 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
   }
   Shape s;
   s.vertex_colors = !p.colors.empty();
+  if (!p.positions.empty()) {
+    DVec3 lo = p.positions[0], hi = p.positions[0];
+    for (const DVec3& q : p.positions) {
+      lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+      hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+    }
+    s.center = (lo + hi) * 0.5;
+    for (const DVec3& q : p.positions) s.radius = std::max(s.radius, xf::length(q - s.center));
+  }
   if (!v.empty()) {
     s.vertices = device.create_buffer({v.size() * sizeof(NodeVertex), gpu::BufferUsage::Vertex},
                                       gpu::as_bytes(std::span<const NodeVertex>(v)));
@@ -194,6 +203,39 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
   }
   auto& slot = shapes_[name] = s;
   return slot.vertices.id ? &slot : nullptr;
+}
+
+void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
+                                  const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out) {
+  for (auto& [id, node] : scene.nodes()) {
+    const Json& mesh = node.components["mesh"];
+    if (!mesh.is_obj() || (mesh["cast_shadow"].is_bool() && !mesh["cast_shadow"].as_bool())) continue;
+    if (options.visible && !options.visible(id)) continue;
+    const std::string name = editor::node_shape(node);
+    if (name.empty()) continue;
+    const Shape* s = shape(device, name);
+    if (!s) continue;
+    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    Mat4 local = Mat4::identity();
+    double scale = 0;
+    for (int r = 0; r < 3; ++r) {
+      double col = 0;
+      for (int c = 0; c < 3; ++c) {
+        local.at(r, c) = float(w.l.m[r][c]);
+        col += w.l.m[c][r] * w.l.m[c][r];
+      }
+      scale = std::max(scale, std::sqrt(col));
+    }
+    scene::ShadowCaster sc;
+    sc.vertices = s->vertices;
+    sc.count = s->count;
+    sc.stride = sizeof(NodeVertex);
+    sc.model = camera.model_relative(options.origin + w.t, local);
+    const DVec3 c = options.origin + w.t + w.l * s->center;
+    sc.center = to_float(c - camera.eye);
+    sc.radius = float(s->radius * scale * std::sqrt(3.0));
+    out.push_back(sc);
+  }
 }
 
 std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera,

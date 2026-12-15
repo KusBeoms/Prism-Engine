@@ -32,6 +32,30 @@ gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget t
 
 namespace {
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
+
+// 정점들을 감싸는 구 (상자 가운데와 가장 먼 점)
+void bounds(std::span<const CityVertex> v, DVec3& center, double& radius) {
+  if (v.empty()) {
+    center = {};
+    radius = 0;
+    return;
+  }
+  double lo[3] = {1e300, 1e300, 1e300}, hi[3] = {-1e300, -1e300, -1e300};
+  for (const CityVertex& p : v) {
+    const double c[3] = {p.px, p.py, p.pz};
+    for (int i = 0; i < 3; ++i) {
+      lo[i] = std::min(lo[i], c[i]);
+      hi[i] = std::max(hi[i], c[i]);
+    }
+  }
+  center = {(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5};
+  double r2 = 0;
+  for (const CityVertex& p : v) {
+    const double dx = p.px - center.x, dy = p.py - center.y, dz = p.pz - center.z;
+    r2 = std::max(r2, dx * dx + dy * dy + dz * dz);
+  }
+  radius = std::sqrt(r2);
+}
 }  // namespace
 
 bool CityRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader,
@@ -96,6 +120,7 @@ bool CityRenderer::init(gpu::Device& device, std::string* error) {
   vertices_ = device.create_buffer({mesh_.triangles.size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
                                    gpu::as_bytes(std::span<const CityVertex>(mesh_.triangles)));
   uniforms_ = device.create_buffer({gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+  bounds(mesh_.triangles, mesh_center_, mesh_radius_);
   if (!pipeline_.id || !hdr_classic_.id || !hdr_pbr_.id || !vertices_.id || !uniforms_.id) {
     if (error) *error = device.last_error();
     return false;
@@ -180,11 +205,32 @@ size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, cit
       g.vertices = device.create_buffer({cell.triangles.size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
                                         gpu::as_bytes(std::span<const CityVertex>(cell.triangles)));
       g.count = g.vertices.id ? uint32_t(cell.triangles.size()) : 0;
+      bounds(std::span<const CityVertex>(cell.triangles), g.center, g.radius);
     }
     ++uploaded;
   }
   synced_ = true;
   return uploaded;
+}
+
+void CityRenderer::shadow_casters(const Camera& camera, std::vector<ShadowCaster>& out) const {
+  const Mat4 model = camera.model_relative(kCityBase);
+  auto add = [&](gpu::BufferHandle vb, uint32_t count, DVec3 c, double r) {
+    if (!vb.id || !count) return;
+    ShadowCaster sc;
+    sc.vertices = vb;
+    sc.count = count;
+    sc.stride = sizeof(CityVertex);
+    sc.model = model;
+    sc.center = to_float(kCityBase + c - camera.eye);
+    sc.radius = float(r);
+    out.push_back(sc);
+  };
+  if (!synced_) {
+    add(vertices_, uint32_t(mesh_.triangles.size()), mesh_center_, mesh_radius_);
+    return;
+  }
+  for (const auto& [key, c] : cells_) add(c.vertices, c.count, c.center, c.radius);
 }
 
 size_t CityRenderer::triangle_count() const {

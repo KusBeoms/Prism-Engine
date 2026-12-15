@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "prism/gfx/brdf.hpp"
+#include "prism/gfx/shadows.hpp"
 #include "prism/gpu/half.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
@@ -144,6 +145,23 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     const uint16_t zero[4] = {0, 0, 0, 0};
     device.write_texture(no_shadow_, gpu::as_bytes(std::span<const uint16_t>(zero)));
   }
+  for (uint32_t stride : {36u, 44u}) {
+    gpu::PipelineDesc pd;
+    pd.shader = &shaders::shadow;
+    pd.color_format = gpu::Format::RGBA16Float;
+    pd.vertex.stride = stride;
+    pd.vertex.attribute_count = 1;
+    pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x3, 0};
+    pd.cull = gpu::CullMode::None;  // 얇은 판도 양쪽으로 드리운다
+    pd.depth_format = gpu::Format::Depth32Float;
+    pd.depth_compare = gpu::CompareOp::Greater;
+    pd.uniform_size = sizeof(Mat4);
+    (stride == 36 ? shadow_city_ : shadow_node_) = device.create_pipeline(pd);
+  }
+  if (!shadow_city_.id || !shadow_node_.id) {
+    if (error) *error = "그림자 파이프라인: " + device.last_error();
+    return false;
+  }
   if (!uniforms_.id || !dfg_.id || !env_.id || !expo_[0].id || !expo_[1].id ||
       !device.write_texture(dfg_, gpu::as_bytes(std::span<const uint16_t>(half)))) {
     if (error) *error = "후처리 자원: " + device.last_error();
@@ -185,6 +203,13 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   uniforms_ = {};
   if (frame_block_.id) device.destroy_buffer(frame_block_);
   if (no_shadow_.id) device.destroy_texture(no_shadow_);
+  if (shadow_atlas_.id) device.destroy_texture(shadow_atlas_);
+  if (shadow_depth_.id) device.destroy_texture(shadow_depth_);
+  if (shadow_uniforms_.id) device.destroy_buffer(shadow_uniforms_);
+  shadow_atlas_ = shadow_depth_ = {};
+  shadow_uniforms_ = {};
+  shadow_tile_ = shadow_capacity_ = 0;
+  shadow_active_ = false;
   frame_block_ = {};
   no_shadow_ = {};
   env_baked_ = false;
@@ -224,8 +249,7 @@ bool FrameRenderer::ensure(gpu::Device& device, uint32_t w, uint32_t h, int bloo
 }
 
 void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky) {
-  gfx::SkyParams p;
-  p.sun_dir = gfx::sun_direction(s.sun_elevation, s.sun_azimuth);
+  gfx::SkyParams p = gfx::sky_for_sun(s.sun_elevation, s.sun_azimuth);
   if (uniform_sky >= 0) {
     p.zenith = p.horizon = p.ground = {uniform_sky, uniform_sky, uniform_sky};
     p.halo = {0, 0, 0};
@@ -243,20 +267,21 @@ void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, 
 SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   SceneLighting l;
   if (s.path == gfx::RenderPath::Pbr) {
-    const gfx::V3 d = gfx::sun_direction(s.sun_elevation, s.sun_azimuth);
-    l.sun_dir = {float(d[0]), float(d[1]), float(d[2]), kCitySun.w};
-    const float k = float(s.sun_intensity);
-    l.sun_color = {1.0f * k, 0.96f * k, 0.9f * k, float(s.env_intensity)};
+    const gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
+    l.sun_dir = {float(dl.dir[0]), float(dl.dir[1]), float(dl.dir[2]), kCitySun.w};
+    const double k = s.sun_intensity;
+    l.sun_color = {float(dl.color[0] * k), float(dl.color[1] * k), float(dl.color[2] * k), float(s.env_intensity)};
   }
   l.env = env_;
   l.dfg = dfg_;
-  l.shadow = no_shadow_;
+  l.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
   l.frame = frame_block_;
   return l;
 }
 
 void FrameRenderer::fill_lights(const FrameInput& in, bool pbr) {
   block_ = FrameLightBlock{};
+  pick_.clear();
   info_.lights = info_.lights_total = 0;
   if (!pbr) return;
   // 하늘 광원: 처음 것만 (색 × 세기를 환경광에 곱한다)
@@ -266,12 +291,153 @@ void FrameRenderer::fill_lights(const FrameInput& in, bool pbr) {
       break;
     }
   const std::array<double, 3> eye{in.camera.eye.x, in.camera.eye.y, in.camera.eye.z};
-  const std::vector<size_t> pick = gfx::select_lights(in.lights, eye);
-  for (size_t i = 0; i < pick.size(); ++i) block_.lights[i] = gfx::pack_light(in.lights[pick[i]], eye);
-  block_.info[0] = float(pick.size());
-  info_.lights = int(pick.size());
+  pick_ = gfx::select_lights(in.lights, eye);
+  for (size_t i = 0; i < pick_.size(); ++i) block_.lights[i] = gfx::pack_light(in.lights[pick_[i]], eye);
+  block_.info[0] = float(pick_.size());
+  info_.lights = int(pick_.size());
   info_.lights_total = int(std::count_if(in.lights.begin(), in.lights.end(),
                                          [](const gfx::Light& l) { return l.type != gfx::LightType::Sky; }));
+}
+
+void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, const FrameInput& in,
+                                   const gfx::RenderSettings& s, const Camera& cam) {
+  shadow_active_ = false;
+  info_.shadow_cascades = info_.shadow_tile = info_.shadow_draws = 0;
+  info_.shadow_from_light = false;
+  // 빛 보기에서 원근일 때만 (직교 평면도와 선·법선 보기는 그림자 없음)
+  if (!in.shadows || in.mode != 0 || in.camera.ortho) return;
+  // 그림자를 드리우는 방향 광원 노드가 있으면 가장 센 것, 없으면 해
+  int packed = -1;
+  double best = 0;
+  for (size_t i = 0; i < pick_.size(); ++i) {
+    const gfx::Light& l = in.lights[pick_[i]];
+    if (l.type == gfx::LightType::Directional && l.cast_shadow && l.candela > best) {
+      best = l.candela;
+      packed = int(i);
+    }
+  }
+  Vec3 to_light;
+  int res = s.shadow_resolution;
+  double distance = s.shadow_distance;
+  if (packed >= 0) {
+    const gfx::Light& l = in.lights[pick_[size_t(packed)]];
+    to_light = {float(-l.forward[0]), float(-l.forward[1]), float(-l.forward[2])};
+    res = std::min(l.shadow_resolution, in.quality.shadow_max);
+    distance = l.shadow_distance;
+  } else if (s.sun_shadows && s.sun_intensity > 0) {
+    // 해, 밤에는 달이 그림자를 드리운다
+    const gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
+    if (dl.color[0] + dl.color[1] + dl.color[2] <= 0) return;
+    to_light = {float(dl.dir[0]), float(dl.dir[1]), float(dl.dir[2])};
+  } else {
+    return;
+  }
+  if (to_light.y < 0.01f) return;  // 빛이 지평선 아래
+  const uint32_t tile = uint32_t(std::clamp(res, 256, 4096));
+  if (tile != shadow_tile_ || !shadow_atlas_.id) {
+    if (shadow_atlas_.id) device.destroy_texture(shadow_atlas_);
+    if (shadow_depth_.id) device.destroy_texture(shadow_depth_);
+    shadow_atlas_ = device.create_texture({tile * 2, tile * 2, gpu::Format::RGBA16Float});
+    shadow_depth_ = device.create_texture({tile * 2, tile * 2, gpu::Format::Depth32Float});
+    shadow_tile_ = tile;
+    if (!shadow_atlas_.id || !shadow_depth_.id) {
+      shadow_tile_ = 0;
+      return;
+    }
+  }
+
+  gfx::CascadeInput ci;
+  ci.eye = cam.eye;
+  ci.forward = normalize(to_float(cam.target - cam.eye));
+  ci.up = cam.up;
+  ci.fov_y = cam.fov_y;
+  ci.aspect = cam.view_aspect > 0 ? cam.view_aspect : 1.0f;
+  ci.near_plane = cam.near_plane;
+  ci.to_light = to_light;
+  ci.distance = distance;
+  ci.count = s.shadow_cascades;
+  ci.split = s.shadow_split;
+  ci.tile = int(tile);
+  ci.reach = std::max(400.0, distance);
+  const gfx::CascadeSet set = gfx::compute_cascades(ci);
+
+  std::vector<ShadowCaster> casters;
+  if (in.city) city.shadow_casters(cam, casters);
+  if (in.casters) in.casters(cam, casters);
+
+  // 단계마다: 그 칸 정사영 안에 걸치는 것만
+  struct Item {
+    const ShadowCaster* c;
+    int cascade;
+  };
+  std::vector<Item> items;
+  for (int i = 0; i < set.count; ++i) {
+    const Mat4& rm = set.raster[size_t(i)];
+    const float r = set.radius[size_t(i)];
+    const float col = float(i % 2), row = float(i / 2);
+    for (const ShadowCaster& c : casters) {
+      if (!c.count) continue;
+      const Vec4 q = rm * Vec4{c.center.x, c.center.y, c.center.z, 1.0f};
+      const float lx = (q.x - (col - 0.5f)) * 2.0f, ly = (q.y - (0.5f - row)) * 2.0f;
+      const float k = 1.0f + c.radius / r;
+      if (std::abs(lx) > k || std::abs(ly) > k) continue;
+      items.push_back({&c, i});
+    }
+  }
+  const uint32_t need = uint32_t(std::min<size_t>(items.size(), 65536));
+  if (need > shadow_capacity_) {
+    if (shadow_uniforms_.id) device.destroy_buffer(shadow_uniforms_);
+    const uint32_t cap = std::max(256u, need + need / 2);
+    shadow_uniforms_ = device.create_buffer({uint64_t(cap) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+    shadow_capacity_ = shadow_uniforms_.id ? cap : 0;
+  }
+  if (need > shadow_capacity_) return;
+  std::vector<uint8_t> staging(size_t(need) * gpu::kUniformAlign, 0);
+  std::vector<gpu::Draw> draws;
+  draws.reserve(need);
+  for (uint32_t k = 0; k < need; ++k) {
+    const Item& it = items[k];
+    const Mat4 clip = set.raster[size_t(it.cascade)] * it.c->model;
+    std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &clip, sizeof(clip));
+    gpu::Draw d;
+    d.pipeline = it.c->stride == 36 ? shadow_city_ : shadow_node_;
+    d.vertices = it.c->vertices;
+    d.indices = it.c->indices;
+    d.count = it.c->count;
+    d.first_index = it.c->first;
+    d.uniforms = shadow_uniforms_;
+    d.uniform_offset = k * gpu::kUniformAlign;
+    d.clip = true;
+    d.clip_rect = {int32_t(uint32_t(it.cascade % 2) * tile), int32_t(uint32_t(it.cascade / 2) * tile), tile, tile};
+    draws.push_back(d);
+  }
+  if (need) device.write_buffer(shadow_uniforms_, 0, staging);
+  gpu::PassDesc pass;
+  pass.color = shadow_atlas_;
+  pass.depth = shadow_depth_;
+  for (float& c : pass.clear) c = 0;  // 깊이 0 = 아무것도 없음 (다 밝음)
+  pass.clear_depth = 0;
+  pass.label = "prism.render/shadow";
+  device.render(pass, draws);
+
+  block_.info[1] = float(set.count);
+  block_.info[2] = float(std::clamp(s.shadow_strength, 0.0, 1.0));
+  block_.info[3] = float(tile);
+  for (int i = 0; i < set.count; ++i) {
+    block_.splits[i] = set.splits[size_t(i)];
+    block_.texel[i] = set.texel[size_t(i)];
+    block_.cascades[i] = set.sample[size_t(i)];
+  }
+  if (packed >= 0) {
+    block_.lights[packed].shape[3] = 0;
+  } else {
+    block_.sky[3] = 1;
+  }
+  shadow_active_ = true;
+  info_.shadow_cascades = set.count;
+  info_.shadow_tile = int(tile);
+  info_.shadow_draws = int(need);
+  info_.shadow_from_light = packed >= 0;
 }
 
 void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameInput& in) {
@@ -321,8 +487,15 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   auto rect_full = [](uint32_t rw, uint32_t rh) { return Vec4{0, 0, float(rw), float(rh)}; };
 
   // 1. 하늘
-  const SceneLighting light = lighting(s);
   fill_lights(in, pbr);
+  if (pbr) {
+    render_shadows(device, city, in, s, cam);
+  } else {
+    shadow_active_ = false;
+    info_.shadow_cascades = info_.shadow_tile = info_.shadow_draws = 0;
+    info_.shadow_from_light = false;
+  }
+  const SceneLighting light = lighting(s);
   if (pbr) device.write_buffer(frame_block_, 0, gpu::as_bytes(block_));
   uint32_t sky_slot = 0;
   if (pbr) {

@@ -42,6 +42,9 @@ public:
   // 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
   bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
 
+  // 그림자를 드리우는 메시 노드 (mesh.cast_shadow가 거짓이 아닌 것, 광원·카메라 표시는 빼고)
+  void shadow_casters(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
+                      const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out);
   // 재질 그림 (바뀐 파일은 poll로 다시 올린다)
   TextureCache& textures() { return textures_; }
   // 마지막 prepare에서 그린 데칼 수와 그 삼각형 수 (시험·통계)
@@ -59,6 +62,8 @@ private:
     uint32_t count = 0;
     bool vertex_colors = false;  // 메시 에셋: 재질·정점색을 쓴다
     std::vector<Range> ranges;   // 슬롯마다 (같은 슬롯 범위는 하나로 붙지 않을 수 있다)
+    DVec3 center;                // 감싸는 구 (모양 기준)
+    double radius = 0;
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
   struct Decal {

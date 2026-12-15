@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -164,6 +165,9 @@ public:
   bool drop_decal(const std::string& id, float sx, float sy);
   // 재질 패널에서 보는 재질
   const std::string& material_selected() const { return material_sel_; }
+  // 광원 패널의 하늘 판 (지난 프레임): 가운데와 반지름. 그리지 않았으면 반지름 0
+  ImVec2 sun_dial_center() const { return dial_center_; }
+  float sun_dial_radius() const { return dial_radius_; }
   void select_material(std::string id) { material_sel_ = std::move(id); }
   // 에셋 타일을 끌고 있다 (놓으면 3D 뷰 위일 때 그 자리에 놓는다)
   void begin_asset_drag(std::string id) { asset_drag_ = std::move(id); }
@@ -303,6 +307,10 @@ private:
   std::string material_sel_;   // 재질 패널에서 보는 재질
   int material_shape_ = 0;     // 미리보기 모양 (0 구, 1 상자, 2 평면)
   bool material_editing_ = false;
+  void settings_rows(std::initializer_list<const char*> keys, const Json& cur, const char* label);
+  void sun_dial(double elevation, double azimuth);
+  ImVec2 dial_center_{0, 0};
+  float dial_radius_ = 0;
   bool light_editing_ = false;  // 광원 패널에서 값을 끄는 중 (기록 하나)
   // 성능·셰이더
   std::vector<std::string> overlay_lines_;

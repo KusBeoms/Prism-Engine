@@ -1,15 +1,22 @@
 // 그리기 수식의 CPU 판 검사: BRDF 백색로, DFG LUT, SH 조도, 환경 아틀라스, 톤매핑, 품질 단계.
 // GPU 셰이더(pbr.wgsl·post.wgsl)는 같은 식을 쓰고, GPU 시험(prism_editor_check)이 셰이더 결과를 이 값과 비교한다.
 #include <cmath>
+#include <string>
 
 #include "check.hpp"
 #include "prism/gfx/brdf.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/gfx/sky.hpp"
 #include "prism/gfx/tonemap.hpp"
+#include "prism/gfx/shadows.hpp"
 #include "prism/gpu/half.hpp"
 
 using namespace prism::gfx;
+using prism::DVec3;
+using prism::Vec3;
+using prism::Vec4;
+using prism::normalize;
+using prism::to_float;
 
 TEST_CASE("gfx: 흰 금속은 보정하면 백색로에서 에너지를 잃지 않는다") {
   for (double r : {0.1, 0.4, 0.7, 1.0}) {
@@ -213,4 +220,128 @@ TEST_CASE("gfx: 광원 칸은 카메라 상대 위치와 셰이더 값을 담는
   CHECK(std::fabs(p.dir[3] - std::cos(45.0f * 3.14159265f / 180.0f)) < 1e-5f);
   CHECK(std::fabs(p.shape[0] - std::cos(30.0f * 3.14159265f / 180.0f)) < 1e-5f);
   CHECK(p.shape[3] == -1.0f);
+}
+
+TEST_CASE("gfx: 그림자 단계 나누기는 늘어나고 마지막이 그림자 거리다") {
+  for (double split : {0.0, 0.5, 1.0}) {
+    const auto s = cascade_splits(0.1, 200, 4, split);
+    for (int i = 1; i < 4; ++i) CHECK(s[size_t(i)] > s[size_t(i - 1)]);
+    CHECK(std::fabs(s[3] - 200) < 1e-9);
+  }
+  // 로그 쪽이 가까운 단계를 더 짧게 자른다
+  CHECK(cascade_splits(0.1, 200, 4, 1.0)[0] < cascade_splits(0.1, 200, 4, 0.0)[0]);
+  CHECK(std::fabs(cascade_splits(0.1, 200, 1, 0.75)[0] - 200) < 1e-9);
+}
+
+TEST_CASE("gfx: 그림자 단계는 보이는 점을 제 칸 안에 넣고, 빛에 가까울수록 깊이가 크다") {
+  CascadeInput in;
+  in.eye = {4'000'000.0, 30.0, -4'000'000.0};
+  in.forward = normalize(Vec3{0.3f, -0.4f, -1.0f});
+  in.fov_y = 1.0f;
+  in.aspect = 1.6f;
+  in.near_plane = 0.1f;
+  in.to_light = normalize(Vec3{0.5f, 0.8f, 0.3f});
+  in.distance = 200;
+  in.count = 4;
+  in.tile = 1024;
+  const CascadeSet set = compute_cascades(in);
+  CHECK(set.count == 4);
+  const Vec3 fwd = in.forward;
+  const Vec3 right = normalize(Vec3{-fwd.z, 0, fwd.x});
+  const Vec3 up{right.y * fwd.z - right.z * fwd.y, right.z * fwd.x - right.x * fwd.z, right.x * fwd.y - right.y * fwd.x};
+  const float ty = std::tan(0.5f), tx = ty * 1.6f;
+  int checked = 0;
+  for (float d : {0.5f, 3.0f, 12.0f, 40.0f, 90.0f, 150.0f, 199.0f})
+    for (float sx : {-0.95f, 0.0f, 0.95f})
+      for (float sy : {-0.95f, 0.0f, 0.95f}) {
+        Vec3 dir{fwd.x + right.x * sx * tx + up.x * sy * ty, fwd.y + right.y * sx * tx + up.y * sy * ty,
+                 fwd.z + right.z * sx * tx + up.z * sy * ty};
+        dir = normalize(dir);
+        const Vec3 p{dir.x * d, dir.y * d, dir.z * d};
+        int ci = 0;
+        while (ci < 3 && d >= set.splits[size_t(ci)]) ++ci;
+        const Vec4 s = set.sample[size_t(ci)] * Vec4{p.x, p.y, p.z, 1};
+        const float lo_x = float(ci % 2) * 1024, lo_y = float(ci / 2) * 1024;
+        CHECK(s.x >= lo_x);
+        CHECK(s.x < lo_x + 1024);
+        CHECK(s.y >= lo_y);
+        CHECK(s.y < lo_y + 1024);
+        CHECK(s.z > 0);
+        CHECK(s.z < 1);
+        // 그리기 행렬과 같은 픽셀 (NDC → 픽셀, y는 아래로)
+        const Vec4 c = set.raster[size_t(ci)] * Vec4{p.x, p.y, p.z, 1};
+        CHECK(std::fabs((c.x + 1) * 0.5f * 2048 - s.x) < 0.05f);
+        CHECK(std::fabs((1 - c.y) * 0.5f * 2048 - s.y) < 0.05f);
+        CHECK(std::fabs(c.z - s.z) < 1e-6f);
+        // 빛 쪽으로 1 m 옮긴 점은 더 깊다 (빛에 가깝다)
+        const Vec4 n = set.sample[size_t(ci)] * Vec4{p.x + in.to_light.x, p.y + in.to_light.y, p.z + in.to_light.z, 1};
+        CHECK(n.z > s.z);
+        ++checked;
+      }
+  CHECK(checked == 63);
+  // 텍셀은 가까운 단계가 더 촘촘하다
+  for (int i = 1; i < 4; ++i) CHECK(set.texel[size_t(i)] > set.texel[size_t(i - 1)]);
+}
+
+TEST_CASE("gfx: 카메라가 조금 움직여도 월드 한 점의 그림자 텍셀 소수부는 그대로다 (떨림 없음)") {
+  CascadeInput in;
+  in.eye = {100.0, 20.0, 50.0};
+  in.forward = normalize(Vec3{0, -0.3f, -1});
+  in.to_light = normalize(Vec3{0.2f, 1, 0.4f});
+  in.distance = 120;
+  in.count = 2;
+  const CascadeSet a = compute_cascades(in);
+  const DVec3 world{103.0, 0.0, 30.0};
+  auto px = [&](const CascadeSet& s, DVec3 eye) {
+    const Vec3 p = to_float(world - eye);
+    return s.sample[0] * Vec4{p.x, p.y, p.z, 1};
+  };
+  const Vec4 pa = px(a, in.eye);
+  in.eye = {100.37, 20.0, 49.81};  // 옆으로 조금 (돌지 않음)
+  const CascadeSet b = compute_cascades(in);
+  CHECK(std::fabs(a.radius[0] - b.radius[0]) < 1e-6f);
+  const Vec4 pb = px(b, in.eye);
+  auto frac = [](float v) { return v - std::floor(v); };
+  CHECK(std::fabs(frac(pa.x) - frac(pb.x)) < 0.02f);
+  CHECK(std::fabs(frac(pa.y) - frac(pb.y)) < 0.02f);
+}
+
+TEST_CASE("gfx: 그림자 깊이를 두 칸으로 나눴다 합치면 거의 그대로다") {
+  for (float d : {0.0f, 0.1234567f, 0.5f, 0.999f}) {
+    const auto e = encode_shadow_depth(d);
+    CHECK(std::fabs(e[0] + e[1] / 1024.0f - d) < 1e-6f);
+  }
+}
+
+TEST_CASE("gfx: 해가 높으면 한낮 하늘, 지면 노을, 지평선 아래면 달빛과 밤하늘 (184)") {
+  using namespace prism::gfx;
+  // 한낮은 예전 하늘과 같다 (기본 해 높이 53도)
+  const SkyParams day = sky_for_sun(53, 59);
+  const SkyParams base;
+  CHECK(day.zenith == base.zenith);
+  CHECK(day.horizon == base.horizon);
+  const DirectLight noon = direct_light(53, 59);
+  CHECK(!noon.moon);
+  CHECK(std::string(noon.phase) == "day");
+  CHECK(std::abs(noon.color[0] - 1.0) < 1e-9);
+  const V3 d = sun_direction(53, 59);
+  for (size_t i = 0; i < 3; ++i) CHECK(std::abs(noon.dir[i] - d[i]) < 1e-12);
+  // 노을: 지평선이 붉고 해 빛도 붉다
+  const SkyParams dusk = sky_for_sun(2, 59);
+  CHECK(dusk.horizon[0] > dusk.horizon[2] * 2);
+  const DirectLight low = direct_light(3, 59);
+  CHECK(std::string(low.phase) == "dusk");
+  CHECK(low.color[0] > low.color[2] * 2);
+  // 밤: 달이 해 반대쪽 하늘에 뜨고, 빛은 어둡고 푸르다. 하늘도 아주 어둡다
+  const DirectLight night = direct_light(-30, 59);
+  CHECK(night.moon);
+  CHECK(std::string(night.phase) == "night");
+  CHECK(night.dir[1] > 0.4);
+  const V3 sun = sun_direction(-30, 59);
+  CHECK(night.dir[0] * sun[0] + night.dir[2] * sun[2] < 0);  // 수평으로는 반대쪽
+  CHECK(night.color[2] > night.color[0]);
+  CHECK(night.color[2] < 0.05);
+  const SkyParams dark = sky_for_sun(-30, 59);
+  CHECK(dark.zenith[2] < 0.02);
+  CHECK(dark.sun_dir == night.dir);  // 밤 무리는 달 둘레
 }

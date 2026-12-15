@@ -9,6 +9,7 @@
 #include <map>
 
 #include "editor_impl.hpp"
+#include "prism/gfx/sky.hpp"
 
 namespace prism::editor {
 namespace {
@@ -51,6 +52,12 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("street_lights", s.street_lights);
   j.set("street_light_lm", s.street_light_lm);
   j.set("street_light_kelvin", s.street_light_kelvin);
+  j.set("sun_shadows", s.sun_shadows);
+  j.set("shadow_resolution", double(s.shadow_resolution));
+  j.set("shadow_distance", s.shadow_distance);
+  j.set("shadow_cascades", double(s.shadow_cascades));
+  j.set("shadow_split", s.shadow_split);
+  j.set("shadow_strength", s.shadow_strength);
   return j;
 }
 
@@ -72,13 +79,19 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.taa = j.flag("taa", s.taa);
   s.taa_feedback = j.num("taa_feedback", s.taa_feedback);
   if (j["view"].is_str()) s.view = name_index(gfx::kPostViewNames, j.str("view"), s.view);
-  s.sun_elevation = j.num("sun_elevation", s.sun_elevation);
+  s.sun_elevation = std::clamp(j.num("sun_elevation", s.sun_elevation), -90.0, 90.0);
   s.sun_azimuth = j.num("sun_azimuth", s.sun_azimuth);
   s.sun_intensity = j.num("sun_intensity", s.sun_intensity);
   s.env_intensity = j.num("env_intensity", s.env_intensity);
   s.street_lights = j.flag("street_lights", s.street_lights);
   s.street_light_lm = std::max(0.0, j.num("street_light_lm", s.street_light_lm));
   s.street_light_kelvin = std::clamp(j.num("street_light_kelvin", s.street_light_kelvin), 1000.0, 20000.0);
+  s.sun_shadows = j.flag("sun_shadows", s.sun_shadows);
+  s.shadow_resolution = std::clamp(int(j.num("shadow_resolution", s.shadow_resolution)), 256, 4096);
+  s.shadow_distance = std::clamp(j.num("shadow_distance", s.shadow_distance), 5.0, 5000.0);
+  s.shadow_cascades = std::clamp(int(j.num("shadow_cascades", s.shadow_cascades)), 1, 4);
+  s.shadow_split = std::clamp(j.num("shadow_split", s.shadow_split), 0.0, 1.0);
+  s.shadow_strength = std::clamp(j.num("shadow_strength", s.shadow_strength), 0.0, 1.0);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
 }
 
@@ -91,6 +104,7 @@ Json quality_json(const gfx::QualityProfile& q) {
   j.set("fxaa", q.fxaa);
   j.set("auto_exposure", q.auto_exposure);
   j.set("pbr", q.pbr);
+  j.set("shadow_max", double(q.shadow_max));
   return j;
 }
 
@@ -116,13 +130,19 @@ constexpr const char* kSettingsProps = R"J(
   "taa":{"type":"boolean","title":"TAA 시간 계단 줄이기 (원근만)"},
   "taa_feedback":{"type":"number","minimum":0,"maximum":0.98,"title":"TAA 이전 프레임 비율"},
   "view":{"type":"string","enum":["final","hdr","bloom","luminance"],"title":"후처리 보기 (최종, HDR, 블룸만, 휘도)"},
-  "sun_elevation":{"type":"number","minimum":-10,"maximum":90,"title":"해 높이(도)"},
+  "sun_elevation":{"type":"number","minimum":-90,"maximum":90,"title":"해 높이(도, 0 아래는 밤: 달이 뜬다)"},
   "sun_azimuth":{"type":"number","minimum":-360,"maximum":360,"title":"해 방위(도)"},
   "sun_intensity":{"type":"number","minimum":0,"maximum":100,"title":"해 세기"},
   "env_intensity":{"type":"number","minimum":0,"maximum":10,"title":"하늘 환경광 세기"},
   "street_lights":{"type":"boolean","title":"도시 가로등 모두 켜기"},
   "street_light_lm":{"type":"number","minimum":0,"maximum":200000,"title":"가로등 하나 밝기(lm)"},
-  "street_light_kelvin":{"type":"number","minimum":1000,"maximum":20000,"title":"가로등 색온도(K)"})J";
+  "street_light_kelvin":{"type":"number","minimum":1000,"maximum":20000,"title":"가로등 색온도(K)"},
+  "sun_shadows":{"type":"boolean","title":"해 그림자"},
+  "shadow_resolution":{"type":"integer","enum":[512,1024,2048,4096],"title":"그림자 해상도(단계 한 칸, px)"},
+  "shadow_distance":{"type":"number","minimum":5,"maximum":5000,"title":"그림자 거리(m)","x-unit":"length"},
+  "shadow_cascades":{"type":"integer","minimum":1,"maximum":4,"title":"그림자 단계 수"},
+  "shadow_split":{"type":"number","minimum":0,"maximum":1,"title":"단계 나누기 (0 고르게, 1 가까이 촘촘)"},
+  "shadow_strength":{"type":"number","minimum":0,"maximum":1,"title":"그림자 진하기"})J";
 
 }  // namespace
 
@@ -239,7 +259,7 @@ void Editor::Impl::register_render_commands() {
         return ok(std::move(r));
       });
 
-  def("render.info", "지난 프레임을 어떻게 그렸는지(내부 해상도, PBR·TAA 여부, 블룸 단계, 환경광 굽기, 셰이딩한 광원 수)와 지금 그리기 설정·품질을 합친 실제 값",
+  def("render.info", "지난 프레임을 어떻게 그렸는지(내부 해상도, PBR·TAA 여부, 블룸 단계, 환경광 굽기, 셰이딩한 광원 수, 그림자 단계·그린 수·누가 드리웠는지, 해·달과 하늘 때)와 지금 그리기 설정·품질을 합친 실제 값",
       R"J({"type":"object","title":"그리기 정보","x-readonly":true,"x-group":"render","additionalProperties":false,"properties":{}})J",
       [&E](const Json&) {
         const auto& v = E.view();
@@ -253,6 +273,16 @@ void Editor::Impl::register_render_commands() {
         r.set("env_bake_ms", r3(v.env_bake_ms));
         r.set("lights", double(v.lights));
         r.set("lights_total", double(v.lights_total));
+        r.set("shadow_cascades", double(v.shadow_cascades));
+        r.set("shadow_draws", double(v.shadow_draws));
+        const gfx::DirectLight dl = gfx::direct_light(E.render_settings().sun_elevation, E.render_settings().sun_azimuth);
+        r.set("shadow_from", v.shadow_cascades ? (v.shadow_from_light ? "light" : (dl.moon ? "moon" : "sun")) : "none");
+        // 해·달 (184): 지금 직사광이 해인지 달인지, 하늘 때(day·dusk·night), 빛이 오는 쪽
+        Json sky = Json::object();
+        sky.set("phase", dl.phase);
+        sky.set("direct", dl.moon ? "moon" : "sun");
+        sky.set("direction", Json::numbers(dl.dir.begin(), dl.dir.end()));
+        r.set("sky", std::move(sky));
         r.set("quality", E.render_quality().name);
         r.set("settings", settings_json(E.render_settings()));
         r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));

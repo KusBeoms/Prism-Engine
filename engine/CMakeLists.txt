@@ -29,6 +29,7 @@ add_library(prism_gfx STATIC
   src/gfx/brdf.cpp
   src/gfx/sky.cpp
   src/gfx/lights.cpp
+  src/gfx/shadows.cpp
   src/gfx/tonemap.cpp
   src/gfx/render_settings.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -135,6 +136,7 @@ prism_add_shaders(prism_shaders SHADERS
   mesh=shaders/mesh.wgsl
   pbr=shaders/pbr.wgsl
   material=shaders/material.wgsl
+  shadow=shaders/shadow.wgsl
   sky=shaders/sky.wgsl
   post=shaders/post.wgsl)
 

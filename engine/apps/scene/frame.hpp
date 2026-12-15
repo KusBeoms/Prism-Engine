@@ -46,6 +46,9 @@ struct FrameInput {
   double uniform_sky = -1;
   // 광원 (월드 자리, PBR 경로만). 하늘 광원은 환경광 색·세기를 바꾸고, 나머지는 가깝고 센 것부터 gfx::kMaxFrameLights개
   std::vector<gfx::Light> lights;
+  // 그림자를 드리우는 것 (도시 칸 말고, 예를 들어 에디터 메시 노드). 비면 도시만.
+  std::function<void(const Camera& camera, std::vector<ShadowCaster>& out)> casters;
+  bool shadows = true;  // 거짓이면 그림자 패스를 건너뛴다 (재질 미리보기)
 };
 
 struct FrameInfo {
@@ -57,6 +60,10 @@ struct FrameInfo {
   uint64_t env_bakes = 0;          // 환경광을 구운 횟수 (해 방향이 바뀌면 다시 굽는다)
   int lights = 0;                  // 이번 프레임에 셰이더로 보낸 광원 수
   int lights_total = 0;            // 받은 광원 수 (하늘 광원 빼고)
+  int shadow_cascades = 0;         // 이번 프레임 그림자 단계 수 (0이면 그림자 없음)
+  int shadow_tile = 0;             // 단계 한 칸 크기 (px)
+  int shadow_draws = 0;            // 그림자 지도에 그린 수 (단계마다 따로 셈)
+  bool shadow_from_light = false;  // 방향 광원 노드가 그림자를 드리웠으면 참 (아니면 해)
 };
 
 class FrameRenderer {
@@ -102,6 +109,16 @@ private:
   gpu::TextureHandle no_shadow_;  // 1×1, 깊이 0 (그림자 없음)
   FrameLightBlock block_;
   void fill_lights(const FrameInput& in, bool pbr);
+  void render_shadows(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s,
+                      const Camera& cam);
+  std::vector<size_t> pick_;  // 셰이더로 보낸 광원 (in.lights 번호)
+  // 해 그림자 아틀라스 (2×2 칸) — 그림자를 쓰는 프레임에만 만든다
+  gpu::TextureHandle shadow_atlas_, shadow_depth_;
+  uint32_t shadow_tile_ = 0;
+  gpu::PipelineHandle shadow_city_, shadow_node_;  // 정점 stride 36, 44
+  gpu::BufferHandle shadow_uniforms_;
+  uint32_t shadow_capacity_ = 0;  // 유니폼 칸 수
+  bool shadow_active_ = false;
   uint32_t width_ = 0, height_ = 0;
   int bloom_levels_ = -1;
   bool history_targets_ = false;
