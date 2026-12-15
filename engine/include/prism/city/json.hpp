@@ -77,6 +77,8 @@ class Json {
   bool flag(std::string_view key, bool d) const { const Json& j = (*this)[key]; return j.is_bool() ? j.as_bool() : d; }
 
   static Json parse(std::string_view text);
+  /** 예외 없이 문법만 본다(JSON 표준 그대로). 웹 빌드는 예외를 잡지 못하므로 parse 전에 부른다. */
+  static bool valid(std::string_view text);
   /** JSON.stringify(v) 와 같은 글자 */
   std::string stringify() const;
   /** 키 정렬 정규형 (bytes.ts canonicalJson) */

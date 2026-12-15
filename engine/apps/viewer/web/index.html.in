@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- Prism 웹 뷰어(@PRISM_APP_SCRIPT@). 크롬 등 WebGPU가 켜진 브라우저에서 연다.
+     ?check 를 붙이면 30프레임 뒤 검사 결과를 낸다(engine/tests/web/run_viewer_check.mjs). -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism Viewer (WebGPU)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px system-ui, sans-serif; }
+  #canvas { display: block; width: 100vw; height: 100vh; background: rgb(115, 153, 217); touch-action: none; }
+  #log { position: fixed; left: 8px; bottom: 8px; margin: 0; color: #fff; text-shadow: 0 1px 2px #000;
+         pointer-events: none; white-space: pre-wrap; max-height: 30vh; overflow: hidden; }
+</style>
+<canvas id="canvas" tabindex="0"></canvas>
+<pre id="log"></pre>
+<script src="@PRISM_APP_SCRIPT@"></script>
+<script>
+  const log = (s) => (document.getElementById('log').textContent += s + '\n');
+  const canvas = document.getElementById('canvas');
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());  // 오른쪽 끌기로 옮긴다
+  if (!navigator.gpu) log('이 브라우저는 WebGPU를 지원하지 않습니다. 최신 크롬에서 열어 주세요.');
+  const args = new URLSearchParams(location.search).has('check') ? ['--check'] : [];
+  @PRISM_APP_FACTORY@({print: log, printErr: log, arguments: args, canvas}).then((m) => {
+    window.prismModule = m;
+  });
+</script>

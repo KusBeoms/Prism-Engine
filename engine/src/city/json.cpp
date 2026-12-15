@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -177,6 +178,106 @@ Json Json::parse(std::string_view text) {
   p.ws();
   if (p.i != text.size()) p.fail("남은 글자");
   return v;
+}
+
+namespace {
+// 문법 검사기: 해석기와 같은 문법을 예외 없이 걷는다. 깊이는 256까지.
+struct Checker {
+  std::string_view s;
+  std::size_t i = 0;
+  void ws() { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) ++i; }
+  bool lit(std::string_view w) {
+    if (s.substr(i, w.size()) != w) return false;
+    i += w.size();
+    return true;
+  }
+  static bool digit(char c) { return c >= '0' && c <= '9'; }
+  bool number() {
+    if (i < s.size() && s[i] == '-') ++i;
+    if (i >= s.size() || !digit(s[i])) return false;
+    if (s[i] == '0') ++i;
+    else while (i < s.size() && digit(s[i])) ++i;
+    if (i < s.size() && s[i] == '.') {
+      ++i;
+      if (i >= s.size() || !digit(s[i])) return false;
+      while (i < s.size() && digit(s[i])) ++i;
+    }
+    if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+      ++i;
+      if (i < s.size() && (s[i] == '+' || s[i] == '-')) ++i;
+      if (i >= s.size() || !digit(s[i])) return false;
+      while (i < s.size() && digit(s[i])) ++i;
+    }
+    return true;
+  }
+  bool string() {
+    if (i >= s.size() || s[i] != '"') return false;
+    ++i;
+    while (i < s.size()) {
+      const char c = s[i++];
+      if (c == '"') return true;
+      if (static_cast<unsigned char>(c) < 0x20) return false;
+      if (c != '\\') continue;
+      if (i >= s.size()) return false;
+      const char e = s[i++];
+      if (e == 'u') {
+        for (int k = 0; k < 4; ++k, ++i)
+          if (i >= s.size() || !std::isxdigit(static_cast<unsigned char>(s[i]))) return false;
+      } else if (!std::strchr("\"\\/bfnrt", e)) {
+        return false;
+      }
+    }
+    return false;
+  }
+  bool value(int depth) {
+    if (depth > 256) return false;
+    ws();
+    if (i >= s.size()) return false;
+    const char c = s[i];
+    if (c == '{') {
+      ++i;
+      ws();
+      if (i < s.size() && s[i] == '}') { ++i; return true; }
+      while (true) {
+        ws();
+        if (!string()) return false;
+        ws();
+        if (i >= s.size() || s[i++] != ':') return false;
+        if (!value(depth + 1)) return false;
+        ws();
+        if (i >= s.size()) return false;
+        if (s[i] == ',') { ++i; continue; }
+        if (s[i] == '}') { ++i; return true; }
+        return false;
+      }
+    }
+    if (c == '[') {
+      ++i;
+      ws();
+      if (i < s.size() && s[i] == ']') { ++i; return true; }
+      while (true) {
+        if (!value(depth + 1)) return false;
+        ws();
+        if (i >= s.size()) return false;
+        if (s[i] == ',') { ++i; continue; }
+        if (s[i] == ']') { ++i; return true; }
+        return false;
+      }
+    }
+    if (c == '"') return string();
+    if (c == 't') return lit("true");
+    if (c == 'f') return lit("false");
+    if (c == 'n') return lit("null");
+    return number();
+  }
+};
+}  // namespace
+
+bool Json::valid(std::string_view text) {
+  Checker c{text};
+  if (!c.value(0)) return false;
+  c.ws();
+  return c.i == text.size();
 }
 
 std::string json_quote(std::string_view s) {

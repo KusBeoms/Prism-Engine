@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 
 #include "city_view.hpp"
@@ -58,6 +59,9 @@ private:
   gpu::BufferHandle vertices_;
   gpu::BufferHandle uniforms_;
 };
+
+// 하늘(kSkyClear)이 아닌 픽셀 비율(0~100). 뷰어 검사가 도시가 그려졌는지 본다.
+int covered_percent(std::span<const uint8_t> rgba);
 
 // 창이나 캔버스 크기에 맞춰 색·깊이 타깃을 다시 만든다.
 struct RenderTargets {

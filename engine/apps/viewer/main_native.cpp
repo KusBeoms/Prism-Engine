@@ -16,6 +16,8 @@
 
 #include "city_renderer.hpp"
 #include "image.hpp"
+#include "prism/kernel/kernel.hpp"
+#include "viewer_commands.hpp"
 
 namespace {
 
@@ -32,19 +34,6 @@ Args parse(int argc, char** argv) {
     else if (s == "--png" && i + 1 < argc) a.png = argv[++i];
   }
   return a;
-}
-
-// 하늘(지운 색)이 아닌 픽셀 비율(%)
-int covered_percent(std::span<const uint8_t> rgba) {
-  auto expect = [](float v) { return int(v * 255.0f + 0.5f); };
-  size_t covered = 0, total = rgba.size() / 4;
-  for (size_t i = 0; i < rgba.size(); i += 4) {
-    bool sky = true;
-    for (int c = 0; c < 3; ++c)
-      if (std::abs(int(rgba[i + size_t(c)]) - expect(prism::scene::kSkyClear[c])) > 2) sky = false;
-    if (!sky) ++covered;
-  }
-  return total ? int(covered * 100 / total) : 0;
 }
 
 }  // namespace
@@ -108,7 +97,14 @@ int main(int argc, char** argv) {
   std::printf("도시: 삼각형 %zu개, 건물 %d, 소품 %d, 나무 %d\n", city.mesh().triangles.size() / 3,
               city.mesh().buildings, city.mesh().props, city.mesh().trees);
 
-  scene::OrbitCamera orbit;
+  // 카메라는 명령으로도 움직인다: TS 에디터와 MCP가 prism_command_call로 viewer.camera.* 를 부른다.
+  Kernel kernel;
+  viewer::ViewerState state;
+  state.city = &city;
+  state.backend = "vulkan";
+  state.adapter = info.adapter;
+  viewer::register_commands(kernel, state);
+  scene::OrbitCamera& orbit = state.orbit;
   scene::RenderTargets targets;
   bool running = true, ok = true;
   int frame = 0;
@@ -150,6 +146,10 @@ int main(int argc, char** argv) {
       break;
     }
     ++frame;
+    state.width = targets.width;
+    state.height = targets.height;
+    state.frames = uint64_t(frame);
+    kernel.frame();
     if (args.frames > 0) {
       orbit.orbit(3.0, 0.0);  // 검사 중에도 카메라가 움직여 매 프레임 다른 그림을 낸다
       if (frame >= args.frames) running = false;
@@ -165,13 +165,25 @@ int main(int argc, char** argv) {
       }
       if (!args.png.empty() && !image::write_png(args.png, rgba, targets.width, targets.height))
         std::fprintf(stderr, "PNG 쓰기 실패: %s\n", args.png.c_str());
-      const int pct = covered_percent(rgba);
+      const int pct = scene::covered_percent(rgba);
       std::printf("마지막 프레임 %ux%u, 도시가 덮은 비율 %d%%\n", targets.width, targets.height, pct);
       if (pct < 40) {
         std::fprintf(stderr, "도시가 거의 안 보임\n");
         ok = false;
       }
     });
+  }
+  if (ok && args.frames > 0) {
+    // C API로 명령을 불러 본다(웹·TS·MCP가 쓰는 길과 같다).
+    char* out = prism_command_call("viewer.stats", "{}");
+    std::printf("viewer.stats: %s\n", out ? out : "(null)");
+    const bool stats_ok = out && std::strstr(out, "\"ok\":true") &&
+                          std::strstr(out, ("\"frames\":" + std::to_string(frame)).c_str());
+    prism_string_free(out);
+    if (!stats_ok) {
+      std::fprintf(stderr, "viewer.stats 결과가 맞지 않음\n");
+      ok = false;
+    }
   }
   device.reset();
   SDL_DestroyWindow(window);

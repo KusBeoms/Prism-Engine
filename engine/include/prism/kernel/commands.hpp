@@ -55,4 +55,10 @@ private:
 // JSON 문자열 값으로 쓸 수 있게 따옴표와 제어 문자를 이스케이프한다.
 std::string json_quote(std::string_view s);
 
+// 엔진 안(C++)에서 등록한 명령이 결과나 오류를 돌려줄 때 쓴다(플러그인은 host 함수 표로 같은 일을 한다).
+namespace detail {
+void command_result(PrismCommandCtx* ctx, const char* json);
+void command_error(PrismCommandCtx* ctx, const char* message);
+}  // namespace detail
+
 }  // namespace prism

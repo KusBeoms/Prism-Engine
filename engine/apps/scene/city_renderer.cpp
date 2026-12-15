@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -99,6 +100,19 @@ bool RenderTargets::ensure(gpu::Device& device, uint32_t w, uint32_t h) {
   width = w;
   height = h;
   return color.id && depth.id;
+}
+
+int covered_percent(std::span<const uint8_t> rgba) {
+  auto expect = [](float v) { return int(v * 255.0f + 0.5f); };
+  size_t covered = 0;
+  const size_t total = rgba.size() / 4;
+  for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    bool sky = true;
+    for (size_t c = 0; c < 3; ++c)
+      if (std::abs(int(rgba[i + c]) - expect(kSkyClear[c])) > 2) sky = false;
+    if (!sky) ++covered;
+  }
+  return total ? int(covered * 100 / total) : 0;
 }
 
 }  // namespace prism::scene
