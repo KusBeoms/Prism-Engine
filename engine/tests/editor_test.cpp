@@ -362,13 +362,18 @@ TEST_CASE("플러그인 관리: 켜기·끄기, 다시 불러와도 상태 유�
   CHECK(fs::exists(out / "trees.cpp"));
   CHECK(fs::exists(out / "editor" / "README.md"));
   CHECK(fs::exists(out / "mcp" / "README.md"));
-  std::ifstream in(out / "trees.cpp");
-  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::string text;
+  {  // 윈도우는 열린 파일이 있는 폴더를 지우지 못한다
+    std::ifstream in(out / "trees.cpp");
+    text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
   CHECK(text.find("\"acme.trees\"") != std::string::npos);
   CHECK(text.find("PRISM_PLUGIN_ENTRY(acme_trees)") != std::string::npos);
   CHECK(text.find("\"trees.hello\"") != std::string::npos);
   CHECK(text.find("prism.template") == std::string::npos);
-  fs::remove_all(out);
+  std::error_code ec;
+  fs::remove_all(out, ec);
+  CHECK(!ec);
 #endif
 }
 
