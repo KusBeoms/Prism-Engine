@@ -47,7 +47,7 @@ bool safe_folder(const std::string& f) {
   if (f.empty()) return true;
   const fs::path p(f);
   if (p.is_absolute()) return false;
-  for (auto& part : p)
+  for (const auto& part : p)
     if (part == ".." || part == ".") return false;
   return true;
 }
