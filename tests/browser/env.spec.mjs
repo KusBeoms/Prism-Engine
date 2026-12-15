@@ -104,17 +104,22 @@ for (const ver of ['latest', 'r128']) {
   });
 }
 
-test('하늘 돔이 지평선에서 안개와 이어지고 위로 갈수록 색이 바뀐다', async ({page}, testInfo) => {
-  const errors = await openDemo(page, 'shot=low&time=day&orbit=0&sky=1');
+test('하늘 돔이 하늘 자리에 그라데이션을 그린다', async ({page}, testInfo) => {
+  const errors = await openDemo(page, 'shot=horizon&time=day&orbit=0&sky=1');
   await page.screenshot({path: testInfo.outputPath('sky-dome.png')});
   const withDome = await canvasPixels(page);
   await exec(page, 'env.set', {dome: false});
   await settle(page);
   const without = await canvasPixels(page);
-  expect(diff(withDome, without).mean).toBeGreaterThan(1);
-  // 하늘이 보이는 맨 윗줄은 고른 배경색이 아니라 그라데이션이다
-  const row = (px, y) => {const o = []; for (let x = 0; x < 192; x++) o.push(px[(y * 192 + x) * 4 + 2]); return o;};
-  const top = row(withDome, 2), plain = row(without, 2);
-  console.log(`하늘 돔 맨 윗줄 파랑 ${top[96]}, 돔 없이 ${plain[96]}`);
+  await page.screenshot({path: testInfo.outputPath('sky-dome-off.png')});
+  // 화면 위 1/4(먼 지평선 장면에서는 하늘)만 본다
+  const top = px => px.slice(0, 192 * 27 * 4);
+  const d = diff(top(withDome), top(without));
+  const col = (px, y) => [px[(y * 192 + 96) * 4], px[(y * 192 + 96) * 4 + 1], px[(y * 192 + 96) * 4 + 2]];
+  console.log(`하늘 돔 위 1/4 평균차 ${d.mean.toFixed(2)}; 맨 위 ${col(withDome, 1)} / 1/4 지점 ${col(withDome, 26)}; 돔 없이 ${col(without, 1)}`);
+  expect(d.mean).toBeGreaterThan(1);
+  // 돔이 있으면 맨 위와 그 아래의 색이 다르다(고른 지우기 색이 아니다)
+  const a = col(withDome, 1), b = col(withDome, 26);
+  expect(Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])).toBeGreaterThan(2);
   expectNoErrors(errors);
 });
