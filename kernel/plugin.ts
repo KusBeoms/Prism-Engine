@@ -4,7 +4,7 @@
 // setup에서 실제로 등록한 것이 매니페스트와 같은지 검사한다(매니페스트가 거짓말하지 않게).
 
 import type {MessageBus} from './bus.js';
-import type {CommandDef, CommandRegistry} from './commands.js';
+import type {CommandDef, CommandRegistry, ExecResult} from './commands.js';
 import type {World} from './ecs.js';
 import type {JobSystem} from './jobs.js';
 import type {Profiler} from './profiler.js';
@@ -60,6 +60,11 @@ export interface PluginContext {
   addSystem(def: SystemDef): void;
   addCommand(def: CommandDef): void;
   addPanel(def: EditorPanelDef): void;
+  /**
+   * 다른 플러그인의 명령을 부른다. 명령 안에서 부르면 바깥 명령의 되돌리기에 묶인다.
+   * 플러그인끼리 import하지 않고 명령으로만 상태를 바꾸게 하는 길이다. 없는 명령이면 ok: false.
+   */
+  execute<R = unknown>(name: string, input?: unknown): ExecResult<R>;
   log(msg: string): void;
 }
 

@@ -1,0 +1,39 @@
+{
+  "name": "prism.render",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "렌더 경로(classic, pbr)와 품질 프로필별 효과 묶음",
+  "dependsOn": {
+    "prism.gfx": "^0.1.0",
+    "prism.material": "^0.1.0",
+    "prism.env": "^0.1.0"
+  },
+  "components": [],
+  "systems": [
+    {
+      "name": "render.boot",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "render.getPath",
+    "render.setPath"
+  ],
+  "editorPanels": [
+    "render.path"
+  ],
+  "mcpTools": [
+    "render_getPath",
+    "render_setPath"
+  ]
+}
