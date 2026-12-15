@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "prism/editor/editor.hpp"
+#include "prism/city/city_model.hpp"
 #include "prism/editor/mesh.hpp"
 
 namespace prism::editor {
@@ -60,6 +61,13 @@ struct Editor::Impl {
   void register_layout_commands();     // editor_layout_commands.cpp: 오토 레이아웃·배열·맞추기·거울·교체
   void register_library_commands();    // editor_library_commands.cpp: 에셋 목록·프리팹
   void register_perf_commands();       // editor_perf_commands.cpp: 프레임 시간·화면 통계·셰이더
+  void register_city_commands();       // editor_city_commands.cpp: 도시 편집 (도로·구역·필지·소품·가져오기·손으로 고친 것)
+  struct CitySlot {
+    std::unique_ptr<city::CityModel> model;
+    uint64_t key = 0;
+    bool seen = false;
+  };
+  std::map<std::string, CitySlot, std::less<>> city_models;
   std::string library_dir();
   void sync_instance(Scene& sc, NodeId inst, const Json& old_tree, const Json& new_tree);
 

@@ -3,10 +3,12 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <vector>
 
 #include "image.hpp"
+#include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
@@ -60,6 +62,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   ui_->world_origin = origin;
   ui_->key_filter = [this](const std::string& key) { return viewport_->key_filter(key); };
   ui_->busy = [this] { return viewport_->busy(); };
+  ui_->city_tool = [this] { return std::string(ui::Viewport::city_tool_name(viewport_->city_tool())); };
   ui_->surface_at = [this](float x, float y) -> std::optional<DVec3> {
     if (!viewport_->view().contains(x, y)) return std::nullopt;
     return viewport_->surface_at(x, y, {}).point;
@@ -67,6 +70,12 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   ui_->project = [this](editor::NodeId id, float* sx, float* sy) {
     if (!editor_->scene().get(id)) return false;
     return viewport_->camera().project(editor::node_world(editor_->scene(), id).t, viewport_->view(), sx, sy);
+  };
+  // 땅 높이: 편집하는 도시의 지형 (도시 좌표 = 에디터 좌표)
+  editor.ground_height = [this](double x, double z, double from_y) {
+    const auto g = editor_->city_model().ground(x, z);
+    if (!g) return 0.0;  // 지형 밖은 y = 0 평면
+    return *g <= from_y ? *g : std::numeric_limits<double>::quiet_NaN();
   };
   viewport_->screenshot = [this](int w, int h, const std::string& path, std::string* err) {
     return screenshot(w, h, path, err);
@@ -115,8 +124,19 @@ void EditorView::apply_shaders() {
   }
 }
 
+void EditorView::sync_city() {
+  // 도시를 고치면(city.* 명령, 되돌리기, 씬 바꾸기) 바뀐 칸만 다시 올린다
+  const city::CityModel& m = editor_->city_model();
+  if (&m == city_model_ && m.revision() == city_rev_) return;
+  city_model_ = &m;
+  city_rev_ = m.revision();
+  if (!m.ok()) return;  // 원본이 틀렸으면 앞의 그림을 둔다 (도시 패널이 오류를 보여 준다)
+  city_->sync(*device_, m.cells());
+}
+
 void EditorView::draw_scene(scene::RenderTargets& targets) {
   apply_shaders();
+  sync_city();
   const ui::ViewRect v = viewport_->view();
   const float k = float(targets.width) / std::max(1.0f, width_);
   gpu::Rect clip;
@@ -145,7 +165,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.draw_calls = device_->stats().draws;
   st.vertices = device_->stats().vertices;
   st.visible_nodes = extra.size();
-  st.extra_triangles = co.city ? city_->mesh().triangles.size() / 3 : 0;
+  st.extra_triangles = co.city ? city_->triangle_count() : 0;
   st.width = int(clip.width);
   st.height = int(clip.height);
 }
@@ -172,6 +192,7 @@ bool EditorView::screenshot(int width, int height, const std::string& path, std:
   scene::CityDrawOptions co;
   co.mode = no.mode;
   co.city = viewport_->city_visible();
+  sync_city();
   city_->draw(*device_, shot_.color, shot_.depth, shot_.width, shot_.height, c, co, extra);
   shot_busy_ = true;
   const uint32_t w = shot_.width, h = shot_.height;
@@ -198,6 +219,7 @@ bool EditorView::render(gpu::TextureHandle target) {
 void EditorView::shutdown() {
   if (!context_) return;
   if (editor_) editor_->shaders().set_checker(nullptr);
+  if (editor_) editor_->ground_height = nullptr;
   ImGui::SetCurrentContext(context_);
   viewport_.reset();
   ui_.reset();

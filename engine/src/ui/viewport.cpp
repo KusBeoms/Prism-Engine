@@ -287,6 +287,17 @@ void Viewport::register_commands() {
         r.set("id", double(elem_node_));
         return r;
       });
+  add("view.city", "3D 뷰의 도시 편집 도구를 고른다 (도로 긋기·구역 칠하기·필지 나누기·건물 고르기·도로에 붙이기). tool이 없으면 지금 도구를 알려 준다",
+      R"J({"type":"object","title":"도시 도구","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap"],"title":"도구"}}})J",
+      [this](const Json& a, std::string*) {
+        if (a["tool"].is_str()) set_city_tool(city_tool_from(a.str("tool")));
+        Json r = Json::object();
+        r.set("tool", city_tool_name(city_tool_));
+        r.set("draft", double(city_pts_.size()));
+        if (!city_pick_.empty()) r.set("building", city_pick_);
+        return r;
+      });
   ed_.set_default_keys("view.elements", {"Tab"});
   ed_.set_default_keys("view.frame", {"F"});
   ed_.set_default_keys("view.top", {"T"});
@@ -308,7 +319,9 @@ int Viewport::render_mode() const {
   return m == "unlit" ? 1 : m == "wireframe" ? 2 : m == "normals" ? 3 : 0;
 }
 
-bool Viewport::busy() const { return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None || elem_grab_; }
+bool Viewport::busy() const {
+  return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None || elem_grab_ || city_moving_ || city_painting_;
+}
 
 bool Viewport::snapping() const { return ed_.settings().flag("snap", false) != ImGui::GetIO().KeyCtrl; }
 
@@ -816,6 +829,15 @@ void Viewport::surface_drag(ImVec2 m) {
     delta.z = xf::snap(target.z, step) - drag_pivot_.z;
   }
   snapped_marker_.reset();
+  if (st.flag("snap_city", false)) {
+    // 도로 가운데 선·차로·가장자리·보도에 붙인다 (도시 붙이기 방식)
+    const DVec3 target = drag_pivot_ + delta;
+    if (auto p = city_snap_at(target, st.str("city_snap_mode", "any"), 8)) {
+      delta.x = p->x - drag_pivot_.x;
+      delta.z = p->z - drag_pivot_.z;
+      snapped_marker_ = DVec3{p->x, target.y, p->z};
+    }
+  }
   if (st.flag("snap_points", false))
     if (auto p = snap_point_near(m, skip)) {
       delta = *p - drag_pivot_;
@@ -939,6 +961,7 @@ void Viewport::modal_finish(bool cancel) {
 }
 
 bool Viewport::key_filter(const std::string& key) {
+  if (city_key(key)) return true;
   if (elem_key(key)) return true;
   if (modal_ != Modal::None) {
     if (key == "Escape") {
@@ -1135,6 +1158,12 @@ void Viewport::handle_mouse(bool hovered) {
     return;
   }
 
+  // 도시 도구 중에는 노드를 고르거나 옮기지 않는다
+  if (city_tool_ != CityTool::Off) {
+    hovered_ = 0;
+    city_mouse(hovered);
+    return;
+  }
   // 요소 편집 중에는 노드를 고르거나 옮기지 않는다
   if (elem_mode_ != ElemMode::Off) {
     hovered_ = 0;
@@ -1493,6 +1522,7 @@ void Viewport::draw_overlays() {
     text_shadowed(dl, {view_.x + view_.w - size.x - 10, view_.y + view_.h - size.y - 8}, IM_COL32(220, 220, 220, 200), s);
   }
   if (elem_mode_ != ElemMode::Off) elem_draw(dl);
+  if (city_tool_ != CityTool::Off) city_draw(dl);
   dl->PopClipRect();
 }
 
@@ -1556,6 +1586,9 @@ void Viewport::draw_toolbar() {
   if (toggle_button("표면에 세우기", surface, "끌어 옮길 때 아래 표면의 기울기대로 세운다")) set("snap_surface", !surface);
   const bool points = st.flag("snap_points", false);
   if (toggle_button("점에 붙이기", points, "다른 물체의 꼭짓점·모서리·면 가운데에 붙인다")) set("snap_points", !points);
+  const bool road_snap = st.flag("snap_city", false);
+  if (toggle_button("도로에 붙이기", road_snap, "끌어 옮길 때 도로 가운데·차로·가장자리·보도에 붙인다 (방식은 도시 패널)"))
+    set("snap_city", !road_snap);
   // 고르기
   const bool group = st.str("select_mode", "object") == "group";
   if (toggle_button(group ? "고르기: 그룹" : "고르기: 물체", group, "클릭하면 맨 위 그룹을 고를지, 안쪽 물체를 고를지"))
@@ -1607,6 +1640,7 @@ void Viewport::draw_toolbar() {
   if (toggle_button("화면 저장…", shot_open_, "지금 그림을 정한 해상도로 PNG로 남긴다")) shot_open_ = !shot_open_;
   flow(80);
   elem_toolbar();
+  city_toolbar();
   ImGui::End();
 }
 

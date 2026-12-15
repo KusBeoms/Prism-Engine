@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "prism/editor/editor.hpp"
@@ -94,6 +95,18 @@ public:
   std::string set_elem_mode(ElemMode mode);
   bool elem_grabbing() const { return elem_grab_; }
 
+  // 도시 편집 도구 (viewport_city.cpp): 도로 긋기, 구역 칠하기, 블록을 필지로 나누기, 건물 고르기·옮기기, 도로에 붙이기.
+  // 도시를 바꾸는 일은 모두 city.* 명령으로 한다 (되돌리기 하나씩, MCP와 같은 길). 도구 설정은 에디터 설정에 남는다:
+  // city_road_profile, city_paint_use, city_paint_radius, city_parcel_width, city_snap_mode
+  enum class CityTool { Off, Road, Paint, Parcels, Building, Snap };
+  CityTool city_tool() const { return city_tool_; }
+  void set_city_tool(CityTool tool);
+  static const char* city_tool_name(CityTool tool);
+  static CityTool city_tool_from(std::string_view name);
+  const std::vector<DVec3>& city_draft() const { return city_pts_; }  // 긋는 중인 도로 점
+  const std::string& city_building() const { return city_pick_; }     // 고른 건물
+  std::optional<DVec3> city_snap_marker() const { return city_snap_; }
+
   struct Cmd;  // 명령 손잡이 (cpp 안)
 
 private:
@@ -158,6 +171,23 @@ private:
   void elem_draw(ImDrawList* dl);
   void elem_toolbar();
   void elem_finish_grab(bool cancel);
+  // 도시 편집 (viewport_city.cpp)
+  void city_mouse(bool hovered);
+  bool city_key(const std::string& key);
+  void city_draw(ImDrawList* dl);
+  void city_toolbar();
+  void city_finish_road();
+  bool city_run(const char* command, Json args);
+  std::optional<DVec3> city_ground(ImVec2 m) const;  // 마우스 아래 땅 점 (도시 좌표 = 에디터 좌표)
+  std::optional<DVec3> city_snap_at(DVec3 p, std::string_view mode, double radius) const;
+  CityTool city_tool_ = CityTool::Off;
+  std::vector<DVec3> city_pts_;     // 도로 점 / 칠하기 자국
+  std::optional<DVec3> city_hover_;  // 마우스 아래 땅 (붙인 뒤)
+  std::optional<DVec3> city_snap_;   // 붙인 자리 표시
+  std::string city_pick_, city_hover_building_;
+  bool city_painting_ = false;
+  bool city_moving_ = false;         // 고른 건물을 끄는 중
+  DVec3 city_move0_, city_move_at_;  // 끌기 처음 땅 점, 지금 건물 가운데
   ElemMode elem_mode_ = ElemMode::Off;
   NodeId elem_node_ = 0;
   std::set<uint32_t> elem_sel_;

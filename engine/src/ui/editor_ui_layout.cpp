@@ -105,6 +105,8 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"쓰는 곳이 없음", "Not used anywhere"}, {"프리팹 복사본", "Prefab instance"}, {"덮어쓴 칸", "overrides"},
       {"원본대로", "Revert all"}, {"풀기", "Unpack"}, {"프리팹 원본을 찾지 못함", "Prefab source not found"},
       {"원본 값으로", "Revert to prefab value"},
+      {"도시 편집", "City"}, {"도시 도구", "City tools"}, {"검사", "Checks"}, {"손으로 고친 것", "Hand edits"},
+      {"가져오기", "Import"}, {"구역 규칙", "Zone rules"}, {"도로 따라 소품", "Props along roads"},
       {"성능", "Performance"}, {"셰이더", "Shaders"}, {"셰이더 오류", "shader error"}, {"예산", "Budget"}, {" · 예산을 넘음", " · over budget"},
       {"아직 그린 프레임이 없음", "No frames drawn yet"}, {"평균", "avg"}, {"최대", "max"},
       {"예산을 넘은 프레임", "frames over budget"}, {"예산(ms)", "Budget (ms)"},
@@ -235,6 +237,7 @@ void EditorUi::register_panels() {
   add_panel({"help", "도움말", {"help"}, "", "", [this] { draw_help(); }});
   add_panel({"assets", "에셋", {"asset"}, "", "", [this] { draw_assets(); }});
   add_panel({"perf", "성능", {"view"}, "", "", [this] { draw_perf(); }});
+  add_panel({"city", "도시 편집", {"city"}, "", "", [this] { draw_city(); }});
   add_panel({"shaders", "셰이더", {"shader"}, "", "", [this] { draw_shaders(); }});
   add_panel({"settings", "설정", {"settings", "ui", "view"}, "", "", [this] { draw_settings(); }});
 }
@@ -401,7 +404,7 @@ Json EditorUi::builtin_layout(std::string_view name) {
   Json l = Json::object();
   if (name == "도시") {
     l.set("left", str_list({"outliner"}));
-    l.set("right", str_list({"inspector", "plugins"}));
+    l.set("right", str_list({"city", "inspector", "plugins"}));
     l.set("bottom", str_list({"log", "assets", "history", "perf", "mcp", "help", "settings"}));
     l.set("left_w", 300.0);
     l.set("right_w", 360.0);

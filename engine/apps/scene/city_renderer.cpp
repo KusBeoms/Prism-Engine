@@ -91,7 +91,19 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
                  {float(options.mode), 0, 0, 0}};
   device.write_buffer(uniforms_, 0, gpu::as_bytes(u));
   std::vector<gpu::Draw> draws;
-  if (options.city) {
+  if (options.city && synced_) {
+    for (auto& [key, c] : cells_) {
+      if (!c.count) continue;
+      gpu::Draw d;
+      d.pipeline = pipeline_;
+      d.vertices = c.vertices;
+      d.count = c.count;
+      d.uniforms = uniforms_;
+      d.clip = options.clip;
+      d.clip_rect = options.clip_rect;
+      draws.push_back(d);
+    }
+  } else if (options.city) {
     gpu::Draw d;
     d.pipeline = pipeline_;
     d.vertices = vertices_;
@@ -107,6 +119,43 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   pass.depth = depth;
   for (int i = 0; i < 4; ++i) pass.clear[i] = kSkyClear[i];
   device.render(pass, draws);
+}
+
+size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells) {
+  size_t uploaded = 0;
+  // 사라진 칸
+  for (auto it = cells_.begin(); it != cells_.end();) {
+    if (!cells.count(it->first)) {
+      if (it->second.vertices.id) device.destroy_buffer(it->second.vertices);
+      it = cells_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  // 바뀌었거나 새로 생긴 칸
+  for (const auto& [key, cell] : cells) {
+    GpuCell& g = cells_[key];
+    if (g.ready && g.hash == cell.hash) continue;
+    if (g.vertices.id) device.destroy_buffer(g.vertices);
+    g = GpuCell{};
+    g.hash = cell.hash;
+    g.ready = true;
+    if (!cell.triangles.empty()) {
+      g.vertices = device.create_buffer({cell.triangles.size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
+                                        gpu::as_bytes(std::span<const CityVertex>(cell.triangles)));
+      g.count = g.vertices.id ? uint32_t(cell.triangles.size()) : 0;
+    }
+    ++uploaded;
+  }
+  synced_ = true;
+  return uploaded;
+}
+
+size_t CityRenderer::triangle_count() const {
+  if (!synced_) return mesh_.triangles.size() / 3;
+  size_t n = 0;
+  for (const auto& [k, c] : cells_) n += c.count / 3;
+  return n;
 }
 
 bool RenderTargets::ensure(gpu::Device& device, uint32_t w, uint32_t h) {

@@ -1,0 +1,121 @@
+#pragma once
+// 편집하는 도시 한 벌: 원본 JSON → 검증 → 생성 결과 → 미리보기 메시·칸(셀).
+// 원본 내용이 같으면 다시 만들지 않는다. 다시 만들면 칸마다 해시를 비교해 바뀐 칸만 알려 준다
+// (생성 자체는 통째로 다시 돌고, 화면에 다시 올리는 것은 바뀐 칸뿐이다).
+// 에디터 명령(city.*)과 뷰포트가 같이 쓴다. 에디터 좌표 = 도시 좌표 (미터, 동쪽 +x).
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "prism/city/city_build.hpp"
+#include "prism/city/preview_mesh.hpp"
+#include "prism/city/schema.hpp"
+#include "prism/city/validate.hpp"
+
+namespace prism::city {
+
+// 검증 오류·생성이 거른 것·경고 한 줄. 자리를 알 수 있으면 (x, z)
+struct CityIssue {
+  std::string level;  // "error" 검증 오류, "reject" 생성이 거름, "warning" 경고
+  std::string where;  // 검증 오류는 경로(roads[2].pts[1]), 그 밖에는 주인 id
+  std::string code, msg;
+  bool has_pos = false;
+  double x = 0, z = 0;
+};
+
+// 붙이기 결과
+struct SnapHit {
+  bool ok = false;
+  double x = 0, y = 0, z = 0;
+  std::string road, kind;  // kind: center lane edge walk
+  double s = 0, offset = 0;  // 도로 따라 거리, 가운데 선에서 오른쪽(+)으로 떨어진 거리
+};
+
+// 도로 위 가장 가까운 자리
+struct RoadHit {
+  std::string road;
+  double s = 0, dist = 0, x = 0, z = 0;
+  bool right = true;  // 점이 도로 오른쪽에 있다
+};
+
+// 생성된(또는 원본) 건물 하나
+struct BuildingHit {
+  std::string id;
+  double x = 0, z = 0, w = 0, d = 0, rot = 0, y0 = 0, y1 = 0;
+  bool generated = false;  // 필지에서 자동으로 나온 건물
+};
+
+// 블록 앞면: 점을 둘러싼 도로의 한 토막
+struct Frontage {
+  std::string road;
+  double s0 = 0, s1 = 0;
+  bool right = true;  // 블록이 도로의 오른쪽에 있다
+  double dist = 0;    // 점에서 도로까지
+};
+
+class CityModel {
+ public:
+  CityModel();
+  ~CityModel();
+  CityModel(const CityModel&) = delete;
+  CityModel& operator=(const CityModel&) = delete;
+
+  // 원본이 바뀌었으면 다시 검증·생성한다. 다시 만들었으면 참.
+  bool update(const Json& city, double cell = 64);
+  // 원본을 읽지 못했거나 검증에 걸렸으면 거짓 (issues에 이유가 있다)
+  bool ok() const { return built_ != nullptr; }
+  const std::string& error() const { return error_; }
+  const Json& source_json() const { return source_json_; }
+  const CitySource* source() const { return source_.get(); }
+  const CityBuildResult* result() const { return built_.get(); }
+  uint64_t revision() const { return revision_; }   // 다시 만들 때마다 는다
+  uint64_t hash() const { return hash_; }
+  double build_ms() const { return build_ms_; }
+
+  const PreviewMesh& mesh() const { return mesh_; }
+  const std::map<CellKey, PreviewCell>& cells() const { return cells_; }
+  const CellDiff& last_diff() const { return diff_; }
+  double cell_size() const { return cell_; }
+
+  std::vector<CityIssue> issues() const;
+
+  // 땅 높이 (지형 밖이면 없음)
+  std::optional<double> ground(double x, double z) const;
+  // 반지름 안의 가장 가까운 도로
+  std::optional<RoadHit> road_at(double x, double z, double radius = 30) const;
+  // 도로에 붙이기. mode: center lane edge walk any
+  SnapHit snap(double x, double z, std::string_view mode, double radius = 12) const;
+  // 점이 든 건물 (생성된 것 포함)
+  std::optional<BuildingHit> building_at(double x, double z) const;
+  std::optional<BuildingHit> building(std::string_view id) const;
+  // 점을 둘러싼 도로 토막들 (64 방향으로 가장 가까운 도로 가운데 선을 본다)
+  std::vector<Frontage> frontages(double x, double z, double max_dist = 250) const;
+  // 점이 든 구역 id (없으면 빈 글)
+  std::string zone_at(double x, double z) const;
+
+ private:
+  void locate(CityIssue& is) const;
+
+  Json source_json_;
+  std::unique_ptr<CitySource> source_;
+  std::unique_ptr<CityBuildResult> built_;
+  std::vector<ValidationError> verrors_;
+  std::string error_;
+  uint64_t hash_ = 0, revision_ = 0;
+  bool have_ = false;
+  double build_ms_ = 0, cell_ = 64;
+  PreviewMesh mesh_;
+  std::map<CellKey, PreviewCell> cells_;
+  CellDiff diff_;
+};
+
+// 다각형 안인가 (짝홀 규칙)
+bool point_in_poly(const std::vector<P2>& poly, double x, double z);
+// 점들을 감싸는 볼록 다각형 (반시계)
+std::vector<P2> hull_of(std::vector<P2> pts);
+
+}  // namespace prism::city

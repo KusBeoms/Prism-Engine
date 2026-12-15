@@ -166,6 +166,7 @@ CitySource read_source(Json j, bool validate) {
       zs.id = need_str(z, "id", "zones"); zs.use = need_str(z, "use", zs.id);
       zs.name = opt_str(z, "name"); zs.style = opt_str(z, "style");
       zs.poly = read_pts(z["poly"]); zs.density = opt_num(z, "density");
+      if (const Json& f = z["floors"]; f.is_arr() && f.size() == 2 && f[0].is_num() && f[1].is_num()) zs.floors = std::array<double, 2>{f[0].as_num(), f[1].as_num()};
       s.zones.push_back(std::move(zs));
     }
   if (j["parcels"].is_arr())
