@@ -83,26 +83,39 @@ const profilerPanel: EditorPanelDef = {id: 'editor.profiler', title: '프로파�
   return () => clearInterval(id);
 }};
 
-function mcpPanel(engine: Engine): EditorPanelDef {
+/** MCP 연결은 에디터가 가진다. 패널 탭을 바꿔도 끊기지 않는다(패널은 상태를 보여 주고 연결·끊기만 한다). */
+function createMcpLink(engine: Engine) {
+  let bridge: ReturnType<typeof connectMcpBridge> | null = null;
+  let status = '연결 안 됨';
+  const listeners = new Set<(s: string) => void>();
+  const setStatus = (s: string) => {status = s; for (const f of listeners) f(s);};
+  return {
+    connect(token: string, port: string, readOnly: boolean) {
+      bridge?.close();
+      bridge = connectMcpBridge(engine.commands, {url: `ws://127.0.0.1:${port}`, token, readOnly,
+        onStatus: s => setStatus({connecting: '연결 중', open: '연결됨', closed: '끊김(다시 시도)'}[s])});
+    },
+    disconnect() {bridge?.close(); bridge = null; setStatus('연결 안 됨');},
+    get status() {return status;},
+    watch(f: (s: string) => void) {listeners.add(f); return () => {listeners.delete(f);};},
+  };
+}
+
+function mcpPanel(link: ReturnType<typeof createMcpLink>, q: URLSearchParams): EditorPanelDef {
   return {id: 'editor.mcp', title: 'MCP', mount(el) {
-    const q = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
     const token = h('input', {placeholder: '서버가 찍어 준 토큰'}) as HTMLInputElement;
     token.value = q.get('mcpToken') ?? '';
     const port = h('input', {value: q.get('mcpPort') ?? '7357', size: '6'}) as HTMLInputElement;
     const ro = h('input', {type: 'checkbox'}) as HTMLInputElement;
-    const status = h('div', {}, '연결 안 됨');
-    let bridge: ReturnType<typeof connectMcpBridge> | null = null;
+    const status = h('div', {}, link.status);
     const btn = h('button', {}, '연결');
-    btn.onclick = () => {
-      bridge?.close();
-      bridge = connectMcpBridge(engine.commands, {url: `ws://127.0.0.1:${port.value}`, token: token.value, readOnly: ro.checked,
-        onStatus: s => {status.textContent = {connecting: '연결 중', open: '연결됨', closed: '끊김(다시 시도)'}[s];}});
-    };
+    btn.onclick = () => link.connect(token.value, port.value, ro.checked);
+    const off = h('button', {}, '끊기');
+    off.onclick = () => link.disconnect();
     const roLabel = h('label', {}, ' 읽기 전용');
     roLabel.prepend(ro);
-    el.append(h('div', {}, 'npm run mcp로 서버를 켜고, 찍힌 토큰을 넣어요.'), token, port, roLabel, btn, status);
-    if (token.value) btn.click();
-    return () => bridge?.close();
+    el.append(h('div', {}, 'npm run mcp로 서버를 켜고, 찍힌 토큰을 넣어요.'), token, port, roLabel, btn, off, status);
+    return link.watch(s => {status.textContent = s;});
   }};
 }
 
@@ -113,7 +126,11 @@ export function openEditor(engine: Engine, root: HTMLElement = document.body): E
     const style = h('style', {id: 'prism-ed-css'}); style.textContent = CSS; document.head.append(style);
   }
   const api = apiOf(engine);
-  const panels: EditorPanelDef[] = [commandsPanel, historyPanel, profilerPanel, mcpPanel(engine), ...engine.panels];
+  const q = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
+  const link = createMcpLink(engine);
+  // ?mcpToken=...이 주소에 있으면 바로 잇는다(MCP 탭을 열지 않아도).
+  if (q.get('mcpToken')) link.connect(q.get('mcpToken')!, q.get('mcpPort') ?? '7357', q.get('mcpReadOnly') === '1');
+  const panels: EditorPanelDef[] = [commandsPanel, historyPanel, profilerPanel, mcpPanel(link, q), ...engine.panels];
   const el = h('div', {class: 'prism-ed'}), tabs = h('header', {}), body = h('div', {class: 'prism-body'});
   let unmount: (() => void) | void;
   const show = (p: EditorPanelDef, b: HTMLElement) => {
@@ -142,7 +159,7 @@ export function openEditor(engine: Engine, root: HTMLElement = document.body): E
   return {
     el,
     toggle: () => el.classList.toggle('hidden'),
-    close() {unmount?.(); removeEventListener('keydown', onKey); el.remove();},
+    close() {unmount?.(); link.disconnect(); removeEventListener('keydown', onKey); el.remove();},
   };
 }
 
