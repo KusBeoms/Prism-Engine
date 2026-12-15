@@ -33,7 +33,7 @@ jobs:
             configure: cmake --preset native
             build: cmake --build --preset native
             test: ctest --preset native
-            artifact: build/native/engine/apps/triangle/triangle.png
+            artifact: build/native/engine/apps/*/*.png
           - name: gcc-asan
             configure: >-
               cmake -S . -B build/gcc-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -41,7 +41,7 @@ jobs:
               "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
             build: cmake --build build/gcc-asan
             test: ctest --test-dir build/gcc-asan --output-on-failure
-            artifact: build/gcc-asan/engine/apps/triangle/triangle.png
+            artifact: build/gcc-asan/engine/apps/*/*.png
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     steps:
@@ -71,7 +71,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: triangle-${{ matrix.name }}
+          name: images-${{ matrix.name }}
           path: ${{ matrix.artifact }}
           if-no-files-found: ignore
           retention-days: 14

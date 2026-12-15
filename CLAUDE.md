@@ -64,11 +64,11 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 
 | 경로 | 역할 |
 |---|---|
-| `engine/include/prism/` | 공개 헤더. `plugin_abi.h`(플러그인 C ABI), `kernel/`, `gpu/`(RHI) |
+| `engine/include/prism/` | 공개 헤더. `plugin_abi.h`(플러그인 C ABI), `kernel/`, `gpu/`(RHI), `math.hpp`, `world/`(카메라, 셀 좌표) |
 | `engine/src/kernel/` | 로그, 명령 층, 메시지 버스, 플러그인 로더 |
 | `engine/src/gpu/` | RHI 백엔드. `vulkan/`(네이티브), `webgpu/`(웹) |
 | `engine/plugins/` | 기능 플러그인 하나당 폴더 하나 |
-| `engine/apps/` | 실행 파일. `triangle/`은 두 백엔드가 같은 그림을 그리는지 보는 가장 작은 장면 |
+| `engine/apps/` | 실행 파일. `triangle/`과 `scene/`은 두 백엔드가 같은 그림을 그리는지 보는 검사 장면, `common/`은 검사 앱 공용 도구(PNG, 웹 페이지) |
 | `engine/tests/` | C++ 테스트(ctest). GPU 테스트는 `gpu` 라벨을 단다 |
 | `shaders/` | 공용 WGSL 셰이더. 네이티브 빌드가 SPIR-V로 바꾼다. 네이티브 전용 패스(광선 질의, 메시 셰이더)만 GLSL 4.60을 쓴다 |
 | `cmake/` | `prism_add_plugin`, `prism_add_shaders` 같은 빌드 함수 |
@@ -79,7 +79,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 
 - C++: `cmake --preset native && cmake --build --preset native && ctest --preset native`. 경고는 CI에서 오류로 본다.
 - C++ 빌드에는 CMake 3.25 이상, Ninja, clang 18 이상(또는 gcc 13 이상), Vulkan 헤더, `naga`(cargo install naga-cli), `spirv-val`이 필요하다. GPU 테스트는 GPU가 없으면 lavapipe(Mesa 소프트웨어 Vulkan)로 돌고, Vulkan 장치가 아예 없으면 건너뛴다.
-- 웹 빌드는 Emscripten(emdawnwebgpu)으로 CI에서 하고, 헤드리스 Chrome의 WebGPU로 같은 삼각형 검사를 돈다.
+- 웹 빌드는 Emscripten(emdawnwebgpu)으로 CI에서 하고, 헤드리스 Chrome의 WebGPU로 같은 그림 검사(삼각형, 장면)를 돈다. 새 검사 앱은 `prism_web_check_app`으로 만들고 `engine/tests/web/run_web_check.mjs`로 돌린다.
 - GPU 테스트는 Vulkan 검증 레이어 오류가 0개여야 통과한다.
 - TS 판: `npm install` 후 `npm run check`(타입 검사, vitest, 플러그인 매니페스트 검사). TS 파일을 고쳤을 때만 필요하다.
 - 실제 GPU가 필요한 측정(프레임 시간, 스크린샷)은 CI에서 못 돈다. 못 잰 값은 PR에 "측정 안 함"으로 적는다.
@@ -90,6 +90,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 - 이 저장소는 게임 코드(`core/ game/ systems/ data/ render/ …`)를 import하지 않는다. 게임 데이터는 인자로 받는다.
 - 브랜치는 main에서 새로 만들고(예: `feat/ggx-brdf`), 커밋 메시지는 `종류: 요약` 형식으로 쓴다. 한 PR에는 한 가지 목적만 담는다.
 - 셰이더는 `shaders/` 아래 WGSL 파일로 두고 맨 위에 입력과 출력을 주석으로 적는다. 정점 진입점은 `vs_main`, 조각 진입점은 `fs_main`으로 이름 붙인다.
+- 좌표: 오른손, y 위쪽, 앞면은 반시계(CCW). 깊이는 reverse-Z(가까울수록 1, Greater 비교). 월드 위치는 double로 들고 GPU에는 카메라 상대 위치만 보낸다.
 - C++: 헤더(`#include`)를 쓰고 C++20 모듈과 `import std`는 쓰지 않는다(Emscripten 지원이 고르지 않다). 예외는 플러그인 경계를 넘기지 않는다.
 - 색은 선형 색공간에서 계산하고 출력할 때만 sRGB로 바꾼다.
 - 매 프레임 새 객체를 만들지 말고 재사용한다.

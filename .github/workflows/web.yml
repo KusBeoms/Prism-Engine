@@ -49,11 +49,13 @@ jobs:
       - name: 커널 테스트 (node)
         run: ctest --test-dir build/web --output-on-failure
       - name: 삼각형 (Chrome WebGPU)
-        run: node engine/tests/web/run_triangle.mjs build/web/engine/apps/triangle build/web/triangle.png
+        run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/triangle build/web/triangle.png
+      - name: 장면 (Chrome WebGPU)
+        run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/scene build/web/scene.png
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: triangle-web
-          path: build/web/triangle.png
+          name: web-images
+          path: build/web/*.png
           if-no-files-found: ignore
           retention-days: 14

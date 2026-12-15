@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "image.hpp"
 #include "triangle.hpp"
 
 int main(int argc, char** argv) {
@@ -34,7 +35,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "픽셀 읽기 실패: %s\n", device->last_error().c_str());
       return;
     }
-    if (argc > 1 && !triangle::write_png(argv[1], rgba, triangle::kWidth, triangle::kHeight))
+    if (argc > 1 && !image::write_png(argv[1], rgba, triangle::kWidth, triangle::kHeight))
       std::fprintf(stderr, "PNG 쓰기 실패: %s\n", argv[1]);
     std::string why = triangle::check(rgba, triangle::kWidth, triangle::kHeight);
     if (!why.empty()) {

@@ -1,5 +1,5 @@
 // 웹 판 삼각형: 브라우저 WebGPU로 같은 장면을 그리고 같은 검사를 한다.
-// 결과는 JS가 prism_triangle_result()로 읽는다(JSON). 그림은 MEMFS의 /triangle.png에 쓴다.
+// 결과는 JS가 prism_check_result()로 읽는다(JSON). 그림은 MEMFS의 /out.png에 쓴다.
 #include <emscripten/emscripten.h>
 
 #include <cstdio>
@@ -7,6 +7,7 @@
 #include <string>
 
 #include "prism/kernel/commands.hpp"
+#include "image.hpp"
 #include "triangle.hpp"
 
 namespace {
@@ -24,7 +25,7 @@ void finish(bool ok, const std::string& why, const std::string& adapter) {
 
 }  // namespace
 
-extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_triangle_result() { return g_result.c_str(); }
+extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_result.c_str(); }
 
 int main() {
   using namespace prism;
@@ -47,7 +48,7 @@ int main() {
         finish(false, "픽셀 읽기 실패", adapter);
         return;
       }
-      triangle::write_png("/triangle.png", rgba, triangle::kWidth, triangle::kHeight);
+      image::write_png("/out.png", rgba, triangle::kWidth, triangle::kHeight);
       std::string why = triangle::check(rgba, triangle::kWidth, triangle::kHeight);
       if (why.empty() && g_validation_errors > 0) why = "WebGPU 검증 오류 " + std::to_string(g_validation_errors) + "개";
       finish(why.empty(), why, adapter);

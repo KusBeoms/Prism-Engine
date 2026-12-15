@@ -1,0 +1,46 @@
+// 정점색 메시를 해 하나와 하늘·땅 반구 빛으로 칠한다. C1의 기본 셰이더(PBR은 C2).
+// 입력: 정점 버퍼 slot 0 (stride 36): location 0 위치, 1 법선, 2 색(선형 RGB).
+//       group(0) binding(0) 유니폼(동적 오프셋) Draw 하나에 블록 하나(160바이트).
+// 출력: location 0 색(선형 RGB, 알파 1). 톤 매핑·감마는 아직 없다.
+// 좌표: model은 카메라 상대 행렬(카메라가 원점). view_proj는 reverse-Z 투영.
+
+struct Uniforms {
+  view_proj: mat4x4<f32>,
+  model: mat4x4<f32>,
+  sun_dir: vec4<f32>,   // xyz: 빛이 오는 쪽(정규화), w: 세기
+  tint: vec4<f32>,      // rgb를 정점색에 곱한다, a: 하늘빛 세기
+}
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+struct VsIn {
+  @location(0) position: vec3<f32>,
+  @location(1) normal: vec3<f32>,
+  @location(2) color: vec3<f32>,
+}
+
+struct VsOut {
+  @builtin(position) position: vec4<f32>,
+  @location(0) normal: vec3<f32>,
+  @location(1) color: vec3<f32>,
+}
+
+@vertex
+fn vs_main(in: VsIn) -> VsOut {
+  var out: VsOut;
+  let world = u.model * vec4<f32>(in.position, 1.0);
+  out.position = u.view_proj * world;
+  // 균일하지 않은 크기 변환은 아직 쓰지 않으므로 model의 3x3으로 법선을 돌린다.
+  out.normal = (u.model * vec4<f32>(in.normal, 0.0)).xyz;
+  out.color = in.color * u.tint.rgb;
+  return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+  let n = normalize(in.normal);
+  let sun = max(dot(n, u.sun_dir.xyz), 0.0) * u.sun_dir.w;
+  // 반구 빛: 위를 보는 면은 하늘색, 아래를 보는 면은 땅색에 가깝다.
+  let sky = mix(vec3<f32>(0.25, 0.22, 0.20), vec3<f32>(0.55, 0.65, 0.80), n.y * 0.5 + 0.5) * u.tint.a;
+  return vec4<f32>(in.color * (sun + sky), 1.0);
+}
