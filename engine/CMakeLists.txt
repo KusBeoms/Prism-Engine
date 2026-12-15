@@ -72,11 +72,22 @@ prism_add_shaders(prism_shaders SHADERS
   triangle=shaders/triangle.wgsl
   mesh=shaders/mesh.wgsl)
 
+# 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.
+include(PrismImGui)
+prism_add_shaders(prism_ui_shaders SHADERS
+  imgui=shaders/imgui.wgsl)
+add_library(prism_ui STATIC
+  src/ui/imgui_renderer.cpp
+  src/ui/editor_ui.cpp)
+target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)
+
 # 플러그인 틀 (plugin.scaffold가 복사한다). 테스트와 prism_mcp에 붙여 늘 빌드되는지 본다.
 add_subdirectory(plugins/_template)
 
 add_subdirectory(apps/common)
 add_subdirectory(apps/triangle)
 add_subdirectory(apps/scene)
+add_subdirectory(apps/ui_check)
 add_subdirectory(apps/viewer)
 add_subdirectory(apps/mcp)

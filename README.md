@@ -23,9 +23,14 @@
 
 ## C++ 판 빌드하고 써 보기
 
-지금 C++ 판에서 써 볼 수 있는 것은 뷰어(`prism_viewer`)다. 표본 도시를 창(네이티브)이나 크롬 캔버스(웹)에 그린다.
+지금 C++ 판에서 써 볼 수 있는 것은 에디터 뷰어(`prism_viewer`)다. 표본 도시 위에 에디터 화면을 겹쳐 그린다.
+창(네이티브)과 크롬 캔버스(웹)가 같은 C++ 코드다. 에디터 화면은 Dear ImGui(MIT)를 우리 RHI(Vulkan·WebGPU)로 직접 그린다.
+처음 `cmake`를 돌릴 때 ImGui 소스(`v1.93.1-docking`)를 받으므로 인터넷이 필요하다(받아 둔 폴더는 `-DPRISM_IMGUI_DIR=`).
 
-- 왼쪽 끌기: 돌리기, 오른쪽(또는 가운데) 끌기: 옮기기, 휠: 확대·축소, `F`: 처음 자리, `Esc`: 끝(창)
+- 3D 뷰(가운데): 왼쪽 끌기 돌리기, 오른쪽(또는 가운데) 끌기 옮기기, 휠 확대·축소, `F` 처음 자리, 오른쪽 클릭 그 자리 명령
+- 왼쪽 아웃라이너(노드 목록·씬 고르기), 오른쪽 인스펙터(이름·컴포넌트 값, 명령 스키마로 만든 칸), 아래 탭(기록·알림·MCP·플러그인·도움말·설정)
+- 단축키(설정 탭에서 바꿈, 맥은 `Cmd`가 `Ctrl`): `Ctrl+K` 명령 팔레트, `Ctrl+Z`/`Ctrl+Shift+Z` 되돌리기·다시, `Ctrl+D` 복제, `Delete` 지우기, `Ctrl+C`/`Ctrl+V` 복사·붙이기, `F1` 도움말, `Esc` 선택 해제
+- 창은 닫기 단추(맥은 `Cmd+Q`)로 끝낸다
 
 ### macOS (Apple Silicon)
 
@@ -42,10 +47,11 @@ export VK_LAYER_PATH="$(brew --prefix)/share/vulkan/explicit_layer.d"
 export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"
 
 ./build/mac/engine/apps/viewer/prism_viewer
-ctest --test-dir build/mac --output-on-failure   # 검사(삼각형·장면·화면 표시·뷰어·커널·kit·도시)
+ctest --test-dir build/mac --output-on-failure   # 검사(삼각형·장면·화면 표시·뷰어·에디터 화면·커널·kit·도시)
 ```
 
-검증 레이어를 못 찾으면 뷰어는 검증 없이 그대로 뜬다. CI(`native.yml`의 macos 작업)가 Apple Silicon에서 같은 단계를 돈다.
+에디터 화면 글꼴은 맥 기본 한글 글꼴(Apple SD Gothic Neo)을 쓴다. 다른 글꼴은 `PRISM_FONT=<.ttf 경로>`로 고른다.
+화면 크기는 설정 탭의 `ui_scale`(다시 켜면 반영). 검증 레이어를 못 찾으면 뷰어는 검증 없이 그대로 뜬다. CI(`native.yml`의 macos 작업)가 Apple Silicon에서 같은 단계를 돈다.
 
 ### 웹 (크롬)
 
@@ -54,11 +60,13 @@ ctest --test-dir build/mac --output-on-failure   # 검사(삼각형·장면·화
 git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
 ~/emsdk/emsdk install 7.0.5 && ~/emsdk/emsdk activate 7.0.5 && source ~/emsdk/emsdk_env.sh
 emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/web
+brew install --cask font-nanum-gothic   # 웹 에디터 화면의 한글 글꼴(OFL). 빌드가 찾아 wasm 옆에 넣는다
+cmake --build build/web   # 다른 글꼴은 -DPRISM_WEB_FONT=<.ttf 경로>. 없으면 맥 기본 글꼴(크다)을 넣는다
 python3 -m http.server 8080 --directory build/web/engine/apps/viewer
 ```
 
-크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시를 그린다.
+크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시와 에디터 화면을 그린다.
+웹에서는 아직 한글 입력기(조합)로 칸에 글자를 칠 수 없다(영문·숫자는 된다). 창 판은 된다.
 페이지의 `window.prismModule`이 C++ 명령 API를 내보내고, `editor/native-bridge.ts`의 `registerNativeCommands`가 그 명령(`viewer.camera.get/set/reset`, `viewer.stats`)을 에디터 명령 등록부와 MCP 도구에 올린다.
 
 ### C++ MCP 서버 (`prism_mcp`)

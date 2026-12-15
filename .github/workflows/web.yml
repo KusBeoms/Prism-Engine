@@ -37,10 +37,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: 도구 설치
+      - name: 도구 설치 (fonts-nanum: 웹 에디터 화면의 한글 글꼴, OFL)
         run: |
+          # 러너의 microsoft 저장소가 가끔 403을 내서 apt-get update 전체가 실패한다. 쓰지 않으니 뺀다.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build
+          sudo apt-get install -y --no-install-recommends ninja-build fonts-nanum
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: ${{ env.EMSDK_VERSION }}
@@ -57,6 +59,8 @@ jobs:
         run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/triangle build/web/triangle.png
       - name: 장면 (Chrome WebGPU)
         run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/scene build/web/scene.png
+      - name: UI 그리개 (Chrome WebGPU: 섞기·잘라내기·텍스처)
+        run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/ui_check build/web/ui.png
       - name: 뷰어 (Chrome WebGPU 캔버스, TS 에디터·MCP에서 C++ 명령)
         run: node engine/tests/web/run_viewer_check.mjs build/web/engine/apps/viewer build/web/viewer
       - if: always()

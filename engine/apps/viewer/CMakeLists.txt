@@ -1,8 +1,9 @@
 # C1-4 뷰어: 창(네이티브, SDL3)과 캔버스(웹)에 같은 도시를 그린다.
 # 둘 다 같은 C++ 명령(viewer.camera.*, viewer.stats)을 커널에 등록한다. TS 에디터와 MCP는 그 명령을 부른다.
-add_library(prism_viewer_core STATIC viewer_commands.cpp)
+# editor_view: 에디터 화면(ImGui 패널)을 도시 위에 겹쳐 그린다. 창과 캔버스가 같이 쓴다.
+add_library(prism_viewer_core STATIC viewer_commands.cpp editor_view.cpp)
 target_include_directories(prism_viewer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel prism_editor PRIVATE prism_city prism_warnings)
+target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel prism_editor prism_ui PRIVATE prism_city prism_warnings)
 
 if(EMSCRIPTEN)
   # 웹 뷰어: 캔버스에 그리고, 명령 C API를 JS에 내보낸다(editor/native-bridge.ts가 쓴다).
@@ -13,6 +14,29 @@ if(EMSCRIPTEN)
     PAGE ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html.in
     EXPORTS _prism_command_call _prism_command_call_as _prism_command_list _prism_string_free _malloc _free
     RUNTIME stringToNewUTF8)
+  # 에디터 화면의 한글 글꼴을 wasm 옆 데이터로 넣는다(/fonts/ui.ttf). 브라우저에서는 운영체제 글꼴을 못 읽는다.
+  set(PRISM_WEB_FONT "" CACHE FILEPATH "웹 에디터 화면 글꼴(한글이 있는 .ttf/.ttc). 비우면 흔한 자리에서 찾는다")
+  if(NOT PRISM_WEB_FONT)
+    foreach(candidate
+        /usr/share/fonts/truetype/nanum/NanumGothic.ttf               # apt install fonts-nanum (OFL)
+        /opt/homebrew/share/fonts/NanumGothic.ttf
+        /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+        "$ENV{HOME}/Library/Fonts/NanumGothic.ttf"
+        /Library/Fonts/NanumGothic.ttf
+        /System/Library/Fonts/AppleSDGothicNeo.ttc                   # 맥 기본 글꼴(내 컴퓨터에서 쓰는 빌드만)
+        C:/Windows/Fonts/malgun.ttf)
+      if(EXISTS "${candidate}")
+        set(PRISM_WEB_FONT "${candidate}")
+        break()
+      endif()
+    endforeach()
+  endif()
+  if(PRISM_WEB_FONT)
+    message(STATUS "웹 에디터 글꼴: ${PRISM_WEB_FONT}")
+    target_link_options(prism_viewer PRIVATE "SHELL:--embed-file \"${PRISM_WEB_FONT}@/fonts/ui.ttf\"")
+  else()
+    message(WARNING "한글 글꼴을 못 찾아 웹 에디터 화면의 한글이 네모로 보입니다. -DPRISM_WEB_FONT=<글꼴 경로>")
+  endif()
   return()
 endif()
 
@@ -22,6 +46,16 @@ if(PRISM_BUILD_TESTS)
   target_link_libraries(prism_viewer_command_tests PRIVATE prism_viewer_core prism_city prism_warnings)
   prism_link_plugins(prism_viewer_command_tests)
   add_test(NAME prism_viewer_command_tests COMMAND prism_viewer_command_tests)
+endif()
+
+# 창 없이 도시와 에디터 화면을 겹쳐 그리는 검사. SDL3 없이도 늘 빌드한다.
+add_executable(prism_editor_check editor_check.cpp)
+target_link_libraries(prism_editor_check PRIVATE prism_viewer_core prism_warnings)
+prism_link_plugins(prism_editor_check)
+if(PRISM_BUILD_TESTS)
+  add_test(NAME gpu.editor.vulkan COMMAND prism_editor_check ${CMAKE_CURRENT_BINARY_DIR}/editor.png)
+  set_tests_properties(gpu.editor.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endif()
 
 # 창 없는 표시 검사(VK_EXT_headless_surface). SDL3 없이도 늘 빌드한다.

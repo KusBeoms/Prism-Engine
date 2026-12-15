@@ -1,6 +1,6 @@
 // 웹 뷰어를 헤드리스 Chrome의 WebGPU로 열어 본다.
 //   node engine/tests/web/run_viewer_check.mjs <뷰어 빌드 폴더> [그림 접두사]
-// 1) ?check로 열어 30프레임 뒤 C++가 읽은 마지막 그림을 본다(prism_check_result).
+// 1) ?check로 열어 30프레임 뒤 C++가 읽은 마지막 그림을 본다(prism_check_result): 3D 뷰의 도시, 에디터 패널, 한글 글꼴.
 // 2) 화면(캔버스) 스크린샷에 도시가 보이는지 본다: 캔버스 표시가 실제로 되는지.
 // 3) 에디터의 TS 명령 등록부에 C++ 명령을 올리고(editor/native-bridge.ts), MCP 도구 호출(editor/mcp-bridge.ts)로
 //    카메라를 바꾼다. 그림이 바뀌고, 되돌리기로 카메라가 돌아오는지 본다.
@@ -105,7 +105,7 @@ const expect = (cond, what) => {
 };
 let code = 1;
 try {
-  const page = await browser.newPage({viewport: {width: 800, height: 450}, deviceScaleFactor: 1});
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}, deviceScaleFactor: 1});
   page.on('console', (m) => console.log(`[page] ${m.text()}`));
   page.on('pageerror', (e) => console.log(`[page error] ${e.message}`));
   await page.goto(url);
@@ -119,7 +119,9 @@ try {
     const result = await page.evaluate(() => JSON.parse(window.prismModule.UTF8ToString(window.prismModule._prism_check_result())));
     console.log('C++ 검사 결과:', JSON.stringify(result));
     expect(result.ok, `C++ 검사(30프레임, 도시가 덮은 비율 ${result.coverage}%) ${result.why ?? ''}`);
-    expect(result.width === 800 && result.height === 450, `캔버스 크기에 맞춰 그림(${result.width}x${result.height})`);
+    expect(result.panel >= 70, `에디터 패널(ImGui)이 도시 위에 그려짐(왼쪽 패널 ${result.panel}%)`);
+    expect(!!result.ui_font, `웹 에디터 화면에 한글 글꼴이 들어감(${result.ui_font})`);
+    expect(result.width === 1280 && result.height === 800, `캔버스 크기에 맞춰 그림(${result.width}x${result.height})`);
     if (pngPrefix) {
       const bytes = await page.evaluate(() => {
         try {return Array.from(window.prismModule.FS.readFile('/out.png'));} catch {return null;}
