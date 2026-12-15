@@ -131,6 +131,8 @@ CitySource read_source(Json j) {
           }
           seg.lanes = read_lanes(sg["lanes"]);
           seg.oneWay = opt_bool(sg, "oneWay");
+          if (sg["noTurn"].is_arr())
+            for (const auto& x : sg["noTurn"].arr()) if (x.is_str()) seg.noTurn.push_back(x.as_str());
           rs.segments.push_back(std::move(seg));
         }
       s.roads.push_back(std::move(rs));
@@ -150,6 +152,67 @@ CitySource read_source(Json j) {
   if (j["ramps"].is_arr())
     for (const auto& r : j["ramps"].arr())
       s.ramps.push_back({r.str("id"), r.str("road"), r.str("fromNode"), r.str("toNode")});
+  const auto opt_str = [](const Json& o, std::string_view k) -> std::optional<std::string> { const Json& v = o[k]; if (v.is_str()) return v.as_str(); return std::nullopt; };
+  const auto strs = [](const Json& a) { std::vector<std::string> out; if (a.is_arr()) for (const auto& x : a.arr()) if (x.is_str()) out.push_back(x.as_str()); return out; };
+  const auto spacing = [](const Json& o) { return Spacing{o.num("min", 0), o.num("target", 0), o.num("max", 0)}; };
+  if (j["zones"].is_arr())
+    for (const auto& z : j["zones"].arr()) {
+      ZoneSource zs;
+      zs.id = need_str(z, "id", "zones"); zs.use = need_str(z, "use", zs.id);
+      zs.name = opt_str(z, "name"); zs.style = opt_str(z, "style");
+      zs.poly = read_pts(z["poly"]); zs.density = opt_num(z, "density");
+      s.zones.push_back(std::move(zs));
+    }
+  if (j["parcels"].is_arr())
+    for (const auto& p : j["parcels"].arr()) {
+      ParcelSource ps;
+      ps.id = need_str(p, "id", "parcels"); ps.road = need_str(p, "road", ps.id); ps.side = need_str(p, "side", ps.id);
+      ps.t0 = need_num(p, "t0", ps.id); ps.t1 = need_num(p, "t1", ps.id); ps.depth = need_num(p, "depth", ps.id);
+      ps.zone = opt_str(p, "zone");
+      s.parcels.push_back(std::move(ps));
+    }
+  if (j["buildings"].is_arr()) s.buildings = j["buildings"].arr();
+  if (j["anchors"].is_arr())
+    for (const auto& a : j["anchors"].arr()) {
+      AnchorSource as;
+      as.id = need_str(a, "id", "anchors"); as.kind = need_str(a, "kind", as.id);
+      as.x = need_num(a, "x", as.id); as.z = need_num(a, "z", as.id); as.y = opt_num(a, "y"); as.rot = opt_num(a, "rot");
+      as.fixed = a.flag("fixed", false); as.flattenRadius = a.num("flattenRadius", 0);
+      s.anchors.push_back(std::move(as));
+    }
+  if (j["parking"].is_arr())
+    for (const auto& p : j["parking"].arr()) {
+      ParkingSlotSource ps;
+      ps.id = need_str(p, "id", "parking"); ps.kind = p.str("kind", "perpendicular");
+      ps.x = need_num(p, "x", ps.id); ps.z = need_num(p, "z", ps.id); ps.rot = p.num("rot", 0);
+      ps.layer = static_cast<int>(p.num("layer", 0)); ps.road = opt_str(p, "road"); ps.vehicleId = opt_str(p, "vehicleId");
+      s.parking.push_back(std::move(ps));
+    }
+  if (j["greenery"].is_arr())
+    for (const auto& gj : j["greenery"].arr()) {
+      GreenRule gr;
+      gr.id = need_str(gj, "id", "greenery"); gr.kind = need_str(gj, "kind", gr.id);
+      gr.roadClass = opt_str(gj, "roadClass"); gr.zoneUse = opt_str(gj, "zoneUse"); gr.zone = opt_str(gj, "zone");
+      gr.species = strs(gj["species"]); gr.spacing = spacing(gj["spacing"]); gr.clearance = gj.num("clearance", 0); gr.coverage = opt_num(gj, "coverage");
+      s.greenery.push_back(std::move(gr));
+    }
+  if (j["props"].is_arr())
+    for (const auto& p : j["props"].arr()) {
+      PropProfile pp;
+      pp.id = need_str(p, "id", "props"); pp.kind = need_str(p, "kind", pp.id); pp.roadClass = need_str(p, "roadClass", pp.id);
+      pp.side = p.str("side", "both"); pp.spacing = spacing(p["spacing"]); pp.offset = p.num("offset", 0); pp.clearance = p.num("clearance", 0);
+      pp.asset = opt_str(p, "asset");
+      s.props.push_back(std::move(pp));
+    }
+  if (j["exceptions"].is_arr())
+    for (const auto& e : j["exceptions"].arr()) {
+      ExceptionSource es;
+      es.kind = need_str(e, "kind", "exceptions"); es.id = e.str("id");
+      if (e["poly"].is_arr()) es.poly = read_pts(e["poly"]);
+      es.reason = opt_str(e, "reason"); es.target = e.str("target"); es.style = e.str("style");
+      es.x = e.num("x", 0); es.z = e.num("z", 0); es.rot = opt_num(e, "rot");
+      s.exceptions.push_back(std::move(es));
+    }
   s.json = std::move(j);
   return s;
 }

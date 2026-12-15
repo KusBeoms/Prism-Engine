@@ -52,6 +52,7 @@ struct RoadSegment {
   bool hasHeights = false;
   LanesOverride lanes;
   std::optional<bool> oneWay;
+  std::vector<std::string> noTurn;
 };
 struct RoadSource {
   std::string id, cls, curve;
@@ -89,6 +90,55 @@ struct HeightGridRef {
   std::optional<std::string> data, hash;
 };
 
+// ── 구역·필지·앵커·주차·녹지·소품·예외 ──
+struct ZoneSource {
+  std::string id, use;
+  std::optional<std::string> name, style;
+  std::vector<P2> poly;
+  std::optional<double> density;
+};
+struct ParcelSource {
+  std::string id, road, side;
+  double t0 = 0, t1 = 0, depth = 0;
+  std::optional<std::string> zone;
+};
+struct AnchorSource {
+  std::string id, kind;
+  double x = 0, z = 0;
+  std::optional<double> y, rot;
+  bool fixed = false;
+  double flattenRadius = 0;
+};
+struct ParkingSlotSource {
+  std::string id, kind;
+  double x = 0, z = 0, rot = 0;
+  int layer = 0;
+  std::optional<std::string> road, vehicleId;
+};
+struct Spacing { double min = 0, target = 0, max = 0; };
+struct GreenRule {
+  std::string id, kind;
+  std::optional<std::string> roadClass, zoneUse, zone;
+  std::vector<std::string> species;
+  Spacing spacing;
+  double clearance = 0;
+  std::optional<double> coverage;
+};
+struct PropProfile {
+  std::string id, kind, roadClass, side;
+  Spacing spacing;
+  double offset = 0, clearance = 0;
+  std::optional<std::string> asset;
+};
+struct ExceptionSource {
+  std::string kind, id;  // noBuild | fixed | style
+  std::vector<P2> poly;
+  std::optional<std::string> reason;
+  std::string target, style;
+  double x = 0, z = 0;
+  std::optional<double> rot;
+};
+
 /** 원본 중 생성기가 형으로 읽는 부분. 나머지는 json 에 남는다 */
 struct CitySource {
   Json json;
@@ -99,6 +149,15 @@ struct CitySource {
   std::vector<RoadSource> roads;
   std::vector<NodeSource> nodes;
   std::vector<RampSource> ramps;
+  std::vector<ZoneSource> zones;
+  std::vector<ParcelSource> parcels;
+  /** BuildingSource 객체 그대로(키 순서 유지: 배치 결과로 나간다) */
+  std::vector<Json> buildings;
+  std::vector<AnchorSource> anchors;
+  std::vector<ParkingSlotSource> parking;
+  std::vector<GreenRule> greenery;
+  std::vector<PropProfile> props;
+  std::vector<ExceptionSource> exceptions;
 };
 /** Json → CitySource (형이 어긋나면 std::runtime_error) */
 CitySource read_source(Json j);

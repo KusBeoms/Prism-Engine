@@ -9,6 +9,7 @@
 #include "check.hpp"
 #include "prism/city/build.hpp"
 #include "prism/city/bytes.hpp"
+#include "prism/city/city_build.hpp"
 
 #ifndef PRISM_CITY_FIXTURE
 #error "PRISM_CITY_FIXTURE가 정의되어야 한다"
@@ -20,6 +21,7 @@ namespace {
 
 struct Sample {
   std::string name, source;
+  bool place = false;
   std::vector<std::pair<std::string, std::string>> hashes;
   std::map<std::string, double> stats;
 };
@@ -34,7 +36,8 @@ const std::vector<Sample>& fixture() {
       if (line.empty() || line[0] == '#') continue;
       const auto sp = line.find(' ');
       const std::string kind = line.substr(0, sp), rest = sp == std::string::npos ? "" : line.substr(sp + 1);
-      if (kind == "city") out.push_back({rest, {}, {}, {}});
+      if (kind == "city") out.push_back({rest, {}, false, {}, {}});
+      else if (kind == "place") out.push_back({rest, {}, true, {}, {}});
       else if (out.empty()) continue;
       else if (kind == "source") out.back().source = rest;
       else if (kind == "hash" || kind == "stat") {
@@ -53,7 +56,58 @@ std::string h(const Json& v) { return fnv_hex(v.canonical()); }
 
 Json warnings_json(const std::vector<Rej>& w) { return rej_json(w); }
 
+int compare(const Sample& s, const std::map<std::string, std::string>& got) {
+  int bad = 0;
+  for (const auto& [k, want] : s.hashes) {
+    auto it = got.find(k);
+    const std::string have = it == got.end() ? "(없음)" : it->second;
+    if (have != want) {
+      if (++bad <= 40) std::fprintf(stderr, "  [%s] %s: TS %s, C++ %s\n", s.name.c_str(), k.c_str(), want.c_str(), have.c_str());
+    }
+  }
+  return bad;
+}
+void check_stats(const Sample& s, const std::map<std::string, double>& mine) {
+  for (const auto& [k, want] : s.stats) {
+    auto it = mine.find(k);
+    if (it == mine.end() || it->second != want) {
+      std::fprintf(stderr, "  [%s] stat %s: TS %g, C++ %g\n", s.name.c_str(), k.c_str(), want, it == mine.end() ? -1.0 : it->second);
+      ::prism::test::fail(__FILE__, __LINE__, s.name + ": 통계 " + k);
+    }
+  }
+}
+
+void check_place(const Sample& s) {
+  const Json src = Json::parse(s.source);
+  const CitySource cs = read_source(src);
+  const CityBuildResult r = build_city(cs);
+  const Json& c = r.base.compiled;
+  std::map<std::string, std::string> got;
+  for (const char* k : {"terrain", "placements", "colliders", "graph", "parking", "buildings", "parcels", "rejected"}) got[k] = h(c[k]);
+  got["compiled"] = h(c);
+  got["graph.nodes"] = h(c["graph"]["nodes"]);
+  got["graph.edges"] = h(c["graph"]["edges"]);
+  for (const auto& b : c["buildings"].arr()) got["building:" + b.str("id")] = h(b);
+  for (const auto& p : c["parcels"].arr()) got["parcel:" + p.str("id")] = h(p);
+  std::vector<std::pair<std::string, Json>> kinds, pk;
+  auto bucket = [](std::vector<std::pair<std::string, Json>>& m, const std::string& k, const Json& v) {
+    for (auto& [kk, vv] : m) if (kk == k) { vv.push(v); return; }
+    m.push_back({k, Json::array()});
+    m.back().second.push(v);
+  };
+  for (const auto& p : c["placements"].arr()) bucket(kinds, p.str("kind") == "tree" ? "tree:" + p.str("owner") : p.str("kind"), p);
+  for (const auto& p : c["parking"].arr()) { const auto id = p.str("id"); bucket(pk, id.substr(0, id.find('-')), p); }
+  for (const auto& [k, v] : kinds) got["placements:" + k] = h(v);
+  for (const auto& [k, v] : pk) got["parking:" + k] = h(v);
+  const int bad = compare(s, got);
+  if (bad) ::prism::test::fail(__FILE__, __LINE__, s.name + ": 해시 " + std::to_string(bad) + "개가 다르다");
+  const auto& ps = r.place;
+  check_stats(s, {{"compiledJsonBytes", r.base.stats.compiledJsonBytes}, {"buildings", ps.buildings}, {"lotsAccepted", ps.lotsAccepted}, {"lotsTried", ps.lotsTried},
+                  {"props", ps.props}, {"treesZone", ps.treesZone}, {"treesEdge", ps.treesEdge}, {"graphNodes", ps.graph.nodes}, {"graphEdges", ps.graph.edges}});
+}
+
 void check_sample(const Sample& s) {
+  if (s.place) { check_place(s); return; }
   const Json src = Json::parse(s.source);
   const CitySource cs = read_source(src);
   CHECK(source_hash(src).size() == 16);
