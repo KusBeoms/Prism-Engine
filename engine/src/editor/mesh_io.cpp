@@ -1,6 +1,8 @@
 // 모델 파일 읽고 쓰기 (mesh_io.hpp). 예외를 쓰지 않는다(웹 빌드). 숫자는 strtod로 읽는다.
 #include "prism/editor/mesh_io.hpp"
 
+#include "mesh_io_internal.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -16,10 +18,7 @@ namespace prism::editor {
 
 namespace fs = std::filesystem;
 
-namespace {
-
-using V3 = std::array<float, 3>;
-using V2 = std::array<float, 2>;
+namespace mio {
 
 std::string lower(std::string s) {
   for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
@@ -46,6 +45,135 @@ bool write_file(const fs::path& p, std::string_view bytes, std::string* error) {
   }
   return true;
 }
+
+
+namespace {
+DVec3 d3(const V3& v) { return {double(v[0]), double(v[1]), double(v[2])}; }
+}  // namespace
+
+// 메시가 닫혀 있고 부피가 음수면, 또는 파일 법선이 감김과 반대면 뒤집혔다
+bool looks_flipped(const MeshData& m, bool file_normals) {
+  if (m.indices.size() < 12) return false;
+  if (file_normals && m.normals.size() == m.positions.size()) {
+    size_t against = 0, total = 0;
+    for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+      const DVec3 a = d3(m.positions[m.indices[i]]), b = d3(m.positions[m.indices[i + 1]]), c = d3(m.positions[m.indices[i + 2]]);
+      const DVec3 fn = xf::cross(b - a, c - a);
+      if (xf::length(fn) < 1e-20) continue;
+      const DVec3 vn = d3(m.normals[m.indices[i]]) + d3(m.normals[m.indices[i + 1]]) + d3(m.normals[m.indices[i + 2]]);
+      ++total;
+      if (xf::dot(fn, vn) < 0) ++against;
+    }
+    if (total > 0 && against * 10 > total * 6) return true;
+  }
+  // 닫힌 메시: 모서리마다 두 번 (용접한 정점으로)
+  std::map<std::array<float, 3>, uint32_t> weld;
+  std::vector<uint32_t> canon(m.positions.size());
+  for (size_t i = 0; i < m.positions.size(); ++i) canon[i] = weld.emplace(m.positions[i], uint32_t(i)).first->second;
+  std::map<std::pair<uint32_t, uint32_t>, int> edges;
+  double volume = 0;
+  for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+    const uint32_t v[3] = {canon[m.indices[i]], canon[m.indices[i + 1]], canon[m.indices[i + 2]]};
+    for (int k = 0; k < 3; ++k) {
+      const uint32_t a = v[k], b = v[(k + 1) % 3];
+      ++edges[{std::min(a, b), std::max(a, b)}];
+    }
+    const DVec3 a = d3(m.positions[v[0]]), b = d3(m.positions[v[1]]), c = d3(m.positions[v[2]]);
+    volume += xf::dot(a, xf::cross(b, c));
+  }
+  for (auto& [e, n] : edges)
+    if (n != 2) return false;
+  return volume < 0;
+}
+
+std::string safe_name(std::string s) {
+  for (char& c : s)
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') c = '_';
+  return s.empty() ? std::string("mesh") : s;
+}
+
+
+// ---- PolyBuilder
+size_t PolyBuilder::KeyHash::operator()(const std::array<uint32_t, 11>& k) const {
+  uint64_t h = 1469598103934665603ull;
+  for (uint32_t v : k) h = (h ^ v) * 1099511628211ull;
+  return size_t(h);
+}
+
+void PolyBuilder::begin(uint32_t material) {
+  material_ = material;
+  poly_.clear();
+}
+
+void PolyBuilder::corner(const V3& p, const V3& n, const V2& uv, const V3& c) {
+  poly_.push_back({p, normals_ ? n : V3{}, uvs_ ? uv : V2{}, colors_ ? c : V3{}});
+}
+
+uint32_t PolyBuilder::add_vertex(const Corner& c) {
+  std::array<uint32_t, 11> k{};
+  const float f[11] = {c.p[0], c.p[1], c.p[2], c.n[0], c.n[1], c.n[2], c.uv[0], c.uv[1], c.c[0], c.c[1], c.c[2]};
+  for (size_t i = 0; i < 11; ++i) {
+    const float v = f[i] == 0.0f ? 0.0f : f[i];  // -0과 0을 같게
+    std::memcpy(&k[i], &v, 4);
+  }
+  auto [it, fresh] = index_.emplace(k, uint32_t(verts_.size()));
+  if (fresh) verts_.push_back(c);
+  return it->second;
+}
+
+void PolyBuilder::end() {
+  if (poly_.size() >= 3) {
+    ++polygons_;
+    const uint32_t first = add_vertex(poly_[0]);
+    uint32_t prev = add_vertex(poly_[1]);
+    for (size_t i = 2; i < poly_.size(); ++i) {
+      const uint32_t cur = add_vertex(poly_[i]);
+      if (first != prev && prev != cur && first != cur) tris_.push_back({material_, {first, prev, cur}});
+      prev = cur;
+    }
+  }
+  poly_.clear();
+}
+
+MeshData PolyBuilder::build(std::vector<MeshMaterial> materials) const {
+  MeshData m;
+  m.positions.reserve(verts_.size());
+  for (const Corner& c : verts_) {
+    m.positions.push_back(c.p);
+    if (normals_) m.normals.push_back(c.n);
+    if (uvs_) m.uvs.push_back(c.uv);
+    if (colors_) m.colors.push_back(c.c);
+  }
+  uint32_t max_mat = 0;
+  for (const auto& t : tris_) max_mat = std::max(max_mat, t.first);
+  while (materials.size() <= max_mat) materials.push_back({"재질 " + std::to_string(materials.size()), {0.8f, 0.8f, 0.8f}, {}});
+  // 쓰인 재질만 남긴다 (번호 순서는 그대로)
+  for (uint32_t mat = 0; mat <= max_mat; ++mat) {
+    MeshData::Sub sub;
+    sub.first = uint32_t(m.indices.size());
+    sub.material = uint32_t(m.materials.size());
+    for (const auto& t : tris_)
+      if (t.first == mat) m.indices.insert(m.indices.end(), t.second.begin(), t.second.end());
+    sub.count = uint32_t(m.indices.size()) - sub.first;
+    if (sub.count == 0) continue;
+    m.subs.push_back(sub);
+    m.materials.push_back(materials[mat]);
+  }
+  if (m.materials.empty()) m.materials.push_back(materials.empty() ? MeshMaterial{} : materials[0]);
+  return m;
+}
+
+}  // namespace mio
+
+namespace {
+
+using mio::V2;
+using mio::V3;
+using mio::lower;
+using mio::looks_flipped;
+using mio::read_file;
+using mio::safe_name;
+using mio::write_file;
 
 // 글 줄을 공백으로 나눈다
 std::vector<std::string_view> split_ws(std::string_view line) {
@@ -94,41 +222,6 @@ void for_lines(std::string_view text, F&& f) {
 
 DVec3 d3(const V3& v) { return {double(v[0]), double(v[1]), double(v[2])}; }
 
-// 메시가 닫혀 있고 부피가 음수면, 또는 파일 법선이 감김과 반대면 뒤집혔다
-bool looks_flipped(const MeshData& m, bool file_normals) {
-  if (m.indices.size() < 12) return false;
-  if (file_normals && m.normals.size() == m.positions.size()) {
-    size_t against = 0, total = 0;
-    for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
-      const DVec3 a = d3(m.positions[m.indices[i]]), b = d3(m.positions[m.indices[i + 1]]), c = d3(m.positions[m.indices[i + 2]]);
-      const DVec3 fn = xf::cross(b - a, c - a);
-      if (xf::length(fn) < 1e-20) continue;
-      const DVec3 vn = d3(m.normals[m.indices[i]]) + d3(m.normals[m.indices[i + 1]]) + d3(m.normals[m.indices[i + 2]]);
-      ++total;
-      if (xf::dot(fn, vn) < 0) ++against;
-    }
-    if (total > 0 && against * 10 > total * 6) return true;
-  }
-  // 닫힌 메시: 모서리마다 두 번 (용접한 정점으로)
-  std::map<std::array<float, 3>, uint32_t> weld;
-  std::vector<uint32_t> canon(m.positions.size());
-  for (size_t i = 0; i < m.positions.size(); ++i) canon[i] = weld.emplace(m.positions[i], uint32_t(i)).first->second;
-  std::map<std::pair<uint32_t, uint32_t>, int> edges;
-  double volume = 0;
-  for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
-    const uint32_t v[3] = {canon[m.indices[i]], canon[m.indices[i + 1]], canon[m.indices[i + 2]]};
-    for (int k = 0; k < 3; ++k) {
-      const uint32_t a = v[k], b = v[(k + 1) % 3];
-      ++edges[{std::min(a, b), std::max(a, b)}];
-    }
-    const DVec3 a = d3(m.positions[v[0]]), b = d3(m.positions[v[1]]), c = d3(m.positions[v[2]]);
-    volume += xf::dot(a, xf::cross(b, c));
-  }
-  for (auto& [e, n] : edges)
-    if (n != 2) return false;
-  return volume < 0;
-}
-
 xf::Affine convert_matrix(const std::string& up, double s) {
   xf::Affine c;
   if (up == "z") {  // (x, y, z) → (x, z, -y)
@@ -147,6 +240,15 @@ double unit_meters(const std::string& unit) {
   if (unit == "in") return 0.0254;
   if (unit == "ft") return 0.3048;
   return 1.0;
+}
+
+// 미터 값에 맞는 단위 이름 (맞는 것이 없으면 "0.5m"처럼)
+std::string unit_name(double mpu) {
+  for (const char* u : {"m", "cm", "mm", "in", "ft"})
+    if (std::abs(unit_meters(u) / mpu - 1.0) < 1e-6) return u;
+  char buf[48];
+  std::snprintf(buf, sizeof buf, "%.6gm", mpu);
+  return buf;
 }
 
 // ---------------------------------------------------------------- OBJ
@@ -822,19 +924,19 @@ std::string model_format(std::string_view path) {
 }
 
 const std::vector<std::string>& import_formats() {
-  static const std::vector<std::string> k = {"gltf", "glb", "obj", "stl", "ply"};
+  static const std::vector<std::string> k = {"gltf", "glb", "fbx", "obj", "usd", "usda", "usdz", "stl", "ply", "dae", "3ds"};
   return k;
 }
 
 const std::vector<std::string>& export_formats() {
-  static const std::vector<std::string> k = {"gltf", "glb", "obj", "stl", "ply"};
+  static const std::vector<std::string> k = {"gltf", "glb", "fbx", "obj", "usd", "usda", "usdz", "stl", "ply", "dae", "3ds"};
   return k;
 }
 
 bool import_model(const std::string& path, const ImportOptions& options, ImportResult* out, std::string* error) {
   const std::string format = model_format(path);
   if (format.empty()) {
-    if (error) *error = "모르는 형식: " + path + " (glTF, GLB, OBJ, STL, PLY. FBX·USD·DAE·3DS는 다음 단계)";
+    if (error) *error = "모르는 형식: " + path + " (glTF, GLB, FBX, OBJ, USD/USDA/USDZ, STL, PLY, DAE, 3DS)";
     return false;
   }
   std::string bytes;
@@ -852,7 +954,9 @@ bool import_model_bytes(std::string_view bytes, std::string_view format_in, cons
   const std::string format(format_in);
   out->report.format = format;
   std::string unit = "m", up = "y";
+  mio::FileHints hints;
   bool ok = false;
+  bool has_hierarchy = false;
   if (format == "gltf" || format == "glb") {
     ok = read_gltf(bytes, format == "glb", base_dir, name, out, error);
   } else if (format == "obj") {
@@ -864,6 +968,18 @@ bool import_model_bytes(std::string_view bytes, std::string_view format_in, cons
     std::string hint;
     ok = read_ply(bytes, name, out, error, &hint);
     if (!hint.empty()) up = hint;
+  } else if (format == "fbx") {
+    ok = mio::read_fbx(bytes, base_dir, name, out, &hints, error);
+    has_hierarchy = true;
+  } else if (format == "dae") {
+    ok = mio::read_dae(bytes, base_dir, name, out, &hints, error);
+    has_hierarchy = true;
+  } else if (format == "usd" || format == "usda" || format == "usdz") {
+    ok = mio::read_usd(bytes, format == "usdz", base_dir, name, out, &hints, error);
+    has_hierarchy = true;
+  } else if (format == "3ds") {
+    ok = mio::read_3ds(bytes, base_dir, name, out, &hints, error);
+    up = "z";  // 3DS는 Z가 위
   } else {
     if (error) *error = "모르는 형식: " + format;
     return false;
@@ -882,14 +998,23 @@ bool import_model_bytes(std::string_view bytes, std::string_view format_in, cons
     }
     if (ext > 50) unit = "mm";
   }
-  if (options.unit != "auto") unit = options.unit;
+  double mpu = unit_meters(unit);
+  if (hints.meters_per_unit > 0) {
+    mpu = hints.meters_per_unit;
+    unit = unit_name(mpu);
+  }
+  if (!hints.up.empty()) up = hints.up;
+  if (options.unit != "auto") {
+    unit = options.unit;
+    mpu = unit_meters(unit);
+  }
   if (options.up != "auto") up = options.up;
   out->report.unit = unit;
   out->report.up = up;
-  out->report.meters_per_unit = unit_meters(unit);
-  const xf::Affine conv = convert_matrix(up, unit_meters(unit) * options.scale);
-  const bool identity = up == "y" && std::abs(unit_meters(unit) * options.scale - 1.0) < 1e-12;
-  const bool has_hierarchy = format == "gltf" || format == "glb";
+  out->report.meters_per_unit = mpu;
+  const xf::Affine conv = convert_matrix(up, mpu * options.scale);
+  const bool identity = up == "y" && std::abs(mpu * options.scale - 1.0) < 1e-12;
+  if (format == "gltf" || format == "glb") has_hierarchy = true;
   if (!identity) {
     if (has_hierarchy) {  // 뿌리 노드에 곱한다 (메시는 그대로 두어 여러 노드가 같이 쓸 수 있다)
       for (auto& n : out->nodes)
@@ -915,10 +1040,7 @@ bool import_model_bytes(std::string_view bytes, std::string_view format_in, cons
 
 namespace {
 
-struct Flat {
-  std::string name;
-  MeshData mesh;  // 월드(내보내기 축·단위)로 구운 것
-};
+using Flat = mio::FlatMesh;
 
 std::vector<Flat> flatten(const std::vector<ExportItem>& items, const ExportOptions& o) {
   // 엔진(Y 위) → Z 위: (x, y, z) → (x, -z, y)
@@ -939,12 +1061,6 @@ std::vector<Flat> flatten(const std::vector<ExportItem>& items, const ExportOpti
     out.push_back(std::move(f));
   }
   return out;
-}
-
-std::string safe_name(std::string s) {
-  for (char& c : s)
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') c = '_';
-  return s.empty() ? std::string("mesh") : s;
 }
 
 template <class T>
@@ -1191,18 +1307,27 @@ bool export_model(const std::string& path, const std::vector<ExportItem>& items,
   std::string format = lower(fs::path(path).extension().string());
   if (!format.empty()) format.erase(0, 1);
   if (std::find(export_formats().begin(), export_formats().end(), format) == export_formats().end()) {
-    if (error) *error = "모르는 내보내기 형식: " + path + " (.gltf, .glb, .obj, .stl, .ply)";
+    if (error) *error = "모르는 내보내기 형식: " + path + " (.gltf .glb .fbx .obj .usd .usda .usdz .stl .ply .dae .3ds)";
     return false;
   }
   if (items.empty()) {
     if (error) *error = "내보낼 메시가 없음";
     return false;
   }
+  if (format == "3ds") {
+    // 3DS는 Z가 위인 형식이라 축은 언제나 Z로 쓴다
+    ExportOptions z = options;
+    z.up = "z";
+    return mio::write_3ds(path, flatten(items, z), st, error);
+  }
   const std::vector<Flat> flat = flatten(items, options);
   st->meshes = flat.size();
   if (format == "obj") return write_obj(path, flat, st, error);
   if (format == "stl") return write_stl(path, flat, st, error);
   if (format == "ply") return write_ply(path, flat, st, error);
+  if (format == "fbx") return mio::write_fbx(path, flat, options, st, error);
+  if (format == "dae") return mio::write_dae(path, flat, options, st, error);
+  if (format == "usd" || format == "usda" || format == "usdz") return mio::write_usd(path, flat, format == "usdz", options, st, error);
   return write_gltf(path, flat, format == "glb", st, error);
 }
 

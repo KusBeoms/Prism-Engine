@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
     ui::set_file_dialog([window](bool save, const std::string& current, std::function<void(std::string)> done) {
       auto* box = new std::function<void(std::string)>(std::move(done));
       static const SDL_DialogFileFilter kFilters[] = {
-          {"모델·씬", "gltf;glb;obj;stl;ply;pscene"}, {"모든 파일", "*"}};
+          {"모델·씬", "gltf;glb;fbx;obj;usd;usda;usdz;stl;ply;dae;3ds;pscene"}, {"모든 파일", "*"}};
       auto answer = [](void* user, const char* const* files, int) {
         std::unique_ptr<std::function<void(std::string)>> fn(static_cast<std::function<void(std::string)>*>(user));
         (*fn)(files && files[0] ? std::string(files[0]) : std::string());

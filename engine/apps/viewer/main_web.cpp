@@ -223,7 +223,7 @@ EM_JS(void, install_file_input, (), {
     }
     return paths;
   };
-  const main = (p) => ['.gltf', '.glb', '.obj', '.stl', '.ply', '.pscene'].some((x) => p.toLowerCase().endsWith(x));
+  const main = (p) => ['.gltf', '.glb', '.fbx', '.obj', '.usd', '.usda', '.usdz', '.stl', '.ply', '.dae', '.3ds', '.pscene'].some((x) => p.toLowerCase().endsWith(x));
   Module.prismSaveFiles = save;
   Module.prismMainFile = main;
   canvas.addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
@@ -251,7 +251,7 @@ EM_JS(void, pick_file_js, (int token, int save, const char* current_ptr), {
   };
   if (save) {
     const base = current ? current.split('/').pop() : 'model.glb';
-    const name = window.prompt('내려받을 파일 이름 (.glb .gltf .obj .stl .ply .pscene)', base);
+    const name = window.prompt('내려받을 파일 이름 (.glb .gltf .fbx .obj .usda .usdz .stl .ply .dae .3ds .pscene)', base);
     if (name) { try { FS.mkdir('/downloads'); } catch (e) {} }
     answer(name ? '/downloads/' + name.split('/').join('_') : "");
     return;
@@ -259,7 +259,7 @@ EM_JS(void, pick_file_js, (int token, int save, const char* current_ptr), {
   const input = document.createElement('input');
   input.type = 'file';
   input.multiple = true;
-  input.accept = '.gltf,.glb,.bin,.obj,.mtl,.stl,.ply,.pscene,.png,.jpg,.jpeg';
+  input.accept = '.gltf,.glb,.bin,.fbx,.obj,.mtl,.usd,.usda,.usdz,.stl,.ply,.dae,.3ds,.pscene,.png,.jpg,.jpeg';
   input.onchange = async () => {
     const paths = await Module.prismSaveFiles(Array.from(input.files || []));
     answer(paths.find(Module.prismMainFile) || paths[0] || "");
