@@ -61,6 +61,19 @@ python3 -m http.server 8080 --directory build/web/engine/apps/viewer
 크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시를 그린다.
 페이지의 `window.prismModule`이 C++ 명령 API를 내보내고, `editor/native-bridge.ts`의 `registerNativeCommands`가 그 명령(`viewer.camera.get/set/reset`, `viewer.stats`)을 에디터 명령 등록부와 MCP 도구에 올린다.
 
+### C++ MCP 서버 (`prism_mcp`)
+
+같은 빌드에 화면 없는 에디터 코어 `prism_mcp`가 들어 있다. Claude Desktop이나 Claude Code의 MCP 설정에 실행 파일 경로를 넣으면,
+에디터 명령(노드 만들기·지우기·복제·값 바꾸기, 실행 취소, 명령 찾기, 인스펙터, 플러그인 관리, 도움말 등 60여 개)이 같은 이름의 도구가 된다.
+
+```sh
+./build/mac/engine/apps/mcp/prism_mcp              # stdio MCP 서버 (localhost 전용, 네트워크 포트를 열지 않음)
+./build/mac/engine/apps/mcp/prism_mcp --readonly   # AI는 읽기만
+./build/mac/engine/apps/mcp/prism_mcp --docs       # 모든 명령 문서(마크다운)
+```
+
+AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_undo`). 새 C++ 플러그인은 `plugin.scaffold`(또는 `engine/plugins/_template` 복사)로 만든다.
+
 ### 리눅스, Windows
 
 - 리눅스: `apt install ninja-build clang libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers spirv-tools`, naga 설치 후 `cmake --preset native -DPRISM_FETCH_SDL3=ON && cmake --build --preset native`.
