@@ -49,7 +49,7 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
   if (has_state_api(host))
     if (const char* v = host->state_get(host->host, "greeted")) s->greeted = std::strtol(v, nullptr, 10);
   static const char* kHelloSchema = R"J({
-    "type":"object","title":"인사하기","x-readonly":true,"x-group":"template","additionalProperties":false,
+    "type":"object","title":"인사하기","x-readonly":true,"x-group":"template","x-panel":"인사","additionalProperties":false,
     "properties":{"name":{"type":"string","maxLength":40,"title":"이름","default":"세계"}}})J";
   PrismCommandDesc cmd = {"template.hello", "인사말을 돌려준다. 몇 번째 인사인지 센다(다시 불러와도 이어서 센다)",
                           kHelloSchema, hello, s};

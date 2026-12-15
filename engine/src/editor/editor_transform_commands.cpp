@@ -7,6 +7,7 @@
 
 #include "editor_impl.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/state.hpp"
 
 namespace prism::editor {
 namespace {
@@ -140,6 +141,7 @@ void Editor::Impl::register_transform_commands() {
           const NodeId id = NodeId(it["id"].as_num());
           const Node* n = sc.get(id);
           if (!n) return err("없는 노드: " + std::to_string(id));
+          if (effective_flags(sc, id).locked) return err("잠긴 노드는 옮길 수 없음: " + n->name + " (자물쇠를 풀면 됨)");
           xf::Trs t = node_trs(*n);
           DVec3 v;
           if (it.has("position")) {
@@ -180,6 +182,7 @@ void Editor::Impl::register_transform_commands() {
       [this, &E](const Json& a) {
         auto ids = ids_or_selection(a);
         if (ids.empty()) return err("되돌릴 노드가 없음 (고른 것도 없음)");
+        if (auto name = first_locked(E.scene(), ids); !name.empty()) return err("잠긴 노드는 옮길 수 없음: " + name + " (자물쇠를 풀면 됨)");
         std::set<std::string> parts;
         if (a["parts"].is_arr())
           for (auto& p : a["parts"].arr()) parts.insert(p.as_str());
@@ -215,6 +218,7 @@ void Editor::Impl::register_transform_commands() {
       [this, &E](const Json& a) {
         auto ids = ids_or_selection(a);
         if (ids.empty()) return err("피벗을 옮길 노드가 없음 (고른 것도 없음)");
+        if (auto name = first_locked(E.scene(), ids); !name.empty()) return err("잠긴 노드는 옮길 수 없음: " + name + " (자물쇠를 풀면 됨)");
         const std::string mode = a.str("mode");
         DVec3 point = E.cursor;
         if (mode == "point" && !vec_of(a["point"], &point)) return err("mode가 point면 point(수 3개)가 필요");
@@ -264,6 +268,7 @@ void Editor::Impl::register_transform_commands() {
         Scene& sc = E.scene();
         auto ids = sc.top_level(ids_or_selection(a));
         if (ids.empty()) return err("떨어뜨릴 노드가 없음 (고른 것도 없음)");
+        if (auto name = first_locked(E.scene(), ids); !name.empty()) return err("잠긴 노드는 옮길 수 없음: " + name + " (자물쇠를 풀면 됨)");
         std::set<NodeId> moving;
         for (NodeId id : ids)
           for (NodeId s : sc.subtree(id)) moving.insert(s);

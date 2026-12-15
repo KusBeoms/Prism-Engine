@@ -96,6 +96,10 @@ struct Fixture {
     ImGui::GetIO().AddMouseButtonEvent(b, down);
     frame();
   }
+  // 두 번 누르기 사이를 더블클릭 시간보다 길게 띄운다
+  void idle(int n = 30) {
+    for (int i = 0; i < n; ++i) frame();
+  }
   void click(float x, float y) {
     move(x, y);
     button(0, true);
@@ -216,20 +220,58 @@ TEST_CASE("3D 뷰: 사각형 고르기와 고르기 필터") {
   CHECK(f.ed.selection().empty());
 }
 
-TEST_CASE("3D 뷰: 그룹 고르기는 맨 위 노드를 고른다") {
+TEST_CASE("3D 뷰: 그룹 고르기는 맨 위 노드를, 더블클릭하면 그 안의 것을 고른다") {
   Fixture f;
   const NodeId parent = NodeId(f.run("scene.create", R"({"name":"묶음","shape":"empty"})")["id"].as_num());
-  const NodeId child = f.box(0, 0.5, 0);
+  const NodeId child = f.box(4, 0.5, -4);
   f.run("scene.reparent", "{\"ids\":[" + std::to_string(child) + "],\"parent\":" + std::to_string(parent) + "}");
+  f.run("settings.set", R"({"select_mode":"object"})");
   f.run("selection.clear");
   f.frame();
   const ImVec2 p = f.center_of(child);
   f.click(p.x, p.y);
   CHECK_EQ(f.ed.selection().back(), child);
-  f.run("settings.set", R"({"select_mode":"group"})");
+  f.run("settings.set", R"({"select_mode":"group"})");  // 기본값
   f.run("selection.clear");  // 고른 것 가운데는 기즈모 손잡이라 클릭이 고르기가 아니다
+  f.idle();
   f.click(p.x, p.y);
   CHECK_EQ(f.ed.selection().back(), parent);
+  // 더블클릭: 그룹 안으로 들어가 자식을 고른다
+  f.click(p.x, p.y);
+  CHECK_EQ(f.vp->entered_group(), parent);
+  CHECK_EQ(f.ed.selection().back(), child);
+  // 빈 곳을 누르면 그룹 밖으로
+  f.click(f.vp->view().x + 5, f.vp->view().y + f.vp->view().h - 5);
+  CHECK_EQ(f.vp->entered_group(), NodeId(0));
+}
+
+TEST_CASE("3D 뷰: 숨긴 것은 안 보이고 안 골라지며, 잠긴 것은 끌어도 안 움직인다") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0);
+  f.run("selection.clear");
+  f.frame();
+  const ImVec2 p = f.center_of(a);
+  f.run("node.hide", "{\"ids\":[" + std::to_string(a) + "],\"hidden\":true}");
+  CHECK(!f.vp->node_visible(a));
+  f.click(p.x, p.y);
+  CHECK(f.ed.selection().empty());
+  f.run("node.hide", "{\"ids\":[" + std::to_string(a) + "],\"hidden\":false}");
+  f.run("node.pickable", "{\"ids\":[" + std::to_string(a) + "],\"pickable\":false}");
+  CHECK(f.vp->node_visible(a));
+  f.click(p.x, p.y);
+  CHECK(f.ed.selection().empty());
+  f.run("node.pickable", "{\"ids\":[" + std::to_string(a) + "],\"pickable\":true}");
+  f.run("node.lock", "{\"ids\":[" + std::to_string(a) + "],\"locked\":true}");
+  f.click(p.x, p.y);
+  CHECK_EQ(f.ed.selection().size(), size_t(1));  // 잠겨도 골라진다
+  f.run("selection.clear");
+  const DVec3 before = f.pos(a);
+  f.drag(p.x, p.y, p.x + 80, p.y);
+  const DVec3 after = f.pos(a);
+  CHECK(near(after.x, before.x) && near(after.y, before.y) && near(after.z, before.z));
+  f.select(a);
+  f.key(ImGuiKey_G);
+  CHECK(f.vp->modal() == Viewport::Modal::None);
 }
 
 TEST_CASE("3D 뷰: 이동 기즈모의 X 화살표를 끌면 X만 바뀌고 되돌리기 하나") {

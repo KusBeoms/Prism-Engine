@@ -68,8 +68,65 @@ public:
   void open_palette(std::string query = {});
   void close_popups();
   void open_help(std::string command = {});
+  // 패널 하나의 도움말 (? 단추): 그 패널이 쓰는 명령 묶음, 플러그인 패널이면 그 플러그인 명령
+  void open_panel_help(std::string_view id);
+  // name: 패널 id. "bottom"은 아래 자리의 모든 패널, "status"는 상태 막대
   void show_panel(std::string_view name, bool shown);
   bool panel_shown(std::string_view name) const;
+
+  // --- 패널과 배치 (editor_ui_layout.cpp) ---
+  // 패널: 왼쪽·오른쪽·아래 자리에 탭으로 쌓이거나 떠 있다. 탭을 끌어 다른 자리나 3D 뷰 가운데(띄우기)에 놓는다.
+  struct Panel {
+    std::string id, title;
+    std::vector<std::string> groups;  // ? 단추가 여는 명령 묶음 (x-group)
+    std::string plugin;               // 플러그인 패널이면 그 플러그인 (? 단추가 그 플러그인 도움말)
+    std::string command;              // 명령 패널이면 그 명령 (스키마에 x-panel)
+    std::function<void()> draw;       // 비면 명령 패널: 인자 칸, 실행 단추, 결과
+  };
+  // 패널을 더한다 (같은 id면 바꾼다). 처음엔 숨겨 두고 보기 메뉴에 나온다.
+  void add_panel(Panel panel);
+  std::vector<std::string> panel_ids() const;
+  const Panel* panel(std::string_view id) const;
+  // "left", "right", "bottom", "float". 숨겼으면 ""
+  std::string panel_region(std::string_view id) const;
+  // 패널을 다른 자리로 (보이게 하고 그 탭을 고른다). index가 음수면 끝에.
+  bool move_panel(std::string_view id, std::string_view region, int index = -1);
+  // 키보드: 패널에 초점 (그 탭을 고르고 창에 초점). F6이 다음 패널, Shift+F6이 앞 패널. "view"는 3D 뷰.
+  void focus_panel(std::string_view id);
+  void focus_next(bool back = false);
+  const std::string& focused_panel() const { return focused_; }
+  // 배치: {"left":[id..],"right":[..],"bottom":[..],"float":[..],"hidden":[..],"left_w","right_w","bottom_h"}
+  Json layout_json() const;
+  bool apply_layout(const Json& layout, std::string* error = nullptr);
+  // 이름 있는 배치: 기본은 편집·도시·조명. 저장한 것은 설정 layouts에, 지금 것은 설정 layout에 남는다.
+  bool load_layout(std::string_view name, std::string* error = nullptr);
+  bool save_layout(std::string_view name, std::string* error = nullptr);
+  std::vector<std::string> layout_names() const;
+  static Json builtin_layout(std::string_view name);
+  // 화면 말: 설정 language가 en이면 영어 (명령 이름은 그대로)
+  const char* tr(const char* ko) const;
+
+  // --- 아웃라이너 (editor_ui_outliner.cpp) ---
+  // 찾기: 이름, t:종류, tag:태그, mat:재질 (scene.find와 같은 말)
+  void set_outliner_query(std::string query);
+  const std::string& outliner_query() const { return outliner_query_; }
+  // 지금 펼쳐 보이는 줄 (수십만 개도 보이는 줄만 그린다)
+  const std::vector<NodeId>& outliner_rows();
+  void set_outliner_open(NodeId id, bool open);
+  void set_outliner_by_cell(bool by_cell);
+  // 이름 바꾸기 (F2, 두 번 누르기): 시작하고, 빈 글이면 그만둔다
+  void start_rename(NodeId id);
+  NodeId renaming() const { return rename_id_; }
+  bool finish_rename(const std::string& name);
+  // 아웃라이너에서 끌어 놓기와 같은 길: ids를 parent 아래로 (0이면 맨 위), 월드 자리는 그대로
+  bool drop_nodes(const std::vector<NodeId>& ids, NodeId parent);
+
+  // --- 파일 ---
+  // 지난번에 저장하지 않고 끝난 작업이 있어 묻는 창이 떠 있는가. 답: 0 복구, 1 버리기, 2 나중에
+  bool recovery_prompt() const { return recovery_prompt_; }
+  // 저장 폴더가 늦게 열렸을 때(웹의 IndexedDB): 설정의 배치를 다시 읽고 복구할 작업을 다시 묻는다.
+  void storage_ready();
+  void answer_recovery(int choice);
 
   // 테스트가 보는 상태
   bool palette_open() const { return palette_open_; }
@@ -87,13 +144,27 @@ public:
 
 private:
   void register_commands();
+  void register_panels();
+  void apply_style();
+  void draw_panels(float top, float bottom);
+  void draw_region(const std::string& region, ImVec2 pos, ImVec2 size);
+  void draw_panel_body(const Panel& p);
+  void draw_panel_header(const Panel& p);
+  void draw_command_panel(const Panel& p);
+  void draw_drop_zones();
+  void draw_file_menu();
+  void draw_recovery();
+  void draw_layers();
+  void sync_plugin_panels();
+  void store_layout();
+  bool shown_in(const std::string& region) const;
+  void rebuild_outliner_rows();
+  void draw_outliner_row(NodeId id, int depth);
   void handle_shortcuts();
   void draw_menu();
   void draw_outliner();
-  void draw_node(const Json& node);
   void draw_inspector();
   void draw_transform_extras(const Json& info);
-  void draw_bottom();
   void draw_history();
   void draw_log();
   void draw_mcp();
@@ -116,8 +187,46 @@ private:
   editor::Editor& ed_;
   ViewRect view_;
   bool view_hovered_ = false;
-  std::map<std::string, bool, std::less<>> panels_;
-  std::string bottom_tab_ = "history";
+  std::map<std::string, bool, std::less<>> panels_;  // 보이기
+  std::vector<Panel> panel_list_;
+  std::map<std::string, std::vector<std::string>> regions_;  // left/right/bottom/float → 패널 id 순서
+  float left_w_ = 250, right_w_ = 330, bottom_h_ = 230;
+  std::map<std::string, std::string> region_tab_;  // 자리마다 고른 탭
+  std::set<std::string> select_tab_;               // 다음 프레임에 고를 탭
+  std::string focused_;                            // 초점 있는 패널
+  std::string focus_request_;
+  std::map<std::string, Json> command_panel_args_, command_panel_result_;
+  uint64_t plugin_panels_seen_ = ~uint64_t(0);
+  bool layout_ready_ = false;  // 처음 배치를 읽기 전에는 설정에 쓰지 않는다
+  std::string bottom_tab_ = "history";  // 예전 이름: 아래 자리에서 고른 탭
+  // 모양
+  std::string style_theme_;
+  double style_scale_ = -1, base_scale_ = 1;
+  ImGuiStyle base_style_;
+  bool style_ready_ = false;
+  bool english_ = false;
+  // 아웃라이너
+  std::string outliner_query_;
+  std::set<NodeId> outliner_closed_;
+  std::vector<NodeId> outliner_rows_;
+  std::vector<int> outliner_depth_;
+  std::vector<std::string> outliner_headers_;  // 셀로 묶을 때 줄마다 셀 머리 (비면 노드 줄)
+  bool outliner_by_cell_ = false;
+  bool outliner_dirty_ = true;
+  const void* outliner_scene_ = nullptr;
+  uint64_t outliner_revision_ = ~uint64_t(0);
+  std::string outliner_active_;
+  NodeId outliner_anchor_ = 0;  // Shift로 이어 고르기의 시작
+  NodeId rename_id_ = 0;
+  std::string rename_buf_;
+  bool rename_focus_ = false;
+  NodeId scroll_to_ = 0;
+  std::string new_layer_;
+  Json layers_cache_;
+  const void* layers_scene_ = nullptr;
+  uint64_t layers_rev_ = ~uint64_t(0);
+  // 파일
+  bool recovery_prompt_ = false, recovery_checked_ = false;
 
   bool palette_open_ = false, palette_focus_ = false;
   std::string palette_query_;
@@ -138,7 +247,7 @@ private:
 
   std::string help_cmd_;
   std::string help_text_;
-  bool help_focus_ = false;
+  std::string help_panel_;  // ? 단추로 연 도움말이면 그 패널
 
   std::string add_component_query_;
   std::string keymap_capture_;  // 키를 받는 중인 명령

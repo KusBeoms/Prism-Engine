@@ -44,6 +44,8 @@ struct App {
   bool check = false;
   bool checking = false;  // 픽셀 읽기를 기다리는 중
   bool stopped = false;
+  bool storage = false;   // /prism(IndexedDB)을 다 읽었다
+  double synced_ms = 0;   // 마지막으로 IndexedDB에 쓴 때
   std::string result;     // 비어 있으면 검사가 아직 안 끝남
 };
 
@@ -107,6 +109,32 @@ void check_last_frame() {
   });
 }
 
+// 설정·자동 저장·복구 파일은 /prism에 둔다. 브라우저를 닫아도 남도록 IndexedDB(IDBFS)에 이어 붙인다.
+EM_JS(void, mount_storage, (), {
+  try {
+    FS.mkdir('/prism');
+    FS.mount(IDBFS, {}, '/prism');
+  } catch (e) {
+    console.warn('저장 폴더를 못 붙임', e);
+  }
+  FS.syncfs(true, (err) => {
+    if (err) console.warn('저장 폴더를 못 읽음(이번에는 메모리에만 저장)', err);
+    Module['_prism_storage_ready']();
+  });
+  const flush = () => FS.syncfs(false, () => {});
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+});
+
+EM_JS(void, sync_storage, (), {
+  if (Module.prismSyncing) return;
+  Module.prismSyncing = true;
+  FS.syncfs(false, (err) => {
+    Module.prismSyncing = false;
+    if (err) console.warn('IndexedDB에 못 씀', err);
+  });
+});
+
 EM_BOOL frame(double, void*) {
   App& a = *g_app;
   if (a.stopped) return EM_FALSE;
@@ -148,6 +176,10 @@ EM_BOOL frame(double, void*) {
   a.state.height = a.targets.height;
   ++a.state.frames;
   a.kernel.frame();
+  if (a.storage && now - a.synced_ms > 10000.0) {  // 설정·자동 저장을 10초마다 IndexedDB에 남긴다
+    a.synced_ms = now;
+    sync_storage();
+  }
   if (a.check && !a.checking) {
     if (a.state.frames < uint64_t(kCheckFrames)) a.state.orbit.orbit(3.0, 0.0);
     else check_last_frame();
@@ -265,6 +297,15 @@ EM_BOOL on_key(int type, const EmscriptenKeyboardEvent* e, void*) {
 
 }  // namespace
 
+// IndexedDB를 다 읽으면 JS가 부른다: 설정을 읽고 지난 작업 복구를 묻는다.
+extern "C" EMSCRIPTEN_KEEPALIVE void prism_storage_ready() {
+  if (!g_app) return;
+  g_app->editor.use_data_dir(prism::editor::Editor::default_data_dir());
+  g_app->storage = true;
+  if (g_app->view) g_app->view->ui().storage_ready();
+  std::printf("작업 폴더: %s (IndexedDB)\n", g_app->editor.data_dir().c_str());
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_app ? g_app->result.c_str() : ""; }
 
 int main(int argc, char** argv) {
@@ -275,6 +316,7 @@ int main(int argc, char** argv) {
   g_app->state.backend = "webgpu";
   g_app->state.city = &g_app->city;
   viewer::register_commands(g_app->kernel, g_app->state);
+  mount_storage();
   std::string plugin_error;
   if (!g_app->kernel.plugins().add_builtin(&plugin_error) || !g_app->kernel.plugins().start(&plugin_error))
     std::fprintf(stderr, "플러그인: %s\n", plugin_error.c_str());

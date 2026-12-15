@@ -170,6 +170,7 @@ NodeId Scene::import_subtree(const Json& tree, NodeId parent, int index) {
 
 void Scene::raw_put(const Json& j) {
   if (!j.is_obj()) return;
+  ++revision_;
   Node n;
   n.id = NodeId(j.num("id", 0));
   if (!n.id) return;
@@ -182,7 +183,10 @@ void Scene::raw_put(const Json& j) {
   nodes_[n.id] = std::move(n);
 }
 
-void Scene::raw_erase(NodeId id) { nodes_.erase(id); }
+void Scene::raw_erase(NodeId id) {
+  ++revision_;
+  nodes_.erase(id);
+}
 
 Json Scene::to_json() const {
   Json j = Json::object();
@@ -194,6 +198,7 @@ Json Scene::to_json() const {
   Json ns = Json::array();
   for (auto& [id, n] : nodes_) ns.push(node_json(id));
   j.set("nodes", std::move(ns));
+  if (layers_.size()) j.set("layers", layers_);
   return j;
 }
 
@@ -204,6 +209,7 @@ Scene Scene::from_json(const Json& j) {
   if (const Json& r = j["roots"]; r.is_arr())
     for (auto& x : r.arr()) s.roots_.push_back(NodeId(x.as_num()));
   s.next_id_ = std::max(s.next_id_, NodeId(j.num("next_id", 1)));
+  if (j["layers"].is_arr()) s.layers_ = j["layers"];
   return s;
 }
 
