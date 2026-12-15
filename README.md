@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 // requestAnimationFrame 안에서: engine.frame(now)
 ```
 
-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔.
+주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?taa=1` TAA(HDR 켰을 때).
 
 ## MCP로 에이전트 붙이기
 
@@ -52,7 +52,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 | 플러그인 | 도구 |
 |---|---|
 | 커널 | `history_undo`, `history_redo`, `history_list`, `profiler_get` 등 커널 명령 |
-| prism.gfx | `gfx_getEffects`, `gfx_setEffects`, `gfx_setQuality`, `gfx_setColorMode`, `gfx_metrics`, `gfx_furnace`(BRDF 백색로 검사), `gfx_getPost`, `gfx_setPost`(톤매핑·노출·블룸·FXAA) |
+| prism.gfx | `gfx_getEffects`, `gfx_setEffects`, `gfx_setQuality`, `gfx_setColorMode`, `gfx_metrics`, `gfx_furnace`(BRDF 백색로 검사), `gfx_getPost`, `gfx_setPost`(톤매핑·노출·블룸·FXAA·TAA) |
 | prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
 | prism.env | `env_get`, `env_set`, `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
 | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
@@ -70,6 +70,10 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 ## 렌더링: HDR 후처리
 
 `?hdr=1`이나 `gfx_setEffects {hdr: true}`로 켠다. 장면을 반정밀(HalfFloat) 타깃에 선형으로 그리고, 13탭 다운샘플과 텐트 업샘플 블룸 사슬(최대 6단), 로그 휘도 64→1 축소와 시간 적응 자동 노출, 톤매핑(ACES, AgX, Khronos PBR Neutral, Reinhard), sRGB 변환, FXAA 순서로 마친다. 톤매핑 함수는 `gfx/post/tonemap.ts`에 GLSL과 CPU 두 벌이 있고, 브라우저 테스트가 둘의 값을 맞춘다. 설정은 `gfx_setPost`로 바꾸고 되돌릴 수 있다. 기본은 꺼져 있어 기존 화면은 그대로다.
+
+## 렌더링: TAA
+
+HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레임 투영 행렬을 할턴(2,3) 8점으로 반 픽셀 안쪽만큼 흔들어 그리고, 깊이로 이전 프레임 위치를 되짚어 기록 버퍼(반정밀, 핑퐁)에서 캐트멀롬 5탭으로 읽는다. 3×3 이웃의 YCoCg 평균·분산 상자로 기록을 잘라 유령 자국을 줄이고, 움직임이 크면 기록 비중(`taaFeedback`, 기본 0.9)을 낮춘다. 크기가 바뀌거나 카메라가 순간 이동하면 기록을 버린다. 블룸·노출·톤매핑은 TAA가 끝난 버퍼에서 한다. 물체 움직임 벡터는 아직 없어서 움직이는 물체에는 약간 번짐이 남는다.
 
 ## 렌더링: 환경광(IBL)
 

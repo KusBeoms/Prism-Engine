@@ -51,6 +51,8 @@ const postSchema = {
     bloomStrength: {type: 'number' as const, minimum: 0, maximum: 1, title: '블룸 세기'},
     bloomRadius: {type: 'number' as const, minimum: 0, maximum: 1, title: '블룸 반경'},
     fxaa: {type: 'boolean' as const, title: 'FXAA'},
+    taa: {type: 'boolean' as const, title: 'TAA(시간 누적 안티에일리어싱)'},
+    taaFeedback: {type: 'number' as const, minimum: 0.5, maximum: 0.98, title: 'TAA 기록 비중'},
     glowBoost: {type: 'number' as const, minimum: 0, maximum: 64, title: '빛나는 재질 밝기 배율'},
     view: {type: 'string' as const, enum: [...POST_VIEWS], title: '보기(final, hdr, bloom, luminance)'},
   },

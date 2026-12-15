@@ -12,7 +12,7 @@ export const effects: GraphicsEffects = {
 };
 export function setGraphicsEffects(next: Partial<GraphicsEffects>) {Object.assign(effects, next);}
 
-/** HDR 후처리 설정. 주소 옵션: ?tonemap=agx ?ev=0.5 ?autoexp=1 ?fxaa=0 ?postview=bloom */
+/** HDR 후처리 설정. 주소 옵션: ?tonemap=agx ?ev=0.5 ?autoexp=1 ?fxaa=0 ?taa=1 ?postview=bloom */
 export const post: PostSettings = defaultPostSettings();
 {
   const tm = params.get('tonemap');
@@ -21,6 +21,7 @@ export const post: PostSettings = defaultPostSettings();
   if (params.has('ev') && Number.isFinite(ev)) post.exposureEV = ev;
   if (params.get('autoexp') === '1') post.autoExposure = true;
   if (params.get('fxaa') === '0') post.fxaa = false;
+  if (params.get('taa') === '1') post.taa = true;
   const v = params.get('postview');
   if (v && (POST_VIEWS as readonly string[]).includes(v)) post.view = v as PostSettings['view'];
 }
