@@ -27,7 +27,9 @@
     "gfx.setQuality",
     "gfx.setColorMode",
     "gfx.metrics",
-    "gfx.furnace"
+    "gfx.furnace",
+    "gfx.getPost",
+    "gfx.setPost"
   ],
   "editorPanels": [
     "gfx.settings"
@@ -38,6 +40,8 @@
     "gfx_setQuality",
     "gfx_setColorMode",
     "gfx_metrics",
-    "gfx_furnace"
+    "gfx_furnace",
+    "gfx_getPost",
+    "gfx_setPost"
   ]
 }

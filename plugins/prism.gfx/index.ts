@@ -2,7 +2,9 @@
 // 파이프라인 자체는 게임 어댑터가 만들고 host.pipeline으로 넘긴다(없으면 측정 명령만 빈 값을 돌려준다).
 import {definePlugin, emptyObject, type PluginManifest} from '../../kernel/index.js';
 import {buildForm, h} from '../../editor/forms.js';
-import {effects, setGraphicsEffects, type GraphicsEffects} from '../../gfx/graphics-effects.js';
+import {effects, post, setGraphicsEffects, setPostSettings, type GraphicsEffects} from '../../gfx/graphics-effects.js';
+import {POST_VIEWS, type PostSettings} from '../../gfx/post/hdr-post.js';
+import {TONEMAPS} from '../../gfx/post/tonemap.js';
 import {Q, getGfxChoice, setGfxChoice, type GfxChoice} from '../../gfx/quality.js';
 import {getColorMode, setColorMode, type ColorMode} from '../../kit/color-space.js';
 import {applyColorManagement, hasThree, threeRevision} from '../../gfx/three-compat.js';
@@ -18,12 +20,12 @@ export const manifest: PluginManifest = {
   systems: [{name: 'gfx.reportGpu', phase: 'late', reads: [], writes: []}],
   topics: {publishes: [], subscribes: []},
   services: {provides: [], uses: []},
-  commands: ['gfx.getEffects', 'gfx.setEffects', 'gfx.setQuality', 'gfx.setColorMode', 'gfx.metrics', 'gfx.furnace'],
+  commands: ['gfx.getEffects', 'gfx.setEffects', 'gfx.setQuality', 'gfx.setColorMode', 'gfx.metrics', 'gfx.furnace', 'gfx.getPost', 'gfx.setPost'],
   editorPanels: ['gfx.settings'],
-  mcpTools: ['gfx_getEffects', 'gfx_setEffects', 'gfx_setQuality', 'gfx_setColorMode', 'gfx_metrics', 'gfx_furnace'],
+  mcpTools: ['gfx_getEffects', 'gfx_setEffects', 'gfx_setQuality', 'gfx_setColorMode', 'gfx_metrics', 'gfx_furnace', 'gfx_getPost', 'gfx_setPost'],
 };
 
-const EFFECT_KEYS = ['tone', 'shadows', 'bloom', 'reflection'] as const;
+const EFFECT_KEYS = ['tone', 'shadows', 'bloom', 'reflection', 'hdr'] as const;
 const effectsSchema = {
   type: 'object' as const, additionalProperties: false,
   properties: {
@@ -31,6 +33,26 @@ const effectsSchema = {
     shadows: {type: 'boolean' as const, title: '그림자'},
     bloom: {type: 'boolean' as const, title: '블룸'},
     reflection: {type: 'boolean' as const, title: '평면 반사'},
+    hdr: {type: 'boolean' as const, title: 'HDR 후처리(엔진 톤매핑·블룸·노출·FXAA)'},
+  },
+};
+
+const postSchema = {
+  type: 'object' as const, additionalProperties: false,
+  properties: {
+    toneMap: {type: 'string' as const, enum: [...TONEMAPS], title: '톤매핑'},
+    exposureEV: {type: 'number' as const, minimum: -10, maximum: 10, title: '노출 보정(EV)'},
+    autoExposure: {type: 'boolean' as const, title: '자동 노출'},
+    autoKey: {type: 'number' as const, minimum: 0.02, maximum: 1, title: '자동 노출 중간 회색'},
+    autoMinEV: {type: 'number' as const, minimum: -16, maximum: 16, title: '자동 노출 최소(EV)'},
+    autoMaxEV: {type: 'number' as const, minimum: -16, maximum: 16, title: '자동 노출 최대(EV)'},
+    adaptUp: {type: 'number' as const, minimum: 0.05, maximum: 20, title: '밝아질 때 적응 속도(초당)'},
+    adaptDown: {type: 'number' as const, minimum: 0.05, maximum: 20, title: '어두워질 때 적응 속도(초당)'},
+    bloomStrength: {type: 'number' as const, minimum: 0, maximum: 1, title: '블룸 세기'},
+    bloomRadius: {type: 'number' as const, minimum: 0, maximum: 1, title: '블룸 반경'},
+    fxaa: {type: 'boolean' as const, title: 'FXAA'},
+    glowBoost: {type: 'number' as const, minimum: 0, maximum: 64, title: '빛나는 재질 밝기 배율'},
+    view: {type: 'string' as const, enum: [...POST_VIEWS], title: '보기(final, hdr, bloom, luminance)'},
   },
 };
 
@@ -116,6 +138,24 @@ export const plugin = definePlugin({
       },
     });
 
+    ctx.addCommand({
+      name: 'gfx.getPost', title: 'HDR 후처리 설정 보기', readonly: true, schema: emptyObject,
+      description: 'HDR 후처리(effects.hdr가 켜졌을 때)의 톤매핑, 노출, 자동 노출, 블룸, FXAA, 디버그 보기 설정.',
+      run: () => ({result: {...post, hdr: effects.hdr}}),
+    });
+    ctx.addCommand({
+      name: 'gfx.setPost', title: 'HDR 후처리 설정', schema: postSchema,
+      description: 'HDR 후처리 설정을 바꾼다. 준 값만 바꾼다. toneMap: aces(지금과 비슷), agx(밝은 색이 자연스럽게 하얘짐), neutral(색 보존), reinhard, none. '
+        + 'view: final, hdr(톤매핑 전), bloom(블룸만), luminance(휘도 열지도, EV). effects.hdr를 켜야 화면에 보인다. 되돌릴 수 있다.',
+      coalesce: () => 'post',
+      run(input: Partial<PostSettings>) {
+        const prev: Record<string, unknown> = {};
+        for (const k of Object.keys(input) as (keyof PostSettings)[]) prev[k] = post[k];
+        setPostSettings(input);
+        return {result: {...post}, undo: () => setPostSettings(prev as Partial<PostSettings>)};
+      },
+    });
+
     ctx.addPanel({id: 'gfx.settings', title: '그래픽', mount(el, api) {
       const form = buildForm(effectsSchema, {...effects}, v => api.execute('gfx.setEffects', v));
       const out = h('pre', {class: 'prism-out'});
@@ -123,7 +163,8 @@ export const plugin = definePlugin({
       btn.onclick = () => { out.textContent = JSON.stringify(api.execute('gfx.metrics', {}), null, 1); };
       const furnace = h('button', {}, '백색로 검사');
       furnace.onclick = () => { out.textContent = JSON.stringify(api.execute('gfx.furnace', {}), null, 1); };
-      el.append(form.el, btn, furnace, out);
+      const postForm = buildForm(postSchema, {...post}, v => api.execute('gfx.setPost', v));
+      el.append(form.el, h('div', {}, 'HDR 후처리'), postForm.el, btn, furnace, out);
     }});
   },
 });
