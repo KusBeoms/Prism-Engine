@@ -13,6 +13,15 @@
 namespace prism::ui {
 namespace {
 
+// 테두리만 있는 네모. ImGui 1.92.8에서 thickness와 flags 인자 자리가 바뀌었다.
+void outline_rect(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thickness) {
+#if IMGUI_VERSION_NUM >= 19280
+  dl->AddRect(a, b, col, 0.0f, thickness);
+#else
+  dl->AddRect(a, b, col, 0.0f, 0, thickness);
+#endif
+}
+
 using editor::Hit;
 using editor::Node;
 using editor::node_world;
@@ -1307,11 +1316,11 @@ void Viewport::draw_overlays() {
   // 점에 붙음 표시
   if (snapped_marker_) {
     ImVec2 p;
-    if (to_screen(*snapped_marker_, &p)) dl->AddRect({p.x - 6, p.y - 6}, {p.x + 6, p.y + 6}, kHot, 0, 0, 2.0f);
+    if (to_screen(*snapped_marker_, &p)) outline_rect(dl, {p.x - 6, p.y - 6}, {p.x + 6, p.y + 6}, kHot, 2.0f);
   } else if ((st.flag("snap_points", false) || tool_ != Tool::Select) && hovered_view_ && drag_ == Drag::None &&
              tool_ != Tool::Select) {
     ImVec2 s;
-    if (snap_point_near(ImGui::GetIO().MousePos, {}, &s)) dl->AddRect({s.x - 5, s.y - 5}, {s.x + 5, s.y + 5}, kHot, 0, 0, 1.5f);
+    if (snap_point_near(ImGui::GetIO().MousePos, {}, &s)) outline_rect(dl, {s.x - 5, s.y - 5}, {s.x + 5, s.y + 5}, kHot, 1.5f);
   }
 
   // 기즈모
@@ -1372,7 +1381,7 @@ void Viewport::draw_overlays() {
   if (drag_ == Drag::Marquee) {
     const ImVec2 m = ImGui::GetIO().MousePos;
     dl->AddRectFilled(press_, m, IM_COL32(90, 150, 255, 40));
-    dl->AddRect(press_, m, IM_COL32(120, 180, 255, 220), 0, 0, 1.0f);
+    outline_rect(dl, press_, m, IM_COL32(120, 180, 255, 220), 1.0f);
   }
   // 하는 일 글
   if (!modal_text_.empty()) text_shadowed(dl, {view_.x + 12, view_.y + view_.h - 28}, kWhite, modal_text_);
