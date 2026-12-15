@@ -1,6 +1,7 @@
 // One planar reflection capture for the nearest visible sea or lake; the water shader consumes
 // the returned world-space projection matrix and texture. No changes to the main camera.
 import type {createGraphicsMetrics} from './graphics-metrics.js';
+import {markLinear} from './three-compat.js';
 
 type Metrics = ReturnType<typeof createGraphicsMetrics>;
 export type Point = {x: number; y: number; z: number};
@@ -30,7 +31,7 @@ export function createPlanarReflection(renderer: any, scene: any, metrics: Metri
       target = new THREE.WebGLRenderTarget(width, height, {minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat, depthBuffer: true, stencilBuffer: false});
       target.texture.generateMipmaps = false;
-      target.texture.encoding = THREE.LinearEncoding;
+      markLinear(target.texture);
     } else if (target.width !== width || target.height !== height) target.setSize(width, height);
     metrics?.trackTarget('planar-reflection', {width, height, colorBytes: [4], depthBytes: 4});
   }

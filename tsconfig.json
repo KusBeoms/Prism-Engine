@@ -1,0 +1,19 @@
+{
+  // 엔진 저장소 단독 검사용 설정. 게임 저장소는 자기 tsconfig로 이 폴더를 컴파일한다.
+  // 전역 THREE 선언은 tools/typecheck.mjs가 .typecheck/ 에 만들어 넣는다(게임의 선언과 겹치지 않게 저장소에는 두지 않음).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker.ImportScripts"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": false,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["kernel", "plugins", "gfx", "collision", "city", "kit", "editor", "world"],
+  "files": [".typecheck/globals.d.ts"],
+  "exclude": ["node_modules", "tests", "mcp"]
+}

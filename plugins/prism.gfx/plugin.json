@@ -1,0 +1,41 @@
+{
+  "name": "prism.gfx",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "그림자·반사·블룸·톤매핑 켜기와 끄기, 품질 프로필, 색 관리 모드, GPU·CPU 측정값",
+  "dependsOn": {},
+  "components": [],
+  "systems": [
+    {
+      "name": "gfx.reportGpu",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "gfx.getEffects",
+    "gfx.setEffects",
+    "gfx.setQuality",
+    "gfx.setColorMode",
+    "gfx.metrics"
+  ],
+  "editorPanels": [
+    "gfx.settings"
+  ],
+  "mcpTools": [
+    "gfx_getEffects",
+    "gfx_setEffects",
+    "gfx_setQuality",
+    "gfx_setColorMode",
+    "gfx_metrics"
+  ]
+}

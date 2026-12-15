@@ -1,0 +1,39 @@
+{
+  "name": "prism.bench",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "카메라 자리 × 낮·노을·밤 기준 측정과 결과 비교",
+  "dependsOn": {},
+  "components": [],
+  "systems": [
+    {
+      "name": "bench.sample",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "bench.run",
+    "bench.status",
+    "bench.result",
+    "bench.compare"
+  ],
+  "editorPanels": [
+    "bench.panel"
+  ],
+  "mcpTools": [
+    "bench_run",
+    "bench_status",
+    "bench_result",
+    "bench_compare"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "prism.template",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "새 플러그인의 틀. 엔티티를 돌리는 시스템 하나, 속도를 바꾸는 명령 하나, 패널 하나",
+  "dependsOn": {},
+  "components": [
+    "template.spin"
+  ],
+  "systems": [
+    {
+      "name": "template.spin",
+      "phase": "simulate",
+      "reads": [],
+      "writes": [
+        "template.spin"
+      ]
+    }
+  ],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "template.setSpeed"
+  ],
+  "editorPanels": [
+    "template.panel"
+  ],
+  "mcpTools": [
+    "template_setSpeed"
+  ]
+}

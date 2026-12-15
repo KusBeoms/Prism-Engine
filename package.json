@@ -1,0 +1,21 @@
+{
+  "name": "prism-engine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Prism Engine: 기능 단위 플러그인으로 나뉜 브라우저 3D 엔진",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "node tools/typecheck.mjs",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run plugins:json -- --check",
+    "mcp": "node mcp/server.mjs",
+    "plugins:json": "vite-node tools/gen-plugin-json.mjs"
+  },
+  "devDependencies": {
+    "three": "^0.187.0",
+    "three-r128": "npm:three@^0.128.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

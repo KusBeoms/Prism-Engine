@@ -1,5 +1,6 @@
-// Frame counters for r128: scene and optional passes are measured independently.
-// GPU timing is deliberately not inferred from CPU/RAF timings.
+// Frame counters: scene and optional passes are measured independently.
+// GPU timing comes only from timer queries (gpu-timer.ts), never inferred from CPU/RAF timings.
+import {createGpuTimer} from './gpu-timer.js';
 export type GraphicsPass = 'scene' | 'shadow' | 'reflection' | 'cubemap' | 'postprocess';
 export interface PassCounts {calls: number; triangles: number; lines: number; points: number}
 export interface TargetSize {width: number; height: number}
@@ -35,7 +36,8 @@ export function estimateTargetBytes(target: TargetDescriptor): number {
 export function createGraphicsMetrics(renderer: any) {
   const info = renderer.info, previousAutoReset = info.autoReset, shadow = renderer.shadowMap,
     originalShadow = shadow?.render, passes = Object.fromEntries(PASSES.map(p => [p, zero()])) as Record<GraphicsPass, PassCounts>,
-    targets = new Map<string, TargetDescriptor>(), stack: {children: PassCounts}[] = [];
+    targets = new Map<string, TargetDescriptor>(), stack: {children: PassCounts}[] = [],
+    gpu = createGpuTimer(typeof renderer.getContext === 'function' ? renderer.getContext() : null);
   let active = false, disposed = false;
   const counters = (): PassCounts => ({calls: info.render.calls, triangles: info.render.triangles,
     lines: info.render.lines, points: info.render.points});
@@ -44,8 +46,9 @@ export function createGraphicsMetrics(renderer: any) {
   };
   function measure<T>(pass: GraphicsPass, run: () => T): T {
     if (!active || disposed) return run();
-    const before = counters(), entry = {children: zero()}; stack.push(entry);
+    const before = counters(), entry = {children: zero()}, timed = stack.length === 0 && gpu.begin(pass); stack.push(entry);
     try {return run();} finally {
+      if (timed) gpu.end();
       const after = counters(), total: PassCounts = {
         calls: Math.max(0, after.calls - before.calls), triangles: Math.max(0, after.triangles - before.triangles),
         lines: Math.max(0, after.lines - before.lines), points: Math.max(0, after.points - before.points),
@@ -66,13 +69,16 @@ export function createGraphicsMetrics(renderer: any) {
   function beginFrame() {
     if (disposed) return;
     info.reset(); PASSES.forEach(pass => Object.assign(passes[pass], zero()));
+    gpu.beginFrame();
     stack.length = 0; active = true;
   }
   function snapshot() {
     const rt = [...targets].map(([id, descriptor]) => ({id, ...descriptor, colorBytes: [...descriptor.colorBytes], bytes: estimateTargetBytes(descriptor)}));
     return {passes: Object.fromEntries(PASSES.map(pass => [pass, {...passes[pass]}])) as Record<GraphicsPass, PassCounts>,
       renderTargets: rt, renderTargetBytes: rt.reduce((sum, t) => sum + t.bytes, 0),
-      resources: {geometries: info.memory.geometries, textures: info.memory.textures}, gpuTimeMs: null};
+      resources: {geometries: info.memory.geometries, textures: info.memory.textures},
+      // 몇 프레임 늦은 값이다. 바깥 패스만 재므로 안쪽 패스(예: scene 안의 shadow)는 바깥에 포함된다.
+      gpuTimeMs: gpu.result()?.totalMs ?? null, gpuPassMs: gpu.result()?.passes ?? null, gpuTimerSupported: gpu.supported};
   }
   function trackTarget(id: string, descriptor: TargetDescriptor) {targets.set(id, {...descriptor, colorBytes: [...descriptor.colorBytes]});}
   function untrackTarget(id: string) {targets.delete(id);}
@@ -80,6 +86,7 @@ export function createGraphicsMetrics(renderer: any) {
     if (disposed) return;
     disposed = true; active = false; targets.clear();
     if (shadow?.render === shadowHook) shadow.render = originalShadow;
+    gpu.dispose();
     info.autoReset = previousAutoReset;
   }
   return {beginFrame, measure, snapshot, trackTarget, untrackTarget, dispose};

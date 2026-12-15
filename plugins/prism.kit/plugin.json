@@ -1,0 +1,28 @@
+{
+  "name": "prism.kit",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "로우폴리 팔레트·프리미티브·rng·merge 공통 도구",
+  "dependsOn": {},
+  "components": [],
+  "systems": [],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [
+      "kit.palette"
+    ],
+    "uses": []
+  },
+  "commands": [
+    "palette.list"
+  ],
+  "editorPanels": [
+    "kit.palette"
+  ],
+  "mcpTools": [
+    "palette_list"
+  ]
+}

@@ -3,6 +3,7 @@
 // are independent of the main color/tone-mapping pipeline.
 import {glowMat} from '../kit/merge.js';
 import type {createGraphicsMetrics} from './graphics-metrics.js';
+import {planeGeometry} from './three-compat.js';
 
 type Metrics = ReturnType<typeof createGraphicsMetrics>;
 const VERTEX = `varying vec2 vUv;
@@ -33,7 +34,7 @@ export function createGraphicsBloom(renderer: any, metrics?: Metrics) {
   // three r128 은 한 재질을 instanceColor 있는/없는 InstancedMesh 에 섞어 쓰면 프로그램이 어긋나 렌더가 던진다 → 종류별 가림 재질
   const occluderInst = new THREE.MeshBasicMaterial({color: 0}), occluderInstColor = new THREE.MeshBasicMaterial({color: 0}),
     occluder = new THREE.MeshBasicMaterial({color: 0}),
-    quadGeo = new THREE.PlaneBufferGeometry(2, 2),
+    quadGeo = planeGeometry(2, 2),
     blurMat = new THREE.ShaderMaterial({vertexShader: VERTEX, fragmentShader: BLUR,
       uniforms: {source: {value: null}, direction: {value: new THREE.Vector2()}}, depthTest: false, depthWrite: false, toneMapped: false}),
     composite = new THREE.ShaderMaterial({vertexShader: VERTEX, fragmentShader: COMPOSITE,

@@ -1,0 +1,39 @@
+{
+  "name": "prism.world",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "셀 좌표(256m 격자)와 카메라를 따라가는 원점 이동",
+  "dependsOn": {},
+  "components": [],
+  "systems": [
+    {
+      "name": "world.rebase",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
+  "topics": {
+    "publishes": [
+      "world/originShifted"
+    ],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [
+      "world.origin"
+    ],
+    "uses": []
+  },
+  "commands": [
+    "world.origin",
+    "world.toCell",
+    "world.setRebaseThreshold"
+  ],
+  "editorPanels": [],
+  "mcpTools": [
+    "world_origin",
+    "world_toCell",
+    "world_setRebaseThreshold"
+  ]
+}

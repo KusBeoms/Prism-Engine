@@ -6,6 +6,7 @@ import {Q} from './quality.js';
 import {createGraphicsShadow} from './graphics-shadow.js';
 import {createGraphicsBloom} from './graphics-bloom.js';
 import {createPlanarReflection, type SurfaceFinder} from './graphics-reflection.js';
+import {setOutputSRGB} from './three-compat.js';
 
 export interface PipelineHost {
   renderer: any;
@@ -41,7 +42,7 @@ export function createGraphicsPipeline(host: PipelineHost) {
 
   function render() {
     const camera = host.camera(), player = host.player();
-    renderer.outputEncoding = effects.tone ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    setOutputSRGB(renderer, effects.tone);
     renderer.toneMapping = effects.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     renderer.toneMappingExposure = host.exposure;
     metrics.beginFrame();

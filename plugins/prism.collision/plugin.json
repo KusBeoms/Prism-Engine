@@ -1,0 +1,28 @@
+{
+  "name": "prism.collision",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "정적·동적 충돌체, 데크, 셀 격자 질의",
+  "dependsOn": {},
+  "components": [],
+  "systems": [],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "collision.query",
+    "collision.stats"
+  ],
+  "editorPanels": [
+    "collision.panel"
+  ],
+  "mcpTools": [
+    "collision_query",
+    "collision_stats"
+  ]
+}
