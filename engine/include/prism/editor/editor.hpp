@@ -230,6 +230,9 @@ public:
     double env_bake_ms = 0;
     int lights = 0;        // 이번 프레임에 셰이딩한 광원 수 (가장 가깝고 밝은 것부터)
     int lights_total = 0;  // 켜진 광원 전체 (가로등 포함)
+    int shadow_cascades = 0;  // 그림자 단계 수 (0 없음)
+    int shadow_draws = 0;     // 그림자 지도에 그린 수
+    bool shadow_from_light = false;  // 방향 광원 노드가 그림자를 드리움 (아니면 해)
   };
   ViewStats& view() { return view_; }
   const ViewStats& view() const { return view_; }

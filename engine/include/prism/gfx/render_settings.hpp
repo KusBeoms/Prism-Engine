@@ -41,6 +41,13 @@ struct RenderSettings {
   bool street_lights = false;
   double street_light_lm = 6000;
   double street_light_kelvin = 4000;
+  // 해 그림자 (C3a 183·223): 단계 그림자. 방향 광원 노드가 그림자를 드리우면 그 광원이 대신 쓴다
+  bool sun_shadows = true;
+  int shadow_resolution = 1024;  // 아틀라스 한 칸 (px, 아틀라스는 2×2 칸). 품질 단계의 최대를 넘지 않는다
+  double shadow_distance = 250;  // m
+  int shadow_cascades = 4;       // 1..4
+  double shadow_split = 0.75;    // 0 고르게 .. 1 로그 (가까이 촘촘)
+  double shadow_strength = 1;    // 0..1
   bool operator==(const RenderSettings&) const = default;
 };
 
@@ -52,6 +59,7 @@ struct QualityProfile {
   bool fxaa = true;               // 거짓이면 FXAA를 끈다
   bool auto_exposure = true;      // 거짓이면 수동 노출만
   bool pbr = true;                // 거짓이면 classic 경로로 그린다
+  int shadow_max = 2048;          // 그림자 아틀라스 한 칸의 최대 (px)
 };
 
 // 이름으로 품질 단계 (모르는 이름은 high)

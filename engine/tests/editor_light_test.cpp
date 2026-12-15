@@ -193,3 +193,25 @@ TEST_CASE("도시 가로등: 등마다 아래로 비추는 스포트, render.set
   CHECK(info.has("lights"));
   CHECK(info.has("lights_total"));
 }
+
+TEST_CASE("해와 달 (184): 해를 지평선 아래로 끌면 달빛·밤, render.info가 알리고 되돌리기 된다") {
+  Fx f;
+  Json info = f.run("render.info");
+  CHECK(info["sky"].str("direct") == "sun");
+  CHECK(info["sky"].str("phase") == "day");
+  f.run("render.settings", R"({"sun_elevation":-30,"sun_azimuth":120})");
+  CHECK(f.last_error.empty());
+  info = f.run("render.info");
+  CHECK(info["sky"].str("direct") == "moon");
+  CHECK(info["sky"].str("phase") == "night");
+  CHECK(info["sky"]["direction"].arr().size() == 3);
+  CHECK(info["sky"]["direction"].arr()[1].as_num() > 0.4);  // 달은 하늘 위
+  // 해 높이는 −90..90만 받는다 (스키마)
+  f.run("render.settings", R"({"sun_elevation":-200})");
+  CHECK(!f.last_error.empty());
+  Json s = f.run("render.settings");
+  CHECK(near(s["settings"].num("sun_elevation", 0), -30));
+  f.run("edit.undo");
+  s = f.run("render.settings");
+  CHECK(near(s["settings"].num("sun_elevation", 0), 53));
+}

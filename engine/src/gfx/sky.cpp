@@ -101,6 +101,59 @@ V3 sun_direction(double elevation_deg, double azimuth_deg) {
   return normalize3({std::cos(e) * std::sin(a), std::sin(e), std::cos(e) * std::cos(a)});
 }
 
+DirectLight direct_light(double elevation_deg, double azimuth_deg) {
+  DirectLight l;
+  const double e = std::clamp(elevation_deg, -90.0, 90.0);
+  l.phase = e >= 8 ? "day" : (e > -8 ? "dusk" : "night");
+  if (e >= 0) {
+    // 낮은 해는 붉고 지평선에서 사그라든다
+    l.dir = sun_direction(e, azimuth_deg);
+    const double k = smooth(-1, 3, e);
+    l.color = mix3({1.0 * k, 0.55 * k, 0.25 * k}, {1.0 * k, 0.96 * k, 0.9 * k}, smooth(0, 30, e));
+  } else {
+    // 달: 해 반대쪽, 해가 내려간 만큼 떠오른다. 해 직사광의 2% 남짓, 푸르스름하게
+    l.moon = true;
+    l.dir = sun_direction(-e, azimuth_deg + 180);
+    const double k = 0.02 * smooth(-2, -10, e);
+    l.color = {0.55 * k, 0.65 * k, 1.0 * k};
+  }
+  return l;
+}
+
+SkyParams sky_for_sun(double elevation_deg, double azimuth_deg) {
+  const double e = std::clamp(elevation_deg, -90.0, 90.0);
+  const SkyParams day;
+  SkyParams dusk = day, night = day;
+  dusk.zenith = {0.06, 0.08, 0.16};
+  dusk.horizon = {0.42, 0.24, 0.12};
+  dusk.ground = {0.06, 0.05, 0.05};
+  dusk.halo = {0.5, 0.25, 0.08};
+  night.zenith = {0.004, 0.006, 0.014};
+  night.horizon = {0.008, 0.01, 0.018};
+  night.ground = {0.003, 0.003, 0.004};
+  night.halo = {0.02, 0.022, 0.03};
+  night.halo_power = 32;
+  const DirectLight l = direct_light(e, azimuth_deg);
+  SkyParams p;
+  if (e >= 2) {
+    const double t = smooth(2, 20, e);
+    p.zenith = mix3(dusk.zenith, day.zenith, t);
+    p.horizon = mix3(dusk.horizon, day.horizon, t);
+    p.ground = mix3(dusk.ground, day.ground, t);
+    p.halo = mix3(dusk.halo, day.halo, t);
+  } else {
+    const double t = smooth(2, -12, e);
+    p.zenith = mix3(dusk.zenith, night.zenith, t);
+    p.horizon = mix3(dusk.horizon, night.horizon, t);
+    p.ground = mix3(dusk.ground, night.ground, t);
+    p.halo = mix3(dusk.halo, night.halo, t);
+    p.halo_power = day.halo_power + (night.halo_power - day.halo_power) * t;
+  }
+  // 무리는 빛이 오는 쪽(낮엔 해, 밤엔 달) 둘레에 진다
+  p.sun_dir = l.dir;
+  return p;
+}
+
 V3 sky_radiance(const SkyParams& p, V3 d) {
   const double y = d[1];
   V3 c = y >= 0 ? mix3(p.horizon, p.zenith, std::pow(y, p.horizon_sharpness))

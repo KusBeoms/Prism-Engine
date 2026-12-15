@@ -145,6 +145,9 @@ void EditorUi::draw_perf() {
     row(tr("삼각형"), thousands(uint64_t(st.num("triangles", 0))));
     row(tr("노드 (그림/모두)"), thousands(v.visible_nodes) + " / " + thousands(uint64_t(st.num("nodes", 0))));
     row(tr("셰이딩한 광원 (칠함/켜짐)"), std::to_string(v.lights) + " / " + std::to_string(v.lights_total));
+    row(tr("그림자 (단계/그린 수)"), v.shadow_cascades ? std::to_string(v.shadow_cascades) + " / " + std::to_string(v.shadow_draws) +
+                                                          (v.shadow_from_light ? std::string(" · ") + tr("광원") : std::string())
+                                                    : std::string(tr("없음")));
     row(tr("3D 뷰 크기"), std::to_string(v.width) + " × " + std::to_string(v.height));
     ImGui::EndTable();
   }

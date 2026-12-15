@@ -19,6 +19,7 @@
 #include "image.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/gfx/sky.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "viewer_commands.hpp"
 
@@ -349,12 +350,35 @@ int main(int argc, char** argv) {
           return count ? sum / count : -1.0;
         };
         const DVec3 spot_pt{2.6, 0.0, -0.6};  // 광원 표시(빛 색 팔면체)에 가리지 않는 바닥 자리
-        const double before = red_at(spot_pt);
+        // 예시 도시 지형이 이 자리보다 높아 해를 가리니, 상자·바닥·등만 보이게 따로 떼어 본다 (도시 숨김)
         const editor::Json lit = ed.run(
             "scene.create",
             editor::Json::parse(R"({"name":"빨간 등","shape":"light","position":[2.6,0.35,0.3],"select":false,
-                                    "components":{"light":{"type":"point","color":[1,0,0],"intensity":200000,"range":4}}})"),
+                                    "components":{"light":{"type":"point","color":[1,0,0],"intensity":200000,
+                                                           "range":4,"enabled":false}}})"),
             "editor", &err);
+        const editor::NodeId lit_id = editor::NodeId(lit["id"].is_num() ? lit["id"].as_num() : 0);
+        auto light_enabled = [&](bool on) {
+          editor::Json change = editor::Json::parse(R"({"component":"light","key":"enabled"})");
+          change.set("value", on);
+          editor::Json ids = editor::Json::array();
+          ids.push(lit["id"]);
+          change.set("ids", ids);
+          ed.run("scene.set", change, "editor", &err);
+        };
+        auto isolate = [&](const std::vector<editor::NodeId>& keep) {
+          ed.run("view.isolate", editor::Json::parse(R"({"on":false})"), "editor", &err);
+          std::string list;
+          for (editor::NodeId id : keep) list += (list.empty() ? "" : ",") + std::to_string(id);
+          ed.run("selection.set", editor::Json::parse("{\"ids\":[" + list + "]}"));
+          ed.run("view.isolate", editor::Json::parse(R"({"on":true})"), "editor", &err);
+          ed.run("selection.set", editor::Json::parse("{\"ids\":[]}"));
+        };
+        isolate({1, floor_id, lit_id});
+        if (vp.city_visible()) fail("떼어 보기에서 도시가 숨지 않음");
+        if (!frames(3)) return 1;
+        const double before = red_at(spot_pt);
+        light_enabled(true);
         if (!frames(3)) return 1;
         const double after = red_at(spot_pt);
         read("광원 켬", argc > 1 ? std::string(argv[1]) + ".lit.png" : "");
@@ -363,17 +387,90 @@ int main(int argc, char** argv) {
                     int(info.num("lights_total", -1)));
         if (!(after > before + 12)) fail("점광원이 바닥을 밝히지 않음");
         if (int(info.num("lights", 0)) != 1) fail("render.info의 광원 수가 틀림");
-        editor::Json off = editor::Json::parse(R"({"component":"light","key":"enabled","value":false})");
-        editor::Json ids = editor::Json::array();
-        ids.push(lit["id"]);
-        off.set("ids", ids);
-        ed.run("scene.set", off, "editor", &err);
+        light_enabled(false);
         if (!frames(3)) return 1;
         const double offv = red_at(spot_pt);
         const editor::Json info2 = ed.run("render.info", editor::Json::object(), "editor", &err);
         std::printf("광원 끔: %.1f, 셰이딩 광원 %d/%d\n", offv, int(info2.num("lights", -1)), int(info2.num("lights_total", -1)));
         if (std::abs(offv - before) > 6) fail("광원을 꺼도 빛이 남음");
         read("광원", argc > 1 ? std::string(argv[1]) + ".light.png" : "");
+        // 해 그림자 (C3a-2): 바닥 위에 띄운 판이 해 반대쪽 바닥 자리를 어둡게 하고, 해 그림자를 끄면 돌아온다
+        const gfx::V3 sun = gfx::sun_direction(53, 59);
+        ed.run("render.settings", editor::Json::parse(R"({"sun_elevation":53,"sun_azimuth":59,"sun_shadows":true})"),
+               "editor", &err);
+        const DVec3 shade_pt{2.2, 0.0, 0.7};
+        const double lift = 0.8;
+        editor::Json board = editor::Json::parse(R"({"name":"가림판","shape":"plane","select":false,
+                                                    "components":{"mesh":{"size":[0.5,1,0.5],"color":[0.5,0.5,0.5]}}})");
+        editor::Json bp = editor::Json::array();
+        bp.push(shade_pt.x + sun[0] * lift / sun[1]);
+        bp.push(lift);
+        bp.push(shade_pt.z + sun[2] * lift / sun[1]);
+        board.set("position", bp);
+        const editor::Json made_board = ed.run("scene.create", board, "editor", &err);
+        const editor::NodeId board_id = editor::NodeId(made_board["id"].is_num() ? made_board["id"].as_num() : 0);
+        isolate({1, floor_id, lit_id, board_id});
+        auto luma_at = [&](DVec3 p) {
+          float sx = 0, sy = 0;
+          double sum = 0;
+          int count = 0;
+          if (!vp.camera().project(p, vp.view(), &sx, &sy)) return -1.0;
+          device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+            if (!ok) return;
+            for (int y = int(sy) - 2; y <= int(sy) + 2; ++y)
+              for (int x = int(sx) - 2; x <= int(sx) + 2; ++x) {
+                if (x < 0 || y < 0 || x >= int(kW) || y >= int(kH)) continue;
+                const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+                sum += (double(rgba[i]) + double(rgba[i + 1]) + double(rgba[i + 2])) / 3;
+                ++count;
+              }
+          });
+          return count ? sum / count : -1.0;
+        };
+        if (!frames(4)) return 1;
+        const double shaded = luma_at(shade_pt), open = luma_at(spot_pt);
+        const editor::Json si = ed.run("render.info", editor::Json::object(), "editor", &err);
+        read("해 그림자", argc > 1 ? std::string(argv[1]) + ".shadow.png" : "");
+        ed.run("render.settings", editor::Json::parse(R"({"sun_shadows":false})"), "editor", &err);
+        if (!frames(4)) return 1;
+        const double unshaded = luma_at(shade_pt);
+        const editor::Json si2 = ed.run("render.info", editor::Json::object(), "editor", &err);
+        std::printf("해 그림자: 가린 자리 %.1f (끄면 %.1f), 트인 자리 %.1f, 단계 %d, 그린 수 %d, 끄면 단계 %d\n", shaded,
+                    unshaded, open, int(si.num("shadow_cascades", -1)), int(si.num("shadow_draws", -1)),
+                    int(si2.num("shadow_cascades", -1)));
+        if (int(si.num("shadow_cascades", 0)) < 1) fail("해 그림자 단계가 없음");
+        if (!(shaded < unshaded - 25)) fail("판 그림자가 바닥에 지지 않음");
+        if (!(open > shaded + 25)) fail("그림자 밖 바닥까지 어두움");
+        if (int(si2.num("shadow_cascades", -1)) != 0) fail("해 그림자를 꺼도 그림자 패스가 돎");
+        ed.run("render.settings", editor::Json::parse(R"({"sun_shadows":true})"), "editor", &err);
+        // 해와 달 (184): 해를 지평선 아래로 내리면 바닥이 달빛으로 어두워지고 하늘도 밤빛이 된다 (노출 고정)
+        ed.run("render.settings", editor::Json::parse(R"({"auto_exposure":false})"), "editor", &err);
+        if (!frames(3)) return 1;
+        // 하늘: 3D 뷰 왼쪽 가장자리 (판과 도구줄이 닿지 않는 자리)
+        auto sky_luma = [&] {
+          const auto rect = view.ui().view();
+          const int sx = int(rect.x + rect.w * 0.06f), sy = int(rect.y + rect.h * 0.4f);
+          double sum = 0;
+          device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+            if (!ok) return;
+            const size_t i = (size_t(sy) * kW + size_t(sx)) * 4;
+            sum = (double(rgba[i]) + double(rgba[i + 1]) + double(rgba[i + 2])) / 3;
+          });
+          return sum;
+        };
+        const double day_floor = luma_at(spot_pt), day_sky = sky_luma();
+        ed.run("render.settings", editor::Json::parse(R"({"sun_elevation":-30})"), "editor", &err);
+        if (!frames(4)) return 1;
+        const double night_floor = luma_at(spot_pt), night_sky = sky_luma();
+        const editor::Json ni = ed.run("render.info", editor::Json::object(), "editor", &err);
+        read("밤", argc > 1 ? std::string(argv[1]) + ".night.png" : "");
+        std::printf("해와 달: 바닥 %.1f → %.1f, 하늘 %.1f → %.1f, 직사광 %s, 그림자 %s\n", day_floor, night_floor, day_sky,
+                    night_sky, ni["sky"].str("direct").c_str(), ni.str("shadow_from").c_str());
+        if (ni["sky"].str("direct") != "moon") fail("해가 지평선 아래인데 달빛이 아님");
+        if (!(night_floor < day_floor * 0.5)) fail("밤에 바닥이 어두워지지 않음");
+        if (!(night_sky < day_sky * 0.5)) fail("밤에 하늘이 어두워지지 않음");
+        ed.run("render.settings", editor::Json::parse(R"({"sun_elevation":53,"auto_exposure":true})"), "editor", &err);
+        ed.run("view.isolate", editor::Json::parse(R"({"on":false})"), "editor", &err);
       }
     } else {
       // 예전 모습은 재질 값만 쓴다: 흰 바탕색이라 빨강·파랑이 보이지 않아야 한다
