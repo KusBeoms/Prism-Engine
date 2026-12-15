@@ -30,6 +30,7 @@ export const csmSchema = {
     depthBias: {type: 'number' as const, minimum: 0, maximum: 0.01, title: '깊이 여유'},
     blend: {type: 'number' as const, minimum: 0, maximum: 0.5, title: '조각 경계 섞기'},
     pad: {type: 'number' as const, minimum: 0, maximum: 1000, title: '화면 밖 가림막 거리(m)'},
+    cache: {type: 'boolean' as const, title: '먼 조각은 덜 자주 다시 그리기'},
   },
 };
 
@@ -47,18 +48,18 @@ export const plugin = definePlugin({
         ...st.settings,
         splits: st.splits.map(v => +v.toFixed(2)),
         texels: st.cascades.map(c => +c.texel.toFixed(4)),
-        renders: st.renders, renderMs: +st.renderMs.toFixed(2), casters: st.casters,
+        renders: st.renders, drawn: st.drawn, renderMs: +st.renderMs.toFixed(2), casters: st.casters,
         megabytes: +(csmBytes() / 2 ** 20).toFixed(1), attached: !!off,
       };
     };
     ctx.addCommand({
       name: 'shadows.get', title: '캐스케이드 그림자 상태', readonly: true, schema: emptyObject,
-      description: '설정, 조각 경계 거리(m), 조각마다 월드 텍셀 크기(m), 그린 횟수, 마지막 그리기 CPU 시간(ms), 그림자 드리우는 메시 수, 아틀라스 메모리(MB).',
+      description: '설정, 조각 경계 거리(m), 조각마다 월드 텍셀 크기(m), 그린 횟수, 마지막 프레임에 다시 그린 조각 수, 마지막 그리기 CPU 시간(ms), 그림자 드리우는 메시 수, 아틀라스 메모리(MB).',
       run: () => ({result: status()}),
     });
     ctx.addCommand({
       name: 'shadows.set', title: '캐스케이드 그림자 설정', schema: csmSchema,
-      description: '캐스케이드 그림자를 켜고 끄거나 조각 수, 지도 크기, 거리, 분할, 여유 값을 바꾼다. PrismMaterial(material.apply)에만 보인다. 되돌릴 수 있다.',
+      description: '캐스케이드 그림자를 켜고 끄거나 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시를 바꾼다. PrismMaterial(material.apply)에만 보인다. 되돌릴 수 있다.',
       coalesce: () => 'csm',
       run(next: Partial<CsmSettings>) {
         const prev = {...csmState().settings};

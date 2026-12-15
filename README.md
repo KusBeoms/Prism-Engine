@@ -56,7 +56,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 | prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
 | prism.render | `render_getPath`, `render_setPath`(classic, pbr: 품질 프로필에 맞춰 효과를 한꺼번에 켜고 끈다) |
 | prism.lights | `lights_status`, `lights_list`, `lights_add`, `lights_clear`, `lights_fromGlow`(빛나는 메시에서 광원 뽑기), `lights_setNight`(밤 배율 자동·수동) |
-| prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값) |
+| prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시) |
 | prism.env | `env_get`, `env_set`, `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
 | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
 | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
@@ -88,7 +88,7 @@ HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레�
 
 ## 렌더링: 캐스케이드 그림자
 
-`?csm=1`이나 `shadows_set {on: true}`로 켠다. 카메라 앞을 2~4 조각으로 나누고(로그와 균등 분할을 `lambda`로 섞는다), 조각마다 해 방향 정사영 깊이 지도를 아틀라스 한 장에 그린다. 조각 크기는 꼭짓점 경계 구로 정해서 카메라가 돌아도 바뀌지 않고, 중심을 빛 공간 텍셀에 맞춰 걸을 때 그림자 가장자리가 반짝이지 않는다. PrismMaterial은 시점 깊이로 조각을 고르고, 법선 쪽으로 텍셀만큼 밀어 여드름을 줄인 뒤 4×4 쌍선형 PCF로 읽는다. 조각 경계는 섞고 마지막 조각 끝은 서서히 뺀다. 그림자를 드리우지 않는 것은 투명, 빛나는 재질, 하늘 돔이다. three 재질(classic 경로)은 예전 그림자 지도를 그대로 쓴다. `material_debugView {view: "cascade"}`로 조각을 색으로 본다. 메모리는 조각 4개·2048이면 80MB(색 1바이트 + 깊이 4바이트)다.
+`?csm=1`이나 `shadows_set {on: true}`로 켠다. 카메라 앞을 2~4 조각으로 나누고(로그와 균등 분할을 `lambda`로 섞는다), 조각마다 해 방향 정사영 깊이 지도를 아틀라스 한 장에 그린다. 조각 크기는 꼭짓점 경계 구로 정해서 카메라가 돌아도 바뀌지 않고, 중심을 빛 공간 텍셀에 맞춰 걸을 때 그림자 가장자리가 반짝이지 않는다. PrismMaterial은 시점 깊이로 조각을 고르고, 법선 쪽으로 텍셀만큼 밀어 여드름을 줄인 뒤 4×4 쌍선형 PCF로 읽는다. 조각 경계는 섞고 마지막 조각 끝은 서서히 뺀다. 먼 조각은 덜 자주 다시 그린다(`cache`, 조각 i는 2^i 프레임마다, 해가 돌거나 조각 반지름의 1/4 넘게 움직이면 바로): 멈춰 있으면 프레임마다 평균 1.9조각만 그리고, 셰이더는 각 조각을 그린 때의 행렬로 읽으며 조각 밖으로 나간 점은 다음 조각에서 읽는다. 그릴 때는 그 조각의 깊이만 지운다. 그림자를 드리우지 않는 것은 투명, 빛나는 재질, 하늘 돔이다. three 재질(classic 경로)은 예전 그림자 지도를 그대로 쓴다. `material_debugView {view: "cascade"}`로 조각을 색으로 본다. 메모리는 조각 4개·2048이면 80MB(색 1바이트 + 깊이 4바이트)다.
 
 ## 렌더링: 환경광(IBL)
 
