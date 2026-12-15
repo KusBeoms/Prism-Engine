@@ -61,3 +61,4 @@ prism_add_shaders(prism_shaders SHADERS
 add_subdirectory(apps/common)
 add_subdirectory(apps/triangle)
 add_subdirectory(apps/scene)
+add_subdirectory(apps/viewer)

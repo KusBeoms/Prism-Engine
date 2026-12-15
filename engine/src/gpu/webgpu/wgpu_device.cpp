@@ -84,6 +84,7 @@ public:
       wgpuBufferRelease(b.buffer);
     }
     for (Texture& t : textures_) {
+      if (!t.texture) continue;
       wgpuTextureViewRelease(t.view);
       wgpuTextureRelease(t.texture);
     }
@@ -126,6 +127,22 @@ public:
     t.view = wgpuTextureCreateView(t.texture, nullptr);
     textures_.push_back(t);
     return {static_cast<uint32_t>(textures_.size())};
+  }
+
+  void destroy_texture(TextureHandle handle) override {
+    if (!handle.id || handle.id > textures_.size()) return;
+    Texture& t = textures_[handle.id - 1];
+    if (!t.texture) return;
+    wgpuTextureViewRelease(t.view);
+    wgpuTextureDestroy(t.texture);
+    wgpuTextureRelease(t.texture);
+    t = Texture{};
+  }
+
+  // 캔버스 표시는 다음 단계(C1-4 2부)에서 붙인다.
+  bool present(TextureHandle, uint32_t, uint32_t) override {
+    error_ = "present: canvas surface not configured";
+    return false;
   }
 
   BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial) override {
@@ -376,7 +393,9 @@ public:
   }
 
 private:
-  Texture* texture(TextureHandle h) { return h.id && h.id <= textures_.size() ? &textures_[h.id - 1] : nullptr; }
+  Texture* texture(TextureHandle h) {
+    return h.id && h.id <= textures_.size() && textures_[h.id - 1].texture ? &textures_[h.id - 1] : nullptr;
+  }
   Buffer* buffer(BufferHandle h) { return h.id && h.id <= buffers_.size() ? &buffers_[h.id - 1] : nullptr; }
   Pipeline* pipeline(PipelineHandle h) {
     return h.id && h.id <= pipelines_.size() ? &pipelines_[h.id - 1] : nullptr;

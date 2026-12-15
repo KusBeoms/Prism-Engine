@@ -11,6 +11,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "prism/gpu/shader_blob.hpp"
 
@@ -26,10 +27,23 @@ struct BufferHandle { uint32_t id = 0; };
 // 유니폼 동적 오프셋은 이 값의 배수여야 한다 (두 백엔드 공통 하한).
 inline constexpr uint32_t kUniformAlign = 256;
 
+// 창(또는 캔버스)에 보여 줄 때 쓴다. 비워 두면 오프스크린 장치다.
+struct SurfaceDesc {
+  // Vulkan: 창 시스템이 요구하는 인스턴스 확장(SDL_Vulkan_GetInstanceExtensions가 주는 것).
+  std::vector<const char*> instance_extensions;
+  // Vulkan: 만든 인스턴스(VkInstance)를 받아 VkSurfaceKHR를 정수로 돌려준다. 0이면 실패.
+  // 장치가 표면을 가져가 지울 때 함께 지운다.
+  std::function<uint64_t(void* vk_instance)> create_surface;
+  // WebGPU: 그릴 캔버스의 CSS 선택자(예: "#canvas").
+  std::string canvas_selector;
+};
+
 struct DeviceDesc {
   bool validation = true;  // Vulkan 검증 레이어 (있으면 켠다)
   // 검증 오류를 여기에도 센다. 장치를 지울 때(안 지운 객체) 나는 오류까지 보려면 장치보다 오래 사는 변수를 준다.
   uint32_t* validation_error_sink = nullptr;
+  // 있으면 present로 창에 보여 줄 수 있다.
+  const SurfaceDesc* surface = nullptr;
 };
 
 struct DeviceInfo {
@@ -115,6 +129,8 @@ public:
   virtual DeviceInfo info() const = 0;
 
   virtual TextureHandle create_texture(const TextureDesc& desc) = 0;
+  // 텍스처를 지운다(창 크기가 바뀌어 타깃을 다시 만들 때). 핸들은 다시 쓰지 않는다.
+  virtual void destroy_texture(TextureHandle texture) = 0;
   virtual PipelineHandle create_pipeline(const PipelineDesc& desc) = 0;
   // initial이 있으면 그 내용으로 채운다(앞부분만이어도 된다). 크기는 4의 배수로 올려 잡는다.
   virtual BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial = {}) = 0;
@@ -126,6 +142,10 @@ public:
 
   // 색 텍스처를 읽는다. Vulkan은 이 안에서 콜백을 부르고, WebGPU는 나중에(다음 이벤트 루프) 부른다.
   virtual void read_texture(TextureHandle texture, ReadCallback done) = 0;
+
+  // 색 텍스처를 창(캔버스)에 보여 준다. width·height는 창의 픽셀 크기이고, 바뀌면 스왑체인을 다시 만든다.
+  // 텍스처 크기가 창과 다르면 늘이거나 줄여 채운다. 표면이 없거나 실패하면 false.
+  virtual bool present(TextureHandle color, uint32_t width, uint32_t height) = 0;
 
   // 검증 레이어가 보고한 오류 수 (Vulkan). 테스트는 0이어야 통과한다.
   virtual uint32_t validation_errors() const { return 0; }

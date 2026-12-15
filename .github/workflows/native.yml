@@ -1,5 +1,7 @@
 # C++ 판 검사(네이티브). clang으로 경고를 오류로 빌드해 테스트하고, gcc로 ASan·UBSan 아래 다시 돈다.
 # GPU 테스트는 lavapipe(Mesa 소프트웨어 Vulkan)와 검증 레이어로 돈다. 그림 확인용이고 성능 측정이 아니다.
+# 창 검사(prism_viewer)는 SDL3를 소스로 받아 빌드하고 offscreen 영상 드라이버로 돈다.
+# macOS(Apple Silicon) 작업은 Homebrew의 MoltenVK·Vulkan 로더·SDL3로 같은 테스트를 실제 창에서 돈다.
 name: native
 on:
   push:
@@ -30,14 +32,14 @@ jobs:
       matrix:
         include:
           - name: clang
-            configure: cmake --preset native
+            configure: cmake --preset native -DPRISM_FETCH_SDL3=ON
             build: cmake --build --preset native
             test: ctest --preset native
             artifact: build/native/engine/apps/*/*.png
           - name: gcc-asan
             configure: >-
               cmake -S . -B build/gcc-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug
-              -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DPRISM_WARNINGS_AS_ERRORS=ON
+              -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DPRISM_WARNINGS_AS_ERRORS=ON -DPRISM_FETCH_SDL3=ON
               "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
             build: cmake --build build/gcc-asan
             test: ctest --test-dir build/gcc-asan --output-on-failure
@@ -68,10 +70,50 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=1
           PRISM_REQUIRE_VALIDATION: '1'
+          PRISM_REQUIRE_WINDOW: '1'
+          SDL_VIDEO_DRIVER: offscreen
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: images-${{ matrix.name }}
           path: ${{ matrix.artifact }}
+          if-no-files-found: ignore
+          retention-days: 14
+
+  macos:
+    name: macos (Apple Silicon, MoltenVK)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 도구 설치
+        run: brew install ninja molten-vk vulkan-loader vulkan-headers vulkan-validationlayers spirv-tools sdl3
+      - name: Vulkan 경로
+        run: |
+          prefix="$(brew --prefix)"
+          icd="$(find "$prefix/" -name MoltenVK_icd.json -print -quit)"
+          echo "MoltenVK ICD: $icd"
+          test -n "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          echo "VK_LAYER_PATH=$prefix/share/vulkan/explicit_layer.d" >> "$GITHUB_ENV"
+      - name: naga 캐시
+        id: naga
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/naga
+          key: naga-${{ env.NAGA_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: naga 설치 (WGSL → SPIR-V)
+        if: steps.naga.outputs.cache-hit != 'true'
+        run: cargo install naga-cli --version "$NAGA_VERSION" --locked
+      - run: cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPRISM_WARNINGS_AS_ERRORS=ON -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+      - run: cmake --build build/macos
+      - run: ctest --test-dir build/macos --output-on-failure
+        env:
+          PRISM_REQUIRE_VALIDATION: '1'
+          PRISM_REQUIRE_WINDOW: '1'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: images-macos
+          path: build/macos/engine/apps/*/*.png
           if-no-files-found: ignore
           retention-days: 14

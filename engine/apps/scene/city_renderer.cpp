@@ -1,0 +1,104 @@
+#include "city_renderer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <span>
+#include <vector>
+
+#include "prism/shaders/prism_shaders.hpp"
+
+namespace prism::scene {
+
+gpu::PipelineDesc mesh_pipeline_desc() {
+  gpu::PipelineDesc pd;
+  pd.shader = &shaders::mesh;
+  pd.vertex.stride = sizeof(CityVertex);
+  pd.vertex.attribute_count = 3;
+  pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x3, offsetof(CityVertex, px)};
+  pd.vertex.attributes[1] = {1, gpu::VertexFormat::Float32x3, offsetof(CityVertex, nx)};
+  pd.vertex.attributes[2] = {2, gpu::VertexFormat::Float32x3, offsetof(CityVertex, r)};
+  pd.cull = gpu::CullMode::Back;
+  pd.depth_format = gpu::Format::Depth32Float;
+  pd.uniform_size = sizeof(MeshUniforms);
+  return pd;
+}
+
+namespace {
+constexpr double kDeg = 3.14159265358979323846 / 180.0;
+const Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
+}  // namespace
+
+Camera OrbitCamera::camera() const {
+  const double cp = std::cos(pitch * kDeg), sp = std::sin(pitch * kDeg);
+  const double cy = std::cos(yaw * kDeg), sy = std::sin(yaw * kDeg);
+  Camera cam;
+  cam.target = kCityBase + target;
+  cam.eye = cam.target + DVec3{distance * cp * sy, distance * sp, distance * cp * cy};
+  cam.fov_y = fov_deg * kPi / 180.0f;
+  cam.near_plane = std::max(0.1f, float(distance * 0.003));
+  return cam;
+}
+
+void OrbitCamera::orbit(double dx_px, double dy_px) {
+  yaw = std::fmod(yaw - dx_px * 0.3 + 360.0, 360.0);
+  pitch = std::clamp(pitch + dy_px * 0.3, 2.0, 89.0);
+}
+
+void OrbitCamera::zoom(double wheel_steps) {
+  distance = std::clamp(distance * std::pow(0.9, wheel_steps), 5.0, 3000.0);
+}
+
+void OrbitCamera::pan(double dx_px, double dy_px, double viewport_height_px) {
+  // 화면 한 픽셀이 목표점 거리에서 몇 미터인지로 땅 위(수평)에서 옮긴다.
+  const double meters_per_px =
+      2.0 * distance * std::tan(fov_deg * kDeg * 0.5) / std::max(1.0, viewport_height_px);
+  const double cy = std::cos(yaw * kDeg), sy = std::sin(yaw * kDeg);
+  // 화면 오른쪽 = (cos yaw, 0, -sin yaw), 화면 위(땅에 눕힘) = 카메라에서 목표로 = (-sin yaw, 0, -cos yaw)
+  target.x += (-dx_px * cy + dy_px * -sy) * meters_per_px;
+  target.z += (dx_px * sy + dy_px * -cy) * meters_per_px;
+}
+
+bool CityRenderer::init(gpu::Device& device, std::string* error) {
+  mesh_ = build_city_mesh(error);
+  if (mesh_.triangles.empty()) return false;
+  pipeline_ = device.create_pipeline(mesh_pipeline_desc());
+  vertices_ = device.create_buffer({mesh_.triangles.size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
+                                   gpu::as_bytes(std::span<const CityVertex>(mesh_.triangles)));
+  uniforms_ = device.create_buffer({gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+  if (!pipeline_.id || !vertices_.id || !uniforms_.id) {
+    if (error) *error = device.last_error();
+    return false;
+  }
+  return true;
+}
+
+void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width,
+                        uint32_t height, const Camera& cam) {
+  const float aspect = float(width) / float(std::max<uint32_t>(height, 1));
+  MeshUniforms u{cam.view_proj(aspect), cam.model_relative(kCityBase), kCitySun, {1, 1, 1, 0.6f}};
+  device.write_buffer(uniforms_, 0, gpu::as_bytes(u));
+  gpu::Draw d;
+  d.pipeline = pipeline_;
+  d.vertices = vertices_;
+  d.count = uint32_t(mesh_.triangles.size());
+  d.uniforms = uniforms_;
+  gpu::PassDesc pass;
+  pass.color = color;
+  pass.depth = depth;
+  for (int i = 0; i < 4; ++i) pass.clear[i] = kSkyClear[i];
+  device.render(pass, std::span(&d, 1));
+}
+
+bool RenderTargets::ensure(gpu::Device& device, uint32_t w, uint32_t h) {
+  if (w == width && h == height && color.id) return true;
+  if (color.id) device.destroy_texture(color);
+  if (depth.id) device.destroy_texture(depth);
+  color = device.create_texture({w, h, gpu::Format::RGBA8Unorm});
+  depth = device.create_texture({w, h, gpu::Format::Depth32Float});
+  width = w;
+  height = h;
+  return color.id && depth.id;
+}
+
+}  // namespace prism::scene

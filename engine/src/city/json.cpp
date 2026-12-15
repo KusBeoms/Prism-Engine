@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 
 #include "prism/city/js.hpp"
 
@@ -127,10 +130,22 @@ struct Parser {
     const char* b = s.data() + i;
     const char* p = b;
     if (*p == '-') ++p;
+#if defined(__cpp_lib_to_chars)
     const auto r = std::from_chars(p, s.data() + s.size(), d);
     if (r.ec != std::errc{}) fail("숫자");
+    const char* end = r.ptr;
+#else
+    // Apple libc++ 등 실수 from_chars가 없는 표준 라이브러리: strtod("C" 로캘, 올바르게 반올림)로 읽는다.
+    std::size_t n = 0;
+    while (p + n < s.data() + s.size() && std::strchr("0123456789.eE+-", p[n])) ++n;
+    const std::string digits(p, n);
+    char* stop = nullptr;
+    d = std::strtod(digits.c_str(), &stop);
+    if (stop == digits.c_str()) fail("숫자");
+    const char* end = p + (stop - digits.c_str());
+#endif
     if (*b == '-') d = -d;
-    i = static_cast<std::size_t>(r.ptr - s.data());
+    i = static_cast<std::size_t>(end - s.data());
     return Json(d);
   }
 };
