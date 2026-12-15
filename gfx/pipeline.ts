@@ -71,7 +71,7 @@ export function createGraphicsPipeline(host: PipelineHost) {
       const glow = glowMat();
       glow.color.setScalar(postSettings.glowBoost);
       try {
-        metrics.measure('scene', () => hdrPost!.renderScene(scene, camera));
+        metrics.measure('scene', () => hdrPost!.renderScene(scene, camera, {taa: postSettings.taa}));
       } finally {glow.color.setScalar(1);}
       metrics.measure('postprocess', () => hdrPost!.finish(postSettings, performance.now(), Math.log2(Math.max(host.exposure, 1e-4))));
       return;

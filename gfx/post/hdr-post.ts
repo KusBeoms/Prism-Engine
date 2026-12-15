@@ -4,6 +4,7 @@
 // GPU를 CPU로 읽지 않는다: 자동 노출의 평균 휘도와 적응 값도 1×1 텍스처로 GPU 안에 둔다.
 import {three, planeGeometry} from '../three-compat.js';
 import {TONEMAP_GLSL, TONEMAPS, type ToneMap} from './tonemap.js';
+import {jitterProjection, restoreProjection, TAA_FRAG, taaJitter} from './taa.js';
 import {srgbToLinear} from '../../kit/color-space.js';
 import type {createGraphicsMetrics} from '../graphics-metrics.js';
 
@@ -30,6 +31,10 @@ export interface PostSettings {
   /** 블룸 번짐 반경(업샘플 텐트 크기, 0..1) */
   bloomRadius: number;
   fxaa: boolean;
+  /** 시간 누적 안티에일리어싱(TAA). 켜면 FXAA보다 먼저, HDR에서 한다 */
+  taa: boolean;
+  /** TAA 기록 비중(높을수록 매끈하지만 움직일 때 흐리다) */
+  taaFeedback: number;
   /** 빛나는 정점색 재질(창문·네온)을 HDR에서 몇 배 밝게 할지. 블룸이 이걸 잡는다 */
   glowBoost: number;
   view: PostView;
@@ -37,7 +42,7 @@ export interface PostSettings {
 
 export const defaultPostSettings = (): PostSettings => ({
   toneMap: 'aces', exposureEV: 0, autoExposure: false, autoKey: 0.18, autoMinEV: -4, autoMaxEV: 6,
-  adaptUp: 3, adaptDown: 1, bloomStrength: 0.04, bloomRadius: 0.85, fxaa: true, glowBoost: 4, view: 'final',
+  adaptUp: 3, adaptDown: 1, bloomStrength: 0.04, bloomRadius: 0.85, fxaa: true, taa: false, taaFeedback: 0.9, glowBoost: 4, view: 'final',
 });
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -135,6 +140,8 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
   const T = three();
   const halfOpts = {minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat, type: T.HalfFloatType, depthBuffer: false, generateMipmaps: false};
   const hdr = new T.WebGLRenderTarget(1, 1, {...halfOpts, depthBuffer: true});
+  hdr.depthTexture = new T.DepthTexture(1, 1);
+  const history = [0, 1].map(() => new T.WebGLRenderTarget(1, 1, halfOpts));
   hdr.texture.name = 'prism-hdr';
   const ldr = new T.WebGLRenderTarget(1, 1, {minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat, type: T.UnsignedByteType, depthBuffer: false, generateMipmaps: false});
   ldr.texture.name = 'prism-ldr';
@@ -151,12 +158,18 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
     up: {value: 3}, down: {value: 1}, reset: {value: true}});
   const composite = mat(COMPOSITE, {hdr: {value: hdr.texture}, bloom: {value: null}, exposureTex: {value: null}, bloomStrength: {value: 0.04},
     exposureEV: {value: 0}, autoExposure: {value: false}, toneOp: {value: 0}, view: {value: 0}, lumaAlpha: {value: true}});
+  const taa = mat(TAA_FRAG, {current: {value: hdr.texture}, history: {value: null}, depthTex: {value: hdr.depthTexture},
+    invViewProj: {value: new T.Matrix4()}, prevViewProj: {value: new T.Matrix4()}, texel: {value: new T.Vector2()},
+    jitterUv: {value: new T.Vector2()}, feedback: {value: 0.9}, clipGamma: {value: 1}, reset: {value: true}});
   const fxaa = mat(FXAA, {src: {value: ldr.texture}, texel: {value: new T.Vector2()}});
   const quadGeo = planeGeometry(2, 2), quad = new T.Mesh(quadGeo, down), screen = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   quad.frustumCulled = false;
   screen.add(quad);
   const size = new T.Vector2(), clear = new T.Color();
   let width = 0, height = 0, ping = 0, lastNow = -1, resetExposure = true, disposed = false;
+  // TAA 상태: 이번 프레임 흔들림과 흔들림 뺀 시점·투영, 지난 프레임 것, 기록 버퍼 번갈이
+  const viewProj = new T.Matrix4(), prevViewProj = new T.Matrix4();
+  let taaFrame = 0, taaPing = 0, taaReset = true, jittered = false, jx = 0, jy = 0, lastCamera: any = null;
 
   function resize() {
     renderer.getDrawingBufferSize(size);
@@ -164,6 +177,12 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
     if (w === width && h === height) return;
     width = w; height = h;
     hdr.setSize(w, h); ldr.setSize(w, h);
+    // r128의 setSize는 깊이 텍스처 크기를 안 바꾼다: 새로 만든다.
+    hdr.depthTexture.dispose();
+    hdr.depthTexture = new T.DepthTexture(w, h);
+    taa.uniforms.depthTex.value = hdr.depthTexture;
+    for (const t of history) t.setSize(w, h);
+    taaReset = true;
     for (const t of bloom) t.dispose();
     bloom.length = 0;
     let bw = w, bh = h;
@@ -173,16 +192,24 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
     }
     metrics?.trackTarget('hdr', {width: w, height: h, colorBytes: [8], depthBytes: 4});
     metrics?.trackTarget('ldr', {width: w, height: h, colorBytes: [4]});
+    metrics?.trackTarget('taa-history', {width: w, height: h, colorBytes: [8, 8]});
     let bytes = 0;
     for (const b of bloom) bytes += b.width * b.height * 8;
     metrics?.trackTarget('bloom-chain', {width: bytes / 8, height: 1, colorBytes: [8]});
   }
   const draw = (m: any, target: any) => {quad.material = m; renderer.setRenderTarget(target); renderer.render(screen, cam);};
 
-  /** 장면을 HDR 타깃에 그린다. 호출하는 쪽이 metrics.measure('scene', ...)로 감싼다. */
-  function renderScene(scene: any, camera: any) {
+  /** 장면을 HDR 타깃에 그린다. 호출하는 쪽이 metrics.measure('scene', ...)로 감싼다. taa면 투영을 화소 아래로 흔든다. */
+  function renderScene(scene: any, camera: any, opts: {taa?: boolean} = {}) {
     if (disposed) return;
     resize();
+    jittered = !!opts.taa;
+    if (camera !== lastCamera) {lastCamera = camera; taaReset = true;}
+    let saved: [number, number, number, number] | null = null;
+    if (jittered) {
+      [jx, jy] = taaJitter(taaFrame++, 8);
+      saved = jitterProjection(camera.projectionMatrix, jx, jy, width, height);
+    } else taaReset = true;
     const prevTone = renderer.toneMapping, prevTarget = renderer.getRenderTarget(), prevClear = renderer.getClearColor(new T.Color()), prevAlpha = renderer.getClearAlpha();
     renderer.toneMapping = T.NoToneMapping;
     // 지우기 색(하늘)은 셰이더를 안 거친다. 예전 경로는 화면에 hex를 그대로 냈으므로, 우리 sRGB 인코딩을 거친 뒤 같은 색이 되도록
@@ -194,6 +221,8 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
       renderer.clear(true, true, true);
       renderer.render(scene, camera);
     } finally {
+      if (saved) restoreProjection(camera.projectionMatrix, saved);
+      if (jittered) viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       renderer.toneMapping = prevTone;
       renderer.setClearColor(prevClear, prevAlpha);
       renderer.setRenderTarget(prevTarget);
@@ -206,10 +235,28 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
     const prevTarget = renderer.getRenderTarget(), autoClear = renderer.autoClear;
     renderer.autoClear = false;
     try {
+      // TAA: 흔들어 그린 이번 프레임과 기록을 섞어 새 기록을 만든다. 이후 단계는 이 기록을 장면으로 본다.
+      let sceneTarget = hdr;
+      if (settings.taa && jittered) {
+        const t = taa.uniforms, next = history[1 - taaPing];
+        t.history.value = history[taaPing].texture;
+        t.invViewProj.value.copy(viewProj).invert();
+        t.prevViewProj.value.copy(prevViewProj);
+        t.texel.value.set(1 / width, 1 / height);
+        t.jitterUv.value.set(jx / width, jy / height);
+        t.feedback.value = settings.taaFeedback;
+        t.reset.value = taaReset;
+        draw(taa, next);
+        taaPing = 1 - taaPing;
+        prevViewProj.copy(viewProj);
+        taaReset = false;
+        sceneTarget = next;
+      } else taaReset = true;
+      composite.uniforms.hdr.value = sceneTarget.texture;
       // 블룸: 내려가며 13탭, 올라오며 텐트를 더한다(가산 블렌딩).
       const doBloom = settings.bloomStrength > 0 || settings.view === 'bloom';
       if (doBloom && bloom.length) {
-        let src = hdr;
+        let src = sceneTarget;
         for (let i = 0; i < bloom.length; i++) {
           down.uniforms.src.value = src.texture;
           down.uniforms.texel.value.set(1 / src.width, 1 / src.height);
@@ -229,7 +276,7 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
       const dt = lastNow < 0 ? 0 : Math.min(0.25, Math.max(0, (now - lastNow) / 1000));
       lastNow = now;
       if (settings.autoExposure) {
-        let src = hdr;
+        let src = sceneTarget;
         lum.forEach((t, i) => {lumMat.uniforms.src.value = src.texture; lumMat.uniforms.first.value = i === 0; draw(lumMat, t); src = t;});
         const prev = expo[ping], next = expo[1 - ping];
         adapt.uniforms.avgLog.value = lum[lum.length - 1].texture;
@@ -246,7 +293,7 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
         resetExposure = false;
       } else resetExposure = true;
       const u = composite.uniforms;
-      u.bloom.value = bloom.length ? bloom[0].texture : hdr.texture;
+      u.bloom.value = bloom.length ? bloom[0].texture : sceneTarget.texture;
       u.bloomStrength.value = bloom.length ? settings.bloomStrength : 0;
       u.exposureTex.value = expo[ping].texture;
       u.exposureEV.value = settings.exposureEV + exposureBias;
@@ -268,10 +315,11 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
   function dispose() {
     if (disposed) return;
     disposed = true;
-    for (const t of [hdr, ldr, ...bloom, ...lum, ...expo]) t.dispose();
-    for (const m of [down, up, lumMat, adapt, composite, fxaa]) m.dispose();
+    hdr.depthTexture?.dispose();
+    for (const t of [hdr, ldr, ...history, ...bloom, ...lum, ...expo]) t.dispose();
+    for (const m of [down, up, lumMat, adapt, composite, fxaa, taa]) m.dispose();
     quadGeo.dispose();
-    for (const k of ['hdr', 'ldr', 'bloom-chain']) metrics?.untrackTarget(k);
+    for (const k of ['hdr', 'ldr', 'taa-history', 'bloom-chain']) metrics?.untrackTarget(k);
   }
-  return {renderScene, finish, dispose, state: () => ({width, height, bloomMips: bloom.length, disposed})};
+  return {renderScene, finish, dispose, state: () => ({width, height, bloomMips: bloom.length, disposed, taaFrame, jitter: [jx, jy]}), resetHistory: () => {taaReset = true;}};
 }
