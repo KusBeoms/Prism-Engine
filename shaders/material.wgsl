@@ -6,7 +6,7 @@
 //       binding(4) 바탕색 그림(sRGB 값, 셰이더에서 선형으로 푼다), binding(5) 법선 그림(탄젠트 공간, rg = xy, z는 다시 구한다).
 //       그림이 없는 슬롯에도 흰 1×1과 평평한 법선 1×1을 묶어 둔다(늘 같은 길로 읽는다).
 // 탄젠트는 정점에 없다: 화면 미분(dpdx·dpdy)으로 위치와 UV에서 그 자리 틀을 세운다(cotangent frame).
-// 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m).
+// 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m). fs_decal은 알파에 덮는 정도를 낸다(데칼).
 
 struct Uniforms {
   view_proj: mat4x4<f32>,
@@ -139,15 +139,8 @@ fn sh_irradiance(n: vec3<f32>) -> vec3<f32> {
     + sh(8) * (0.546274 * (n.x * n.x - n.y * n.y));
 }
 
-@fragment
-fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  // 그림 읽기와 미분은 갈래 앞에서 (늘 같은 흐름)
-  let base_tex = textureSample(base_map, lin, in.uv);
-  let nrm_tex = textureSample(normal_map, lin, in.uv);
-  let dp1 = dpdx(in.rel);
-  let dp2 = dpdy(in.rel);
-  let duv1 = dpdx(in.uv);
-  let duv2 = dpdy(in.uv);
+fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: vec3<f32>, dp2: vec3<f32>,
+         duv1: vec2<f32>, duv2: vec2<f32>) -> vec4<f32> {
   var n = normalize(in.normal);
   if (!front) { n = -n; }
   if (u.maps.y > 0.5) {
@@ -204,4 +197,22 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   color += (spec_env + diff_env) * u.sun_color.w;
   color += u.emissive.rgb;
   return vec4<f32>(color, dist);
+}
+
+@fragment
+fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  // 그림 읽기와 미분은 갈래 앞에서 (늘 같은 흐름)
+  let base_tex = textureSample(base_map, lin, in.uv);
+  let nrm_tex = textureSample(normal_map, lin, in.uv);
+  return shade(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv));
+}
+
+// 데칼(204): 같은 빛 식, 알파는 바탕색 그림의 알파 × 불투명도(params.z). 섞기 Over라 대상의 거리 칸은 그대로 남는다.
+@fragment
+fn fs_decal(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let base_tex = textureSample(base_map, lin, in.uv);
+  let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let c = shade(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv));
+  let a = select(1.0, base_tex.a, u.maps.x > 0.5) * clamp(u.params.z, 0.0, 1.0);
+  return vec4<f32>(c.rgb, a);
 }

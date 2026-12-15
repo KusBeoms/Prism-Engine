@@ -1,5 +1,6 @@
 #include "prism/editor/geometry.hpp"
 
+#include "prism/editor/decal.hpp"
 #include "prism/editor/mesh.hpp"
 
 #include <algorithm>
@@ -361,6 +362,14 @@ xf::Box node_local_bounds(const Node& node) {
       b.add(b.hi + DVec3{0.15, 0.15, 0.15});
       return b;
     }
+  }
+  if (shape.empty() && node.components["decal"].is_obj()) {
+    // 데칼: 고르기에는 얇은 판 (비추는 두께 전체로 하면 밑의 표면을 가린다)
+    Box b = decal_box(node);
+    const double t = std::min(0.05, (b.hi.y - b.lo.y) / 2);
+    b.lo.y = -t;
+    b.hi.y = t;
+    return b;
   }
   if (shape.empty()) {
     Box b;

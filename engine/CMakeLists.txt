@@ -69,6 +69,7 @@ add_library(prism_editor STATIC
   src/editor/schema.cpp
   src/editor/scene.cpp
   src/editor/geometry.cpp
+  src/editor/decal.cpp
   src/editor/mesh.cpp
   src/editor/prefab.cpp
   src/editor/material.cpp

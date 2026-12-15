@@ -2,6 +2,7 @@
 // 타일을 3D 뷰로 끌어 놓으면 그 자리 바닥에 놓고(asset.place), 폴더에 놓으면 옮긴다(asset.move).
 // 오른쪽 클릭: 놓기, 이름 바꾸기, 폴더로 옮기기, 쓰는 곳 찾기. 모든 동작은 에디터 명령을 부른다.
 // 재질(C2b 기능 199): 타일을 3D 뷰의 물체에 끌어 놓으면 그 노드에 입힌다(Alt를 누르고 놓으면 맞은 면 하나만).
+// 데칼(204): Shift를 누르고 놓으면 그 자리 표면(메시·도시·땅)에 재질 그림을 데칼로 붙인다.
 // 두 번 누르면 고른 노드에 입히고, 재질 패널에서 연다.
 #include <algorithm>
 #include <cmath>
@@ -55,6 +56,18 @@ bool EditorUi::drop_asset(const std::string& id, const std::optional<DVec3>& poi
   return !run("asset.place", a).is_null();
 }
 
+bool EditorUi::drop_decal(const std::string& id, float sx, float sy) {
+  if (!ray_at) return false;
+  const auto ray = ray_at(sx, sy);
+  if (!ray) return false;
+  Json a = Json::object();
+  a.set("material", id);
+  const double o[3] = {ray->first.x, ray->first.y, ray->first.z}, d[3] = {ray->second.x, ray->second.y, ray->second.z};
+  a.set("origin", Json::numbers(std::begin(o), std::end(o)));
+  a.set("direction", Json::numbers(std::begin(d), std::end(d)));
+  return !run("decal.place", a).is_null();
+}
+
 bool EditorUi::drop_material(const std::string& id, float sx, float sy, bool face) {
   if (!ray_at) return false;
   const auto ray = ray_at(sx, sy);
@@ -77,7 +90,8 @@ void EditorUi::finish_asset_drag() {
   const std::string id = std::exchange(asset_drag_, {});
   if (!view_.contains(io.MousePos.x, io.MousePos.y) || ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) return;
   if (editor::material_store().resolve(id)) {
-    drop_material(id, io.MousePos.x, io.MousePos.y, io.KeyAlt);
+    if (io.KeyShift) drop_decal(id, io.MousePos.x, io.MousePos.y);
+    else drop_material(id, io.MousePos.x, io.MousePos.y, io.KeyAlt);
     return;
   }
   std::optional<DVec3> at;
@@ -330,7 +344,7 @@ void EditorUi::draw_assets() {
     if (hovered) {
       if (material)
         ImGui::SetTooltip("%s\n%s · %s %.2f · %s %.2f\n%s\n%s", name.c_str(), tr("재질"), tr("거칠기"), it.num("roughness", 0.5),
-                          tr("금속도"), it.num("metallic", 0.0), tr("3D 뷰의 물체에 끌어 놓으면 입힌다 (Alt: 면 하나만)"),
+                          tr("금속도"), it.num("metallic", 0.0), tr("3D 뷰의 물체에 끌어 놓으면 입힌다 (Alt: 면 하나만, Shift: 데칼로 붙이기)"),
                           it.str("path").c_str());
       else if (kind == "mesh")
         ImGui::SetTooltip("%s\n%s · %s %d\n%s", name.c_str(), tr("메시"), tr("삼각형"), int(it.num("triangles", 0)),

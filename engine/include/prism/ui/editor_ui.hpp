@@ -160,6 +160,8 @@ public:
   size_t asset_thumbs() const { return asset_thumbs_.size(); }
   // 재질을 화면 점(sx, sy)에 끌어 놓는다: 맞은 노드에 입힌다. face면 맞은 면의 슬롯만 (Alt를 누르고 놓을 때)
   bool drop_material(const std::string& id, float sx, float sy, bool face);
+  // 데칼(204): 화면 자리 표면에 재질을 데칼로 붙인다 (decal.place)
+  bool drop_decal(const std::string& id, float sx, float sy);
   // 재질 패널에서 보는 재질
   const std::string& material_selected() const { return material_sel_; }
   void select_material(std::string id) { material_sel_ = std::move(id); }

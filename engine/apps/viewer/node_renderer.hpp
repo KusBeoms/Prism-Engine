@@ -12,6 +12,7 @@
 
 #include "city_renderer.hpp"
 #include "texture_cache.hpp"
+#include "prism/editor/decal.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/gpu/device.hpp"
 
@@ -25,6 +26,9 @@ struct NodeDrawOptions {
   gpu::Rect clip_rect;
   scene::DrawTarget target = scene::DrawTarget::Ldr;  // HDR이면 HDR 장면 타깃용 파이프라인
   scene::SceneLighting light;                         // 해·환경광 (PBR이면 env·dfg 텍스처도)
+  // 데칼(204)이 놓일 바깥 표면 (도시·땅). 비면 메시 노드에만 놓는다.
+  editor::DecalWorld decal_world;
+  uint64_t decal_world_revision = 0;  // 바깥 표면이 바뀌면 바꾼다 (데칼 조각을 다시 만든다)
 };
 
 class NodeRenderer {
@@ -40,6 +44,9 @@ public:
 
   // 재질 그림 (바뀐 파일은 poll로 다시 올린다)
   TextureCache& textures() { return textures_; }
+  // 마지막 prepare에서 그린 데칼 수와 그 삼각형 수 (시험·통계)
+  size_t decal_count() const { return decal_draws_; }
+  size_t decal_triangles() const { return decal_triangles_; }
 
 private:
   struct Range {
@@ -54,10 +61,21 @@ private:
     std::vector<Range> ranges;   // 슬롯마다 (같은 슬롯 범위는 하나로 붙지 않을 수 있다)
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
+  struct Decal {
+    gpu::BufferHandle vertices;
+    uint32_t count = 0;
+    DVec3 origin;  // 정점은 이 자리 기준 (float 정밀도)
+  };
+  void rebuild_decals(gpu::Device& device, const editor::Scene& scene, const NodeDrawOptions& options);
+  void clear_decals(gpu::Device& device);
 
   gpu::PipelineHandle pipeline_;     // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;  // RGBA16F, mesh
   gpu::PipelineHandle hdr_pbr_;      // RGBA16F, material (재질 그림·UV)
+  gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)
+  std::map<editor::NodeId, Decal> decals_;
+  uint64_t decal_key_[3] = {~0ull, ~0ull, ~0ull};  // 씬 revision, 바깥 표면 revision, 씬 주소
+  size_t decal_draws_ = 0, decal_triangles_ = 0;
   gpu::BufferHandle uniforms_;
   size_t capacity_ = 0;  // 유니폼 칸 수
   std::map<std::string, Shape> shapes_;
