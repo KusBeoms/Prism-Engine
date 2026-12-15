@@ -8,6 +8,8 @@ import {dfgLutTexture} from './dfg-lut.js';
 import {envState, envTexture, ENV_LEVELS, ENV_SIZE} from './ibl/environment.js';
 import {ENV_GLSL} from './ibl/prefilter.js';
 import {SH_GLSL} from './ibl/sh.js';
+import {LIGHT_GRID_GLSL} from './lights/light-grid.js';
+import {lightsState, lightTextures} from './lights/lights-state.js';
 import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
 import {three, threeRevision} from './three-compat.js';
 
@@ -24,6 +26,7 @@ attribute float prismMat;
 varying float vPrismMat;
 varying vec3 vPrismNormal;
 varying vec3 vPrismView;
+varying vec3 vPrismWorld;
 void main() {
   #include <color_vertex>
   #include <beginnormal_vertex>
@@ -36,6 +39,11 @@ void main() {
   vPrismMat = prismMat;
   vPrismNormal = transformedNormal;
   vPrismView = -mvPosition.xyz;
+  vec4 prismWp = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+  prismWp = instanceMatrix * prismWp;
+  #endif
+  vPrismWorld = (modelMatrix * prismWp).xyz;
 }
 `;
 
@@ -50,6 +58,7 @@ uniform float uPrismEnvIntensity;
 varying float vPrismMat;
 varying vec3 vPrismNormal;
 varying vec3 vPrismView;
+varying vec3 vPrismWorld;
 #include <common>
 #include <packing>
 #include <color_pars_fragment>
@@ -61,6 +70,7 @@ varying vec3 vPrismView;
 ${BRDF_GLSL}
 ${SH_GLSL}
 ${ENV_GLSL}
+${LIGHT_GRID_GLSL}
 
 #ifdef PRISM_LEGACY_LIGHTS
   #define PRISM_LIGHT_SCALE PRISM_PI
@@ -93,6 +103,8 @@ void main() {
   #endif
   directDiffuse *= shadow;
   directSpecular *= shadow;
+  // 밤 조명(가로등·창문): 월드 격자 칸의 점광원. 그림자 없음.
+  prismPointLights(s, n, v, vPrismWorld, comp, PRISM_LIGHT_SCALE, directDiffuse, directSpecular);
 
   // 주변광: 반구광 조도(디퓨즈)와, 반사 방향의 반구 색(스펙큘러 근사).
   vec3 irradiance = ambientLightColor;
@@ -176,6 +188,12 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
     uPrismEnvIntensity: {value: 1},
     uPrismSH: {value: Array.from({length: 9}, () => new T.Vector3())},
     uPrismEnvMap: {value: envTexture()},
+    uPrismLights: {value: null},
+    uPrismLightGrid: {value: null},
+    uPrismGridInfo: {value: new T.Vector4()},
+    uPrismGridSize: {value: new T.Vector2(1, 1)},
+    uPrismLightCount: {value: 0},
+    uPrismLightScale: {value: 0},
   });
   const material = new T.ShaderMaterial({
     name: 'PrismMaterial',
@@ -195,12 +213,27 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
     uniforms.uPrismEnvIntensity.value = e.intensity;
     uniforms.uPrismSH.value.forEach((v: any, k: number) => v.set(e.sh[k * 3], e.sh[k * 3 + 1], e.sh[k * 3 + 2]));
   };
+  let lightsSeen = -1;
+  const syncLights = () => {
+    const l = lightsState();
+    if (lightsSeen === l.version) return;
+    lightsSeen = l.version;
+    const tex = lightTextures();
+    uniforms.uPrismLights.value = tex.lights;
+    uniforms.uPrismLightGrid.value = tex.grid;
+    uniforms.uPrismGridInfo.value.set(...tex.info);
+    uniforms.uPrismGridSize.value.set(...tex.gridSize);
+    uniforms.uPrismLightCount.value = l.grid.count;
+    uniforms.uPrismLightScale.value = l.scale;
+  };
   syncEnv();
+  syncLights();
   seen = tableVersion();
   return {
     material,
     sync() {
       syncEnv();
+      syncLights();
       if (seen === tableVersion()) return;
       seen = tableVersion();
       packTable(table);

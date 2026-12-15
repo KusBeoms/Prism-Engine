@@ -6,7 +6,8 @@
   "dependsOn": {
     "prism.gfx": "^0.1.0",
     "prism.material": "^0.1.0",
-    "prism.env": "^0.1.0"
+    "prism.env": "^0.1.0",
+    "prism.lights": "^0.1.0"
   },
   "components": [],
   "systems": [
