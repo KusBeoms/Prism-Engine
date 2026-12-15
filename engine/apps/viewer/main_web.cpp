@@ -138,6 +138,8 @@ EM_JS(void, sync_storage, (), {
   });
 });
 
+void flush_downloads();
+
 EM_BOOL frame(double, void*) {
   App& a = *g_app;
   if (a.stopped) return EM_FALSE;
@@ -251,7 +253,7 @@ EM_JS(void, pick_file_js, (int token, int save, const char* current_ptr), {
     const base = current ? current.split('/').pop() : 'model.glb';
     const name = window.prompt('내려받을 파일 이름 (.glb .gltf .obj .stl .ply .pscene)', base);
     if (name) { try { FS.mkdir('/downloads'); } catch (e) {} }
-    answer(name ? '/downloads/' + name.split('/').join('_') : '');
+    answer(name ? '/downloads/' + name.split('/').join('_') : "");
     return;
   }
   const input = document.createElement('input');
@@ -260,7 +262,7 @@ EM_JS(void, pick_file_js, (int token, int save, const char* current_ptr), {
   input.accept = '.gltf,.glb,.bin,.obj,.mtl,.stl,.ply,.pscene,.png,.jpg,.jpeg';
   input.onchange = async () => {
     const paths = await Module.prismSaveFiles(Array.from(input.files || []));
-    answer(paths.find(Module.prismMainFile) || paths[0] || '');
+    answer(paths.find(Module.prismMainFile) || paths[0] || "");
   };
   input.click();
 });
