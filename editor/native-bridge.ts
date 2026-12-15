@@ -43,9 +43,10 @@ export function wasmCommandApi(m: PrismWasmModule): NativeCommandApi {
   };
   return {
     list() {
-      const r = unwrap(take(m._prism_command_list()));
-      if (!r.ok) throw new Error(r.error);
-      return r.result as NativeCommandInfo[];
+      // prism_command_list는 명령 배열을 그대로 돌려준다(prism_command_call처럼 ok로 감싸지 않는다).
+      const r = take(m._prism_command_list());
+      if (!Array.isArray(r)) throw new Error('prism_command_list가 배열을 돌려주지 않았다');
+      return r as NativeCommandInfo[];
     },
     call(name, args) {
       const n = m.stringToNewUTF8(name), a = m.stringToNewUTF8(JSON.stringify(args ?? {}));

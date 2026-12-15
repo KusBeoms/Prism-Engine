@@ -85,7 +85,7 @@ describe('C++ 명령 다리', () => {
       UTF8ToString: p => heap.get(p),
       _free: p => {freed.push(p); heap.delete(p);},
       _prism_string_free: p => {freed.push(p); heap.delete(p);},
-      _prism_command_list: () => alloc(JSON.stringify({ok: true, result: [{name: 'a.b', description: '', plugin: 'x', schema: {type: 'object', properties: {}}}]})),
+      _prism_command_list: () => alloc(JSON.stringify([{name: 'a.b', tool: 'a_b', description: '', plugin: 'x', schema: {type: 'object', properties: {}}}])),
       _prism_command_call: (n, a) => {
         const name = heap.get(n), args = JSON.parse(heap.get(a));
         return alloc(JSON.stringify(name === 'a.b' ? {ok: true, result: args} : {ok: false, error: '모르는 명령'}));
