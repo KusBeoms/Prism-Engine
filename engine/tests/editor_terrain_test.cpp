@@ -203,7 +203,7 @@ TEST_CASE("terrain: PNG·EXR·RAW 높이 지도 가져오기") {
   const fs::path dir = temp_dir("terrain");
   // 16비트 PNG 3×3: 왼쪽 위 0, 오른쪽 아래 65535 (그림의 오른쪽이 +x, 아래가 +z)
   write_bytes(dir / "h.png", png16(3, 3, {0, 0, 0, 0, 32768, 0, 0, 0, 65535}));
-  Json r = f.run("terrain.import", R"({"path":")" + (dir / "h.png").string() + R"(","min_height":10,"max_height":110})");
+  Json r = f.run("terrain.import", R"({"path":")" + (dir / "h.png").generic_string() + R"(","min_height":10,"max_height":110})");
   CHECK_EQ(r.str("format"), std::string("png16"));
   CHECK_EQ(r.num("cols", 0), 41.0);  // 지금 땅 넓이에 맞춘다
   CHECK(std::fabs(r.num("min", 0) - 10) < 0.01);
@@ -217,7 +217,7 @@ TEST_CASE("terrain: PNG·EXR·RAW 높이 지도 가져오기") {
 
   // EXR는 값이 곧 미터
   write_bytes(dir / "h.exr", exr_y(2, 2, {-5.0f, 5.0f, 15.0f, 25.0f}));
-  r = f.run("terrain.import", R"({"path":")" + (dir / "h.exr").string() + R"("})");
+  r = f.run("terrain.import", R"({"path":")" + (dir / "h.exr").generic_string() + R"("})");
   CHECK_EQ(r.str("format"), std::string("exr"));
   CHECK(std::fabs(f.y(-100, -100) + 5) < 0.01);
   CHECK(std::fabs(f.y(100, 100) - 25) < 0.01);
@@ -230,7 +230,7 @@ TEST_CASE("terrain: PNG·EXR·RAW 높이 지도 가져오기") {
     raw.push_back(uint8_t(v >> 8));
   }
   write_bytes(dir / "h.r16", raw);
-  r = f.run("terrain.import", R"({"path":")" + (dir / "h.r16").string() + R"(","fit":"image","max_height":15})");
+  r = f.run("terrain.import", R"({"path":")" + (dir / "h.r16").generic_string() + R"(","fit":"image","max_height":15})");
   CHECK_EQ(r.num("cols", 0), 4.0);
   CHECK_EQ(r.num("rows", 0), 4.0);
   Json e = f.run("terrain.edits");
@@ -240,7 +240,7 @@ TEST_CASE("terrain: PNG·EXR·RAW 높이 지도 가져오기") {
   CHECK(std::fabs(f.y(x0, z0 + 5) - 4) < 0.01);   // 둘째 줄 첫 화소 = 4/15 × 15 m
   // 크기를 모르는 RAW와 없는 파일은 거절
   write_bytes(dir / "bad.raw", std::vector<uint8_t>(6, 0));
-  CHECK(f.fails("terrain.import", R"({"path":")" + (dir / "bad.raw").string() + R"("})"));
-  CHECK(f.fails("terrain.import", R"({"path":")" + (dir / "없음.png").string() + R"("})"));
+  CHECK(f.fails("terrain.import", R"({"path":")" + (dir / "bad.raw").generic_string() + R"("})"));
+  CHECK(f.fails("terrain.import", R"({"path":")" + (dir / "missing.png").generic_string() + R"("})"));
   fs::remove_all(dir);
 }
