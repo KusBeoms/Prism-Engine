@@ -12,6 +12,9 @@ import {createPrismMaterial} from '../gfx/prism-material.js';
 import {BRDF_GLSL} from '../gfx/glsl/brdf.js';
 import * as brdf from '../gfx/brdf.js';
 import * as tonemap from '../gfx/post/tonemap.js';
+import * as iblPrefilter from '../gfx/ibl/prefilter.js';
+import * as iblSh from '../gfx/ibl/sh.js';
+import * as iblEnv from '../gfx/ibl/environment.js';
 
 const q = new URLSearchParams(location.search);
 // ?three=r128이면 옛 three(0.128)를 불러 같은 장면을 그린다(업그레이드 전후 비교용).
@@ -80,4 +83,4 @@ function tick(now: number) {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
-(globalThis as any).prism = {engine, scene, camera, renderer, pipeline, bench, glsl: {BRDF_GLSL}, brdf, tonemap};
+(globalThis as any).prism = {engine, scene, camera, renderer, pipeline, bench, glsl: {BRDF_GLSL}, brdf, tonemap, ibl: {...iblPrefilter, ...iblSh, ...iblEnv}};

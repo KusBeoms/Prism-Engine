@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 // requestAnimationFrame 안에서: engine.frame(now)
 ```
 
-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면.
+주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔.
 
 ## MCP로 에이전트 붙이기
 
@@ -54,6 +54,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 | 커널 | `history_undo`, `history_redo`, `history_list`, `profiler_get` 등 커널 명령 |
 | prism.gfx | `gfx_getEffects`, `gfx_setEffects`, `gfx_setQuality`, `gfx_setColorMode`, `gfx_metrics`, `gfx_furnace`(BRDF 백색로 검사), `gfx_getPost`, `gfx_setPost`(톤매핑·노출·블룸·FXAA) |
 | prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
+| prism.env | `env_get`, `env_set`, `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
 | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
 | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
 | prism.bench | `bench_run`, `bench_status`, `bench_result`, `bench_compare` |
@@ -69,6 +70,14 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 ## 렌더링: HDR 후처리
 
 `?hdr=1`이나 `gfx_setEffects {hdr: true}`로 켠다. 장면을 반정밀(HalfFloat) 타깃에 선형으로 그리고, 13탭 다운샘플과 텐트 업샘플 블룸 사슬(최대 6단), 로그 휘도 64→1 축소와 시간 적응 자동 노출, 톤매핑(ACES, AgX, Khronos PBR Neutral, Reinhard), sRGB 변환, FXAA 순서로 마친다. 톤매핑 함수는 `gfx/post/tonemap.ts`에 GLSL과 CPU 두 벌이 있고, 브라우저 테스트가 둘의 값을 맞춘다. 설정은 `gfx_setPost`로 바꾸고 되돌릴 수 있다. 기본은 꺼져 있어 기존 화면은 그대로다.
+
+## 렌더링: 환경광(IBL)
+
+`?ibl=1`이나 `env_set {on: true}`로 켠다. 장면의 반구광·방향광·안개에서 해석적 하늘(`gfx/ibl/sky-model.ts`)을 만들고, 위·아래 반구 조도가 반구광 색과 같도록 크기를 맞춘다. 그래서 켜도 전체 밝기는 그대로고 방향에 따른 분포만 바뀐다. 해 원반은 방향광이 맡으므로 하늘에는 달무리만 넣는다.
+
+- 디퓨즈: 하늘을 SH 9계수로 투영하고 코사인 합성곱한 조도(`gfx/ibl/sh.ts`).
+- 스펙큘러: 팔면체 사상 아틀라스에 거칠기 6단계로 GGX 사전 필터(`gfx/ibl/prefilter.ts`)하고, DFG LUT와 곱한다(split-sum). 큐브맵·PMREM을 쓰지 않아 r128과 최신 three에서 같게 돈다.
+- 광원이 바뀔 때만 CPU에서 다시 굽는다(시간은 `env_get`의 buildMs). `?sky=1`은 같은 하늘을 배경 돔으로 그려 반사와 배경이 맞는다.
 
 ## 검사
 
