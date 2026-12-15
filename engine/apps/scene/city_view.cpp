@@ -1,0 +1,206 @@
+#include "city_view.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+
+#include "city_sample_json.hpp"
+#include "prism/city/city_build.hpp"
+#include "prism/city/json.hpp"
+#include "prism/city/place_types.hpp"
+#include "prism/city/schema.hpp"
+#include "prism/city/validate.hpp"
+
+namespace prism::scene {
+namespace {
+
+using Color = std::array<float, 3>;
+struct P3 {
+  double x, y, z;
+};
+
+P3 sub(P3 a, P3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+P3 cross(P3 a, P3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+P3 normalized(P3 v) {
+  const double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  return l > 0 ? P3{v.x / l, v.y / l, v.z / l} : P3{0, 1, 0};
+}
+
+void push(std::vector<CityVertex>& out, P3 p, P3 n, Color c) {
+  out.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z), c[0], c[1], c[2]});
+}
+
+// 반시계(바깥에서 볼 때) 삼각형 하나. 법선은 면에서 구한다.
+void tri(std::vector<CityVertex>& out, P3 a, P3 b, P3 c, Color col) {
+  const P3 n = normalized(cross(sub(b, a), sub(c, a)));
+  push(out, a, n, col);
+  push(out, b, n, col);
+  push(out, c, n, col);
+}
+
+// 바닥이 xz 다각형 4점(어느 감김이든), 높이 y0..y1인 기둥
+void prism4(std::vector<CityVertex>& out, std::array<std::array<double, 2>, 4> q, double y0, double y1, Color side, Color top) {
+  double area = 0;
+  for (std::size_t i = 0; i < 4; ++i) area += q[i][0] * q[(i + 1) % 4][1] - q[(i + 1) % 4][0] * q[i][1];
+  // 위에서(+y) 볼 때 반시계가 되려면 xz 평면에서 부호 면적이 음수여야 한다(x→z 순서가 y축을 아래로 돌린다).
+  if (area > 0) std::reverse(q.begin(), q.end());
+  auto at = [&](std::size_t i, double y) { return P3{q[i][0], y, q[i][1]}; };
+  tri(out, at(0, y1), at(1, y1), at(2, y1), top);
+  tri(out, at(0, y1), at(2, y1), at(3, y1), top);
+  for (std::size_t i = 0; i < 4; ++i) {
+    const std::size_t j = (i + 1) % 4;
+    tri(out, at(i, y0), at(j, y0), at(j, y1), side);
+    tri(out, at(i, y0), at(j, y1), at(i, y1), side);
+  }
+}
+
+Color mix(Color a, Color b, double t) {
+  const float f = float(std::clamp(t, 0.0, 1.0));
+  return {a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f};
+}
+
+Color surface_color(const std::string& s) {
+  if (s == "asphalt") return {0.20f, 0.20f, 0.22f};
+  if (s == "shoulder") return {0.30f, 0.30f, 0.31f};
+  if (s == "median") return {0.36f, 0.50f, 0.30f};
+  if (s == "sidewalk") return {0.64f, 0.62f, 0.58f};
+  if (s == "curb") return {0.74f, 0.73f, 0.70f};
+  if (s == "marking") return {0.96f, 0.95f, 0.86f};
+  if (s == "crosswalk") return {0.93f, 0.93f, 0.93f};
+  if (s == "deck") return {0.52f, 0.49f, 0.45f};
+  return {0.8f, 0.2f, 0.8f};
+}
+
+// 건물 벽색: 주인 id로 고른다(같은 도시는 늘 같은 색)
+Color building_color(const std::string& owner) {
+  static constexpr Color kWalls[] = {{0.78f, 0.70f, 0.58f}, {0.66f, 0.42f, 0.34f}, {0.58f, 0.62f, 0.68f},
+                                     {0.84f, 0.80f, 0.72f}, {0.48f, 0.52f, 0.46f}, {0.72f, 0.56f, 0.40f}};
+  std::uint32_t h = 2166136261u;
+  for (unsigned char c : owner) h = (h ^ c) * 16777619u;
+  return kWalls[h % (sizeof kWalls / sizeof kWalls[0])];
+}
+
+void add_terrain(CityMesh& m, const city::Terrain& t) {
+  if (t.cols < 2 || t.rows < 2) return;
+  const auto cols = std::size_t(t.cols), rows = std::size_t(t.rows);
+  double lo = t.h[0], hi = t.h[0];
+  for (double v : t.h) lo = std::min(lo, v), hi = std::max(hi, v);
+  const double span = std::max(hi - lo, 1.0);
+  auto pos = [&](std::size_t i, std::size_t j) {
+    return P3{t.x0 + double(i) * t.cell, t.h[j * cols + i], t.z0 + double(j) * t.cell};
+  };
+  auto normal = [&](std::size_t i, std::size_t j) {
+    const std::size_t i0 = i ? i - 1 : i, i1 = std::min(i + 1, cols - 1);
+    const std::size_t j0 = j ? j - 1 : j, j1 = std::min(j + 1, rows - 1);
+    const double dx = (t.h[j * cols + i1] - t.h[j * cols + i0]) / (double(i1 - i0) * t.cell);
+    const double dz = (t.h[j1 * cols + i] - t.h[j0 * cols + i]) / (double(j1 - j0) * t.cell);
+    return normalized({-dx, 1, -dz});
+  };
+  const Color grass{0.30f, 0.50f, 0.22f}, hill{0.52f, 0.50f, 0.34f}, graded{0.46f, 0.42f, 0.36f};
+  auto color = [&](std::size_t i, std::size_t j) {
+    const std::size_t k = j * cols + i;
+    Color c = mix(grass, hill, (t.h[k] - lo) / span);
+    if (k < t.road.size() && t.road[k]) c = mix(c, graded, 0.6);
+    return c;
+  };
+  for (std::size_t j = 0; j + 1 < rows; ++j)
+    for (std::size_t i = 0; i + 1 < cols; ++i) {
+      // 위에서 볼 때 반시계: (i,j) → (i,j+1) → (i+1,j+1) → (i+1,j)
+      const std::array<std::array<std::size_t, 2>, 6> v{{{i, j}, {i, j + 1}, {i + 1, j + 1}, {i, j}, {i + 1, j + 1}, {i + 1, j}}};
+      for (auto [a, b] : v) push(m.triangles, pos(a, b), normal(a, b), color(a, b));
+    }
+  m.min_x = t.x0;
+  m.min_z = t.z0;
+  m.max_x = t.x0 + double(cols - 1) * t.cell;
+  m.max_z = t.z0 + double(rows - 1) * t.cell;
+}
+
+// 리본 조각은 감김이 정해져 있지 않으니 양면으로 넣는다(뒤쪽 면은 법선을 뒤집는다).
+// 지형과 같은 높이에 깔리는 면이 깜빡이지 않게 살짝 띄운다.
+void add_ribbons(CityMesh& m, const city::Json& ribbons) {
+  constexpr double kLift = 0.06;
+  for (const auto& chunk : ribbons.arr()) {
+    const Color col = surface_color(chunk["surface"].as_str());
+    const auto& p = chunk["positions"].arr();
+    const auto& idx = chunk["indices"].arr();
+    auto at = [&](const city::Json& i) {
+      const auto k = std::size_t(i.as_num()) * 3;
+      return P3{p[k].as_num(), p[k + 1].as_num() + kLift, p[k + 2].as_num()};
+    };
+    for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
+      const P3 a = at(idx[i]), b = at(idx[i + 1]), c = at(idx[i + 2]);
+      tri(m.triangles, a, b, c, col);
+      tri(m.triangles, a, c, b, col);
+      ++m.ribbon_triangles;
+    }
+  }
+}
+
+double num(const city::Json& o, const char* k) { return o[k].as_num(); }
+
+void add_colliders(CityMesh& m, const city::Json& colliders) {
+  const Color prop{0.46f, 0.42f, 0.38f}, leaf{0.16f, 0.42f, 0.18f}, roof{0.36f, 0.33f, 0.32f};
+  for (const auto& c : colliders.arr()) {
+    const auto& s = c["shape"];
+    const std::string& t = s["t"].as_str();
+    const std::string& owner = c["owner"].as_str();
+    const double y0 = num(c, "y0"), y1 = num(c, "y1");
+    if (t == "circle") {
+      // 나무: 줄기 원 대신 잎 덩어리 상자를 세운다
+      const double cx = num(s, "cx"), cz = num(s, "cz"), r = 1.8;
+      prism4(m.triangles, {{{cx - r, cz - r}, {cx + r, cz - r}, {cx + r, cz + r}, {cx - r, cz + r}}}, y0 + 1.6, y0 + 5.5, leaf, leaf);
+      ++m.trees;
+      continue;
+    }
+    std::array<std::array<double, 2>, 4> q{};
+    if (t == "obb") {
+      city::Obb o;
+      o.cx = num(s, "cx"), o.cz = num(s, "cz"), o.hw = num(s, "hw"), o.hd = num(s, "hd"), o.rot = num(s, "rotDeg");
+      const auto cs = city::corners(o);
+      for (std::size_t i = 0; i < 4; ++i) q[i] = {cs[i][0], cs[i][1]};
+    } else if (t == "aabb") {
+      const double x0 = num(s, "x0"), z0 = num(s, "z0"), x1 = num(s, "x1"), z1 = num(s, "z1");
+      q = {{{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}}};
+    } else {
+      continue;
+    }
+    if (y1 - y0 > 3.5) {
+      prism4(m.triangles, q, y0, y1, building_color(owner), roof);
+      ++m.buildings;
+    } else {
+      prism4(m.triangles, q, y0, y1, prop, prop);
+      ++m.props;
+    }
+  }
+}
+
+}  // namespace
+
+CityMesh build_city_mesh(std::string* error) {
+  CityMesh m;
+  try {
+    const city::Json src = city::Json::parse(kCitySampleJson);
+    // 웹 빌드는 예외를 끄므로 빌드가 던지기 전에 먼저 검증해서 오류를 문자열로 돌려준다.
+    const city::ValidationResult v = city::validate_city_source(src);
+    if (!v.ok) {
+      if (error) *error = "원본 검증 실패: " + (v.errors.empty() ? std::string() : v.errors.front().path + " " + v.errors.front().code);
+      return {};
+    }
+    const city::CitySource cs = city::read_source(src, false);
+    const city::CityBuildResult r = city::build_city(cs);
+    const city::Json& c = r.base.compiled;
+    add_terrain(m, r.base.debug.terrainFinal);
+    add_ribbons(m, c["ribbons"]);
+    add_colliders(m, c["colliders"]);
+  } catch (const std::exception& e) {
+    if (error) *error = e.what();
+    return {};
+  }
+  if (m.triangles.empty() && error) *error = "도시 메시가 비었음";
+  return m;
+}
+
+}  // namespace prism::scene

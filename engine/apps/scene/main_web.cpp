@@ -28,6 +28,17 @@ void finish(const std::string& why) {
   std::printf("결과: %s\n", g_result.c_str());
 }
 
+void check_city() {
+  g_device->read_texture(g_targets.city, [](bool ok, std::span<const uint8_t> rgba) {
+    if (!ok) {
+      finish("도시 픽셀 읽기 실패");
+      return;
+    }
+    prism::image::write_png("/city.png", rgba, prism::scene::kWidth, prism::scene::kHeight);
+    finish(prism::scene::check_city(rgba));
+  });
+}
+
 void check_ground() {
   g_device->read_texture(g_targets.ground, [](bool ok, std::span<const uint8_t> rgba) {
     if (!ok) {
@@ -35,7 +46,12 @@ void check_ground() {
       return;
     }
     prism::image::write_png("/ground.png", rgba, prism::scene::kWidth, prism::scene::kHeight);
-    finish(prism::scene::check_ground(rgba));
+    std::string why = prism::scene::check_ground(rgba);
+    if (!why.empty()) {
+      finish(why);
+      return;
+    }
+    check_city();
   });
 }
 
@@ -66,7 +82,7 @@ int main() {
     g_adapter = g_device->info().adapter;
     std::printf("장치: %s (%s)\n", g_adapter.c_str(), g_device->info().driver.c_str());
     g_targets = scene::draw(*g_device);
-    if (!g_targets.main.id || !g_targets.probe.id || !g_targets.ground.id) {
+    if (!g_targets.main.id || !g_targets.probe.id || !g_targets.ground.id || !g_targets.city.id) {
       finish("그리기 실패: " + g_device->last_error());
       return;
     }
