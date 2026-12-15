@@ -24,9 +24,18 @@ else()
   set(PRISM_PLATFORM_WEB OFF)
 endif()
 
+if(MSVC)
+  # 소스는 UTF-8(한국어 문자열·주석). 표준을 따르는 모드로, min/max 매크로와 CRT 경고는 끈다.
+  add_compile_options(/utf-8 /permissive- /Zc:__cplusplus /Zc:preprocessor)
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+endif()
+
 add_library(prism_warnings INTERFACE)
 if(MSVC)
   target_compile_options(prism_warnings INTERFACE /W4)
+  if(PRISM_WARNINGS_AS_ERRORS)
+    target_compile_options(prism_warnings INTERFACE /WX)
+  endif()
 else()
   target_compile_options(prism_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
   if(PRISM_WARNINGS_AS_ERRORS)

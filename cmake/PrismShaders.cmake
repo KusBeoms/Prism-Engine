@@ -1,7 +1,7 @@
 # prism_add_shaders(<target> SHADERS name=path.wgsl ...)
 #   정적 라이브러리 <target>에 셰이더를 넣는다. 이름마다 prism::shaders::<name> (ShaderBlob)이 생긴다.
 #   네이티브 빌드는 naga로 WGSL을 SPIR-V로 바꾸고 spirv-val로 검사한다. 웹 빌드는 WGSL만 넣는다.
-find_program(PRISM_NAGA naga HINTS $ENV{HOME}/.cargo/bin)
+find_program(PRISM_NAGA naga HINTS $ENV{HOME}/.cargo/bin $ENV{USERPROFILE}/.cargo/bin)
 find_program(PRISM_SPIRV_VAL spirv-val)
 
 function(prism_add_shaders target)

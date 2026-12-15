@@ -2,6 +2,7 @@
 # GPU 테스트는 lavapipe(Mesa 소프트웨어 Vulkan)와 검증 레이어로 돈다. 그림 확인용이고 성능 측정이 아니다.
 # 창 검사(prism_viewer)는 SDL3를 소스로 받아 빌드하고 offscreen 영상 드라이버로 돈다.
 # macOS(Apple Silicon) 작업은 Homebrew의 MoltenVK·Vulkan 로더·SDL3로 같은 테스트를 실제 창에서 돈다.
+# Windows 작업은 MSVC 빌드와 GPU가 필요 없는 테스트를 돈다.
 name: native
 on:
   push:
@@ -122,3 +123,30 @@ jobs:
           path: build/macos/engine/apps/*/*.png
           if-no-files-found: ignore
           retention-days: 14
+  windows:
+    # Windows는 MSVC로 경고를 오류로 빌드하고 GPU가 필요 없는 테스트를 돈다.
+    # 러너에 Vulkan 드라이버가 없어 GPU·창 테스트는 건너뛴다(종료 코드 2). Vulkan 헤더·로더는 vcpkg로 받는다.
+    name: windows (MSVC)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vulkan 헤더·로더 (vcpkg)
+        run: |
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install vulkan-headers vulkan-loader --triplet x64-windows
+      - name: naga 캐시
+        id: naga
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/naga.exe
+          key: naga-${{ env.NAGA_VERSION }}-${{ runner.os }}
+      - name: naga 설치 (WGSL → SPIR-V)
+        if: steps.naga.outputs.cache-hit != 'true'
+        run: cargo install naga-cli --version "$NAGA_VERSION" --locked
+      - run: >-
+          cmake -S . -B build/windows -A x64 -DPRISM_WARNINGS_AS_ERRORS=ON -DPRISM_FETCH_SDL3=ON
+          -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - run: cmake --build build/windows --config Release --parallel
+      - run: ctest --test-dir build/windows -C Release --output-on-failure
