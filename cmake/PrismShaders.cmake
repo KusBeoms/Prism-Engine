@@ -1,0 +1,52 @@
+# prism_add_shaders(<target> SHADERS name=path.wgsl ...)
+#   정적 라이브러리 <target>에 셰이더를 넣는다. 이름마다 prism::shaders::<name> (ShaderBlob)이 생긴다.
+#   네이티브 빌드는 naga로 WGSL을 SPIR-V로 바꾸고 spirv-val로 검사한다. 웹 빌드는 WGSL만 넣는다.
+find_program(PRISM_NAGA naga HINTS $ENV{HOME}/.cargo/bin)
+find_program(PRISM_SPIRV_VAL spirv-val)
+
+function(prism_add_shaders target)
+  cmake_parse_arguments(S "" "" "SHADERS" ${ARGN})
+  set(sources "")
+  set(header_decls "")
+  foreach(pair IN LISTS S_SHADERS)
+    string(REPLACE "=" ";" parts "${pair}")
+    list(GET parts 0 name)
+    list(GET parts 1 rel)
+    get_filename_component(wgsl "${rel}" ABSOLUTE BASE_DIR ${PROJECT_SOURCE_DIR})
+    set(out_cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.cpp)
+    set(spv "")
+    set(deps "${wgsl}")
+    set(cmds "")
+    if(NOT EMSCRIPTEN)
+      if(NOT PRISM_NAGA)
+        message(FATAL_ERROR "naga가 없다: cargo install naga-cli")
+      endif()
+      set(spv ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.spv)
+      list(APPEND cmds COMMAND ${PRISM_NAGA} ${wgsl} ${spv})
+      if(PRISM_SPIRV_VAL)
+        list(APPEND cmds COMMAND ${PRISM_SPIRV_VAL} --target-env vulkan1.3 ${spv})
+      endif()
+    endif()
+    add_custom_command(
+      OUTPUT ${out_cpp}
+      ${cmds}
+      COMMAND ${CMAKE_COMMAND} -DNAME=${name} -DWGSL=${wgsl} -DSPV=${spv} -DOUT=${out_cpp}
+              -P ${PROJECT_SOURCE_DIR}/cmake/EmbedShader.cmake
+      DEPENDS ${deps} ${PROJECT_SOURCE_DIR}/cmake/EmbedShader.cmake
+      COMMENT "셰이더 ${name}"
+      VERBATIM)
+    list(APPEND sources ${out_cpp})
+    string(APPEND header_decls "extern const gpu::ShaderBlob ${name};\n")
+  endforeach()
+  set(hdr_dir ${CMAKE_CURRENT_BINARY_DIR}/include)
+  file(CONFIGURE OUTPUT ${hdr_dir}/prism/shaders/${target}.hpp CONTENT
+"// 빌드가 만든 파일이다. 고치지 않는다 (cmake/PrismShaders.cmake).
+#pragma once
+#include \"prism/gpu/shader_blob.hpp\"
+namespace prism::shaders {
+${header_decls}}
+")
+  add_library(${target} STATIC ${sources})
+  target_include_directories(${target} PUBLIC ${hdr_dir})
+  target_link_libraries(${target} PUBLIC prism_gpu_api)
+endfunction()

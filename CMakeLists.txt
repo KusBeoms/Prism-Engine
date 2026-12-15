@@ -13,6 +13,7 @@ option(PRISM_WARNINGS_AS_ERRORS "경고를 오류로 본다 (CI)" OFF)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(PrismPlugin)
+include(PrismShaders)
 
 if(EMSCRIPTEN)
   set(PRISM_PLATFORM_WEB ON)
