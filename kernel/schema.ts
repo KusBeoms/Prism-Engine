@@ -50,7 +50,7 @@ function check(s: JsonSchema, v: unknown, path: string, out: string[]): void {
       if (!Array.isArray(v)) { out.push(`${path}: 배열이 아님`); return; }
       if (s.minItems !== undefined && v.length < s.minItems) out.push(`${path}: 항목이 ${s.minItems}개보다 적음`);
       if (s.maxItems !== undefined && v.length > s.maxItems) out.push(`${path}: 항목이 ${s.maxItems}개보다 많음`);
-      v.forEach((item, i) => check(s.items, item, `${path}[${i}]`, out));
+      if (s.items) v.forEach((item, i) => check(s.items, item, `${path}[${i}]`, out));
       return;
     case 'object': {
       if (typeof v !== 'object' || v === null || Array.isArray(v)) { out.push(`${path}: 객체가 아님`); return; }
@@ -59,7 +59,7 @@ function check(s: JsonSchema, v: unknown, path: string, out: string[]): void {
       for (const key of s.required ?? []) if (obj[key] === undefined) out.push(`${path}.${key}: 필수 값이 없음`);
       for (const [key, val] of Object.entries(obj)) {
         if (val === undefined) continue;
-        const prop = s.properties[key];
+        const prop = s.properties?.[key];  // C++ 명령 스키마는 properties 없이 type: object만 줄 때가 있다
         if (prop) check(prop, val, `${path}.${key}`, out);
         else if (s.additionalProperties === false) out.push(`${path}.${key}: 모르는 값`);
       }
@@ -71,7 +71,7 @@ function check(s: JsonSchema, v: unknown, path: string, out: string[]): void {
 /** 스키마의 default 값을 채운 새 객체를 만든다. 에디터가 입력 칸 초기값으로 쓴다. */
 export function withDefaults(schema: ObjectSchema, input: Record<string, unknown> = {}): Record<string, unknown> {
   const out: Record<string, unknown> = {...input};
-  for (const [key, prop] of Object.entries(schema.properties)) {
+  for (const [key, prop] of Object.entries(schema.properties ?? {})) {
     if (out[key] === undefined && 'default' in prop && prop.default !== undefined) out[key] = prop.default;
   }
   return out;

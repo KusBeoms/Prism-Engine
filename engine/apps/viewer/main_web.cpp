@@ -14,6 +14,7 @@
 
 #include "city_renderer.hpp"
 #include "image.hpp"
+#include "prism/editor/editor.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "viewer_commands.hpp"
 
@@ -25,6 +26,8 @@ constexpr int kCheckFrames = 30;
 struct App {
   prism::Kernel kernel;
   prism::viewer::ViewerState state;
+  // 에디터 코어: TS 에디터와 MCP 다리의 호출이 C++ 실행 취소 기록·MCP 규칙을 지난다.
+  prism::editor::Editor editor{kernel};
   std::unique_ptr<prism::gpu::Device> device;
   prism::scene::CityRenderer city;
   prism::scene::RenderTargets targets;

@@ -19,10 +19,15 @@ std::string_view Bus::topic_name(uint32_t id) const {
   return id < names_.size() ? std::string_view(names_[id]) : std::string_view();
 }
 
-int Bus::subscribe(uint32_t topic, PrismTopicFn fn, void* user) {
+int Bus::subscribe(uint32_t topic, PrismTopicFn fn, void* user, const void* owner) {
   if (topic == 0 || topic >= subs_.size() || !fn) return -1;
-  subs_[topic].push_back({fn, user});
+  subs_[topic].push_back({fn, user, owner});
   return 0;
+}
+
+void Bus::unsubscribe_owner(const void* owner) {
+  if (!owner) return;
+  for (auto& list : subs_) std::erase_if(list, [owner](const Sub& s) { return s.owner == owner; });
 }
 
 void Bus::publish(uint32_t topic, const void* msg, uint32_t size) {

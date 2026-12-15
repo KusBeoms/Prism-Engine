@@ -97,4 +97,64 @@ describe('C++ 명령 다리', () => {
     expect(api.call('c.d', {})).toEqual({ok: false, error: '모르는 명령'});
     expect(heap.size).toBe(0);  // 만든 문자열을 모두 풀었다
   });
+  it('C++ 에디터 코어가 있으면 기록은 C++이 갖고, 부른 쪽(origin)을 넘긴다', () => {
+    const cam = {distance: 300};
+    const history = [];  // C++ 기록 흉내: 바꾼 명령마다 되돌릴 값
+    const origins = [];
+    const api = {
+      list: () => [
+        {name: 'viewer.camera.set', description: '', plugin: 'v', schema: {type: 'object', properties: {distance: {type: 'number'}}}},
+        {name: 'viewer.camera.get', description: '', plugin: 'v', schema: {type: 'object', properties: {}, 'x-readonly': true}},
+        {name: 'edit.undo', description: '', plugin: 'prism.editor', schema: {type: 'object', properties: {}, 'x-history': false}},
+        {name: 'edit.history', description: '', plugin: 'prism.editor', schema: {type: 'object', 'x-readonly': true}},
+        {name: 'scene.create', description: '', plugin: 'prism.editor', schema: {type: 'object', title: '노드 만들기',
+          properties: {components: {type: 'object'}}}},
+      ],
+      call(name, args, origin) {
+        origins.push(`${name}:${origin}`);
+        if (name === 'edit.history') return {ok: true, result: {position: history.length}};
+        if (name === 'edit.undo') {cam.distance = history.pop(); return {ok: true, result: {}};}
+        if (name === 'viewer.camera.get') return {ok: true, result: {...cam}};
+        if (name === 'viewer.camera.set') {
+          if (args.distance !== cam.distance) history.push(cam.distance);
+          cam.distance = args.distance; return {ok: true, result: {...cam}};
+        }
+        return {ok: true, result: {}};
+      },
+    };
+    const reg = new CommandRegistry();
+    registerNativeCommands(reg, api);
+    expect(reg.list().find(c => c.name === 'scene.create').title).toBe('노드 만들기');
+    // properties 없는 object 칸도 받는다
+    expect(reg.execute('scene.create', {components: {tag: {}}}).ok).toBe(true);
+    handleBridgeMessage(reg, false, {type: 'call', id: 1, tool: 'viewer_camera_set', args: {distance: 900}});
+    expect(origins).toContain('viewer.camera.set:mcp');
+    expect(history).toEqual([300]);
+    expect(reg.undo('editor').ok).toBe(true);
+    expect(cam.distance).toBe(300);
+    expect(origins).toContain('edit.undo:editor');
+    // 바뀐 것이 없으면(같은 값) TS 기록에 남기지 않는다
+    reg.execute('viewer.camera.set', {distance: 300}, 'editor');
+    expect(reg.undo('editor').ok).toBe(false);
+  });
+
+  it('WASM 모듈에 prism_command_call_as가 있으면 origin을 넘긴다', () => {
+    const heap = new Map();
+    let next = 1;
+    const alloc = s => {heap.set(next, s); return next++;};
+    const seen = [];
+    const m = {
+      stringToNewUTF8: alloc,
+      UTF8ToString: p => heap.get(p),
+      _free: p => heap.delete(p),
+      _prism_string_free: p => heap.delete(p),
+      _prism_command_list: () => alloc('[]'),
+      _prism_command_call: () => alloc('{"ok":false,"error":"옛 길"}'),
+      _prism_command_call_as: (n, a, o) => {seen.push(heap.get(o)); return alloc('{"ok":true,"result":1}');},
+    };
+    const api = wasmCommandApi(m);
+    expect(api.call('a.b', {}, 'mcp')).toEqual({ok: true, result: 1});
+    expect(seen).toEqual(['mcp']);
+    expect(heap.size).toBe(0);
+  });
 });

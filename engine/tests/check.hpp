@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <string>
 #include <vector>
@@ -33,9 +34,24 @@ inline void fail(const char* file, int line, const std::string& what) {
 
 inline int run_all() {
   int failed_cases = 0;
+  // 출력을 바로 내보낸다: 테스트가 죽어도 어디까지 왔는지 로그에 남는다(CI는 파이프라 버퍼가 쌓인다).
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
   for (auto& c : cases()) {
     int before = failures();
+    std::fprintf(stderr, "---- %s\n", c.name);
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+    try {
+      c.fn();
+    } catch (const std::exception& e) {
+      ++failures();
+      std::fprintf(stderr, "  FAIL 잡지 못한 예외: %s\n", e.what());
+    } catch (...) {
+      ++failures();
+      std::fprintf(stderr, "  FAIL 잡지 못한 예외\n");
+    }
+#else
     c.fn();
+#endif
     bool ok = failures() == before;
     if (!ok) ++failed_cases;
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", c.name);

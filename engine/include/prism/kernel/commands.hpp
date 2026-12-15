@@ -33,6 +33,8 @@ public:
   // 0이면 성공, -1 이름 규칙 위반, -2 이미 있음, -3 함수 없음.
   int add(const PrismCommandDesc& desc, std::string_view plugin);
   bool has(std::string_view name) const;
+  // 명령 하나의 정보 (없으면 false)
+  bool info(std::string_view name, CommandInfo& out) const;
   CommandResult call(std::string_view name, std::string_view args_json) const;
   std::vector<CommandInfo> list() const;
   // 플러그인이 내려갈 때 그 플러그인의 명령을 지운다.
