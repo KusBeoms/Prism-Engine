@@ -1,5 +1,7 @@
-// 웹 판 삼각형을 헤드리스 Chrome의 WebGPU로 돌린다.
-//   node engine/tests/web/run_triangle.mjs <prism_triangle.js가 있는 폴더> [그림.png]
+// 웹 검사 앱(삼각형, 장면 등)을 헤드리스 Chrome의 WebGPU로 돌린다.
+//   node engine/tests/web/run_web_check.mjs <index.html이 있는 빌드 폴더> [그림.png]
+// 앱은 prism_check_result()로 JSON({ok, why, ...})을 내고 그림을 MEMFS의 /out.png에 쓴다
+// (engine/apps/common/CMakeLists.txt의 prism_web_check_app).
 // 종료 코드: 0 통과, 1 그림이 틀림·오류, 2 브라우저에 WebGPU가 없음.
 // CI에는 GPU가 없어서 SwiftShader(소프트웨어 Vulkan)로 WebGPU를 돌린다. 그림 확인용이고 성능 측정이 아니다.
 import {createServer} from 'node:http';
@@ -10,7 +12,7 @@ import {chromium} from 'playwright';
 const root = process.argv[2];
 const pngOut = process.argv[3];
 if (!root) {
-  console.error('사용법: node run_triangle.mjs <빌드 폴더> [그림.png]');
+  console.error('사용법: node run_web_check.mjs <빌드 폴더> [그림.png]');
   process.exit(1);
 }
 
@@ -51,18 +53,18 @@ try {
     code = 2;
   } else {
     await page.waitForFunction(
-      () => window.prismModule && window.prismModule.UTF8ToString(window.prismModule._prism_triangle_result()) !== '',
+      () => window.prismModule && window.prismModule.UTF8ToString(window.prismModule._prism_check_result()) !== '',
       null,
       {timeout: 60_000},
     );
     const result = await page.evaluate(() =>
-      JSON.parse(window.prismModule.UTF8ToString(window.prismModule._prism_triangle_result())),
+      JSON.parse(window.prismModule.UTF8ToString(window.prismModule._prism_check_result())),
     );
     console.log('결과:', JSON.stringify(result));
     if (pngOut) {
       const bytes = await page.evaluate(() => {
         try {
-          return Array.from(window.prismModule.FS.readFile('/triangle.png'));
+          return Array.from(window.prismModule.FS.readFile('/out.png'));
         } catch {
           return null;
         }

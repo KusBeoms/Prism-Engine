@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- 웹 검사 앱 페이지(@PRISM_APP_SCRIPT@). engine/tests/web/run_web_check.mjs가 연다. -->
+<meta charset="utf-8">
+<title>Prism check (WebGPU)</title>
+<pre id="log"></pre>
+<script src="@PRISM_APP_SCRIPT@"></script>
+<script>
+  const log = (s) => (document.getElementById('log').textContent += s + '\n');
+  @PRISM_APP_FACTORY@({print: log, printErr: log}).then((m) => {
+    window.prismModule = m;
+  });
+</script>

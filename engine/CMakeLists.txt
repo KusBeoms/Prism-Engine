@@ -34,6 +34,10 @@ else()
 endif()
 
 # 엔진 공용 셰이더
-prism_add_shaders(prism_shaders SHADERS triangle=shaders/triangle.wgsl)
+prism_add_shaders(prism_shaders SHADERS
+  triangle=shaders/triangle.wgsl
+  mesh=shaders/mesh.wgsl)
 
+add_subdirectory(apps/common)
 add_subdirectory(apps/triangle)
+add_subdirectory(apps/scene)

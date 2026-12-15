@@ -1,11 +1,15 @@
-// Vulkan 백엔드 (C0): 인스턴스, 장치, 오프스크린 색 타깃, 동적 렌더링 파이프라인, 픽셀 읽기.
+// Vulkan 백엔드: 인스턴스, 장치, 오프스크린 색·깊이 타깃, 버퍼, 동적 렌더링 파이프라인, 픽셀 읽기.
 // 기준: Vulkan 1.3 코어의 dynamic rendering과 synchronization2. 큐는 그래픽 하나.
-// 메모리는 C0에서 리소스마다 직접 할당한다. 리소스가 늘어나는 C1에서 VMA로 바꾼다.
+// 메모리는 아직 리소스마다 직접 할당한다. 버퍼는 호스트에서 보이는 메모리에 두고 계속 매핑해 둔다
+// (render가 끝날 때까지 기다리므로 write_buffer가 그리는 중인 데이터를 건드리지 않는다).
+// 리소스가 많아지는 스트리밍 단계(C3)에서 VMA와 스테이징 업로드로 바꾼다.
 #include <vulkan/vulkan.h>
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "prism/gpu/device.hpp"
@@ -24,10 +28,32 @@ namespace {
 
 VkFormat to_vk(Format f) {
   switch (f) {
+    case Format::Undefined: return VK_FORMAT_UNDEFINED;
     case Format::RGBA8Unorm: return VK_FORMAT_R8G8B8A8_UNORM;
+    case Format::Depth32Float: return VK_FORMAT_D32_SFLOAT;
   }
   return VK_FORMAT_UNDEFINED;
 }
+
+VkFormat to_vk(VertexFormat f) {
+  switch (f) {
+    case VertexFormat::Float32x2: return VK_FORMAT_R32G32_SFLOAT;
+    case VertexFormat::Float32x3: return VK_FORMAT_R32G32B32_SFLOAT;
+    case VertexFormat::Float32x4: return VK_FORMAT_R32G32B32A32_SFLOAT;
+  }
+  return VK_FORMAT_UNDEFINED;
+}
+
+VkCompareOp to_vk(CompareOp op) {
+  switch (op) {
+    case CompareOp::Always: return VK_COMPARE_OP_ALWAYS;
+    case CompareOp::Greater: return VK_COMPARE_OP_GREATER;
+    case CompareOp::GreaterEqual: return VK_COMPARE_OP_GREATER_OR_EQUAL;
+  }
+  return VK_COMPARE_OP_ALWAYS;
+}
+
+bool is_depth(Format f) { return f == Format::Depth32Float; }
 
 struct Texture {
   VkImage image = VK_NULL_HANDLE;
@@ -39,6 +65,15 @@ struct Texture {
 
 struct Pipeline {
   VkPipeline pipeline = VK_NULL_HANDLE;
+  uint32_t uniform_size = 0;
+  bool has_vertices = false;
+};
+
+struct Buffer {
+  VkBuffer buffer = VK_NULL_HANDLE;
+  VkDeviceMemory memory = VK_NULL_HANDLE;
+  void* mapped = nullptr;
+  BufferDesc desc;
 };
 
 class VulkanDevice final : public Device {
@@ -63,6 +98,26 @@ public:
     if (vkCreateFence(device_, &fence, nullptr, &fence_) != VK_SUCCESS) return fail("fence");
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     if (vkCreatePipelineLayout(device_, &layout, nullptr, &empty_layout_) != VK_SUCCESS) return fail("layout");
+    // 유니폼 하나(group 0, binding 0, 동적 오프셋)를 쓰는 파이프라인의 배치
+    VkDescriptorSetLayoutBinding binding{};
+    binding.binding = 0;
+    binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    binding.descriptorCount = 1;
+    binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo dsl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    dsl.bindingCount = 1;
+    dsl.pBindings = &binding;
+    if (vkCreateDescriptorSetLayout(device_, &dsl, nullptr, &uniform_set_layout_) != VK_SUCCESS)
+      return fail("descriptor set layout");
+    layout.setLayoutCount = 1;
+    layout.pSetLayouts = &uniform_set_layout_;
+    if (vkCreatePipelineLayout(device_, &layout, nullptr, &uniform_layout_) != VK_SUCCESS) return fail("layout");
+    VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kMaxUniformSets};
+    VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dp.maxSets = kMaxUniformSets;
+    dp.poolSizeCount = 1;
+    dp.pPoolSizes = &pool_size;
+    if (vkCreateDescriptorPool(device_, &dp, nullptr, &descriptor_pool_) != VK_SUCCESS) return fail("descriptor pool");
     return true;
   }
 
@@ -81,7 +136,8 @@ public:
     ici.arrayLayers = 1;
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ici.usage = is_depth(desc.format) ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                                      : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VK_TRY(vkCreateImage(device_, &ici, nullptr, &t.image));
     VkMemoryRequirements req;
@@ -96,10 +152,49 @@ public:
     vci.image = t.image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = ici.format;
-    vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vci.subresourceRange = {aspect(desc.format), 0, 1, 0, 1};
     VK_TRY(vkCreateImageView(device_, &vci, nullptr, &t.view));
     textures_.push_back(t);
     return {static_cast<uint32_t>(textures_.size())};
+  }
+
+  BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial) override {
+    if (desc.size == 0 || initial.size() > desc.size) {
+      fail("create_buffer: bad size");
+      return {};
+    }
+    Buffer b;
+    b.desc = desc;
+    b.desc.size = (desc.size + 3) & ~uint64_t(3);
+    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bci.size = b.desc.size;
+    if (desc.usage & BufferUsage::Vertex) bci.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (desc.usage & BufferUsage::Index) bci.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    if (desc.usage & BufferUsage::Uniform) bci.usage |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    VK_TRY(vkCreateBuffer(device_, &bci, nullptr, &b.buffer));
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(device_, b.buffer, &req);
+    b.memory = allocate(req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (!b.memory) {
+      vkDestroyBuffer(device_, b.buffer, nullptr);
+      return {};
+    }
+    buffers_.push_back(b);  // 실패해도 destroy()가 지우도록 먼저 넣는다
+    Buffer& stored = buffers_.back();
+    VK_TRY(vkBindBufferMemory(device_, stored.buffer, stored.memory, 0));
+    VK_TRY(vkMapMemory(device_, stored.memory, 0, VK_WHOLE_SIZE, 0, &stored.mapped));
+    std::memset(stored.mapped, 0, size_t(stored.desc.size));
+    if (!initial.empty()) std::memcpy(stored.mapped, initial.data(), initial.size());
+    return {static_cast<uint32_t>(buffers_.size())};
+  }
+
+  void write_buffer(BufferHandle handle, uint64_t offset, std::span<const uint8_t> bytes) override {
+    Buffer* b = buffer(handle);
+    if (!b || !b->mapped || offset % 4 || bytes.size() % 4 || offset + bytes.size() > b->desc.size) {
+      fail("write_buffer: bad buffer or range");
+      return;
+    }
+    std::memcpy(static_cast<uint8_t*>(b->mapped) + offset, bytes.data(), bytes.size());
   }
 
   PipelineHandle create_pipeline(const PipelineDesc& desc) override {
@@ -123,6 +218,18 @@ public:
     stages[1].pName = desc.fragment_entry;
 
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkVertexInputBindingDescription vbinding{0, desc.vertex.stride, VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription vattrs[4]{};
+    if (desc.vertex.stride > 0) {
+      for (uint32_t i = 0; i < desc.vertex.attribute_count && i < 4; ++i) {
+        const VertexAttribute& a = desc.vertex.attributes[i];
+        vattrs[i] = {a.location, 0, to_vk(a.format), a.offset};
+      }
+      vin.vertexBindingDescriptionCount = 1;
+      vin.pVertexBindingDescriptions = &vbinding;
+      vin.vertexAttributeDescriptionCount = desc.vertex.attribute_count < 4 ? desc.vertex.attribute_count : 4;
+      vin.pVertexAttributeDescriptions = vattrs;
+    }
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
@@ -130,7 +237,10 @@ public:
     vp.scissorCount = 1;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rs.polygonMode = VK_POLYGON_MODE_FILL;
-    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.cullMode = desc.cull == CullMode::Back ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+    // naga가 WGSL을 SPIR-V로 바꿀 때 y를 뒤집어서 화면에 보이는 그림이 WebGPU와 같다.
+    // 그래서 앞면도 WebGPU처럼 COUNTER_CLOCKWISE다(lavapipe에서 확인: CLOCKWISE면 상자 안쪽 면이 보였다).
+    // scene 테스트의 감김 검사(앞면 삼각형은 보이고 뒷면은 안 보임)가 두 백엔드에서 이 짝을 지킨다.
     rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rs.lineWidth = 1.0f;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
@@ -145,10 +255,17 @@ public:
     VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dyn.dynamicStateCount = 2;
     dyn.pDynamicStates = dyn_states;
+    VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    if (desc.depth_format != Format::Undefined) {
+      ds.depthTestEnable = VK_TRUE;
+      ds.depthWriteEnable = desc.depth_write ? VK_TRUE : VK_FALSE;
+      ds.depthCompareOp = to_vk(desc.depth_compare);
+    }
     VkFormat color = to_vk(desc.color_format);
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachmentFormats = &color;
+    rendering.depthAttachmentFormat = to_vk(desc.depth_format);
 
     VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     gp.pNext = &rendering;
@@ -159,10 +276,13 @@ public:
     gp.pViewportState = &vp;
     gp.pRasterizationState = &rs;
     gp.pMultisampleState = &ms;
+    gp.pDepthStencilState = &ds;
     gp.pColorBlendState = &cb;
     gp.pDynamicState = &dyn;
-    gp.layout = empty_layout_;
+    gp.layout = desc.uniform_size ? uniform_layout_ : empty_layout_;
     Pipeline p;
+    p.uniform_size = desc.uniform_size;
+    p.has_vertices = desc.vertex.stride > 0;
     VkResult r = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gp, nullptr, &p.pipeline);
     vkDestroyShaderModule(device_, module, nullptr);
     if (r != VK_SUCCESS) {
@@ -175,13 +295,41 @@ public:
 
   void render(const PassDesc& pass, std::span<const Draw> draws) override {
     Texture* t = texture(pass.color);
-    if (!t) {
+    if (!t || is_depth(t->desc.format)) {
       fail("render: bad color texture");
       return;
+    }
+    Texture* depth = pass.depth.id ? texture(pass.depth) : nullptr;
+    if (pass.depth.id && (!depth || !is_depth(depth->desc.format) || depth->desc.width != t->desc.width ||
+                          depth->desc.height != t->desc.height)) {
+      fail("render: bad depth texture");
+      return;
+    }
+    // 디스크립터 세트는 기록 전에 만든다(실패하면 아무것도 제출하지 않는다).
+    std::vector<VkDescriptorSet> sets(draws.size(), VK_NULL_HANDLE);
+    for (size_t i = 0; i < draws.size(); ++i) {
+      const Draw& d = draws[i];
+      Pipeline* p = pipeline(d.pipeline);
+      if (!p || !p->uniform_size) continue;
+      sets[i] = uniform_set(d.uniforms, p->uniform_size);
+      if (!sets[i]) return;
     }
     if (!begin()) return;
     transition(*t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderingAttachmentInfo depth_info{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    if (depth) {
+      // 매 패스마다 지우므로 이전 내용은 버린다(discard: UNDEFINED에서 옮김).
+      transition(*depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 /*discard=*/true);
+      depth_info.imageView = depth->view;
+      depth_info.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+      depth_info.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+      depth_info.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+      depth_info.clearValue.depthStencil.depth = pass.clear_depth;
+    }
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = t->view;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -193,15 +341,33 @@ public:
     ri.layerCount = 1;
     ri.colorAttachmentCount = 1;
     ri.pColorAttachments = &color;
+    if (depth) ri.pDepthAttachment = &depth_info;
     vkCmdBeginRendering(cmd_, &ri);
     VkViewport viewport{0, 0, float(t->desc.width), float(t->desc.height), 0, 1};
     VkRect2D scissor{{0, 0}, {t->desc.width, t->desc.height}};
     vkCmdSetViewport(cmd_, 0, 1, &viewport);
     vkCmdSetScissor(cmd_, 0, 1, &scissor);
-    for (const Draw& d : draws) {
-      if (d.pipeline.id == 0 || d.pipeline.id > pipelines_.size()) continue;
-      vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[d.pipeline.id - 1].pipeline);
-      vkCmdDraw(cmd_, d.vertex_count, 1, 0, 0);
+    for (size_t i = 0; i < draws.size(); ++i) {
+      const Draw& d = draws[i];
+      Pipeline* p = pipeline(d.pipeline);
+      if (!p) continue;
+      Buffer* vb = p->has_vertices ? buffer(d.vertices) : nullptr;
+      if (p->has_vertices && !vb) continue;
+      vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, p->pipeline);
+      if (sets[i]) {
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, uniform_layout_, 0, 1, &sets[i], 1,
+                                &d.uniform_offset);
+      }
+      if (vb) {
+        VkDeviceSize zero = 0;
+        vkCmdBindVertexBuffers(cmd_, 0, 1, &vb->buffer, &zero);
+      }
+      if (Buffer* ib = d.indices.id ? buffer(d.indices) : nullptr) {
+        vkCmdBindIndexBuffer(cmd_, ib->buffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdDrawIndexed(cmd_, d.count, d.instances, 0, 0, 0);
+      } else {
+        vkCmdDraw(cmd_, d.count, d.instances, 0, 0);
+      }
     }
     vkCmdEndRendering(cmd_);
     submit_and_wait();
@@ -209,7 +375,7 @@ public:
 
   void read_texture(TextureHandle handle, ReadCallback done) override {
     Texture* t = texture(handle);
-    if (!t) {
+    if (!t || is_depth(t->desc.format)) {
       done(false, {});
       return;
     }
@@ -409,6 +575,42 @@ private:
   }
 
   Texture* texture(TextureHandle h) { return h.id && h.id <= textures_.size() ? &textures_[h.id - 1] : nullptr; }
+  Buffer* buffer(BufferHandle h) { return h.id && h.id <= buffers_.size() ? &buffers_[h.id - 1] : nullptr; }
+  Pipeline* pipeline(PipelineHandle h) {
+    return h.id && h.id <= pipelines_.size() ? &pipelines_[h.id - 1] : nullptr;
+  }
+
+  static VkImageAspectFlags aspect(Format f) { return is_depth(f) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
+
+  // (버퍼, 범위)마다 디스크립터 세트 하나. 동적 오프셋으로 블록을 고른다.
+  VkDescriptorSet uniform_set(BufferHandle handle, uint32_t range) {
+    Buffer* b = buffer(handle);
+    if (!b || !(b->desc.usage & BufferUsage::Uniform) || range > b->desc.size) {
+      fail("render: draw needs a uniform buffer");
+      return VK_NULL_HANDLE;
+    }
+    auto key = std::make_pair(handle.id, range);
+    if (auto it = uniform_sets_.find(key); it != uniform_sets_.end()) return it->second;
+    VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = descriptor_pool_;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &uniform_set_layout_;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (vkAllocateDescriptorSets(device_, &ai, &set) != VK_SUCCESS) {
+      fail("render: out of uniform descriptor sets");
+      return VK_NULL_HANDLE;
+    }
+    VkDescriptorBufferInfo info{b->buffer, 0, range};
+    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w.dstSet = set;
+    w.dstBinding = 0;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    w.pBufferInfo = &info;
+    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    uniform_sets_[key] = set;
+    return set;
+  }
 
   bool begin() {
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -430,22 +632,36 @@ private:
     return true;
   }
 
-  // 이전 레이아웃에서 새 레이아웃으로 옮긴다. 이전 쓰기는 색 출력 또는 복사로 본다.
-  void transition(Texture& t, VkImageLayout to, VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
+  // 이전 레이아웃에서 새 레이아웃으로 옮긴다. 이전 쓰기는 지금 레이아웃으로 짐작한다
+  // (색 출력, 깊이 출력, 복사). discard면 이전 내용을 버린다(oldLayout UNDEFINED).
+  void transition(Texture& t, VkImageLayout to, VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access,
+                  bool discard = false) {
     VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    b.srcStageMask = t.layout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_PIPELINE_STAGE_2_NONE
-                     : t.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-                         ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
-                         : VK_PIPELINE_STAGE_2_COPY_BIT;
-    b.srcAccessMask = t.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
-                                                                          : VK_ACCESS_2_NONE;
+    switch (t.layout) {
+      case VK_IMAGE_LAYOUT_UNDEFINED:
+        b.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+        b.srcAccessMask = VK_ACCESS_2_NONE;
+        break;
+      case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+        b.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        b.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        break;
+      case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+        b.srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        b.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        break;
+      default:  // 복사 원본(읽기만 했으므로 실행 순서만 지킨다)
+        b.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        b.srcAccessMask = VK_ACCESS_2_NONE;
+        break;
+    }
     b.dstStageMask = dst_stage;
     b.dstAccessMask = dst_access;
-    b.oldLayout = t.layout;
+    b.oldLayout = discard ? VK_IMAGE_LAYOUT_UNDEFINED : t.layout;
     b.newLayout = to;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = t.image;
-    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    b.subresourceRange = {aspect(t.desc.format), 0, 1, 0, 1};
     VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dep.imageMemoryBarrierCount = 1;
     dep.pImageMemoryBarriers = &b;
@@ -457,6 +673,13 @@ private:
     if (device_) {
       vkDeviceWaitIdle(device_);
       for (auto& p : pipelines_) vkDestroyPipeline(device_, p.pipeline, nullptr);
+      for (auto& b : buffers_) {
+        vkDestroyBuffer(device_, b.buffer, nullptr);
+        vkFreeMemory(device_, b.memory, nullptr);  // 매핑은 메모리와 함께 풀린다
+      }
+      if (descriptor_pool_) vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr);
+      if (uniform_layout_) vkDestroyPipelineLayout(device_, uniform_layout_, nullptr);
+      if (uniform_set_layout_) vkDestroyDescriptorSetLayout(device_, uniform_set_layout_, nullptr);
       for (auto& t : textures_) {
         vkDestroyImageView(device_, t.view, nullptr);
         vkDestroyImage(device_, t.image, nullptr);
@@ -486,8 +709,14 @@ private:
   VkCommandBuffer cmd_ = VK_NULL_HANDLE;
   VkFence fence_ = VK_NULL_HANDLE;
   VkPipelineLayout empty_layout_ = VK_NULL_HANDLE;
+  VkDescriptorSetLayout uniform_set_layout_ = VK_NULL_HANDLE;
+  VkPipelineLayout uniform_layout_ = VK_NULL_HANDLE;
+  VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
+  static constexpr uint32_t kMaxUniformSets = 256;
+  std::map<std::pair<uint32_t, uint32_t>, VkDescriptorSet> uniform_sets_;
   std::vector<Texture> textures_;
   std::vector<Pipeline> pipelines_;
+  std::vector<Buffer> buffers_;
   DeviceInfo info_{Backend::Vulkan, "", "", false};
   uint32_t validation_errors_ = 0;
   uint32_t* error_sink_ = nullptr;

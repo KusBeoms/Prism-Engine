@@ -4,7 +4,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
+#include <utility>
 #include <string_view>
 #include <vector>
 
@@ -21,15 +23,49 @@ std::string str(WGPUStringView v) {
 
 WGPUTextureFormat to_wgpu(Format f) {
   switch (f) {
+    case Format::Undefined: return WGPUTextureFormat_Undefined;
     case Format::RGBA8Unorm: return WGPUTextureFormat_RGBA8Unorm;
+    case Format::Depth32Float: return WGPUTextureFormat_Depth32Float;
   }
   return WGPUTextureFormat_Undefined;
 }
+
+WGPUVertexFormat to_wgpu(VertexFormat f) {
+  switch (f) {
+    case VertexFormat::Float32x2: return WGPUVertexFormat_Float32x2;
+    case VertexFormat::Float32x3: return WGPUVertexFormat_Float32x3;
+    case VertexFormat::Float32x4: return WGPUVertexFormat_Float32x4;
+  }
+  return WGPUVertexFormat_Float32x3;
+}
+
+WGPUCompareFunction to_wgpu(CompareOp op) {
+  switch (op) {
+    case CompareOp::Always: return WGPUCompareFunction_Always;
+    case CompareOp::Greater: return WGPUCompareFunction_Greater;
+    case CompareOp::GreaterEqual: return WGPUCompareFunction_GreaterEqual;
+  }
+  return WGPUCompareFunction_Always;
+}
+
+bool is_depth(Format f) { return f == Format::Depth32Float; }
 
 struct Texture {
   WGPUTexture texture = nullptr;
   WGPUTextureView view = nullptr;
   TextureDesc desc;
+};
+
+struct Pipeline {
+  WGPURenderPipeline pipeline = nullptr;
+  WGPUBindGroupLayout uniform_layout = nullptr;  // 유니폼을 쓰면 있음
+  uint32_t uniform_size = 0;
+  bool has_vertices = false;
+};
+
+struct Buffer {
+  WGPUBuffer buffer = nullptr;
+  BufferDesc desc;
 };
 
 class WebGpuDevice final : public Device {
@@ -38,7 +74,15 @@ public:
       : instance_(instance), adapter_(adapter), info_(std::move(info)), error_sink_(sink) {}
 
   ~WebGpuDevice() override {
-    for (WGPURenderPipeline p : pipelines_) wgpuRenderPipelineRelease(p);
+    for (auto& [key, group] : bind_groups_) wgpuBindGroupRelease(group);
+    for (Pipeline& p : pipelines_) {
+      wgpuRenderPipelineRelease(p.pipeline);
+      if (p.uniform_layout) wgpuBindGroupLayoutRelease(p.uniform_layout);
+    }
+    for (Buffer& b : buffers_) {
+      wgpuBufferDestroy(b.buffer);
+      wgpuBufferRelease(b.buffer);
+    }
     for (Texture& t : textures_) {
       wgpuTextureViewRelease(t.view);
       wgpuTextureRelease(t.texture);
@@ -67,7 +111,8 @@ public:
 
   TextureHandle create_texture(const TextureDesc& desc) override {
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
-    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+    td.usage = is_depth(desc.format) ? WGPUTextureUsage_RenderAttachment
+                                     : WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
     td.dimension = WGPUTextureDimension_2D;
     td.size = {desc.width, desc.height, 1};
     td.format = to_wgpu(desc.format);
@@ -81,6 +126,44 @@ public:
     t.view = wgpuTextureCreateView(t.texture, nullptr);
     textures_.push_back(t);
     return {static_cast<uint32_t>(textures_.size())};
+  }
+
+  BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial) override {
+    if (desc.size == 0 || initial.size() > desc.size) {
+      error_ = "create_buffer: bad size";
+      return {};
+    }
+    Buffer b;
+    b.desc = desc;
+    b.desc.size = (desc.size + 3) & ~uint64_t(3);
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = b.desc.size;
+    bd.usage = WGPUBufferUsage_CopyDst;
+    if (desc.usage & BufferUsage::Vertex) bd.usage |= WGPUBufferUsage_Vertex;
+    if (desc.usage & BufferUsage::Index) bd.usage |= WGPUBufferUsage_Index;
+    if (desc.usage & BufferUsage::Uniform) bd.usage |= WGPUBufferUsage_Uniform;
+    b.buffer = wgpuDeviceCreateBuffer(device_, &bd);
+    if (!b.buffer) {
+      error_ = "wgpuDeviceCreateBuffer";
+      return {};
+    }
+    if (!initial.empty()) {
+      // writeBuffer 크기는 4의 배수여야 해서 끝을 0으로 채워 보낸다.
+      std::vector<uint8_t> padded(initial.begin(), initial.end());
+      padded.resize((padded.size() + 3) & ~size_t(3), 0);
+      wgpuQueueWriteBuffer(queue_, b.buffer, 0, padded.data(), padded.size());
+    }
+    buffers_.push_back(b);
+    return {static_cast<uint32_t>(buffers_.size())};
+  }
+
+  void write_buffer(BufferHandle handle, uint64_t offset, std::span<const uint8_t> bytes) override {
+    Buffer* b = buffer(handle);
+    if (!b || offset % 4 || bytes.size() % 4 || offset + bytes.size() > b->desc.size) {
+      error_ = "write_buffer: bad buffer or range";
+      return;
+    }
+    wgpuQueueWriteBuffer(queue_, b->buffer, offset, bytes.data(), bytes.size());
   }
 
   PipelineHandle create_pipeline(const PipelineDesc& desc) override {
@@ -107,24 +190,86 @@ public:
     rpd.label = sv(desc.shader->name);
     rpd.vertex.module = module;
     rpd.vertex.entryPoint = sv(desc.vertex_entry);
+    WGPUVertexAttribute attrs[4];
+    WGPUVertexBufferLayout vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    if (desc.vertex.stride > 0) {
+      size_t n = desc.vertex.attribute_count < 4 ? desc.vertex.attribute_count : 4;
+      for (size_t i = 0; i < n; ++i) {
+        attrs[i] = WGPU_VERTEX_ATTRIBUTE_INIT;
+        attrs[i].format = to_wgpu(desc.vertex.attributes[i].format);
+        attrs[i].offset = desc.vertex.attributes[i].offset;
+        attrs[i].shaderLocation = desc.vertex.attributes[i].location;
+      }
+      vbl.stepMode = WGPUVertexStepMode_Vertex;
+      vbl.arrayStride = desc.vertex.stride;
+      vbl.attributeCount = n;
+      vbl.attributes = attrs;
+      rpd.vertex.bufferCount = 1;
+      rpd.vertex.buffers = &vbl;
+    }
     rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-    rpd.primitive.cullMode = WGPUCullMode_None;
-    rpd.fragment = &fragment;
-    WGPURenderPipeline pipeline = wgpuDeviceCreateRenderPipeline(device_, &rpd);
+    rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    rpd.primitive.cullMode = desc.cull == CullMode::Back ? WGPUCullMode_Back : WGPUCullMode_None;
+    WGPUDepthStencilState ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+    if (desc.depth_format != Format::Undefined) {
+      ds.format = to_wgpu(desc.depth_format);
+      ds.depthWriteEnabled = desc.depth_write ? WGPUOptionalBool_True : WGPUOptionalBool_False;
+      ds.depthCompare = to_wgpu(desc.depth_compare);
+      rpd.depthStencil = &ds;
+    }
+    Pipeline p;
+    p.uniform_size = desc.uniform_size;
+    p.has_vertices = desc.vertex.stride > 0;
+    WGPUPipelineLayout layout = nullptr;
+    if (desc.uniform_size) {
+      // 두 백엔드가 같은 규칙을 쓰도록 배치를 직접 정한다: group 0 binding 0, 동적 오프셋.
+      WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+      entry.binding = 0;
+      entry.visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+      entry.buffer.type = WGPUBufferBindingType_Uniform;
+      entry.buffer.hasDynamicOffset = WGPU_TRUE;
+      entry.buffer.minBindingSize = desc.uniform_size;
+      WGPUBindGroupLayoutDescriptor bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+      bgld.entryCount = 1;
+      bgld.entries = &entry;
+      p.uniform_layout = wgpuDeviceCreateBindGroupLayout(device_, &bgld);
+      WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+      pld.bindGroupLayoutCount = 1;
+      pld.bindGroupLayouts = &p.uniform_layout;
+      layout = wgpuDeviceCreatePipelineLayout(device_, &pld);
+      rpd.layout = layout;
+    }
+    p.pipeline = wgpuDeviceCreateRenderPipeline(device_, &rpd);
     wgpuShaderModuleRelease(module);
-    if (!pipeline) {
+    if (layout) wgpuPipelineLayoutRelease(layout);
+    if (!p.pipeline) {
+      if (p.uniform_layout) wgpuBindGroupLayoutRelease(p.uniform_layout);
       error_ = "wgpuDeviceCreateRenderPipeline";
       return {};
     }
-    pipelines_.push_back(pipeline);
+    pipelines_.push_back(p);
     return {static_cast<uint32_t>(pipelines_.size())};
   }
 
   void render(const PassDesc& pass, std::span<const Draw> draws) override {
     Texture* t = texture(pass.color);
-    if (!t) {
+    if (!t || is_depth(t->desc.format)) {
       error_ = "render: bad color texture";
       return;
+    }
+    Texture* depth = pass.depth.id ? texture(pass.depth) : nullptr;
+    if (pass.depth.id && (!depth || !is_depth(depth->desc.format) || depth->desc.width != t->desc.width ||
+                          depth->desc.height != t->desc.height)) {
+      error_ = "render: bad depth texture";
+      return;
+    }
+    // 바인드 그룹은 패스 전에 준비한다(실패하면 아무것도 제출하지 않는다).
+    std::vector<WGPUBindGroup> groups(draws.size(), nullptr);
+    for (size_t i = 0; i < draws.size(); ++i) {
+      Pipeline* p = pipeline(draws[i].pipeline);
+      if (!p || !p->uniform_size) continue;
+      groups[i] = bind_group(draws[i].pipeline, draws[i].uniforms);
+      if (!groups[i]) return;
     }
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device_, nullptr);
     WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
@@ -135,11 +280,30 @@ public:
     WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rp.colorAttachmentCount = 1;
     rp.colorAttachments = &color;
+    WGPURenderPassDepthStencilAttachment depth_info = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+    if (depth) {
+      depth_info.view = depth->view;
+      depth_info.depthLoadOp = WGPULoadOp_Clear;
+      depth_info.depthStoreOp = WGPUStoreOp_Discard;
+      depth_info.depthClearValue = pass.clear_depth;
+      rp.depthStencilAttachment = &depth_info;
+    }
     WGPURenderPassEncoder pe = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-    for (const Draw& d : draws) {
-      if (d.pipeline.id == 0 || d.pipeline.id > pipelines_.size()) continue;
-      wgpuRenderPassEncoderSetPipeline(pe, pipelines_[d.pipeline.id - 1]);
-      wgpuRenderPassEncoderDraw(pe, d.vertex_count, 1, 0, 0);
+    for (size_t i = 0; i < draws.size(); ++i) {
+      const Draw& d = draws[i];
+      Pipeline* p = pipeline(d.pipeline);
+      if (!p) continue;
+      Buffer* vb = p->has_vertices ? buffer(d.vertices) : nullptr;
+      if (p->has_vertices && !vb) continue;
+      wgpuRenderPassEncoderSetPipeline(pe, p->pipeline);
+      if (groups[i]) wgpuRenderPassEncoderSetBindGroup(pe, 0, groups[i], 1, &d.uniform_offset);
+      if (vb) wgpuRenderPassEncoderSetVertexBuffer(pe, 0, vb->buffer, 0, WGPU_WHOLE_SIZE);
+      if (Buffer* ib = d.indices.id ? buffer(d.indices) : nullptr) {
+        wgpuRenderPassEncoderSetIndexBuffer(pe, ib->buffer, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderDrawIndexed(pe, d.count, d.instances, 0, 0, 0);
+      } else {
+        wgpuRenderPassEncoderDraw(pe, d.count, d.instances, 0, 0);
+      }
     }
     wgpuRenderPassEncoderEnd(pe);
     wgpuRenderPassEncoderRelease(pe);
@@ -151,7 +315,7 @@ public:
 
   void read_texture(TextureHandle handle, ReadCallback done) override {
     Texture* t = texture(handle);
-    if (!t) {
+    if (!t || is_depth(t->desc.format)) {
       done(false, {});
       return;
     }
@@ -212,6 +376,38 @@ public:
 
 private:
   Texture* texture(TextureHandle h) { return h.id && h.id <= textures_.size() ? &textures_[h.id - 1] : nullptr; }
+  Buffer* buffer(BufferHandle h) { return h.id && h.id <= buffers_.size() ? &buffers_[h.id - 1] : nullptr; }
+  Pipeline* pipeline(PipelineHandle h) {
+    return h.id && h.id <= pipelines_.size() ? &pipelines_[h.id - 1] : nullptr;
+  }
+
+  // (파이프라인, 버퍼)마다 바인드 그룹 하나. 동적 오프셋으로 블록을 고른다.
+  WGPUBindGroup bind_group(PipelineHandle ph, BufferHandle bh) {
+    Pipeline* p = pipeline(ph);
+    Buffer* b = buffer(bh);
+    if (!b || !(b->desc.usage & BufferUsage::Uniform) || p->uniform_size > b->desc.size) {
+      error_ = "render: draw needs a uniform buffer";
+      return nullptr;
+    }
+    auto key = std::make_pair(ph.id, bh.id);
+    if (auto it = bind_groups_.find(key); it != bind_groups_.end()) return it->second;
+    WGPUBindGroupEntry entry = WGPU_BIND_GROUP_ENTRY_INIT;
+    entry.binding = 0;
+    entry.buffer = b->buffer;
+    entry.offset = 0;
+    entry.size = p->uniform_size;
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = p->uniform_layout;
+    bgd.entryCount = 1;
+    bgd.entries = &entry;
+    WGPUBindGroup group = wgpuDeviceCreateBindGroup(device_, &bgd);
+    if (!group) {
+      error_ = "wgpuDeviceCreateBindGroup";
+      return nullptr;
+    }
+    bind_groups_[key] = group;
+    return group;
+  }
 
   WGPUInstance instance_ = nullptr;
   WGPUAdapter adapter_ = nullptr;
@@ -222,7 +418,9 @@ private:
   uint32_t errors_ = 0;
   std::string error_;
   std::vector<Texture> textures_;
-  std::vector<WGPURenderPipeline> pipelines_;
+  std::vector<Pipeline> pipelines_;
+  std::vector<Buffer> buffers_;
+  std::map<std::pair<uint32_t, uint32_t>, WGPUBindGroup> bind_groups_;
 };
 
 struct Request {

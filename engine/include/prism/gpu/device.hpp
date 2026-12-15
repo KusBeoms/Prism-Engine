@@ -1,6 +1,9 @@
 // RHI: 엔진이 GPU를 다루는 얇은 층. 백엔드는 Vulkan(네이티브)과 WebGPU(웹) 두 개다.
-// C0에서는 오프스크린 타깃에 그리고 픽셀을 읽는 데까지만 담는다. 창, 버퍼, 바인드 그룹은 C1에서 더한다.
-// 원칙: 이 헤더에는 Vulkan이나 WebGPU 타입이 나오지 않는다. 핸들은 정수다.
+// 지금 담은 것: 오프스크린 색·깊이 타깃, 정점·인덱스·유니폼 버퍼, 그래픽 파이프라인, 패스 하나 그리기, 픽셀 읽기.
+// 원칙: 이 헤더에는 Vulkan이나 WebGPU 타입이 나오지 않는다. 핸들은 정수다(0은 없음).
+//
+// 깊이는 reverse-Z로 쓴다: 가까울수록 1, 먼 곳이 0. 깊이를 0으로 지우고 Greater로 비교한다.
+// 유니폼은 group(0) binding(0) 하나이고 동적 오프셋으로 고른다(WebGPU에 push constant가 없어서).
 #pragma once
 
 #include <cstdint>
@@ -14,10 +17,14 @@
 namespace prism::gpu {
 
 enum class Backend { Vulkan, WebGPU };
-enum class Format { RGBA8Unorm };
+enum class Format { Undefined, RGBA8Unorm, Depth32Float };
 
 struct TextureHandle { uint32_t id = 0; };
 struct PipelineHandle { uint32_t id = 0; };
+struct BufferHandle { uint32_t id = 0; };
+
+// 유니폼 동적 오프셋은 이 값의 배수여야 한다 (두 백엔드 공통 하한).
+inline constexpr uint32_t kUniformAlign = 256;
 
 struct DeviceDesc {
   bool validation = true;  // Vulkan 검증 레이어 (있으면 켠다)
@@ -35,24 +42,68 @@ struct DeviceInfo {
 struct TextureDesc {
   uint32_t width = 0;
   uint32_t height = 0;
-  Format format = Format::RGBA8Unorm;
+  Format format = Format::RGBA8Unorm;  // Depth32Float이면 깊이 타깃(읽기 안 됨)
 };
+
+namespace BufferUsage {
+inline constexpr uint32_t Vertex = 1;
+inline constexpr uint32_t Index = 2;  // 인덱스는 uint32
+inline constexpr uint32_t Uniform = 4;
+}  // namespace BufferUsage
+
+struct BufferDesc {
+  uint64_t size = 0;
+  uint32_t usage = 0;  // BufferUsage 비트
+};
+
+enum class VertexFormat { Float32x2, Float32x3, Float32x4 };
+
+struct VertexAttribute {
+  uint32_t location = 0;
+  VertexFormat format = VertexFormat::Float32x3;
+  uint32_t offset = 0;
+};
+
+// 정점 버퍼 하나(slot 0)의 배치. stride가 0이면 정점 버퍼 없이 그린다.
+struct VertexLayout {
+  uint32_t stride = 0;
+  uint32_t attribute_count = 0;
+  VertexAttribute attributes[4]{};
+};
+
+enum class CullMode { None, Back };
+enum class CompareOp { Always, Greater, GreaterEqual };
 
 struct PipelineDesc {
   const ShaderBlob* shader = nullptr;
   const char* vertex_entry = "vs_main";
   const char* fragment_entry = "fs_main";
   Format color_format = Format::RGBA8Unorm;
+  VertexLayout vertex;
+  // 앞면은 반시계(CCW, y 위쪽 NDC 기준). Back이면 시계 방향 면을 버린다.
+  CullMode cull = CullMode::None;
+  Format depth_format = Format::Undefined;  // Undefined면 깊이 없음
+  CompareOp depth_compare = CompareOp::Greater;
+  bool depth_write = true;
+  // group(0) binding(0) 유니폼 블록 크기(바이트). 0이면 유니폼을 쓰지 않는다.
+  uint32_t uniform_size = 0;
 };
 
 struct Draw {
   PipelineHandle pipeline;
-  uint32_t vertex_count = 0;
+  uint32_t count = 0;          // 정점 수, 또는 indices가 있으면 인덱스 수
+  BufferHandle vertices;       // 파이프라인에 정점 배치가 있으면 필요
+  BufferHandle indices;        // 없으면 인덱스 없이 그린다
+  BufferHandle uniforms;       // 파이프라인이 유니폼을 쓰면 필요
+  uint32_t uniform_offset = 0;  // kUniformAlign의 배수
+  uint32_t instances = 1;
 };
 
 struct PassDesc {
   TextureHandle color;
+  TextureHandle depth;  // 없으면 깊이 없이 그린다
   float clear[4] = {0, 0, 0, 1};
+  float clear_depth = 0.0f;  // reverse-Z: 먼 곳
 };
 
 // 읽은 픽셀: 위에서 아래로, 줄마다 width*4 바이트 (패딩 없음).
@@ -65,11 +116,15 @@ public:
 
   virtual TextureHandle create_texture(const TextureDesc& desc) = 0;
   virtual PipelineHandle create_pipeline(const PipelineDesc& desc) = 0;
+  // initial이 있으면 그 내용으로 채운다(앞부분만이어도 된다). 크기는 4의 배수로 올려 잡는다.
+  virtual BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial = {}) = 0;
+  // 버퍼 일부를 바꾼다. offset과 크기는 4의 배수. 다음 render부터 보인다.
+  virtual void write_buffer(BufferHandle buffer, uint64_t offset, std::span<const uint8_t> bytes) = 0;
 
-  // 패스 하나를 기록해 바로 제출한다. C0에서는 프레임 그래프 없이 이것만 쓴다.
+  // 패스 하나를 기록해 바로 제출한다. 프레임 그래프는 뒤 단계에서 이 위에 얹는다.
   virtual void render(const PassDesc& pass, std::span<const Draw> draws) = 0;
 
-  // 텍스처를 읽는다. Vulkan은 이 안에서 콜백을 부르고, WebGPU는 나중에(다음 이벤트 루프) 부른다.
+  // 색 텍스처를 읽는다. Vulkan은 이 안에서 콜백을 부르고, WebGPU는 나중에(다음 이벤트 루프) 부른다.
   virtual void read_texture(TextureHandle texture, ReadCallback done) = 0;
 
   // 검증 레이어가 보고한 오류 수 (Vulkan). 테스트는 0이어야 통과한다.
@@ -77,6 +132,16 @@ public:
   // 마지막 오류 설명 (만들기 실패 등)
   virtual std::string last_error() const = 0;
 };
+
+// 바이트로 보기: create_buffer/write_buffer에 구조체 배열을 넘길 때 쓴다.
+template <class T>
+std::span<const uint8_t> as_bytes(std::span<const T> items) {
+  return {reinterpret_cast<const uint8_t*>(items.data()), items.size_bytes()};
+}
+template <class T>
+std::span<const uint8_t> as_bytes(const T& item) {
+  return {reinterpret_cast<const uint8_t*>(&item), sizeof(T)};
+}
 
 #if defined(__EMSCRIPTEN__)
 // 브라우저의 WebGPU는 비동기라서 장치가 준비되면 ready를 부른다. 실패하면 장치는 nullptr, 이유는 error.

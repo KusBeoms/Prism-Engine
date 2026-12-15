@@ -19,7 +19,4 @@ gpu::TextureHandle draw(gpu::Device& device);
 // 기준: 모서리는 지운 색(검정), 가운데는 칠해짐, 세 꼭짓점 근처는 빨강/초록/파랑이 가장 세다.
 std::string check(std::span<const uint8_t> rgba, uint32_t width, uint32_t height);
 
-// RGBA8 이미지를 PNG로 쓴다 (압축 없는 deflate). 성공하면 true.
-bool write_png(const std::string& path, std::span<const uint8_t> rgba, uint32_t width, uint32_t height);
-
 }  // namespace prism::triangle
