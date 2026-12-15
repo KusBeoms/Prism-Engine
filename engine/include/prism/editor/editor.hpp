@@ -22,6 +22,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -31,6 +32,7 @@
 #include "prism/editor/scene.hpp"
 #include "prism/math.hpp"
 #include "prism/editor/schema.hpp"
+#include "prism/editor/shader_live.hpp"
 #include "prism/kernel/kernel.hpp"
 
 namespace prism::editor {
@@ -210,9 +212,24 @@ public:
     double frame_ms = 0;
     uint64_t extra_triangles = 0;  // 도시처럼 씬 노드가 아닌 것
     int cell_x = 0, cell_z = 0;
+    // 3D 뷰를 그린 값 (지난 프레임). draws·vertices는 3D 뷰 패스만 (UI 제외)
+    uint64_t draw_calls = 0;
+    uint64_t vertices = 0;
+    uint64_t visible_nodes = 0;  // 그린 씬 노드
+    int width = 0, height = 0;   // 3D 뷰 크기(픽셀)
   };
   ViewStats& view() { return view_; }
+  const ViewStats& view() const { return view_; }
   Json status() const;
+  // 프레임 시간을 남긴다 (최근 kFrameHistory개). view().frame_ms도 바꾼다.
+  static constexpr size_t kFrameHistory = 240;
+  void record_frame(double ms);
+  const std::deque<double>& frames() const { return frames_; }
+  // 프레임 예산(ms, 설정 frame_budget_ms)
+  double frame_budget_ms() const;
+
+  // --- 셰이더 고쳐 보기 (shader_live.hpp). 앱이 빌드 셰이더를 넣고, 작업 폴더/shaders의 파일을 본다 ---
+  ShaderLive& shaders() { return *shaders_; }
 
   // --- 설정 ---
   const Json& settings() const { return settings_; }
@@ -276,6 +293,8 @@ private:
   std::map<NodeId, std::pair<double, std::string>> ai_touched_;  // 노드 → (시각, 씬)
 
   ViewStats view_;
+  std::deque<double> frames_;
+  std::unique_ptr<ShaderLive> shaders_;
   Json settings_;
   std::string settings_path_;
   std::string template_dir_;

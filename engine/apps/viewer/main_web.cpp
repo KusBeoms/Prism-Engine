@@ -159,7 +159,7 @@ EM_BOOL frame(double, void*) {
   const double now = emscripten_get_now();
   const float dt = a.last_ms > 0 ? float((now - a.last_ms) / 1000.0) : 1.0f / 60.0f;
   a.last_ms = now;
-  a.editor.view().frame_ms = double(dt) * 1000.0;
+  a.editor.record_frame(double(dt) * 1000.0);
   a.dpr = float(dpr);
   a.view->begin_frame(float(css_w), float(css_h), float(dpr), dt);
   a.view->draw_scene(a.targets);

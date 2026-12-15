@@ -143,6 +143,15 @@ struct PassDesc {
 
 // 읽은 픽셀: 위에서 아래로, 줄마다 width*4 바이트 (패딩 없음).
 using ReadCallback = std::function<void(bool ok, std::span<const uint8_t> rgba)>;
+// 셰이더 검사 결과: ok가 거짓이면 message와 줄(1부터, 모르면 0)
+using ShaderCheckCallback = std::function<void(bool ok, std::string message, uint32_t line)>;
+
+// render가 센 값 (reset_stats부터). 화면 통계가 읽는다.
+struct RenderStats {
+  uint64_t passes = 0;
+  uint64_t draws = 0;
+  uint64_t vertices = 0;  // 그린 정점(인덱스) 수 × 인스턴스
+};
 
 class Device {
 public:
@@ -172,10 +181,33 @@ public:
   // 텍스처 크기가 창과 다르면 늘이거나 줄여 채운다. 표면이 없거나 실패하면 false.
   virtual bool present(TextureHandle color, uint32_t width, uint32_t height) = 0;
 
+  // WGSL 셰이더를 장치에서 검사한다 (웹은 WebGPU 컴파일 정보, 나중에 부를 수 있다).
+  // 네이티브는 빌드·셰이더 고쳐 보기가 naga로 이미 검사한 SPIR-V를 쓰므로 바로 ok.
+  virtual void check_shader(const ShaderBlob& shader, ShaderCheckCallback done) {
+    (void)shader;
+    done(true, {}, 0);
+  }
+
+  const RenderStats& stats() const { return stats_; }
+  void reset_stats() { stats_ = {}; }
+
   // 검증 레이어가 보고한 오류 수 (Vulkan). 테스트는 0이어야 통과한다.
   virtual uint32_t validation_errors() const { return 0; }
   // 마지막 오류 설명 (만들기 실패 등)
   virtual std::string last_error() const = 0;
+
+protected:
+  // 백엔드의 render가 부른다
+  void count(std::span<const Draw> draws) {
+    ++stats_.passes;
+    for (const Draw& d : draws) {
+      ++stats_.draws;
+      stats_.vertices += uint64_t(d.count) * (d.instances ? d.instances : 1);
+    }
+  }
+
+private:
+  RenderStats stats_;
 };
 
 // 바이트로 보기: create_buffer/write_buffer에 구조체 배열을 넘길 때 쓴다.

@@ -75,6 +75,8 @@ void Editor::Impl::close(HistoryEntry& e) {
 }
 
 Editor::Editor(Kernel& kernel) : kernel_(kernel), impl_(std::make_unique<Impl>(*this)) {
+  shaders_ = std::make_unique<ShaderLive>();
+  shaders_->on_event = [this](const std::string& level, const std::string& message) { notify(level, message, "shader"); };
   settings_ = schema_defaults(settings_schema());
   settings_.set("keymap", Json::object());
   auto main = std::make_unique<Scene>("씬 1");
@@ -523,6 +525,15 @@ std::vector<std::pair<NodeId, double>> Editor::ai_activity(double seconds) const
 
 // --- 상태 표시 ---
 
+void Editor::record_frame(double ms) {
+  if (!(ms >= 0) || ms > 1e6) return;
+  view_.frame_ms = ms;
+  frames_.push_back(ms);
+  while (frames_.size() > kFrameHistory) frames_.pop_front();
+}
+
+double Editor::frame_budget_ms() const { return settings_.num("frame_budget_ms", 1000.0 / 60.0); }
+
 Json Editor::status() const {
   Json s = Json::object();
   const Scene& sc = *scenes_.find(active_)->second;
@@ -538,6 +549,8 @@ Json Editor::status() const {
   s.set("cell", std::move(cell));
   s.set("frame_ms", std::round(view_.frame_ms * 100.0) / 100.0);
   s.set("fps", view_.frame_ms > 0 ? std::round(1000.0 / view_.frame_ms) : 0.0);
+  s.set("draws", double(view_.draw_calls));
+  s.set("shader_errors", shaders_->any_error());
   s.set("dirty", dirty());
   s.set("saved", dirty() ? "저장 안 됨" : "저장됨");
   Json h = Json::object();
@@ -597,6 +610,9 @@ const Json& Editor::settings_schema() {
                     "title": "보기 방식"},
       "show_cells": {"type": "boolean", "default": false, "title": "셀 경계와 번호 보이기"},
       "show_dimensions": {"type": "boolean", "default": true, "title": "고른 것의 크기 보이기"},
+      "stats_overlay": {"type": "boolean", "default": false, "title": "3D 뷰 구석에 화면 통계 보이기 (프레임, 그리기 호출, 삼각형)"},
+      "frame_budget_ms": {"type": "number", "minimum": 1, "maximum": 1000, "default": 16.7,
+                          "title": "프레임 예산(ms). 성능 그래프의 기준선 (16.7이면 60fps)"},
       "view_bookmarks": {"type": "object", "default": {}, "title": "카메라 책갈피 (1~9, Ctrl+숫자로 남김)", "x-hidden": true,
                          "additionalProperties": {"type": "object"}},
       "keymap": {"type": "object", "title": "단축키",

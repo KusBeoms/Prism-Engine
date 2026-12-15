@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
       const Uint64 now = SDL_GetTicksNS();
       const float dt = float(double(now - last) * 1e-9);
       last = now;
-      editor.view().frame_ms = double(dt) * 1000.0;
+      editor.record_frame(double(dt) * 1000.0);
       view_ratio = float(w) / float(lw);
       view.begin_frame(float(lw), float(lh), view_ratio, dt);
       viewer::sdl_sync_text_input(window);

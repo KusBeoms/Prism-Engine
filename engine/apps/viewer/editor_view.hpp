@@ -51,6 +51,7 @@ public:
 
 private:
   bool screenshot(int width, int height, const std::string& path, std::string* error);
+  void apply_shaders();
 
   gpu::Device* device_ = nullptr;
   editor::Editor* editor_ = nullptr;
@@ -60,6 +61,8 @@ private:
   std::unique_ptr<ui::EditorUi> ui_;
   std::unique_ptr<ui::Viewport> viewport_;
   NodeRenderer nodes_;
+  uint64_t shader_rev_ = 0;   // 그리개가 쓰는 mesh 셰이더 판
+  double shader_poll_ = 0;    // 셰이더 파일을 다음에 볼 때까지 남은 초
   scene::RenderTargets shot_;
   bool shot_busy_ = false;
   float width_ = 1, height_ = 1, ratio_ = 1;

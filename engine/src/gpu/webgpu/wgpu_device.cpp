@@ -303,6 +303,44 @@ public:
     return true;
   }
 
+  void check_shader(const ShaderBlob& shader, ShaderCheckCallback done) override {
+    if (!shader.wgsl) {
+      done(false, "WGSL이 없음", 0);
+      return;
+    }
+    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    wgsl.code = WGPUStringView{shader.wgsl, shader.wgsl_size};
+    WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    smd.nextInChain = &wgsl.chain;
+    smd.label = sv(shader.name);
+    WGPUShaderModule module = wgpuDeviceCreateShaderModule(device_, &smd);
+    auto* cb = new ShaderCheckCallback(std::move(done));
+    WGPUCompilationInfoCallbackInfo info = WGPU_COMPILATION_INFO_CALLBACK_INFO_INIT;
+    info.mode = WGPUCallbackMode_AllowSpontaneous;
+    info.callback = [](WGPUCompilationInfoRequestStatus status, WGPUCompilationInfo const* ci, void* u1, void* u2) {
+      std::unique_ptr<ShaderCheckCallback> f(static_cast<ShaderCheckCallback*>(u1));
+      wgpuShaderModuleRelease(static_cast<WGPUShaderModule>(u2));
+      if (status != WGPUCompilationInfoRequestStatus_Success || !ci) {
+        (*f)(false, "셰이더 컴파일 정보를 받지 못함", 0);
+        return;
+      }
+      for (size_t i = 0; i < ci->messageCount; ++i) {
+        const WGPUCompilationMessage& m = ci->messages[i];
+        if (m.type != WGPUCompilationMessageType_Error) continue;
+        std::string msg = m.message.data ? std::string(m.message.data, m.message.length == WGPU_STRLEN
+                                                                            ? std::strlen(m.message.data)
+                                                                            : m.message.length)
+                                         : std::string("오류");
+        (*f)(false, std::move(msg), uint32_t(m.lineNum));
+        return;
+      }
+      (*f)(true, {}, 0);
+    };
+    info.userdata1 = cb;
+    info.userdata2 = module;
+    wgpuShaderModuleGetCompilationInfo(module, info);
+  }
+
   PipelineHandle create_pipeline(const PipelineDesc& desc) override {
     if (!desc.shader || !desc.shader->wgsl) {
       error_ = "pipeline: shader has no WGSL";
@@ -420,6 +458,7 @@ public:
       error_ = "render: bad color texture";
       return;
     }
+    count(draws);
     Texture* depth = pass.depth.id ? texture(pass.depth) : nullptr;
     if (pass.depth.id && (!depth || !is_depth(depth->desc.format) || depth->desc.width != t->desc.width ||
                           depth->desc.height != t->desc.height)) {

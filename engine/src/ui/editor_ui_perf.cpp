@@ -1,0 +1,298 @@
+// 성능 패널(프레임 시간 그래프와 예산 선, 화면 통계), 셰이더 패널(목록·고치기·오류 줄),
+// 3D 뷰 위 겹침(구석 통계, 셰이더 오류 띠). 값은 에디터(frames, view, shaders)에서 읽고, 바꾸는 일은 명령을 부른다.
+#include <algorithm>
+#include <cinttypes>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "prism/ui/editor_ui.hpp"
+#include "ui_common.hpp"
+
+namespace prism::ui {
+
+using namespace uc;
+
+namespace {
+
+std::string thousands(uint64_t v) {
+  std::string s = std::to_string(v);
+  for (int i = int(s.size()) - 3; i > 0; i -= 3) s.insert(size_t(i), ",");
+  return s;
+}
+
+struct FrameSummary {
+  double avg = 0, max = 0, last = 0;
+  size_t over = 0, count = 0;
+};
+
+FrameSummary summarize(const std::deque<double>& f, double budget) {
+  FrameSummary s;
+  s.count = f.size();
+  if (f.empty()) return s;
+  double sum = 0;
+  for (double ms : f) {
+    sum += ms;
+    s.max = std::max(s.max, ms);
+    if (ms > budget) ++s.over;
+  }
+  s.avg = sum / double(f.size());
+  s.last = f.back();
+  return s;
+}
+
+ImVec4 status_color(const std::string& status) {
+  if (status == "error") return kRed;
+  if (status == "ok") return kGreen;
+  if (status == "checking") return kAmber;
+  return kDim;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- 성능
+
+void EditorUi::draw_frame_graph(float height) {
+  const auto& f = ed_.frames();
+  const double budget = ed_.frame_budget_ms();
+  const ImVec2 p0 = ImGui::GetCursorScreenPos();
+  const float w = std::max(60.0f, ImGui::GetContentRegionAvail().x);
+  const ImVec2 p1{p0.x + w, p0.y + height};
+  ImGui::InvisibleButton("##frames", {w, height});
+  const bool hovered = ImGui::IsItemHovered();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
+  double top = budget * 2.0;
+  for (double ms : f) top = std::max(top, ms * 1.1);
+  auto y_of = [&](double ms) { return p1.y - float(std::min(ms, top) / top) * (height - 4.0f); };
+  const float bar = w / float(editor::Editor::kFrameHistory);
+  // 오른쪽 끝이 가장 최근
+  const size_t n = f.size();
+  for (size_t i = 0; i < n; ++i) {
+    const double ms = f[i];
+    const float x = p1.x - float(n - i) * bar;
+    const ImVec4 c = ms > budget ? kRed : ms > budget * 0.8 ? kAmber : kGreen;
+    dl->AddRectFilled({x, y_of(ms)}, {x + std::max(1.0f, bar - 0.5f), p1.y}, ImGui::GetColorU32(c));
+  }
+  // 예산 선
+  const float by = y_of(budget);
+  dl->AddLine({p0.x, by}, {p1.x, by}, ImGui::GetColorU32(kAmber), 1.5f);
+  char label[64];
+  std::snprintf(label, sizeof(label), "%s %.1f ms", tr("예산"), budget);
+  dl->AddText({p0.x + 4.0f, by - ImGui::GetTextLineHeight() - 1.0f}, ImGui::GetColorU32(kAmber), label);
+  outline(dl, p0, p1, ImGui::GetColorU32(ImGuiCol_Border));
+  if (hovered && n > 0) {
+    const float mx = ImGui::GetIO().MousePos.x;
+    const long back = long((p1.x - mx) / bar);
+    if (back >= 0 && size_t(back) < n) {
+      const size_t i = n - 1 - size_t(back);
+      ImGui::SetTooltip("%.2f ms (%.0f fps)%s", f[i], f[i] > 0 ? 1000.0 / f[i] : 0.0,
+                        f[i] > budget ? tr(" · 예산을 넘음") : "");
+    }
+  }
+}
+
+void EditorUi::draw_perf() {
+  const double budget = ed_.frame_budget_ms();
+  const FrameSummary s = summarize(ed_.frames(), budget);
+  if (s.count == 0) {
+    ImGui::TextDisabled("%s", tr("아직 그린 프레임이 없음"));
+  } else {
+    ImGui::Text("%s %.1f ms (%.0f fps) · %s %.1f ms", tr("평균"), s.avg, s.avg > 0 ? 1000.0 / s.avg : 0.0, tr("최대"), s.max);
+    ImGui::SameLine();
+    ImGui::TextColored(s.over ? kRed : kGreen, "· %s %zu/%zu", tr("예산을 넘은 프레임"), s.over, s.count);
+  }
+  draw_frame_graph(90.0f);
+
+  // 예산과 겹침
+  float b = float(budget);
+  ImGui::SetNextItemWidth(90.0f);
+  ImGui::InputFloat(tr("예산(ms)"), &b, 0, 0, "%.1f");
+  if (ImGui::IsItemDeactivatedAfterEdit()) {
+    Json a = Json::object();
+    a.set("frame_budget_ms", std::clamp(double(b), 1.0, 1000.0));
+    run("settings.set", a);
+  }
+  for (int fps : {30, 60, 120}) {
+    ImGui::SameLine();
+    const std::string l = std::to_string(fps) + " fps";
+    if (ImGui::SmallButton(l.c_str())) {
+      Json a = Json::object();
+      a.set("frame_budget_ms", std::round(1000.0 / fps * 10.0) / 10.0);
+      run("settings.set", a);
+    }
+  }
+  bool overlay = ed_.settings().flag("stats_overlay", false);
+  if (ImGui::Checkbox(tr("3D 뷰에 통계 겹쳐 보이기"), &overlay)) {
+    Json a = Json::object();
+    a.set("stats_overlay", overlay);
+    run("settings.set", a);
+  }
+
+  // 화면 통계
+  const Json st = ed_.status();
+  const auto& v = ed_.view();
+  if (ImGui::BeginTable("##stats", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+    auto row = [](const char* k, const std::string& val) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextColored(kDim, "%s", k);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::TextUnformatted(val.c_str());
+    };
+    row(tr("그리기 호출"), thousands(v.draw_calls));
+    row(tr("정점"), thousands(v.vertices));
+    row(tr("삼각형"), thousands(uint64_t(st.num("triangles", 0))));
+    row(tr("노드 (그림/모두)"), thousands(v.visible_nodes) + " / " + thousands(uint64_t(st.num("nodes", 0))));
+    row(tr("3D 뷰 크기"), std::to_string(v.width) + " × " + std::to_string(v.height));
+    ImGui::EndTable();
+  }
+}
+
+// ---------------------------------------------------------------- 셰이더
+
+void EditorUi::select_shader(const std::string& name) {
+  shader_sel_ = name;
+  shader_buf_.clear();
+  shader_buf_rev_ = ~uint64_t(0);
+  shader_dirty_ = false;
+}
+
+void EditorUi::draw_shaders() {
+  editor::ShaderLive& live = ed_.shaders();
+  const auto list = live.list();
+  if (list.empty()) {
+    ImGui::TextDisabled("%s", tr("등록된 셰이더가 없음"));
+    return;
+  }
+  ImGui::TextColored(kDim, "%s: %s", tr("컴파일"),
+                     live.compiler().empty() ? tr("WGSL 그대로 (웹)") : live.compiler().c_str());
+  if (shader_sel_.empty() || !live.has(shader_sel_)) select_shader(list.front().name);
+  for (const auto& s : list) {
+    ImGui::PushID(s.name.c_str());
+    if (ImGui::Selectable(s.name.c_str(), shader_sel_ == s.name, 0, {120.0f, 0})) select_shader(s.name);
+    ImGui::SameLine();
+    const char* label = s.status == "error"    ? tr("오류")
+                        : s.status == "ok"       ? tr("고친 판")
+                        : s.status == "checking" ? tr("검사 중")
+                                                 : tr("빌드 판");
+    ImGui::TextColored(status_color(s.status), "%s", label);
+    if (s.status == "error") {
+      ImGui::SameLine();
+      if (s.line) ImGui::TextColored(kRed, "%u%s: %s", s.line, tr("줄"), s.error.c_str());
+      else ImGui::TextColored(kRed, "%s", s.error.c_str());
+    }
+    ImGui::PopID();
+  }
+  ImGui::Separator();
+  const editor::ShaderState st = live.state(shader_sel_);
+  // 바깥에서 파일을 고쳐 다시 읽었으면(판이 바뀌면) 고치는 중이 아닐 때 새 원문을 읽는다
+  if (!shader_dirty_ && shader_buf_rev_ != st.revision) {
+    shader_buf_ = live.source(shader_sel_);
+    shader_buf_rev_ = st.revision;
+  }
+  if (!st.path.empty()) {
+    ImGui::TextColored(kDim, "%s", st.path.c_str());
+    help_marker(tr("이 파일을 다른 편집기로 고쳐도 저장하면 바로 다시 불러온다"));
+  } else {
+    ImGui::TextColored(kAmber, "%s", tr("작업 폴더가 없어 고친 셰이더를 둘 곳이 없음"));
+  }
+  const bool can_write = !st.path.empty();
+  ImGui::BeginDisabled(!can_write);
+  if (ImGui::Button(tr("저장하고 다시 불러오기"))) {
+    Json a = Json::object();
+    a.set("name", shader_sel_);
+    a.set("source", shader_buf_);
+    run("shader.write", a);
+    shader_dirty_ = false;
+    shader_buf_rev_ = ed_.shaders().revision(shader_sel_);
+  }
+  ImGui::SameLine();
+  if (ImGui::Button(tr("파일에서 다시 읽기"))) {
+    Json a = Json::object();
+    a.set("name", shader_sel_);
+    run("shader.reload", a);
+    shader_dirty_ = false;
+    shader_buf_rev_ = ~uint64_t(0);
+  }
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!st.file);
+  if (ImGui::Button(tr("빌드 판으로 되돌리기"))) {
+    Json a = Json::object();
+    a.set("name", shader_sel_);
+    run("shader.revert", a);
+    shader_dirty_ = false;
+    shader_buf_rev_ = ~uint64_t(0);
+  }
+  ImGui::EndDisabled();
+  ImGui::EndDisabled();
+  if (shader_dirty_) {
+    ImGui::SameLine();
+    ImGui::TextColored(kAmber, "%s", tr("저장 안 됨"));
+  }
+  if (st.status == "error") {
+    if (st.line) ImGui::TextColored(kRed, "%u%s %u%s: %s", st.line, tr("줄"), st.column, tr("칸"), st.error.c_str());
+    else ImGui::TextColored(kRed, "%s", st.error.c_str());
+  }
+  const ImVec2 size{-1.0f, std::max(120.0f, ImGui::GetContentRegionAvail().y)};
+  if (ImGui::InputTextMultiline("##shader_src", shader_buf_.data(), shader_buf_.capacity() + 1, size,
+                                ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_AllowTabInput, resize_cb,
+                                &shader_buf_))
+    shader_dirty_ = true;
+}
+
+// ---------------------------------------------------------------- 3D 뷰 겹침
+
+void EditorUi::draw_view_overlay() {
+  if (view_.w < 40 || view_.h < 40) return;
+  // 셰이더 오류 띠: 누르면 셰이더 패널로
+  for (const auto& s : ed_.shaders().list()) {
+    if (s.status != "error") continue;
+    std::string text = std::string(tr("셰이더")) + " " + s.name + " " + tr("오류");
+    if (s.line) text += " (" + std::to_string(s.line) + tr("줄") + ")";
+    text += ": " + s.error;
+    ImGui::SetNextWindowPos({view_.x + view_.w * 0.5f, view_.y + 36.0f}, ImGuiCond_Always, {0.5f, 0.0f});
+    ImGui::SetNextWindowBgAlpha(0.94f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.35f, 0.08f, 0.08f, 0.94f});
+    if (ImGui::Begin("##shader_error", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+      ImGui::PushTextWrapPos(std::min(640.0f, view_.w - 40.0f));
+      ImGui::TextColored({1.0f, 0.85f, 0.85f, 1.0f}, "%s", text.c_str());
+      ImGui::TextColored(kDim, "%s", tr("앞의 판으로 그리는 중. 눌러서 고치기"));
+      ImGui::PopTextWrapPos();
+      if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        select_shader(s.name);
+        show_panel("shaders", true);
+        focus_panel("shaders");
+      }
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    break;  // 하나만
+  }
+  if (!ed_.settings().flag("stats_overlay", false)) return;
+  const auto& v = ed_.view();
+  const Json st = ed_.status();
+  const FrameSummary s = summarize(ed_.frames(), ed_.frame_budget_ms());
+  char line1[96], line2[128], line3[96];
+  std::snprintf(line1, sizeof(line1), "%.1f ms · %.0f fps", s.avg, s.avg > 0 ? 1000.0 / s.avg : 0.0);
+  std::snprintf(line2, sizeof(line2), "%s %s · %s %s", tr("그리기"), thousands(v.draw_calls).c_str(), tr("삼각형"),
+                thousands(uint64_t(st.num("triangles", 0))).c_str());
+  std::snprintf(line3, sizeof(line3), "%s %s/%s", tr("노드"), thousands(v.visible_nodes).c_str(),
+                thousands(uint64_t(st.num("nodes", 0))).c_str());
+  overlay_lines_ = {line1, line2, line3};
+  float w = 0;
+  for (auto& l : overlay_lines_) w = std::max(w, ImGui::CalcTextSize(l.c_str()).x);
+  const float lh = ImGui::GetTextLineHeightWithSpacing();
+  const ImVec2 p0{view_.x + view_.w - w - 22.0f, view_.y + 10.0f};
+  const ImVec2 p1{view_.x + view_.w - 10.0f, p0.y + lh * 3.0f + 8.0f};
+  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  dl->AddRectFilled(p0, p1, IM_COL32(15, 18, 24, 200), 4.0f);
+  const ImU32 over = ImGui::GetColorU32(s.last > ed_.frame_budget_ms() ? kRed : kGreen);
+  for (size_t i = 0; i < overlay_lines_.size(); ++i)
+    dl->AddText({p0.x + 6.0f, p0.y + 4.0f + lh * float(i)}, i == 0 ? over : IM_COL32(230, 232, 238, 255),
+                overlay_lines_[i].c_str());
+}
+
+}  // namespace prism::ui

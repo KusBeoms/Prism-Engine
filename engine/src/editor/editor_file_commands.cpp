@@ -190,6 +190,7 @@ uint64_t Editor::Impl::scene_hash(const std::string& name) {
 void Editor::set_data_dir(std::string dir) {
   impl_->data_dir = std::move(dir);
   impl_->recovery = false;
+  shaders_->set_dir(impl_->data_dir.empty() ? std::string() : (fs::path(impl_->data_dir) / "shaders").string());
   if (impl_->data_dir.empty()) return;
   std::error_code ec;
   fs::create_directories(fs::path(impl_->data_dir) / "recovery", ec);

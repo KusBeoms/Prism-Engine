@@ -153,6 +153,12 @@ public:
   size_t asset_thumbs() const { return asset_thumbs_.size(); }
   // 에셋 타일을 끌고 있다 (놓으면 3D 뷰 위일 때 그 자리에 놓는다)
   void begin_asset_drag(std::string id) { asset_drag_ = std::move(id); }
+  // 3D 뷰 구석 통계 (설정 stats_overlay가 켜졌을 때 지난 프레임에 그린 줄)
+  const std::vector<std::string>& overlay_lines() const { return overlay_lines_; }
+  // 셰이더 패널에서 고른 셰이더와 고치는 원문
+  const std::string& shader_selected() const { return shader_sel_; }
+  void select_shader(const std::string& name);
+  std::string& shader_text() { return shader_buf_; }
 
   // 테스트가 보는 상태
   bool palette_open() const { return palette_open_; }
@@ -205,6 +211,10 @@ private:
   void draw_toasts();
   void draw_ai_overlay();
   void draw_assets();
+  void draw_perf();
+  void draw_frame_graph(float height);
+  void draw_shaders();
+  void draw_view_overlay();
   void finish_asset_drag();
   const editor::Thumb* asset_thumb(const std::string& id, const std::string& kind, int* budget);
   bool command_item(const std::string& name, const char* label = nullptr, bool menu = true);
@@ -260,6 +270,11 @@ private:
   uint64_t assets_rev_ = ~uint64_t(0);
   std::string asset_query_, asset_folder_ = "*", new_folder_;
   int asset_kind_ = 0;  // 0 모두, 1 메시, 2 프리팹
+  // 성능·셰이더
+  std::vector<std::string> overlay_lines_;
+  std::string shader_sel_, shader_buf_;
+  uint64_t shader_buf_rev_ = ~uint64_t(0);
+  bool shader_dirty_ = false;
   std::map<std::string, editor::Thumb> asset_thumbs_;
   std::string asset_drag_;
   std::string asset_rename_id_, asset_rename_;

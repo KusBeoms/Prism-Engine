@@ -59,6 +59,7 @@ struct Editor::Impl {
   void register_mesh_commands();       // editor_mesh_commands.cpp: 나누기·합치기·묶기·요소 편집
   void register_layout_commands();     // editor_layout_commands.cpp: 오토 레이아웃·배열·맞추기·거울·교체
   void register_library_commands();    // editor_library_commands.cpp: 에셋 목록·프리팹
+  void register_perf_commands();       // editor_perf_commands.cpp: 프레임 시간·화면 통계·셰이더
   std::string library_dir();
   void sync_instance(Scene& sc, NodeId inst, const Json& old_tree, const Json& new_tree);
 

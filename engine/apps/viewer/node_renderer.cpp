@@ -22,6 +22,18 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
   return true;
 }
 
+bool NodeRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
+  gpu::PipelineDesc pd = scene::mesh_pipeline_desc(&shader);
+  pd.cull = gpu::CullMode::None;
+  const gpu::PipelineHandle p = device.create_pipeline(pd);
+  if (!p.id) {
+    if (error) *error = device.last_error();
+    return false;
+  }
+  pipeline_ = p;
+  return true;
+}
+
 void NodeRenderer::shutdown(gpu::Device& device) {
   for (auto& [name, s] : shapes_)
     if (s.vertices.id) device.destroy_buffer(s.vertices);

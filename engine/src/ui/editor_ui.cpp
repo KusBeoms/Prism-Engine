@@ -903,6 +903,7 @@ void EditorUi::draw() {
   }
   finish_asset_drag();
   draw_ai_overlay();
+  draw_view_overlay();
   draw_context_menu();
   draw_palette();
   draw_form();
@@ -1586,8 +1587,24 @@ void EditorUi::draw_status() {
   Json s = ed_.status();
   std::string text = "고름 " + short_json(s["selection"]) + " · 노드 " + short_json(s["nodes"]) + " · 폴리곤 " +
                      short_json(s["triangles"]) + " · 셀 (" + short_json(s["cell"][0]) + ", " + short_json(s["cell"][1]) +
-                     ") · " + short_json(s["frame_ms"]) + " ms";
+                     ")";
   ImGui::TextUnformatted(text.c_str());
+  ImGui::SameLine();
+  const std::string ms = "· " + short_json(s["frame_ms"]) + " ms";
+  ImGui::TextColored(s.num("frame_ms", 0) > ed_.frame_budget_ms() ? kAmber : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s",
+                     ms.c_str());
+  if (ImGui::IsItemClicked()) {
+    show_panel("perf", true);
+    focus_panel("perf");
+  }
+  if (s.flag("shader_errors", false)) {
+    ImGui::SameLine();
+    ImGui::TextColored(kRed, "· %s", tr("셰이더 오류"));
+    if (ImGui::IsItemClicked()) {
+      show_panel("shaders", true);
+      focus_panel("shaders");
+    }
+  }
   ImGui::SameLine();
   ImGui::TextColored(s.flag("dirty", false) ? kAmber : kGreen, "· %s", s.str("saved").c_str());
   const double warns = s.num("warnings", 0), errors = s.num("errors", 0);

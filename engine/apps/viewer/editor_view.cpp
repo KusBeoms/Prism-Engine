@@ -8,6 +8,7 @@
 
 #include "image.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::viewer {
 
@@ -46,6 +47,13 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     if (error) *error = error_;
     return false;
   }
+  // 셰이더 고쳐 보기: 작업 폴더/shaders/mesh.wgsl을 고치면 다시 컴파일해 도시와 노드에 쓴다
+  editor.shaders().add(shaders::mesh);
+  editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
+    if (device_) device_->check_shader(blob, std::move(done));
+    else done(true, {}, 0);
+  });
+  shader_rev_ = editor.shaders().revision("mesh");
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -82,12 +90,33 @@ void EditorView::begin_frame(float width, float height, float pixel_ratio, float
   io.DisplaySize = ImVec2(width, height);
   io.DisplayFramebufferScale = ImVec2(pixel_ratio, pixel_ratio);
   io.DeltaTime = dt > 0 ? dt : 1.0f / 60.0f;
+  // 셰이더 파일은 0.5초마다 본다
+  shader_poll_ -= double(io.DeltaTime);
+  if (shader_poll_ <= 0) {
+    shader_poll_ = 0.5;
+    editor_->shaders().poll();
+  }
   ImGui::NewFrame();
   ui_->draw();
   viewport_->update(ui_->view(), ui_->view_hovered(), width, height);
 }
 
+void EditorView::apply_shaders() {
+  editor::ShaderLive& live = editor_->shaders();
+  const uint64_t rev = live.revision("mesh");
+  if (rev == shader_rev_) return;
+  shader_rev_ = rev;
+  const gpu::ShaderBlob* blob = live.get("mesh");
+  if (!blob) return;
+  std::string error;
+  if (!city_->set_shader(*device_, *blob, &error) || !nodes_.set_shader(*device_, *blob, &error)) {
+    // 장치가 받지 않았다: 앞의 좋은 판으로 (revision이 올라 다음 프레임에 다시 맞춘다)
+    live.fail("mesh", "파이프라인을 만들지 못함: " + error);
+  }
+}
+
 void EditorView::draw_scene(scene::RenderTargets& targets) {
+  apply_shaders();
   const ui::ViewRect v = viewport_->view();
   const float k = float(targets.width) / std::max(1.0f, width_);
   gpu::Rect clip;
@@ -109,7 +138,16 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   co.city = viewport_->city_visible();
   co.clip = true;
   co.clip_rect = clip;
+  device_->reset_stats();
   city_->draw(*device_, targets.color, targets.depth, targets.width, targets.height, cam, co, extra);
+  // 화면 통계 (3D 뷰 패스만, UI는 뺀다)
+  editor::Editor::ViewStats& st = editor_->view();
+  st.draw_calls = device_->stats().draws;
+  st.vertices = device_->stats().vertices;
+  st.visible_nodes = extra.size();
+  st.extra_triangles = co.city ? city_->mesh().triangles.size() / 3 : 0;
+  st.width = int(clip.width);
+  st.height = int(clip.height);
 }
 
 bool EditorView::screenshot(int width, int height, const std::string& path, std::string* error) {
@@ -159,6 +197,7 @@ bool EditorView::render(gpu::TextureHandle target) {
 
 void EditorView::shutdown() {
   if (!context_) return;
+  if (editor_) editor_->shaders().set_checker(nullptr);
   ImGui::SetCurrentContext(context_);
   viewport_.reset();
   ui_.reset();
