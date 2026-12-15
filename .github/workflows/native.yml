@@ -1,0 +1,54 @@
+# C++ 판 검사(네이티브). clang으로 경고를 오류로 빌드해 테스트하고, gcc로 ASan·UBSan 아래 다시 돈다.
+name: native
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'engine/**'
+      - 'shaders/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - '.github/workflows/native.yml'
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'shaders/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - '.github/workflows/native.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: clang
+            configure: cmake --preset native
+            build: cmake --build --preset native
+            test: ctest --preset native
+          - name: gcc-asan
+            configure: >-
+              cmake -S . -B build/gcc-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug
+              -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DPRISM_WARNINGS_AS_ERRORS=ON
+              "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+            build: cmake --build build/gcc-asan
+            test: ctest --test-dir build/gcc-asan --output-on-failure
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: 도구 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build clang-18 g++-13
+          sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
+          sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-18 100
+      - run: ${{ matrix.configure }}
+      - run: ${{ matrix.build }}
+      - run: ${{ matrix.test }}
+        env:
+          ASAN_OPTIONS: detect_leaks=1
