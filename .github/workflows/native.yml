@@ -1,4 +1,5 @@
 # C++ 판 검사(네이티브). clang으로 경고를 오류로 빌드해 테스트하고, gcc로 ASan·UBSan 아래 다시 돈다.
+# GPU 테스트는 lavapipe(Mesa 소프트웨어 Vulkan)와 검증 레이어로 돈다. 그림 확인용이고 성능 측정이 아니다.
 name: native
 on:
   push:
@@ -20,6 +21,8 @@ on:
       - '.github/workflows/native.yml'
 permissions:
   contents: read
+env:
+  NAGA_VERSION: 31.0.1
 jobs:
   build:
     strategy:
@@ -30,6 +33,7 @@ jobs:
             configure: cmake --preset native
             build: cmake --build --preset native
             test: ctest --preset native
+            artifact: build/native/engine/apps/triangle/triangle.png
           - name: gcc-asan
             configure: >-
               cmake -S . -B build/gcc-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -37,6 +41,7 @@ jobs:
               "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
             build: cmake --build build/gcc-asan
             test: ctest --test-dir build/gcc-asan --output-on-failure
+            artifact: build/gcc-asan/engine/apps/triangle/triangle.png
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     steps:
@@ -44,11 +49,29 @@ jobs:
       - name: 도구 설치
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build clang-18 g++-13
+          sudo apt-get install -y --no-install-recommends ninja-build clang-18 g++-13 \
+            libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers spirv-tools
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-18 100
+      - name: naga 캐시
+        id: naga
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/naga
+          key: naga-${{ env.NAGA_VERSION }}-${{ runner.os }}
+      - name: naga 설치 (WGSL → SPIR-V)
+        if: steps.naga.outputs.cache-hit != 'true'
+        run: cargo install naga-cli --version "$NAGA_VERSION" --locked
       - run: ${{ matrix.configure }}
       - run: ${{ matrix.build }}
       - run: ${{ matrix.test }}
         env:
           ASAN_OPTIONS: detect_leaks=1
+          PRISM_REQUIRE_VALIDATION: '1'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: triangle-${{ matrix.name }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: ignore
+          retention-days: 14

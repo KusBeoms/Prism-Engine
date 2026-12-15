@@ -15,3 +15,21 @@ if(NOT EMSCRIPTEN AND NOT WIN32)
   target_link_libraries(prism_kernel PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
+# GPU 층 (RHI). 헤더만 담은 API 타깃과 백엔드 구현.
+add_library(prism_gpu_api INTERFACE)
+target_include_directories(prism_gpu_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+if(EMSCRIPTEN)
+  message(FATAL_ERROR "웹(WebGPU) 백엔드는 아직 없다")
+else()
+  find_package(Vulkan REQUIRED)
+  add_library(prism_gpu STATIC src/gpu/vulkan/vk_device.cpp)
+  target_link_libraries(prism_gpu PUBLIC prism_gpu_api PRIVATE prism_warnings Vulkan::Vulkan)
+  # Vulkan 구조체는 {sType}만 주고 나머지를 0으로 채우는 관용구를 쓴다.
+  set_source_files_properties(src/gpu/vulkan/vk_device.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
+endif()
+
+# 엔진 공용 셰이더
+prism_add_shaders(prism_shaders SHADERS triangle=shaders/triangle.wgsl)
+
+add_subdirectory(apps/triangle)
