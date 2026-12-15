@@ -37,6 +37,9 @@ public:
   bool render(gpu::TextureHandle target);
   void shutdown();
 
+  // 창에 파일을 끌어 놓았다 (x, y: 논리 픽셀). 3D 뷰 위면 그 자리 표면에 놓는다.
+  void drop_file(const std::string& path, float x, float y);
+
   ui::EditorUi& ui() { return *ui_; }
   ui::Viewport& viewport() { return *viewport_; }
   bool wants_text() const;

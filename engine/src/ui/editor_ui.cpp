@@ -3,14 +3,18 @@
 
 #include "prism/editor/expr.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/mesh_io.hpp"
 #include "prism/world/origin.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <memory>
+#include <mutex>
 
 #include "ui_common.hpp"
 
@@ -44,13 +48,14 @@ std::map<ImGuiID, std::string>& drafts() {
   return d;
 }
 
-FieldEvents text_like(const char* id, const std::string& current, bool mixed, const std::function<bool(const std::string&)>& commit) {
+FieldEvents text_like(const char* id, const std::string& current, bool mixed, const std::function<bool(const std::string&)>& commit,
+                      float width = -FLT_MIN) {
   FieldEvents ev;
   const ImGuiID key = ImGui::GetID(id);
   auto& d = drafts();
   auto it = d.find(key);
   std::string buf = it != d.end() ? it->second : (mixed ? std::string() : current);
-  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::SetNextItemWidth(width);
   const bool enter = input_string(id, &buf, ImGuiInputTextFlags_EnterReturnsTrue, mixed ? "여러 값" : nullptr);
   if (ImGui::IsItemActive()) d[key] = buf;
   ev.activated = ImGui::IsItemActivated();
@@ -119,6 +124,20 @@ bool number_input(const char* id, const char* grip, double* v, double speed, boo
 
 double now_seconds() { return ImGui::GetTime(); }
 
+FileDialog& file_dialog() {
+  static FileDialog d;
+  return d;
+}
+std::mutex& picked_mutex() {
+  static std::mutex m;
+  return m;
+}
+// 고른 파일: "찾기" 단추의 ImGui id → 경로 (다음에 그 칸을 그릴 때 넣는다)
+std::map<ImGuiID, std::string>& picked_paths() {
+  static std::map<ImGuiID, std::string> p;
+  return p;
+}
+
 
 const char* level_icon(const std::string& level) {
   if (level == "error") return "오류";
@@ -134,6 +153,9 @@ ImVec4 level_color(const std::string& level) {
 }  // namespace
 
 // ---------------------------------------------------------------- 스키마 칸
+
+void set_file_dialog(FileDialog dialog) { file_dialog() = std::move(dialog); }
+bool has_file_dialog() { return bool(file_dialog()); }
 
 FieldEvents schema_field(const char* id, const Json& schema, Json& value, bool mixed) {
   FieldEvents ev;
@@ -179,11 +201,35 @@ FieldEvents schema_field(const char* id, const Json& schema, Json& value, bool m
       ev.changed = true;
     }
   } else if (type == "string") {
+    const bool file = schema.str("x-widget") == "file" && has_file_dialog();
+    const ImGuiID pick_id = ImGui::GetID("##pick");
+    if (file) {
+      std::lock_guard lock(picked_mutex());
+      auto& picked = picked_paths();
+      if (auto it = picked.find(pick_id); it != picked.end()) {
+        if (!it->second.empty()) {
+          value = it->second;
+          ev.changed = true;
+        }
+        picked.erase(it);
+      }
+    }
+    const float button = file ? ImGui::CalcTextSize("찾기").x + ImGui::GetStyle().FramePadding.x * 2 : 0.0f;
+    const float width = file ? ImGui::GetContentRegionAvail().x - button - ImGui::GetStyle().ItemInnerSpacing.x : -FLT_MIN;
     auto e = text_like("##v", value.is_str() ? value.as_str() : std::string(), mixed, [&](const std::string& s) {
       value = s;
       return true;
-    });
-    ev.changed = e.changed;
+    }, width);
+    if (file) {
+      ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+      if (ImGui::Button("찾기")) {
+        file_dialog()(schema.flag("x-save", false), value.is_str() ? value.as_str() : std::string(), [pick_id](std::string path) {
+          std::lock_guard lock(picked_mutex());
+          picked_paths()[pick_id] = std::move(path);
+        });
+      }
+    }
+    ev.changed = ev.changed || e.changed;
     ev.activated = e.activated;
     ev.deactivated = e.deactivated;
   } else if (type == "array" && schema.str("x-widget") == "color") {
@@ -222,6 +268,54 @@ FieldEvents schema_field(const char* id, const Json& schema, Json& value, bool m
     if (any) {
       Json a = Json::array();
       for (int i = 0; i < n; ++i) a.push(integer ? std::round(v[i]) : v[i]);
+      value = std::move(a);
+      ev.changed = true;
+    }
+  } else if (type == "array" && schema["items"].str("type") == "array" && schema["items"]["items"].str("type") == "number" &&
+             schema["items"].num("minItems", 0) == 3 && !mixed) {
+    // 점 목록 (곡선): 줄마다 x·y·z, 지우기 단추, 끝에 점 더하기
+    std::vector<std::array<double, 3>> pts;
+    if (value.is_arr())
+      for (auto& q : items(value))
+        if (q.is_arr() && q.size() == 3) pts.push_back({q[0].as_num(), q[1].as_num(), q[2].as_num()});
+    const size_t min_n = size_t(schema.num("minItems", 0));
+    bool any = false;
+    int remove = -1;
+    static const char* kGrips[3] = {"X", "Y", "Z"};
+    const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float del_w = ImGui::GetFrameHeight();
+    for (size_t r = 0; r < pts.size(); ++r) {
+      ImGui::PushID(int(r));
+      const float each = (ImGui::GetContentRegionAvail().x - del_w - spacing * 3) / 3.0f;
+      for (int i = 0; i < 3; ++i) {
+        if (i > 0) ImGui::SameLine(0, spacing);
+        const std::string sub = "##p" + std::to_string(i);
+        double& x = pts[r][size_t(i)];
+        any = number_input(sub.c_str(), kGrips[i], &x, std::max(0.01, std::abs(x) * 0.005), false, -DBL_MAX, DBL_MAX, false, each, ev) || any;
+      }
+      ImGui::SameLine(0, spacing);
+      ImGui::BeginDisabled(pts.size() <= min_n);
+      if (ImGui::Button("x", {del_w, 0})) remove = int(r);
+      ImGui::EndDisabled();
+      ImGui::PopID();
+    }
+    if (ImGui::SmallButton("+ 점")) {
+      std::array<double, 3> next = pts.empty() ? std::array<double, 3>{0, 0, 0} : pts.back();
+      if (pts.size() >= 2)
+        for (size_t i = 0; i < 3; ++i) next[i] += pts.back()[i] - pts[pts.size() - 2][i];
+      else next[0] += 1;
+      pts.push_back(next);
+      any = true;
+      ev.activated = ev.deactivated = true;
+    }
+    if (remove >= 0) {
+      pts.erase(pts.begin() + remove);
+      any = true;
+      ev.activated = ev.deactivated = true;
+    }
+    if (any) {
+      Json a = Json::array();
+      for (auto& q : pts) a.push(Json::numbers(q.begin(), q.end()));
       value = std::move(a);
       ev.changed = true;
     }
@@ -511,6 +605,42 @@ Json EditorUi::invoke(std::string_view command, const Json& args) {
     return nullptr;
   }
   return run(m->name, a);
+}
+
+void EditorUi::open_form(const std::string& command, const Json& args) {
+  auto m = ed_.meta(command);
+  if (!m) return;
+  form_cmd_ = command;
+  form_args_ = editor::schema_defaults(m->schema);
+  for (auto& [k, v] : members(args)) form_args_.set(k, v);
+  form_error_.clear();
+  form_open_ = true;
+  palette_open_ = false;
+}
+
+void EditorUi::drop_file(const std::string& path, const std::optional<DVec3>& point) {
+  std::string ext = std::filesystem::path(path).extension().string();
+  for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+  Json a = Json::object();
+  a.set("path", path);
+  if (ext == ".pscene" || ext == ".pworld") {
+    run("file.open", a);
+    return;
+  }
+  if (editor::model_format(path).empty()) {
+    ed_.notify("warn", "가져올 수 없는 파일: " + std::filesystem::path(path).filename().string() +
+                           " (glTF·GLB·OBJ·STL·PLY, 씬 파일)", "drop");
+    return;
+  }
+  if (point) {
+    Json p = Json::array();
+    p.push(point->x);
+    p.push(point->y);
+    p.push(point->z);
+    a.set("position", p);
+  }
+  if (ed_.settings().flag("import_ask", true)) open_form("file.import", a);
+  else run("file.import", a);
 }
 
 bool EditorUi::submit_form() {
@@ -803,13 +933,88 @@ void EditorUi::draw_menu() {
     command_item("selection.clear");
     ImGui::EndMenu();
   }
+  if (ImGui::BeginMenu(tr("메시"))) {
+    command_item("view.elements", tr("요소 편집 (점·선·면)"));
+    ImGui::Separator();
+    if (ImGui::MenuItem(tr("떨어진 덩어리로 나누기"))) invoke("mesh.separate", Json::object());
+    if (ImGui::MenuItem(tr("재질별로 나누기"))) {
+      Json a = Json::object();
+      a.set("by", "material");
+      invoke("mesh.separate", a);
+    }
+    command_item("mesh.merge", tr("하나로 합치기"));
+    command_item("mesh.unmerge", tr("합친 것 풀기"));
+    command_item("mesh.batch", tr("셀·재질로 묶기..."));
+    ImGui::Separator();
+    command_item("mesh.flip", tr("법선 뒤집기"));
+    command_item("mesh.info", tr("메시 정보"));
+    ImGui::EndMenu();
+  }
+  if (ImGui::BeginMenu(tr("배치"))) {
+    auto with = [](std::initializer_list<std::pair<const char*, Json>> kv) {
+      Json a = Json::object();
+      for (auto& [k, v] : kv) a.set(k, v);
+      return a;
+    };
+    command_item("layout.make", tr("오토 레이아웃으로 묶기"));
+    if (ImGui::BeginMenu(tr("배열 만들기"))) {
+      static const std::pair<const char*, const char*> kModes[] = {
+          {"linear", "줄로 복제..."}, {"grid", "격자로 복제..."}, {"radial", "둥글게 복제..."},
+          {"path", "곡선 따라 놓기..."}, {"scatter", "영역에 흩뿌리기..."}};
+      for (auto& [mode, label] : kModes)
+        if (ImGui::MenuItem(tr(label))) open_form("array.make", with({{"mode", mode}}));
+      ImGui::EndMenu();
+    }
+    command_item("array.apply", tr("배열 다시 만들기"));
+    command_item("array.bake", tr("규칙 굽기 (보통 노드로)"));
+    ImGui::Separator();
+    static const char* kAxes[] = {"x", "y", "z"};
+    if (ImGui::BeginMenu(tr("맞추기"))) {
+      static const std::pair<const char*, const char*> kTo[] = {{"min", "작은 쪽"}, {"center", "가운데"}, {"max", "큰 쪽"}};
+      for (const char* ax : kAxes)
+        for (auto& [to, label] : kTo) {
+          const std::string item = std::string(ax) + " " + tr(label);
+          if (ImGui::MenuItem(item.c_str())) invoke("align.nodes", with({{"axis", ax}, {"to", to}}));
+        }
+      ImGui::Separator();
+      if (ImGui::MenuItem(tr("자세히..."))) open_form("align.nodes", Json::object());
+      ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(tr("간격 똑같이"))) {
+      for (const char* ax : kAxes)
+        if (ImGui::MenuItem((std::string(ax) + tr(" 축")).c_str())) invoke("align.distribute", with({{"axis", ax}}));
+      if (ImGui::MenuItem(tr("간격을 숫자로..."))) open_form("align.distribute", with({{"gap", 1.0}}));
+      ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(tr("거울 복사"))) {
+      for (const char* ax : kAxes)
+        if (ImGui::MenuItem((std::string(ax) + tr(" 축")).c_str())) invoke("transform.mirror", with({{"axis", ax}}));
+      if (ImGui::MenuItem(tr("자세히..."))) open_form("transform.mirror", Json::object());
+      ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem(tr("같은 자리 교체..."))) open_form("scene.replace", Json::object());
+    ImGui::EndMenu();
+  }
   if (ImGui::BeginMenu(tr("만들기"))) {
     if (ImGui::MenuItem(tr("빈 노드"))) {
       Json a = Json::object();
       a.set("name", "노드");
       invoke("scene.create", a);
     }
+    ImGui::Separator();
+    static const std::pair<const char*, const char*> kShapes[] = {
+        {"box", "상자"}, {"sphere", "구"}, {"cylinder", "원기둥"}, {"plane", "판"}, {"cone", "원뿔"},
+        {"stairs", "계단"}, {"ramp", "경사로"}, {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"},
+        {"curve", "곡선"}};
+    for (auto& [shape, label] : kShapes)
+      if (ImGui::MenuItem(tr(label))) {
+        Json a = Json::object();
+        a.set("shape", shape);
+        invoke("scene.create", a);
+      }
+    ImGui::Separator();
     command_item("scene.create", tr("이름과 함께 만들기..."));
+    command_item("file.import", tr("파일에서 가져오기..."));
     command_item("layer.add");
     ImGui::EndMenu();
   }
@@ -923,6 +1128,7 @@ void EditorUi::draw_inspector() {
       ImGui::TableSetupColumn("값", ImGuiTableColumnFlags_WidthStretch);
       for (auto& f : items(comp["fields"])) {
         const std::string key = f.str("key");
+        if (f["schema"].flag("x-hidden", false)) continue;
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         const bool bad = f["issues"].size() > 0;

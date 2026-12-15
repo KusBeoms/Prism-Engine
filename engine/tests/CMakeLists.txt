@@ -53,7 +53,7 @@ else()
 endif()
 
 # 에디터 코어: 실행 취소 기록, 명령 검사, MCP 규칙, 플러그인 관리 (틀 플러그인을 붙여 늘 빌드되는지 본다)
-add_executable(prism_editor_tests main.cpp editor_test.cpp editor_transform_test.cpp editor_file_test.cpp)
+add_executable(prism_editor_tests main.cpp editor_test.cpp editor_transform_test.cpp editor_file_test.cpp editor_mesh_test.cpp editor_mesh_edit_test.cpp editor_layout_test.cpp)
 target_link_libraries(prism_editor_tests PRIVATE prism_editor prism_template prism_warnings)
 target_include_directories(prism_editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 prism_link_plugins(prism_editor_tests prism_template)
@@ -65,7 +65,7 @@ else()
 endif()
 
 # 에디터 화면: GPU 없이 ImGui 프레임을 돌려 패널·단축키·팔레트·폼이 에디터 명령으로 이어지는지 본다
-add_executable(prism_editor_ui_tests main.cpp editor_ui_test.cpp editor_ui_panels_test.cpp viewport_test.cpp)
+add_executable(prism_editor_ui_tests main.cpp editor_ui_test.cpp editor_ui_panels_test.cpp editor_ui_mesh_test.cpp viewport_test.cpp)
 target_link_libraries(prism_editor_ui_tests PRIVATE prism_ui prism_template prism_warnings)
 prism_link_plugins(prism_editor_ui_tests prism_template)
 target_include_directories(prism_editor_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

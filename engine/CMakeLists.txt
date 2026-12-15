@@ -40,6 +40,11 @@ add_library(prism_editor STATIC
   src/editor/schema.cpp
   src/editor/scene.cpp
   src/editor/geometry.cpp
+  src/editor/mesh.cpp
+  src/editor/mesh_io.cpp
+  src/editor/editor_asset_commands.cpp
+  src/editor/editor_mesh_commands.cpp
+  src/editor/editor_layout_commands.cpp
   src/editor/editor.cpp
   src/editor/editor_commands.cpp
   src/editor/editor_transform_commands.cpp
@@ -86,7 +91,8 @@ add_library(prism_ui STATIC
   src/ui/editor_ui.cpp
   src/ui/editor_ui_layout.cpp
   src/ui/editor_ui_outliner.cpp
-  src/ui/viewport.cpp)
+  src/ui/viewport.cpp
+  src/ui/viewport_elements.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)
 

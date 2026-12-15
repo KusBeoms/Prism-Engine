@@ -212,6 +212,7 @@ CommandResult Editor::execute(const CommandMeta& m, std::string_view args, std::
     if (b.ok && Json::valid(b.json)) before = Json::parse(b.json);
   }
   CommandResult r = kernel_.commands().call(m.name, args);
+  if (r.ok && depth_ == 1) impl_->run_rules();  // 오토 레이아웃·배열을 같은 되돌리기 칸 안에서 다시 맞춘다
   if (r.ok && !m.undo_read.empty() && !m.undo_write.empty() && txn_) {
     CommandResult a = kernel_.commands().call(m.undo_read, "{}");
     Json after = a.ok && Json::valid(a.json) ? Json::parse(a.json) : Json(nullptr);
@@ -571,6 +572,7 @@ const Json& Editor::settings_schema() {
                            "title": "자동 저장 간격(분, 0이면 끔)"},
       "camera_speed": {"type": "number", "minimum": 0.1, "maximum": 10, "default": 1, "title": "카메라 속도"},
       "show_tooltips": {"type": "boolean", "default": true, "title": "툴팁 보이기"},
+      "import_ask": {"type": "boolean", "default": true, "title": "파일을 끌어 놓으면 가져오기 설정을 먼저 묻기"},
       "ui_scale": {"type": "number", "minimum": 0.5, "maximum": 3, "default": 1, "title": "화면 크기 배율"},
       "snap": {"type": "boolean", "default": false, "title": "스냅 켜기 (Ctrl을 누르는 동안 반대로)"},
       "snap_move": {"type": "number", "minimum": 0, "maximum": 1000, "default": 1, "title": "이동 스냅(m)"},

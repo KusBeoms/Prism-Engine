@@ -150,7 +150,8 @@ void Editor::Impl::register_builtin_components() {
   add("mesh", "메시", "기본 도형과 색", R"J({
     "type":"object","additionalProperties":false,
     "properties":{
-      "shape":{"type":"string","enum":["box","sphere","plane","cylinder","cone"],"default":"box","title":"도형"},
+      "shape":{"type":"string","enum":["box","sphere","plane","cylinder","cone","stairs","ramp"],"default":"box","title":"도형"},
+      "asset":{"type":"string","maxLength":64,"default":"","title":"메시 에셋","x-asset":"mesh"},
       "size":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":3,"maxItems":3,"default":[1,1,1],"title":"크기(m)","x-unit":"length"},
       "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[0.8,0.8,0.8],"title":"색","x-widget":"color"},
       "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"모양 위치(피벗 기준, m)","x-unit":"length"},
@@ -171,6 +172,49 @@ void Editor::Impl::register_builtin_components() {
       "fov":{"type":"number","minimum":10,"maximum":120,"default":60,"title":"시야각(도)"},
       "near":{"type":"number","exclusiveMinimum":0,"default":0.1,"title":"가까운 면(m)"},
       "far":{"type":"number","exclusiveMinimum":0,"default":5000,"title":"먼 면(m)"}
+    }})J");
+  add("layout", "오토 레이아웃", "자식을 한 방향으로 간격을 두고 자동으로 늘어놓는다 (넣고 빼면 다시 자리 잡음)", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "direction":{"type":"string","enum":["x","y","z"],"default":"x","title":"방향 (축)"},
+      "gap":{"type":"number","minimum":0,"maximum":100000,"default":0.5,"title":"간격(m)","x-unit":"length"},
+      "padding":{"type":"number","minimum":0,"maximum":100000,"default":0,"title":"여백(m)","x-unit":"length"},
+      "justify":{"type":"string","enum":["start","center","end"],"default":"start","title":"줄 맞춤 (방향 쪽)"},
+      "align":{"type":"string","enum":["start","center","end"],"default":"center","title":"옆 맞춤 (다른 축)"},
+      "align_y":{"type":"string","enum":["start","center","end","keep"],"default":"start","title":"높이 맞춤 (방향이 y가 아닐 때)"},
+      "reverse":{"type":"boolean","default":false,"title":"거꾸로"},
+      "enabled":{"type":"boolean","default":true,"title":"켜기"}
+    }})J");
+  add("array", "배열", "첫 자식을 원본으로 규칙대로 복제한다 (값을 고치면 다시 만듦, 굽기로 보통 노드로)", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "mode":{"type":"string","enum":["linear","grid","radial","path","scatter"],"default":"linear","title":"방식 (줄·격자·둥글게·경로·흩뿌리기)"},
+      "count":{"type":"integer","minimum":1,"maximum":10000,"default":3,"title":"개수 (줄·둥글게·경로·흩뿌리기)"},
+      "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[2,0,0],"title":"간격 (줄)","x-unit":"length"},
+      "counts":{"type":"array","items":{"type":"integer","minimum":1,"maximum":1000},"minItems":3,"maxItems":3,"default":[3,1,3],"title":"개수 x·y·z (격자)"},
+      "spacing":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[2,2,2],"title":"간격 x·y·z (격자)","x-unit":"length"},
+      "axis":{"type":"string","enum":["x","y","z"],"default":"y","title":"돌리는 축 (둥글게)"},
+      "angle":{"type":"number","minimum":-3600,"maximum":3600,"default":360,"title":"펼칠 각(도, 둥글게)"},
+      "curve":{"type":"integer","minimum":0,"default":0,"title":"곡선 노드 id (경로)"},
+      "step":{"type":"number","minimum":0,"maximum":100000,"default":0,"title":"경로 간격(m, 0이면 개수로 고르게)","x-unit":"length"},
+      "follow":{"type":"boolean","default":true,"title":"곡선 방향으로 돌리기 (경로)"},
+      "area":{"type":"array","items":{"type":"number","minimum":0},"minItems":3,"maxItems":3,"default":[10,0,10],"title":"영역 가로·높이·세로 (흩뿌리기)","x-unit":"length"},
+      "density":{"type":"number","minimum":0,"maximum":100,"default":0,"title":"밀도(㎡당, 0이면 개수, 흩뿌리기)"},
+      "seed":{"type":"integer","minimum":0,"maximum":2147483647,"default":1,"title":"씨앗 (흩뿌리기)"},
+      "rotate_jitter":{"type":"number","minimum":0,"maximum":180,"default":180,"title":"회전 흔들기(도, 흩뿌리기)"},
+      "scale_jitter":{"type":"number","minimum":0,"maximum":0.95,"default":0.2,"title":"크기 흔들기 (흩뿌리기)"},
+      "built":{"type":"string","default":"","title":"만든 때의 값","x-hidden":true}
+    }})J");
+  add("array_item", "배열 복제본", "배열이 만든 복제본 (배열 값을 고치면 다시 만들어진다)", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{"index":{"type":"integer","minimum":0,"default":0,"title":"번호"}}})J");
+  add("curve", "곡선", "점을 잇는 곡선 (배열 경로, 도로 등). 점은 노드 안 좌표", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "points":{"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"minItems":2,"maxItems":10000,
+                "default":[[0,0,0],[5,0,0],[10,0,5]],"title":"점","x-unit":"length"},
+      "closed":{"type":"boolean","default":false,"title":"닫힌 곡선"},
+      "smooth":{"type":"boolean","default":true,"title":"부드럽게 (캣멀롬)"}
     }})J");
   add("tag", "태그", "찾기와 묶기에 쓰는 이름표", R"J({
     "type":"object","additionalProperties":false,
@@ -297,7 +341,7 @@ void Editor::Impl::register_commands() {
       R"J({"type":"object","title":"노드 만들기","x-context":["scene"],"additionalProperties":false,
           "properties":{
             "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
-            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","light","camera"],"default":"box","title":"종류"},
+            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","curve"],"default":"box","title":"종류"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"위치"},
             "components":{"type":"object","title":"더 넣을 컴포넌트"},
@@ -306,16 +350,28 @@ void Editor::Impl::register_commands() {
         const std::string shape = a.str("shape", "box");
         static const std::map<std::string, std::string> kNames = {
             {"empty", "빈 노드"}, {"box", "상자"},   {"sphere", "구"},     {"plane", "판"},
-            {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"light", "광원"}, {"camera", "카메라"}};
+            {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"stairs", "계단"}, {"ramp", "경사로"},
+            {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"}, {"curve", "곡선"}};
         Json comps = Json::object();
         Json tr = schema_defaults(E.component_types_.at("transform").schema);
         if (a["position"].is_arr()) tr.set("position", a["position"]);
         comps.set("transform", std::move(tr));
         if (shape == "light") comps.set("light", schema_defaults(E.component_types_.at("light").schema));
         else if (shape == "camera") comps.set("camera", schema_defaults(E.component_types_.at("camera").schema));
+        else if (shape == "curve") comps.set("curve", schema_defaults(E.component_types_.at("curve").schema));
         else if (shape != "empty") {
           Json m = schema_defaults(E.component_types_.at("mesh").schema);
-          m.set("shape", shape);
+          m.set("shape", shape == "block" ? "box" : shape);
+          if (shape == "block") {  // 레벨 스케치용: 회색, '블록' 태그 (나중에 진짜 에셋으로 바꾼다)
+            static constexpr double kGray[3] = {0.45, 0.45, 0.47}, kSize[3] = {2.0, 2.0, 2.0};
+            m.set("color", Json::numbers(std::begin(kGray), std::end(kGray)));
+            m.set("size", Json::numbers(std::begin(kSize), std::end(kSize)));
+            Json t = schema_defaults(E.component_types_.at("tag").schema);
+            Json tags = Json::array();
+            tags.push("블록");
+            t.set("tags", tags);
+            comps.set("tag", std::move(t));
+          }
           comps.set("mesh", std::move(m));
         }
         if (const Json& extra = a["components"]; extra.is_obj()) {
@@ -1328,6 +1384,9 @@ void Editor::Impl::register_commands() {
   register_transform_commands();
   register_file_commands();
   register_outliner_commands();
+  register_asset_commands();
+  register_mesh_commands();
+  register_layout_commands();
 }
 
 // ---------------- 도움말 글 ----------------

@@ -33,6 +33,12 @@ struct FieldEvents {
   bool deactivated = false;  // 이 프레임에 입력을 놓음
 };
 FieldEvents schema_field(const char* label, const Json& schema, Json& value, bool mixed = false);
+// 파일 고르기 창: 앱이 채운다 (네이티브는 SDL 창, 웹은 <input type=file>로 받아 메모리 파일에 둔다).
+// save가 참이면 저장할 이름을 고른다. done(경로)은 나중에, 다른 스레드에서 불려도 된다. 고르지 않으면 빈 글.
+// 스키마에서 "x-widget":"file"인 글 칸 옆에 "찾기" 단추가 생긴다 ("x-save":true면 저장 창).
+using FileDialog = std::function<void(bool save, const std::string& current, std::function<void(std::string)> done)>;
+void set_file_dialog(FileDialog dialog);
+bool has_file_dialog();
 // 객체 스키마의 모든 칸 (명령 인자 폼, 설정)
 bool schema_form(const Json& schema, Json& value, std::map<std::string, std::vector<editor::SchemaIssue>>* issues = nullptr);
 
@@ -126,6 +132,11 @@ public:
   bool recovery_prompt() const { return recovery_prompt_; }
   // 저장 폴더가 늦게 열렸을 때(웹의 IndexedDB): 설정의 배치를 다시 읽고 복구할 작업을 다시 묻는다.
   void storage_ready();
+  // 명령 인자 폼을 연다 (args로 칸을 미리 채운다)
+  void open_form(const std::string& command, const Json& args);
+  // 파일을 화면에 끌어 놓았다: 모델이면 가져오기(설정의 import_ask면 폼을 먼저), 씬 파일이면 열기.
+  // point는 놓은 자리의 3D 점(3D 뷰 밖이면 없음).
+  void drop_file(const std::string& path, const std::optional<DVec3>& point);
   void answer_recovery(int choice);
 
   // 테스트가 보는 상태

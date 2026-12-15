@@ -34,6 +34,7 @@ private:
   struct Shape {
     gpu::BufferHandle vertices;
     uint32_t count = 0;
+    bool vertex_colors = false;  // 메시 에셋: 재질·정점색을 쓴다
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
 

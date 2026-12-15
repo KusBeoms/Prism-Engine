@@ -1,5 +1,8 @@
 #include "prism/editor/geometry.hpp"
 
+#include "prism/editor/mesh.hpp"
+
+#include <algorithm>
 #include <cmath>
 #include <map>
 
@@ -96,6 +99,66 @@ Primitive make_round(double top_r, double bottom_r) {
   return b.done();
 }
 
+// 계단: 단위 상자 안에서 -z 쪽으로 올라간다 (6단)
+Primitive make_stairs() {
+  Builder b;
+  const int n = 6;
+  for (int i = 0; i < n; ++i) {
+    const double z1 = 0.5 - double(i) / n, z0 = 0.5 - double(i + 1) / n, y1 = -0.5 + double(i + 1) / n;
+    const double x0 = -0.5, x1 = 0.5, y0 = -0.5;
+    const DVec3 c[8] = {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0},
+                        {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
+    b.quad(c[4], c[5], c[6], c[7]);  // +z (디딤판 앞)
+    if (i == n - 1) b.quad(c[1], c[0], c[3], c[2]);  // 맨 뒤
+    b.quad(c[5], c[1], c[2], c[6]);  // +x
+    b.quad(c[0], c[4], c[7], c[3]);  // -x
+    b.quad(c[3], c[7], c[6], c[2]);  // 위
+    b.quad(c[0], c[1], c[5], c[4]);  // 아래
+  }
+  return b.done();
+}
+
+// 경사로: 바닥과 -z 쪽 벽, +z 아래에서 -z 위로 오르는 비탈
+Primitive make_ramp() {
+  Builder b;
+  const double h = 0.5;
+  const DVec3 a{-h, -h, h}, bb{h, -h, h}, c{h, -h, -h}, d{-h, -h, -h}, e{h, h, -h}, f{-h, h, -h};
+  b.quad(d, c, bb, a);  // 아래
+  b.quad(c, d, f, e);   // 뒤(-z)
+  b.quad(a, bb, e, f);  // 비탈
+  b.tri(bb, c, e);      // +x
+  b.tri(a, f, d);       // -x
+  return b.done();
+}
+
+// 메시 에셋을 삼각형 목록으로 (재질 색을 정점색으로)
+const Primitive* asset_primitive(std::string_view id) {
+  static std::map<std::string, Primitive, std::less<>> cache;
+  if (auto it = cache.find(id); it != cache.end()) return &it->second;
+  const MeshAsset* a = mesh_store().resolve(id);
+  if (!a) return nullptr;
+  Builder bld;
+  const MeshData& m = a->data;
+  for (const MeshData::Sub& s : m.subs) {
+    const auto col = s.material < m.materials.size() ? m.materials[s.material].color : std::array<float, 3>{0.8f, 0.8f, 0.8f};
+    const DVec3 c{col[0], col[1], col[2]};
+    for (uint32_t i = 0; i + 2 < s.count; i += 3) {
+      DVec3 p[3], n[3], vc[3] = {c, c, c};
+      for (uint32_t k = 0; k < 3; ++k) {
+        const uint32_t v = m.indices[s.first + i + k];
+        if (v < m.colors.size()) vc[k] = xf::mul(c, DVec3{m.colors[v][0], m.colors[v][1], m.colors[v][2]});
+        p[k] = {m.positions[v][0], m.positions[v][1], m.positions[v][2]};
+        n[k] = v < m.normals.size() ? DVec3{m.normals[v][0], m.normals[v][1], m.normals[v][2]} : DVec3{0, 1, 0};
+      }
+      bld.tri(p[0], p[1], p[2], n[0], n[1], n[2]);
+      bld.p.colors.insert(bld.p.colors.end(), {vc[0], vc[1], vc[2]});
+    }
+  }
+  Primitive prim = bld.done();
+  if (prim.positions.empty()) prim.bounds.add({0, 0, 0});
+  return &cache.emplace(std::string(id), std::move(prim)).first->second;
+}
+
 // 광원 아이콘: 팔면체
 Primitive make_octa() {
   Builder b;
@@ -144,6 +207,8 @@ Json json_of(DVec3 v) {
 }  // namespace
 
 const Primitive& primitive(std::string_view shape) {
+  if (shape.starts_with("asset:"))
+    if (const Primitive* p = asset_primitive(shape.substr(6))) return *p;
   static const std::map<std::string, Primitive, std::less<>> kAll = [] {
     std::map<std::string, Primitive, std::less<>> m;
     m.emplace("box", make_box());
@@ -151,6 +216,8 @@ const Primitive& primitive(std::string_view shape) {
     m.emplace("sphere", make_sphere());
     m.emplace("cylinder", make_round(0.5, 0.5));
     m.emplace("cone", make_round(0.0, 0.5));
+    m.emplace("stairs", make_stairs());
+    m.emplace("ramp", make_ramp());
     m.emplace("light", make_octa());
     m.emplace("camera", make_camera());
     return m;
@@ -186,7 +253,10 @@ xf::Affine node_world(const Scene& scene, NodeId id) {
 
 std::string node_shape(const Node& node) {
   const Json& m = node.components["mesh"];
-  if (m.is_obj()) return m.str("shape", "box");
+  if (m.is_obj()) {
+    if (const std::string asset = m.str("asset"); !asset.empty()) return "asset:" + asset;
+    return m.str("shape", "box");
+  }
   if (node.components.has("light")) return "light";
   if (node.components.has("camera")) return "camera";
   return {};
@@ -209,8 +279,47 @@ xf::Affine shape_local(const Node& node) {
   return a;
 }
 
+// 곡선 점 (노드 안 좌표). smooth면 캣멀롬으로 잘게 나눈다.
+std::vector<DVec3> curve_points(const Node& c) {
+  const Json& cv = c.components["curve"];
+  std::vector<DVec3> p;
+  for (auto& q : cv["points"].is_arr() ? cv["points"].arr() : Json::Array{})
+    if (q.is_arr() && q.size() == 3) p.push_back({q[0].as_num(), q[1].as_num(), q[2].as_num()});
+  const bool closed = cv.flag("closed", false);
+  if (p.size() < 2 || !cv.flag("smooth", true)) {
+    if (closed && p.size() > 2) p.push_back(p.front());
+    return p;
+  }
+  const size_t n = p.size();
+  auto at = [&](long i) -> DVec3 {
+    if (closed) return p[size_t((i % long(n) + long(n)) % long(n))];
+    return p[size_t(std::clamp(i, 0L, long(n) - 1))];
+  };
+  std::vector<DVec3> out;
+  const long segs = closed ? long(n) : long(n) - 1;
+  constexpr int kSub = 8;
+  for (long i = 0; i < segs; ++i) {
+    const DVec3 p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    for (int k = 0; k < kSub; ++k) {
+      const double t = double(k) / kSub, t2 = t * t, t3 = t2 * t;
+      out.push_back((p1 * 2.0 + (p2 - p0) * t + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2 + (p1 * 3.0 - p0 - p2 * 3.0 + p3) * t3) * 0.5);
+    }
+  }
+  out.push_back(closed ? p.front() : p.back());
+  return out;
+}
+
 xf::Box node_local_bounds(const Node& node) {
   const std::string shape = node_shape(node);
+  if (shape.empty() && node.components["curve"].is_obj()) {
+    Box b;
+    for (DVec3 p : curve_points(node)) b.add(p);
+    if (!b.empty()) {
+      b.add(b.lo - DVec3{0.15, 0.15, 0.15});
+      b.add(b.hi + DVec3{0.15, 0.15, 0.15});
+      return b;
+    }
+  }
   if (shape.empty()) {
     Box b;
     b.add({-0.15, -0.15, -0.15});
@@ -235,6 +344,23 @@ Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const 
     const double t_box = xf::ray_obb(ray, world, local);
     if (t_box < 0 || (best.id && t_box > best.t)) continue;
     const std::string shape = node_shape(node);
+    if (shape.empty() && node.components["curve"].is_obj()) {
+      // 곡선: 선분에서 0.3m 안을 지나면 고른다
+      const auto pts = curve_points(node);
+      for (size_t i = 1; i < pts.size(); ++i) {
+        const DVec3 a = world.point(pts[i - 1]), b = world.point(pts[i]);
+        const DVec3 u = b - a, w0 = ray.origin - a;
+        const double A = xf::dot(u, u), B = xf::dot(u, ray.dir), D = xf::dot(u, w0), E = xf::dot(ray.dir, w0);
+        const double den = A - B * B;
+        double s = den > 1e-12 ? std::clamp((D - B * E) / den, 0.0, 1.0) : 0.0;
+        if (A <= 1e-12) s = 0;
+        const DVec3 q = a + u * s;
+        const double t = xf::dot(q - ray.origin, ray.dir);
+        if (t < 0 || xf::length(ray.at(t) - q) > 0.3 || (best.id && t > best.t)) continue;
+        best = {id, t, ray.at(t), -ray.dir};
+      }
+      continue;
+    }
     if (!node.components["mesh"].is_obj()) {
       // 광원·카메라·빈 노드: 상자에 맞으면 고른다. 법선은 상자 면 대신 광선 반대쪽
       best = {id, t_box, ray.at(t_box), -ray.dir};

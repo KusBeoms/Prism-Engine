@@ -15,6 +15,7 @@
 #include <sstream>
 
 #include "editor_impl.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
 
@@ -225,6 +226,7 @@ void Editor::use_data_dir(const std::string& dir) {
   fs::create_directories(dir, ec);
   set_settings_path((fs::path(dir) / "settings.json").string());
   set_data_dir(dir);
+  mesh_store().add_folder((fs::path(dir) / "assets").string());
 }
 bool Editor::recovery_available() const { return impl_->recovery; }
 
@@ -381,6 +383,7 @@ void Editor::Impl::register_file_commands() {
     Json r;
     std::string error = save_to(name, path, &r);
     if (!error.empty()) return err(error);
+    store_assets_near(name, path);
     // 저장했으면 복구 파일은 필요 없다 (다른 씬도 다 저장됐을 때)
     bool any = false;
     for (auto& n : E.scene_order_) any = any || E.scene_dirty(n);
@@ -420,6 +423,7 @@ void Editor::Impl::register_file_commands() {
             r.set("already_open", true);
             return ok(std::move(r));
           }
+        use_assets_near(path);
         Json scene;
         int from = 0;
         std::string error, text;

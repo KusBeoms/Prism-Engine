@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 #include "image.hpp"
@@ -59,6 +60,13 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     return screenshot(w, h, path, err);
   };
   return true;
+}
+
+void EditorView::drop_file(const std::string& path, float x, float y) {
+  if (!ui_ || !viewport_) return;
+  std::optional<DVec3> point;
+  if (viewport_->view().contains(x, y)) point = viewport_->surface_at(x, y, {}).point;
+  ui_->drop_file(path, point);
 }
 
 void EditorView::begin_frame(float width, float height, float pixel_ratio, float dt) {
