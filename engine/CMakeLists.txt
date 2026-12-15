@@ -35,6 +35,19 @@ else()
   target_compile_options(prism_city PRIVATE -ffp-contract=off)
 endif()
 
+# editor: 에디터 코어(씬 노드, 실행 취소 기록, 명령 검사, MCP 규칙). 화면 없이도 돈다.
+add_library(prism_editor STATIC
+  src/editor/schema.cpp
+  src/editor/scene.cpp
+  src/editor/editor.cpp
+  src/editor/editor_commands.cpp
+  src/editor/mcp_server.cpp)
+target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(prism_editor PUBLIC prism_kernel prism_city PRIVATE prism_warnings)
+if(NOT EMSCRIPTEN AND NOT WIN32)
+  target_compile_definitions(prism_editor PRIVATE PRISM_HAS_DLOPEN=1)
+endif()
+
 # GPU 층 (RHI). 헤더만 담은 API 타깃과 백엔드 구현.
 add_library(prism_gpu_api INTERFACE)
 target_include_directories(prism_gpu_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -59,7 +72,11 @@ prism_add_shaders(prism_shaders SHADERS
   triangle=shaders/triangle.wgsl
   mesh=shaders/mesh.wgsl)
 
+# 플러그인 틀 (plugin.scaffold가 복사한다). 테스트와 prism_mcp에 붙여 늘 빌드되는지 본다.
+add_subdirectory(plugins/_template)
+
 add_subdirectory(apps/common)
 add_subdirectory(apps/triangle)
 add_subdirectory(apps/scene)
 add_subdirectory(apps/viewer)
+add_subdirectory(apps/mcp)

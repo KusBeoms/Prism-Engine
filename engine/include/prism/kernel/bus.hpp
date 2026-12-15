@@ -19,7 +19,9 @@ public:
   uint32_t topic(std::string_view name);
   std::string_view topic_name(uint32_t id) const;
 
-  int subscribe(uint32_t topic, PrismTopicFn fn, void* user);
+  // owner가 있으면 unsubscribe_owner로 한 번에 뗄 수 있다(플러그인을 끄거나 다시 불러올 때).
+  int subscribe(uint32_t topic, PrismTopicFn fn, void* user, const void* owner = nullptr);
+  void unsubscribe_owner(const void* owner);
   void publish(uint32_t topic, const void* msg, uint32_t size);
   // 쌓인 메시지를 전달하고 버퍼를 비운다. 전달 중에 publish된 메시지는 다음 dispatch로 간다.
   // 전달한 메시지 수를 돌려준다.
@@ -30,6 +32,7 @@ private:
   struct Sub {
     PrismTopicFn fn;
     void* user;
+    const void* owner;
   };
   struct Pending {
     uint32_t topic;

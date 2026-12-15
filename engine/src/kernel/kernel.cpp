@@ -45,6 +45,11 @@ Kernel::~Kernel() {
 
 void Kernel::frame() { bus_.dispatch(); }
 
+CommandResult Kernel::call(std::string_view name, std::string_view args_json, std::string_view origin) {
+  if (router_) return router_(name, args_json, origin);
+  return commands_.call(name, args_json);
+}
+
 Kernel* Kernel::current() { return g_current; }
 
 }  // namespace prism
@@ -60,9 +65,13 @@ char* dup(const std::string& s) {
 }  // namespace
 
 extern "C" char* prism_command_call(const char* name, const char* args_json) {
+  return prism_command_call_as(name, args_json, "api");
+}
+
+extern "C" char* prism_command_call_as(const char* name, const char* args_json, const char* origin) {
   prism::Kernel* k = prism::Kernel::current();
   if (!k) return dup("{\"ok\":false,\"error\":\"no kernel\"}");
-  prism::CommandResult r = k->commands().call(name ? name : "", args_json ? args_json : "{}");
+  prism::CommandResult r = k->call(name ? name : "", args_json && *args_json ? args_json : "{}", origin ? origin : "api");
   if (r.ok) return dup("{\"ok\":true,\"result\":" + r.json + "}");
   return dup("{\"ok\":false,\"error\":" + prism::json_quote(r.error) + "}");
 }

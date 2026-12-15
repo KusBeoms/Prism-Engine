@@ -21,7 +21,7 @@ extern "C" {
 /* 구조체 배치가 바뀌면 올린다. 로더는 같은 값만 받는다. */
 #define PRISM_PLUGIN_ABI_V1 1u
 /* 호스트 API에 함수가 더해지면 올린다. 플러그인은 자기가 아는 값 이하를 요구한다. */
-#define PRISM_ENGINE_API_VERSION 1u
+#define PRISM_ENGINE_API_VERSION 2u
 
 typedef enum PrismLogLevel {
   PRISM_LOG_DEBUG = 0,
@@ -64,6 +64,13 @@ typedef struct PrismHostApiV1 {
   int32_t (*subscribe)(void* host, uint32_t topic, PrismTopicFn fn, void* user);
   /* 메시지를 복사해 이번 프레임 버퍼에 쌓는다. */
   void (*publish)(void* host, uint32_t topic, const void* msg, uint32_t size);
+
+  /* 엔진 API 2부터. struct_size로 있는지 확인한다.
+   * 다시 불러오기(핫 리로드)를 넘어 남는 플러그인별 저장 칸. shutdown에서 state_put으로 넣고,
+   * 다음 register_plugin에서 state_get으로 꺼낸다. 값은 아무 UTF-8 문자열(보통 JSON).
+   * state_get이 돌려준 포인터는 다음 state_put 전까지만 유효하다. 없으면 NULL. */
+  void (*state_put)(void* host, const char* key, const char* value);
+  const char* (*state_get)(void* host, const char* key);
 } PrismHostApiV1;
 
 typedef struct PrismPluginV1 {
@@ -105,7 +112,10 @@ typedef const PrismPluginV1* (*PrismPluginEntryFn)(void);
 /* 명령을 부르고 결과 JSON을 돌려준다. {"ok":true,"result":...} 또는 {"ok":false,"error":"..."}.
  * 돌려준 문자열은 prism_string_free로 푼다. */
 char* prism_command_call(const char* name, const char* args_json);
-/* 등록된 명령 목록 JSON: [{"name","description","schema"}...] */
+/* 누가 부르는지(origin: "editor", "mcp", "script", "api")를 밝혀 부른다. 에디터 코어가 있으면
+ * 실행 취소 기록, MCP 읽기 전용·승인 같은 규칙이 origin을 보고 정해진다. prism_command_call은 "api"다. */
+char* prism_command_call_as(const char* name, const char* args_json, const char* origin);
+/* 등록된 명령 목록 JSON 배열(ok로 감싸지 않는다): [{"name","tool","description","plugin","schema"}...] */
 char* prism_command_list(void);
 void prism_string_free(char* s);
 

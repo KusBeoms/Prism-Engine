@@ -1,0 +1,1366 @@
+// 에디터 코어 명령. 이름·스키마·실행 취소 규칙은 에디터 화면과 MCP가 똑같이 쓴다.
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <sstream>
+
+#include "editor_impl.hpp"
+
+namespace prism::editor {
+namespace {
+
+using Out = Editor::Impl::Out;
+
+Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
+Out err(std::string why) { return {false, nullptr, std::move(why)}; }
+
+int32_t trampoline(void* user, const char* args, PrismCommandCtx* ctx) {
+  auto* h = static_cast<Editor::Impl::Handler*>(user);
+  const std::string text = args && *args ? args : "{}";
+  Json a = Json::valid(text) ? Json::parse(text) : Json::object();
+  if (!a.is_obj()) a = Json::object();
+  Out o = h->fn(a);
+  if (!o.ok) {
+    detail::command_error(ctx, o.error.c_str());
+    return 1;
+  }
+  detail::command_result(ctx, o.value.stringify().c_str());
+  return 0;
+}
+
+Json ids_json(const std::vector<NodeId>& ids) {
+  Json a = Json::array();
+  for (NodeId id : ids) a.push(double(id));
+  return a;
+}
+
+std::string lower(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+  return s;
+}
+
+// 팔레트 찾기 점수: 0이면 안 맞음. 앞부분 일치 > 단어 시작 > 들어 있음 > 글자 순서대로
+int match_score(const std::string& text, const std::string& query) {
+  if (query.empty()) return 1;
+  const std::string t = lower(text), q = lower(query);
+  if (t.rfind(q, 0) == 0) return 1000 - int(t.size());
+  const size_t at = t.find(q);
+  if (at != std::string::npos) {
+    const bool word = at > 0 && (t[at - 1] == ' ' || t[at - 1] == '.' || t[at - 1] == '_');
+    return (word ? 800 : 600) - int(at);
+  }
+  // 글자 순서대로 (UTF-8 바이트 단위로도 한글 음절 순서가 지켜진다)
+  size_t j = 0;
+  for (size_t i = 0; i < t.size() && j < q.size(); ++i)
+    if (t[i] == q[j]) ++j;
+  return j == q.size() ? 200 - int(t.size()) : 0;
+}
+
+
+}  // namespace
+
+std::vector<NodeId> Editor::Impl::ids_or_selection(const Json& a, const char* key) const {
+  std::vector<NodeId> out;
+  Scene& sc = ed.scene();
+  if (const Json& ids = a[key]; ids.is_arr()) {
+    for (auto& x : ids.arr())
+      if (x.is_num() && sc.has(NodeId(x.as_num()))) out.push_back(NodeId(x.as_num()));
+    return out;
+  }
+  for (NodeId id : ed.selection_)
+    if (sc.has(id)) out.push_back(id);
+  return out;
+}
+
+void Editor::Impl::def(const char* name, const char* description, const char* schema, Fn fn) {
+  auto h = std::make_unique<Handler>(Handler{&ed, std::move(fn)});
+  PrismCommandDesc d{name, description, schema, trampoline, h.get()};
+  if (ed.kernel_.commands().add(d, "prism.editor") == 0) handlers.push_back(std::move(h));
+}
+
+void Editor::Impl::replace_scene(const std::string& name, const Json& j) {
+  auto& scenes = ed.scenes_;
+  auto& order = ed.scene_order_;
+  if (j.is_null()) {
+    scenes.erase(name);
+    std::erase(order, name);
+    if (ed.active_ == name) {
+      if (order.empty()) {
+        auto s = std::make_unique<Scene>("씬 1");
+        s->set_recorder(&recorder);
+        order.push_back(s->name());
+        scenes.emplace(s->name(), std::move(s));
+      }
+      ed.active_ = order.front();
+      ed.selection_.clear();
+    }
+    return;
+  }
+  auto s = std::make_unique<Scene>(Scene::from_json(j));
+  s->set_recorder(&recorder);
+  if (!scenes.count(name)) order.push_back(name);
+  scenes[name] = std::move(s);
+}
+
+bool Editor::Impl::create_scene(const std::string& name) {
+  if (ed.scenes_.count(name)) return false;
+  if (ed.txn_) {
+    SceneDelta& d = delta_for(name);
+    if (!d.whole) {
+      d.whole = true;
+      d.whole_before = nullptr;
+    }
+  }
+  auto s = std::make_unique<Scene>(name);
+  s->set_recorder(&recorder);
+  ed.scene_order_.push_back(name);
+  ed.scenes_.emplace(name, std::move(s));
+  return true;
+}
+
+bool Editor::Impl::remove_scene(const std::string& name) {
+  Scene* s = ed.scene(name);
+  if (!s) return false;
+  if (ed.txn_) {
+    SceneDelta& d = delta_for(name);
+    if (!d.whole) {
+      d.whole = true;
+      d.whole_before = s->to_json();
+    }
+  }
+  replace_scene(name, nullptr);
+  return true;
+}
+
+void Editor::Impl::register_builtin_components() {
+  auto add = [&](const char* name, const char* title, const char* description, const char* schema) {
+    ed.add_component_type({name, title, description, Json::parse(schema), "prism.editor"});
+  };
+  add("transform", "변형", "위치(m), 회전(도, XYZ 순서), 크기", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"위치","x-unit":"length"},
+      "rotation":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"회전(도)"},
+      "scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":3,"maxItems":3,"default":[1,1,1],"title":"크기"}
+    }})J");
+  add("mesh", "메시", "기본 도형과 색", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "shape":{"type":"string","enum":["box","sphere","plane","cylinder","cone"],"default":"box","title":"도형"},
+      "size":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":3,"maxItems":3,"default":[1,1,1],"title":"크기(m)","x-unit":"length"},
+      "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[0.8,0.8,0.8],"title":"색","x-widget":"color"},
+      "cast_shadow":{"type":"boolean","default":true,"title":"그림자 드리우기"}
+    }})J");
+  add("light", "광원", "점·스포트·방향 광원", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "type":{"type":"string","enum":["point","spot","directional"],"default":"point","title":"종류"},
+      "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[1,0.95,0.85],"title":"색","x-widget":"color"},
+      "intensity":{"type":"number","minimum":0,"maximum":100000,"default":800,"title":"세기(lm)"},
+      "range":{"type":"number","exclusiveMinimum":0,"maximum":10000,"default":20,"title":"닿는 거리(m)","x-unit":"length"},
+      "cone_deg":{"type":"number","minimum":1,"maximum":179,"default":45,"title":"스포트 각(도)"}
+    }})J");
+  add("camera", "카메라", "원근 카메라", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "fov":{"type":"number","minimum":10,"maximum":120,"default":60,"title":"시야각(도)"},
+      "near":{"type":"number","exclusiveMinimum":0,"default":0.1,"title":"가까운 면(m)"},
+      "far":{"type":"number","exclusiveMinimum":0,"default":5000,"title":"먼 면(m)"}
+    }})J");
+  add("tag", "태그", "찾기와 묶기에 쓰는 이름표", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "tags":{"type":"array","items":{"type":"string","minLength":1,"maxLength":40},"default":[],"title":"태그"},
+      "note":{"type":"string","maxLength":2000,"default":"","title":"메모"}
+    }})J");
+}
+
+void Editor::Impl::register_commands() {
+  Editor& E = ed;
+  default_keys = {
+      {"edit.undo", {"Ctrl+Z"}},          {"edit.redo", {"Ctrl+Shift+Z", "Ctrl+Y"}},
+      {"scene.duplicate", {"Ctrl+D"}},    {"scene.delete", {"Delete", "Backspace"}},
+      {"scene.copy", {"Ctrl+C"}},         {"scene.paste", {"Ctrl+V"}},
+      {"ui.palette", {"Ctrl+K"}},         {"ui.help", {"F1"}},
+      {"selection.clear", {"Escape"}},
+  };
+
+  // ---------------- 씬 ----------------
+  def("scene.list", "씬 목록과 각 씬의 노드 수, 지금 연 씬",
+      R"J({"type":"object","title":"씬 목록","x-readonly":true,"additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json list = Json::array();
+        for (auto& n : E.scene_order_) {
+          Json s = Json::object();
+          s.set("name", n);
+          s.set("nodes", double(E.scene(n)->size()));
+          s.set("active", n == E.active_);
+          list.push(std::move(s));
+        }
+        Json r = Json::object();
+        r.set("scenes", std::move(list));
+        r.set("active", E.active_);
+        return ok(std::move(r));
+      });
+
+  def("scene.new", "새 빈 씬을 만들고 연다",
+      R"J({"type":"object","title":"새 씬","x-group":"scene","additionalProperties":false,"required":["name"],
+          "properties":{"name":{"type":"string","minLength":1,"maxLength":80,"title":"씬 이름"}}})J",
+      [this, &E](const Json& a) {
+        const std::string name = a.str("name");
+        if (!create_scene(name)) return err("이미 있는 씬: " + name);
+        E.active_ = name;
+        E.selection_.clear();
+        E.set_label("새 씬: " + name);
+        Json r = Json::object();
+        r.set("name", name);
+        return ok(std::move(r));
+      });
+
+  def("scene.remove", "씬을 지운다(되돌리기 가능). 마지막 씬은 지울 수 없다",
+      R"J({"type":"object","title":"씬 지우기","additionalProperties":false,"required":["name"],
+          "properties":{"name":{"type":"string","minLength":1,"title":"씬 이름"}}})J",
+      [this, &E](const Json& a) {
+        const std::string name = a.str("name");
+        if (!E.scene(name)) return err("없는 씬: " + name);
+        if (E.scene_order_.size() == 1) return err("마지막 씬은 지울 수 없음");
+        remove_scene(name);
+        E.set_label("씬 지우기: " + name);
+        return ok();
+      });
+
+  def("scene.open", "다른 씬으로 바꿔 연다",
+      R"J({"type":"object","title":"씬 열기","x-history":false,"additionalProperties":false,"required":["name"],
+          "properties":{"name":{"type":"string","minLength":1,"title":"씬 이름"}}})J",
+      [&E](const Json& a) {
+        const std::string name = a.str("name");
+        if (!E.scene(name)) return err("없는 씬: " + name);
+        if (E.active_ != name) {
+          E.active_ = name;
+          E.selection_.clear();
+        }
+        Json r = Json::object();
+        r.set("active", name);
+        return ok(std::move(r));
+      });
+
+  def("scene.tree", "씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식",
+      R"J({"type":"object","title":"노드 나무","x-readonly":true,"additionalProperties":false,
+          "properties":{"scene":{"type":"string","title":"씬 이름(없으면 지금 씬)"},
+                        "depth":{"type":"integer","minimum":1,"maximum":64,"default":64,"title":"깊이"}}})J",
+      [&E](const Json& a) {
+        Scene* sc = a.has("scene") ? E.scene(a.str("scene")) : &E.scene();
+        if (!sc) return err("없는 씬: " + a.str("scene"));
+        const int depth = int(a.num("depth", 64));
+        std::function<Json(NodeId, int)> walk = [&](NodeId id, int d) {
+          const Node* n = sc->get(id);
+          Json j = Json::object();
+          j.set("id", double(id));
+          j.set("name", n->name);
+          Json comps = Json::array();
+          for (auto& [k, v] : n->components.obj()) comps.push(k);
+          j.set("components", std::move(comps));
+          Json ch = Json::array();
+          if (d < depth)
+            for (NodeId c : n->children) ch.push(walk(c, d + 1));
+          else if (!n->children.empty())
+            j.set("more", double(n->children.size()));
+          j.set("children", std::move(ch));
+          return j;
+        };
+        Json roots = Json::array();
+        for (NodeId id : sc->roots()) roots.push(walk(id, 1));
+        Json r = Json::object();
+        r.set("scene", sc->name());
+        r.set("nodes", std::move(roots));
+        return ok(std::move(r));
+      });
+
+  def("scene.node", "노드 하나의 모든 값(이름, 부모, 자식, 컴포넌트)",
+      R"J({"type":"object","title":"노드 보기","x-readonly":true,"additionalProperties":false,"required":["id"],
+          "properties":{"id":{"type":"integer","minimum":1,"title":"노드 id"},"scene":{"type":"string"}}})J",
+      [&E](const Json& a) {
+        Scene* sc = a.has("scene") ? E.scene(a.str("scene")) : &E.scene();
+        if (!sc) return err("없는 씬");
+        Json n = sc->node_json(NodeId(a.num("id", 0)));
+        if (n.is_null()) return err("없는 노드: " + std::to_string(NodeId(a.num("id", 0))));
+        return ok(std::move(n));
+      });
+
+  def("scene.create", "노드를 만든다. shape로 기본 도형·광원·카메라를 고르고, 만든 노드를 고른다",
+      R"J({"type":"object","title":"노드 만들기","x-context":["scene"],"additionalProperties":false,
+          "properties":{
+            "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
+            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","light","camera"],"default":"box","title":"종류"},
+            "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
+            "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"위치"},
+            "components":{"type":"object","title":"더 넣을 컴포넌트"},
+            "select":{"type":"boolean","default":true,"title":"만든 뒤 고르기"}}})J",
+      [&E](const Json& a) {
+        const std::string shape = a.str("shape", "box");
+        static const std::map<std::string, std::string> kNames = {
+            {"empty", "빈 노드"}, {"box", "상자"},   {"sphere", "구"},     {"plane", "판"},
+            {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"light", "광원"}, {"camera", "카메라"}};
+        Json comps = Json::object();
+        Json tr = schema_defaults(E.component_types_.at("transform").schema);
+        if (a["position"].is_arr()) tr.set("position", a["position"]);
+        comps.set("transform", std::move(tr));
+        if (shape == "light") comps.set("light", schema_defaults(E.component_types_.at("light").schema));
+        else if (shape == "camera") comps.set("camera", schema_defaults(E.component_types_.at("camera").schema));
+        else if (shape != "empty") {
+          Json m = schema_defaults(E.component_types_.at("mesh").schema);
+          m.set("shape", shape);
+          comps.set("mesh", std::move(m));
+        }
+        if (const Json& extra = a["components"]; extra.is_obj()) {
+          for (auto& [k, v] : extra.obj()) {
+            auto it = E.component_types_.find(k);
+            if (it != E.component_types_.end()) {
+              Json merged = comps.has(k) ? comps[k] : schema_defaults(it->second.schema);
+              if (v.is_obj())
+                for (auto& [pk, pv] : v.obj()) merged.set(pk, pv);
+              if (auto issues = check_schema(it->second.schema, merged); !issues.empty())
+                return err(k + ": " + issues_text(issues));
+              comps.set(k, std::move(merged));
+            } else {
+              comps.set(k, v);
+            }
+          }
+        }
+        const NodeId parent = NodeId(a.num("parent", 0));
+        if (parent && !E.scene().has(parent)) return err("없는 부모: " + std::to_string(parent));
+        const std::string name = a.str("name", kNames.count(shape) ? kNames.at(shape) : "노드");
+        const NodeId id = E.scene().create(name, parent, std::move(comps));
+        if (!id) return err("노드를 만들지 못함");
+        if (a.flag("select", true)) E.set_selection({id});
+        E.set_label("만들기: " + name);
+        Json r = Json::object();
+        r.set("id", double(id));
+        r.set("name", name);
+        return ok(std::move(r));
+      });
+
+  def("scene.delete", "노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것",
+      R"J({"type":"object","title":"지우기","x-context":["node"],"additionalProperties":false,
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1},"title":"노드 id"}}})J",
+      [this, &E](const Json& a) {
+        auto ids = E.scene().top_level(ids_or_selection(a));
+        if (ids.empty()) return err("지울 노드가 없음 (고른 것도 없음)");
+        size_t count = 0;
+        const std::string first = E.scene().get(ids[0])->name;
+        for (NodeId id : ids) {
+          count += E.scene().subtree(id).size();
+          E.scene().remove(id);
+        }
+        E.prune_selection();
+        E.set_label(ids.size() == 1 ? "지우기: " + first : "노드 " + std::to_string(ids.size()) + "개 지우기");
+        Json r = Json::object();
+        r.set("removed", double(count));
+        return ok(std::move(r));
+      });
+
+  def("scene.duplicate", "노드를 같은 자리(또는 offset만큼 옮긴 자리)에 복사하고, 복사본을 고른다",
+      R"J({"type":"object","title":"복제","x-context":["node"],"additionalProperties":false,
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
+                        "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"옮길 거리"}}})J",
+      [this, &E](const Json& a) {
+        Scene& sc = E.scene();
+        auto ids = sc.top_level(ids_or_selection(a));
+        if (ids.empty()) return err("복제할 노드가 없음 (고른 것도 없음)");
+        std::vector<NodeId> made;
+        for (NodeId id : ids) {
+          Json tree = sc.export_subtree(id);
+          if (const Json& off = a["offset"]; off.is_arr()) {
+            Json comps = tree["components"];
+            Json tr = comps["transform"].is_obj() ? comps["transform"] : Json::object();
+            Json pos = tr["position"].is_arr() ? tr["position"] : Json::parse("[0,0,0]");
+            for (size_t k = 0; k < 3; ++k) pos.arr()[k] = Json(pos.arr()[k].as_num() + off.arr()[k].as_num());
+            tr.set("position", std::move(pos));
+            comps.set("transform", std::move(tr));
+            tree.set("components", std::move(comps));
+          }
+          const Node* n = sc.get(id);
+          made.push_back(sc.import_subtree(tree, n->parent, sc.index_in_parent(id) + 1));
+        }
+        E.set_selection(made);
+        E.set_label(made.size() == 1 ? "복제: " + sc.get(made[0])->name : "노드 " + std::to_string(made.size()) + "개 복제");
+        Json r = Json::object();
+        r.set("ids", ids_json(made));
+        return ok(std::move(r));
+      });
+
+  def("scene.rename", "노드 이름을 바꾼다",
+      R"J({"type":"object","title":"이름 바꾸기","x-context":["node"],"additionalProperties":false,"required":["id","name"],
+          "properties":{"id":{"type":"integer","minimum":1},"name":{"type":"string","minLength":1,"maxLength":120,"title":"새 이름"}}})J",
+      [&E](const Json& a) {
+        const NodeId id = NodeId(a.num("id", 0));
+        const Node* n = E.scene().get(id);
+        if (!n) return err("없는 노드: " + std::to_string(id));
+        const std::string old = n->name;
+        E.scene().rename(id, a.str("name"));
+        E.set_label("이름 바꾸기: " + old + " → " + a.str("name"));
+        return ok();
+      });
+
+  def("scene.reparent", "노드를 다른 부모 아래로 옮긴다(0이면 맨 위). 자기 아래로는 못 옮긴다",
+      R"J({"type":"object","title":"부모 바꾸기","additionalProperties":false,"required":["parent"],
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
+                        "parent":{"type":"integer","minimum":0},
+                        "index":{"type":"integer","minimum":0,"title":"형제 사이 자리"}}})J",
+      [this, &E](const Json& a) {
+        Scene& sc = E.scene();
+        auto ids = sc.top_level(ids_or_selection(a));
+        const NodeId parent = NodeId(a.num("parent", 0));
+        if (ids.empty()) return err("옮길 노드가 없음");
+        if (parent && !sc.has(parent)) return err("없는 부모: " + std::to_string(parent));
+        int index = a.has("index") ? int(a.num("index", 0)) : -1;
+        for (NodeId id : ids) {
+          if (parent && sc.is_ancestor(id, parent)) return err("노드를 자기 아래로 옮길 수 없음");
+          if (!sc.reparent(id, parent, index)) return err("옮기지 못함: " + std::to_string(id));
+          if (index >= 0) ++index;
+        }
+        E.set_label("노드 " + std::to_string(ids.size()) + "개 부모 바꾸기");
+        return ok();
+      });
+
+  def("scene.copy", "노드를 복사해 둔다(다른 씬에 붙여 넣을 수 있다)",
+      R"J({"type":"object","title":"복사","x-context":["node"],"x-history":false,"additionalProperties":false,
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
+      [this, &E](const Json& a) {
+        Scene& sc = E.scene();
+        auto ids = sc.top_level(ids_or_selection(a));
+        if (ids.empty()) return err("복사할 노드가 없음 (고른 것도 없음)");
+        clipboard = Json::array();
+        for (NodeId id : ids) clipboard.push(sc.export_subtree(id));
+        Json r = Json::object();
+        r.set("count", double(ids.size()));
+        r.set("scene", sc.name());
+        return ok(std::move(r));
+      });
+
+  auto paste_into = [this, &E](Scene& target, NodeId parent, const Json& trees, const Json& offset) {
+    std::vector<NodeId> made;
+    for (auto& t : trees.arr()) {
+      Json tree = t;
+      if (offset.is_arr()) {
+        Json comps = tree["components"];
+        Json tr = comps["transform"].is_obj() ? comps["transform"] : Json::object();
+        Json pos = tr["position"].is_arr() ? tr["position"] : Json::parse("[0,0,0]");
+        for (size_t k = 0; k < 3; ++k) pos.arr()[k] = Json(pos.arr()[k].as_num() + offset.arr()[k].as_num());
+        tr.set("position", std::move(pos));
+        comps.set("transform", std::move(tr));
+        tree.set("components", std::move(comps));
+      }
+      made.push_back(target.import_subtree(tree, parent));
+    }
+    if (&target == &E.scene()) E.set_selection(made);
+    (void)this;
+    return made;
+  };
+
+  def("scene.paste", "복사해 둔 노드를 붙여 넣는다. scene을 주면 그 씬에 넣는다",
+      R"J({"type":"object","title":"붙여넣기","x-context":["scene","node"],"additionalProperties":false,
+          "properties":{"scene":{"type":"string","title":"넣을 씬(없으면 지금 씬)"},
+                        "parent":{"type":"integer","minimum":0},
+                        "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}})J",
+      [this, &E, paste_into](const Json& a) {
+        if (!clipboard.is_arr() || clipboard.arr().empty()) return err("복사해 둔 노드가 없음");
+        Scene* target = a.has("scene") ? E.scene(a.str("scene")) : &E.scene();
+        if (!target) return err("없는 씬: " + a.str("scene"));
+        const NodeId parent = NodeId(a.num("parent", 0));
+        if (parent && !target->has(parent)) return err("없는 부모: " + std::to_string(parent));
+        auto made = paste_into(*target, parent, clipboard, a["offset"]);
+        E.set_label("노드 " + std::to_string(made.size()) + "개 붙여넣기" +
+                    (target == &E.scene() ? std::string() : " → " + target->name()));
+        Json r = Json::object();
+        r.set("ids", ids_json(made));
+        r.set("scene", target->name());
+        return ok(std::move(r));
+      });
+
+  def("scene.copyto", "노드를 다른 씬으로 바로 복사한다",
+      R"J({"type":"object","title":"다른 씬으로 복사","x-context":["node"],"additionalProperties":false,"required":["scene"],
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
+                        "scene":{"type":"string","minLength":1,"title":"넣을 씬"}}})J",
+      [this, &E, paste_into](const Json& a) {
+        Scene& sc = E.scene();
+        auto ids = sc.top_level(ids_or_selection(a));
+        if (ids.empty()) return err("복사할 노드가 없음 (고른 것도 없음)");
+        Scene* target = E.scene(a.str("scene"));
+        if (!target) return err("없는 씬: " + a.str("scene"));
+        Json trees = Json::array();
+        for (NodeId id : ids) trees.push(sc.export_subtree(id));
+        auto made = paste_into(*target, 0, trees, Json(nullptr));
+        E.set_label("노드 " + std::to_string(made.size()) + "개를 " + target->name() + "에 복사");
+        Json r = Json::object();
+        r.set("ids", ids_json(made));
+        r.set("scene", target->name());
+        return ok(std::move(r));
+      });
+
+  // ---------------- 컴포넌트·인스펙터 ----------------
+  def("scene.set", "노드들의 컴포넌트 값을 바꾼다. key를 주면 그 칸만, 없으면 value 객체의 칸들을 합친다",
+      R"J({"type":"object","title":"값 바꾸기","additionalProperties":false,"required":["component","value"],
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
+                        "component":{"type":"string","minLength":1},
+                        "key":{"type":"string","minLength":1},
+                        "value":{}}})J",
+      [this, &E](const Json& a) {
+        Scene& sc = E.scene();
+        auto ids = ids_or_selection(a);
+        if (ids.empty()) return err("바꿀 노드가 없음 (고른 것도 없음)");
+        const std::string comp = a.str("component");
+        const std::string key = a.str("key");
+        auto type = E.component_types_.find(comp);
+        // 먼저 모두 검사하고 나서 바꾼다(반만 바뀌지 않게)
+        std::vector<std::pair<NodeId, Json>> next;
+        for (NodeId id : ids) {
+          const Node* n = sc.get(id);
+          Json cur = n->components[comp].is_obj() ? n->components[comp]
+                     : type != E.component_types_.end() ? schema_defaults(type->second.schema)
+                                                        : Json::object();
+          if (!key.empty()) cur.set(key, a["value"]);
+          else if (a["value"].is_obj())
+            for (auto& [k, v] : a["value"].obj()) cur.set(k, v);
+          else return err("key가 없으면 value는 객체여야 함");
+          if (type != E.component_types_.end())
+            if (auto issues = check_schema(type->second.schema, cur); !issues.empty())
+              return err(comp + "." + issues_text(issues));
+          next.push_back({id, std::move(cur)});
+        }
+        for (auto& [id, v] : next) sc.set_component(id, comp, std::move(v));
+        const std::string what = comp + (key.empty() ? "" : "." + key);
+        E.set_label(ids.size() == 1 ? sc.get(ids[0])->name + "의 " + what + " 바꿈"
+                                    : "노드 " + std::to_string(ids.size()) + "개의 " + what + " 바꿈");
+        Json r = Json::object();
+        r.set("ids", ids_json(ids));
+        return ok(std::move(r));
+      });
+
+  def("component.add", "노드에 컴포넌트를 기본값으로 붙인다",
+      R"J({"type":"object","title":"컴포넌트 붙이기","x-context":["node"],"additionalProperties":false,"required":["component"],
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},"component":{"type":"string","minLength":1}}})J",
+      [this, &E](const Json& a) {
+        auto ids = ids_or_selection(a);
+        if (ids.empty()) return err("붙일 노드가 없음 (고른 것도 없음)");
+        const std::string comp = a.str("component");
+        auto type = E.component_types_.find(comp);
+        if (type == E.component_types_.end()) return err("모르는 컴포넌트: " + comp + " (component.list로 찾음)");
+        size_t added = 0;
+        for (NodeId id : ids) {
+          if (E.scene().get(id)->components.has(comp)) continue;
+          E.scene().set_component(id, comp, schema_defaults(type->second.schema));
+          ++added;
+        }
+        E.set_label(type->second.title + " 붙이기" + (ids.size() > 1 ? " (노드 " + std::to_string(ids.size()) + "개)" : ""));
+        Json r = Json::object();
+        r.set("added", double(added));
+        return ok(std::move(r));
+      });
+
+  def("component.remove", "노드에서 컴포넌트를 뗀다",
+      R"J({"type":"object","title":"컴포넌트 떼기","additionalProperties":false,"required":["component"],
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},"component":{"type":"string","minLength":1}}})J",
+      [this, &E](const Json& a) {
+        auto ids = ids_or_selection(a);
+        if (ids.empty()) return err("뗄 노드가 없음 (고른 것도 없음)");
+        const std::string comp = a.str("component");
+        size_t removed = 0;
+        for (NodeId id : ids) removed += E.scene().remove_component(id, comp) ? 1 : 0;
+        if (!removed) return err("그 컴포넌트가 붙은 노드가 없음: " + comp);
+        E.set_label(comp + " 떼기");
+        Json r = Json::object();
+        r.set("removed", double(removed));
+        return ok(std::move(r));
+      });
+
+  def("component.list", "붙일 수 있는 컴포넌트 목록. query로 이름을 찾는다",
+      R"J({"type":"object","title":"컴포넌트 찾기","x-readonly":true,"additionalProperties":false,
+          "properties":{"query":{"type":"string","title":"찾을 말"}}})J",
+      [&E](const Json& a) {
+        const std::string q = a.str("query");
+        std::vector<std::pair<int, const ComponentType*>> found;
+        for (auto& [name, t] : E.component_types_) {
+          const int s = std::max({match_score(name, q), match_score(t.title, q), match_score(t.description, q) / 2});
+          if (s > 0) found.push_back({s, &t});
+        }
+        std::stable_sort(found.begin(), found.end(), [](auto& x, auto& y) { return x.first > y.first; });
+        Json list = Json::array();
+        for (auto& [s, t] : found) {
+          Json j = Json::object();
+          j.set("name", t->name);
+          j.set("title", t->title);
+          j.set("description", t->description);
+          j.set("plugin", t->plugin);
+          j.set("schema", t->schema);
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("components", std::move(list));
+        return ok(std::move(r));
+      });
+
+  def("component.register", "새 컴포넌트 종류를 등록한다 (플러그인·스크립트용). schema는 type: object",
+      R"J({"type":"object","title":"컴포넌트 등록","x-history":false,"additionalProperties":false,"required":["name","schema"],
+          "properties":{"name":{"type":"string","minLength":1,"maxLength":60},"title":{"type":"string"},
+                        "description":{"type":"string"},"schema":{"type":"object"},"plugin":{"type":"string"}}})J",
+      [&E](const Json& a) {
+        if (a["schema"].str("type") != "object") return err("schema.type은 object여야 함");
+        const std::string name = a.str("name");
+        if (!E.add_component_type({name, a.str("title", name), a.str("description"), a["schema"], a.str("plugin", "script")}))
+          return err("이미 있는 컴포넌트: " + name);
+        return ok();
+      });
+
+  def("inspector.get", "고른 노드(또는 ids)의 컴포넌트와 값. 노드마다 다른 값은 mixed로 알린다. 스키마에 안 맞는 값은 issues에 이유",
+      R"J({"type":"object","title":"인스펙터 값","x-readonly":true,"additionalProperties":false,
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
+      [this, &E](const Json& a) {
+        Scene& sc = E.scene();
+        auto ids = ids_or_selection(a);
+        Json r = Json::object();
+        r.set("ids", ids_json(ids));
+        r.set("count", double(ids.size()));
+        if (ids.empty()) {
+          r.set("components", Json::array());
+          return ok(std::move(r));
+        }
+        // 이름
+        bool same_name = true;
+        for (NodeId id : ids) same_name = same_name && sc.get(id)->name == sc.get(ids[0])->name;
+        if (same_name) r.set("name", sc.get(ids[0])->name);
+        else r.set("name", Json::parse(R"J({"mixed":true})J"));
+        // 모두 가진 컴포넌트 (첫 노드 순서대로)
+        Json comps = Json::array();
+        Json partial = Json::array();
+        for (auto& [cname, cval] : sc.get(ids[0])->components.obj()) {
+          bool all = true;
+          for (NodeId id : ids) all = all && sc.get(id)->components.has(cname);
+          if (!all) {
+            partial.push(cname);
+            continue;
+          }
+          auto type = E.component_types_.find(cname);
+          Json c = Json::object();
+          c.set("name", cname);
+          c.set("title", type != E.component_types_.end() ? type->second.title : cname);
+          Json fields = Json::array();
+          // 스키마 칸 순서, 스키마가 없으면 값의 칸
+          std::vector<std::string> keys;
+          if (type != E.component_types_.end() && type->second.schema["properties"].is_obj())
+            for (auto& [k, ps] : type->second.schema["properties"].obj()) keys.push_back(k);
+          for (auto& [k, v] : cval.obj())
+            if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+          for (auto& k : keys) {
+            Json f = Json::object();
+            f.set("key", k);
+            const Json* ps = nullptr;
+            if (type != E.component_types_.end() && type->second.schema["properties"].has(k))
+              ps = &type->second.schema["properties"][k];
+            f.set("title", ps ? ps->str("title", k) : k);
+            if (ps) f.set("schema", *ps);
+            const Json& first = sc.get(ids[0])->components[cname][k];
+            bool mixed = false;
+            for (NodeId id : ids) mixed = mixed || !(sc.get(id)->components[cname][k] == first);
+            if (mixed) {
+              f.set("mixed", true);
+              Json values = Json::array();
+              for (NodeId id : ids) values.push(sc.get(id)->components[cname][k]);
+              f.set("values", std::move(values));
+            } else {
+              f.set("value", first);
+            }
+            Json issues = Json::array();
+            if (ps)
+              for (NodeId id : ids) {
+                const Json& v = sc.get(id)->components[cname][k];
+                if (v.is_null()) continue;
+                for (auto& i : check_schema(*ps, v)) {
+                  Json one = Json::object();
+                  one.set("id", double(id));
+                  one.set("path", i.path);
+                  one.set("reason", i.reason);
+                  issues.push(std::move(one));
+                }
+              }
+            if (issues.size()) f.set("issues", std::move(issues));
+            fields.push(std::move(f));
+          }
+          c.set("fields", std::move(fields));
+          comps.push(std::move(c));
+        }
+        r.set("components", std::move(comps));
+        r.set("partial", std::move(partial));
+        return ok(std::move(r));
+      });
+
+  def("inspector.check", "값을 넣기 전에 컴포넌트 스키마에 맞는지 본다. 안 맞으면 이유",
+      R"J({"type":"object","title":"값 검사","x-readonly":true,"additionalProperties":false,"required":["component","key","value"],
+          "properties":{"component":{"type":"string"},"key":{"type":"string"},"value":{}}})J",
+      [&E](const Json& a) {
+        auto type = E.component_types_.find(a.str("component"));
+        if (type == E.component_types_.end()) return err("모르는 컴포넌트: " + a.str("component"));
+        const Json& ps = type->second.schema["properties"][a.str("key")];
+        Json r = Json::object();
+        if (!ps.is_obj()) {
+          r.set("ok", false);
+          r.set("issues", Json::parse(R"J([{"path":"","reason":"알 수 없는 칸"}])J"));
+          return ok(std::move(r));
+        }
+        auto issues = check_schema(ps, a["value"]);
+        Json list = Json::array();
+        for (auto& i : issues) {
+          Json one = Json::object();
+          one.set("path", i.path);
+          one.set("reason", i.reason);
+          list.push(std::move(one));
+        }
+        r.set("ok", issues.empty());
+        r.set("issues", std::move(list));
+        return ok(std::move(r));
+      });
+
+  // ---------------- 선택 ----------------
+  def("selection.get", "고른 노드 id와 이름",
+      R"J({"type":"object","title":"선택 보기","x-readonly":true,"additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json list = Json::array();
+        for (NodeId id : E.selection_) {
+          Json j = Json::object();
+          j.set("id", double(id));
+          j.set("name", E.scene().get(id)->name);
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("ids", ids_json(E.selection_));
+        r.set("nodes", std::move(list));
+        return ok(std::move(r));
+      });
+
+  def("selection.set", "노드를 고른다. mode: replace(바꾸기), add(더하기), remove(빼기), toggle(뒤집기)",
+      R"J({"type":"object","title":"고르기","x-history":false,"additionalProperties":false,"required":["ids"],
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
+                        "mode":{"type":"string","enum":["replace","add","remove","toggle"],"default":"replace"}}})J",
+      [&E](const Json& a) {
+        std::vector<NodeId> ids;
+        for (auto& x : a["ids"].arr())
+          if (E.scene().has(NodeId(x.as_num()))) ids.push_back(NodeId(x.as_num()));
+        const std::string mode = a.str("mode", "replace");
+        std::vector<NodeId> sel = mode == "replace" ? std::vector<NodeId>{} : E.selection_;
+        for (NodeId id : ids) {
+          auto it = std::find(sel.begin(), sel.end(), id);
+          if (mode == "remove" || (mode == "toggle" && it != sel.end())) {
+            if (it != sel.end()) sel.erase(it);
+          } else if (it == sel.end()) {
+            sel.push_back(id);
+          }
+        }
+        E.set_selection(sel);
+        Json r = Json::object();
+        r.set("ids", ids_json(E.selection_));
+        return ok(std::move(r));
+      });
+
+  def("selection.clear", "선택을 비운다",
+      R"J({"type":"object","title":"선택 비우기","x-history":false,"additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        E.selection_.clear();
+        return ok();
+      });
+
+  // ---------------- 실행 취소·기록 ----------------
+  auto history_result = [&E]() {
+    Json r = Json::object();
+    r.set("position", double(E.pos_));
+    r.set("undo", E.pos_ ? Json(E.history_[E.pos_ - 1].label) : Json(nullptr));
+    r.set("redo", E.pos_ < E.history_.size() ? Json(E.history_[E.pos_].label) : Json(nullptr));
+    return r;
+  };
+  def("edit.undo", "마지막 기록 하나를 되돌린다. 에디터와 MCP가 같은 기록을 쓴다",
+      R"J({"type":"object","title":"실행 취소","x-history":false,"x-group":"edit","additionalProperties":false,"properties":{}})J",
+      [&E, history_result](const Json&) {
+        if (E.pos_ == 0) return err("되돌릴 기록이 없음");
+        const std::string label = E.history_[E.pos_ - 1].label;
+        E.undo();
+        Json r = history_result();
+        r.set("undone", label);
+        return ok(std::move(r));
+      });
+  def("edit.redo", "되돌린 기록 하나를 다시 한다",
+      R"J({"type":"object","title":"다시 실행","x-history":false,"x-group":"edit","additionalProperties":false,"properties":{}})J",
+      [&E, history_result](const Json&) {
+        if (E.pos_ >= E.history_.size()) return err("다시 할 기록이 없음");
+        const std::string label = E.history_[E.pos_].label;
+        E.redo();
+        Json r = history_result();
+        r.set("redone", label);
+        return ok(std::move(r));
+      });
+  def("edit.history", "실행 취소 기록 목록. position 앞까지가 적용된 기록. origin이 mcp면 AI가 한 것",
+      R"J({"type":"object","title":"기록 보기","x-readonly":true,"x-group":"edit","additionalProperties":false,
+          "properties":{"limit":{"type":"integer","minimum":1,"maximum":500,"default":100}}})J",
+      [&E](const Json& a) {
+        const size_t limit = size_t(a.num("limit", 100));
+        const size_t start = E.history_.size() > limit ? E.history_.size() - limit : 0;
+        Json list = Json::array();
+        const double t = E.now();
+        for (size_t i = start; i < E.history_.size(); ++i) {
+          auto& h = E.history_[i];
+          Json j = Json::object();
+          j.set("index", double(i));
+          j.set("label", h.label);
+          j.set("command", h.command);
+          j.set("origin", h.origin);
+          j.set("seconds_ago", std::round(t - h.time));
+          j.set("nodes", ids_json(h.nodes));
+          j.set("applied", i < E.pos_);
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("position", double(E.pos_));
+        r.set("entries", std::move(list));
+        return ok(std::move(r));
+      });
+  def("edit.jump", "기록의 그 시점으로 간다: index번 기록까지 적용된 상태 (-1이면 맨 처음)",
+      R"J({"type":"object","title":"기록 시점으로","x-history":false,"x-group":"edit","additionalProperties":false,"required":["index"],
+          "properties":{"index":{"type":"integer","minimum":-1}}})J",
+      [&E, history_result](const Json& a) {
+        if (!E.jump(long(a.num("index", -1)))) return err("없는 기록 번호");
+        return ok(history_result());
+      });
+  def("edit.group.begin", "끝날 때까지 한 명령들을 기록 하나로 묶는다 (끌기 한 번처럼)",
+      R"J({"type":"object","title":"묶음 시작","x-history":false,"x-group":"edit","additionalProperties":false,"required":["label"],
+          "properties":{"label":{"type":"string","minLength":1,"maxLength":120}}})J",
+      [&E](const Json& a) {
+        E.group_begin(a.str("label"), "editor");
+        return ok();
+      });
+  def("edit.group.end", "묶음을 닫는다",
+      R"J({"type":"object","title":"묶음 끝","x-history":false,"x-group":"edit","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        if (!E.in_group()) return err("열린 묶음이 없음");
+        E.group_end();
+        return ok();
+      });
+  def("edit.batch", "여러 명령을 차례로 부르고 기록 하나로 남긴다 (AI 요청 한 번을 한 번에 되돌릴 수 있게). 하나라도 실패하면 모두 되돌린다",
+      R"J({"type":"object","title":"묶어 실행","x-group":"edit","additionalProperties":false,"required":["calls"],
+          "properties":{"label":{"type":"string","maxLength":120},
+                        "calls":{"type":"array","minItems":1,"maxItems":1000,
+                                 "items":{"type":"object","required":["command"],"additionalProperties":false,
+                                          "properties":{"command":{"type":"string"},"args":{"type":"object"}}}}}})J",
+      [&E](const Json& a) {
+        Json results = Json::array();
+        const std::string origin = E.txn_ ? E.txn_->origin : "editor";
+        size_t i = 0;
+        for (auto& c : a["calls"].arr()) {
+          const std::string name = c.str("command");
+          if (name == "edit.batch" || name == "edit.undo" || name == "edit.redo" || name == "edit.jump")
+            return err("묶음 안에서 부를 수 없는 명령: " + name);
+          // 묶음 자체가 MCP 규칙(켜짐·읽기 전용·확인)을 이미 지났다. 안의 명령은 다시 묻지 않되,
+          // 사람만 부르는 명령은 MCP 묶음 안에서도 막는다.
+          auto im = E.meta(name);
+          if (origin == "mcp" && im && im->human_only) return err(name + ": 사람만 부를 수 있는 명령");
+          CommandResult r = E.call(name, c["args"].is_obj() ? c["args"].stringify() : "{}",
+                                   origin == "mcp" ? "mcp.batch" : origin);
+          if (!r.ok) return err(std::to_string(i) + "번째 " + name + ": " + r.error);
+          results.push(Json::valid(r.json) ? Json::parse(r.json) : Json(nullptr));
+          ++i;
+        }
+        E.set_label(a.str("label", "명령 " + std::to_string(i) + "개 묶음"));
+        Json r = Json::object();
+        r.set("results", std::move(results));
+        return ok(std::move(r));
+      });
+
+  // ---------------- 명령 팔레트·단축키·오른쪽 클릭 ----------------
+  def("palette.search", "명령을 이름으로 찾는다 (명령 팔레트, Ctrl+K). 제목·명령 이름·설명에서 찾는다",
+      R"J({"type":"object","title":"명령 찾기","x-readonly":true,"x-group":"ui","additionalProperties":false,
+          "properties":{"query":{"type":"string","maxLength":200},"limit":{"type":"integer","minimum":1,"maximum":200,"default":30}}})J",
+      [&E](const Json& a) {
+        const std::string q = a.str("query");
+        std::vector<std::pair<int, CommandMeta>> found;
+        for (auto& m : E.commands()) {
+          const int s = std::max({match_score(m.title, q) + 50, match_score(m.name, q), match_score(m.description, q) / 3});
+          if (s > (q.empty() ? 0 : 50)) found.push_back({s, std::move(m)});
+        }
+        std::stable_sort(found.begin(), found.end(), [](auto& x, auto& y) {
+          return x.first != y.first ? x.first > y.first : x.second.name < y.second.name;
+        });
+        Json list = Json::array();
+        const size_t limit = size_t(a.num("limit", 30));
+        for (auto& [s, m] : found) {
+          if (list.size() >= limit) break;
+          Json j = Json::object();
+          j.set("name", m.name);
+          j.set("title", m.title);
+          j.set("description", m.description);
+          Json keys = Json::array();
+          for (auto& k : E.keys_for(m.name)) keys.push(k);
+          j.set("keys", std::move(keys));
+          j.set("readonly", m.readonly);
+          j.set("needs_args", m.schema["required"].is_arr() && !m.schema["required"].arr().empty());
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("commands", std::move(list));
+        return ok(std::move(r));
+      });
+
+  def("keymap.list", "모든 단축키(명령 → 키). 맥에서는 Ctrl이 Cmd",
+      R"J({"type":"object","title":"단축키 보기","x-readonly":true,"x-group":"ui","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json list = Json::array();
+        for (auto& [cmd, keys] : E.keymap()) {
+          Json j = Json::object();
+          j.set("command", cmd);
+          auto m = E.meta(cmd);
+          j.set("title", m ? m->title : cmd);
+          Json k = Json::array();
+          for (auto& x : keys) k.push(x);
+          j.set("keys", std::move(k));
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("bindings", std::move(list));
+        return ok(std::move(r));
+      });
+
+  def("keymap.set", "명령에 키를 지정한다(빈 배열이면 키를 뺀다). 다른 명령과 겹치면 conflicts에 알린다",
+      R"J({"type":"object","title":"단축키 바꾸기","x-history":false,"x-group":"ui","additionalProperties":false,"required":["command","keys"],
+          "properties":{"command":{"type":"string","minLength":1},
+                        "keys":{"type":"array","items":{"type":"string","minLength":1},"maxItems":4}}})J",
+      [&E](const Json& a) {
+        const std::string cmd = a.str("command");
+        Json keys = Json::array();
+        for (auto& k : a["keys"].arr()) {
+          const std::string n = Editor::normalize_key(k.as_str());
+          if (n.empty()) return err("키 꼴이 아님: " + k.as_str() + " (예: Ctrl+Shift+D, F2, Delete)");
+          keys.push(n);
+        }
+        Json conflicts = Json::array();
+        for (auto& [other, okeys] : E.keymap()) {
+          if (other == cmd) continue;
+          for (auto& k : keys.arr())
+            if (std::find(okeys.begin(), okeys.end(), k.as_str()) != okeys.end()) {
+              Json c = Json::object();
+              c.set("key", k.as_str());
+              c.set("command", other);
+              conflicts.push(std::move(c));
+            }
+        }
+        Json km = E.settings_["keymap"].is_obj() ? E.settings_["keymap"] : Json::object();
+        km.set(cmd, keys);
+        E.settings_.set("keymap", std::move(km));
+        E.save_settings();
+        if (conflicts.size())
+          E.notify("warn", "단축키가 겹침: " + conflicts.arr()[0].str("key") + " → " + conflicts.arr()[0].str("command"),
+                   "keymap.set");
+        Json r = Json::object();
+        r.set("command", cmd);
+        r.set("keys", std::move(keys));
+        r.set("conflicts", std::move(conflicts));
+        return ok(std::move(r));
+      });
+
+  def("keymap.reset", "단축키를 기본값으로 되돌린다. command가 없으면 모두",
+      R"J({"type":"object","title":"단축키 기본값","x-history":false,"x-group":"ui","additionalProperties":false,
+          "properties":{"command":{"type":"string"}}})J",
+      [&E](const Json& a) {
+        if (a.has("command")) {
+          Json km = E.settings_["keymap"].is_obj() ? E.settings_["keymap"] : Json::object();
+          km.erase(a.str("command"));
+          E.settings_.set("keymap", std::move(km));
+        } else {
+          E.settings_.set("keymap", Json::object());
+        }
+        E.save_settings();
+        return ok();
+      });
+
+  def("context.commands", "오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령",
+      R"J({"type":"object","title":"오른쪽 클릭 메뉴","x-readonly":true,"x-group":"ui","additionalProperties":false,
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
+      [this, &E](const Json& a) {
+        const bool on_node = !ids_or_selection(a).empty();
+        Json list = Json::array();
+        for (auto& m : E.commands()) {
+          const bool want = std::find(m.context.begin(), m.context.end(), on_node ? "node" : "scene") != m.context.end();
+          if (!want) continue;
+          Json j = Json::object();
+          j.set("name", m.name);
+          j.set("title", m.title);
+          Json keys = Json::array();
+          for (auto& k : E.keys_for(m.name)) keys.push(k);
+          j.set("keys", std::move(keys));
+          j.set("needs_args", m.schema["required"].is_arr() && !m.schema["required"].arr().empty());
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("on", on_node ? "node" : "scene");
+        r.set("commands", std::move(list));
+        return ok(std::move(r));
+      });
+
+  // ---------------- 상태·알림 ----------------
+  def("status.get", "상태 막대 값: 선택 수, 노드·폴리곤 수, 셀, 프레임 시간, 저장 상태, 경고·오류 수, MCP",
+      R"J({"type":"object","title":"상태 보기","x-readonly":true,"x-group":"ui","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) { return ok(E.status()); });
+
+  def("log.list", "경고·오류·알림 목록 (최근 것이 뒤). node가 있으면 원인 오브젝트",
+      R"J({"type":"object","title":"알림 목록","x-readonly":true,"x-group":"ui","additionalProperties":false,
+          "properties":{"level":{"type":"string","enum":["info","warn","error"]},
+                        "limit":{"type":"integer","minimum":1,"maximum":500,"default":100}}})J",
+      [&E](const Json& a) {
+        const std::string level = a.str("level");
+        std::vector<const LogEntry*> picked;
+        for (auto& e : E.log_)
+          if (level.empty() || e.level == level) picked.push_back(&e);
+        const size_t limit = size_t(a.num("limit", 100));
+        const size_t start = picked.size() > limit ? picked.size() - limit : 0;
+        Json list = Json::array();
+        const double t = E.now();
+        for (size_t i = start; i < picked.size(); ++i) {
+          const LogEntry& e = *picked[i];
+          Json j = Json::object();
+          j.set("seq", double(e.seq));
+          j.set("level", e.level);
+          j.set("message", e.message);
+          j.set("source", e.source);
+          if (e.node) {
+            j.set("node", double(e.node));
+            j.set("scene", e.scene);
+          }
+          j.set("seconds_ago", std::round(t - e.time));
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("entries", std::move(list));
+        return ok(std::move(r));
+      });
+
+  def("log.add", "알림을 남긴다 (플러그인·스크립트용). node를 주면 누를 때 그 오브젝트로 간다",
+      R"J({"type":"object","title":"알림 남기기","x-history":false,"x-group":"ui","additionalProperties":false,"required":["level","message"],
+          "properties":{"level":{"type":"string","enum":["info","warn","error"]},
+                        "message":{"type":"string","minLength":1,"maxLength":2000},
+                        "node":{"type":"integer","minimum":1},"source":{"type":"string"}}})J",
+      [&E](const Json& a) {
+        E.notify(a.str("level"), a.str("message"), a.str("source", "script"), NodeId(a.num("node", 0)));
+        return ok();
+      });
+
+  def("log.clear", "알림 목록을 비운다",
+      R"J({"type":"object","title":"알림 비우기","x-history":false,"x-group":"ui","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        E.clear_log();
+        return ok();
+      });
+
+  // ---------------- 플러그인 ----------------
+  def("plugin.list", "설치된 플러그인: 이름, 버전, 켜짐, 의존, 등록한 명령",
+      R"J({"type":"object","title":"플러그인 목록","x-readonly":true,"x-group":"plugin","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json r = Json::object();
+        r.set("plugins", Json::parse(E.kernel_.plugins().status_json()));
+        r.set("hot_reload",
+#if defined(PRISM_HAS_DLOPEN)
+              true
+#else
+              false
+#endif
+        );
+        return ok(std::move(r));
+      });
+
+  def("plugin.enable", "플러그인을 켜거나 끈다. 끄면 그것에 기대는 플러그인도 함께 꺼진다",
+      R"J({"type":"object","title":"플러그인 켜기·끄기","x-history":false,"x-group":"plugin","additionalProperties":false,"required":["name","enabled"],
+          "properties":{"name":{"type":"string","minLength":1},"enabled":{"type":"boolean"}}})J",
+      [&E](const Json& a) {
+        std::string error;
+        std::vector<std::string> off;
+        if (!E.kernel_.plugins().set_enabled(a.str("name"), a.flag("enabled", true), &error, &off)) return err(error);
+        Json r = Json::object();
+        Json list = Json::array();
+        for (auto& n : off) list.push(n);
+        r.set("turned_off", std::move(list));
+        E.notify("info", "플러그인 " + a.str("name") + (a.flag("enabled", true) ? " 켬" : " 끔"), "plugin.enable");
+        return ok(std::move(r));
+      });
+
+  def("plugin.reload", "개발 중 플러그인을 다시 불러온다. 공유 라이브러리면 파일을 다시 연다. 상태는 플러그인이 state_put으로 넘긴 만큼 남는다",
+      R"J({"type":"object","title":"플러그인 다시 불러오기","x-history":false,"x-group":"plugin","additionalProperties":false,"required":["name"],
+          "properties":{"name":{"type":"string","minLength":1}}})J",
+      [&E](const Json& a) {
+        std::string error;
+        if (!E.kernel_.plugins().reload(a.str("name"), &error)) return err(error);
+        E.notify("info", "플러그인 다시 불러옴: " + a.str("name"), "plugin.reload");
+        return ok();
+      });
+
+  def("plugin.scaffold", "plugins/_template를 복사해 새 C++ 플러그인 폴더(editor/, mcp/ 포함)를 만든다",
+      R"J({"type":"object","title":"새 플러그인 만들기","x-history":false,"x-group":"plugin",
+          "x-irreversible":"새 폴더와 파일을 디스크에 만든다(실행 취소로 지워지지 않음)",
+          "additionalProperties":false,"required":["name"],
+          "properties":{"name":{"type":"string","pattern":"^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$","minLength":3,"maxLength":60,
+                                "title":"플러그인 이름 (예: acme.trees)"},
+                        "dir":{"type":"string","title":"만들 폴더 (없으면 틀 옆)"},
+                        "confirm":{"type":"boolean"}}})J",
+      [&E](const Json& a) {
+        namespace fs = std::filesystem;
+        const std::string name = a.str("name");
+        for (size_t i = 0; i < name.size(); ++i) {
+          const char c = name[i];
+          const bool good = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.';
+          if (!good || (c == '.' && (i == 0 || name[i - 1] == '.' || i + 1 == name.size())) || name.find('.') == std::string::npos)
+            return err("이름은 'acme.trees'처럼 소문자·숫자와 점");
+        }
+        if (E.template_dir_.empty()) return err("플러그인 틀 위치를 모름 (이 빌드에는 틀이 없음)");
+        std::error_code ec;
+        const fs::path src(E.template_dir_);
+        if (!fs::is_directory(src, ec)) return err("틀 폴더가 없음: " + E.template_dir_);
+        const fs::path dst = a.has("dir") ? fs::path(a.str("dir")) : src.parent_path() / name;
+        if (fs::exists(dst, ec)) return err("이미 있는 폴더: " + dst.string());
+        std::string id = name;
+        std::replace(id.begin(), id.end(), '.', '_');
+        const std::string scope = name.substr(name.rfind('.') + 1);
+        auto replace_all = [](std::string s, const std::string& from, const std::string& to) {
+          for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
+          return s;
+        };
+        auto rename_text = [&](std::string s) {
+          s = replace_all(std::move(s), "prism.template", name);
+          s = replace_all(std::move(s), "prism_template", id);
+          s = replace_all(std::move(s), "template.", scope + ".");
+          return s;
+        };
+        Json files = Json::array();
+        fs::create_directories(dst, ec);
+        if (ec) return err("폴더를 만들지 못함: " + dst.string());
+        for (auto it = fs::recursive_directory_iterator(src, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+          if (ec) return err("틀을 읽지 못함");
+          const fs::path rel = fs::relative(it->path(), src, ec);
+          const fs::path out = dst / rename_text(rel.generic_string());
+          if (it->is_directory()) {
+            fs::create_directories(out, ec);
+            continue;
+          }
+          std::ifstream in(it->path(), std::ios::binary);
+          std::stringstream ss;
+          ss << in.rdbuf();
+          fs::create_directories(out.parent_path(), ec);
+          std::ofstream o(out, std::ios::binary);
+          o << rename_text(ss.str());
+          if (!o) return err("파일을 쓰지 못함: " + out.string());
+          files.push(out.lexically_relative(dst).generic_string());
+        }
+        E.notify("info", "새 플러그인 폴더: " + dst.string(), "plugin.scaffold");
+        Json r = Json::object();
+        r.set("dir", dst.string());
+        r.set("files", std::move(files));
+        return ok(std::move(r));
+      });
+
+  // ---------------- MCP ----------------
+  def("mcp.status", "MCP 서버 상태: 켜짐, 읽기 전용, 사람 확인, 연결 방식(localhost 전용), 기다리는 요청 수",
+      R"J({"type":"object","title":"MCP 상태","x-readonly":true,"x-group":"mcp","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json r = Json::object();
+        r.set("enabled", E.mcp_.enabled);
+        r.set("readonly", E.mcp_.readonly);
+        r.set("approval", E.mcp_.approval);
+        r.set("transport", E.mcp_.transport);
+        r.set("localhost_only", true);
+        r.set("client", E.mcp_.client);
+        r.set("calls", double(E.mcp_.calls));
+        r.set("pending", double(E.pending_.size()));
+        return ok(std::move(r));
+      });
+  def("mcp.set", "MCP를 켜고 끄거나, AI를 읽기 전용으로 두거나, AI 명령을 사람이 확인한 뒤 적용하게 한다 (사람만)",
+      R"J({"type":"object","title":"MCP 설정","x-history":false,"x-human-only":true,"x-group":"mcp","additionalProperties":false,
+          "properties":{"enabled":{"type":"boolean","title":"켜기"},"readonly":{"type":"boolean","title":"읽기만"},
+                        "approval":{"type":"boolean","title":"확인 뒤 적용"}}})J",
+      [&E](const Json& a) {
+        if (a.has("enabled")) E.mcp_.enabled = a.flag("enabled", true);
+        if (a.has("readonly")) E.mcp_.readonly = a.flag("readonly", false);
+        if (a.has("approval")) E.mcp_.approval = a.flag("approval", false);
+        if (!E.mcp_.approval && !E.pending_.empty()) {
+          // 확인 모드를 끄면 기다리던 요청은 거절한다 (모르게 적용되지 않게)
+          while (!E.pending_.empty()) E.reject(E.pending_.front().id);
+        }
+        Json r = Json::object();
+        r.set("enabled", E.mcp_.enabled);
+        r.set("readonly", E.mcp_.readonly);
+        r.set("approval", E.mcp_.approval);
+        return ok(std::move(r));
+      });
+  def("mcp.pending", "사람의 확인을 기다리는 AI 요청",
+      R"J({"type":"object","title":"기다리는 AI 요청","x-readonly":true,"x-group":"mcp","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json list = Json::array();
+        const double t = E.now();
+        for (auto& p : E.pending_) {
+          Json j = Json::object();
+          j.set("id", double(p.id));
+          j.set("command", p.command);
+          auto m = E.meta(p.command);
+          j.set("title", m ? m->title : p.command);
+          j.set("args", Json::valid(p.args) ? Json::parse(p.args) : Json(nullptr));
+          j.set("seconds_ago", std::round(t - p.time));
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("pending", std::move(list));
+        return ok(std::move(r));
+      });
+  def("mcp.approve", "기다리는 AI 요청을 적용한다 (사람만)",
+      R"J({"type":"object","title":"AI 요청 적용","x-history":false,"x-human-only":true,"x-group":"mcp","additionalProperties":false,"required":["id"],
+          "properties":{"id":{"type":"integer","minimum":1}}})J",
+      [&E](const Json& a) {
+        CommandResult r = E.approve(uint64_t(a.num("id", 0)));
+        if (!r.ok) return err(r.error);
+        return ok(Json::valid(r.json) ? Json::parse(r.json) : Json(nullptr));
+      });
+  def("mcp.reject", "기다리는 AI 요청을 버린다 (사람만)",
+      R"J({"type":"object","title":"AI 요청 거절","x-history":false,"x-human-only":true,"x-group":"mcp","additionalProperties":false,"required":["id"],
+          "properties":{"id":{"type":"integer","minimum":1}}})J",
+      [&E](const Json& a) {
+        if (!E.reject(uint64_t(a.num("id", 0)))) return err("기다리는 AI 요청이 아님");
+        return ok();
+      });
+  def("mcp.activity", "AI가 최근에 바꾼 노드 (뷰포트에 표시하는 것)",
+      R"J({"type":"object","title":"AI가 바꾼 노드","x-readonly":true,"x-group":"mcp","additionalProperties":false,
+          "properties":{"seconds":{"type":"number","minimum":0,"maximum":3600,"default":10}}})J",
+      [&E](const Json& a) {
+        Json list = Json::array();
+        for (auto& [id, ago] : E.ai_activity(a.num("seconds", 10))) {
+          Json j = Json::object();
+          j.set("id", double(id));
+          j.set("name", E.scene().get(id)->name);
+          j.set("seconds_ago", std::round(ago * 10) / 10);
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("nodes", std::move(list));
+        return ok(std::move(r));
+      });
+
+  // ---------------- 도움말·설정 ----------------
+  def("help.command", "명령 하나의 도움말: 제목, 설명, 단축키, 인자 표 (에디터 도움말과 MCP 도구 설명이 같은 글)",
+      R"J({"type":"object","title":"명령 도움말","x-readonly":true,"x-group":"help","additionalProperties":false,"required":["name"],
+          "properties":{"name":{"type":"string","minLength":1}}})J",
+      [&E](const Json& a) {
+        auto m = E.meta(a.str("name"));
+        if (!m) return err("없는 명령: " + a.str("name"));
+        Json r = Json::object();
+        r.set("name", m->name);
+        r.set("tool", Commands::tool_name(m->name));
+        r.set("title", m->title);
+        r.set("description", m->description);
+        Json keys = Json::array();
+        for (auto& k : E.keys_for(m->name)) keys.push(k);
+        r.set("keys", std::move(keys));
+        r.set("readonly", m->readonly);
+        r.set("irreversible", m->irreversible);
+        r.set("human_only", m->human_only);
+        r.set("schema", m->schema);
+        r.set("markdown", command_help_markdown(E, *m));
+        return ok(std::move(r));
+      });
+  def("help.docs", "모든 명령의 문서(마크다운). plugin을 주면 그 플러그인 것만",
+      R"J({"type":"object","title":"명령 문서","x-readonly":true,"x-group":"help","additionalProperties":false,
+          "properties":{"plugin":{"type":"string"}}})J",
+      [&E](const Json& a) {
+        Json r = Json::object();
+        r.set("markdown", commands_markdown(E, a.str("plugin")));
+        return ok(std::move(r));
+      });
+  def("settings.get", "에디터 설정: 단위, 자동 저장 간격, 카메라 속도, 툴팁, 화면 배율, 단축키",
+      R"J({"type":"object","title":"설정 보기","x-readonly":true,"x-group":"settings","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json r = Json::object();
+        r.set("settings", E.settings_);
+        r.set("schema", Editor::settings_schema());
+        return ok(std::move(r));
+      });
+  def("settings.set", "에디터 설정을 바꾼다 (준 칸만). 파일이 있으면 저장한다",
+      R"J({"type":"object","title":"설정 바꾸기","x-history":false,"x-group":"settings","additionalProperties":false,
+          "properties":{"units":{"type":"string","enum":["m","cm","ft"]},
+                        "autosave_minutes":{"type":"integer","minimum":0,"maximum":120},
+                        "camera_speed":{"type":"number","minimum":0.1,"maximum":10},
+                        "show_tooltips":{"type":"boolean"},
+                        "ui_scale":{"type":"number","minimum":0.5,"maximum":3}}})J",
+      [&E](const Json& a) {
+        for (auto& [k, v] : a.obj()) E.settings_.set(k, v);
+        std::string error;
+        if (!E.save_settings(&error)) E.notify("warn", error, "settings.set");
+        Json r = Json::object();
+        r.set("settings", E.settings_);
+        return ok(std::move(r));
+      });
+}
+
+// ---------------- 도움말 글 ----------------
+
+std::string command_help_markdown(const Editor& editor, const CommandMeta& m) {
+  std::string s = "### " + m.title + " (`" + m.name + "`)\n\n";
+  std::string tags = "MCP 도구 `" + Commands::tool_name(m.name) + "`";
+  auto keys = editor.keys_for(m.name);
+  if (!keys.empty()) {
+    tags += " · 단축키 ";
+    for (size_t i = 0; i < keys.size(); ++i) tags += (i ? ", " : "") + std::string("`") + keys[i] + "`";
+  }
+  if (m.readonly) tags += " · 읽기 전용";
+  if (!m.history && !m.readonly) tags += " · 기록에 안 남음";
+  if (m.human_only) tags += " · 사람만";
+  s += tags + "\n\n" + m.description + "\n\n";
+  if (!m.irreversible.empty()) s += "> 되돌릴 수 없음: " + m.irreversible + ". `confirm: true`가 있어야 돈다.\n\n";
+  const Json& props = m.schema["properties"];
+  if (props.is_obj() && props.size()) {
+    std::set<std::string> required;
+    if (m.schema["required"].is_arr())
+      for (auto& r : m.schema["required"].arr()) required.insert(r.as_str());
+    s += "| 인자 | 형식 | 꼭 | 설명 |\n|---|---|---|---|\n";
+    for (auto& [k, p] : props.obj()) {
+      std::string type = p["type"].is_str() ? p["type"].as_str() : "아무 값";
+      if (p["enum"].is_arr()) {
+        type = "";
+        for (auto& e : p["enum"].arr()) type += (type.empty() ? "" : " \\| ") + e.stringify();
+      }
+      if (p["minItems"].is_num() && p["minItems"] == p["maxItems"])
+        type += " (" + std::to_string(int(p["minItems"].as_num())) + "개)";
+      std::string desc = p.str("title");
+      if (p.has("default")) desc += (desc.empty() ? "" : ", ") + std::string("기본 ") + p["default"].stringify();
+      if (p["minimum"].is_num() || p["maximum"].is_num()) {
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%s%g~%g", desc.empty() ? "" : ", ", p.num("minimum", -INFINITY), p.num("maximum", INFINITY));
+        desc += buf;
+      }
+      s += "| `" + k + "` | " + type + " | " + (required.count(k) ? "예" : "") + " | " + desc + " |\n";
+    }
+    s += "\n";
+  }
+  return s;
+}
+
+std::string commands_markdown(const Editor& editor, std::string_view plugin) {
+  auto all = editor.commands();
+  std::stable_sort(all.begin(), all.end(), [](const CommandMeta& a, const CommandMeta& b) {
+    return a.group != b.group ? a.group < b.group : a.name < b.name;
+  });
+  std::string s = "# Prism Engine 명령\n\n에디터 메뉴·팔레트·인스펙터와 MCP 도구가 같은 명령을 부른다. "
+                  "MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다. 이 글은 `help.docs` 명령이 만든다.\n\n";
+  std::string group;
+  for (auto& m : all) {
+    if (!plugin.empty() && m.plugin != plugin) continue;
+    if (m.group != group) {
+      group = m.group;
+      s += "## " + group + "\n\n";
+    }
+    s += command_help_markdown(editor, m);
+  }
+  return s;
+}
+
+}  // namespace prism::editor

@@ -2,7 +2,7 @@
 # 둘 다 같은 C++ 명령(viewer.camera.*, viewer.stats)을 커널에 등록한다. TS 에디터와 MCP는 그 명령을 부른다.
 add_library(prism_viewer_core STATIC viewer_commands.cpp)
 target_include_directories(prism_viewer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel PRIVATE prism_city prism_warnings)
+target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel prism_editor PRIVATE prism_city prism_warnings)
 
 if(EMSCRIPTEN)
   # 웹 뷰어: 캔버스에 그리고, 명령 C API를 JS에 내보낸다(editor/native-bridge.ts가 쓴다).
@@ -11,7 +11,7 @@ if(EMSCRIPTEN)
   prism_link_plugins(prism_viewer)
   prism_web_check_app(prism_viewer createPrismViewer
     PAGE ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html.in
-    EXPORTS _prism_command_call _prism_command_list _prism_string_free _malloc _free
+    EXPORTS _prism_command_call _prism_command_call_as _prism_command_list _prism_string_free _malloc _free
     RUNTIME stringToNewUTF8)
   return()
 endif()

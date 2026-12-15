@@ -17,6 +17,10 @@ struct PluginStatus {
   std::string version;
   std::string source;  // "static" 또는 라이브러리 경로
   bool active = false;
+  bool enabled = true;  // 꺼 두면 start에서 건너뛴다
+  uint32_t engine_api = 0;
+  std::vector<std::string> depends;
+  std::vector<std::string> commands;  // 지금 등록된 명령
 };
 
 class Plugins {
@@ -37,6 +41,15 @@ public:
   bool start(std::string* error = nullptr);
   void stop();
 
+  // 켜기·끄기. 끄면 그 플러그인과, 그것에 기대는 켜진 플러그인을 내린다(내린 이름을 off에 적는다).
+  // 켜면 의존하는 것이 모두 켜져 있어야 한다.
+  bool set_enabled(std::string_view name, bool enabled, std::string* error = nullptr,
+                   std::vector<std::string>* off = nullptr);
+  // 공유 라이브러리 플러그인을 내리고 파일을 다시 열어 다시 올린다. 상태는 호스트 저장 칸으로 넘긴다.
+  // 정적 플러그인은 내렸다 다시 올리기만 한다.
+  bool reload(std::string_view name, std::string* error = nullptr);
+  bool has(std::string_view name) const;
+
   std::vector<PluginStatus> status() const;
   std::string status_json() const;
 
@@ -44,6 +57,9 @@ public:
 
 private:
   bool add(const PrismPluginV1* desc, std::string source, void* library, std::string* error);
+  bool up(size_t index, std::string* error);
+  void down(size_t index);
+  size_t find(std::string_view name) const;  // 없으면 loaded_.size()
 
   Kernel& kernel_;
   std::vector<std::unique_ptr<Loaded>> loaded_;

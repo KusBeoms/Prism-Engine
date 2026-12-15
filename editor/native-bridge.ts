@@ -18,12 +18,15 @@ export type NativeCallResult = {ok: true; result: unknown} | {ok: false; error: 
 /** C++ 명령 C API를 JS로 감싼 것 */
 export interface NativeCommandApi {
   list(): NativeCommandInfo[];
-  call(name: string, args: unknown): NativeCallResult;
+  /** origin: "editor"(사람), "mcp"(에이전트), "script". C++ 에디터 코어가 MCP 규칙과 기록에 쓴다. */
+  call(name: string, args: unknown, origin?: string): NativeCallResult;
 }
 
 /** Emscripten 모듈에서 꺼내 쓰는 것들(CMake의 prism_web_check_app EXPORTS·RUNTIME과 맞춘다) */
 export interface PrismWasmModule {
   _prism_command_call(name: number, args: number): number;
+  /** 엔진 API 2부터: 누가 불렀는지(origin)를 함께 넘긴다 */
+  _prism_command_call_as?(name: number, args: number, origin: number): number;
   _prism_command_list(): number;
   _prism_string_free(p: number): void;
   _free(p: number): void;
@@ -48,9 +51,13 @@ export function wasmCommandApi(m: PrismWasmModule): NativeCommandApi {
       if (!Array.isArray(r)) throw new Error('prism_command_list가 배열을 돌려주지 않았다');
       return r as NativeCommandInfo[];
     },
-    call(name, args) {
+    call(name, args, origin = 'script') {
       const n = m.stringToNewUTF8(name), a = m.stringToNewUTF8(JSON.stringify(args ?? {}));
-      try {return unwrap(take(m._prism_command_call(n, a)));} finally {m._free(n); m._free(a);}
+      if (!m._prism_command_call_as) {
+        try {return unwrap(take(m._prism_command_call(n, a)));} finally {m._free(n); m._free(a);}
+      }
+      const o = m.stringToNewUTF8(origin);
+      try {return unwrap(take(m._prism_command_call_as(n, a, o)));} finally {m._free(n); m._free(a); m._free(o);}
     },
   };
 }
@@ -58,29 +65,45 @@ export function wasmCommandApi(m: PrismWasmModule): NativeCommandApi {
 /**
  * C++ 명령을 TS 등록부에 올린다. 이미 TS에 같은 이름이 있으면 건너뛴다(TS 쪽이 먼저다).
  * - 스키마의 "x-readonly": true → readonly 명령(MCP 읽기 전용 모드에서도 열림)
- * - 스키마의 "x-undo": {read, write} → 부르기 전에 read 결과를 받아 두고, 되돌릴 때 write로 다시 쓴다
+ * - C++ 에디터 코어가 있으면(edit.undo 명령이 있음) 기록은 C++이 가진다. TS 기록의 되돌리기는
+ *   C++의 edit.undo를 부른다(사람과 MCP가 같은 기록 하나를 쓴다). 부른 쪽은 origin으로 넘긴다.
+ * - 코어가 없으면 예전처럼 "x-undo": {read, write}로 TS가 되돌린다.
  * 돌려준 이름 목록은 올린 명령들이다.
  */
 export function registerNativeCommands(registry: CommandRegistry, api: NativeCommandApi, plugin = 'prism.native'): string[] {
   const added: string[] = [];
-  const callOrThrow = (name: string, args: unknown) => {
-    const r = api.call(name, args);
+  const list = api.list();
+  const nativeHistory = list.some(c => c.name === 'edit.undo') && list.some(c => c.name === 'edit.history');
+  const originOf = (source: string) => (source === 'editor' || source === 'mcp' ? source : 'script');
+  const callOrThrow = (name: string, args: unknown, origin = 'script') => {
+    const r = api.call(name, args, origin);
     if (!r.ok) throw new Error(r.error);
     return r.result;
   };
-  for (const info of api.list()) {
+  const historyPos = () => (callOrThrow('edit.history', {limit: 1}) as {position: number}).position;
+  for (const info of list) {
     if (registry.has(info.name)) continue;
     const {'x-readonly': readonly, 'x-undo': undoSpec, ...rest} = info.schema;
-    const schema = {...rest, properties: rest.properties ?? {}} as ObjectSchema;
+    const schema = Object.fromEntries(Object.entries({...rest, properties: rest.properties ?? {}})
+      .filter(([k]) => !k.startsWith('x-'))) as unknown as ObjectSchema;
+    const title = typeof (info.schema as {title?: unknown}).title === 'string' ? (info.schema as {title: string}).title : info.name;
     registry.register(plugin, {
       name: info.name,
-      title: info.name,
+      title,
       description: info.description,
       schema,
       readonly: !!readonly,
-      run(input) {
+      run(input, ctx) {
+        const origin = originOf(ctx?.source ?? 'script');
+        if (nativeHistory) {
+          if (readonly) return {result: callOrThrow(info.name, input, origin)};
+          const before = historyPos();
+          const result = callOrThrow(info.name, input, origin);
+          if (historyPos() <= before) return {result};
+          return {result, undo: () => {callOrThrow('edit.undo', {}, 'editor');}};
+        }
         const before = !readonly && undoSpec ? callOrThrow(undoSpec.read, {}) : undefined;
-        const result = callOrThrow(info.name, input);
+        const result = callOrThrow(info.name, input, origin);
         if (before === undefined || !undoSpec) return {result};
         return {result, undo: () => {callOrThrow(undoSpec.write, before);}};
       },

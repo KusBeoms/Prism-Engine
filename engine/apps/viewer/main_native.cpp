@@ -16,6 +16,7 @@
 
 #include "city_renderer.hpp"
 #include "image.hpp"
+#include "prism/editor/editor.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "viewer_commands.hpp"
 
@@ -104,6 +105,8 @@ int main(int argc, char** argv) {
   state.backend = "vulkan";
   state.adapter = info.adapter;
   viewer::register_commands(kernel, state);
+  // 에디터 코어: 모든 명령 호출이 실행 취소 기록·MCP 규칙·인자 검사를 지난다.
+  editor::Editor editor(kernel);
   scene::OrbitCamera& orbit = state.orbit;
   scene::RenderTargets targets;
   bool running = true, ok = true;

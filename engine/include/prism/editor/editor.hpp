@@ -1,0 +1,259 @@
+// 에디터 코어: 사람(에디터 화면)과 에이전트(MCP)가 같은 명령으로 씬을 고친다.
+//
+// Kernel::call의 라우터로 끼워져서, 모든 명령 호출이 여기를 지난다.
+//  - 인자를 명령의 JSON Schema로 검사한다(오류 이유가 사람과 MCP에 똑같이 간다).
+//  - 상태를 바꾼 명령은 실행 취소 기록 하나가 된다. 씬 변경은 노드 단위로, 씬 밖 상태는
+//    스키마의 "x-undo": {"read","write"}로 되돌린다. 묶음(끌기 한 번, AI 요청 한 번)은 기록 하나다.
+//  - MCP에서 온 호출은 켜짐·읽기 전용·사람 확인 규칙을 따른다.
+//  - 되돌리기 어려운 명령("x-irreversible")은 confirm: true 없이는 돌지 않는다.
+//
+// 명령 스키마에서 읽는 표시:
+//   title           팔레트·메뉴·툴팁에 보이는 짧은 이름
+//   x-readonly      상태를 바꾸지 않는다 (MCP 읽기 전용 모드에서도 돈다)
+//   x-undo          {"read": 명령, "write": 명령} 씬 밖 상태 되돌리기
+//   x-history       false면 기록에 남기지 않는다 (선택, 창 상태 같은 것)
+//   x-context       ["node"] 노드에 대고, ["scene"] 빈 곳에 대고 오른쪽 클릭하면 보인다
+//   x-irreversible  "이유" — 돌리기 전에 알리고 confirm: true를 받는다
+//   x-human-only    true면 MCP에서 부를 수 없다 (MCP 설정, 승인 같은 것)
+//   x-group         팔레트·도움말의 묶음 이름
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "prism/editor/scene.hpp"
+#include "prism/editor/schema.hpp"
+#include "prism/kernel/kernel.hpp"
+
+namespace prism::editor {
+
+struct CommandMeta {
+  std::string name;
+  std::string title;
+  std::string description;
+  std::string plugin;
+  std::string group;
+  Json schema;
+  bool readonly = false;
+  bool history = true;
+  bool human_only = false;
+  std::string irreversible;  // 비어 있으면 아님
+  std::string undo_read, undo_write;
+  std::vector<std::string> context;
+};
+
+struct SceneDelta {
+  std::string scene;
+  std::map<NodeId, Json> before, after;  // null이면 그때 없었음
+  bool roots = false;
+  std::vector<NodeId> roots_before, roots_after;
+  Json whole_before, whole_after;  // 씬 자체를 만들거나 지웠을 때 (null이면 없었음)
+  bool whole = false;
+};
+
+struct StateDelta {
+  std::string write;  // 되돌릴 때 부를 명령
+  Json before, after;
+};
+
+struct HistoryEntry {
+  uint64_t seq = 0;
+  std::string label;
+  std::string command;
+  std::string origin;  // "editor", "mcp", "script", "api"
+  double time = 0;     // 초 (Editor::now 기준)
+  std::vector<SceneDelta> scenes;
+  std::vector<StateDelta> states;
+  std::vector<NodeId> nodes;  // 바뀐 노드 (활성 씬 기준)
+  bool empty() const;
+};
+
+struct LogEntry {
+  uint64_t seq = 0;
+  double time = 0;
+  std::string level;  // "info", "warn", "error"
+  std::string message;
+  std::string source;  // 명령 이름이나 플러그인
+  NodeId node = 0;     // 누르면 갈 오브젝트
+  std::string scene;
+};
+
+struct ComponentType {
+  std::string name;
+  std::string title;
+  std::string description;
+  Json schema;  // type: object, properties에 default
+  std::string plugin;
+};
+
+struct PendingCall {
+  uint64_t id = 0;
+  std::string command;
+  std::string args;
+  double time = 0;
+};
+
+class Editor {
+public:
+  explicit Editor(Kernel& kernel);
+  ~Editor();
+  Editor(const Editor&) = delete;
+  Editor& operator=(const Editor&) = delete;
+
+  Kernel& kernel() { return kernel_; }
+
+  // 모든 명령 호출의 입구 (Kernel::call도 여기로 온다)
+  CommandResult call(std::string_view name, std::string_view args_json, std::string_view origin = "editor");
+  // 편하게: 결과 JSON을 돌려주고, 실패면 null과 error
+  Json run(std::string_view name, const Json& args = Json::object(), std::string_view origin = "editor",
+           std::string* error = nullptr);
+
+  // --- 명령 정보 ---
+  std::optional<CommandMeta> meta(std::string_view name) const;
+  std::vector<CommandMeta> commands() const;
+
+  // --- 씬 ---
+  Scene& scene();  // 활성 씬
+  Scene* scene(std::string_view name);
+  const std::vector<std::string>& scene_order() const { return scene_order_; }
+  const std::string& active_scene() const { return active_; }
+
+  const std::vector<NodeId>& selection() const { return selection_; }
+  void set_selection(std::vector<NodeId> ids);
+
+  // --- 기록 ---
+  const std::vector<HistoryEntry>& history() const { return history_; }
+  size_t history_pos() const { return pos_; }  // 이 앞까지가 적용된 기록
+  bool undo();
+  bool redo();
+  bool jump(long index);  // index번 기록까지 적용된 상태로 (-1이면 처음)
+  void group_begin(std::string label, std::string origin = "editor");
+  void group_end();
+  bool in_group() const { return group_depth_ > 0; }
+  bool dirty() const;
+  void mark_saved();
+
+  // --- 기록 표시용 ---
+  void set_label(std::string label) { pending_label_ = std::move(label); }  // 지금 도는 명령의 기록 이름
+
+  // --- 알림·로그 ---
+  void notify(std::string level, std::string message, std::string source = {}, NodeId node = 0);
+  const std::deque<LogEntry>& log() const { return log_; }
+  void clear_log() { log_.clear(); }
+
+  // --- 컴포넌트 ---
+  bool add_component_type(ComponentType type);
+  const std::map<std::string, ComponentType, std::less<>>& component_types() const { return component_types_; }
+
+  // --- 단축키 ---
+  // 명령 → 키들 ("Ctrl+Z" 꼴. 맥에서는 Ctrl이 Cmd)
+  std::map<std::string, std::vector<std::string>> keymap() const;
+  std::vector<std::string> keys_for(std::string_view command) const;
+  // 키 → 명령 (없으면 빈 문자열)
+  std::string command_for_key(std::string_view key) const;
+  static std::string normalize_key(std::string_view key);  // 잘못된 꼴이면 빈 문자열
+
+  // --- MCP ---
+  struct McpState {
+    bool enabled = true;
+    bool readonly = false;
+    bool approval = false;  // 상태를 바꾸는 호출은 사람이 확인한 뒤 적용
+    std::string transport = "none";  // "stdio", "web-bridge", "none"
+    std::string client;              // 연결한 클라이언트 이름
+    uint64_t calls = 0;
+  };
+  McpState& mcp() { return mcp_; }
+  const std::vector<PendingCall>& pending() const { return pending_; }
+  CommandResult approve(uint64_t id);
+  bool reject(uint64_t id);
+  // AI가 최근(seconds 안에) 바꾼 노드
+  std::vector<std::pair<NodeId, double>> ai_activity(double seconds = 10.0) const;
+
+  // --- 앱이 채우는 상태 표시 값 ---
+  struct ViewStats {
+    double frame_ms = 0;
+    uint64_t extra_triangles = 0;  // 도시처럼 씬 노드가 아닌 것
+    int cell_x = 0, cell_z = 0;
+  };
+  ViewStats& view() { return view_; }
+  Json status() const;
+
+  // --- 설정 ---
+  const Json& settings() const { return settings_; }
+  static const Json& settings_schema();
+  // 고친 뒤 파일 경로가 있으면 저장한다
+  void set_settings_path(std::string path);
+  bool save_settings(std::string* error = nullptr) const;
+
+  // 플러그인 틀(plugin.scaffold)이 있는 곳
+  void set_template_dir(std::string dir) { template_dir_ = std::move(dir); }
+  const std::string& template_dir() const { return template_dir_; }
+
+  // 시계 (테스트가 바꿀 수 있다)
+  double now() const;
+  void set_clock(double (*clock)()) { clock_ = clock; }
+
+  // 노드의 삼각형 수 추정 (mesh 컴포넌트에서)
+  static uint64_t triangles_of(const Json& components);
+
+  // 명령 구현이 쓰는 내부 도우미
+  struct Impl;
+  Impl& impl() { return *impl_; }
+
+private:
+  friend struct Impl;
+  CommandResult call_gated(std::string_view name, std::string_view args, std::string_view origin, bool gate);
+  CommandResult execute(const CommandMeta& meta, std::string_view args, std::string_view origin);
+  void begin_txn(std::string_view command, std::string_view origin);
+  void end_txn(bool ok);
+  void finalize(HistoryEntry entry);
+  void apply(const HistoryEntry& e, bool forward);
+  void prune_selection();
+  void load_settings_file();
+
+  Kernel& kernel_;
+  std::unique_ptr<Impl> impl_;
+  std::map<std::string, std::unique_ptr<Scene>, std::less<>> scenes_;
+  std::vector<std::string> scene_order_;
+  std::string active_;
+  std::vector<NodeId> selection_;
+
+  std::vector<HistoryEntry> history_;
+  size_t pos_ = 0;
+  uint64_t seq_ = 0;
+  uint64_t saved_seq_ = 0;
+
+  // 지금 열린 기록 (명령 실행 중이나 묶음 중)
+  std::optional<HistoryEntry> txn_;
+  int depth_ = 0;
+  int group_depth_ = 0;
+  std::string pending_label_;
+  bool applying_ = false;  // 되돌리는 중에는 기록하지 않는다
+
+  std::deque<LogEntry> log_;
+  uint64_t log_seq_ = 0;
+
+  std::map<std::string, ComponentType, std::less<>> component_types_;
+  McpState mcp_;
+  std::vector<PendingCall> pending_;
+  uint64_t pending_seq_ = 0;
+  std::map<NodeId, std::pair<double, std::string>> ai_touched_;  // 노드 → (시각, 씬)
+
+  ViewStats view_;
+  Json settings_;
+  std::string settings_path_;
+  std::string template_dir_;
+  double (*clock_)() = nullptr;
+};
+
+// 명령 하나의 사람용 도움말(마크다운)과 전체 문서. 에디터 도움말과 MCP 도구 문서가 같은 글을 쓴다.
+std::string command_help_markdown(const Editor& editor, const CommandMeta& meta);
+std::string commands_markdown(const Editor& editor, std::string_view plugin = {});
+
+}  // namespace prism::editor

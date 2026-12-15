@@ -178,9 +178,12 @@ try {
 
     const back = await page.evaluate(() => {
       const {reg} = window.prismEditor;
+      // MCP 호출은 C++ 에디터 코어의 실행 취소 기록에 AI가 한 일로 남는다
+      const hist = reg.execute('edit.history', {limit: 1}).result;
       const undo = reg.undo('editor');
-      return {undo, cam: reg.execute('viewer.camera.get', {}).result, stats: reg.execute('viewer.stats', {}).result};
+      return {undo, hist, cam: reg.execute('viewer.camera.get', {}).result, stats: reg.execute('viewer.stats', {}).result};
     });
+    expect(back.hist?.entries?.[0]?.origin === 'mcp', `C++ 실행 취소 기록에 MCP 호출이 남음(${JSON.stringify(back.hist?.entries?.[0])})`);
     expect(back.undo.ok && Math.abs(back.cam.distance - mcp.original.distance) < 1e-3 &&
       Math.abs(back.cam.yaw - mcp.original.yaw) < 1e-3, '되돌리기로 카메라가 처음 자리로 돌아옴');
     expect(back.stats.backend === 'webgpu' && back.stats.frames > 30, `viewer.stats(${back.stats.frames}프레임, ${back.stats.adapter})`);

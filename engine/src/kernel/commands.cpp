@@ -43,6 +43,13 @@ int Commands::add(const PrismCommandDesc& desc, std::string_view plugin) {
   return 0;
 }
 
+bool Commands::info(std::string_view name, CommandInfo& out) const {
+  auto it = entries_.find(name);
+  if (it == entries_.end()) return false;
+  out = it->second.info;
+  return true;
+}
+
 bool Commands::has(std::string_view name) const { return entries_.find(name) != entries_.end(); }
 
 CommandResult Commands::call(std::string_view name, std::string_view args_json) const {
