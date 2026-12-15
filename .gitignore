@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 .typecheck/
 coverage/
 bench-results/

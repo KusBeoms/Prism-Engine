@@ -2,6 +2,7 @@
 // 장치 만들기와 픽셀 읽기는 콜백으로 끝난다. 콜백은 브라우저 이벤트 루프에서 불린다(AllowSpontaneous).
 #include <webgpu/webgpu.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -88,6 +89,7 @@ public:
       wgpuTextureViewRelease(t.view);
       wgpuTextureRelease(t.texture);
     }
+    if (surface_) wgpuSurfaceRelease(surface_);
     if (queue_) wgpuQueueRelease(queue_);
     if (device_) wgpuDeviceRelease(device_);
     if (adapter_) wgpuAdapterRelease(adapter_);
@@ -139,11 +141,68 @@ public:
     t = Texture{};
   }
 
-  // 캔버스 표시는 다음 단계(C1-4 2부)에서 붙인다.
-  bool present(TextureHandle, uint32_t, uint32_t) override {
-    error_ = "present: canvas surface not configured";
-    return false;
+  // 캔버스를 rgba8unorm으로 설정하고 색 텍스처를 그대로 복사한다(형식이 같아 셰이더가 필요 없다).
+  // 브라우저는 requestAnimationFrame이 돌아가면 알아서 보여 준다(wgpuSurfacePresent는 웹에서 쓰지 않는다).
+  bool present(TextureHandle handle, uint32_t width, uint32_t height) override {
+    if (canvas_selector_.empty()) {
+      error_ = "present: device has no canvas";
+      return false;
+    }
+    Texture* t = texture(handle);
+    if (!t || is_depth(t->desc.format)) {
+      error_ = "present: bad color texture";
+      return false;
+    }
+    if (width == 0 || height == 0) return true;
+    if (!surface_) {
+      WGPUEmscriptenSurfaceSourceCanvasHTMLSelector canvas = WGPU_EMSCRIPTEN_SURFACE_SOURCE_CANVAS_HTML_SELECTOR_INIT;
+      canvas.selector = sv(canvas_selector_.c_str());
+      WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
+      sd.nextInChain = &canvas.chain;
+      surface_ = wgpuInstanceCreateSurface(instance_, &sd);
+      if (!surface_) {
+        error_ = "wgpuInstanceCreateSurface (" + canvas_selector_ + ")";
+        return false;
+      }
+    }
+    if (width != surface_size_[0] || height != surface_size_[1]) {
+      WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
+      cfg.device = device_;
+      cfg.format = WGPUTextureFormat_RGBA8Unorm;
+      cfg.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst;
+      cfg.width = width;
+      cfg.height = height;
+      cfg.alphaMode = WGPUCompositeAlphaMode_Opaque;
+      cfg.presentMode = WGPUPresentMode_Fifo;
+      wgpuSurfaceConfigure(surface_, &cfg);
+      surface_size_[0] = width;
+      surface_size_[1] = height;
+    }
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(surface_, &st);
+    if (!st.texture || (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
+                        st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)) {
+      if (st.texture) wgpuTextureRelease(st.texture);
+      error_ = "wgpuSurfaceGetCurrentTexture";
+      return false;
+    }
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+    WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    src.texture = t->texture;
+    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    dst.texture = st.texture;
+    // 크기가 다르면 겹치는 부분만 복사한다(뷰어는 캔버스 크기에 맞춰 그린다).
+    WGPUExtent3D extent{std::min(width, t->desc.width), std::min(height, t->desc.height), 1};
+    wgpuCommandEncoderCopyTextureToTexture(enc, &src, &dst, &extent);
+    WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
+    wgpuQueueSubmit(queue_, 1, &cb);
+    wgpuCommandBufferRelease(cb);
+    wgpuCommandEncoderRelease(enc);
+    wgpuTextureRelease(st.texture);
+    return true;
   }
+
+  void set_canvas(std::string selector) { canvas_selector_ = std::move(selector); }
 
   BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial) override {
     if (desc.size == 0 || initial.size() > desc.size) {
@@ -430,6 +489,9 @@ private:
   }
 
   WGPUInstance instance_ = nullptr;
+  WGPUSurface surface_ = nullptr;
+  std::string canvas_selector_;
+  uint32_t surface_size_[2] = {0, 0};
   WGPUAdapter adapter_ = nullptr;
   WGPUDevice device_ = nullptr;
   WGPUQueue queue_ = nullptr;
@@ -445,6 +507,7 @@ private:
 
 struct Request {
   DeviceDesc desc;
+  std::string canvas;  // desc.surface는 호출자가 들고 있으므로 선택자만 복사해 둔다
   DeviceReadyFn ready;
   WGPUInstance instance = nullptr;
   WGPUAdapter adapter = nullptr;
@@ -487,6 +550,7 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
   }
   r->info.validation = true;  // WebGPU는 늘 검증한다
   r->device = new WebGpuDevice(r->instance, r->adapter, r->info, r->desc.validation_error_sink);
+  r->device->set_canvas(r->canvas);
 
   WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
   dd.label = sv("prism");
@@ -509,7 +573,8 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
 }  // namespace
 
 void create_webgpu_device(const DeviceDesc& desc, DeviceReadyFn ready) {
-  auto* r = new Request{desc, std::move(ready)};
+  auto* r = new Request{desc, desc.surface ? desc.surface->canvas_selector : std::string(), std::move(ready)};
+  r->desc.surface = nullptr;
   r->instance = wgpuCreateInstance(nullptr);
   if (!r->instance) {
     fail(r, "wgpuCreateInstance 실패 (브라우저에 WebGPU가 없음)");

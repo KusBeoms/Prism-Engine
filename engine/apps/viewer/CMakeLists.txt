@@ -1,6 +1,27 @@
 # C1-4 뷰어: 창(네이티브, SDL3)과 캔버스(웹)에 같은 도시를 그린다.
+# 둘 다 같은 C++ 명령(viewer.camera.*, viewer.stats)을 커널에 등록한다. TS 에디터와 MCP는 그 명령을 부른다.
+add_library(prism_viewer_core STATIC viewer_commands.cpp)
+target_include_directories(prism_viewer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel PRIVATE prism_city prism_warnings)
+
 if(EMSCRIPTEN)
-  return()  # 웹 뷰어는 C1-4 2부
+  # 웹 뷰어: 캔버스에 그리고, 명령 C API를 JS에 내보낸다(editor/native-bridge.ts가 쓴다).
+  add_executable(prism_viewer main_web.cpp)
+  target_link_libraries(prism_viewer PRIVATE prism_viewer_core prism_warnings)
+  prism_link_plugins(prism_viewer)
+  prism_web_check_app(prism_viewer createPrismViewer
+    PAGE ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html.in
+    EXPORTS _prism_command_call _prism_command_list _prism_string_free _malloc _free
+    RUNTIME stringToNewUTF8)
+  return()
+endif()
+
+if(PRISM_BUILD_TESTS)
+  add_executable(prism_viewer_command_tests ${PROJECT_SOURCE_DIR}/engine/tests/main.cpp viewer_commands_test.cpp)
+  target_include_directories(prism_viewer_command_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/tests)
+  target_link_libraries(prism_viewer_command_tests PRIVATE prism_viewer_core prism_city prism_warnings)
+  prism_link_plugins(prism_viewer_command_tests)
+  add_test(NAME prism_viewer_command_tests COMMAND prism_viewer_command_tests)
 endif()
 
 # 창 없는 표시 검사(VK_EXT_headless_surface). SDL3 없이도 늘 빌드한다.
@@ -35,7 +56,8 @@ if(NOT SDL3_FOUND)
 endif()
 
 add_executable(prism_viewer main_native.cpp)
-target_link_libraries(prism_viewer PRIVATE prism_scene_check SDL3::SDL3 Vulkan::Vulkan prism_warnings)
+target_link_libraries(prism_viewer PRIVATE prism_viewer_core SDL3::SDL3 Vulkan::Vulkan prism_warnings)
+prism_link_plugins(prism_viewer)
 set_source_files_properties(main_native.cpp PROPERTIES COMPILE_OPTIONS
   $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
 if(PRISM_BUILD_TESTS)
