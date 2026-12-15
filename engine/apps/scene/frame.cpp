@@ -622,6 +622,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   co.mode = in.mode;
   co.city = in.city;
   co.lod = in.city_lod;
+  co.cull = in.city_cull;
   co.target = pbr ? DrawTarget::HdrPbr : DrawTarget::HdrClassic;
   co.light = light;
   co.load = true;

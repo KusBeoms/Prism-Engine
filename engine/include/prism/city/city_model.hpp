@@ -49,6 +49,11 @@ struct BuildingHit {
   bool generated = false;  // 필지에서 자동으로 나온 건물
 };
 
+// 건물 충돌 상자 (높이 3.5 m 넘는 것). 가림 컬링의 가리개로 쓴다. rot_deg는 in_obb와 같은 방향.
+struct BuildingBox {
+  double cx = 0, cz = 0, hw = 0, hd = 0, rot_deg = 0, y0 = 0, y1 = 0;
+};
+
 // 블록 앞면: 점을 둘러싼 도로의 한 토막
 struct Frontage {
   std::string road;
@@ -92,6 +97,7 @@ class CityModel {
   // 점이 든 건물 (생성된 것 포함)
   std::optional<BuildingHit> building_at(double x, double z) const;
   std::optional<BuildingHit> building(std::string_view id) const;
+  std::vector<BuildingBox> building_boxes() const;
   // 점을 둘러싼 도로 토막들 (64 방향으로 가장 가까운 도로 가운데 선을 본다)
   std::vector<Frontage> frontages(double x, double z, double max_dist = 250) const;
   // 점이 든 구역 id (없으면 빈 글)

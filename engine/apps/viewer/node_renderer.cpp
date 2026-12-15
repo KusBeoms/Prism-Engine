@@ -216,6 +216,24 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
   return slot.vertices.id ? &slot : nullptr;
 }
 
+size_t NodeRenderer::mesh_count() const {
+  size_t n = 0;
+  for (const auto& [name, s] : shapes_)
+    if (s.vertices.id) ++n;
+  return n;
+}
+
+uint64_t NodeRenderer::mesh_bytes() const {
+  uint64_t b = 0;
+  for (const auto& [name, s] : shapes_) {
+    if (!s.vertices.id) continue;
+    b += uint64_t(s.count) * sizeof(NodeVertex);
+    if (s.indices.id) b += uint64_t(s.count) * 4;
+  }
+  for (const auto& [id, d] : decals_) b += uint64_t(d.count) * sizeof(NodeVertex);
+  return b;
+}
+
 void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                                   const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out) {
   for (auto& [id, node] : scene.nodes()) {
@@ -274,6 +292,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   };
   std::vector<Item> items;
   lod_draws_.fill(0);
+  culled_ = {};
   const Mat4 view_proj = camera.view_proj(aspect);
   editor::MaterialStore& mats = editor::material_store();
   for (auto& [id, node] : scene.nodes()) {
@@ -290,6 +309,25 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     }
     const Shape* s = shape(device, name);
     if (!s) continue;
+    // 컬링 (429): 메시 노드만 (광원·카메라 표시는 늘 그린다)
+    Vec4 cull_tint{0, 0, 0, 0};
+    if (options.cull && node.components["mesh"].is_obj()) {
+      const DVec3 c = s->center;
+      const DVec3 wc{w.t.x + w.l.m[0][0] * c.x + w.l.m[0][1] * c.y + w.l.m[0][2] * c.z,
+                     w.t.y + w.l.m[1][0] * c.x + w.l.m[1][1] * c.y + w.l.m[1][2] * c.z,
+                     w.t.z + w.l.m[2][0] * c.x + w.l.m[2][1] * c.y + w.l.m[2][2] * c.z};
+      double scale = 0;
+      for (int k = 0; k < 3; ++k)
+        scale = std::max(scale, std::sqrt(w.l.m[0][k] * w.l.m[0][k] + w.l.m[1][k] * w.l.m[1][k] + w.l.m[2][k] * w.l.m[2][k]));
+      ++culled_.tested;
+      const gfx::Culler::Result r = options.cull->test(options.origin + wc, s->radius * scale);
+      if (r != gfx::Culler::Result::Visible) {
+        if (r == gfx::Culler::Result::Frustum) ++culled_.frustum;
+        else ++culled_.occluded;
+        if (!options.cull_show) continue;
+        cull_tint = r == gfx::Culler::Result::Frustum ? scene::kCullFrustumColor : scene::kCullOccludedColor;
+      }
+    }
     if (node.components["mesh"].is_obj()) ++lod_draws_[size_t(std::min(level, 4))];
     Mat4 local = Mat4::identity();
     for (int r = 0; r < 3; ++r)
@@ -324,6 +362,13 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       tint = {float((*color)[0].as_num()), float((*color)[1].as_num()), float((*color)[2].as_num()), 0.6f};
     u.tint = tint;
     u.params = {float(mode), s->vertex_colors ? 0.0f : 1.0f, 0, 0};
+    if (cull_tint.w > 0) {
+      // 컬링 보기: 뺄 것을 그 색으로 빛 없이
+      u.tint = cull_tint;
+      u.params = {1.0f, 1.0f, 0, 0};
+      items.push_back({s, base, 0, 0, {}, {}});
+      continue;
+    }
     if (options.lod_colors && mesh) {
       // LOD 보기: 단계 색으로 빛 없이 (재질은 쓰지 않는다)
       u.tint = lod_color(level);

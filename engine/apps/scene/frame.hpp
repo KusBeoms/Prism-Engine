@@ -42,6 +42,7 @@ struct FrameInput {
   int mode = 0;                 // 에디터 보기 (0 빛, 1 빛 없이, 2 선, 3 법선)
   bool city = true;             // 도시를 그릴지
   CityDrawOptions::Lod city_lod;  // 월드 셀 LOD (합친 메시·LOD 보기)
+  CityDrawOptions::Cull city_cull;  // 컬링 (429)
   ExtraDraws extra;             // 노드
   // 0 이상이면 하늘과 환경광이 모든 방향에서 이 휘도다 (흰 노 시험: 에너지가 보존되면 흰 금속 공이 배경과 같아진다)
   double uniform_sky = -1;

@@ -786,3 +786,94 @@ TEST_CASE("3D 뷰 월드 셀: 내린 셀의 노드는 고를 수 없고, 원점�
   CHECK(f.ui->panel_shown("world"));
   CHECK(f.ui->panel("world") != nullptr);
 }
+
+TEST_CASE("3D 뷰: 비행 기록이 길을 따라 카메라를 옮기며 프레임 시간과 메모리를 잰다 (430)") {
+  Fixture f;
+  for (int i = 0; i < 20; ++i) f.ed.record_frame(10.0);
+  f.ed.view().mesh_bytes = 2 * 1024 * 1024;
+  const double yaw0 = f.camera.yaw;
+  std::string error;
+  f.ed.run("perf.flythrough.start", Json::parse(R"({"path":"bookmarks"})"), "editor", &error);
+  CHECK(!error.empty());  // 책갈피가 둘 없다
+  Json r = f.run("perf.flythrough.start", R"({"seconds":1})");
+  CHECK(r.str("path") == "orbit");
+  CHECK(f.vp->flying());
+  error.clear();
+  f.ed.run("perf.flythrough.start", Json::object(), "editor", &error);
+  CHECK(!error.empty());  // 이미 도는 중
+  for (int i = 0; i < 20; ++i) f.frame();
+  CHECK(f.camera.yaw > yaw0 + 10);
+  CHECK(f.run("perf.flythrough.result").flag("running", false));
+  for (int i = 0; i < 80 && f.vp->flying(); ++i) f.frame();
+  CHECK(!f.vp->flying());
+  CHECK(near(f.camera.yaw, yaw0));  // 처음 자리로
+  Json res = f.run("perf.flythrough.result")["result"];
+  CHECK(res.flag("finished", false));
+  CHECK(res.num("frames", 0) >= 50);
+  CHECK(near(res.num("avg_ms", 0), 10.0, 0.01));
+  CHECK(near(res.num("memory_peak_mb", 0), 2.0, 0.01));
+  CHECK(res["samples"].size() >= 50);
+  bool told = false;
+  for (const auto& e : f.ed.log()) told = told || e.message.find("비행 기록 끝") != std::string::npos;
+  CHECK(told);
+  // 점 길: 도중에 멈추면 거기까지 잰 것이 남고, restore가 거짓이면 카메라가 그 자리에 남는다
+  f.run("perf.flythrough.start",
+        R"({"path":"points","points":[[0,0,0],{"target":[100,0,0],"distance":50}],"seconds":10,"restore":false})");
+  for (int i = 0; i < 30; ++i) f.frame();
+  CHECK(f.camera.target.x > 1.0);
+  res = f.run("perf.flythrough.stop");
+  CHECK(!res.flag("finished", true));
+  CHECK(res.str("path") == "points");
+  CHECK(!f.vp->flying());
+  CHECK(f.camera.target.x > 1.0);
+  // 책갈피 길과 Esc로 멈추기
+  f.camera.target = {0, 0, 0};
+  f.vp->save_bookmark(1);
+  f.camera.target = {50, 0, 0};
+  f.camera.yaw = yaw0 + 170;
+  f.vp->save_bookmark(2);
+  CHECK(f.run("perf.flythrough.start", R"({"seconds":5})").str("path") == "bookmarks");
+  CHECK(near(f.camera.target.x, 0.0, 1e-6));
+  f.key(ImGuiKey_Escape);
+  CHECK(!f.vp->flying());
+  // 성능 패널의 메모리·비행 기록 칸
+  f.ui->show_panel("perf", true);
+  f.ui->focus_panel("perf");
+  f.frame();
+  f.frame();
+  CHECK(f.ui->panel_shown("perf"));
+}
+
+TEST_CASE("3D 뷰: 컬링 명령은 설정을 바꾸고, 얼리면 카메라를 옮겨도 그 자리로 컬링한다 (429)") {
+  Fixture f;
+  Json r = f.run("view.cull");
+  CHECK(r.flag("enabled", false));
+  CHECK(r.flag("occlusion", false));
+  CHECK(!r.flag("show", true));
+  CHECK(!r.flag("frozen", true));
+  r = f.run("view.cull", R"({"show":true,"occlusion":false})");
+  CHECK(r.flag("show", false));
+  CHECK(!r.flag("occlusion", true));
+  CHECK(f.ed.settings().flag("culling_show", false));
+  CHECK(!f.ed.settings().flag("culling_occlusion", true));
+  r = f.run("view.cull", R"({"freeze":true})");
+  CHECK(r.flag("frozen", false));
+  CHECK(f.vp->cull_frozen().has_value());
+  const DVec3 eye0 = f.vp->cull_frozen()->eye;
+  f.camera.yaw += 90;
+  f.frame();
+  CHECK(near(f.vp->cull_frozen()->eye.x, eye0.x));
+  CHECK(near(f.vp->cull_frozen()->eye.z, eye0.z));
+  r = f.run("view.cull", R"({"freeze":false,"enabled":false})");
+  CHECK(!r.flag("frozen", true));
+  CHECK(!f.vp->cull_frozen().has_value());
+  CHECK(!f.ed.settings().flag("culling", true));
+  std::string error;
+  f.ed.run("view.cull", Json::parse(R"({"bogus":1})"), "editor", &error);
+  CHECK(!error.empty());
+  // 성능 패널에 컬링 줄이 나온다
+  f.ui->focus_panel("perf");
+  f.frame();
+  f.frame();
+  CHECK(f.ui->panel_shown("perf"));
+}

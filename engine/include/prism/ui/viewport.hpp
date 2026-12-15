@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <array>
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -52,6 +53,9 @@ public:
   int render_mode() const;
   // LOD 보기 (427): 도시 칸·합친 메시·메시 노드를 LOD 단계 색으로
   bool lod_view() const;
+  // 컬링 (429): 얼린 컬링 카메라. 있으면 컬링은 그 자리에서 한 것을 쓴다 (카메라를 옮겨 뺀 것을 본다)
+  const std::optional<Camera>& cull_frozen() const { return cull_frozen_; }
+  void set_cull_frozen(bool on) { cull_frozen_ = on ? std::optional<Camera>(render_camera()) : std::nullopt; }
   bool city_visible() const { return isolated_.empty(); }
   // 선택만 보기와 숨김(눈, 레이어)을 따진다
   bool node_visible(NodeId id) const;
@@ -80,6 +84,14 @@ public:
   // 책갈피 (1~9)
   void save_bookmark(int slot);
   bool go_bookmark(int slot);
+
+  // 비행 기록 (430, viewport_fly.cpp): 책갈피·점·한 바퀴 길을 따라 카메라를 정한 시간 동안 움직이며 프레임마다
+  // 프레임 시간과 GPU 메모리를 남긴다. 명령 perf.flythrough.start·stop·result. 도는 동안 카메라 조작은 멈추고 Esc로 멈춘다.
+  std::string start_flythrough(const Json& args);  // 못 하면 이유
+  void stop_flythrough(bool finished);
+  bool flying() const { return fly_.active; }
+  double fly_progress() const { return fly_.seconds > 0 ? std::min(1.0, fly_.elapsed / fly_.seconds) : 0.0; }
+  const Json& fly_result() const { return fly_result_; }
 
   // 마우스 아래 표면 점 (고른 것은 건너뛸 수 있다). 없으면 땅(y=0 또는 ground_height).
   struct SurfacePoint {
@@ -293,6 +305,28 @@ private:
   bool precision_warned_ = false;
   int shot_w_ = 1920, shot_h_ = 1080;
   void draw_shot_popup();
+
+  std::optional<Camera> cull_frozen_;
+  void draw_cull_frustum(ImDrawList* dl) const;
+
+  // 비행 기록
+  struct FlyKey {
+    DVec3 target;
+    double yaw = 0, pitch = 0, distance = 0;
+  };
+  struct Fly {
+    bool active = false;
+    std::vector<FlyKey> keys;
+    double seconds = 20, elapsed = 0;
+    bool restore = true;
+    std::string path;
+    ViewCamera saved;
+    std::vector<std::array<double, 5>> samples;  // 시각, ms, MB, 목표 x, z
+    int skip = 0;                                // 처음 몇 프레임은 재지 않는다 (카메라를 옮긴 프레임)
+  } fly_;
+  Json fly_result_ = Json(nullptr);
+  void fly_step(double dt);
+  FlyKey fly_key_at(double u) const;
 };
 
 }  // namespace prism::ui

@@ -335,6 +335,19 @@ std::optional<BuildingHit> CityModel::building_at(double x, double z) const {
   return std::nullopt;
 }
 
+std::vector<BuildingBox> CityModel::building_boxes() const {
+  std::vector<BuildingBox> out;
+  if (!built_) return out;
+  for (const auto& c : built_->base.compiled["colliders"].arr()) {
+    const Json& s = c["shape"];
+    if (s.str("t") != "obb") continue;
+    const double y0 = c.num("y0", 0), y1 = c.num("y1", 0);
+    if (y1 - y0 <= 3.5) continue;
+    out.push_back({s.num("cx", 0), s.num("cz", 0), s.num("hw", 0), s.num("hd", 0), s.num("rotDeg", 0), y0, y1});
+  }
+  return out;
+}
+
 std::optional<BuildingHit> CityModel::building(std::string_view id) const {
   if (!built_) return std::nullopt;
   for (const auto& b : built_->base.compiled["buildings"].arr()) {

@@ -498,6 +498,55 @@ int main(int argc, char** argv) {
         if (yellow < 30) fail("LOD 보기에서 상자가 단계 색(노랑)이 아님");
         ed.run("settings.set", editor::Json::parse(R"({"view_mode":"lit"})"), "editor", &err);
       }
+      // 컬링 (429): 상자 1과 카메라 사이에 큰 상자를 두면 상자 1이 가려서 빠지고, 컬링을 끄면 다시 그린다
+      {
+        ed.run("selection.set", editor::Json::parse("{\"ids\":[1]}"));
+        ed.run("view.frame", editor::Json::parse("{}"));
+        ed.run("selection.set", editor::Json::parse("{\"ids\":[]}"));
+        ui::Viewport& cv = view.viewport();
+        const DVec3 eye = cv.camera().eye(), f = cv.camera().forward();
+        const double dist = cv.camera().distance, side = std::max(1.2, dist * 0.6);
+        editor::Json wall = editor::Json::parse(R"({"name":"가리개","shape":"box","select":false})");
+        editor::Json comps = editor::Json::object(), mesh = editor::Json::object(), size = editor::Json::array(),
+                     pos = editor::Json::array();
+        for (int i = 0; i < 3; ++i) size.push(side);
+        mesh.set("size", size);
+        comps.set("mesh", mesh);
+        wall.set("components", comps);
+        const DVec3 at = eye + f * (dist * 0.5);
+        pos.push(at.x);
+        pos.push(at.y);
+        pos.push(at.z);
+        wall.set("position", pos);
+        const editor::Json made_wall = ed.run("scene.create", wall, "editor", &err);
+        ed.run("view.cull", editor::Json::parse(R"({"enabled":true,"occlusion":true,"show":false})"), "editor", &err);
+        if (!frames(3)) return 1;
+        const editor::Json on = ed.run("view.cull", editor::Json::object(), "editor", &err);
+        const uint64_t drawn_on = ed.view().visible_nodes;
+        ed.run("view.cull", editor::Json::parse(R"({"show":true})"), "editor", &err);
+        if (!frames(2)) return 1;
+        const uint64_t drawn_show = ed.view().visible_nodes;
+        ed.run("view.cull", editor::Json::parse(R"({"enabled":false,"show":false})"), "editor", &err);
+        if (!frames(2)) return 1;
+        const editor::Json off = ed.run("view.cull", editor::Json::object(), "editor", &err);
+        const uint64_t drawn_off = ed.view().visible_nodes;
+        std::printf("컬링: 시험 %d, 가려짐 %d, 가리개 %d, 그린 노드 %llu (보기 %llu, 끄면 %llu)\n", int(on.num("tested", -1)),
+                    int(on.num("occluded", -1)), int(on.num("occluders", -1)), (unsigned long long)drawn_on,
+                    (unsigned long long)drawn_show, (unsigned long long)drawn_off);
+        if (on.num("occluders", 0) < 1) fail("큰 상자가 가리개가 되지 않음");
+        if (on.num("occluded", 0) < 1) fail("가린 상자를 빼지 않음");
+        if (!(drawn_on < drawn_off)) fail("컬링을 켜도 그린 노드 수가 같음");
+        if (!(drawn_show > drawn_on)) fail("컬링 보기에서 뺀 것을 색으로 그리지 않음");
+        if (off.num("tested", -1) != 0) fail("컬링을 꺼도 시험함");
+        ed.run("view.cull", editor::Json::parse(R"({"enabled":true})"), "editor", &err);
+        if (made_wall["id"].is_num()) {
+          editor::Json ids = editor::Json::array();
+          ids.push(made_wall["id"]);
+          editor::Json del = editor::Json::object();
+          del.set("ids", ids);
+          ed.run("scene.delete", del, "editor", &err);
+        }
+      }
     } else {
       // 예전 모습은 재질 값만 쓴다: 흰 바탕색이라 빨강·파랑이 보이지 않아야 한다
       const Counts c = read("예전 모습", argc > 1 ? argv[1] : "");

@@ -1,11 +1,14 @@
 // 성능과 셰이더 명령 (C1-8):
 // perf.frames  최근 프레임 시간(ms)과 예산 선, 평균·최대·95%·예산 넘은 프레임
 // perf.stats   화면 통계: 그리기 호출, 정점·삼각형, 보이는 노드, 뷰 크기
+// perf.memory 재질 그림·메시·도시·합친 메시의 GPU 메모리와 예산, 메시 에셋(CPU), 셀마다 폴리곤·메모리 (424)
 // shader.*     셰이더 목록·고칠 파일 만들기·원문·쓰기·다시 불러오기·되돌리기 (오류는 알림과 화면에)
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "editor_impl.hpp"
+#include "prism/editor/mesh.hpp"
 
 namespace prism::editor {
 namespace {
@@ -15,6 +18,18 @@ Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
 Out err(std::string why) { return {false, nullptr, std::move(why)}; }
 
 double round2(double v) { return std::round(v * 100.0) / 100.0; }
+constexpr double kMB = 1024.0 * 1024.0;
+double mb(uint64_t bytes) { return round2(double(bytes) / kMB); }
+
+std::string with_commas(uint64_t v) {
+  std::string s = std::to_string(v);
+  for (int i = int(s.size()) - 3; i > 0; i -= 3) s.insert(size_t(i), ",");
+  return s;
+}
+
+uint64_t asset_bytes(const MeshData& m) {
+  return m.positions.size() * 12 + m.normals.size() * 12 + m.uvs.size() * 8 + m.colors.size() * 12 + m.indices.size() * 4;
+}
 
 Json shader_json(const ShaderState& st) {
   Json j = Json::object();
@@ -30,6 +45,53 @@ Json shader_json(const ShaderState& st) {
 }
 
 }  // namespace
+
+uint64_t Editor::texture_budget_bytes() const { return uint64_t(settings_.num("memory_budget_textures_mb", 512) * kMB); }
+uint64_t Editor::geometry_budget_bytes() const { return uint64_t(settings_.num("memory_budget_geometry_mb", 512) * kMB); }
+
+int Editor::check_budgets() {
+  const bool warn = settings_.flag("budget_warn", true);
+  const double tris_budget = settings_.num("world_budget_triangles", 2000000);
+  const double cell_mb = settings_.num("world_budget_mb", 256);
+  int shown = 0, more = 0;
+  std::set<World::Key> now;
+  std::vector<const WorldCell*> fresh;
+  for (const auto& [k, c] : world_.cells()) {
+    if (!c.over_budget || c.state != WorldCell::State::Loaded) continue;
+    now.insert(k);
+    if (!budget_cells_.count(k) && warn) fresh.push_back(&c);
+  }
+  // 카메라에 가까운 셀부터 세 개까지 알리고 나머지는 한 줄로
+  std::sort(fresh.begin(), fresh.end(), [](const WorldCell* x, const WorldCell* y) { return x->distance < y->distance; });
+  for (const WorldCell* c : fresh) {
+    if (shown >= 3) {
+      ++more;
+      continue;
+    }
+    char b[240];
+    std::snprintf(b, sizeof b, "셀 (%lld, %lld)이 예산을 넘음: 삼각형 %s (예산 %s), 메모리 %.1f MB (예산 %.0f MB)",
+                  static_cast<long long>(c->cx), static_cast<long long>(c->cz), with_commas(c->triangles()).c_str(),
+                  with_commas(uint64_t(tris_budget)).c_str(), double(c->bytes()) / kMB, cell_mb);
+    notify("warn", b, "world");
+    ++shown;
+  }
+  if (more) notify("warn", "그 밖에 " + std::to_string(more) + "개 셀도 예산을 넘음 (월드 패널의 셀 표)", "world");
+  budget_cells_ = warn ? std::move(now) : std::set<World::Key>{};
+  int n = shown + more;
+  auto gpu = [&](bool& flag, uint64_t bytes, uint64_t budget, const char* what) {
+    const bool over = bytes > budget;
+    if (over && !flag && warn) {
+      char b[200];
+      std::snprintf(b, sizeof b, "%s GPU 메모리가 예산을 넘음: %.1f MB (예산 %.0f MB)", what, double(bytes) / kMB, double(budget) / kMB);
+      notify("warn", b, "perf");
+      ++n;
+    }
+    flag = over && warn;
+  };
+  gpu(budget_textures_, view_.texture_bytes, texture_budget_bytes(), "재질 그림");
+  gpu(budget_geometry_, view_.geometry_bytes(), geometry_budget_bytes(), "메시");
+  return n;
+}
 
 void Editor::Impl::register_perf_commands() {
   Editor& E = ed;
@@ -79,11 +141,105 @@ void Editor::Impl::register_perf_commands() {
         r.set("triangles", s["triangles"]);
         r.set("nodes", s["nodes"]);
         r.set("visible_nodes", double(v.visible_nodes));
+        {
+          Json c = Json::object();
+          c.set("enabled", E.settings().flag("culling", true));
+          c.set("tested", double(v.cull_tested));
+          c.set("frustum", double(v.cull_frustum));
+          c.set("occluded", double(v.cull_occluded));
+          c.set("occluders", double(v.cull_occluders));
+          r.set("culling", std::move(c));
+        }
         Json size = Json::array();
         size.push(double(v.width));
         size.push(double(v.height));
         r.set("view", std::move(size));
         r.set("scene", E.active_scene());
+        return ok(std::move(r));
+      });
+
+  def("perf.memory",
+      "메모리와 예산: GPU에 올린 재질 그림·노드 메시·도시 칸·합친 메시(바이트, MB), 메시 에셋(CPU), "
+      "셀마다 삼각형·메모리·예산 넘음 (메모리 큰 순, sort=triangles면 삼각형 순). GPU 값은 지난 프레임 것 (머리 없는 실행은 0)",
+      R"J({"type":"object","title":"메모리와 예산","x-readonly":true,"x-group":"view","additionalProperties":false,
+          "properties":{"limit":{"type":"integer","minimum":1,"maximum":10000,"default":20,"title":"셀 몇 개까지"},
+                        "sort":{"type":"string","enum":["bytes","triangles"],"default":"bytes","title":"셀 순서"}}})J",
+      [&E](const Json& a) -> Out {
+        const auto& v = E.view();
+        auto part = [](uint64_t bytes, double count = -1) {
+          Json j = Json::object();
+          j.set("bytes", double(bytes));
+          j.set("mb", mb(bytes));
+          if (count >= 0) j.set("count", count);
+          return j;
+        };
+        Json gpu = Json::object();
+        gpu.set("textures", part(v.texture_bytes, double(v.texture_count)));
+        gpu.set("meshes", part(v.mesh_bytes, double(v.mesh_count)));
+        gpu.set("city", part(v.city_bytes));
+        gpu.set("hlod", part(v.hlod_bytes));
+        gpu.set("geometry", part(v.geometry_bytes()));
+        gpu.set("total_mb", mb(v.texture_bytes + v.geometry_bytes()));
+        Json budgets = Json::object();
+        budgets.set("textures_mb", mb(E.texture_budget_bytes()));
+        budgets.set("geometry_mb", mb(E.geometry_budget_bytes()));
+        budgets.set("cell_triangles", E.settings().num("world_budget_triangles", 2000000));
+        budgets.set("cell_mb", E.settings().num("world_budget_mb", 256));
+        Json over = Json::object();
+        over.set("textures", v.texture_bytes > E.texture_budget_bytes());
+        over.set("geometry", v.geometry_bytes() > E.geometry_budget_bytes());
+        // 메시 에셋 (CPU 창고)
+        uint64_t abytes = 0;
+        size_t acount = 0;
+        for (const std::string& id : mesh_store().ids())
+          if (const MeshAsset* m = mesh_store().get(id)) {
+            abytes += asset_bytes(m->data);
+            ++acount;
+          }
+        // 셀
+        E.world().refresh(E.scene(), &E.city_model());
+        std::vector<const WorldCell*> cells;
+        size_t over_cells = 0;
+        uint64_t cell_total = 0;
+        for (const auto& [k, c] : E.world().cells()) {
+          if (!c.triangles() && !c.nodes) continue;
+          cells.push_back(&c);
+          cell_total += c.bytes();
+          if (c.over_budget) ++over_cells;
+        }
+        const bool by_tris = a.str("sort", "bytes") == "triangles";
+        std::sort(cells.begin(), cells.end(), [by_tris](const WorldCell* x, const WorldCell* y) {
+          const uint64_t xa = by_tris ? x->triangles() : x->bytes(), ya = by_tris ? y->triangles() : y->bytes();
+          return xa != ya ? xa > ya : std::make_pair(x->cx, x->cz) < std::make_pair(y->cx, y->cz);
+        });
+        const size_t limit = size_t(a.num("limit", 20));
+        Json list = Json::array();
+        for (size_t i = 0; i < cells.size() && i < limit; ++i) {
+          const WorldCell& c = *cells[i];
+          Json j = Json::object();
+          Json key = Json::array();
+          key.push(double(c.cx));
+          key.push(double(c.cz));
+          j.set("cell", std::move(key));
+          j.set("state", state_name(c.state));
+          j.set("triangles", double(c.triangles()));
+          j.set("mb", mb(c.bytes()));
+          j.set("city_mb", mb(c.city_bytes));
+          j.set("nodes_mb", mb(c.node_bytes));
+          j.set("nodes", double(c.nodes));
+          j.set("over_budget", c.over_budget);
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("gpu", std::move(gpu));
+        r.set("budgets", std::move(budgets));
+        r.set("over", std::move(over));
+        Json assets = part(abytes, double(acount));
+        r.set("mesh_assets", std::move(assets));
+        r.set("cells", std::move(list));
+        r.set("cells_total", double(cells.size()));
+        r.set("cells_over", double(over_cells));
+        r.set("cells_mb", mb(cell_total));
         return ok(std::move(r));
       });
 

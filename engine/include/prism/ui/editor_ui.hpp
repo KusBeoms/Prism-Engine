@@ -232,6 +232,10 @@ private:
   void draw_material();  // editor_ui_material.cpp
   void draw_light();     // editor_ui_light.cpp
   void draw_perf();
+  void draw_perf_memory();
+  void draw_perf_flythrough();
+  int fly_path_ = 0;
+  float fly_seconds_ = 20.0f;
   void draw_render();  // editor_ui_render.cpp
   void draw_city();
   void draw_world();  // editor_ui_world.cpp

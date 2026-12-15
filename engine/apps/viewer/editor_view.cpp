@@ -221,6 +221,67 @@ scene::CityDrawOptions::Lod EditorView::city_lod() const {
   return lod;
 }
 
+void EditorView::build_culler(const Camera& camera, float aspect) {
+  const editor::Json& st = editor_->settings();
+  cull_show_ = st.flag("culling_show", false);
+  if (!st.flag("culling", true)) {
+    culler_.disable();
+    return;
+  }
+  const std::optional<Camera>& frozen = viewport_->cull_frozen();
+  culler_.begin(frozen ? *frozen : camera, aspect, st.flag("culling_occlusion", true));
+  if (!culler_.occlusion()) return;
+  // 건물: 도시가 바뀔 때만 상자를 다시 만든다 (90%로 줄여 가장자리에서 잘못 가리지 않게)
+  const city::CityModel& m = editor_->city_model();
+  if (boxes_rev_ != m.revision() || boxes_model_ != &m) {
+    boxes_rev_ = m.revision();
+    boxes_model_ = &m;
+    building_boxes_.clear();
+    if (m.ok()) {
+      for (const city::BuildingBox& b : m.building_boxes()) {
+        const double r = b.rot_deg * xf::kDeg, c = std::cos(r), sn = std::sin(r);
+        const double hw = b.hw * 0.9, hd = b.hd * 0.9, y0 = b.y0, y1 = b.y0 + (b.y1 - b.y0) * 0.9;
+        std::array<DVec3, 8> k;
+        for (int i = 0; i < 8; ++i) {
+          const double lx = (i & 1) ? hw : -hw, lz = (i & 4) ? hd : -hd;
+          k[size_t(i)] = scene::kCityBase + DVec3{b.cx + lx * c + lz * sn, (i & 2) ? y1 : y0, b.cz - lx * sn + lz * c};
+        }
+        building_boxes_.push_back(k);
+      }
+    }
+  }
+  if (viewport_->city_visible()) {
+    const DVec3 eye = culler_.eye();
+    for (const std::array<DVec3, 8>& k : building_boxes_) {
+      const DVec3 mid = (k[0] + k[7]) * 0.5;
+      const double rad = xf::length(k[7] - k[0]) * 0.5;
+      if (xf::length(mid - eye) - rad > 2000.0 || !culler_.frustum_visible(mid, rad)) continue;
+      culler_.add_box(k);
+    }
+  }
+  // 상자 노드 (한 변이 1 m 넘는 것)
+  const editor::Scene& scene = editor_->scene();
+  for (const auto& [id, node] : scene.nodes()) {
+    if (editor::node_shape(node) != "box" || !node_drawn(id)) continue;
+    const xf::Box lb = editor::node_local_bounds(node);
+    if (lb.empty()) continue;
+    const xf::Affine w = editor::node_world(scene, id);
+    const DVec3 mid = (lb.lo + lb.hi) * 0.5, half = (lb.hi - lb.lo) * 0.5 * 0.95;
+    std::array<DVec3, 8> k;
+    double mn = 1e300;
+    for (int a = 0; a < 3; ++a) mn = std::min(mn, xf::length(w.vector(xf::axis(a) * (xf::get(half, a) * 2.0))));
+    if (mn < 1.0) continue;
+    for (int i = 0; i < 8; ++i) {
+      const DVec3 p{mid.x + ((i & 1) ? half.x : -half.x), mid.y + ((i & 2) ? half.y : -half.y),
+                    mid.z + ((i & 4) ? half.z : -half.z)};
+      k[size_t(i)] = viewport_->world_origin + w.point(p);
+    }
+    const DVec3 c = (k[0] + k[7]) * 0.5;
+    if (!culler_.frustum_visible(c, xf::length(k[7] - k[0]) * 0.5)) continue;
+    culler_.add_box(k);
+  }
+}
+
 scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
                                           uint32_t height, gpu::Rect view, float dt) {
   scene::FrameInput in;
@@ -236,9 +297,15 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.city = viewport_->city_visible();
   in.city_lod = city_lod();
   in.lights = scene_lights();
+  build_culler(camera, height > 0 ? float(width) / float(height) : 1.0f);
+  if (culler_.active()) in.city_cull = {&culler_, cull_show_};
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;
+    if (culler_.active()) {
+      no.cull = &culler_;
+      no.cull_show = cull_show_;
+    }
     no.mode = viewport_->render_mode();
     no.visible = [this](editor::NodeId id) { return node_drawn(id); };
     no.lod_colors = viewport_->lod_view();
@@ -305,6 +372,20 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.shadow_cascades = fi.shadow_cascades;
   st.shadow_draws = fi.shadow_draws;
   st.shadow_from_light = fi.shadow_from_light;
+  st.texture_count = nodes_.textures().size();
+  st.texture_bytes = nodes_.textures().bytes();
+  st.mesh_count = nodes_.mesh_count();
+  st.mesh_bytes = nodes_.mesh_bytes();
+  st.city_bytes = city_->city_bytes();
+  st.hlod_bytes = city_->hlod_bytes();
+  {
+    const scene::CullCount& a = nodes_.culled();
+    const scene::CullCount& b = city_->culled();
+    st.cull_tested = a.tested + b.tested;
+    st.cull_frustum = a.frustum + b.frustum;
+    st.cull_occluded = a.occluded + b.occluded;
+    st.cull_occluders = uint64_t(culler_.active() ? culler_.occluders() : 0);
+  }
   draw_material_preview();
 }
 
