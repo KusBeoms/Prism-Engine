@@ -147,6 +147,8 @@ TEST_CASE("셰이더 고쳐 보기: 파일을 만들고, 틀리면 오류 줄과
   live.poll();  // 처음 보는 파일: 컴파일해 쓴다
   CHECK(live.state("testmesh").status == "ok");
   CHECK(live.get("testmesh") != &kBlob);
+  // 웹에는 naga가 없다. 그곳의 검사는 WebGPU가 한다 (아래 비동기 검사 시험이 같은 길을 본다)
+  if (live.compiler().empty()) return;
   CHECK(live.get("testmesh")->spirv && live.get("testmesh")->spirv[0] == 0x07230203u);
   const uint64_t rev = live.revision("testmesh");
   const prism::gpu::ShaderBlob* good = live.get("testmesh");
