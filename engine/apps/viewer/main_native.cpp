@@ -128,6 +128,9 @@ int main(int argc, char** argv) {
   viewer::register_commands(kernel, state);
   // 에디터 코어: 모든 명령 호출이 실행 취소 기록·MCP 규칙·인자 검사를 지난다.
   editor::Editor editor(kernel);
+  // 설정·자동 저장·복구 파일 폴더 (맥: ~/Library/Application Support/Prism, PRISM_HOME으로 바꿈)
+  editor.use_data_dir(editor::Editor::default_data_dir());
+  std::printf("작업 폴더: %s\n", editor.data_dir().empty() ? "(없음, 자동 저장 꺼짐)" : editor.data_dir().c_str());
   std::string plugin_error;
   if (!kernel.plugins().add_builtin(&plugin_error) || !kernel.plugins().start(&plugin_error))
     std::fprintf(stderr, "플러그인: %s\n", plugin_error.c_str());

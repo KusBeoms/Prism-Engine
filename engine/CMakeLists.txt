@@ -43,6 +43,9 @@ add_library(prism_editor STATIC
   src/editor/editor.cpp
   src/editor/editor_commands.cpp
   src/editor/editor_transform_commands.cpp
+  src/editor/editor_file_commands.cpp
+  src/editor/editor_outliner_commands.cpp
+  src/editor/state.cpp
   src/editor/mcp_server.cpp)
 target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_editor PUBLIC prism_kernel prism_city PRIVATE prism_warnings)
@@ -81,6 +84,8 @@ prism_add_shaders(prism_ui_shaders SHADERS
 add_library(prism_ui STATIC
   src/ui/imgui_renderer.cpp
   src/ui/editor_ui.cpp
+  src/ui/editor_ui_layout.cpp
+  src/ui/editor_ui_outliner.cpp
   src/ui/viewport.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)

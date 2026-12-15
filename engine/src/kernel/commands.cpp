@@ -40,6 +40,7 @@ int Commands::add(const PrismCommandDesc& desc, std::string_view plugin) {
   e.fn = desc.fn;
   e.user = desc.user;
   entries_.emplace(std::move(name), std::move(e));
+  ++revision_;
   return 0;
 }
 
@@ -80,8 +81,12 @@ std::vector<CommandInfo> Commands::list() const {
 
 void Commands::remove_plugin(std::string_view plugin) {
   for (auto it = entries_.begin(); it != entries_.end();) {
-    if (it->second.info.plugin == plugin) it = entries_.erase(it);
-    else ++it;
+    if (it->second.info.plugin == plugin) {
+      it = entries_.erase(it);
+      ++revision_;
+    } else {
+      ++it;
+    }
   }
 }
 

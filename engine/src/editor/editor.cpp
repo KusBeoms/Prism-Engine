@@ -88,6 +88,7 @@ Editor::Editor(Kernel& kernel) : kernel_(kernel), impl_(std::make_unique<Impl>(*
 }
 
 Editor::~Editor() {
+  impl_->on_exit();
   kernel_.set_router(nullptr);
   kernel_.commands().remove_plugin("prism.editor");
 }
@@ -580,8 +581,14 @@ const Json& Editor::settings_schema() {
       "gizmo_space": {"type": "string", "enum": ["world", "local"], "default": "world", "title": "기즈모 방향"},
       "gizmo_pivot": {"type": "string", "enum": ["median", "individual"], "default": "median",
                       "title": "여럿을 돌리고 키울 때 기준 (공통 중심, 각자 피벗)"},
-      "select_mode": {"type": "string", "enum": ["object", "group"], "default": "object",
-                      "title": "클릭하면 고를 것 (오브젝트, 그룹 전체)"},
+      "select_mode": {"type": "string", "enum": ["object", "group"], "default": "group",
+                      "title": "클릭하면 고를 것 (오브젝트, 그룹 전체. 그룹은 더블클릭으로 들어간다)"},
+      "theme": {"type": "string", "enum": ["dark", "light", "classic"], "default": "dark",
+                "title": "화면 밝기 테마 (어둡게, 밝게, 고전)"},
+      "language": {"type": "string", "enum": ["ko", "en"], "default": "ko", "title": "화면 언어 (한국어, English)"},
+      "layout": {"type": "string", "default": "편집", "title": "패널 배치", "x-hidden": true},
+      "layouts": {"type": "object", "default": {}, "title": "저장한 패널 배치", "x-hidden": true,
+                  "additionalProperties": {"type": "object"}},
       "pick_filter": {"type": "string", "enum": ["all", "mesh", "light", "camera", "collider", "empty"], "default": "all",
                       "title": "고를 대상"},
       "view_mode": {"type": "string", "enum": ["lit", "unlit", "wireframe", "normals"], "default": "lit",

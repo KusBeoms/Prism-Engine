@@ -166,6 +166,26 @@ public:
   // --- 뷰포트가 채우는 도우미 ---
   // (x, z)에서 from_y 아래로 처음 닿는 땅 높이. NaN이면 없음. 기본은 y = 0 평면. 노드는 따로 잰다.
   std::function<double(double x, double z, double from_y)> ground_height;
+  // 에디터 좌표 (0,0,0)의 월드 자리 (셀 번호, 셀별 저장)
+  DVec3 world_origin{0, 0, 0};
+
+  // --- 파일 (editor_file_commands.cpp) ---
+  // 사용자 자료 폴더: 자동 저장·복구 파일을 둔다. 비면 자동 저장을 하지 않는다. 지난번 복구 파일이 있으면 알린다.
+  void set_data_dir(std::string dir);
+  const std::string& data_dir() const;
+  // 사용자 자료 폴더의 기본 자리: PRISM_HOME, 맥 ~/Library/Application Support/Prism,
+  // 윈도 %APPDATA%/Prism, 리눅스 $XDG_CONFIG_HOME/prism 또는 ~/.config/prism, 웹 /prism (IndexedDB)
+  static std::string default_data_dir();
+  // 그 폴더를 쓴다: settings.json을 읽고(바꾸면 거기 저장), 자동 저장·복구 파일을 둔다
+  void use_data_dir(const std::string& dir);
+  // 매 프레임: 자동 저장 간격(autosave_minutes)이 지났고 저장 안 된 것이 있으면 복구 파일을 쓴다. 썼으면 true.
+  bool autosave_tick();
+  bool autosave_now(std::string* error = nullptr);
+  // 지난번에 저장하지 않고 끝난 작업(복구 파일)이 있는가
+  bool recovery_available() const;
+  // 씬의 파일 경로(없으면 빈 문자열)와, 저장한 내용과 다른지
+  std::string scene_path(std::string_view scene) const;
+  bool scene_dirty(std::string_view scene);
   // 3D 커서 (피벗 옮기기, 거리 재기의 기준점)
   DVec3 cursor{0, 0, 0};
 
@@ -264,6 +284,6 @@ private:
 
 // 명령 하나의 사람용 도움말(마크다운)과 전체 문서. 에디터 도움말과 MCP 도구 문서가 같은 글을 쓴다.
 std::string command_help_markdown(const Editor& editor, const CommandMeta& meta);
-std::string commands_markdown(const Editor& editor, std::string_view plugin = {});
+std::string commands_markdown(const Editor& editor, std::string_view plugin = {}, const std::vector<std::string>& groups = {});
 
 }  // namespace prism::editor

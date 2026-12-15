@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "editor_impl.hpp"
+#include "prism/editor/state.hpp"
 
 namespace prism::editor {
 namespace {
@@ -351,6 +352,9 @@ void Editor::Impl::register_commands() {
       [this, &E](const Json& a) {
         auto ids = E.scene().top_level(ids_or_selection(a));
         if (ids.empty()) return err("지울 노드가 없음 (고른 것도 없음)");
+        for (NodeId id : ids)
+          if (auto name = first_locked(E.scene(), E.scene().subtree(id)); !name.empty())
+            return err("잠긴 노드는 지울 수 없음: " + name + " (자물쇠를 풀면 됨)");
         size_t count = 0;
         const std::string first = E.scene().get(ids[0])->name;
         for (NodeId id : ids) {
@@ -411,7 +415,8 @@ void Editor::Impl::register_commands() {
       R"J({"type":"object","title":"부모 바꾸기","additionalProperties":false,"required":["parent"],
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "parent":{"type":"integer","minimum":0},
-                        "index":{"type":"integer","minimum":0,"title":"형제 사이 자리"}}})J",
+                        "index":{"type":"integer","minimum":0,"title":"형제 사이 자리"},
+                        "keep_world":{"type":"boolean","default":false,"title":"월드 자리 지키기"}}})J",
       [this, &E](const Json& a) {
         Scene& sc = E.scene();
         auto ids = sc.top_level(ids_or_selection(a));
@@ -419,9 +424,11 @@ void Editor::Impl::register_commands() {
         if (ids.empty()) return err("옮길 노드가 없음");
         if (parent && !sc.has(parent)) return err("없는 부모: " + std::to_string(parent));
         int index = a.has("index") ? int(a.num("index", 0)) : -1;
+        const bool keep = a.flag("keep_world", false);
         for (NodeId id : ids) {
           if (parent && sc.is_ancestor(id, parent)) return err("노드를 자기 아래로 옮길 수 없음");
-          if (!sc.reparent(id, parent, index)) return err("옮기지 못함: " + std::to_string(id));
+          const bool moved = keep ? reparent_keep_world(sc, id, parent, index) : sc.reparent(id, parent, index);
+          if (!moved) return err("옮기지 못함: " + std::to_string(id));
           if (index >= 0) ++index;
         }
         E.set_label("노드 " + std::to_string(ids.size()) + "개 부모 바꾸기");
@@ -1137,7 +1144,7 @@ void Editor::Impl::register_commands() {
           s = replace_all(std::move(s), "template.", scope + ".");
           return s;
         };
-        Json files = Json::array();
+        Json written = Json::array();
         fs::create_directories(dst, ec);
         if (ec) return err("폴더를 만들지 못함: " + dst.string());
         for (auto it = fs::recursive_directory_iterator(src, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -1155,12 +1162,12 @@ void Editor::Impl::register_commands() {
           std::ofstream o(out, std::ios::binary);
           o << rename_text(ss.str());
           if (!o) return err("파일을 쓰지 못함: " + out.string());
-          files.push(out.lexically_relative(dst).generic_string());
+          written.push(out.lexically_relative(dst).generic_string());
         }
         E.notify("info", "새 플러그인 폴더: " + dst.string(), "plugin.scaffold");
         Json r = Json::object();
         r.set("dir", dst.string());
-        r.set("files", std::move(files));
+        r.set("files", std::move(written));
         return ok(std::move(r));
       });
 
@@ -1270,12 +1277,16 @@ void Editor::Impl::register_commands() {
         r.set("markdown", command_help_markdown(E, *m));
         return ok(std::move(r));
       });
-  def("help.docs", "모든 명령의 문서(마크다운). plugin을 주면 그 플러그인 것만",
+  def("help.docs", "모든 명령의 문서(마크다운). plugin을 주면 그 플러그인 것만, groups를 주면 그 묶음(scene, file 등)만 (패널의 ? 단추)",
       R"J({"type":"object","title":"명령 문서","x-readonly":true,"x-group":"help","additionalProperties":false,
-          "properties":{"plugin":{"type":"string"}}})J",
+          "properties":{"plugin":{"type":"string"},
+                        "groups":{"type":"array","items":{"type":"string","minLength":1},"maxItems":32}}})J",
       [&E](const Json& a) {
+        std::vector<std::string> groups;
+        if (a["groups"].is_arr())
+          for (auto& g : a["groups"].arr()) groups.push_back(g.as_str());
         Json r = Json::object();
-        r.set("markdown", commands_markdown(E, a.str("plugin")));
+        r.set("markdown", commands_markdown(E, a.str("plugin"), groups));
         return ok(std::move(r));
       });
   def("settings.get", "에디터 설정: 단위, 자동 저장 간격, 카메라 속도, 툴팁, 화면 배율, 스냅, 기즈모, 고르기, 보기 방식, 단축키",
@@ -1315,6 +1326,8 @@ void Editor::Impl::register_commands() {
         return ok(std::move(r));
       });
   register_transform_commands();
+  register_file_commands();
+  register_outliner_commands();
 }
 
 // ---------------- 도움말 글 ----------------
@@ -1360,7 +1373,7 @@ std::string command_help_markdown(const Editor& editor, const CommandMeta& m) {
   return s;
 }
 
-std::string commands_markdown(const Editor& editor, std::string_view plugin) {
+std::string commands_markdown(const Editor& editor, std::string_view plugin, const std::vector<std::string>& groups) {
   auto all = editor.commands();
   std::stable_sort(all.begin(), all.end(), [](const CommandMeta& a, const CommandMeta& b) {
     return a.group != b.group ? a.group < b.group : a.name < b.name;
@@ -1370,6 +1383,7 @@ std::string commands_markdown(const Editor& editor, std::string_view plugin) {
   std::string group;
   for (auto& m : all) {
     if (!plugin.empty() && m.plugin != plugin) continue;
+    if (!groups.empty() && std::find(groups.begin(), groups.end(), m.group) == groups.end()) continue;
     if (m.group != group) {
       group = m.group;
       s += "## " + group + "\n\n";

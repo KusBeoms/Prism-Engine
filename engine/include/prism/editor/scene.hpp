@@ -69,18 +69,33 @@ public:
   // 실행 취소용 날것 연산 (기록기에 알리지 않는다)
   void raw_put(const Json& node);  // node_json 꼴
   void raw_erase(NodeId id);
-  void raw_set_roots(std::vector<NodeId> roots) { roots_ = std::move(roots); }
+  void raw_set_roots(std::vector<NodeId> roots) {
+    roots_ = std::move(roots);
+    ++revision_;
+  }
 
-  Json to_json() const;  // {"name","next_id","roots","nodes":[...]}
+  // 레이어 표: [{"name","visible","locked","color"}]. 노드는 state 컴포넌트의 layer 이름으로 들어간다.
+  // 바꾸는 것은 layer.* 명령(실행 취소는 x-undo의 layer.get/layer.put)이 한다.
+  const Json& layers() const { return layers_; }
+  void raw_set_layers(Json layers) {
+    layers_ = std::move(layers);
+    ++revision_;
+  }
+  // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
+  uint64_t revision() const { return revision_; }
+
+  Json to_json() const;  // {"name","next_id","roots","nodes":[...], "layers":[...]}
   static Scene from_json(const Json& j);
 
 private:
   Node* get_mut(NodeId id);
   std::vector<NodeId>& siblings(NodeId parent);  // parent의 children 또는 roots
   void touch(NodeId id) {
+    ++revision_;
     if (recorder_ && id) recorder_->touch_node(*this, id);
   }
   void touch_roots() {
+    ++revision_;
     if (recorder_) recorder_->touch_roots(*this);
   }
   void touch_parent(NodeId parent) {
@@ -92,7 +107,9 @@ private:
   std::map<NodeId, Node> nodes_;
   std::vector<NodeId> roots_;
   NodeId next_id_ = 1;
+  Json layers_ = Json::array();
   Recorder* recorder_ = nullptr;
+  uint64_t revision_ = 0;
 };
 
 }  // namespace prism::editor

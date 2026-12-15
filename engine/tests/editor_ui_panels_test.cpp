@@ -1,0 +1,354 @@
+// 에디터 화면 테스트 (C1-7): 패널 자리 옮기기·탭·배치 저장, 테마·배율·언어, 키보드로 패널 돌기,
+// 플러그인 명령 패널(x-panel), 아웃라이너 찾기·접기·셀로 묶기·이름 바꾸기·끌어 놓기, 복구 묻기, 큰 씬.
+#include <imgui.h>
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "check.hpp"
+#include "prism/editor/geometry.hpp"
+#include "prism/editor/state.hpp"
+#include "ui_fixture.hpp"
+
+using prism::editor::Json;
+using prism::editor::NodeId;
+using Fixture = prism::test::UiFixture;
+namespace fs = std::filesystem;
+
+namespace {
+
+bool contains(const std::vector<NodeId>& v, NodeId id) {
+  for (NodeId x : v)
+    if (x == id) return true;
+  return false;
+}
+
+std::vector<std::string> ids_in(const Json& layout, const char* region) {
+  std::vector<std::string> out;
+  if (layout[region].is_arr())
+    for (const Json& j : layout[region].arr()) out.push_back(j.as_str());
+  return out;
+}
+
+bool has(const std::vector<std::string>& v, const std::string& s) {
+  for (auto& x : v)
+    if (x == s) return true;
+  return false;
+}
+
+fs::path temp_dir(const char* tag) {
+  const auto n = std::chrono::steady_clock::now().time_since_epoch().count();
+  fs::path p = fs::temp_directory_path() / (std::string("prism_ui_") + tag + "_" + std::to_string(n));
+  fs::create_directories(p);
+  return p;
+}
+
+}  // namespace
+
+TEST_CASE("패널: 자리 옮기기, 띄우기, 숨기기, 아래 자리 통째로") {
+  Fixture f;
+  f.frame();
+  CHECK_EQ(f.ui->panel_region("outliner"), std::string("left"));
+  CHECK_EQ(f.ui->panel_region("inspector"), std::string("right"));
+  CHECK_EQ(f.ui->panel_region("log"), std::string("bottom"));
+  const auto v0 = f.ui->view();
+
+  // 아웃라이너를 오른쪽 탭으로: 왼쪽이 비어 3D 뷰가 왼쪽 끝까지
+  CHECK(f.ui->move_panel("outliner", "right"));
+  f.frame();
+  CHECK_EQ(f.ui->panel_region("outliner"), std::string("right"));
+  CHECK(f.ui->view().x < 10);
+  CHECK(f.ui->view().w > v0.w);
+  // 띄우기: 떠 있는 창은 3D 뷰를 줄이지 않는다
+  CHECK(f.ui->move_panel("inspector", "float"));
+  CHECK(f.ui->move_panel("outliner", "float"));
+  f.frame();
+  f.frame();
+  CHECK_EQ(f.ui->panel_region("inspector"), std::string("float"));
+  CHECK(f.ui->view().x + f.ui->view().w > 1270);
+  // 맨 앞 탭으로 다시 왼쪽에
+  CHECK(f.ui->move_panel("outliner", "left", 0));
+  CHECK(!f.ui->move_panel("outliner", "위"));
+  CHECK(!f.ui->move_panel("없는 패널", "left"));
+  f.frame();
+  // 숨기면 자리가 ""이고, 다시 보이면 원래 배치의 자리로
+  f.ui->show_panel("history", false);
+  CHECK_EQ(f.ui->panel_region("history"), std::string());
+  CHECK(!f.ui->panel_shown("history"));
+  f.ui->show_panel("history", true);
+  CHECK_EQ(f.ui->panel_region("history"), std::string("bottom"));
+  f.ui->show_panel("bottom", false);
+  f.frame();
+  CHECK(!f.ui->panel_shown("log"));
+  CHECK(f.ui->view().y + f.ui->view().h > 760);
+  f.ui->show_panel("bottom", true);
+  f.frame();
+  CHECK(f.ui->panel_shown("log"));
+}
+
+TEST_CASE("배치: 편집·도시·조명, 저장한 배치는 설정에 남고 다시 연다") {
+  Fixture f;
+  f.frame();
+  const auto names = f.ui->layout_names();
+  CHECK(has(names, "편집"));
+  CHECK(has(names, "도시"));
+  CHECK(has(names, "조명"));
+
+  CHECK(f.ui->load_layout("도시"));
+  f.frame();
+  CHECK_EQ(f.ed.settings().str("layout", ""), std::string("도시"));
+  CHECK_EQ(f.ui->panel_region("plugins"), std::string("right"));
+  CHECK(f.ui->load_layout("조명"));
+  f.frame();
+  CHECK_EQ(f.ui->panel_region("settings"), std::string("right"));
+  std::string err;
+  CHECK(!f.ui->load_layout("없는 배치", &err));
+  CHECK(!err.empty());
+
+  // 내 배치: 지금 모양을 이름으로 남긴다
+  f.ui->move_panel("mcp", "left");
+  CHECK(f.ui->save_layout("내 배치"));
+  CHECK(has(f.ui->layout_names(), "내 배치"));
+  CHECK(f.ed.settings()["layouts"]["내 배치"].is_obj());
+  CHECK(f.ui->load_layout("편집"));
+  CHECK_EQ(f.ui->panel_region("mcp"), std::string("bottom"));
+  CHECK(f.ui->load_layout("내 배치"));
+  CHECK_EQ(f.ui->panel_region("mcp"), std::string("left"));
+
+  // 배치 JSON은 왕복된다
+  const Json j = f.ui->layout_json();
+  CHECK(has(ids_in(j, "left"), "mcp"));
+  CHECK(f.ui->load_layout("편집"));
+  CHECK(f.ui->apply_layout(j));
+  CHECK_EQ(f.ui->panel_region("mcp"), std::string("left"));
+  CHECK(!f.ui->apply_layout(Json::parse(R"({"left":3})"), &err));
+
+  // 명령으로도 (MCP·팔레트와 같은 길)
+  f.run("ui.layout.load", R"({"name":"도시"})");
+  CHECK_EQ(f.ed.settings().str("layout", ""), std::string("도시"));
+  const Json list = f.run("ui.layout.list");
+  CHECK(list.is_obj() || list.is_arr() || list.is_str());
+  f.run("ui.panel", R"({"name":"log","region":"float"})");
+  CHECK_EQ(f.ui->panel_region("log"), std::string("float"));
+  f.run("ui.layout.reset");
+  f.frame();
+}
+
+TEST_CASE("배치: 옮긴 모양은 지금 배치 이름으로 저절로 남는다") {
+  Fixture f;
+  f.frame();
+  f.ui->move_panel("help", "right");
+  // 같은 설정으로 새 화면을 만들면 그 모양으로 열린다 (앱을 다시 켠 것과 같다)
+  f.ui.reset();
+  f.ui = std::make_unique<prism::ui::EditorUi>(f.ed);
+  f.frame();
+  CHECK_EQ(f.ui->panel_region("help"), std::string("right"));
+}
+
+TEST_CASE("테마·화면 배율·언어: 설정을 바꾸면 다음 프레임에 바뀐다") {
+  Fixture f;
+  f.frame();
+  const ImVec4 dark = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+  f.run("settings.set", R"({"theme":"light"})");
+  f.frame();
+  const ImVec4 light = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+  CHECK(light.x > dark.x + 0.2f);
+  const float pad = ImGui::GetStyle().WindowPadding.x;
+  f.run("settings.set", R"({"ui_scale":2})");
+  f.frame();
+  CHECK(std::fabs(ImGui::GetStyle().WindowPadding.x - pad * 2.0f) < 0.6f);
+  f.run("settings.set", R"({"ui_scale":1,"theme":"dark"})");
+  f.frame();
+  CHECK(std::fabs(ImGui::GetStyle().WindowPadding.x - pad) < 0.6f);
+
+  CHECK_EQ(std::string(f.ui->tr("파일")), std::string("파일"));
+  f.run("settings.set", R"({"language":"en"})");
+  f.frame();
+  CHECK_EQ(std::string(f.ui->tr("파일")), std::string("File"));
+  CHECK_EQ(std::string(f.ui->tr("번역 없는 말")), std::string("번역 없는 말"));
+  f.frame();
+}
+
+TEST_CASE("키보드: F6으로 패널을 돌고 Shift+F6으로 되돌아간다") {
+  Fixture f;
+  f.frame();
+  f.ui->focus_panel("outliner");
+  f.frame();
+  CHECK_EQ(f.ui->focused_panel(), std::string("outliner"));
+  std::vector<std::string> seen;
+  for (int i = 0; i < 4; ++i) {
+    f.key(ImGuiKey_F6);
+    seen.push_back(f.ui->focused_panel());
+  }
+  CHECK(has(seen, "view"));
+  CHECK(has(seen, "inspector"));
+  const std::string at = f.ui->focused_panel();
+  f.key(ImGuiKey_F6);
+  f.key(ImGuiKey_F6, false, true);
+  CHECK_EQ(f.ui->focused_panel(), at);
+  f.ui->focus_panel("log");
+  f.frame();
+  CHECK_EQ(f.ui->focused_panel(), std::string("log"));
+  CHECK_EQ(f.ui->panel_region("log"), std::string("bottom"));
+}
+
+TEST_CASE("플러그인 패널: 스키마에 x-panel이 있는 명령은 보기 메뉴의 패널이 된다") {
+  Fixture f;
+  f.frame();
+  // 틀 플러그인의 인사 명령은 x-panel
+  CHECK(f.ui->panel("cmd:template.hello") != nullptr);
+  CHECK_EQ(f.ui->panel("cmd:template.hello")->title, std::string("인사"));
+  CHECK_EQ(f.ui->panel_region("cmd:template.hello"), std::string());  // 처음엔 숨김
+
+  // 실행 중에 더한 명령도 다음 프레임에 패널이 된다. 읽기 전용이고 꼭 넣을 인자가 없으면 열 때 한 번 돈다
+  static int calls = 0;
+  PrismCommandDesc d{};
+  d.name = "test.panel";
+  d.description = "시험 패널";
+  d.schema_json = R"({"type":"object","title":"시험","x-readonly":true,"x-panel":true,"x-group":"test",
+                      "additionalProperties":false,"properties":{}})";
+  d.fn = [](void*, const char*, PrismCommandCtx*) -> int32_t {
+    ++calls;
+    return 0;
+  };
+  CHECK_EQ(f.kernel.commands().add(d, "test"), 0);
+  f.frame();
+  const auto* p = f.ui->panel("cmd:test.panel");
+  CHECK(p != nullptr);
+  if (p) CHECK_EQ(p->title, std::string("시험"));
+  CHECK(f.ui->move_panel("cmd:test.panel", "right"));
+  for (int i = 0; i < 3; ++i) f.frame();
+  CHECK_EQ(calls, 1);
+  f.ui->move_panel("cmd:template.hello", "float");
+  for (int i = 0; i < 3; ++i) f.frame();
+  CHECK_EQ(f.ui->panel_region("cmd:template.hello"), std::string("float"));
+  // ? 단추: 그 플러그인 도움말
+  f.ui->open_panel_help("cmd:test.panel");
+  CHECK_EQ(f.ui->panel_region("help"), std::string("bottom"));
+  // 명령이 사라지면 패널도 사라진다
+  f.kernel.commands().remove_plugin("test");
+  f.frame();
+  CHECK(f.ui->panel("cmd:test.panel") == nullptr);
+  f.frame();
+}
+
+TEST_CASE("아웃라이너: 찾기, 접기, 셀로 묶기") {
+  Fixture f;
+  const NodeId g = f.make(R"({"name":"거리"})");
+  const NodeId a = f.make((R"({"name":"가로등","parent":)" + std::to_string(g) + "}").c_str());
+  const NodeId b = f.make((R"({"name":"벤치","parent":)" + std::to_string(g) + "}").c_str());
+  const NodeId far = f.make(R"({"name":"먼 집","position":[700,0,0]})");
+  f.frame();
+  auto rows = f.ui->outliner_rows();
+  CHECK(contains(rows, a) && contains(rows, b) && contains(rows, far));
+
+  f.ui->set_outliner_open(g, false);
+  rows = f.ui->outliner_rows();
+  CHECK(contains(rows, g) && !contains(rows, a));
+  // 찾으면 닫힌 것도 펼쳐서 맞는 것과 그 조상만
+  f.ui->set_outliner_query("벤치");
+  rows = f.ui->outliner_rows();
+  CHECK(contains(rows, g) && contains(rows, b) && !contains(rows, a) && !contains(rows, far));
+  f.frame();
+  f.ui->set_outliner_query("");
+  f.ui->set_outliner_open(g, true);
+  CHECK(contains(f.ui->outliner_rows(), a));
+
+  // 셀로 묶기: 셀 머리 줄(0)이 들어간다. 먼 집은 다른 셀
+  f.ui->set_outliner_by_cell(true);
+  rows = f.ui->outliner_rows();
+  int headers = 0;
+  for (NodeId r : rows) headers += r == 0 ? 1 : 0;
+  CHECK_EQ(headers, 2);
+  f.frame();
+  f.ui->set_outliner_by_cell(false);
+  f.frame();
+}
+
+TEST_CASE("아웃라이너: F2 이름 바꾸기, 끌어 놓으면 월드 자리는 그대로") {
+  Fixture f;
+  const NodeId p = f.make(R"({"name":"부모","position":[10,0,0]})");
+  const NodeId c = f.make(R"({"name":"자식","position":[3,0,0]})");
+  f.run("selection.set", (R"({"ids":[)" + std::to_string(c) + "]}").c_str());
+  f.frame();
+  f.key(ImGuiKey_F2);
+  CHECK_EQ(f.ui->renaming(), c);
+  f.frame();
+  CHECK(f.ui->finish_rename("새 이름"));
+  CHECK_EQ(f.ed.scene().get(c)->name, std::string("새 이름"));
+  CHECK_EQ(f.ui->renaming(), NodeId(0));
+  f.ui->start_rename(c);
+  CHECK(!f.ui->finish_rename(""));  // 빈 글이면 그만둔다
+  f.frame();  // 이름 칸이 닫힌다 (그 칸이 잡고 있던 Ctrl+Z를 놓는다)
+  CHECK_EQ(f.ed.scene().get(c)->name, std::string("새 이름"));
+
+  CHECK(f.ui->drop_nodes({c}, p));
+  CHECK_EQ(f.ed.scene().get(c)->parent, p);
+  const auto w = prism::editor::node_world(f.ed.scene(), c).t;
+  CHECK(std::fabs(w.x - 3.0) < 1e-6);
+  CHECK(!f.ui->drop_nodes({p}, c));  // 자기 아래로는 못 옮긴다
+  CHECK(f.ui->drop_nodes({c}, 0));   // 맨 위로
+  CHECK_EQ(f.ed.scene().get(c)->parent, NodeId(0));
+  f.key(ImGuiKey_Z, true);
+  CHECK_EQ(f.ed.scene().get(c)->parent, p);
+  f.frame();
+}
+
+TEST_CASE("복구: 지난 작업이 있으면 묻고, 나중에·버리기·복구를 고른다") {
+  const fs::path dir = temp_dir("recover");
+  {
+    Fixture f;
+    f.ed.use_data_dir(dir.generic_string());
+    f.make(R"({"name":"남길 것"})");
+    f.run("file.autosave");
+  }
+  {
+    Fixture f;
+    f.frame();
+    CHECK(!f.ui->recovery_prompt());  // 폴더가 아직 없다 (웹은 IndexedDB를 읽는 중)
+    f.ed.use_data_dir(dir.generic_string());
+    f.ui->storage_ready();
+    f.frame();
+    CHECK(f.ui->recovery_prompt());
+    f.ui->answer_recovery(2);  // 나중에
+    f.frame();
+    CHECK(!f.ui->recovery_prompt());
+    CHECK(f.ed.recovery_available());
+    f.ui->storage_ready();
+    f.frame();
+    CHECK(f.ui->recovery_prompt());
+    f.ui->answer_recovery(0);  // 복구
+    f.frame();
+    CHECK(!f.ed.recovery_available());
+    CHECK(f.ed.active_scene().find("(복구)") != std::string::npos);
+    CHECK_EQ(f.ed.scene().size(), size_t(1));
+  }
+  fs::remove_all(dir);
+}
+
+TEST_CASE("아웃라이너: 노드 십만 개도 보이는 줄만 그려 끊기지 않는다") {
+  Fixture f;
+  auto& sc = f.ed.scene();
+  for (int g = 0; g < 100; ++g) {
+    const NodeId grp = sc.create("묶음 " + std::to_string(g));
+    for (int i = 0; i < 1000; ++i) sc.create("노드", grp);
+  }
+  CHECK_EQ(sc.size(), size_t(100100));
+  const auto t0 = std::chrono::steady_clock::now();
+  CHECK_EQ(f.ui->outliner_rows().size(), size_t(100100));
+  const auto t1 = std::chrono::steady_clock::now();
+  f.frame();
+  const auto t2 = std::chrono::steady_clock::now();
+  for (int i = 0; i < 20; ++i) f.frame();
+  const auto t3 = std::chrono::steady_clock::now();
+  const double build = std::chrono::duration<double>(t1 - t0).count();
+  const double per_frame = std::chrono::duration<double>(t3 - t2).count() / 20.0;
+  std::printf("  줄 만들기 %.3fs, 첫 프레임 %.3fs, 프레임당 %.4fs\n", build,
+              std::chrono::duration<double>(t2 - t1).count(), per_frame);
+  CHECK(build < 5.0);
+  // 씬이 그대로면 줄을 다시 만들지 않는다: 디버그·ASan에서도 넉넉히 한 프레임 0.1초 아래
+  CHECK(per_frame < 0.1);
+}

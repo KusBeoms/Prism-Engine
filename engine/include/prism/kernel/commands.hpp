@@ -3,6 +3,7 @@
 // 인자와 결과는 JSON 문자열이고, 핫 패스에서는 부르지 않는다.
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <string_view>
@@ -39,6 +40,8 @@ public:
   std::vector<CommandInfo> list() const;
   // 플러그인이 내려갈 때 그 플러그인의 명령을 지운다.
   void remove_plugin(std::string_view plugin);
+  // 명령이 더해지거나 빠질 때마다 커진다 (에디터가 명령 패널을 다시 볼 때)
+  uint64_t revision() const { return revision_; }
 
   // MCP 도구 이름: '.'을 '_'로 바꾼 것 ('scene.list' -> 'scene_list').
   static std::string tool_name(std::string_view command);
@@ -52,6 +55,7 @@ private:
     void* user;
   };
   std::map<std::string, Entry, std::less<>> entries_;
+  uint64_t revision_ = 0;
 };
 
 // JSON 문자열 값으로 쓸 수 있게 따옴표와 제어 문자를 이스케이프한다.

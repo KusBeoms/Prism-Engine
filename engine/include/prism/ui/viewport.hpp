@@ -48,7 +48,11 @@ public:
   Camera render_camera() const { return camera_.camera(world_origin, view_, display_w_, display_h_); }
   int render_mode() const;
   bool city_visible() const { return isolated_.empty(); }
-  bool node_visible(NodeId id) const { return isolated_.empty() || isolated_.count(id) > 0; }
+  // 선택만 보기와 숨김(눈, 레이어)을 따진다
+  bool node_visible(NodeId id) const;
+  // 그룹 안으로 들어가 고르기 (더블클릭). 0이면 맨 위에서 고른다.
+  NodeId entered_group() const { return entered_; }
+  void enter_group(NodeId id) { entered_ = id; }
   NodeId hovered() const { return hovered_; }
   ViewRect view() const { return view_; }
   ViewCamera& camera() { return camera_; }
@@ -95,7 +99,10 @@ private:
   void register_commands();
   bool accept(const editor::Node& node) const;
   NodeId pick_at(float sx, float sy, editor::Hit* hit = nullptr) const;
-  NodeId selectable(NodeId leaf) const;  // 그룹 고르기면 맨 위 노드
+  NodeId selectable(NodeId leaf) const;  // 그룹 고르기면 들어간 그룹 바로 아래 노드
+  // 노드 편집 상태 (조상·레이어까지): 씬이 바뀔 때만 다시 잰다
+  uint8_t flags_of(NodeId id) const;  // 1 숨김, 2 잠금, 4 클릭 안 됨
+  bool selection_locked() const;
   void click_select(NodeId id, bool add, bool toggle);
   void marquee_select(ImVec2 a, ImVec2 b, bool add, bool remove);
   std::vector<NodeId> moving_roots() const;
@@ -136,7 +143,7 @@ private:
   Drag drag_ = Drag::None;
   ImVec2 press_{0, 0};
   NodeId press_node_ = 0;
-  bool press_shift_ = false, press_ctrl_ = false;
+  bool press_shift_ = false, press_ctrl_ = false, press_double_ = false;
   int gizmo_hover_ = kNone, gizmo_active_ = kNone;
 
   // 끌기·G/R/S 공통
@@ -170,6 +177,12 @@ private:
   std::vector<DVec3> measure_;
   // 선택만 보기
   std::set<NodeId> isolated_;
+  // 그룹 안으로 들어간 곳 (더블클릭)
+  NodeId entered_ = 0;
+  // 편집 상태 캐시
+  mutable std::map<NodeId, uint8_t> flag_cache_;
+  mutable uint64_t flag_rev_ = ~0ull;
+  mutable const void* flag_scene_ = nullptr;
   // 책갈피
   std::map<int, ViewCamera> bookmarks_;
   // 이동 창

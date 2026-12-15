@@ -10,51 +10,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+
+#include "ui_common.hpp"
 
 namespace prism::ui {
+using namespace uc;
 namespace {
-
-// 없거나 다른 꼴이면 빈 목록 (std::get 예외를 피한다)
-const Json::Array& items(const Json& j) {
-  static const Json::Array empty;
-  return j.is_arr() ? j.arr() : empty;
-}
-const Json::Object& members(const Json& j) {
-  static const Json::Object empty;
-  return j.is_obj() ? j.obj() : empty;
-}
-
-#if IMGUI_VERSION_NUM >= 19110
-constexpr ImGuiChildFlags kChildBorder = ImGuiChildFlags_Borders;
-#else
-constexpr ImGuiChildFlags kChildBorder = ImGuiChildFlags_Border;
-#endif
-
-const ImVec4 kRed{0.95f, 0.35f, 0.35f, 1.0f};
-const ImVec4 kAmber{0.95f, 0.75f, 0.30f, 1.0f};
-const ImVec4 kDim{0.55f, 0.55f, 0.60f, 1.0f};
-const ImVec4 kAi{0.72f, 0.55f, 1.0f, 1.0f};  // AI(MCP)가 한 일의 색
-const ImVec4 kGreen{0.45f, 0.85f, 0.50f, 1.0f};
-
-constexpr float kLeftWidth = 250.0f;
-constexpr float kRightWidth = 330.0f;
-constexpr float kBottomHeight = 230.0f;
-
-// std::string을 직접 고치는 InputText
-int resize_cb(ImGuiInputTextCallbackData* d) {
-  if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-    auto* s = static_cast<std::string*>(d->UserData);
-    s->resize(size_t(d->BufTextLen));
-    d->Buf = s->data();
-  }
-  return 0;
-}
-bool input_string(const char* id, std::string* s, ImGuiInputTextFlags flags = 0, const char* hint = nullptr) {
-  flags |= ImGuiInputTextFlags_CallbackResize;
-  if (hint)
-    return ImGui::InputTextWithHint(id, hint, s->data(), s->capacity() + 1, flags, resize_cb, s);
-  return ImGui::InputText(id, s->data(), s->capacity() + 1, flags, resize_cb, s);
-}
 
 std::string type_of(const Json& schema, const Json& value) {
   if (schema["type"].is_str()) return schema["type"].as_str();
@@ -153,11 +115,6 @@ bool number_input(const char* id, const char* grip, double* v, double speed, boo
   }
   ImGui::PopID();
   return changed;
-}
-
-void help_marker(const std::string& text) {
-  if (text.empty()) return;
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", text.c_str());
 }
 
 double now_seconds() { return ImGui::GetTime(); }
@@ -372,56 +329,142 @@ bool schema_form(const Json& schema, Json& value, std::map<std::string, std::vec
 // ---------------------------------------------------------------- EditorUi
 
 EditorUi::EditorUi(editor::Editor& editor) : ed_(editor) {
-  panels_ = {{"outliner", true}, {"inspector", true}, {"bottom", true}, {"status", true}};
+  panels_ = {{"status", true}};
   for (auto& e : ed_.log()) log_seen_ = std::max(log_seen_, e.seq);
   register_commands();
+  register_panels();
+  sync_plugin_panels();
+  if (!load_layout(ed_.settings().str("layout", "편집"))) load_layout("편집");
+  layout_ready_ = true;
 }
 
 EditorUi::~EditorUi() { ed_.kernel().commands().remove_plugin("prism.ui"); }
 
 namespace {
+// 화면 명령: 등록된 동안 살아 있는 함수. 결과 JSON을 돌려주고, 실패면 error를 채운다.
+using UiFn = std::function<Json(const Json& args, std::string* error)>;
 int32_t ui_cmd(void* user, const char* args, PrismCommandCtx* ctx) {
-  auto* pair = static_cast<std::pair<EditorUi*, int>*>(user);
-  EditorUi& ui = *pair->first;
+  auto* fn = static_cast<UiFn*>(user);
   const std::string text = args && *args ? args : "{}";
   Json a = Json::valid(text) ? Json::parse(text) : Json::object();
   if (!a.is_obj()) a = Json::object();
-  switch (pair->second) {
-    case 0: ui.open_palette(a.str("query")); break;
-    case 1: ui.open_help(a.str("command")); break;
-    case 2:
-      if (!a.has("name")) {
-        detail::command_error(ctx, "name이 없음");
-        return 1;
-      }
-      ui.show_panel(a.str("name"), a.flag("shown", !ui.panel_shown(a.str("name"))));
-      break;
-    default: break;
+  std::string error;
+  Json r = (*fn)(a, &error);
+  if (!error.empty()) {
+    detail::command_error(ctx, error.c_str());
+    return 1;
   }
-  detail::command_result(ctx, "{}");
+  detail::command_result(ctx, (r.is_null() ? Json::object() : r).stringify().c_str());
   return 0;
 }
 }  // namespace
 
 void EditorUi::register_commands() {
-  static std::vector<std::unique_ptr<std::pair<EditorUi*, int>>> keep;  // 등록된 동안 살아 있어야 한다
-  auto add = [&](const char* name, const char* desc, const char* schema, int which) {
-    keep.push_back(std::make_unique<std::pair<EditorUi*, int>>(this, which));
+  static std::vector<std::unique_ptr<UiFn>> keep;  // 등록된 동안 살아 있어야 한다
+  auto add = [&](const char* name, const char* desc, const char* schema, UiFn fn) {
+    keep.push_back(std::make_unique<UiFn>(std::move(fn)));
     ed_.kernel().commands().add({name, desc, schema, ui_cmd, keep.back().get()}, "prism.ui");
   };
   add("ui.palette", "명령 팔레트를 연다: 모든 명령을 이름으로 찾아 실행한다",
       R"J({"type":"object","title":"명령 팔레트","x-history":false,"x-human-only":true,"x-group":"ui","additionalProperties":false,
           "properties":{"query":{"type":"string","title":"찾을 말"}}})J",
-      0);
-  add("ui.help", "도움말 창을 연다. command를 주면 그 명령의 도움말",
+      [this](const Json& a, std::string*) {
+        open_palette(a.str("query"));
+        return Json();
+      });
+  add("ui.help", "도움말 창을 연다. command를 주면 그 명령의 도움말, panel을 주면 그 패널의 도움말(? 단추)",
       R"J({"type":"object","title":"도움말","x-history":false,"x-human-only":true,"x-group":"help","additionalProperties":false,
-          "properties":{"command":{"type":"string","title":"명령 이름"}}})J",
-      1);
-  add("ui.panel", "패널을 보이거나 숨긴다 (outliner, inspector, bottom, status)",
+          "properties":{"command":{"type":"string","title":"명령 이름"},"panel":{"type":"string","title":"패널"}}})J",
+      [this](const Json& a, std::string*) {
+        if (a.has("panel")) open_panel_help(a.str("panel"));
+        else open_help(a.str("command"));
+        return Json();
+      });
+  add("ui.panel", "패널을 보이거나 숨긴다 (outliner, inspector, history, log, mcp, plugins, help, settings, status, bottom은 아래 자리 전부). region을 주면 그 자리로 옮긴다",
       R"J({"type":"object","title":"패널 보이기","x-history":false,"x-human-only":true,"x-group":"ui","additionalProperties":false,
-          "required":["name"],"properties":{"name":{"type":"string","enum":["outliner","inspector","bottom","status"],"title":"패널"},
-          "shown":{"type":"boolean","title":"보이기"}}})J",
-      2);
+          "required":["name"],"properties":{"name":{"type":"string","minLength":1,"title":"패널"},
+          "shown":{"type":"boolean","title":"보이기"},
+          "region":{"type":"string","enum":["left","right","bottom","float"],"title":"자리 (왼쪽, 오른쪽, 아래, 띄우기)"}}})J",
+      [this](const Json& a, std::string* error) {
+        const std::string name = a.str("name");
+        if (name != "bottom" && name != "status" && !panel(name)) {
+          *error = "없는 패널: " + name;
+          return Json();
+        }
+        if (a.has("region")) move_panel(name, a.str("region"));
+        else show_panel(name, a.flag("shown", !panel_shown(name)));
+        return layout_json();
+      });
+  add("ui.layout.list", "패널 배치 이름들 (편집·도시·조명과 저장한 것)과 지금 배치",
+      R"J({"type":"object","title":"배치 목록","x-readonly":true,"x-human-only":true,"x-group":"ui","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        Json names = Json::array();
+        for (auto& n : layout_names()) names.push(n);
+        Json r = Json::object();
+        r.set("layouts", std::move(names));
+        r.set("current", ed_.settings().str("layout", "편집"));
+        r.set("layout", layout_json());
+        return r;
+      });
+  add("ui.layout.load", "이름 있는 패널 배치로 바꾼다 (편집, 도시, 조명, 저장한 것)",
+      R"J({"type":"object","title":"배치 바꾸기","x-history":false,"x-human-only":true,"x-group":"ui","additionalProperties":false,
+          "required":["name"],"properties":{"name":{"type":"string","minLength":1,"title":"배치 이름"}}})J",
+      [this](const Json& a, std::string* error) {
+        if (!load_layout(a.str("name"), error)) return Json();
+        return layout_json();
+      });
+  add("ui.layout.save", "지금 패널 배치를 이름을 붙여 남긴다 (설정에 저장, 보기 > 배치에 나온다)",
+      R"J({"type":"object","title":"배치 저장","x-history":false,"x-human-only":true,"x-group":"ui","additionalProperties":false,
+          "required":["name"],"properties":{"name":{"type":"string","minLength":1,"maxLength":40,"title":"배치 이름"}}})J",
+      [this](const Json& a, std::string* error) {
+        if (!save_layout(a.str("name"), error)) return Json();
+        return layout_json();
+      });
+  add("ui.layout.reset", "지금 배치를 처음 모양으로 (편집·도시·조명은 기본값으로, 저장한 배치는 지운다)",
+      R"J({"type":"object","title":"배치 처음대로","x-history":false,"x-human-only":true,"x-group":"ui","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        std::string name = ed_.settings().str("layout", "편집");
+        Json layouts = ed_.settings()["layouts"].is_obj() ? ed_.settings()["layouts"] : Json::object();
+        Json kept = Json::object();
+        for (auto& [k, v] : members(layouts))
+          if (k != name) kept.set(k, v);
+        if (!builtin_layout(name).is_obj()) name = "편집";
+        Json a = Json::object();
+        a.set("layouts", std::move(kept));
+        a.set("layout", name);
+        ed_.run("settings.set", a, "editor");
+        load_layout(name);
+        return layout_json();
+      });
+  add("ui.focus.next", "다음 패널로 키보드 초점을 옮긴다 (왼쪽, 3D 뷰, 오른쪽, 아래, 띄운 것 순서)",
+      R"J({"type":"object","title":"다음 패널로","x-history":false,"x-human-only":true,"x-group":"ui","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        focus_next(false);
+        Json r = Json::object();
+        r.set("panel", focused_);
+        return r;
+      });
+  add("ui.focus.prev", "앞 패널로 키보드 초점을 옮긴다",
+      R"J({"type":"object","title":"앞 패널로","x-history":false,"x-human-only":true,"x-group":"ui","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        focus_next(true);
+        Json r = Json::object();
+        r.set("panel", focused_);
+        return r;
+      });
+  add("ui.rename", "고른 노드의 이름을 아웃라이너에서 바로 고친다 (F2, 두 번 누르기)",
+      R"J({"type":"object","title":"이름 바꾸기","x-history":false,"x-human-only":true,"x-group":"outliner","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string* error) {
+        if (ed_.selection().empty()) {
+          *error = "이름을 바꿀 노드를 먼저 고르세요";
+          return Json();
+        }
+        start_rename(ed_.selection().back());
+        return Json();
+      });
+  ed_.set_default_keys("ui.focus.next", {"F6"});
+  ed_.set_default_keys("ui.focus.prev", {"Shift+F6"});
+  ed_.set_default_keys("ui.rename", {"F2"});
 }
 
 Json EditorUi::run(std::string_view name, const Json& args) {
@@ -539,16 +582,10 @@ void EditorUi::open_help(std::string command) {
     Json r = ed_.run("help.command", args);
     help_text_ = r.is_obj() ? r.str("markdown") : "없는 명령: " + command;
   }
-  panels_["bottom"] = true;
-  bottom_tab_ = "help";
-  help_focus_ = true;
+  help_panel_.clear();
+  focus_panel("help");
 }
 
-void EditorUi::show_panel(std::string_view name, bool shown) { panels_[std::string(name)] = shown; }
-bool EditorUi::panel_shown(std::string_view name) const {
-  auto it = panels_.find(name);
-  return it != panels_.end() && it->second;
-}
 
 std::string EditorUi::key_name(ImGuiKey key, bool ctrl, bool shift, bool alt) {
   std::string k;
@@ -702,39 +739,20 @@ void EditorUi::pump_log() {
 void EditorUi::draw() {
   time_ = now_seconds();
   ImGuiIO& io = ImGui::GetIO();
+  apply_style();
+  sync_plugin_panels();
   pump_log();
   handle_shortcuts();
+  ed_.autosave_tick();
 
   draw_menu();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float top = vp->WorkPos.y;
   const float status_h = panel_shown("status") ? ImGui::GetFrameHeight() + 6.0f : 0.0f;
   const float bottom = vp->WorkPos.y + vp->WorkSize.y - status_h;
-  const float left = panel_shown("outliner") ? kLeftWidth : 0.0f;
-  const float right = panel_shown("inspector") ? kRightWidth : 0.0f;
-  const float bottom_h = panel_shown("bottom") ? std::min(kBottomHeight, (bottom - top) * 0.45f) : 0.0f;
-  view_ = {vp->WorkPos.x + left, top, std::max(1.0f, vp->WorkSize.x - left - right), std::max(1.0f, bottom - top - bottom_h)};
-
+  draw_panels(top, bottom);
   const ImGuiWindowFlags fixed = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
-  if (left > 0) {
-    ImGui::SetNextWindowPos({vp->WorkPos.x, top});
-    ImGui::SetNextWindowSize({left, bottom - top});
-    if (ImGui::Begin("아웃라이너", nullptr, fixed)) draw_outliner();
-    ImGui::End();
-  }
-  if (right > 0) {
-    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x - right, top});
-    ImGui::SetNextWindowSize({right, bottom - top});
-    if (ImGui::Begin("인스펙터", nullptr, fixed)) draw_inspector();
-    ImGui::End();
-  }
-  if (bottom_h > 0) {
-    ImGui::SetNextWindowPos({view_.x, view_.y + view_.h});
-    ImGui::SetNextWindowSize({view_.w, bottom_h});
-    if (ImGui::Begin("##bottom", nullptr, fixed | ImGuiWindowFlags_NoTitleBar)) draw_bottom();
-    ImGui::End();
-  }
   if (status_h > 0) {
     ImGui::SetNextWindowPos({vp->WorkPos.x, bottom});
     ImGui::SetNextWindowSize({vp->WorkSize.x, status_h});
@@ -758,12 +776,14 @@ void EditorUi::draw() {
   draw_palette();
   draw_form();
   draw_confirm();
+  draw_recovery();
   draw_toasts();
 }
 
 void EditorUi::draw_menu() {
   if (!ImGui::BeginMainMenuBar()) return;
-  if (ImGui::BeginMenu("편집")) {
+  draw_file_menu();
+  if (ImGui::BeginMenu(tr("편집"))) {
     command_item("edit.undo");
     command_item("edit.redo");
     ImGui::Separator();
@@ -773,50 +793,74 @@ void EditorUi::draw_menu() {
     command_item("scene.delete");
     command_item("scene.copyto");
     ImGui::Separator();
+    command_item("scene.group");
+    command_item("scene.ungroup");
+    command_item("node.hide");
+    command_item("node.unhide.all");
+    command_item("node.lock");
+    command_item("ui.rename");
+    ImGui::Separator();
     command_item("selection.clear");
     ImGui::EndMenu();
   }
-  if (ImGui::BeginMenu("만들기")) {
-    if (ImGui::MenuItem("빈 노드")) {
+  if (ImGui::BeginMenu(tr("만들기"))) {
+    if (ImGui::MenuItem(tr("빈 노드"))) {
       Json a = Json::object();
       a.set("name", "노드");
       invoke("scene.create", a);
     }
-    command_item("scene.create", "이름과 함께 만들기...");
-    command_item("scene.new", "새 씬...");
+    command_item("scene.create", tr("이름과 함께 만들기..."));
+    command_item("layer.add");
     ImGui::EndMenu();
   }
-  if (ImGui::BeginMenu("보기")) {
-    const char* names[][2] = {{"outliner", "아웃라이너"}, {"inspector", "인스펙터"}, {"bottom", "아래 패널"}, {"status", "상태 막대"}};
-    for (auto& n : names) {
-      bool shown = panel_shown(n[0]);
-      if (ImGui::MenuItem(n[1], nullptr, &shown)) show_panel(n[0], shown);
+  if (ImGui::BeginMenu(tr("보기"))) {
+    for (auto& p : panel_list_) {
+      if (p.id.rfind("cmd:", 0) == 0) continue;
+      bool shown = panel_shown(p.id);
+      if (ImGui::MenuItem(tr(p.title.c_str()), nullptr, &shown)) show_panel(p.id, shown);
     }
+    bool status = panel_shown("status");
+    if (ImGui::MenuItem(tr("상태 막대"), nullptr, &status)) show_panel("status", status);
+    // 플러그인이 명령 스키마에 x-panel을 달면 여기 저절로 나온다
+    bool any_plugin = false;
+    for (auto& p : panel_list_) any_plugin = any_plugin || p.id.rfind("cmd:", 0) == 0;
+    if (ImGui::BeginMenu(tr("플러그인 패널"), any_plugin)) {
+      for (auto& p : panel_list_) {
+        if (p.id.rfind("cmd:", 0) != 0) continue;
+        bool shown = panel_shown(p.id);
+        const std::string label = p.title + "  (" + p.plugin + ")";
+        if (ImGui::MenuItem(label.c_str(), nullptr, &shown)) show_panel(p.id, shown);
+      }
+      ImGui::EndMenu();
+    }
+    ImGui::Separator();
+    if (ImGui::BeginMenu(tr("배치"))) {
+      const std::string now = ed_.settings().str("layout", "편집");
+      for (auto& n : layout_names())
+        if (ImGui::MenuItem(tr(n.c_str()), nullptr, n == now)) {
+          Json a = Json::object();
+          a.set("name", n);
+          run("ui.layout.load", a);
+        }
+      ImGui::Separator();
+      command_item("ui.layout.save", tr("지금 배치를 새 이름으로..."));
+      command_item("ui.layout.reset", tr("이 배치를 처음대로"));
+      ImGui::EndMenu();
+    }
+    command_item("ui.focus.next");
     ImGui::EndMenu();
   }
-  if (ImGui::BeginMenu("도구")) {
+  if (ImGui::BeginMenu(tr("도구"))) {
     command_item("ui.palette");
     ImGui::Separator();
-    if (ImGui::MenuItem("MCP")) {
-      show_panel("bottom", true);
-      bottom_tab_ = "mcp";
-      help_focus_ = true;
-    }
-    if (ImGui::MenuItem("플러그인")) {
-      show_panel("bottom", true);
-      bottom_tab_ = "plugins";
-      help_focus_ = true;
-    }
-    if (ImGui::MenuItem("설정·단축키")) {
-      show_panel("bottom", true);
-      bottom_tab_ = "settings";
-      help_focus_ = true;
-    }
+    if (ImGui::MenuItem("MCP")) focus_panel("mcp");
+    if (ImGui::MenuItem(tr("플러그인"))) focus_panel("plugins");
+    if (ImGui::MenuItem(tr("설정·단축키"))) focus_panel("settings");
     ImGui::EndMenu();
   }
-  if (ImGui::BeginMenu("도움말")) {
-    if (ImGui::MenuItem("모든 명령 문서", "F1")) open_help();
-    command_item("help.docs", "MCP 도구 문서와 같은 글");
+  if (ImGui::BeginMenu(tr("도움말"))) {
+    if (ImGui::MenuItem(tr("모든 명령 문서"), "F1")) open_help();
+    command_item("help.docs", tr("MCP 도구 문서와 같은 글"));
     ImGui::EndMenu();
   }
   // 오른쪽 끝: MCP 상태 한눈에
@@ -826,67 +870,6 @@ void EditorUi::draw_menu() {
   ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(badge.c_str()).x - 16.0f);
   ImGui::TextColored(mcp.enabled ? kAi : kDim, "%s", badge.c_str());
   ImGui::EndMainMenuBar();
-}
-
-void EditorUi::draw_outliner() {
-  const std::string& active = ed_.active_scene();
-  ImGui::SetNextItemWidth(-FLT_MIN);
-  if (ImGui::BeginCombo("##scene", active.c_str())) {
-    for (auto& s : ed_.scene_order()) {
-      if (ImGui::Selectable(s.c_str(), s == active)) {
-        Json a = Json::object();
-        a.set("name", s);
-        run("scene.open", a);
-      }
-    }
-    ImGui::EndCombo();
-  }
-  Json tree = ed_.run("scene.tree", Json::object());
-  if (!tree.is_obj() || tree["nodes"].size() == 0) {
-    ImGui::TextColored(kDim, "노드가 없음. 만들기 메뉴나 Ctrl+K");
-  } else {
-    for (auto& n : items(tree["nodes"])) draw_node(n);
-  }
-  // 빈 곳 오른쪽 클릭
-  if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
-    run("selection.clear");
-    context_open_ = true;
-    context_cmds_ = ed_.run("context.commands", Json::object());
-    ImGui::OpenPopup("##context");
-  }
-  draw_context_menu();
-}
-
-void EditorUi::draw_node(const Json& node) {
-  const NodeId id = NodeId(node.num("id", 0));
-  const auto& sel = ed_.selection();
-  const bool selected = std::find(sel.begin(), sel.end(), id) != sel.end();
-  ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
-  if (selected) flags |= ImGuiTreeNodeFlags_Selected;
-  if (node["children"].size() == 0) flags |= ImGuiTreeNodeFlags_Leaf;
-  // AI가 방금 바꾼 노드는 보라색
-  bool ai = false;
-  for (auto& [nid, ago] : ed_.ai_activity(5.0)) ai = ai || nid == id;
-  if (ai) ImGui::PushStyleColor(ImGuiCol_Text, kAi);
-  const bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(id)), flags, "%s", node.str("name").c_str());
-  if (ai) ImGui::PopStyleColor();
-  if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen())
-    select_node(id, ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift);
-  if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-    if (!selected) select_node(id);
-    context_open_ = true;
-    context_cmds_ = ed_.run("context.commands", Json::object());
-    ImGui::OpenPopup("##context");
-  }
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-    std::string comps;
-    for (auto& c : items(node["components"])) comps += (comps.empty() ? "" : ", ") + c.as_str();
-    ImGui::SetTooltip("id %llu\n%s", static_cast<unsigned long long>(id), comps.empty() ? "컴포넌트 없음" : comps.c_str());
-  }
-  if (open) {
-    for (auto& c : items(node["children"])) draw_node(c);
-    ImGui::TreePop();
-  }
 }
 
 void EditorUi::draw_inspector() {
@@ -1054,36 +1037,6 @@ void EditorUi::draw_transform_extras(const Json& info) {
   ImGui::TextColored(kDim, "셀 %s · 셀 안 %.2f, %.2f", cell_key(c.cx, c.cz).c_str(), c.x, c.z);
   ImGui::TextColored(kDim, "월드 %.2f, %.2f, %.2f", w.x, w.y, w.z);
   if (ids.size() > 1) ImGui::TextColored(kDim, "(마지막에 고른 것 기준)");
-}
-
-void EditorUi::draw_bottom() {
-  if (!ImGui::BeginTabBar("##tabs")) return;
-  const char* tabs[][2] = {{"history", "기록"}, {"log", "알림"}, {"mcp", "MCP"}, {"plugins", "플러그인"},
-                           {"help", "도움말"}, {"settings", "설정"}};
-  for (auto& t : tabs) {
-    std::string label = t[1];
-    if (std::strcmp(t[0], "log") == 0) {
-      size_t warn = 0;
-      for (auto& e : ed_.log()) warn += e.level != "info";
-      if (warn) label += " (" + std::to_string(warn) + ")";
-    }
-    if (std::strcmp(t[0], "mcp") == 0 && !ed_.pending().empty()) label += " (" + std::to_string(ed_.pending().size()) + ")";
-    label += std::string("###") + t[0];
-    ImGuiTabItemFlags flags = (help_focus_ && bottom_tab_ == t[0]) ? ImGuiTabItemFlags_SetSelected : 0;
-    if (ImGui::BeginTabItem(label.c_str(), nullptr, flags)) {
-      if (!help_focus_) bottom_tab_ = t[0];
-      const std::string tab = t[0];
-      if (tab == "history") draw_history();
-      else if (tab == "log") draw_log();
-      else if (tab == "mcp") draw_mcp();
-      else if (tab == "plugins") draw_plugins();
-      else if (tab == "help") draw_help();
-      else draw_settings();
-      ImGui::EndTabItem();
-    }
-  }
-  help_focus_ = false;
-  ImGui::EndTabBar();
 }
 
 void EditorUi::draw_history() {
@@ -1366,9 +1319,7 @@ void EditorUi::draw_status() {
     ImGui::SameLine();
     ImGui::TextColored(errors > 0 ? kRed : kAmber, "· 오류 %.0f 경고 %.0f", errors, warns);
     if (ImGui::IsItemClicked()) {
-      show_panel("bottom", true);
-      bottom_tab_ = "log";
-      help_focus_ = true;
+      focus_panel("log");
     }
   }
   const std::string scene = "씬 " + s.str("scene");
@@ -1557,9 +1508,7 @@ void EditorUi::draw_toasts() {
         t.until = std::max(t.until, time_ + 1.0);
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
           if (t.node) select_node(t.node);
-          show_panel("bottom", true);
-          bottom_tab_ = "log";
-          help_focus_ = true;
+          focus_panel("log");
           t.until = 0;
         }
       }

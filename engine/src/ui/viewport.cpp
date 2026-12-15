@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "prism/editor/expr.hpp"
+#include "prism/editor/state.hpp"
 #include "prism/kernel/commands.hpp"
 #include "prism/world/origin.hpp"
 
@@ -332,8 +333,35 @@ bool Viewport::go_bookmark(int slot) {
   return true;
 }
 
+uint8_t Viewport::flags_of(NodeId id) const {
+  const editor::Scene& sc = ed_.scene();
+  if (flag_scene_ != &sc || flag_rev_ != sc.revision()) {
+    flag_cache_.clear();
+    flag_scene_ = &sc;
+    flag_rev_ = sc.revision();
+  }
+  auto it = flag_cache_.find(id);
+  if (it != flag_cache_.end()) return it->second;
+  const editor::NodeFlags f = editor::effective_flags(sc, id);
+  const uint8_t v = uint8_t((f.hidden ? 1 : 0) | (f.locked ? 2 : 0) | (f.unpickable ? 4 : 0));
+  flag_cache_.emplace(id, v);
+  return v;
+}
+
+bool Viewport::node_visible(NodeId id) const {
+  if (!isolated_.empty() && !isolated_.count(id)) return false;
+  return (flags_of(id) & 1) == 0;
+}
+
+bool Viewport::selection_locked() const {
+  for (NodeId id : ed_.selection())
+    if (flags_of(id) & 2) return true;
+  return false;
+}
+
 bool Viewport::accept(const Node& n) const {
   if (!node_visible(n.id)) return false;
+  if (flags_of(n.id) & 4) return false;  // 클릭 안 되게 한 것 (아웃라이너에서는 골라짐)
   const std::string f = ed_.settings().str("pick_filter", "all");
   if (f == "all") return true;
   const Json& c = n.components;
@@ -348,9 +376,11 @@ bool Viewport::accept(const Node& n) const {
 NodeId Viewport::selectable(NodeId leaf) const {
   if (!leaf || ed_.settings().str("select_mode", "object") != "group") return leaf;
   const editor::Scene& sc = ed_.scene();
+  // 들어간 그룹이 이 노드의 조상이 아니면 맨 위부터
+  const NodeId base = entered_ && sc.has(entered_) && sc.is_ancestor(entered_, leaf) && entered_ != leaf ? entered_ : 0;
   NodeId id = leaf;
   while (const Node* n = sc.get(id)) {
-    if (!n->parent) break;
+    if (n->parent == base || !n->parent) break;
     id = n->parent;
   }
   return id;
@@ -522,7 +552,7 @@ void Viewport::draw_line(ImDrawList* dl, DVec3 a, DVec3 b, ImU32 color, float th
 // ---------------- 기즈모 ----------------
 
 int Viewport::gizmo_hit(ImVec2 m) const {
-  if (ed_.selection().empty() || tool_ != Tool::Select) return kNone;
+  if (ed_.selection().empty() || tool_ != Tool::Select || selection_locked()) return kNone;
   const DVec3 c = pivot_point();
   ImVec2 sc;
   if (!to_screen(c, &sc)) return kNone;
@@ -792,6 +822,10 @@ void Viewport::surface_drag(ImVec2 m) {
 
 void Viewport::start_modal(Modal m) {
   if (ed_.selection().empty() || modal_ != Modal::None || drag_ != Drag::None) return;
+  if (selection_locked()) {
+    ed_.notify("warn", "잠긴 노드는 옮길 수 없음 (아웃라이너의 자물쇠를 풀면 됨)", "view");
+    return;
+  }
   static const char* kNames[] = {"", "옮기기", "돌리기", "크기"};
   begin_edit(std::string(kNames[int(m)]) + " (키)");
   modal_ = m;
@@ -1105,6 +1139,7 @@ void Viewport::handle_mouse(bool hovered) {
 
   if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && drag_ == Drag::None) {
     press_ = m;
+    press_double_ = io.MouseClickedCount[0] >= 2;
     press_shift_ = io.KeyShift;
     press_ctrl_ = io.KeyCtrl;
     if (io.KeyAlt) {
@@ -1139,6 +1174,17 @@ void Viewport::handle_mouse(bool hovered) {
 
   if (drag_ == Drag::Pending) {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      // 더블클릭: 고른 그룹 안으로 들어가 그 안의 것을 고른다. 빈 곳 더블클릭은 맨 위로 나온다.
+      if (press_double_) {
+        const editor::Scene& sc = ed_.scene();
+        if (press_node_ && sc.get(press_node_) && !sc.get(press_node_)->children.empty()) {
+          entered_ = press_node_;
+          Hit h;
+          pick_at(press_.x, press_.y, &h);
+          press_node_ = selectable(h.id);
+        }
+      }
+      if (!press_node_ && !press_shift_ && !press_ctrl_) entered_ = 0;  // 빈 곳을 누르면 그룹 밖으로
       click_select(press_node_, press_shift_, press_ctrl_);
       drag_ = Drag::None;
     } else if (dist2(m, press_) > kDragPx * kDragPx) {
@@ -1146,8 +1192,12 @@ void Viewport::handle_mouse(bool hovered) {
         // 고르지 않은 것을 끌면 그것을 골라서 옮긴다
         const auto& sel = ed_.selection();
         if (std::find(sel.begin(), sel.end(), press_node_) == sel.end()) click_select(press_node_, press_shift_, false);
-        surface_begin(press_);
-        surface_drag(m);
+        if (selection_locked()) {
+          drag_ = Drag::None;  // 잠긴 것은 끌어도 안 움직인다
+        } else {
+          surface_begin(press_);
+          surface_drag(m);
+        }
       } else {
         drag_ = Drag::Marquee;
       }
@@ -1325,7 +1375,7 @@ void Viewport::draw_overlays() {
   }
 
   // 기즈모
-  if (!sel.empty() && tool_ == Tool::Select && modal_ == Modal::None && drag_ != Drag::Surface) {
+  if (!sel.empty() && tool_ == Tool::Select && modal_ == Modal::None && drag_ != Drag::Surface && !selection_locked()) {
     const DVec3 c = pivot_point();
     const xf::M3 axes = gizmo_axes();
     const double L = gizmo_world_size();
