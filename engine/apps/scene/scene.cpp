@@ -3,10 +3,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "image.hpp"
+#include "prism/kit/samples.hpp"
 #include "prism/math.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 #include "prism/world/camera.hpp"
@@ -134,6 +137,36 @@ gpu::BufferHandle upload(gpu::Device& device, uint32_t usage, std::span<const ui
   return device.create_buffer({bytes.size(), usage}, bytes);
 }
 
+// 키트 Geo(위치·법선·색이 따로 든 비인덱스 삼각형)를 이 셰이더의 정점 배치로 묶는다.
+std::vector<Vertex> interleave(const kit::Geo& g) {
+  std::vector<Vertex> out(g.count());
+  for (size_t i = 0; i < out.size(); ++i) {
+    out[i].position = {g.position[i * 3], g.position[i * 3 + 1], g.position[i * 3 + 2]};
+    out[i].normal = {g.normal[i * 3], g.normal[i * 3 + 1], g.normal[i * 3 + 2]};
+    out[i].color = {g.color[i * 3], g.color[i * 3 + 1], g.color[i * 3 + 2]};
+  }
+  return out;
+}
+
+// 시험장도 원점에서 멀리(kBase) 둔다. 카메라는 kit::kShots의 "비스듬한 위".
+const kit::Shot& ground_shot() { return kit::kShots[5]; }
+
+Camera ground_camera() {
+  const kit::Shot& s = ground_shot();
+  Camera cam;
+  cam.eye = kBase + DVec3{s.position[0], s.position[1], s.position[2]};
+  cam.target = kBase + DVec3{s.target[0], s.target[1], s.target[2]};
+  cam.fov_y = 55.0f * kPi / 180.0f;
+  cam.near_plane = 0.5f;
+  return cam;
+}
+
+Vec4 ground_sun() {
+  auto d = kit::proving_ground_sun(kit::TimeOfDay::Day);
+  double len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+  return {float(d[0] / len), float(d[1] / len), float(d[2] / len), 0.9f};
+}
+
 }  // namespace
 
 Targets draw(gpu::Device& device) {
@@ -183,8 +216,40 @@ Targets draw(gpu::Device& device) {
   probe_pass.depth = depth;
   device.render(probe_pass, std::span(&probe_draw, 1));
 
+  // 시험장: 조명 받는 면(solid, props)과 조명 없이 밝게 보일 면(glow: 해 0, 하늘빛 크게)
+  gpu::TextureHandle ground = device.create_texture({kWidth, kHeight, gpu::Format::RGBA8Unorm});
+  if (!ground.id) return out;
+  const kit::ProvingGround pg = kit::build_proving_ground(1);
+  const Camera gcam = ground_camera();
+  const Mat4 gvp = gcam.view_proj(float(kWidth) / float(kHeight));
+  const Mat4 gmodel = gcam.model_relative(kBase);
+  UniformBlocks gblocks;
+  const uint32_t lit = gblocks.add({gvp, gmodel, ground_sun(), {1, 1, 1, 0.6f}});
+  const uint32_t glow = gblocks.add({gvp, gmodel, {0, 1, 0, 0}, {1, 1, 1, 1.5f}});
+  gpu::BufferHandle guniforms = upload(device, gpu::BufferUsage::Uniform, gblocks.bytes);
+  if (!guniforms.id) return out;
+  std::vector<gpu::Draw> gdraws;
+  for (auto [geo, offset] : {std::pair{&pg.solid, lit}, std::pair{&pg.props, lit}, std::pair{&pg.glow, glow}}) {
+    if (geo->count() == 0) continue;
+    std::vector<Vertex> verts = interleave(*geo);
+    gpu::Draw d;
+    d.pipeline = pipeline;
+    d.vertices = upload(device, gpu::BufferUsage::Vertex, gpu::as_bytes(std::span<const Vertex>(verts)));
+    d.count = uint32_t(verts.size());
+    d.uniforms = guniforms;
+    d.uniform_offset = offset;
+    if (!d.vertices.id) return out;
+    gdraws.push_back(d);
+  }
+  gpu::PassDesc gpass;
+  gpass.color = ground;
+  gpass.depth = depth;
+  for (int i = 0; i < 4; ++i) gpass.clear[i] = kSkyClear[i];
+  device.render(gpass, gdraws);
+
   out.main = color;
   out.probe = probe;
+  out.ground = ground;
   return out;
 }
 
@@ -235,6 +300,32 @@ std::string check_probe(std::span<const uint8_t> rgba) {
     return image::describe("앞면(반시계) 삼각형이 컬링됨: 감김 방향이 백엔드와 안 맞음", front);
   if (back[0] > 8 || back[1] > 8 || back[2] > 8)
     return image::describe("뒷면(시계) 삼각형이 그려짐: 컬링이 안 됨", back);
+  return {};
+}
+
+std::string check_ground(std::span<const uint8_t> rgba) {
+  if (rgba.size() != size_t(kWidth) * kHeight * 4) return "픽셀 수가 맞지 않음";
+  // 하늘이 아닌 픽셀 비율과 색 가짓수(채널마다 32단계로 묶어 센다). 빈 그림이나 한 색 덩어리를 잡는다.
+  auto expect = [](float v) { return int(v * 255.0f + 0.5f); };
+  size_t covered = 0;
+  std::vector<bool> seen(32 * 32 * 32, false);
+  size_t kinds = 0;
+  for (size_t i = 0; i < rgba.size(); i += 4) {
+    bool sky = true;
+    for (int c = 0; c < 3; ++c)
+      if (std::abs(int(rgba[i + size_t(c)]) - expect(kSkyClear[c])) > 2) sky = false;
+    if (sky) continue;
+    ++covered;
+    size_t key = size_t(rgba[i] >> 3) * 1024 + size_t(rgba[i + 1] >> 3) * 32 + size_t(rgba[i + 2] >> 3);
+    if (!seen[key]) {
+      seen[key] = true;
+      ++kinds;
+    }
+  }
+  const size_t total = size_t(kWidth) * kHeight;
+  if (covered * 10 < total * 5)
+    return "시험장이 그림의 절반도 덮지 않음(" + std::to_string(covered * 100 / total) + "%)";
+  if (kinds < 40) return "시험장 색이 너무 단조로움(" + std::to_string(kinds) + "가지)";
   return {};
 }
 

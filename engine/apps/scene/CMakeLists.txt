@@ -1,6 +1,6 @@
 add_library(prism_scene_check STATIC scene.cpp)
 target_include_directories(prism_scene_check PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(prism_scene_check PUBLIC prism_gpu prism_shaders prism_app_common PRIVATE prism_warnings)
+target_link_libraries(prism_scene_check PUBLIC prism_gpu prism_shaders prism_app_common prism_kit PRIVATE prism_warnings)
 
 if(EMSCRIPTEN)
   add_executable(prism_scene main_web.cpp)
@@ -10,7 +10,7 @@ else()
   add_executable(prism_scene main_native.cpp)
   target_link_libraries(prism_scene PRIVATE prism_scene_check prism_warnings)
   if(PRISM_BUILD_TESTS)
-    add_test(NAME gpu.scene.vulkan COMMAND prism_scene ${CMAKE_CURRENT_BINARY_DIR}/scene.png)
+    add_test(NAME gpu.scene.vulkan COMMAND prism_scene ${CMAKE_CURRENT_BINARY_DIR}/scene.png ${CMAKE_CURRENT_BINARY_DIR}/ground.png)
     set_tests_properties(gpu.scene.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
       ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
   endif()

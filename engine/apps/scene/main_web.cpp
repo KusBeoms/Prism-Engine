@@ -28,9 +28,25 @@ void finish(const std::string& why) {
   std::printf("결과: %s\n", g_result.c_str());
 }
 
+void check_ground() {
+  g_device->read_texture(g_targets.ground, [](bool ok, std::span<const uint8_t> rgba) {
+    if (!ok) {
+      finish("시험장 픽셀 읽기 실패");
+      return;
+    }
+    prism::image::write_png("/ground.png", rgba, prism::scene::kWidth, prism::scene::kHeight);
+    finish(prism::scene::check_ground(rgba));
+  });
+}
+
 void check_probe() {
   g_device->read_texture(g_targets.probe, [](bool ok, std::span<const uint8_t> rgba) {
-    finish(ok ? prism::scene::check_probe(rgba) : "감김 검사 픽셀 읽기 실패");
+    std::string why = ok ? prism::scene::check_probe(rgba) : "감김 검사 픽셀 읽기 실패";
+    if (!why.empty()) {
+      finish(why);
+      return;
+    }
+    check_ground();
   });
 }
 
@@ -50,7 +66,7 @@ int main() {
     g_adapter = g_device->info().adapter;
     std::printf("장치: %s (%s)\n", g_adapter.c_str(), g_device->info().driver.c_str());
     g_targets = scene::draw(*g_device);
-    if (!g_targets.main.id || !g_targets.probe.id) {
+    if (!g_targets.main.id || !g_targets.probe.id || !g_targets.ground.id) {
       finish("그리기 실패: " + g_device->last_error());
       return;
     }

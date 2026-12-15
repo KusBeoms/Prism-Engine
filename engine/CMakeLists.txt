@@ -15,6 +15,15 @@ if(NOT EMSCRIPTEN AND NOT WIN32)
   target_link_libraries(prism_kernel PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
+# kit: 로우폴리 프리미티브·팔레트·병합·샘플·시험장. GPU에 기대지 않는 순수 지오메트리.
+add_library(prism_kit STATIC
+  src/kit/rng.cpp
+  src/kit/palette.cpp
+  src/kit/geo.cpp
+  src/kit/samples.cpp)
+target_include_directories(prism_kit PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(prism_kit PRIVATE prism_warnings)
+
 # GPU 층 (RHI). 헤더만 담은 API 타깃과 백엔드 구현.
 add_library(prism_gpu_api INTERFACE)
 target_include_directories(prism_gpu_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)

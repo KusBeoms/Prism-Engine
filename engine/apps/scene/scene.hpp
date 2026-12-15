@@ -16,13 +16,15 @@ inline constexpr uint32_t kHeight = 256;
 struct Targets {
   gpu::TextureHandle main;   // 장면 그림
   gpu::TextureHandle probe;  // 감김 검사: 왼쪽 앞면 삼각형은 보이고 오른쪽 뒷면 삼각형은 안 보여야 한다
+  gpu::TextureHandle ground;  // 키트 시험장(build_proving_ground)을 비스듬한 위 카메라로 본 그림
 };
 
-// 두 그림을 그린다. 실패하면 id 0이 든다(이유는 device.last_error()).
+// 세 그림을 그린다. 실패하면 id 0이 든다(이유는 device.last_error()).
 Targets draw(gpu::Device& device);
 
 // 읽은 픽셀이 기대한 그림인지 본다. 틀리면 이유, 맞으면 빈 문자열.
 std::string check_main(std::span<const uint8_t> rgba);
 std::string check_probe(std::span<const uint8_t> rgba);
+std::string check_ground(std::span<const uint8_t> rgba);
 
 }  // namespace prism::scene
