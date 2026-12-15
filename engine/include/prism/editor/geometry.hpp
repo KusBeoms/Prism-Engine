@@ -2,6 +2,8 @@
 // 뷰포트(클릭 고르기·끌어 옮기기·표면 스냅), 렌더(노드 그리기), 명령(피벗·바닥 떨어뜨리기)이 같이 쓴다.
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -16,8 +18,19 @@ struct Primitive {
   std::vector<DVec3> positions;  // 3개씩 삼각형
   std::vector<DVec3> normals;
   std::vector<DVec3> colors;  // 정점색(재질 색). 비면 흰색
+  std::vector<std::array<float, 2>> uvs;  // 정점마다 그림 좌표 (메시 에셋에 있으면). 비면 그리개가 상자 투영으로 만든다
+  // 재질 슬롯 (정점 범위). 비면 전체가 슬롯 0
+  struct Slot {
+    uint32_t first = 0, count = 0;  // positions 안 범위 (3의 배수)
+    uint32_t material = 0;           // 메시의 재질 번호 = 노드 materials 칸의 번호
+  };
+  std::vector<Slot> slots;
   xf::Box bounds;
+  // 정점 번호 → 슬롯 번호(material)
+  uint32_t slot_of(size_t vertex) const;
 };
+// 상자 투영 그림 좌표: 법선의 가장 큰 축 면에 위치를 비춘다 (단위 도형에서 면마다 0..1)
+std::array<float, 2> box_uv(const DVec3& position, const DVec3& normal);
 // box, sphere, plane, cylinder, cone, stairs, ramp, 그리고 아이콘용 light(팔면체), camera(사각뿔). 없는 이름은 box.
 // "asset:<id>"는 메시 창고의 메시 (아직 없으면 box).
 const Primitive& primitive(std::string_view shape);
@@ -42,6 +55,7 @@ struct Hit {
   double t = -1;   // 광선 위 거리
   DVec3 point;     // 월드
   DVec3 normal;    // 월드, 정규화
+  uint32_t slot = 0;  // 맞은 삼각형의 재질 슬롯 (메시만)
 };
 // 광선에 처음 맞는 노드. 메시는 삼각형까지, 광원·카메라·빈 노드는 상자로 잰다. accept가 거짓이면 건너뛴다.
 Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const Node&)>& accept = {});

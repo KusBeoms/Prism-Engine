@@ -140,6 +140,7 @@ const Primitive* asset_primitive(std::string_view id) {
   Builder bld;
   const MeshData& m = a->data;
   for (const MeshData::Sub& s : m.subs) {
+    const uint32_t first = uint32_t(bld.p.positions.size());
     const auto col = s.material < m.materials.size() ? m.materials[s.material].color : std::array<float, 3>{0.8f, 0.8f, 0.8f};
     const DVec3 c{col[0], col[1], col[2]};
     for (uint32_t i = 0; i + 2 < s.count; i += 3) {
@@ -152,7 +153,14 @@ const Primitive* asset_primitive(std::string_view id) {
       }
       bld.tri(p[0], p[1], p[2], n[0], n[1], n[2]);
       bld.p.colors.insert(bld.p.colors.end(), {vc[0], vc[1], vc[2]});
+      if (!m.uvs.empty())
+        for (uint32_t k = 0; k < 3; ++k) {
+          const uint32_t v = m.indices[s.first + i + k];
+          bld.p.uvs.push_back(v < m.uvs.size() ? m.uvs[v] : std::array<float, 2>{0, 0});
+        }
     }
+    const uint32_t count = uint32_t(bld.p.positions.size()) - first;
+    if (count) bld.p.slots.push_back({first, count, s.material});
   }
   Primitive prim = bld.done();
   if (prim.positions.empty()) prim.bounds.add({0, 0, 0});
@@ -205,6 +213,28 @@ Json json_of(DVec3 v) {
 }
 
 }  // namespace
+
+uint32_t Primitive::slot_of(size_t vertex) const {
+  for (const Slot& s : slots)
+    if (vertex >= s.first && vertex < size_t(s.first) + s.count) return s.material;
+  return 0;
+}
+
+std::array<float, 2> box_uv(const DVec3& p, const DVec3& n) {
+  const double ax = std::abs(n.x), ay = std::abs(n.y), az = std::abs(n.z);
+  double u, v;
+  if (ax >= ay && ax >= az) {
+    u = n.x > 0 ? -p.z : p.z;
+    v = p.y;
+  } else if (ay >= az) {
+    u = p.x;
+    v = n.y > 0 ? -p.z : p.z;
+  } else {
+    u = n.z > 0 ? p.x : -p.x;
+    v = p.y;
+  }
+  return {float(u + 0.5), float(0.5 - v)};
+}
 
 const Primitive& primitive(std::string_view shape) {
   if (shape.starts_with("asset:"))
@@ -357,13 +387,13 @@ Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const 
         const DVec3 q = a + u * s;
         const double t = xf::dot(q - ray.origin, ray.dir);
         if (t < 0 || xf::length(ray.at(t) - q) > 0.3 || (best.id && t > best.t)) continue;
-        best = {id, t, ray.at(t), -ray.dir};
+        best = {id, t, ray.at(t), -ray.dir, 0};
       }
       continue;
     }
     if (!node.components["mesh"].is_obj()) {
       // 광원·카메라·빈 노드: 상자에 맞으면 고른다. 법선은 상자 면 대신 광선 반대쪽
-      best = {id, t_box, ray.at(t_box), -ray.dir};
+      best = {id, t_box, ray.at(t_box), -ray.dir, 0};
       continue;
     }
     const Primitive& p = primitive(shape);
@@ -374,7 +404,7 @@ Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const 
       if (t < 0 || (best.id && t >= best.t)) continue;
       DVec3 n = xf::normalize(xf::cross(b - a, c - a));
       if (xf::dot(n, ray.dir) > 0) n = -n;
-      best = {id, t, ray.at(t), n};
+      best = {id, t, ray.at(t), n, p.slot_of(i)};
     }
   }
   return best;

@@ -52,6 +52,18 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_samp
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/apps/scene/city_sample.json ${CMAKE_CURRENT_SOURCE_DIR}/apps/scene/embed_json.cmake
   COMMENT "예시 도시 JSON을 에디터 헤더로")
 
+# image: 그림 파일 읽기(PNG·JPG·TGA·HDR·EXR·KTX2·WebP)와 zlib. 바깥 라이브러리 없이 직접 짰다.
+add_library(prism_image STATIC
+  src/image/image.cpp
+  src/image/zlib.cpp
+  src/image/png.cpp
+  src/image/jpeg.cpp
+  src/image/tga_hdr.cpp
+  src/image/exr_ktx2.cpp
+  src/image/webp.cpp)
+target_include_directories(prism_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(prism_image PRIVATE prism_warnings)
+
 # editor: 에디터 코어(씬 노드, 실행 취소 기록, 명령 검사, MCP 규칙). 화면 없이도 돈다.
 add_library(prism_editor STATIC
   src/editor/schema.cpp
@@ -59,6 +71,7 @@ add_library(prism_editor STATIC
   src/editor/geometry.cpp
   src/editor/mesh.cpp
   src/editor/prefab.cpp
+  src/editor/material.cpp
   src/editor/mesh_io.cpp
   src/editor/editor_asset_commands.cpp
   src/editor/editor_mesh_commands.cpp
@@ -67,6 +80,7 @@ add_library(prism_editor STATIC
   src/editor/editor_perf_commands.cpp
   src/editor/editor_city_commands.cpp
   src/editor/editor_render_commands.cpp
+  src/editor/editor_material_commands.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
   src/editor/shader_live.cpp
   src/editor/editor.cpp
@@ -78,7 +92,7 @@ add_library(prism_editor STATIC
   src/editor/mcp_server.cpp)
 target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
   PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated_editor)
-target_link_libraries(prism_editor PUBLIC prism_kernel prism_city prism_gfx PRIVATE prism_warnings)
+target_link_libraries(prism_editor PUBLIC prism_kernel prism_city prism_gfx prism_image PRIVATE prism_warnings)
 if(NOT EMSCRIPTEN AND NOT WIN32)
   target_compile_definitions(prism_editor PRIVATE PRISM_HAS_DLOPEN=1)
 endif()

@@ -1,0 +1,75 @@
+// 재질 에셋 (C2b): 바탕색·거칠기·금속도·법선·스스로 내는 빛을 담은 PBR 재질. 파일 하나에 재질 하나 (.pmat, JSON).
+// 노드는 mesh 컴포넌트의 materials 칸에 슬롯마다 재질 id를 적는다 ([슬롯 0 id, 슬롯 1 id, …], 빈 글은 메시 자체 색).
+// 메시·프리팹과 같은 폴더(mesh_store().folders())에서 찾고 id로 잇기 때문에 파일을 옮기거나 이름을 바꿔도 링크가 남는다.
+// 재질을 고치면 version이 늘고 창고 revision이 는다: 그리개가 이것을 보고 바로 다시 그린다(실행 중 다시 읽기).
+// 밖에서 .pmat 파일을 고쳐도 poll()이 시각을 보고 다시 읽는다.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "prism/editor/scene.hpp"
+
+namespace prism::editor {
+
+struct Material {
+  std::string id;  // 32자리 16진수
+  std::string name;
+  std::array<float, 3> base_color{0.8f, 0.8f, 0.8f};  // 선형 RGB
+  float roughness = 0.5f;
+  float metallic = 0.0f;
+  std::array<float, 3> emissive{0, 0, 0};  // 색 (선형)
+  float emissive_strength = 0.0f;          // 색에 곱한다 (0이면 빛 없음)
+  std::string base_map;                    // 바탕색 그림 (sRGB). 상대 경로면 재질 파일 폴더 기준
+  std::string normal_map;                  // 법선 그림 (탄젠트 공간, OpenGL 꼴 +Y)
+  float normal_strength = 1.0f;
+  std::array<float, 2> uv_scale{1, 1};  // 그림을 몇 번 되풀이하나
+  uint64_t version = 1;
+};
+
+Json material_json(const Material& m);  // id·이름·값 (version 포함)
+// JSON에 든 칸만 바꾼다 (모르는 칸·틀린 꼴은 건너뛴다). 값은 알맞은 범위로 묶는다.
+void apply_material_json(Material& m, const Json& j);
+
+class MaterialStore {
+public:
+  const Material* get(std::string_view id) const;
+  // 넣거나 바꾼다 (id가 비면 새로 만든다). 바꿀 때 version을 하나 늘린다.
+  const Material* put(Material material);
+  bool remove(std::string_view id);
+  std::vector<std::string> ids() const;
+  // 창고에 없으면 메시 창고 폴더에서 .pmat을 찾아 읽는다
+  const Material* resolve(std::string_view id);
+  std::string path_of(std::string_view id);
+  const std::map<std::string, std::string, std::less<>>& files();
+  // dir에 쓴다 (같은 id 파일이 다른 곳에 있으면 거기에 덮어쓴다)
+  bool save(const Material& material, const std::string& dir, std::string* error, std::string* path = nullptr);
+  void rescan();
+  // 읽어 둔 재질의 파일이 밖에서 바뀌었으면 다시 읽는다. 다시 읽은 id들.
+  std::vector<std::string> poll();
+  // 그림 파일의 실제 경로 (상대 경로면 재질 파일 폴더, 그다음 폴더들에서 찾는다). 없으면 빈 글.
+  std::string resolve_map(const Material& material, const std::string& map);
+  uint64_t revision() const { return revision_; }
+  void clear();  // 테스트용
+
+private:
+  std::map<std::string, Material, std::less<>> items_;
+  std::map<std::string, std::string, std::less<>> paths_;
+  std::map<std::string, int64_t, std::less<>> stamps_;  // 읽은 파일의 바뀐 시각
+  std::vector<std::string> scanned_;
+  uint64_t revision_ = 1;
+};
+MaterialStore& material_store();
+
+bool write_pmat(const std::string& path, const Material& material, std::string* error);
+bool read_pmat(const std::string& path, Material* material, std::string* error);
+std::string pmat_file_name(const Material& material);  // "<이름>-<id 앞 8자>.pmat"
+
+// 노드 mesh 컴포넌트의 슬롯 재질 id (없으면 빈 글)
+std::string slot_material(const Json& mesh_component, uint32_t slot);
+
+}  // namespace prism::editor

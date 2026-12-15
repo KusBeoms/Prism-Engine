@@ -9,6 +9,7 @@
 
 #include "editor_impl.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/prefab.hpp"
 #include "prism/editor/state.hpp"
@@ -222,9 +223,9 @@ void Editor::Impl::register_library_commands() {
                          "prism.editor"});
 
   // ---------------- 목록 ----------------
-  def("asset.list", "에셋 목록: 메시와 프리팹, 폴더. query는 이름에 든 글자, kind는 종류, folder는 그 폴더만(아래 폴더 포함)",
+  def("asset.list", "에셋 목록: 메시·프리팹·재질, 폴더. query는 이름에 든 글자, kind는 종류, folder는 그 폴더만(아래 폴더 포함)",
       R"J({"type":"object","title":"에셋 목록","x-readonly":true,"x-group":"asset","additionalProperties":false,
-          "properties":{"kind":{"type":"string","enum":["all","mesh","prefab"],"default":"all","title":"종류"},
+          "properties":{"kind":{"type":"string","enum":["all","mesh","prefab","material"],"default":"all","title":"종류"},
                         "query":{"type":"string","maxLength":200,"default":"","title":"찾기"},
                         "folder":{"type":"string","maxLength":400,"title":"폴더 (없으면 모두)"}}})J",
       [this](const Json& a) -> Out {
@@ -232,6 +233,7 @@ void Editor::Impl::register_library_commands() {
         // 밖에서 넣거나 옮긴 파일도 보이게 폴더를 다시 훑는다
         mesh_store().rescan();
         prefab_store().rescan();
+        material_store().rescan();
         const std::string kind = a.str("kind", "all"), q = lower(a.str("query"));
         const bool by_folder = a.has("folder");
         const std::string want = a.str("folder");
@@ -242,7 +244,7 @@ void Editor::Impl::register_library_commands() {
           if (by_folder && !(folder == want || (!want.empty() && folder.rfind(want + "/", 0) == 0) || want.empty())) return false;
           return true;
         };
-        if (kind != "prefab") {
+        if (kind == "all" || kind == "mesh") {
           std::set<std::string> done;
           auto add_mesh = [&](const std::string& id, const std::string& name, double tris, const std::string& path) {
             const std::string folder = folder_of(path, root);
@@ -268,7 +270,32 @@ void Editor::Impl::register_library_commands() {
           for (const std::string& id : mesh_store().ids())
             if (const MeshAsset* m = mesh_store().get(id)) add_mesh(id, m->name, double(m->data.triangles()), "");
         }
-        if (kind != "mesh") {
+        if (kind == "all" || kind == "material") {
+          std::set<std::string> done;
+          auto add_mat = [&](const Material& m, const std::string& path) {
+            const std::string folder = folder_of(path, root);
+            folders.insert(folder);
+            if (!done.insert(m.id).second || !keep(m.name, folder)) return;
+            Json e = Json::object();
+            e.set("id", m.id);
+            e.set("kind", "material");
+            e.set("name", m.name);
+            e.set("folder", folder);
+            e.set("path", path);
+            Json c = Json::array();
+            for (float v : m.base_color) c.push(double(v));
+            e.set("color", std::move(c));
+            e.set("roughness", double(m.roughness));
+            e.set("metallic", double(m.metallic));
+            e.set("version", double(m.version));
+            items.push(std::move(e));
+          };
+          for (auto& [id, path] : std::map<std::string, std::string, std::less<>>(material_store().files()))
+            if (const Material* m = material_store().resolve(id)) add_mat(*m, path);
+          for (const std::string& id : material_store().ids())
+            if (const Material* m = material_store().get(id)) add_mat(*m, material_store().path_of(id));
+        }
+        if (kind == "all" || kind == "prefab") {
           std::set<std::string> done;
           auto add_prefab = [&](const Prefab& p, const std::string& path) {
             const std::string folder = folder_of(path, root);
@@ -347,6 +374,12 @@ void Editor::Impl::register_library_commands() {
       if (path.empty() && !root.empty()) prefab_store().save(*p, root, error, &path);
       return path;
     }
+    if (const Material* m = material_store().resolve(id)) {
+      *kind = "material";
+      std::string path = material_store().path_of(id);
+      if (path.empty() && !root.empty()) material_store().save(*m, root, error, &path);
+      return path;
+    }
     *error = "에셋을 찾지 못함: " + id;
     return {};
   };
@@ -378,6 +411,7 @@ void Editor::Impl::register_library_commands() {
         mesh_store().add_folder(root);
         mesh_store().rescan();
         prefab_store().rescan();
+        material_store().rescan();
         Json r = Json::object();
         r.set("id", a.str("id"));
         r.set("path", to.generic_string());
@@ -406,6 +440,18 @@ void Editor::Impl::register_library_commands() {
             if (file != old) fs::remove(old, ec);
             prefab_store().rescan();
           }
+        } else if (const Material* m = material_store().resolve(id)) {
+          Material copy = *m;
+          copy.name = name;
+          const std::string old = material_store().path_of(id);
+          material_store().put(copy);
+          if (!old.empty()) {
+            const std::string file = (fs::path(old).parent_path() / pmat_file_name(copy)).string();
+            if (!write_pmat(file, copy, &error)) return err(error);
+            std::error_code ec;
+            if (file != old) fs::remove(old, ec);
+            material_store().rescan();
+          }
         } else
           return err("에셋을 찾지 못함: " + id);
         Json r = Json::object();
@@ -426,12 +472,15 @@ void Editor::Impl::register_library_commands() {
           for (auto& [nid, n] : sc->nodes()) {
             const bool mesh = n.components["mesh"].str("asset") == id;
             const bool inst = n.components["prefab"].str("id") == id;
-            if (!mesh && !inst) continue;
+            bool mat = false;
+            if (const Json& ms = n.components["mesh"]["materials"]; ms.is_arr())
+              for (auto& x : ms.arr()) mat = mat || (x.is_str() && x.as_str() == id);
+            if (!mesh && !inst && !mat) continue;
             Json e = Json::object();
             e.set("scene", name);
             e.set("id", double(nid));
             e.set("name", n.name);
-            e.set("kind", mesh ? "mesh" : "prefab");
+            e.set("kind", mesh ? "mesh" : inst ? "prefab" : "material");
             nodes.push(std::move(e));
           }
         }
@@ -483,6 +532,8 @@ void Editor::Impl::register_library_commands() {
             MeshData md;
             if (tree_mesh(p->tree, &md)) local = md.bounds();
           }
+        } else if (material_store().resolve(id)) {
+          return err("재질은 메시 위에 놓는다 (빈 곳에는 놓을 수 없음)");
         } else
           return err("에셋을 찾지 못함: " + id);
         if (!made) return err("놓지 못함");
