@@ -190,6 +190,7 @@ public:
     rpd.label = sv(desc.shader->name);
     rpd.vertex.module = module;
     rpd.vertex.entryPoint = sv(desc.vertex_entry);
+    rpd.fragment = &fragment;
     WGPUVertexAttribute attrs[4];
     WGPUVertexBufferLayout vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
     if (desc.vertex.stride > 0) {
