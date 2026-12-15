@@ -103,7 +103,7 @@ NodeQuery parse_query(std::string_view text) {
   }
   // 한글 종류 이름
   static const std::pair<const char*, const char*> kKinds[] = {
-      {"메시", "mesh"}, {"광원", "light"}, {"빛", "light"}, {"카메라", "camera"}, {"폴더", "folder"}, {"빈", "folder"}};
+      {"메시", "mesh"}, {"광원", "light"}, {"빛", "light"}, {"카메라", "camera"}, {"폴더", "folder"}, {"빈", "folder"}, {"데칼", "decal"}};
   for (auto& [ko, en] : kKinds)
     if (q.kind == ko) q.kind = en;
   return q;
@@ -123,7 +123,11 @@ bool node_matches(const Node& node, const NodeQuery& q) {
   if (!q.material.empty()) {
     std::string m;
     if (c["material"].is_obj()) m = c["material"].str("name", c["material"].stringify());
-    else if (c["mesh"].is_obj()) {
+    else if (c["decal"].is_obj()) {
+      // 데칼: 재질 에셋 id와 이름
+      m = c["decal"].str("material");
+      if (const Material* mt = m.empty() ? nullptr : material_store().resolve(m)) m += " " + mt->name;
+    } else if (c["mesh"].is_obj()) {
       m = c["mesh"].str("material");
       // 입힌 재질 에셋의 이름
       if (const Json& mats = c["mesh"]["materials"]; mats.is_arr())

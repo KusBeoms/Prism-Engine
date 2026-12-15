@@ -3,6 +3,7 @@
 // 2) 그림 캐시가 장치에 맞는 형식(BC가 되면 BC1, 법선은 BC5)과 밉을 올렸는지, RGBA8로 올려도 같은 모습인지.
 // 3) 그림 파일을 고치면(초록으로) 다시 읽어 바로 바뀌는지 (기능 202).
 // 4) 재질 패널의 미리보기(기능 201)가 그 재질을 구에 그리는지.
+// 5) 데칼(204): 알파가 둥근 초록 그림 재질을 상자 윗면과 그 옆 땅에 붙이면 그 자리가 초록이 되는지.
 // 종료 코드: 0 통과, 1 실패, 2 장치 없음.
 #include <chrono>
 #include <cstdio>
@@ -233,6 +234,97 @@ int main(int argc, char** argv) {
         });
         std::printf("미리보기: 빨강 %d, 파랑 %d 픽셀\n", r, b);
         if (r < 2000 || b < 2000) fail("미리보기에 재질 그림이 안 보임");
+      }
+      // 데칼: 가운데만 불투명한 둥근 초록 그림 (바깥은 알파 0)
+      view.ui().show_panel("material", false);
+      const std::string spot = (dir / "spot.png").string();
+      std::vector<uint8_t> sp(64 * 64 * 4);
+      for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+          uint8_t* q = &sp[(size_t(y) * 64 + size_t(x)) * 4];
+          const bool in = (x - 31.5) * (x - 31.5) + (y - 31.5) * (y - 31.5) < 28.0 * 28.0;
+          q[0] = green[0];
+          q[1] = green[1];
+          q[2] = green[2];
+          q[3] = in ? 255 : 0;
+        }
+      if (!image::write_png(spot, sp, 64, 64)) return 1;
+      editor::Json dm = editor::Json::parse(R"({"name":"얼룩","base_color":[1,1,1],"roughness":1})");
+      dm.set("base_map", spot);
+      const editor::Json stain_made = ed.run("material.create", dm, "editor", &err);
+      const std::string stain = stain_made["id"].is_str() ? stain_made["id"].as_str() : std::string();
+      // 상자 윗면 (기본 상자: 윗면 y=0.5)
+      editor::Json top = editor::Json::parse(R"({"position":[0,0.5,0],"normal":[0,1,0],"size":[0.9,0.9],"select":false})");
+      top.set("material", stain);
+      const editor::Json d1 = ed.run("decal.place", top, "editor", &err);
+      if (!err.empty() || !d1["id"].is_num()) {
+        std::fprintf(stderr, "데칼 놓기 실패: %s\n", err.c_str());
+        return 1;
+      }
+      // 바닥 판 (y=0, 옆으로 넓게): 화면에서 판 가운데에 끌어 놓아 데칼을 붙인다 (UI 길).
+      // 예시 도시의 지형 높이는 이 자리에서 판보다 높으니 땅 높이는 끈다 (y=0 평면).
+      ed.ground_height = nullptr;
+      const editor::Json floor = ed.run(
+          "scene.create",
+          editor::Json::parse(R"({"name":"바닥","shape":"plane","position":[1.6,0,0],"select":false,
+                                  "components":{"mesh":{"size":[3,1,3],"color":[0.5,0.5,0.5]}}})"),
+          "editor", &err);
+      const editor::NodeId floor_id = editor::NodeId(floor["id"].is_num() ? floor["id"].as_num() : 0);
+      ed.run("selection.set", editor::Json::parse("{\"ids\":[1," + std::to_string(floor_id) + "]}"));
+      ed.run("view.frame", editor::Json::parse("{}"));
+      ed.run("selection.set", editor::Json::parse("{\"ids\":[]}"));
+      if (!frames(30)) return 1;
+      float fx = 0, fy = 0;
+      if (!view.ui().project || !view.ui().project(floor_id, &fx, &fy) || !view.ui().drop_decal(stain, fx, fy))
+        fail("바닥에 데칼을 놓지 못함");
+      ed.run("selection.set", editor::Json::parse("{\"ids\":[]}"));  // 기즈모 없이
+      if (!frames(4)) return 1;
+      std::printf("데칼: %zu개, 삼각형 %zu개\n", view.nodes().decal_count(), view.nodes().decal_triangles());
+      if (view.nodes().decal_count() != 2) fail("데칼 두 개를 그리지 않음");
+      // 데칼 자리 둘레 13×13 픽셀의 초록
+      auto green_at = [&](editor::NodeId id, const char* label) {
+        float sx = 0, sy = 0;
+        if (!view.ui().project(id, &sx, &sy)) return -1;
+        int gn = 0;
+        device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+          if (!ok) return;
+          for (int y = int(sy) - 6; y <= int(sy) + 6; ++y)
+            for (int x = int(sx) - 6; x <= int(sx) + 6; ++x) {
+              if (x < 0 || y < 0 || x >= int(kW) || y >= int(kH)) continue;
+              const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+              const bool gr = rgba[i + 1] > rgba[i] + 40 && rgba[i + 1] > rgba[i + 2] + 40;
+              gn += gr ? 1 : 0;
+            }
+        });
+        std::printf("%s: 초록 %d/169 픽셀\n", label, gn);
+        return gn;
+      };
+      read("데칼", argc > 1 ? std::string(argv[1]) + ".decal.png" : "");
+      if (green_at(editor::NodeId(d1["id"].as_num()), "윗면 데칼") < 120) fail("상자 윗면 데칼이 안 보임");
+      editor::NodeId floor_decal = 0;
+      for (auto& [nid, node] : ed.scene().nodes())
+        if (node.components["decal"].is_obj() && nid != editor::NodeId(d1["id"].as_num())) floor_decal = nid;
+      if (green_at(floor_decal, "바닥 데칼") < 120) fail("바닥 데칼이 안 보임");
+      // 알파 0인 둘레는 밑을 가리지 않는다: 윗면 데칼 상자의 모서리 쪽은 바둑판 그대로
+      {
+        float cx = 0, cy = 0;
+        ui::Viewport& vp = view.viewport();
+        if (!vp.camera().project(DVec3{0.40, 0.5, 0.40}, vp.view(), &cx, &cy)) {
+          fail("모서리 자리를 화면에 비추지 못함");
+        } else {
+          int gc = 0, rb = 0;
+          device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+            if (!ok) return;
+            for (int y = int(cy) - 2; y <= int(cy) + 2; ++y)
+              for (int x = int(cx) - 2; x <= int(cx) + 2; ++x) {
+                const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+                gc += rgba[i + 1] > rgba[i] + 40 && rgba[i + 1] > rgba[i + 2] + 40 ? 1 : 0;
+                rb += (rgba[i] > rgba[i + 1] + 40 || rgba[i + 2] > rgba[i + 1] + 40) ? 1 : 0;
+              }
+          });
+          std::printf("윗면 데칼 모서리(알파 0): 초록 %d, 빨강·파랑 %d / 25\n", gc, rb);
+          if (gc > 0 || rb < 20) fail("알파 0인 데칼 둘레가 밑을 가림");
+        }
       }
     } else {
       // 예전 모습은 재질 값만 쓴다: 흰 바탕색이라 빨강·파랑이 보이지 않아야 한다

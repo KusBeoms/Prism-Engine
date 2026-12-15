@@ -2,9 +2,11 @@
 // 재질은 작업 폴더의 assets에 .pmat으로 남는다. 노드는 mesh.materials[슬롯]에 재질 id를 적는다.
 // 고치면 창고 revision이 늘어 그리개가 다음 프레임에 바로 다시 그린다. 밖에서 파일을 고치면 material.poll이 다시 읽는다.
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 #include "editor_impl.hpp"
+#include "prism/editor/decal.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
@@ -139,6 +141,10 @@ void Editor::Impl::register_material_commands() {
         r.set("normal_map_file", material_store().resolve_map(*m, m->normal_map));
         size_t uses = 0;
         for (auto& [id, n] : E.scene().nodes()) {
+          if (n.components["decal"].str("material") == m->id) {
+            ++uses;
+            continue;
+          }
           const Json& mats = n.components["mesh"]["materials"];
           if (mats.is_arr())
             for (auto& x : mats.arr())
@@ -273,6 +279,95 @@ void Editor::Impl::register_material_commands() {
         if (!error.empty()) return err(error);
         r.set("node", double(h.id));
         r.set("slot", double(h.slot));
+        return ok(std::move(r));
+      });
+
+  // 데칼 (204): 광선이 맞은 표면(메시, 없으면 땅)이나 주어진 자리에 데칼 노드를 만든다.
+  def("decal.place",
+      "낙서·얼룩·도로 표시(데칼)를 표면에 놓는다. origin·direction 광선이 처음 맞은 메시나 땅, 또는 position·normal 자리. "
+      "데칼의 위(+y)를 면의 법선에, 그림 위쪽을 광선이 가는 쪽에 맞춘다",
+      R"J({"type":"object","title":"데칼 놓기","x-group":"material","additionalProperties":false,
+          "properties":{"material":{"type":"string","maxLength":64,"default":"","title":"재질","x-asset":"material"},
+                        "origin":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"광선 시작"},
+                        "direction":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"광선 방향"},
+                        "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"자리","x-unit":"length"},
+                        "normal":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"면 법선"},
+                        "size":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":100000},"minItems":2,"maxItems":2,"title":"가로·세로(m)"},
+                        "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"title":"색","x-widget":"color"},
+                        "opacity":{"type":"number","minimum":0,"maximum":1,"title":"불투명도"},
+                        "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
+                        "select":{"type":"boolean","default":true,"title":"만든 뒤 고르기"}}})J",
+      [&E](const Json& a) -> Out {
+        const std::string mid = a.str("material");
+        if (!mid.empty() && !material_store().resolve(mid)) return err("없는 재질: " + mid);
+        auto vec = [](const Json& j) { return DVec3{j[0].as_num(), j[1].as_num(), j[2].as_num()}; };
+        DVec3 point, normal{0, 1, 0}, forward{0, 0, -1};
+        NodeId on = 0;
+        if (a["position"].is_arr()) {
+          point = vec(a["position"]);
+          if (a["normal"].is_arr()) normal = xf::normalize(vec(a["normal"]));
+          if (xf::length(normal) < 0.5) return err("법선이 0");
+        } else if (a["origin"].is_arr() && a["direction"].is_arr()) {
+          xf::Ray ray;
+          ray.origin = vec(a["origin"]);
+          ray.dir = xf::normalize(vec(a["direction"]));
+          if (xf::length(ray.dir) < 0.5) return err("광선 방향이 0");
+          forward = ray.dir;
+          const Hit h = pick(E.scene(), ray, [&](const Node& n) {
+            return n.components["mesh"].is_obj() && !effective_flags(E.scene(), n.id).hidden;
+          });
+          // 땅: y=0 평면을 땅 높이로 한 번 고친다 (뷰포트 표면 찾기와 같다)
+          double ground_t = -1;
+          if (std::abs(ray.dir.y) > 1e-9) {
+            ground_t = -ray.origin.y / ray.dir.y;
+            if (ground_t > 0 && E.ground_height) {
+              const DVec3 p = ray.at(ground_t);
+              const double g = E.ground_height(p.x, p.z, p.y + 1e4);
+              if (!std::isnan(g)) ground_t = (g - ray.origin.y) / ray.dir.y;
+            }
+          }
+          if (h.id && (ground_t <= 0 || h.t < ground_t)) {
+            point = h.point;
+            normal = h.normal;
+            on = h.id;
+          } else if (ground_t > 0) {
+            point = ray.at(ground_t);
+          } else {
+            return err("놓을 표면이 없음 (광선이 메시나 땅에 닿지 않음)");
+          }
+        } else {
+          return err("origin·direction 광선이나 position이 있어야 함");
+        }
+        Json decal = Json::object();
+        decal.set("material", mid);
+        for (const char* k : {"size", "color", "opacity"})
+          if (a.has(k)) decal.set(k, a[k]);
+        Json tr = Json::object();
+        const DVec3 rot = decal_rotation(normal, forward);
+        const double p3[3] = {point.x, point.y, point.z}, r3[3] = {rot.x, rot.y, rot.z};
+        tr.set("position", Json::numbers(std::begin(p3), std::end(p3)));
+        tr.set("rotation", Json::numbers(std::begin(r3), std::end(r3)));
+        Json comps = Json::object();
+        comps.set("transform", std::move(tr));
+        comps.set("decal", std::move(decal));
+        Json args = Json::object();
+        args.set("shape", "decal");
+        std::string name = a.str("name");
+        if (name.empty()) {
+          const Material* m = mid.empty() ? nullptr : material_store().resolve(mid);
+          name = m ? "데칼: " + m->name : "데칼";
+        }
+        args.set("name", name);
+        args.set("components", std::move(comps));
+        args.set("select", a.flag("select", true));
+        std::string error;
+        Json r = E.run("scene.create", args, "", &error);
+        if (!error.empty()) return err(error);
+        E.set_label("데칼 놓기: " + name);
+        r.set("on", double(on));
+        const double n3[3] = {normal.x, normal.y, normal.z};
+        r.set("normal", Json::numbers(std::begin(n3), std::end(n3)));
+        r.set("position", Json::numbers(std::begin(p3), std::end(p3)));
         return ok(std::move(r));
       });
 }

@@ -33,9 +33,17 @@ struct NodeUniforms {
 };
 static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
 
-gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target) {
+gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target,
+                                  bool decal = false) {
   const bool pbr = target == scene::DrawTarget::HdrPbr;
   gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader ? shader : pbr ? &shaders::material : nullptr, target);
+  if (decal) {
+    // 데칼: 표면 바로 위에 띄운 조각을 알파로 섞는다. 깊이는 보기만 하고 쓰지 않으며, 대상 알파(거리)는 그대로 둔다.
+    pd.fragment_entry = "fs_decal";
+    pd.depth_write = false;
+    pd.depth_compare = gpu::CompareOp::GreaterEqual;
+    pd.blend_mode = gpu::Blend::Over;
+  }
   pd.cull = gpu::CullMode::None;  // 거울 크기(음수)도 보이게
   pd.vertex.stride = sizeof(NodeVertex);
   if (pbr) {
@@ -64,6 +72,13 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "노드 파이프라인: " + device.last_error();
     return false;
   }
+  decal_ldr_ = node_pipeline(device, nullptr, scene::DrawTarget::Ldr, true);
+  decal_classic_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrClassic, true);
+  decal_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, true);
+  if (!decal_ldr_.id || !decal_classic_.id || !decal_pbr_.id) {
+    if (error) *error = "데칼 파이프라인: " + device.last_error();
+    return false;
+  }
   return true;
 }
 
@@ -77,6 +92,8 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
       return false;
     }
     hdr_pbr_ = p;
+    // 고친 셰이더에 fs_decal이 없으면 데칼은 앞의 것을 그대로 쓴다
+    if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, true); d.id) decal_pbr_ = d;
     return true;
   }
   const gpu::PipelineHandle a = node_pipeline(device, &shader, scene::DrawTarget::Ldr);
@@ -87,6 +104,9 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
   }
   pipeline_ = a;
   hdr_classic_ = b;
+  if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::Ldr, true); d.id) decal_ldr_ = d;
+  if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrClassic, true); d.id)
+    decal_classic_ = d;
   return true;
 }
 
@@ -96,11 +116,47 @@ void NodeRenderer::shutdown(gpu::Device& device) {
     if (s.indices.id) device.destroy_buffer(s.indices);
   }
   shapes_.clear();
+  clear_decals(device);
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
   capacity_ = 0;
   textures_.clear(device);
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
+  decal_ldr_ = decal_classic_ = decal_pbr_ = {};
+}
+
+void NodeRenderer::clear_decals(gpu::Device& device) {
+  for (auto& [id, d] : decals_)
+    if (d.vertices.id) device.destroy_buffer(d.vertices);
+  decals_.clear();
+  decal_key_[0] = decal_key_[1] = decal_key_[2] = ~0ull;
+}
+
+void NodeRenderer::rebuild_decals(gpu::Device& device, const editor::Scene& scene, const NodeDrawOptions& options) {
+  const uint64_t key[3] = {scene.revision(), options.decal_world_revision, uint64_t(reinterpret_cast<uintptr_t>(&scene))};
+  if (key[0] == decal_key_[0] && key[1] == decal_key_[1] && key[2] == decal_key_[2]) return;
+  clear_decals(device);
+  std::copy(std::begin(key), std::end(key), decal_key_);
+  for (auto& [id, node] : scene.nodes()) {
+    if (!node.components["decal"].is_obj()) continue;
+    const std::vector<editor::DecalVertex> src = editor::decal_surface(scene, id, options.decal_world);
+    Decal d;
+    d.origin = editor::node_world(scene, id).t;
+    if (!src.empty()) {
+      const editor::DecalSettings s = editor::decal_settings(node);
+      std::vector<NodeVertex> v;
+      v.reserve(src.size());
+      for (const editor::DecalVertex& q : src) {
+        const DVec3 p = q.position - d.origin;
+        v.push_back({float(p.x), float(p.y), float(p.z), float(q.normal.x), float(q.normal.y), float(q.normal.z),
+                     float(s.color.x), float(s.color.y), float(s.color.z), q.uv[0], q.uv[1]});
+      }
+      d.vertices = device.create_buffer({v.size() * sizeof(NodeVertex), gpu::BufferUsage::Vertex},
+                                        gpu::as_bytes(std::span<const NodeVertex>(v)));
+      d.count = d.vertices.id ? uint32_t(v.size()) : 0;
+    }
+    decals_[id] = d;
+  }
 }
 
 const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::string& name) {
@@ -152,6 +208,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     NodeUniforms u;
     uint32_t first = 0, count = 0;  // 인덱스 범위 (count 0이면 정점 전체)
     gpu::TextureHandle base, normal;
+    const Decal* decal = nullptr;  // 데칼이면 그 조각 (모양 대신)
   };
   std::vector<Item> items;
   const Mat4 view_proj = camera.view_proj(aspect);
@@ -234,6 +291,41 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       items.push_back(it);
     }
   }
+  // 데칼: 불투명한 것들 뒤에 그린다 (선·법선 보기에서는 그리지 않는다)
+  decal_draws_ = decal_triangles_ = 0;
+  rebuild_decals(device, scene, options);
+  if (options.mode == 0 || options.mode == 1)
+    for (auto& [id, d] : decals_) {
+      if (!d.count || (options.visible && !options.visible(id))) continue;
+      const Node* node = scene.get(id);
+      if (!node) continue;
+      const editor::DecalSettings ds = editor::decal_settings(*node);
+      if (ds.opacity <= 0) continue;
+      Item it{nullptr, {}, 0, 0, {}, {}, &d};
+      scene::MeshUniforms& u = it.u.mesh;
+      u.view_proj = view_proj;
+      u.model = camera.model_relative(options.origin + d.origin, Mat4::identity());
+      u.sun_dir = options.light.sun_dir;
+      u.sun_color = options.light.sun_color;
+      u.tint = {1, 1, 1, 0.6f};
+      u.material = {0.6f, 0.0f, 0.5f, 0};
+      u.params = {float(options.mode), 0.0f, float(ds.opacity), 0};  // y 0: 정점색(데칼 색)을 쓴다
+      it.u.uv = {1, 1, 0, 0};
+      if (const editor::Material* m = ds.material.empty() ? nullptr : mats.resolve(ds.material)) {
+        u.tint = {m->base_color[0], m->base_color[1], m->base_color[2], 0.6f};
+        u.material = {m->roughness, m->metallic, 0.5f, 0};
+        u.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
+                      m->emissive[2] * m->emissive_strength, 0};
+        if (pbr) {
+          it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
+          it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
+          it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, 0};
+        }
+      }
+      items.push_back(it);
+      ++decal_draws_;
+      decal_triangles_ += d.count / 3;
+    }
   if (items.empty()) return draws;
   if (items.size() > capacity_) {
     if (uniforms_.id) device.destroy_buffer(uniforms_);
@@ -251,15 +343,20 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     const Item& it = items[i];
     std::memcpy(staging_.data() + i * gpu::kUniformAlign, &it.u, pbr ? sizeof(NodeUniforms) : sizeof(scene::MeshUniforms));
     gpu::Draw d;
-    d.pipeline = pipeline;
+    d.pipeline = !it.decal ? pipeline
+                 : pbr     ? decal_pbr_
+                 : options.target == scene::DrawTarget::HdrClassic ? decal_classic_
+                                                                   : decal_ldr_;
     if (pbr) {
       d.texture = options.light.env;
       d.more[0] = options.light.dfg;
       d.more[1] = it.base.id ? it.base : white;
       d.more[2] = it.normal.id ? it.normal : flat;
     }
-    d.vertices = it.shape->vertices;
-    if (it.count) {
+    if (it.decal) {
+      d.vertices = it.decal->vertices;
+      d.count = it.decal->count;
+    } else if (d.vertices = it.shape->vertices; it.count) {
       d.indices = it.shape->indices;
       d.first_index = it.first;
       d.count = it.count;

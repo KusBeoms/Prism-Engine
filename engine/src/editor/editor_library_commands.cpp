@@ -476,6 +476,7 @@ void Editor::Impl::register_library_commands() {
             bool mat = false;
             if (const Json& ms = n.components["mesh"]["materials"]; ms.is_arr())
               for (auto& x : ms.arr()) mat = mat || (x.is_str() && x.as_str() == id);
+            mat = mat || n.components["decal"].str("material") == id;
             if (!mesh && !inst && !mat) continue;
             Json e = Json::object();
             e.set("scene", name);

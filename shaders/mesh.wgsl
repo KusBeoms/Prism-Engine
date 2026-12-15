@@ -67,3 +67,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let sky = mix(vec3<f32>(0.25, 0.22, 0.20), vec3<f32>(0.55, 0.65, 0.80), n.y * 0.5 + 0.5) * u.tint.a;
   return vec4<f32>(in.color * (sun + sky), dist);
 }
+
+// 데칼(204, 예전 경로): 그림 없이 색만, 알파는 불투명도(params.z). 섞기 Over라 대상의 거리 칸은 그대로 남는다.
+@fragment
+fn fs_decal(in: VsOut) -> @location(0) vec4<f32> {
+  let n = normalize(in.normal);
+  let sun = max(dot(n, u.sun_dir.xyz), 0.0) * u.sun_dir.w;
+  let sky = mix(vec3<f32>(0.25, 0.22, 0.20), vec3<f32>(0.55, 0.65, 0.80), n.y * 0.5 + 0.5) * u.tint.a;
+  let lit = select(in.color * (sun + sky), in.color, u32(u.params.x + 0.5) == 1u);
+  return vec4<f32>(lit, clamp(u.params.z, 0.0, 1.0));
+}

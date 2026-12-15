@@ -186,6 +186,9 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     no.visible = [this](editor::NodeId id) { return viewport_->node_visible(id); };
     no.target = target;
     no.light = light;
+    const bool city = viewport_->city_visible();
+    no.decal_world = editor::editor_decal_world(*editor_, city);
+    no.decal_world_revision = editor_->city_model().revision() * 2 + (city ? 1 : 0);
     std::vector<gpu::Draw> draws = nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
     last_nodes_ = draws.size();
     return draws;
