@@ -1,0 +1,39 @@
+{
+  "name": "prism.env",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "환경광(IBL): 장면 광원에서 만든 해석적 하늘, SH 조도, 사전 필터 환경 지도, 하늘 돔",
+  "dependsOn": {},
+  "components": [],
+  "systems": [
+    {
+      "name": "env.update",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "env.get",
+    "env.set",
+    "env.rebuild",
+    "env.probe"
+  ],
+  "editorPanels": [
+    "env.panel"
+  ],
+  "mcpTools": [
+    "env_get",
+    "env_set",
+    "env_rebuild",
+    "env_probe"
+  ]
+}

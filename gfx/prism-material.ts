@@ -1,10 +1,13 @@
 // PrismMaterial: 엔진 BRDF(gfx/glsl/brdf.ts)로 그리는 ShaderMaterial.
 // - 기반색은 정점색(팔레트), 거칠기·금속도·반사율·발광은 팔레트 재질 표(gfx/material-table.ts)에서 칸 번호로 읽는다.
 // - 빛은 three의 광원 uniform(방향광, 반구광, 주변광)과 그림자 마스크를 그대로 쓴다. 그래서 장면의 광원·그림자 코드는 그대로다.
-// - 주변 스펙큘러는 아직 반구광 색으로 근사한다(IBL이 들어오면 바뀐다). DFG LUT와 다중 산란 보정은 지금부터 쓴다.
+// - 주변광: 환경광(gfx/ibl, prism.env)이 켜지면 SH 조도와 사전 필터 환경 지도(split-sum)를, 꺼지면 반구광 근사를 쓴다.
 // r128과 최신 three 둘 다에서 돈다: 쓰는 셰이더 조각은 두 버전 모두에 있는 것만 쓰고, 이름이 바뀐 것만 버전으로 가른다.
 import {BRDF_GLSL} from './glsl/brdf.js';
 import {dfgLutTexture} from './dfg-lut.js';
+import {envState, envTexture, ENV_LEVELS, ENV_SIZE} from './ibl/environment.js';
+import {ENV_GLSL} from './ibl/prefilter.js';
+import {SH_GLSL} from './ibl/sh.js';
 import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
 import {three, threeRevision} from './three-compat.js';
 
@@ -42,6 +45,8 @@ uniform sampler2D uDfgLut;
 uniform int uPrismDebug;
 uniform float uPrismExposure;
 uniform vec4 uPrismOverride; // x ≥ 0이면 표 대신 이 값(갤러리 구처럼 칸이 아닌 물체별 값)
+uniform float uPrismEnvOn;
+uniform float uPrismEnvIntensity;
 varying float vPrismMat;
 varying vec3 vPrismNormal;
 varying vec3 vPrismView;
@@ -54,6 +59,8 @@ varying vec3 vPrismView;
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
 ${BRDF_GLSL}
+${SH_GLSL}
+${ENV_GLSL}
 
 #ifdef PRISM_LEGACY_LIGHTS
   #define PRISM_LIGHT_SCALE PRISM_PI
@@ -100,9 +107,20 @@ void main() {
   #endif
   irradiance *= PRISM_LIGHT_SCALE;
   specRadiance *= PRISM_LIGHT_SCALE;
-  vec3 ambientDiffuse = s.diffuseColor * prismFd_Lambert() * irradiance;
   // 반구 조도를 휘도로 바꿀 때 π로 나눈다. 거칠수록 주변 스펙큘러가 반사 방향보다 넓게 퍼지므로 조도 쪽으로 섞는다.
   vec3 envRadiance = mix(specRadiance, irradiance, s.roughness) / PRISM_PI;
+  if (uPrismEnvOn > 0.5) {
+    // 환경광: 월드 방향으로 바꿔 SH 조도와 사전 필터 지도를 읽는다. 환경 값은 이미 광원 단위로 맞춰 구웠다.
+    vec3 nW = inverseTransformDirection(n, viewMatrix);
+    // 거칠수록 주 반사 방향이 법선 쪽으로 기운다(Filament getSpecularDominantDirection).
+    vec3 rW = inverseTransformDirection(normalize(mix(r, n, s.a)), viewMatrix);
+    irradiance = max(prismShIrradiance(nW), vec3(0.0)) * uPrismEnvIntensity + ambientLightColor * PRISM_LIGHT_SCALE;
+    envRadiance = prismEnvRadiance(rW, s.roughness) * uPrismEnvIntensity;
+    // 반사 방향이 면 아래로 들어가면(지평선 가림) 줄인다.
+    float horizon = min(1.0 + dot(r, n), 1.0);
+    envRadiance *= horizon * horizon;
+  }
+  vec3 ambientDiffuse = s.diffuseColor * prismFd_Lambert() * irradiance;
   vec3 ambientSpec = mix(vec3(dfg.x), vec3(dfg.y), s.f0) * comp * envRadiance;
 
   vec3 color = directDiffuse + directSpecular + ambientDiffuse + ambientSpec + baseColor * m.w;
@@ -132,13 +150,19 @@ export interface PrismMaterialHandle {
   setExposure(k: number): void;
 }
 
+/** three가 옛 광원 단위(색에 π를 곱하지 않은 값)를 쓰는지. 그러면 PrismMaterial과 환경광은 π를 곱한다. */
+export function usesLegacyLights(renderer?: any): boolean {
+  const rev = threeRevision();
+  return rev < 155 || (rev < 165 && !!renderer?.useLegacyLights);
+}
+
 /**
  * PrismMaterial 하나를 만든다. renderer는 광원 단위(옛 방식인지)를 정하는 데만 쓴다.
  * override를 주면 표를 보지 않고 그 값으로 그린다(재질 구 갤러리용).
  */
 export function createPrismMaterial(renderer?: any, override?: SurfaceParams): PrismMaterialHandle {
-  const T = three(), rev = threeRevision();
-  const legacy = rev < 155 || (rev < 165 && !!renderer?.useLegacyLights);
+  const T = three();
+  const legacy = usesLegacyLights(renderer);
   const table = packTable();
   const vecs = Array.from({length: TABLE_SIZE}, (_, i) => new T.Vector4(table[i * 4], table[i * 4 + 1], table[i * 4 + 2], table[i * 4 + 3]));
   const uniforms = T.UniformsUtils.merge([T.UniformsLib.common, T.UniformsLib.fog, T.UniformsLib.lights]);
@@ -148,20 +172,35 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
     uPrismDebug: {value: 0},
     uPrismExposure: {value: 1},
     uPrismOverride: {value: new T.Vector4(-1, 0, 0, 0)},
+    uPrismEnvOn: {value: 0},
+    uPrismEnvIntensity: {value: 1},
+    uPrismSH: {value: Array.from({length: 9}, () => new T.Vector3())},
+    uPrismEnvMap: {value: envTexture()},
   });
   const material = new T.ShaderMaterial({
     name: 'PrismMaterial',
-    uniforms, vertexShader: VERTEX, fragmentShader: fragment(rev >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
+    uniforms, vertexShader: VERTEX, fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
     lights: true, fog: true, vertexColors: true,
-    defines: legacy ? {PRISM_LEGACY_LIGHTS: ''} : {},
+    defines: {PRISM_ENV_SIZE: ENV_SIZE.toFixed(1), PRISM_ENV_LEVELS: ENV_LEVELS.toFixed(1), ...(legacy ? {PRISM_LEGACY_LIGHTS: ''} : {})},
   });
   if (override) uniforms.uPrismOverride.value.set(override.roughness, override.metallic, override.reflectance, override.emissive);
   material.userData.keep = true;
   material.userData.prism = true;
-  let seen = tableVersion();
+  let seen = -1, envSeen = -1;
+  const syncEnv = () => {
+    const e = envState();
+    if (envSeen === e.version) return;
+    envSeen = e.version;
+    uniforms.uPrismEnvOn.value = e.on && e.sky ? 1 : 0;
+    uniforms.uPrismEnvIntensity.value = e.intensity;
+    uniforms.uPrismSH.value.forEach((v: any, k: number) => v.set(e.sh[k * 3], e.sh[k * 3 + 1], e.sh[k * 3 + 2]));
+  };
+  syncEnv();
+  seen = tableVersion();
   return {
     material,
     sync() {
+      syncEnv();
       if (seen === tableVersion()) return;
       seen = tableVersion();
       packTable(table);

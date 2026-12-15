@@ -9,5 +9,6 @@ import {plugin as world} from './prism.world/index.js';
 import {plugin as bench} from './prism.bench/index.js';
 import {plugin as scene} from './prism.scene/index.js';
 import {plugin as material} from './prism.material/index.js';
+import {plugin as env} from './prism.env/index.js';
 
-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material];
+export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env];
