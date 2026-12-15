@@ -71,11 +71,11 @@ Color surface_color(const std::string& s) {
 
 // 건물 벽색: 주인 id로 고른다(같은 도시는 늘 같은 색)
 Color building_color(const std::string& owner) {
-  static constexpr Color kWalls[] = {{0.78f, 0.70f, 0.58f}, {0.66f, 0.42f, 0.34f}, {0.58f, 0.62f, 0.68f},
+  static constexpr Color kWallColors[] = {{0.78f, 0.70f, 0.58f}, {0.66f, 0.42f, 0.34f}, {0.58f, 0.62f, 0.68f},
                                      {0.84f, 0.80f, 0.72f}, {0.48f, 0.52f, 0.46f}, {0.72f, 0.56f, 0.40f}};
   std::uint32_t h = 2166136261u;
   for (unsigned char c : owner) h = (h ^ c) * 16777619u;
-  return kWalls[h % (sizeof kWalls / sizeof kWalls[0])];
+  return kWallColors[h % (sizeof kWallColors / sizeof kWallColors[0])];
 }
 
 void add_terrain(PreviewMesh& m, const Terrain& t) {
