@@ -8,8 +8,9 @@
   "scripts": {
     "typecheck": "node tools/typecheck.mjs",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test",
-    "mcp": "node mcp/server.mjs"
+    "check": "npm run typecheck && npm test && npm run plugins:json -- --check",
+    "mcp": "node mcp/server.mjs",
+    "plugins:json": "vite-node tools/gen-plugin-json.mjs"
   },
   "devDependencies": {
     "three": "^0.187.0",

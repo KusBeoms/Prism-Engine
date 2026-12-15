@@ -1,0 +1,30 @@
+{
+  "name": "prism.city",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "도시 JSON 계약(스키마·검증·지형 코덱)과 절차적 도시 생성",
+  "dependsOn": {
+    "prism.kit": "^0.1.0"
+  },
+  "components": [],
+  "systems": [],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "city.validate",
+    "city.build"
+  ],
+  "editorPanels": [
+    "city.panel"
+  ],
+  "mcpTools": [
+    "city_validate",
+    "city_build"
+  ]
+}

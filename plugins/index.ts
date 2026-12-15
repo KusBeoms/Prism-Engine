@@ -1,0 +1,9 @@
+// 엔진에 들어 있는 플러그인 목록. 새 플러그인은 여기에 한 줄 더하고 `npm run plugins:json`을 돌린다.
+// 게임은 필요한 것만 골라 createEngine({plugins: [...]})에 넘겨도 된다.
+import type {PluginDef} from '../kernel/index.js';
+import {plugin as kit} from './prism.kit/index.js';
+import {plugin as collision} from './prism.collision/index.js';
+import {plugin as city} from './prism.city/index.js';
+import {plugin as gfx} from './prism.gfx/index.js';
+
+export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx];
