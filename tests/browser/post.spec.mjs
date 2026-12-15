@@ -51,6 +51,7 @@ void main() { o = vec4(prismToneMap(${op}, uX[int(gl_FragCoord.x)]), 1.0); }`;
 
 for (const ver of ['latest', 'r128']) {
   test(`HDR 후처리가 ${ver}에서 오류 없이 그려지고 설정이 화면을 바꾼다`, async ({page}, testInfo) => {
+    test.setTimeout(5 * 60_000);  // 화면 다섯 장을 소프트웨어 GL로 그리면 CI에서 2분을 넘긴다
     const errors = await openDemo(page, `shot=oblique&time=dusk&orbit=0&hdr=1&mat=prism${ver === 'r128' ? '&three=r128' : ''}`);
     const base = await canvasPixels(page);
     expect(variance(base)).toBeGreaterThan(20);
