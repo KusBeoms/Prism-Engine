@@ -67,6 +67,7 @@ private:
   gpu::Device* device_ = nullptr;
   editor::Editor* editor_ = nullptr;
   scene::CityRenderer* city_ = nullptr;
+  uint64_t world_rev_ = 0;          // 마지막으로 맞춘 월드 셀 판
   uint64_t city_rev_ = 0;           // 마지막으로 올린 도시 모델 판
   const void* city_model_ = nullptr;  // 그 판의 모델 (씬을 바꾸면 달라진다)
   ImGuiContext* context_ = nullptr;

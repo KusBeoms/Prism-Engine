@@ -376,7 +376,8 @@ uint8_t Viewport::flags_of(NodeId id) const {
 
 bool Viewport::node_visible(NodeId id) const {
   if (!isolated_.empty() && !isolated_.count(id)) return false;
-  return (flags_of(id) & 1) == 0;
+  if ((flags_of(id) & 1) != 0) return false;
+  return ed_.world().node_loaded(ed_.scene(), id);  // 내린 셀의 노드는 그리지도 고르지도 않는다
 }
 
 bool Viewport::selection_locked() const {
@@ -1315,6 +1316,27 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   if (modal_ != Modal::None && ed_.selection().empty()) modal_finish(true);
   // 다른 것을 고르면 요소 편집을 끝낸다
   if (elem_mode_ != ElemMode::Off && (ed_.selection().size() != 1 || ed_.selection()[0] != elem_node_)) set_elem_mode(ElemMode::Off);
+  // 월드 셀: 카메라 둘레만 올리고 LOD·원점을 고친다 (C3c)
+  editor::World& world = ed_.world();
+  world.set_offset(world_origin);
+  world.update(ed_.scene(), &ed_.city_model(), camera_.target, ed_.settings());
+  ed_.view().cell_x = int(world.origin().first);
+  ed_.view().cell_z = int(world.origin().second);
+  if (world.origin_moves() != origin_moves_seen_) {
+    origin_moves_seen_ = world.origin_moves();
+    if (ed_.settings().flag("world_origin_notice", true))
+      ed_.notify("info", "원점을 셀 " + cell_key(world.origin().first, world.origin().second) + "로 옮김", "world");
+  }
+  const bool coarse = world.precision_mm() > editor::World::kPrecisionWarnMm;
+  if (coarse != precision_warned_) {
+    precision_warned_ = coarse;
+    if (coarse) {
+      char b[160];
+      std::snprintf(b, sizeof b, "정밀도 경고: 편집 원점에서 %.0f m 떨어진 셀까지 올라와 정점 위치가 %.2f mm 단위로 거칠다",
+                    world.farthest(), world.precision_mm());
+      ed_.notify("warn", b, "world");
+    }
+  }
   hovered_view_ = hovered || (view.contains(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y) && drag_ != Drag::None);
   camera_input(hovered);
   handle_mouse(hovered);
@@ -1356,7 +1378,21 @@ void Viewport::draw_overlays() {
         if (!camera_.project(center, view_, &sx, &sy, &depth) || (!camera_.ortho && depth > camera_.distance * 4)) continue;
         p = {sx, sy};
         if (!view_.contains(p.x, p.y)) continue;
-        text_shadowed(dl, p, IM_COL32(255, 255, 120, 230), cell_key(c.cx + i, c.cz + j));
+        std::string label = cell_key(c.cx + i, c.cz + j);
+        ImU32 col = IM_COL32(255, 255, 120, 230);
+        auto it = ed_.world().cells().find({c.cx + i, c.cz + j});
+        if (it != ed_.world().cells().end()) {
+          const editor::WorldCell& wc = it->second;
+          if (wc.state == editor::WorldCell::State::Loaded) {
+            label += " L" + std::to_string(wc.lod);
+            col = wc.lod == 0 ? IM_COL32(120, 235, 130, 240) : wc.lod == 1 ? IM_COL32(240, 220, 90, 240) : IM_COL32(245, 160, 70, 240);
+          } else {
+            label += wc.state == editor::WorldCell::State::Queued ? " 기다림" : " 내림";
+            col = IM_COL32(170, 170, 180, 220);
+          }
+          if (wc.over_budget) col = IM_COL32(255, 90, 90, 255);
+        }
+        text_shadowed(dl, p, col, label);
       }
   }
 

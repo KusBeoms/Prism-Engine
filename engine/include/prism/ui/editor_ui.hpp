@@ -234,6 +234,7 @@ private:
   void draw_perf();
   void draw_render();  // editor_ui_render.cpp
   void draw_city();
+  void draw_world();  // editor_ui_world.cpp
   void draw_frame_graph(float height);
   void draw_shaders();
   void draw_view_overlay();
