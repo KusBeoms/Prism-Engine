@@ -128,11 +128,23 @@ try {
     }
 
     // 화면에 실제로 보이는 그림(캔버스 표시)
+    // WebGPU 캔버스는 그 프레임 안에서 읽어야 그린 그림이 나온다. 뷰어의 rAF 다음에 도는 rAF 안에서 toDataURL로 읽는다.
+    // 페이지 스크린샷은 진단용으로 평균 색만 찍는다(헤드리스 SwiftShader에서는 WebGPU 캔버스가 안 찍힐 수 있다).
+    const mean = (img) => {
+      const s = [0, 0, 0];
+      for (let i = 0; i < img.rgba.length; i += 4) for (let c = 0; c < 3; c++) s[c] += img.rgba[i + c];
+      const n = img.width * img.height;
+      return s.map((v) => Math.round(v / n)).join(',');
+    };
     const shot = async (name) => {
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const buf = await page.locator('#canvas').screenshot();
+      const url = await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() =>
+        r(document.getElementById('canvas').toDataURL('image/png'))))));
+      const buf = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
       if (pngPrefix) await writeFile(`${pngPrefix}-${name}.png`, buf);
-      return decodePng(buf);
+      const img = decodePng(buf);
+      const page_img = decodePng(await page.locator('#canvas').screenshot());
+      console.log(`${name}: 캔버스 ${img.width}x${img.height} 평균색 ${mean(img)}, 페이지 스크린샷 평균색 ${mean(page_img)}`);
+      return img;
     };
     const before = await shot('canvas');
     const pct = covered(before);
