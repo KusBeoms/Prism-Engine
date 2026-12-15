@@ -1,13 +1,17 @@
-// prism_viewer: SDL3 창에 표본 도시를 그린다. 마우스로 둘러본다.
-//   왼쪽 끌기: 돌리기, 오른쪽(또는 가운데) 끌기: 옮기기, 휠: 확대·축소, F: 처음 자리, Esc: 끝.
+// prism_viewer: SDL3 창에 표본 도시와 에디터 화면(패널·팔레트·인스펙터)을 그린다.
+//   3D 뷰에서 왼쪽 끌기: 돌리기, 오른쪽(또는 가운데) 끌기: 옮기기, 휠: 확대·축소, F: 처음 자리.
+//   패널 위의 마우스·키보드는 에디터가 받는다. 단축키는 에디터 키맵을 따른다(맥은 Cmd가 Ctrl).
+//   창을 닫으면 끝난다 (Esc는 선택 해제).
 // 검사용: prism_viewer --frames N [--png 출력.png]
-//   N 프레임을 그리고 끝낸다. 마지막 프레임을 읽어 도시가 그려졌는지 보고, 검증 오류가 있으면 실패한다.
+//   N 프레임을 그리고 끝낸다. 마지막 프레임을 읽어 3D 뷰에 도시가, 옆에 패널이 그려졌는지 보고,
+//   검증 오류가 있으면 실패한다.
 // 종료 코드: 0 통과, 1 실패, 2 창이나 Vulkan 장치를 못 만듦(테스트는 건너뜀).
 //   PRISM_REQUIRE_WINDOW가 있으면(CI) 창이나 장치를 못 만들어도 1로 실패한다.
 #include <vulkan/vulkan.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,9 +19,11 @@
 #include <string>
 
 #include "city_renderer.hpp"
+#include "editor_view.hpp"
 #include "image.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/kernel/kernel.hpp"
+#include "sdl_imgui.hpp"
 #include "viewer_commands.hpp"
 
 namespace {
@@ -35,6 +41,21 @@ Args parse(int argc, char** argv) {
     else if (s == "--png" && i + 1 < argc) a.png = argv[++i];
   }
   return a;
+}
+
+// 사각형(픽셀) 안에서 조건에 맞는 픽셀 비율(%)
+template <class F>
+int percent_in(std::span<const uint8_t> rgba, uint32_t w, uint32_t h, int x0, int y0, int x1, int y1, F pred) {
+  x0 = std::clamp(x0, 0, int(w)); x1 = std::clamp(x1, 0, int(w));
+  y0 = std::clamp(y0, 0, int(h)); y1 = std::clamp(y1, 0, int(h));
+  int hit = 0, total = 0;
+  for (int y = y0; y < y1; ++y)
+    for (int x = x0; x < x1; ++x) {
+      const size_t i = (size_t(y) * w + size_t(x)) * 4;
+      hit += pred(rgba[i], rgba[i + 1], rgba[i + 2]) ? 1 : 0;
+      ++total;
+    }
+  return total ? hit * 100 / total : 0;
 }
 
 }  // namespace
@@ -107,74 +128,131 @@ int main(int argc, char** argv) {
   viewer::register_commands(kernel, state);
   // 에디터 코어: 모든 명령 호출이 실행 취소 기록·MCP 규칙·인자 검사를 지난다.
   editor::Editor editor(kernel);
+  std::string plugin_error;
+  if (!kernel.plugins().add_builtin(&plugin_error) || !kernel.plugins().start(&plugin_error))
+    std::fprintf(stderr, "플러그인: %s\n", plugin_error.c_str());
   scene::OrbitCamera& orbit = state.orbit;
   scene::RenderTargets targets;
   bool running = true, ok = true;
   int frame = 0;
-  while (running) {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-      switch (e.type) {
-        case SDL_EVENT_QUIT: running = false; break;
-        case SDL_EVENT_KEY_DOWN:
-          if (e.key.key == SDLK_ESCAPE) running = false;
-          if (e.key.key == SDLK_F) orbit = scene::OrbitCamera{};
-          break;
-        case SDL_EVENT_MOUSE_MOTION: {
-          int ww = 0, wh = 0;
-          SDL_GetWindowSize(window, &ww, &wh);
-          if (e.motion.state & SDL_BUTTON_LMASK) orbit.orbit(e.motion.xrel, e.motion.yrel);
-          else if (e.motion.state & (SDL_BUTTON_RMASK | SDL_BUTTON_MMASK)) orbit.pan(e.motion.xrel, e.motion.yrel, wh);
-          break;
+  {  // 에디터 화면은 장치보다 먼저 사라진다
+    viewer::EditorView view;
+    if (!view.init(*device, editor, &error)) {
+      std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
+      return 1;
+    }
+    std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
+    bool camera_drag = false;  // 3D 뷰에서 시작한 끌기만 카메라가 받는다
+    Uint64 last = SDL_GetTicksNS();
+    float view_ratio = 1.0f;
+    while (running) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        viewer::sdl_event_to_imgui(e);
+        switch (e.type) {
+          case SDL_EVENT_QUIT:
+          case SDL_EVENT_WINDOW_CLOSE_REQUESTED: running = false; break;
+          case SDL_EVENT_KEY_DOWN:
+            // F: 카메라 처음 자리. 글자 칸에 있거나 키맵이 F를 쓰면 에디터에 맡긴다.
+            if (e.key.key == SDLK_F && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) &&
+                !view.wants_text() && editor.command_for_key("F").empty())
+              orbit = scene::OrbitCamera{};
+            break;
+          case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (!view.wants_mouse()) camera_drag = true;
+            break;
+          case SDL_EVENT_MOUSE_BUTTON_UP:
+            if ((SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK | SDL_BUTTON_MMASK)) == 0)
+              camera_drag = false;
+            break;
+          case SDL_EVENT_MOUSE_MOTION: {
+            if (!camera_drag) break;
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(window, &ww, &wh);
+            if (e.motion.state & SDL_BUTTON_LMASK) orbit.orbit(e.motion.xrel, e.motion.yrel);
+            else if (e.motion.state & (SDL_BUTTON_RMASK | SDL_BUTTON_MMASK)) orbit.pan(e.motion.xrel, e.motion.yrel, wh);
+            break;
+          }
+          case SDL_EVENT_MOUSE_WHEEL:
+            if (!view.wants_mouse()) orbit.zoom(e.wheel.y);
+            break;
+          default: break;
         }
-        case SDL_EVENT_MOUSE_WHEEL: orbit.zoom(e.wheel.y); break;
-        default: break;
+      }
+      int w = 0, h = 0, lw = 0, lh = 0;
+      SDL_GetWindowSizeInPixels(window, &w, &h);
+      SDL_GetWindowSize(window, &lw, &lh);
+      if (w <= 0 || h <= 0 || lw <= 0 || lh <= 0) {
+        SDL_Delay(16);  // 접혀 있다
+        continue;
+      }
+      if (!targets.ensure(*device, uint32_t(w), uint32_t(h))) {
+        std::fprintf(stderr, "타깃을 만들지 못함: %s\n", device->last_error().c_str());
+        ok = false;
+        break;
+      }
+      const Uint64 now = SDL_GetTicksNS();
+      const float dt = float(double(now - last) * 1e-9);
+      last = now;
+      editor.view().frame_ms = double(dt) * 1000.0;
+      view_ratio = float(w) / float(lw);
+      view.begin_frame(float(lw), float(lh), view_ratio, dt);
+      viewer::sdl_sync_text_input(window);
+      city.draw(*device, targets.color, targets.depth, targets.width, targets.height, orbit.camera());
+      if (!view.render(targets.color)) {
+        std::fprintf(stderr, "UI 그리기 실패: %s\n", view.error().c_str());
+        ok = false;
+        break;
+      }
+      if (!device->present(targets.color, targets.width, targets.height)) {
+        std::fprintf(stderr, "화면에 보이기 실패: %s\n", device->last_error().c_str());
+        ok = false;
+        break;
+      }
+      ++frame;
+      state.width = targets.width;
+      state.height = targets.height;
+      state.frames = uint64_t(frame);
+      kernel.frame();
+      if (args.frames > 0) {
+        orbit.orbit(3.0, 0.0);  // 검사 중에도 카메라가 움직여 매 프레임 다른 그림을 낸다
+        if (frame >= args.frames) running = false;
       }
     }
-    int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(window, &w, &h);
-    if (w <= 0 || h <= 0) {
-      SDL_Delay(16);  // 접혀 있다
-      continue;
-    }
-    if (!targets.ensure(*device, uint32_t(w), uint32_t(h))) {
-      std::fprintf(stderr, "타깃을 만들지 못함: %s\n", device->last_error().c_str());
-      ok = false;
-      break;
-    }
-    city.draw(*device, targets.color, targets.depth, targets.width, targets.height, orbit.camera());
-    if (!device->present(targets.color, targets.width, targets.height)) {
-      std::fprintf(stderr, "화면에 보이기 실패: %s\n", device->last_error().c_str());
-      ok = false;
-      break;
-    }
-    ++frame;
-    state.width = targets.width;
-    state.height = targets.height;
-    state.frames = uint64_t(frame);
-    kernel.frame();
-    if (args.frames > 0) {
-      orbit.orbit(3.0, 0.0);  // 검사 중에도 카메라가 움직여 매 프레임 다른 그림을 낸다
-      if (frame >= args.frames) running = false;
-    }
-  }
 
-  if (ok && args.frames > 0) {
-    device->read_texture(targets.color, [&](bool read_ok, std::span<const uint8_t> rgba) {
-      if (!read_ok) {
-        std::fprintf(stderr, "픽셀 읽기 실패: %s\n", device->last_error().c_str());
-        ok = false;
-        return;
-      }
-      if (!args.png.empty() && !image::write_png(args.png, rgba, targets.width, targets.height))
-        std::fprintf(stderr, "PNG 쓰기 실패: %s\n", args.png.c_str());
-      const int pct = scene::covered_percent(rgba);
-      std::printf("마지막 프레임 %ux%u, 도시가 덮은 비율 %d%%\n", targets.width, targets.height, pct);
-      if (pct < 40) {
-        std::fprintf(stderr, "도시가 거의 안 보임\n");
-        ok = false;
-      }
-    });
+    if (ok && args.frames > 0) {
+      const auto r = view.ui().view();
+      device->read_texture(targets.color, [&](bool read_ok, std::span<const uint8_t> rgba) {
+        if (!read_ok) {
+          std::fprintf(stderr, "픽셀 읽기 실패: %s\n", device->last_error().c_str());
+          ok = false;
+          return;
+        }
+        if (!args.png.empty() && !image::write_png(args.png, rgba, targets.width, targets.height))
+          std::fprintf(stderr, "PNG 쓰기 실패: %s\n", args.png.c_str());
+        const uint32_t tw = targets.width, th = targets.height;
+        const float k = view_ratio;
+        const auto sky = [](uint8_t cr, uint8_t cg, uint8_t cb) {
+          auto close_to = [](uint8_t c, float f) { return std::abs(int(c) - int(f * 255.0f + 0.5f)) <= 3; };
+          return close_to(cr, scene::kSkyClear[0]) && close_to(cg, scene::kSkyClear[1]) && close_to(cb, scene::kSkyClear[2]);
+        };
+        const auto dark = [](uint8_t cr, uint8_t cg, uint8_t cb) { return cr < 60 && cg < 60 && cb < 70; };
+        const int city_pct = 100 - percent_in(rgba, tw, th, int(r.x * k), int(r.y * k), int((r.x + r.w) * k),
+                                              int((r.y + r.h) * k), sky);
+        const int left = percent_in(rgba, tw, th, int(10 * k), int((r.y + r.h * 0.7f) * k), int(200 * k),
+                                    int((r.y + r.h * 0.9f) * k), dark);
+        std::printf("마지막 프레임 %ux%u, 3D 뷰 (%.0f,%.0f %.0fx%.0f)를 도시가 덮은 비율 %d%%, 왼쪽 패널 %d%%\n", tw, th,
+                    r.x, r.y, r.w, r.h, city_pct, left);
+        if (city_pct < 40) {
+          std::fprintf(stderr, "도시가 거의 안 보임\n");
+          ok = false;
+        }
+        if (left < 70) {
+          std::fprintf(stderr, "에디터 패널이 안 보임\n");
+          ok = false;
+        }
+      });
+    }
   }
   if (ok && args.frames > 0) {
     // C API로 명령을 불러 본다(웹·TS·MCP가 쓰는 길과 같다).

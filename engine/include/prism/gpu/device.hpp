@@ -1,9 +1,11 @@
 // RHI: 엔진이 GPU를 다루는 얇은 층. 백엔드는 Vulkan(네이티브)과 WebGPU(웹) 두 개다.
-// 지금 담은 것: 오프스크린 색·깊이 타깃, 정점·인덱스·유니폼 버퍼, 그래픽 파이프라인, 패스 하나 그리기, 픽셀 읽기.
+// 지금 담은 것: 오프스크린 색·깊이 타깃, 정점·인덱스·유니폼 버퍼, 그래픽 파이프라인, 패스 하나 그리기, 픽셀 읽기,
+// 색 텍스처를 셰이더에서 읽기(에디터 UI 글꼴, 뷰포트 그림), 알파 섞기, 그리기마다 잘라내기 사각형.
 // 원칙: 이 헤더에는 Vulkan이나 WebGPU 타입이 나오지 않는다. 핸들은 정수다(0은 없음).
 //
 // 깊이는 reverse-Z로 쓴다: 가까울수록 1, 먼 곳이 0. 깊이를 0으로 지우고 Greater로 비교한다.
 // 유니폼은 group(0) binding(0) 하나이고 동적 오프셋으로 고른다(WebGPU에 push constant가 없어서).
+// 텍스처를 쓰는 파이프라인은 group(0) binding(1)에 texture_2d<f32>, binding(2)에 sampler(선형, 가장자리 고정)를 둔다.
 #pragma once
 
 #include <cstdint>
@@ -57,6 +59,7 @@ struct TextureDesc {
   uint32_t width = 0;
   uint32_t height = 0;
   Format format = Format::RGBA8Unorm;  // Depth32Float이면 깊이 타깃(읽기 안 됨)
+  // RGBA8 텍스처는 늘 그리기 대상이면서 셰이더에서 읽을 수 있고 write_texture로 채울 수 있다.
 };
 
 namespace BufferUsage {
@@ -70,7 +73,7 @@ struct BufferDesc {
   uint32_t usage = 0;  // BufferUsage 비트
 };
 
-enum class VertexFormat { Float32x2, Float32x3, Float32x4 };
+enum class VertexFormat { Float32x2, Float32x3, Float32x4, Unorm8x4 };
 
 struct VertexAttribute {
   uint32_t location = 0;
@@ -101,6 +104,18 @@ struct PipelineDesc {
   bool depth_write = true;
   // group(0) binding(0) 유니폼 블록 크기(바이트). 0이면 유니폼을 쓰지 않는다.
   uint32_t uniform_size = 0;
+  // group(0) binding(1) 텍스처와 binding(2) 샘플러를 쓴다. 유니폼도 있어야 한다(uniform_size > 0).
+  bool texture = false;
+  // 알파 섞기(곧은 알파): 색 = src*a + dst*(1-a), 알파 = src + dst*(1-a).
+  bool blend = false;
+};
+
+// 그리기를 이 사각형 안으로 자른다(픽셀, 왼쪽 위 원점).
+struct Rect {
+  int32_t x = 0;
+  int32_t y = 0;
+  uint32_t width = 0;
+  uint32_t height = 0;
 };
 
 struct Draw {
@@ -111,6 +126,11 @@ struct Draw {
   BufferHandle uniforms;       // 파이프라인이 유니폼을 쓰면 필요
   uint32_t uniform_offset = 0;  // kUniformAlign의 배수
   uint32_t instances = 1;
+  TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (RGBA8, 이 패스의 색 타깃이면 안 됨)
+  uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스
+  int32_t base_vertex = 0;     // indices가 있을 때 인덱스에 더하는 값
+  bool clip = false;           // 참이면 clip_rect 밖은 그리지 않는다(타깃 밖은 잘라 낸다)
+  Rect clip_rect;
 };
 
 struct PassDesc {
@@ -118,6 +138,7 @@ struct PassDesc {
   TextureHandle depth;  // 없으면 깊이 없이 그린다
   float clear[4] = {0, 0, 0, 1};
   float clear_depth = 0.0f;  // reverse-Z: 먼 곳
+  bool load = false;         // 참이면 색을 지우지 않고 이전 내용 위에 그린다(깊이는 늘 지운다)
 };
 
 // 읽은 픽셀: 위에서 아래로, 줄마다 width*4 바이트 (패딩 없음).
@@ -134,8 +155,12 @@ public:
   virtual PipelineHandle create_pipeline(const PipelineDesc& desc) = 0;
   // initial이 있으면 그 내용으로 채운다(앞부분만이어도 된다). 크기는 4의 배수로 올려 잡는다.
   virtual BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial = {}) = 0;
+  // 버퍼를 지운다(크기를 늘려 다시 만들 때). 핸들은 다시 쓰지 않는다.
+  virtual void destroy_buffer(BufferHandle buffer) = 0;
   // 버퍼 일부를 바꾼다. offset과 크기는 4의 배수. 다음 render부터 보인다.
   virtual void write_buffer(BufferHandle buffer, uint64_t offset, std::span<const uint8_t> bytes) = 0;
+  // RGBA8 텍스처 전체를 채운다. 줄마다 width*4 바이트, 위에서 아래로(패딩 없음). 다음 render부터 보인다.
+  virtual bool write_texture(TextureHandle texture, std::span<const uint8_t> rgba) = 0;
 
   // 패스 하나를 기록해 바로 제출한다. 프레임 그래프는 뒤 단계에서 이 위에 얹는다.
   virtual void render(const PassDesc& pass, std::span<const Draw> draws) = 0;

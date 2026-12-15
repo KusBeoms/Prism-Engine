@@ -1,0 +1,129 @@
+// prism_editor_check [출력.png]: 창 없이 Vulkan으로 도시와 에디터 화면(ImGui 패널)을 겹쳐 그린다.
+// 뷰어 창과 같은 EditorView를 쓴다. 노드 몇 개를 만들고 AI 요청 하나를 넣어 패널이 모두 그려지는지,
+// 검증 오류가 없는지, 패널 자리와 3D 뷰 자리가 기대한 모습인지 본다.
+// 종료 코드: 0 통과, 1 실패, 2 장치 없음.
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#include "city_renderer.hpp"
+#include "editor_view.hpp"
+#include "image.hpp"
+#include "prism/editor/editor.hpp"
+#include "prism/kernel/kernel.hpp"
+#include "viewer_commands.hpp"
+
+namespace {
+
+constexpr uint32_t kW = 1280, kH = 800;
+
+// 사각형 안에서 조건에 맞는 픽셀 비율(%)
+template <class F>
+int percent(std::span<const uint8_t> rgba, int x0, int y0, int x1, int y1, F pred) {
+  int hit = 0, total = 0;
+  for (int y = y0; y < y1; ++y)
+    for (int x = x0; x < x1; ++x) {
+      const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+      hit += pred(rgba[i], rgba[i + 1], rgba[i + 2]) ? 1 : 0;
+      ++total;
+    }
+  return total ? hit * 100 / total : 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  using namespace prism;
+  std::string error;
+  uint32_t validation_errors = 0;
+  auto device = gpu::create_vulkan_device({.validation = true, .validation_error_sink = &validation_errors}, &error);
+  if (!device) {
+    std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
+    return std::getenv("PRISM_REQUIRE_GPU") ? 1 : 2;
+  }
+  scene::CityRenderer city;
+  if (!city.init(*device, &error)) {
+    std::fprintf(stderr, "도시 준비 실패: %s\n", error.c_str());
+    return 1;
+  }
+  Kernel kernel;
+  kernel.log().set_sink([](const LogRecord&) {});
+  viewer::ViewerState state;
+  state.city = &city;
+  viewer::register_commands(kernel, state);
+  editor::Editor ed(kernel);
+  std::string plugin_error;
+  kernel.plugins().add_builtin(&plugin_error);
+  kernel.plugins().start(&plugin_error);
+
+  int code = 1;
+  {
+    viewer::EditorView view;
+    if (!view.init(*device, ed, &error)) {
+      std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
+      return 1;
+    }
+    std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
+    // 노드 몇 개, 경고 하나, 확인을 기다리는 AI 요청 하나
+    ed.run("scene.create", editor::Json::parse(R"({"name":"상자","shape":"box"})"));
+    ed.run("scene.create", editor::Json::parse(R"({"name":"광원","shape":"light"})"));
+    ed.run("scene.create", editor::Json::parse(R"({"name":"카메라","shape":"camera"})"));
+    ed.run("mcp.set", editor::Json::parse(R"({"approval":true})"));
+    ed.call("scene.create", R"({"name":"AI 나무"})", "mcp");
+    ed.notify("warn", "시험 경고", "editor_check");
+
+    scene::RenderTargets targets;
+    if (!targets.ensure(*device, kW, kH)) {
+      std::fprintf(stderr, "타깃: %s\n", device->last_error().c_str());
+      return 1;
+    }
+    for (int frame = 0; frame < 4; ++frame) {
+      if (frame == 2) view.ui().open_palette("되돌");
+      view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
+      city.draw(*device, targets.color, targets.depth, kW, kH, state.orbit.camera());
+      if (!view.render(targets.color)) {
+        std::fprintf(stderr, "UI 그리기 실패: %s\n", view.error().c_str());
+        return 1;
+      }
+    }
+    const auto r = view.ui().view();
+    std::printf("3D 뷰: (%.0f, %.0f) %.0fx%.0f\n", r.x, r.y, r.w, r.h);
+    device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+      if (!ok) {
+        std::fprintf(stderr, "픽셀 읽기 실패\n");
+        return;
+      }
+      if (argc > 1 && !image::write_png(argv[1], rgba, kW, kH)) std::fprintf(stderr, "PNG 쓰기 실패\n");
+      auto dark = [](uint8_t cr, uint8_t cg, uint8_t cb) { return cr < 60 && cg < 60 && cb < 70; };
+      // 왼쪽 아웃라이너와 오른쪽 인스펙터 아래쪽은 어두운 패널이다
+      const int left = percent(rgba, 10, 500, 240, 560, dark);
+      const int right = percent(rgba, int(kW) - 320, 600, int(kW) - 10, 640, dark);
+      // 3D 뷰 가운데는 도시나 하늘이 보인다 (패널 색이 아니다)
+      const int center = percent(rgba, int(r.x + r.w * 0.3f), int(r.y + r.h * 0.6f), int(r.x + r.w * 0.7f),
+                                 int(r.y + r.h * 0.9f), dark);
+      // 위쪽 메뉴 막대
+      const int menu = percent(rgba, 300, 2, 600, 14, dark);
+      std::printf("어두운 비율: 왼쪽 %d%%, 오른쪽 %d%%, 메뉴 %d%%, 뷰 가운데 %d%%\n", left, right, menu, center);
+      if (left < 70 || right < 70 || menu < 60) {
+        std::fprintf(stderr, "패널이 안 보임\n");
+        return;
+      }
+      if (center > 40) {
+        std::fprintf(stderr, "3D 뷰가 패널에 덮임\n");
+        return;
+      }
+      code = 0;
+    });
+    if (ed.pending().size() != 1) {
+      std::fprintf(stderr, "AI 요청이 확인을 기다리지 않음\n");
+      code = 1;
+    }
+  }
+  device.reset();
+  if (validation_errors > 0) {
+    std::fprintf(stderr, "검증 오류 %u개\n", validation_errors);
+    code = 1;
+  }
+  if (code == 0) std::printf("에디터 화면 통과\n");
+  return code;
+}
