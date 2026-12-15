@@ -1,0 +1,56 @@
+#pragma once
+// 지형 래스터 (city/gen/terrain.ts + city/city-terrain-codec.ts 높이 부분 이식).
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "prism/city/schema.hpp"
+
+namespace prism::city {
+// ── 코덱: 정수 cm, 행 우선 델타 → 지그재그 varint → base64 ──
+std::string encode_heights(const std::vector<double>& cm);
+std::vector<std::int32_t> decode_heights(std::string_view b64, std::size_t n);
+std::string encode_land(const std::vector<std::uint8_t>& land);
+std::vector<std::uint8_t> decode_land(std::string_view b64, std::size_t n);
+std::string checksum_cm(const std::vector<std::int32_t>& cm);
+
+struct Terrain {
+  double cell = 5, x0 = 0, z0 = 0;
+  int cols = 0, rows = 0;
+  std::vector<double> h;
+  std::vector<std::uint8_t> road;
+};
+Terrain make_terrain(const HeightGridRef& g, const std::vector<std::int32_t>& cm);
+/** 원본 격자(인라인 data 또는 base) → 지형. 해시가 있으면 검증한다 */
+Terrain terrain_from_source(const CitySource& src, const std::vector<std::int32_t>* base = nullptr);
+
+double sample_bilinear(const Terrain& t, double x, double z);
+double sample_bicubic(const Terrain& t, double x, double z);
+double slope_at(const Terrain& t, double x, double z);
+std::vector<float> slope_map(const Terrain& t);
+
+struct SiteReport {
+  double maxSlope, meanSlope, planeSlope, minH, maxH, relief, centerH;
+  bool okSlope, okAlt, ok;
+};
+SiteReport site_report(const Terrain& t, double cx, double cz, double w, double d, double rotDeg = 0,
+                       double maxSlope = defaults::kBuildingMaxSlope, double maxAlt = defaults::kBuildingMaxAlt);
+
+double warp_at(const TerrainWarp& w, double x, double z);
+void apply_pad(Terrain& t, const TerrainEdit& e);
+void apply_brush(Terrain& t, const TerrainEdit& e);
+void apply_pre_edits(Terrain& t, const std::vector<TerrainEdit>& edits);
+
+struct CorridorVertex { double x, z, y, wcL, wcR, hwL, hwR; };
+inline constexpr double kPaveDrop = 0.12;
+inline constexpr double kVergeRise = 0.05;
+void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut, double fill, double shoulder);
+void raster_triangles(Terrain& t, const std::vector<double>& tris, double drop);
+
+std::vector<std::uint8_t> terrain_mask(const Terrain& t);
+/** TerrainCompiled 객체 */
+Json encode_terrain_compiled(const Terrain& t, bool withMask = true);
+inline bool inside_grid(const Terrain& t, double x, double z) {
+  return x >= t.x0 && z >= t.z0 && x <= t.x0 + (t.cols - 1) * t.cell && z <= t.z0 + (t.rows - 1) * t.cell;
+}
+}  // namespace prism::city

@@ -1,0 +1,60 @@
+#pragma once
+// 리본 메시 (city/gen/ribbon-mesh.ts + ribbons.ts 이식): 도로 조각·교차로를 표면별·청크별 메시로.
+#include <array>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "prism/city/junctions.hpp"
+
+namespace prism::city {
+using V5 = std::array<double, 5>;
+struct Orient {
+  enum Kind { Up, Down, Side } kind = Up;
+  double x = 0, z = 0;
+  static Orient up() { return {Up, 0, 0}; }
+  static Orient down() { return {Down, 0, 0}; }
+  static Orient side(double x, double z) { return {Side, x, z}; }
+};
+struct MeshStats { double vertices, triangles; std::map<std::string, double> bySurface; bool overflow; };
+
+class MeshSet {
+ public:
+  MeshSet(double chunk, bool withUv, double maxVertices) : chunk_(chunk), withUv_(withUv), maxVertices_(maxVertices) {}
+  void tri(int layer, const char* surface, V5 a, V5 b, V5 c, Orient o);
+  void quad(int layer, const char* surface, const V5& p0, const V5& p1, const V5& q0, const V5& q1, Orient o) {
+    tri(layer, surface, p0, p1, q0, o);
+    tri(layer, surface, p1, q1, q0, o);
+  }
+  /** RibbonChunk 배열 */
+  Json chunks() const;
+  MeshStats stats() const;
+  bool overflow = false;
+
+ private:
+  struct Bucket {
+    int layer;
+    std::string surface;
+    double cx, cz;
+    std::vector<double> pos, uv, idx;
+    std::unordered_map<std::string, double> map;
+  };
+  Bucket& bucket(int layer, const char* surface, double cx, double cz);
+  double push(Bucket& b, const V5& v, char tag);
+  void emit(Bucket& b, const V5& a, const V5& c, const V5& d, char tag);
+  double chunk_;
+  bool withUv_;
+  double maxVertices_;
+  std::vector<Bucket> buckets_;
+  std::unordered_map<std::string, std::size_t> index_;
+  double nv_ = 0, nt_ = 0;
+  std::map<std::string, double> bySurface_;
+};
+
+struct Piece { int ri; double sa, sb; bool capA, capB; };
+std::vector<Piece> road_pieces(const std::vector<RoadGeo>& roads, const std::vector<const Cluster*>& clusters);
+struct RibbonCtx { MeshSet& mesh; const Terrain& terrain; ThinTol tol; };
+void emit_piece(RibbonCtx& ctx, const RoadGeo& r, const Piece& pc);
+void emit_junction(RibbonCtx& ctx, const JunctionGeom& g);
+}  // namespace prism::city

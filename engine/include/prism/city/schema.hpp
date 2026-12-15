@@ -1,0 +1,107 @@
+#pragma once
+// city.source.json 스키마 (city/city-schema.ts 이식): 상수와 형 있는 구조체, Json → 구조체 읽기.
+// 원본 Json 트리는 해시·그대로 넘기기에 쓰고, 생성기는 이 구조체를 읽는다.
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "prism/city/geom.hpp"
+#include "prism/city/json.hpp"
+
+namespace prism::city {
+inline constexpr int kCitySchemaVersion = 1;
+inline constexpr int kCityCompiledVersion = 1;
+
+namespace scale {
+inline constexpr double kCurbH = 0.15;
+inline constexpr double kCrosswalkW = 3.0;
+}  // namespace scale
+namespace limits {
+inline constexpr double kCurveMaxErr = 0.1;
+inline constexpr double kSamplesPerRoad = 20000;
+inline constexpr double kSampleStep = 1.0;
+}  // namespace limits
+namespace defaults {
+inline constexpr double kBuildingMaxSlope = 0.12;
+inline constexpr double kBuildingMaxAlt = 40;
+}  // namespace defaults
+inline constexpr double kRangeCell = 5;
+
+struct RoadProfile {
+  double lanes, laneW, median, parkL, parkR, walk, plant, shoulder, maxGrade;
+  bool pedAllowed;
+};
+/** 등급 기본 단면. 모르는 등급이면 local */
+const RoadProfile& road_class_defaults(const std::string& cls);
+
+/** 구간별 단면 덮어쓰기: lanes laneW median parkL parkR walk plant shoulder 순 */
+struct LanesOverride {
+  std::array<std::optional<double>, 8> v{};
+  bool any() const { for (const auto& x : v) if (x) return true; return false; }
+};
+RoadProfile merge_profile(const RoadProfile& base, const LanesOverride& a, const LanesOverride& b);
+
+struct HeightKey { double s, y; };
+struct RoadSegment {
+  std::string id;
+  int from = 0, to = 0;
+  int layer = 0;
+  std::string kind = "ground";
+  std::vector<HeightKey> heights;
+  bool hasHeights = false;
+  LanesOverride lanes;
+  std::optional<bool> oneWay;
+};
+struct RoadSource {
+  std::string id, cls, curve;
+  std::vector<P2> pts;
+  std::vector<RoadSegment> segments;
+  LanesOverride lanes;
+  std::optional<bool> oneWay;
+};
+struct NodeSource {
+  std::string id, kind;
+  P2 at{};
+  int layer = 0;
+  std::vector<std::string> roads;
+  std::optional<double> y;
+};
+struct RampSource { std::string id, road, fromNode, toNode; };
+struct TerrainWarp { double amp, lambda, seed; };
+struct TerrainEdit {
+  std::string kind, id;
+  // pad
+  double x = 0, z = 0, r = 0, falloff = 0;
+  std::optional<double> y;
+  std::optional<TerrainWarp> warp;
+  // corridor
+  std::string roadId;
+  double cut = 0, fill = 0, shoulder = 0;
+  // brush
+  std::string mode;
+  double strength = 0;
+  std::vector<P2> pts;
+};
+struct HeightGridRef {
+  double cell = 5, x0 = 0, z0 = 0;
+  int cols = 0, rows = 0;
+  std::optional<std::string> data, hash;
+};
+
+/** 원본 중 생성기가 형으로 읽는 부분. 나머지는 json 에 남는다 */
+struct CitySource {
+  Json json;
+  double schemaVersion = 1, cityRevision = 0, generatorVersion = 1, seed = 0;
+  std::vector<P2> bounds;
+  HeightGridRef grid;
+  std::vector<TerrainEdit> edits;
+  std::vector<RoadSource> roads;
+  std::vector<NodeSource> nodes;
+  std::vector<RampSource> ramps;
+};
+/** Json → CitySource (형이 어긋나면 std::runtime_error) */
+CitySource read_source(Json j);
+P2 read_pt(const Json& j);
+std::vector<P2> read_pts(const Json& j);
+}  // namespace prism::city

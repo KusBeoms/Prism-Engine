@@ -24,6 +24,17 @@ add_library(prism_kit STATIC
 target_include_directories(prism_kit PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_kit PRIVATE prism_warnings)
 
+# city: 도시 생성기(city/ TS 이식). TS 판과 같은 비트를 내야 하므로 FMA 합치기를 끈다.
+file(GLOB PRISM_CITY_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/city/*.cpp)
+add_library(prism_city STATIC ${PRISM_CITY_SOURCES})
+target_include_directories(prism_city PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(prism_city PRIVATE prism_warnings)
+if(MSVC)
+  target_compile_options(prism_city PRIVATE /fp:precise)
+else()
+  target_compile_options(prism_city PRIVATE -ffp-contract=off)
+endif()
+
 # GPU 층 (RHI). 헤더만 담은 API 타깃과 백엔드 구현.
 add_library(prism_gpu_api INTERFACE)
 target_include_directories(prism_gpu_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
