@@ -1,3 +1,8 @@
+# 웹(노드)에서 도는 시험은 기본 16MB 힙에 갇히지 않도록 늘어나게 한다(도시 생성 시험이 더 쓴다).
+if(EMSCRIPTEN)
+  add_link_options(-sALLOW_MEMORY_GROWTH=1)
+endif()
+
 prism_add_plugin(prism_test_hello ID prism_test_hello SHARED SOURCES plugins/hello/hello.cpp)
 prism_add_plugin(prism_test_dep ID prism_test_dep SOURCES plugins/dep/dep.cpp)
 
