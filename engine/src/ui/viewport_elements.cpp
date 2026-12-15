@@ -54,6 +54,7 @@ std::string Viewport::set_elem_mode(ElemMode mode) {
   const editor::Node* n = ed_.scene().get(id);
   if (!n || !n->components["mesh"].is_obj()) return "메시 노드가 아님";
   if (elem_mode_ != mode) elem_sel_.clear();  // 번호가 뜻하는 것이 바뀐다
+  if (city_tool_ != CityTool::Off) set_city_tool(CityTool::Off);
   elem_mode_ = mode;
   elem_node_ = id;
   elem_.reset();

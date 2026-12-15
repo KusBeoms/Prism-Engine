@@ -35,6 +35,10 @@
 #include "prism/editor/shader_live.hpp"
 #include "prism/kernel/kernel.hpp"
 
+namespace prism::city {
+class CityModel;
+}
+
 namespace prism::editor {
 
 struct CommandMeta {
@@ -227,6 +231,12 @@ public:
   const std::deque<double>& frames() const { return frames_; }
   // 프레임 예산(ms, 설정 frame_budget_ms)
   double frame_budget_ms() const;
+
+  // --- 도시 (editor_city_commands.cpp) ---
+  // 씬의 도시 원본에서 만든 모델. 씬에 도시가 없으면 예시 도시로 만든다 (보이는 것을 고친다).
+  // 원본이 바뀌었을 때만 다시 만든다. scene이 비면 지금 씬.
+  city::CityModel& city_model(std::string_view scene = {});
+  static const Json& city_sample();
 
   // --- 셰이더 고쳐 보기 (shader_live.hpp). 앱이 빌드 셰이더를 넣고, 작업 폴더/shaders의 파일을 본다 ---
   ShaderLive& shaders() { return *shaders_; }

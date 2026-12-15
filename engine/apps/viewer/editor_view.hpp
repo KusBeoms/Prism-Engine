@@ -52,10 +52,13 @@ public:
 private:
   bool screenshot(int width, int height, const std::string& path, std::string* error);
   void apply_shaders();
+  void sync_city();
 
   gpu::Device* device_ = nullptr;
   editor::Editor* editor_ = nullptr;
   scene::CityRenderer* city_ = nullptr;
+  uint64_t city_rev_ = 0;           // 마지막으로 올린 도시 모델 판
+  const void* city_model_ = nullptr;  // 그 판의 모델 (씬을 바꾸면 달라진다)
   ImGuiContext* context_ = nullptr;
   std::unique_ptr<ui::ImGuiRenderer> renderer_;
   std::unique_ptr<ui::EditorUi> ui_;

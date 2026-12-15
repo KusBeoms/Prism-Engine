@@ -352,3 +352,36 @@ TEST_CASE("아웃라이너: 노드 십만 개도 보이는 줄만 그려 끊기�
   // 씬이 그대로면 줄을 다시 만들지 않는다: 디버그·ASan에서도 넉넉히 한 프레임 0.1초 아래
   CHECK(per_frame < 0.1);
 }
+
+TEST_CASE("도시 편집 패널: 도시 배치에 있고, 요약·검사를 보여 주며 도시가 바뀌면 다시 읽는다") {
+  Fixture f;
+  CHECK(has(f.ui->panel_ids(), "city"));
+  CHECK(f.ui->load_layout("도시"));
+  f.frame();
+  CHECK_EQ(f.ui->panel_region("city"), std::string("right"));
+  f.ui->focus_panel("city");
+  for (int i = 0; i < 3; ++i) f.frame();
+  // 빈 땅에 도로를 놓아도 패널은 그대로 그려진다
+  f.run("city.new", R"({"from":"empty","size":300})");
+  f.run("city.road.add", R"({"pts":[[-50,0],[50,0]],"profile":"4lane"})");
+  for (int i = 0; i < 3; ++i) f.frame();
+  CHECK(f.run("city.info")["roads"].as_num() == 1);
+  // 틀린 원본도 패널이 오류를 보여 줄 뿐 멈추지 않는다
+  Json bad = f.run("city.get")["city"];
+  Json road = bad["roads"][0];
+  Json pts = road["pts"];
+  pts.arr()[1] = Json::parse("[0, 99999]");
+  road.set("pts", pts);
+  Json roads = Json::array();
+  roads.push(road);
+  bad.set("roads", roads);
+  Json put = Json::object();
+  put.set("scene", f.ed.active_scene());
+  put.set("city", bad);
+  std::string error;
+  f.ed.run("city.put", put, "editor", &error);
+  CHECK(error.empty());
+  for (int i = 0; i < 3; ++i) f.frame();
+  CHECK(!f.run("city.info").flag("ok", true));
+  f.run("edit.undo");
+}

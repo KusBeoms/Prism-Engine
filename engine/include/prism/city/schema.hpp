@@ -96,6 +96,8 @@ struct ZoneSource {
   std::optional<std::string> name, style;
   std::vector<P2> poly;
   std::optional<double> density;
+  /** 층수 규칙 [최소, 최대] (C++ 판에서 더함) */
+  std::optional<std::array<double, 2>> floors;
 };
 struct ParcelSource {
   std::string id, road, side;

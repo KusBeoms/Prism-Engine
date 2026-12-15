@@ -7,6 +7,7 @@
 #include <string>
 
 #include "check.hpp"
+#include "prism/city/city_model.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/expr.hpp"
 #include "prism/editor/geometry.hpp"
@@ -473,4 +474,125 @@ TEST_CASE("3D 뷰 요소 편집: Tab으로 켜고, 점을 골라 끌거나 G·Y�
   std::string error;
   f.ed.run("view.elements", Json::parse(R"({"mode":"vertex"})"), "editor", &error);
   CHECK(!error.empty());
+}
+
+TEST_CASE("3D 뷰 도시 도구: 점을 찍어 도로를 긋고, 칠하고, 필지로 나누고, 건물을 고르고 옮기고, 도로에 붙인다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":400})");
+  CHECK(f.run("city.info")["roads"].as_num() == 0);
+  // 위에서 넓게 내려다본다
+  f.camera.yaw = 0;
+  f.camera.pitch = 70;
+  f.camera.distance = 160;
+  f.camera.target = {0, 0, 0};
+  f.frame();
+  f.run("view.city", R"({"tool":"road"})");
+  CHECK(f.vp->city_tool() == Viewport::CityTool::Road);
+  // 동서 도로: 두 점, Enter
+  ImVec2 a = f.screen({-60, 0, 0}), b = f.screen({60, 0, 0});
+  f.click(a.x, a.y);
+  f.idle();
+  f.click(b.x, b.y);
+  f.idle();
+  CHECK(f.vp->city_draft().size() == 2);
+  f.key(ImGuiKey_Enter);
+  CHECK(f.vp->city_draft().empty());
+  CHECK(f.run("city.info")["roads"].as_num() == 1);
+  f.run("edit.undo");
+  CHECK(f.run("city.info")["roads"].as_num() == 0);
+  f.run("edit.redo");
+  CHECK(f.run("city.info")["roads"].as_num() == 1);
+  // 남북 도로 (더블클릭으로 끝): 교차로가 생긴다
+  a = f.screen({0, 0, -60});
+  b = f.screen({0, 0, 60});
+  f.click(a.x, a.y);
+  f.idle();
+  f.click(b.x, b.y);
+  f.click(b.x, b.y);
+  f.idle();
+  CHECK(f.run("city.info")["roads"].as_num() == 2);
+  CHECK(f.run("city.info")["junctions"].as_num() >= 1);
+  // Backspace로 한 점 빼기, Esc 두 번이면 도구 끄기
+  f.click(a.x, a.y);
+  f.idle();
+  CHECK(f.vp->city_draft().size() == 1);
+  f.key(ImGuiKey_Backspace);
+  CHECK(f.vp->city_draft().empty());
+  // 도로 도구 중에는 노드를 고르지 않는다
+  CHECK(f.ed.selection().empty());
+
+  // 칠하기: 빈 땅을 끌면 새 공원 구역
+  f.run("settings.set", R"({"city_paint_use":"park","city_paint_radius":8})");
+  f.run("view.city", R"({"tool":"paint"})");
+  const ImVec2 p0 = f.screen({25, 0, 25}), p1 = f.screen({40, 0, 35});
+  f.drag(p0.x, p0.y, p1.x, p1.y);
+  f.idle();
+  const Json src = f.run("city.get")["city"];
+  CHECK(src["zones"].size() == 1);
+  CHECK(src["zones"][0].str("use") == "park");
+
+  // 필지: 블록 안을 누르면 앞면을 따라 나눈다
+  f.run("view.city", R"({"tool":"parcels"})");
+  const ImVec2 pc = f.screen({-25, 0, -25});
+  f.click(pc.x, pc.y);
+  f.idle();
+  CHECK(f.run("city.info")["parcels"].as_num() > 0);
+
+  // 붙이기: 도로 가운데에서 조금 떨어진 곳을 누르면 3D 커서가 도로에 붙는다
+  f.run("settings.set", R"({"city_snap_mode":"center"})");
+  f.run("view.city", R"({"tool":"snap"})");
+  const ImVec2 sp = f.screen({30, 0, 2.5});
+  f.click(sp.x, sp.y);
+  f.idle();
+  CHECK(near(f.ed.cursor.z, 0, 0.3));
+  CHECK(near(f.ed.cursor.x, 30, 1.0));
+
+  // 건물: 예시 도시의 건물 하나를 눌러 고르고, 끌어 옮기고, R로 돌리고, Delete로 없앤다
+  f.run("city.new", R"({"from":"sample"})");
+  const auto* res = f.ed.city_model().result();
+  CHECK(res != nullptr);
+  std::string id;
+  DVec3 c;
+  for (const auto& bj : res->base.compiled["buildings"].arr()) {
+    const auto hit = f.ed.city_model().building_at(bj.num("x", 0), bj.num("z", 0));
+    if (hit && hit->id == bj.str("id") && hit->generated) {
+      id = hit->id;
+      c = {hit->x, 0, hit->z};
+      break;
+    }
+  }
+  CHECK(!id.empty());
+  f.camera.target = c;
+  f.camera.distance = 90;
+  f.camera.pitch = 89;
+  f.frame();
+  const size_t edits0 = f.run("city.edits.list")["items"].size();
+  f.run("view.city", R"({"tool":"building"})");
+  const ImVec2 bc = f.screen(c);
+  f.click(bc.x, bc.y);
+  f.idle();
+  CHECK(f.vp->city_building() == id);
+  f.drag(bc.x, bc.y, bc.x + 40, bc.y);
+  f.idle();
+  Json edits = f.run("city.edits.list");
+  CHECK(edits["items"].size() == edits0 + 1);
+  bool fixed = false;
+  for (const auto& e : edits["items"].arr()) fixed = fixed || (e.str("kind") == "fixed" && e.str("target") == id && e.flag("held", false));
+  CHECK(fixed);
+  const auto moved = f.ed.city_model().building(id);
+  CHECK(moved && std::hypot(moved->x - c.x, moved->z - c.z) > 1.0);
+  const double rot0 = moved ? moved->rot : 0;
+  f.key(ImGuiKey_R);
+  const auto turned = f.ed.city_model().building(id);
+  CHECK(turned && !near(turned->rot, rot0, 1e-3));
+  f.key(ImGuiKey_Delete);
+  CHECK(f.vp->city_building().empty());
+  edits = f.run("city.edits.list");
+  bool removed = false;
+  for (const auto& e : edits["items"].arr()) removed = removed || e.str("kind") == "noBuild";
+  CHECK(removed);
+  // Esc로 도구를 끄면 다시 노드를 고른다
+  f.key(ImGuiKey_Escape);
+  CHECK(f.vp->city_tool() == Viewport::CityTool::Off);
+  CHECK(f.run("view.city").str("tool") == "off");
 }

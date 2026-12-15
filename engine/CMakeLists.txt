@@ -35,6 +35,14 @@ else()
   target_compile_options(prism_city PRIVATE -ffp-contract=off)
 endif()
 
+# 예시 도시 원본(JSON)을 에디터에 담는다 (씬에 도시가 없을 때 보이고 고치는 도시)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
+  COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/apps/scene/city_sample.json
+          -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
+          -DNAME=kCitySampleJson -P ${CMAKE_CURRENT_SOURCE_DIR}/apps/scene/embed_json.cmake
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/apps/scene/city_sample.json ${CMAKE_CURRENT_SOURCE_DIR}/apps/scene/embed_json.cmake
+  COMMENT "예시 도시 JSON을 에디터 헤더로")
+
 # editor: 에디터 코어(씬 노드, 실행 취소 기록, 명령 검사, MCP 규칙). 화면 없이도 돈다.
 add_library(prism_editor STATIC
   src/editor/schema.cpp
@@ -48,6 +56,8 @@ add_library(prism_editor STATIC
   src/editor/editor_layout_commands.cpp
   src/editor/editor_library_commands.cpp
   src/editor/editor_perf_commands.cpp
+  src/editor/editor_city_commands.cpp
+  ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
   src/editor/shader_live.cpp
   src/editor/editor.cpp
   src/editor/editor_commands.cpp
@@ -56,7 +66,8 @@ add_library(prism_editor STATIC
   src/editor/editor_outliner_commands.cpp
   src/editor/state.cpp
   src/editor/mcp_server.cpp)
-target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+  PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated_editor)
 target_link_libraries(prism_editor PUBLIC prism_kernel prism_city PRIVATE prism_warnings)
 if(NOT EMSCRIPTEN AND NOT WIN32)
   target_compile_definitions(prism_editor PRIVATE PRISM_HAS_DLOPEN=1)
@@ -102,8 +113,10 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_outliner.cpp
   src/ui/editor_ui_assets.cpp
   src/ui/editor_ui_perf.cpp
+  src/ui/editor_ui_city.cpp
   src/ui/viewport.cpp
-  src/ui/viewport_elements.cpp)
+  src/ui/viewport_elements.cpp
+  src/ui/viewport_city.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)
 

@@ -81,6 +81,14 @@ public:
     layers_ = std::move(layers);
     ++revision_;
   }
+  // 도시 원본(city.json 꼴, 없으면 null). 바꾸는 것은 city.* 명령(실행 취소는 city.get/city.put)이 한다.
+  const Json& city() const { return city_; }
+  void raw_set_city(Json city) {
+    city_ = std::move(city);
+    ++revision_;
+    ++city_revision_;
+  }
+  uint64_t city_revision() const { return city_revision_; }
   // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
   uint64_t revision() const { return revision_; }
 
@@ -108,6 +116,8 @@ private:
   std::vector<NodeId> roots_;
   NodeId next_id_ = 1;
   Json layers_ = Json::array();
+  Json city_;
+  uint64_t city_revision_ = 0;
   Recorder* recorder_ = nullptr;
   uint64_t revision_ = 0;
 };

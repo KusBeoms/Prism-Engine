@@ -115,6 +115,8 @@ LotPlan plan_lot(const PlaceCtx& ctx, const Lot& lot, const ZoneSource& zone, co
     }
     if (!sc.code.empty()) { plan.rej = LotRej{lot.id, sc.code, sc.msg}; plan.buildings.clear(); plan.pads.clear(); return plan; }
     double floors = floors0;
+    // 구역 높이 규칙 (에디터의 city.zone.rules): 층수를 [최소, 최대]로 묶는다
+    if (zone.floors) floors = js::min(js::max(floors, (*zone.floors)[0]), (*zone.floors)[1]);
     const double scy = sc.y;
     const auto topOf = [&](double f) { return scy + f * cfg.floorH + kRoofExtra; };
     const double cap = sight_cap(ctx, axes, o);

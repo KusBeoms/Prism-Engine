@@ -63,6 +63,8 @@ public:
   std::function<bool(const std::string& key)> key_filter;
   // 3D 뷰가 오른쪽 버튼을 쓰는 중이면 참 (오른쪽 클릭 메뉴를 열지 않는다)
   std::function<bool()> busy;
+  // 3D 뷰의 도시 도구 이름 (off road paint parcels building snap). 앱이 채운다 (없으면 view.city 명령으로 묻는다).
+  std::function<std::string()> city_tool;
   // 화면 점 아래의 3D 점 (에셋을 3D 뷰에 끌어 놓을 때). 앱이 채운다.
   std::function<std::optional<DVec3>(float sx, float sy)> surface_at;
   // 에디터 좌표 (0,0,0)의 월드 자리: 인스펙터의 셀 번호·월드 좌표 줄에 쓴다
@@ -212,6 +214,7 @@ private:
   void draw_ai_overlay();
   void draw_assets();
   void draw_perf();
+  void draw_city();
   void draw_frame_graph(float height);
   void draw_shaders();
   void draw_view_overlay();
@@ -238,6 +241,18 @@ private:
   uint64_t plugin_panels_seen_ = ~uint64_t(0);
   bool layout_ready_ = false;  // 처음 배치를 읽기 전에는 설정에 쓰지 않는다
   std::string bottom_tab_ = "history";  // 예전 이름: 아래 자리에서 고른 탭
+  // 도시 패널 (editor_ui_city.cpp): 도시 모델 판이 바뀔 때만 요약·검사·손 고침 목록을 다시 묻는다
+  struct CityPanel {
+    const void* model = nullptr;
+    uint64_t revision = ~uint64_t(0);
+    Json info, issues, edits;
+    std::string level = "all";
+    std::string import_path;
+    int import_mode = 0;
+    std::string zone;
+    int prop_kind = 0, prop_class = 4, prop_side = 0;
+    double prop_spacing = 25;
+  } city_;
   // 모양
   std::string style_theme_;
   double style_scale_ = -1, base_scale_ = 1;

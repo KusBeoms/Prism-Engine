@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <span>
 #include <string>
 
@@ -66,11 +67,25 @@ public:
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width, uint32_t height,
             const Camera& camera, const CityDrawOptions& options = {}, std::span<const gpu::Draw> extra = {});
   const CityMesh& mesh() const { return mesh_; }
+  // 편집하는 도시로 바꾼다: 칸(셀)마다 해시를 비교해 바뀌었거나 새로 생긴 칸만 GPU에 다시 올리고, 사라진 칸은 지운다.
+  // 한 번 부르면 그다음부터는 처음 지은 표본 메시 대신 칸들을 그린다. 다시 올린 칸 수를 돌려준다.
+  size_t sync(gpu::Device& device, const std::map<city::CellKey, city::PreviewCell>& cells);
+  bool synced() const { return synced_; }
+  size_t cell_count() const { return cells_.size(); }
+  size_t triangle_count() const;  // 지금 그리는 삼각형 수
   // 셰이더를 바꾼다 (셰이더 고쳐 보기). 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
   bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
 
 private:
+  struct GpuCell {
+    uint64_t hash = 0;
+    gpu::BufferHandle vertices;
+    uint32_t count = 0;
+    bool ready = false;
+  };
   CityMesh mesh_;
+  std::map<city::CellKey, GpuCell> cells_;
+  bool synced_ = false;
   gpu::PipelineHandle pipeline_;
   gpu::BufferHandle vertices_;
   gpu::BufferHandle uniforms_;

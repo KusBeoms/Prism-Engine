@@ -198,7 +198,17 @@ void register_building(PlaceCtx& ctx, const PlacedBuilding& b) {
 std::vector<PropRule> rules_of(const PlaceCtx& ctx) {
   const auto& src = ctx.src;
   std::vector<PropRule> rules;
-  if (!src.props.empty()) { for (const auto& p : src.props) { PropRule r; static_cast<PropProfile&>(r) = p; rules.push_back(r); } }
+  // propsMode "add" (C++ 판에서 더함): 기본 규칙을 두고 같은 id만 바꾸거나 더한다. 없으면 TS 판처럼 원본 규칙이 기본을 갈아 낀다
+  if (src.json.str("propsMode") == "add") {
+    if (ctx.opts.defaultProps) rules = default_props();
+    for (const auto& p : src.props) {
+      PropRule r;
+      static_cast<PropProfile&>(r) = p;
+      auto it = std::find_if(rules.begin(), rules.end(), [&](const PropRule& q) { return q.id == p.id; });
+      if (it != rules.end()) *it = r;
+      else rules.push_back(r);
+    }
+  } else if (!src.props.empty()) { for (const auto& p : src.props) { PropRule r; static_cast<PropProfile&>(r) = p; rules.push_back(r); } }
   else if (ctx.opts.defaultProps) rules = default_props();
   std::vector<const GreenRule*> street;
   for (const auto& g : src.greenery) if (g.kind == "streetTree" && g.roadClass) street.push_back(&g);

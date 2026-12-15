@@ -327,6 +327,13 @@ Coll check_zones(Ctx& c, V src) {
     if (V nm = at(z, "name"); nm && (!is_str(nm) || utf16_length(nm->as_str()) > 24)) c.err(p + ".name", "type", "구역 이름은 24자 이하 문자열이어야 합니다");
     c.one_of(p + ".style", at(z, "style"), kBuildingStyles, false);
     c.num(p + ".density", at(z, "density"), 0, 1, false);
+    if (V f = at(z, "floors")) {  // 층수 규칙 [최소, 최대] (C++ 판에서 더함)
+      if (!is_arr(f) || f->arr().size() != 2) c.err(p + ".floors", "type", "층수 규칙은 [최소, 최대] 두 수여야 합니다");
+      else {
+        auto lo = c.integer(p + ".floors[0]", idx(f, 0), 1, 60), hi = c.integer(p + ".floors[1]", idx(f, 1), 1, 60);
+        if (lo && hi && *lo > *hi) c.err(p + ".floors", "order", "최소 층수가 최대보다 큽니다");
+      }
+    }
     if (auto poly = c.pts(p + ".poly", at(z, "poly"), 200, 3)) check_poly(c, p + ".poly", *poly);
   });
 }
@@ -427,13 +434,19 @@ void check_rest(Ctx& c, V src, const Coll& roads, const Coll& zones, const Coll&
     if (k == "noBuild") {
       if (auto poly = c.pts(p + ".poly", at(e, "poly"), 200, 3)) check_poly(c, p + ".poly", *poly);
     }
+    // 자동 생성 건물(b-p-…)은 생성해 봐야 알 수 있으므로 이름 꼴만 본다 (C++ 판에서 더함: 손으로 고친 것 지키기)
+    auto target = [&] {
+      V t = at(e, "target");
+      if (is_str(t) && t->as_str().rfind("b-p-", 0) == 0) return;
+      c.ref(p + ".target", t, buildings, "건물");
+    };
     if (k == "fixed") {
-      c.ref(p + ".target", at(e, "target"), buildings, "건물");
+      target();
       c.num(p + ".x", at(e, "x"), -C, C);
       c.num(p + ".z", at(e, "z"), -C, C);
     }
     if (k == "style") {
-      c.ref(p + ".target", at(e, "target"), buildings, "건물");
+      target();
       c.one_of(p + ".style", at(e, "style"), kBuildingStyles);
     }
   });
