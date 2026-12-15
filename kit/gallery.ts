@@ -4,6 +4,7 @@ import {CITY, NEUTRAL, ACCENT, PAL, TINT, type Tint} from './palette.js';
 import {box, cone, cyl, gable, ico, panel, prism, taper, wedge, type Geo} from './prim.js';
 import {countTris, glowMat, lowMat, mergePlaced} from './merge.js';
 import {sampleBuilding, sampleLamp, sampleRock, sampleTree, type Part} from './samples.js';
+import {lightScale} from '../gfx/three-compat.js';
 
 const ID = 'lowpoly-gallery';
 const TINTS = ['day', 'dusk', 'night', 'dawn'] as const;
@@ -69,9 +70,9 @@ function applyTint(t: Tint, r: any, scene: any, hemi: any, sun: any) {
   scene.fog.color.setHex(t.fog);
   hemi.color.setHex(t.hemiSky);
   hemi.groundColor.setHex(t.hemiGround);
-  hemi.intensity = t.hemiK;
+  hemi.intensity = t.hemiK * lightScale(r);
   sun.color.setHex(t.sun);
-  sun.intensity = t.sunK;
+  sun.intensity = t.sunK * lightScale(r);
 }
 
 export function showGallery() {

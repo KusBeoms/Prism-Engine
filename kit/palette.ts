@@ -1,4 +1,5 @@
 // 색 팔레트 토큰. 월드의 모든 색은 여기 이름 상수에서만 가져온다(임의 hex 금지)
+import {paletteLinear} from './color-space.js';
 
 /** 중립 12 */
 export const NEUTRAL = {
@@ -25,8 +26,9 @@ export type PalName = keyof typeof PAL;
 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
-/** 0xRRGGBB → [r,g,b] (0..1). r128 기본 출력은 선형이라 변환 없이 쓴다 */
-export const rgb = (c: number): [number, number, number] => [(c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+/** 0xRRGGBB → 정점색 [r,g,b] (0..1). 색 모드(kit/color-space.ts)를 따른다.
+ * 기본 legacy 모드는 예전처럼 변환 없이 쓰고, srgb 모드는 sRGB→선형으로 바꿔 굽는다. */
+export const rgb = (c: number): [number, number, number] => paletteLinear(c);
 
 /** 두 색을 RGB 보간 */
 export function mix(a: number, b: number, t: number): number {
