@@ -1,4 +1,4 @@
-// prism_scene [출력.png [시험장.png]]: Vulkan으로 C1 검사 장면을 그려 PNG로 쓰고 그림을 검사한다.
+// prism_scene [출력.png [시험장.png [도시.png]]]: Vulkan으로 C1 검사 장면을 그려 PNG로 쓰고 그림을 검사한다.
 // 종료 코드: 0 통과, 1 그림이 틀림 또는 검증 오류, 2 장치 없음.
 #include <cstdio>
 #include <cstdlib>
@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   scene::Targets t = scene::draw(*device);
-  if (!t.main.id || !t.probe.id || !t.ground.id) {
+  if (!t.main.id || !t.probe.id || !t.ground.id || !t.city.id) {
     std::fprintf(stderr, "그리기 실패: %s\n", device->last_error().c_str());
     return 1;
   }
@@ -52,6 +52,17 @@ int main(int argc, char** argv) {
       if (argc > 2 && !image::write_png(argv[2], rgba, scene::kWidth, scene::kHeight))
         std::fprintf(stderr, "PNG 쓰기 실패: %s\n", argv[2]);
       why = scene::check_ground(rgba);
+    });
+  }
+  if (why.empty()) {
+    device->read_texture(t.city, [&](bool ok, std::span<const uint8_t> rgba) {
+      if (!ok) {
+        why = "도시 픽셀 읽기 실패";
+        return;
+      }
+      if (argc > 3 && !image::write_png(argv[3], rgba, scene::kWidth, scene::kHeight))
+        std::fprintf(stderr, "PNG 쓰기 실패: %s\n", argv[3]);
+      why = scene::check_city(rgba);
     });
   }
   device.reset();

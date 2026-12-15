@@ -1,13 +1,16 @@
 #include "scene.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <utility>
 #include <vector>
 
+#include "city_view.hpp"
 #include "image.hpp"
 #include "prism/kit/samples.hpp"
 #include "prism/math.hpp"
@@ -167,6 +170,18 @@ Vec4 ground_sun() {
   return {float(d[0] / len), float(d[1] / len), float(d[2] / len), 0.9f};
 }
 
+// 도시: 남동쪽 높은 곳에서 표본 도시(400 m 네모) 전체를 내려다본다.
+Camera city_camera() {
+  Camera cam;
+  cam.eye = kBase + DVec3{175, 165, 215};
+  cam.target = kBase + DVec3{-15, 0, -10};
+  cam.fov_y = 55.0f * kPi / 180.0f;
+  cam.near_plane = 1.0f;
+  return cam;
+}
+
+const Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
+
 }  // namespace
 
 Targets draw(gpu::Device& device) {
@@ -247,9 +262,37 @@ Targets draw(gpu::Device& device) {
   for (int i = 0; i < 4; ++i) gpass.clear[i] = kSkyClear[i];
   device.render(gpass, gdraws);
 
+  // 도시: C++ citygen 결과를 그대로 올린다
+  gpu::TextureHandle city = device.create_texture({kWidth, kHeight, gpu::Format::RGBA8Unorm});
+  if (!city.id) return out;
+  std::string city_error;
+  const CityMesh cm = build_city_mesh(&city_error);
+  if (cm.triangles.empty()) {
+    std::fprintf(stderr, "도시 짓기 실패: %s\n", city_error.c_str());
+    return out;
+  }
+  const Camera ccam = city_camera();
+  UniformBlocks cblocks;
+  const uint32_t clit = cblocks.add({ccam.view_proj(float(kWidth) / float(kHeight)), ccam.model_relative(kBase), kCitySun, {1, 1, 1, 0.6f}});
+  gpu::BufferHandle cuniforms = upload(device, gpu::BufferUsage::Uniform, cblocks.bytes);
+  static_assert(sizeof(CityVertex) == sizeof(Vertex));
+  gpu::Draw cdraw;
+  cdraw.pipeline = pipeline;
+  cdraw.vertices = upload(device, gpu::BufferUsage::Vertex, gpu::as_bytes(std::span<const CityVertex>(cm.triangles)));
+  cdraw.count = uint32_t(cm.triangles.size());
+  cdraw.uniforms = cuniforms;
+  cdraw.uniform_offset = clit;
+  if (!cuniforms.id || !cdraw.vertices.id) return out;
+  gpu::PassDesc cpass;
+  cpass.color = city;
+  cpass.depth = depth;
+  for (int i = 0; i < 4; ++i) cpass.clear[i] = kSkyClear[i];
+  device.render(cpass, std::span(&cdraw, 1));
+
   out.main = color;
   out.probe = probe;
   out.ground = ground;
+  out.city = city;
   return out;
 }
 
@@ -326,6 +369,29 @@ std::string check_ground(std::span<const uint8_t> rgba) {
   if (covered * 10 < total * 5)
     return "시험장이 그림의 절반도 덮지 않음(" + std::to_string(covered * 100 / total) + "%)";
   if (kinds < 40) return "시험장 색이 너무 단조로움(" + std::to_string(kinds) + "가지)";
+  return {};
+}
+
+std::string check_city(std::span<const uint8_t> rgba) {
+  if (rgba.size() != size_t(kWidth) * kHeight * 4) return "픽셀 수가 맞지 않음";
+  // 땅(초록이 센 픽셀), 도로(어둡고 잿빛), 건물·보도(밝고 채도 낮은 픽셀)가 모두 넉넉히 있어야 한다.
+  auto expect = [](float v) { return int(v * 255.0f + 0.5f); };
+  size_t covered = 0, green = 0, dark = 0, light = 0;
+  for (size_t i = 0; i < rgba.size(); i += 4) {
+    const int r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    if (std::abs(r - expect(kSkyClear[0])) <= 2 && std::abs(g - expect(kSkyClear[1])) <= 2 && std::abs(b - expect(kSkyClear[2])) <= 2) continue;
+    ++covered;
+    const int hi = std::max({r, g, b}), lo = std::min({r, g, b});
+    if (g > r + 12 && g > b + 12) ++green;
+    else if (hi < 90 && hi - lo < 24) ++dark;
+    else if (lo > 95 && hi - lo < 60) ++light;
+  }
+  const size_t total = size_t(kWidth) * kHeight;
+  auto pct = [&](size_t n) { return std::to_string(n * 100 / total) + "%"; };
+  if (covered * 10 < total * 6) return "도시가 그림의 60%도 덮지 않음(" + pct(covered) + ")";
+  if (green * 100 < total * 15) return "땅(초록)이 너무 적음(" + pct(green) + ")";
+  if (dark * 100 < total * 4) return "도로(어두운 회색)가 너무 적음(" + pct(dark) + ")";
+  if (light * 100 < total * 4) return "건물·보도(밝은 색)가 너무 적음(" + pct(light) + ")";
   return {};
 }
 

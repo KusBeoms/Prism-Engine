@@ -159,8 +159,8 @@ struct CitySource {
   std::vector<PropProfile> props;
   std::vector<ExceptionSource> exceptions;
 };
-/** Json → CitySource (형이 어긋나면 std::runtime_error) */
-CitySource read_source(Json j);
+/** Json → CitySource. validate 면 먼저 원본을 검증해 실패 시 BuildError(validate.hpp), 그 밖에 형이 어긋나면 std::runtime_error */
+CitySource read_source(Json j, bool validate = true);
 P2 read_pt(const Json& j);
 std::vector<P2> read_pts(const Json& j);
 }  // namespace prism::city

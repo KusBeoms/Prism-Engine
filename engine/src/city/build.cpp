@@ -1,4 +1,5 @@
 #include "prism/city/build.hpp"
+#include "prism/city/validate.hpp"
 
 #include <cmath>
 #include <unordered_map>
@@ -45,6 +46,10 @@ Json rej_json(const std::vector<Rej>& r) {
 }
 
 BuildResult build_roads_and_terrain(const CitySource& source, const BuildOptions& opts) {
+  if (opts.validate) {
+    auto v = validate_city_source(source.json);
+    if (!v.ok) throw BuildError(std::move(v.errors));
+  }
   BuildResult res;
   const std::string hash = source_hash(source.json);
   const double chunk = opts.chunkSize;

@@ -4,6 +4,7 @@
 
 #include "prism/city/bytes.hpp"
 #include "prism/city/city_build.hpp"
+#include "prism/city/port.hpp"
 
 namespace prism::city {
 namespace {
@@ -346,6 +347,12 @@ CityBuildResult build_city(const CitySource& source, const BuildOptions& opts, c
   std::vector<Rej> allRej = base.rejected;
   append(allRej, extra);
   c.set("rejected", rej_json(allRej));
+  if (auto port = bake_port(source.json, terrain)) {
+    Json cols = c["colliders"];
+    for (const auto& col : (*port)["colliders"].arr()) cols.push(col);
+    c.set("port", std::move(*port));
+    c.set("colliders", std::move(cols));
+  }
   base.stats.compiledJsonBytes = static_cast<double>(utf16_length(c.stringify()));
   base.debug.terrainFinal = std::move(terrain);
   out.rejected = std::move(allRej);
