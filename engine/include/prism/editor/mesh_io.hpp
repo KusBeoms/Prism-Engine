@@ -1,6 +1,6 @@
-// 모델 파일 읽고 쓰기: glTF 2.0(.gltf/.glb), OBJ(+MTL), STL(글자·이진), PLY(글자·이진).
+// 모델 파일 읽고 쓰기: glTF 2.0(.gltf/.glb), FBX(이진·글 7.x, 쓰기는 이진 7.4), OBJ(+MTL),
+// USD(USDA 글, USDZ 꾸러미. USDC 이진은 아직), STL(글자·이진), PLY(글자·이진), COLLADA(.dae), 3DS.
 // 가져올 때 단위·위쪽 축을 엔진 기준(미터, Y 위)으로 바꾸고, 빠진 그림·뒤집힌 법선·너무 많은 삼각형을 알린다.
-// FBX·USD·DAE·3DS는 C2에서 더한다.
 #pragma once
 
 #include <array>
@@ -12,9 +12,9 @@
 
 namespace prism::editor {
 
-// 파일 이름으로 형식: "gltf", "glb", "obj", "stl", "ply". 모르면 빈 글
+// 파일 이름으로 형식: "gltf", "glb", "fbx", "obj", "usd", "usda", "usdz", "stl", "ply", "dae", "3ds". 모르면 빈 글
 std::string model_format(std::string_view path);
-// 가져올 수 있는 형식들 (C2가 더한다)
+// 가져올 수 있는 형식들
 const std::vector<std::string>& import_formats();
 const std::vector<std::string>& export_formats();
 
@@ -35,7 +35,7 @@ struct ImportReport {
   std::vector<std::string> missing_textures;          // 못 찾은 그림 파일
   std::vector<std::string> flipped;                   // 법선이 안쪽을 보는 메시
   std::vector<std::pair<std::string, size_t>> heavy;  // 삼각형이 너무 많은 메시
-  std::vector<std::string> warnings;
+  std::vector<std::string> warnings;  // 읽지 않은 것(애니메이션·뼈대 등)
 };
 
 struct ImportedNode {

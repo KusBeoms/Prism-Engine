@@ -74,6 +74,10 @@ add_library(prism_editor STATIC
   src/editor/prefab.cpp
   src/editor/material.cpp
   src/editor/mesh_io.cpp
+  src/editor/mesh_io_3ds.cpp
+  src/editor/mesh_io_dae.cpp
+  src/editor/mesh_io_fbx.cpp
+  src/editor/mesh_io_usd.cpp
   src/editor/editor_asset_commands.cpp
   src/editor/editor_mesh_commands.cpp
   src/editor/editor_layout_commands.cpp

@@ -629,7 +629,7 @@ void EditorUi::drop_file(const std::string& path, const std::optional<DVec3>& po
   }
   if (editor::model_format(path).empty()) {
     ed_.notify("warn", "가져올 수 없는 파일: " + std::filesystem::path(path).filename().string() +
-                           " (glTF·GLB·OBJ·STL·PLY, 씬 파일)", "drop");
+                           " (glTF·GLB·FBX·OBJ·USD·USDZ·STL·PLY·DAE·3DS, 씬 파일)", "drop");
     return;
   }
   if (point) {

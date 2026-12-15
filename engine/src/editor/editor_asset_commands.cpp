@@ -132,7 +132,7 @@ void Editor::Impl::register_asset_commands() {
         return ok(std::move(r));
       });
 
-  def("file.import", "모델 파일(glTF·GLB·OBJ·STL·PLY)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다",
+  def("file.import", "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다",
       R"J({"type":"object","title":"파일에서 가져오기","x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{
             "path":{"type":"string","minLength":1,"title":"파일 경로","x-widget":"file"},
@@ -227,10 +227,10 @@ void Editor::Impl::register_asset_commands() {
         return ok(std::move(r));
       });
 
-  def("file.export", "고른 노드(아래 포함)·셀·씬 전체를 모델 파일로 내보낸다. 형식은 확장자(.gltf .glb .obj .stl .ply)로 정한다",
+  def("file.export", "고른 노드(아래 포함)·셀·씬 전체를 모델 파일로 내보낸다. 형식은 확장자(.gltf .glb .fbx .obj .usd .usda .usdz .stl .ply .dae .3ds)로 정한다",
       R"J({"type":"object","title":"내보내기","x-history":false,"x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{
-            "path":{"type":"string","minLength":1,"title":"파일 경로 (.gltf .glb .obj .stl .ply)","x-widget":"file","x-save":true},
+            "path":{"type":"string","minLength":1,"title":"파일 경로 (.gltf .glb .fbx .obj .usda .usdz .stl .ply .dae .3ds)","x-widget":"file","x-save":true},
             "what":{"type":"string","enum":["selection","scene","cell"],"default":"selection","title":"무엇을"},
             "ids":{"type":"array","items":{"type":"integer","minimum":1},"title":"노드 id (없으면 고른 것)"},
             "cell":{"type":"string","pattern":"^-?[0-9]+_-?[0-9]+$","title":"셀 (예: 0_-1)"},
