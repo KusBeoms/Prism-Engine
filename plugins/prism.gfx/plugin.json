@@ -5,7 +5,14 @@
   "description": "그림자·반사·블룸·톤매핑 켜기와 끄기, 품질 프로필, 색 관리 모드, GPU·CPU 측정값",
   "dependsOn": {},
   "components": [],
-  "systems": [],
+  "systems": [
+    {
+      "name": "gfx.reportGpu",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
   "topics": {
     "publishes": [],
     "subscribes": []

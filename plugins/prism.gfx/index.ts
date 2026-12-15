@@ -14,7 +14,7 @@ export const manifest: PluginManifest = {
   description: '그림자·반사·블룸·톤매핑 켜기와 끄기, 품질 프로필, 색 관리 모드, GPU·CPU 측정값',
   dependsOn: {},
   components: [],
-  systems: [],
+  systems: [{name: 'gfx.reportGpu', phase: 'late', reads: [], writes: []}],
   topics: {publishes: [], subscribes: []},
   services: {provides: [], uses: []},
   commands: ['gfx.getEffects', 'gfx.setEffects', 'gfx.setQuality', 'gfx.setColorMode', 'gfx.metrics'],
@@ -36,7 +36,12 @@ const effectsSchema = {
 export const plugin = definePlugin({
   manifest,
   setup(ctx) {
-    const pipeline = ctx.host.pipeline as {snapshot(): unknown} | undefined;
+    const pipeline = ctx.host.pipeline as {snapshot(): {gpuPassMs?: Record<string, number> | null}} | undefined;
+    // 타이머 쿼리 결과(몇 프레임 늦음)를 프로파일러에 넘겨 profiler.get에서 CPU와 같이 보이게 한다.
+    ctx.addSystem({name: 'gfx.reportGpu', phase: 'late', run() {
+      const passes = pipeline?.snapshot().gpuPassMs;
+      if (passes) for (const pass in passes) ctx.profiler.reportGpu(pass, manifest.name, passes[pass]);
+    }});
     const state = () => ({effects: {...effects}, quality: {choice: getGfxChoice(), ...Q}, colorMode: getColorMode(), threeRevision: hasThree() ? threeRevision() : null});
 
     ctx.addCommand({
