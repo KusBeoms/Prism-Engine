@@ -111,7 +111,8 @@ export function createEngine(opts: EngineOptions): Engine {
   function registerKernelCommands(c: CommandRegistry) {
     c.register('prism.kernel', {
       name: 'history.undo', title: '되돌리기', description: '마지막 편집을 되돌린다. 에디터와 MCP가 같은 기록을 쓴다.',
-      schema: emptyObject, readonly: true,
+      // 상태를 바꾸므로 readonly가 아니다(MCP 읽기 전용 모드에서 막힌다). 되돌리기 자체는 기록에 쌓이지 않는다.
+      schema: emptyObject,
       run: (_i, {source}) => {
         const r = c.undo(source);
         if (!r.ok) throw new Error(r.error);
@@ -120,7 +121,7 @@ export function createEngine(opts: EngineOptions): Engine {
     });
     c.register('prism.kernel', {
       name: 'history.redo', title: '다시 하기', description: '되돌린 편집을 다시 한다.',
-      schema: emptyObject, readonly: true,
+      schema: emptyObject,
       run: (_i, {source}) => {
         const r = c.redo(source);
         if (!r.ok) throw new Error(r.error);

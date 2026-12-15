@@ -7,5 +7,6 @@ import {plugin as city} from './prism.city/index.js';
 import {plugin as gfx} from './prism.gfx/index.js';
 import {plugin as world} from './prism.world/index.js';
 import {plugin as bench} from './prism.bench/index.js';
+import {plugin as scene} from './prism.scene/index.js';
 
-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench];
+export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene];

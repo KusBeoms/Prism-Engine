@@ -66,7 +66,8 @@ Prism Engine에서 일하는 AI 에이전트와 사람이 함께 지킬 규칙�
 | `city/` | 도시 JSON 계약(스키마, 검증, 지형 코덱). `city/gen/`은 순수 빌더, `city/editor/`는 도시 에디터 |
 | `kit/` | 로우폴리 팔레트, 프리미티브, rng, merge 같은 공통 도구 |
 | `editor/` | 에디터 셸과 패널 호스트. 기능별 패널은 각 플러그인 안에 둔다 |
-| `mcp/` | MCP 서버(프로세스 밖). 도구 정의는 각 플러그인의 `mcp/`에서 모은다 |
+| `mcp/` | MCP 서버(Node, 의존성 없음). 도구는 엔진 명령에서 자동으로 만들어지므로, 명령을 더하면 도구도 생긴다. 플러그인의 `mcp/`에는 도구 사용 예와 주의만 적는다 |
+| `world/` | 셀 좌표와 원점 이동 |
 
 지금 있는 `gfx/`, `collision/`, `city/`, `kit/`는 각각 `prism.gfx`, `prism.collision`, `prism.city`, `prism.kit` 플러그인으로 감싼 뒤 차례로 `plugins/` 아래로 옮긴다. 옮기는 동안에도 폴더 역할은 위 표와 같다.
 
