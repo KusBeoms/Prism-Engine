@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <cstring>
 
 #include "prism/shaders/prism_ui_shaders.hpp"
@@ -155,7 +156,7 @@ bool ImGuiRenderer::render(ImDrawData* data, gpu::TextureHandle target, bool loa
   index_words_.clear();
   vertex_bytes_.reserve(size_t(data->TotalVtxCount) * sizeof(ImDrawVert));
   index_words_.reserve(size_t(data->TotalIdxCount));
-  for (int n = 0; n < data->CmdListsCount; ++n) {
+  for (int n = 0; n < data->CmdLists.Size; ++n) {
     const ImDrawList* list = data->CmdLists[n];
     const auto* vb = reinterpret_cast<const uint8_t*>(list->VtxBuffer.Data);
     vertex_bytes_.insert(vertex_bytes_.end(), vb, vb + size_t(list->VtxBuffer.Size) * sizeof(ImDrawVert));
@@ -177,12 +178,13 @@ bool ImGuiRenderer::render(ImDrawData* data, gpu::TextureHandle target, bool loa
 
     const ImVec2 off = data->DisplayPos, scale = data->FramebufferScale;
     uint32_t vtx_base = 0, idx_base = 0;
-    for (int n = 0; n < data->CmdListsCount; ++n) {
+    for (int n = 0; n < data->CmdLists.Size; ++n) {
       const ImDrawList* list = data->CmdLists[n];
       for (int c = 0; c < list->CmdBuffer.Size; ++c) {
         const ImDrawCmd& cmd = list->CmdBuffer[c];
         if (cmd.UserCallback) {
-          if (cmd.UserCallback != ImDrawCallback_ResetRenderState) cmd.UserCallback(list, &cmd);
+          // 상태 되돌리기 신호(-8)는 부르지 않는다. 새 판은 이 이름을 옛 기능으로 숨긴다.
+          if (reinterpret_cast<intptr_t>(cmd.UserCallback) != -8) cmd.UserCallback(list, &cmd);
           continue;
         }
         if (cmd.ElemCount == 0) continue;
