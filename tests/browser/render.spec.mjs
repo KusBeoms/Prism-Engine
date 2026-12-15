@@ -14,20 +14,34 @@ test('시험장이 오류 없이 그려진다', async ({page}) => {
   expect(info.threeRevision).toBeGreaterThan(150);
 });
 
+/** 한 페이지에서 장면을 바꿔 가며 찍는다(장면마다 페이지를 새로 열면 SwiftShader에서 너무 느리다). */
+async function captureAll(page, ver, testInfo) {
+  const errors = await openDemo(page, `shot=street&time=day&orbit=0${ver === 'r128' ? '&three=r128' : ''}`);
+  const out = {};
+  for (const shot of SHOTS) for (const time of TIMES) {
+    const before = await page.evaluate(([s, t]) => {globalThis.prism.bench.apply(s, t); return Number(document.body.dataset.frames);}, [shot, time]);
+    // 셰이더가 다시 컴파일될 수 있어 몇 프레임 지나서 찍는다.
+    await page.waitForFunction(n => Number(document.body.dataset.frames) >= n, before + 4, {timeout: 60_000});
+    out[`${shot}/${time}`] = await canvasPixels(page);
+    if (time === 'day' || shot === 'street') await page.screenshot({path: testInfo.outputPath(`${shot}-${time}-${ver}.png`)});
+  }
+  expectNoErrors(errors);
+  return out;
+}
+
 test('r128과 최신 three의 24장면 비교', async ({browser}, testInfo) => {
+  test.setTimeout(10 * 60_000);
+  const all = {};
+  for (const ver of ['r128', 'latest']) {
+    const page = await browser.newPage();
+    all[ver] = await captureAll(page, ver, testInfo);
+    await page.close();
+  }
   const rows = [];
   for (const shot of SHOTS) for (const time of TIMES) {
-    const shots = {};
-    for (const ver of ['r128', 'latest']) {
-      const page = await browser.newPage();
-      const errors = await openDemo(page, `shot=${shot}&time=${time}&three=${ver === 'r128' ? 'r128' : 'latest'}`);
-      expectNoErrors(errors);
-      shots[ver] = await canvasPixels(page);
-      await page.screenshot({path: testInfo.outputPath(`${shot}-${time}-${ver}.png`)});
-      await page.close();
-    }
-    expect(variance(shots.latest), `${shot}/${time} 최신이 비었다`).toBeGreaterThan(5);
-    rows.push({shot, time, ...diff(shots.r128, shots.latest)});
+    const k = `${shot}/${time}`;
+    expect(variance(all.latest[k]), `${k} 최신이 비었다`).toBeGreaterThan(5);
+    rows.push({shot, time, ...diff(all.r128[k], all.latest[k])});
   }
   const lines = rows.map(r => `${r.shot.padEnd(9)} ${r.time.padEnd(6)} 평균차 ${r.mean.toFixed(2).padStart(6)}  다른 픽셀 ${(r.badRatio * 100).toFixed(1).padStart(5)}%`);
   console.log(['r128 대 최신 three (기본 색 모드)', ...lines].join('\n'));

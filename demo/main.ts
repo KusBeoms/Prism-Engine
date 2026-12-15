@@ -67,4 +67,4 @@ function tick(now: number) {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
-(globalThis as any).prism = {engine, scene, camera, renderer, pipeline};
+(globalThis as any).prism = {engine, scene, camera, renderer, pipeline, bench};
