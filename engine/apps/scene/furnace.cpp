@@ -113,6 +113,8 @@ FurnaceTargets draw_furnace(gpu::Device& device, CityRenderer& none) {
       d.uniform_offset = uint32_t(i * gpu::kUniformAlign);
       d.texture = light.env;
       d.more[0] = light.dfg;
+      d.more[1] = light.shadow;
+      d.frame_uniforms = light.frame;
       draws.push_back(d);
     }
     device.write_buffer(ub, 0, bytes);

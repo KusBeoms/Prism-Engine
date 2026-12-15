@@ -1174,7 +1174,8 @@ void Viewport::handle_mouse(bool hovered) {
   // 마우스 아래 노드 (끌기 중이 아닐 때)
   if (drag_ == Drag::None) {
     hovered_ = hovered ? pick_at(m.x, m.y) : 0;
-    gizmo_hover_ = hovered ? gizmo_hit(m) : kNone;
+    light_hover_ = hovered ? light_hit(m) : 0;
+    gizmo_hover_ = hovered && !light_hover_ ? gizmo_hit(m) : kNone;
   }
 
   // Shift+오른쪽 클릭: 3D 커서를 표면에 놓는다
@@ -1212,6 +1213,10 @@ void Viewport::handle_mouse(bool hovered) {
       std::string error;
       ed_.run("transform.pivot", a, "editor", &error);
       tool_ = Tool::Select;
+      return;
+    }
+    if (light_hover_) {
+      light_begin(light_hover_, m);
       return;
     }
     if (gizmo_hover_ != kNone) {
@@ -1272,6 +1277,14 @@ void Viewport::handle_mouse(bool hovered) {
       drag_ = Drag::None;
       gizmo_active_ = kNone;
       modal_text_.clear();
+      rmb_used_ = true;
+    }
+  }
+  if (drag_ == Drag::Light) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) light_end(false);
+    else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) light_drag(m);
+    if (drag_ == Drag::Light && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      light_end(true);
       rmb_used_ = true;
     }
   }
@@ -1442,6 +1455,9 @@ void Viewport::draw_overlays() {
     ImVec2 s;
     if (snap_point_near(ImGui::GetIO().MousePos, {}, &s)) outline_rect(dl, {s.x - 5, s.y - 5}, {s.x + 5, s.y + 5}, kHot, 1.5f);
   }
+
+  // 광원 표시·범위·원뿔·방향 손잡이
+  if (elem_mode_ == ElemMode::Off && city_tool_ == CityTool::Off) light_draw(dl);
 
   // 기즈모
   if (!sel.empty() && tool_ == Tool::Select && modal_ == Modal::None && drag_ != Drag::Surface && !selection_locked()) {

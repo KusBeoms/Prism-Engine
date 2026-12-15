@@ -8,6 +8,7 @@
 #include <string>
 
 #include "city_view.hpp"
+#include "prism/gfx/lights.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
 #include "prism/world/camera.hpp"
@@ -56,12 +57,26 @@ struct OrbitCamera {
 // 도시와 에디터 노드가 같이 쓰는 해 방향(xyz)과 세기(w) (classic)
 inline constexpr Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
 
-// 장면 빛: 해 방향과 PBR 해 휘도·환경광. 도시와 노드가 같이 쓴다. PBR일 때 env·dfg 텍스처가 있어야 한다.
+// 프레임 빛 블록 (PBR 셰이더 binding 8, pbr.wgsl·material.wgsl의 Frame과 같은 배치):
+// 광원(가까우면서 센 것부터 gfx::kMaxFrameLights개), 하늘 광원 색, 해 그림자 단계(C3a 183·223)
+struct FrameLightBlock {
+  float info[4]{0, 0, 0, 0};    // x 광원 수, y 그림자 단계 수(0 끔), z 그림자 세기(0..1), w 아틀라스 한 칸 크기(px)
+  float splits[4]{0, 0, 0, 0};  // 단계마다 끝 거리(m, 카메라에서)
+  float texel[4]{0, 0, 0, 0};   // 단계마다 그림자 텍셀 하나의 월드 크기(m) (법선 쪽으로 밀어 여드름을 막는다)
+  float sky[4]{1, 1, 1, 0};     // rgb 하늘 환경광에 곱하는 색 (하늘 광원), w 쓰지 않음
+  Mat4 cascades[4];             // 카메라 상대 위치 → (아틀라스 x·y 픽셀, 깊이 0..1 해에 가까울수록 큼)
+  gfx::PackedLight lights[gfx::kMaxFrameLights];
+};
+static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
+
+// 장면 빛: 해 방향과 PBR 해 휘도·환경광. 도시와 노드가 같이 쓴다. PBR일 때 env·dfg·shadow 텍스처와 frame 블록이 있어야 한다.
 struct SceneLighting {
   Vec4 sun_dir = kCitySun;
   Vec4 sun_color{3, 2.9f, 2.7f, 1};  // rgb 해 복사 휘도, w 환경광 세기
   gpu::TextureHandle env;            // 하늘 환경 텍스처 (gfx::kEnvSize × kEnvHeight, RGBA16F)
   gpu::TextureHandle dfg;            // DFG LUT (RGBA16F)
+  gpu::TextureHandle shadow;         // 해 그림자 아틀라스 (RGBA16F, r+g/1024 = 깊이). 그림자를 끄면 1×1
+  gpu::BufferHandle frame;           // FrameLightBlock
 };
 
 // 도시 그리기 방식: 에디터 보기(빛·빛 없이·선·법선)와 도시를 숨길지

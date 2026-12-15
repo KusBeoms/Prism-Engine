@@ -37,6 +37,10 @@ struct RenderSettings {
   double sun_azimuth = 59;    // 해 방위(도, +z에서 +x 쪽으로)
   double sun_intensity = 3;   // 해 직사광 세기 (PBR 경로)
   double env_intensity = 1;   // 하늘 환경광 세기
+  // 도시 가로등 (C3a 185): lamp 소품마다 아래를 비추는 스포트. 한꺼번에 켜고 밝기·색온도를 바꾼다
+  bool street_lights = false;
+  double street_light_lm = 6000;
+  double street_light_kelvin = 4000;
   bool operator==(const RenderSettings&) const = default;
 };
 

@@ -228,6 +228,8 @@ public:
     int bloom_levels = 0;
     uint64_t env_bakes = 0;  // 환경광을 구운 횟수
     double env_bake_ms = 0;
+    int lights = 0;        // 이번 프레임에 셰이딩한 광원 수 (가장 가깝고 밝은 것부터)
+    int lights_total = 0;  // 켜진 광원 전체 (가로등 포함)
   };
   ViewStats& view() { return view_; }
   const ViewStats& view() const { return view_; }

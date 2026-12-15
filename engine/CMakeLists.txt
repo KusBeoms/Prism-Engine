@@ -28,6 +28,7 @@ target_link_libraries(prism_kit PRIVATE prism_warnings)
 add_library(prism_gfx STATIC
   src/gfx/brdf.cpp
   src/gfx/sky.cpp
+  src/gfx/lights.cpp
   src/gfx/tonemap.cpp
   src/gfx/render_settings.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -70,6 +71,8 @@ add_library(prism_editor STATIC
   src/editor/scene.cpp
   src/editor/geometry.cpp
   src/editor/decal.cpp
+  src/editor/lights.cpp
+  src/editor/editor_light_commands.cpp
   src/editor/mesh.cpp
   src/editor/prefab.cpp
   src/editor/material.cpp
@@ -146,11 +149,13 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_outliner.cpp
   src/ui/editor_ui_assets.cpp
   src/ui/editor_ui_material.cpp
+  src/ui/editor_ui_light.cpp
   src/ui/editor_ui_perf.cpp
   src/ui/editor_ui_render.cpp
   src/ui/editor_ui_city.cpp
   src/ui/viewport.cpp
   src/ui/viewport_elements.cpp
+  src/ui/viewport_lights.cpp
   src/ui/viewport_city.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)

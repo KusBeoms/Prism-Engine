@@ -47,6 +47,9 @@ struct BufferHandle { uint32_t id = 0; };
 
 // 유니폼 동적 오프셋은 이 값의 배수여야 한다 (두 백엔드 공통 하한).
 inline constexpr uint32_t kUniformAlign = 256;
+// 파이프라인 하나가 쓰는 텍스처 수 상한, 프레임 유니폼 블록 크기 상한
+inline constexpr uint32_t kMaxTextures = 6;
+inline constexpr uint32_t kMaxFrameUniform = 16384;
 
 // 창(또는 캔버스)에 보여 줄 때 쓴다. 비워 두면 오프스크린 장치다.
 struct SurfaceDesc {
@@ -131,9 +134,12 @@ struct PipelineDesc {
   uint32_t uniform_size = 0;
   // group(0) binding(1) 텍스처와 binding(2) 샘플러를 쓴다. 유니폼도 있어야 한다(uniform_size > 0).
   bool texture = false;
-  // 텍스처를 여럿 쓸 때 그 수(1~4). binding(1)이 첫째, binding(3), (4), (5)가 둘째~넷째, 샘플러는 binding(2) 하나.
+  // 텍스처를 여럿 쓸 때 그 수(1~6). binding(1)이 첫째, binding(3)~(7)이 둘째~여섯째, 샘플러는 binding(2) 하나.
   // 0이면 texture가 참일 때 1이다.
   uint32_t textures = 0;
+  // group(0) binding(8) 프레임 유니폼 블록(바이트, 동적 오프셋 없음): 그리기마다 같은 큰 자료(광원 목록·그림자 행렬).
+  // 텍스처를 쓰는 파이프라인에서만 (0이면 없음). 16 KiB 이하.
+  uint32_t frame_uniform_size = 0;
   // 샘플러가 가장자리에서 되풀이한다(재질 그림). 거짓이면 가장자리 고정(후처리).
   bool repeat = false;
   // 알파 섞기(곧은 알파): 색 = src*a + dst*(1-a), 알파 = src + dst*(1-a). blend_mode가 Off가 아니면 그것을 쓴다.
@@ -161,7 +167,8 @@ struct Draw {
   uint32_t uniform_offset = 0;  // kUniformAlign의 배수
   uint32_t instances = 1;
   TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (색 텍스처, 이 패스의 색 타깃이면 안 됨)
-  TextureHandle more[3];       // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~넷째 (binding 3, 4, 5)
+  TextureHandle more[5];       // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~여섯째 (binding 3~7)
+  BufferHandle frame_uniforms;  // 파이프라인에 frame_uniform_size가 있으면 필요 (binding 8, 앞에서부터)
   uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스
   int32_t base_vertex = 0;     // indices가 있을 때 인덱스에 더하는 값
   bool clip = false;           // 참이면 clip_rect 밖은 그리지 않는다(타깃 밖은 잘라 낸다)

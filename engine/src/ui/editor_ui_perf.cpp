@@ -144,6 +144,7 @@ void EditorUi::draw_perf() {
     row(tr("정점"), thousands(v.vertices));
     row(tr("삼각형"), thousands(uint64_t(st.num("triangles", 0))));
     row(tr("노드 (그림/모두)"), thousands(v.visible_nodes) + " / " + thousands(uint64_t(st.num("nodes", 0))));
+    row(tr("셰이딩한 광원 (칠함/켜짐)"), std::to_string(v.lights) + " / " + std::to_string(v.lights_total));
     row(tr("3D 뷰 크기"), std::to_string(v.width) + " × " + std::to_string(v.height));
     ImGui::EndTable();
   }

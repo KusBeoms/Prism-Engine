@@ -77,7 +77,8 @@ struct Pipeline {
   VkPipeline pipeline = VK_NULL_HANDLE;
   uint32_t uniform_size = 0;
   bool has_vertices = false;
-  uint32_t textures = 0;  // 쓰는 텍스처 수 (0~4)
+  uint32_t textures = 0;  // 쓰는 텍스처 수 (0~6)
+  uint32_t frame_size = 0;  // binding 8 프레임 유니폼 (0이면 없음)
   bool repeat = false;
 };
 
@@ -85,11 +86,13 @@ struct Pipeline {
 struct TextureSetKey {
   uint32_t buffer = 0;
   uint32_t range = 0;
-  uint32_t textures[4] = {0, 0, 0, 0};
+  uint32_t textures[kMaxTextures] = {0, 0, 0, 0, 0, 0};
   uint32_t count = 0;
+  uint32_t frame = 0, frame_range = 0;  // 프레임 유니폼 버퍼와 범위
   bool repeat = false;
   auto tie() const {
-    return std::tie(buffer, range, textures[0], textures[1], textures[2], textures[3], count, repeat);
+    return std::tie(buffer, range, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5], count,
+                    frame, frame_range, repeat);
   }
   bool operator<(const TextureSetKey& o) const { return tie() < o.tie(); }
   bool uses(uint32_t t) const {
@@ -148,31 +151,40 @@ public:
     layout.setLayoutCount = 1;
     layout.pSetLayouts = &uniform_set_layout_;
     if (vkCreatePipelineLayout(device_, &layout, nullptr, &uniform_layout_) != VK_SUCCESS) return fail("layout");
-    // 유니폼 + 텍스처(binding 1) + 샘플러(binding 2) + 텍스처(binding 3, 4, 5): 텍스처 수(1~4)마다 배치 하나
-    for (uint32_t n = 1; n <= 4; ++n) {
-      VkDescriptorSetLayoutBinding tex_bindings[6]{};
-      tex_bindings[0] = binding;
-      uint32_t k = 1;
-      for (uint32_t i = 0; i < n; ++i) {
-        VkDescriptorSetLayoutBinding& b = tex_bindings[k++];
-        b.binding = i == 0 ? 1 : 2 + i;
-        b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        b.descriptorCount = 1;
-        b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // 유니폼 + 텍스처(binding 1) + 샘플러(binding 2) + 텍스처(binding 3~7) [+ 프레임 유니폼(binding 8)]:
+    // 텍스처 수(1~6)와 프레임 유니폼 있고 없음마다 배치 하나
+    for (uint32_t f = 0; f < 2; ++f)
+      for (uint32_t n = 1; n <= kMaxTextures; ++n) {
+        VkDescriptorSetLayoutBinding tex_bindings[kMaxTextures + 3]{};
+        tex_bindings[0] = binding;
+        uint32_t k = 1;
+        for (uint32_t i = 0; i < n; ++i) {
+          VkDescriptorSetLayoutBinding& b = tex_bindings[k++];
+          b.binding = i == 0 ? 1 : 2 + i;
+          b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+          b.descriptorCount = 1;
+          b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        VkDescriptorSetLayoutBinding& sb = tex_bindings[k++];
+        sb.binding = 2;
+        sb.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+        sb.descriptorCount = 1;
+        sb.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        if (f) {
+          VkDescriptorSetLayoutBinding& fb = tex_bindings[k++];
+          fb.binding = 8;
+          fb.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+          fb.descriptorCount = 1;
+          fb.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        dsl.bindingCount = k;
+        dsl.pBindings = tex_bindings;
+        if (vkCreateDescriptorSetLayout(device_, &dsl, nullptr, &texture_set_layouts_[f][n - 1]) != VK_SUCCESS)
+          return fail("descriptor set layout (texture)");
+        layout.pSetLayouts = &texture_set_layouts_[f][n - 1];
+        if (vkCreatePipelineLayout(device_, &layout, nullptr, &texture_layouts_[f][n - 1]) != VK_SUCCESS)
+          return fail("layout");
       }
-      VkDescriptorSetLayoutBinding& sb = tex_bindings[k++];
-      sb.binding = 2;
-      sb.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-      sb.descriptorCount = 1;
-      sb.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-      dsl.bindingCount = k;
-      dsl.pBindings = tex_bindings;
-      if (vkCreateDescriptorSetLayout(device_, &dsl, nullptr, &texture_set_layouts_[n - 1]) != VK_SUCCESS)
-        return fail("descriptor set layout (texture)");
-      layout.pSetLayouts = &texture_set_layouts_[n - 1];
-      if (vkCreatePipelineLayout(device_, &layout, nullptr, &texture_layouts_[n - 1]) != VK_SUCCESS)
-        return fail("layout");
-    }
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
     // 밉이 있는 텍스처는 단계 사이를 선형으로 섞는다 (밉이 하나뿐이면 늘 0단계)
@@ -187,13 +199,14 @@ public:
       sci.maxAnisotropy = anisotropy_;
     }
     if (vkCreateSampler(device_, &sci, nullptr, &repeat_sampler_) != VK_SUCCESS) return fail("sampler");
-    VkDescriptorPoolSize pool_sizes[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kMaxUniformSets},
-                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxUniformSets * 4},
-                                          {VK_DESCRIPTOR_TYPE_SAMPLER, kMaxUniformSets}};
+    VkDescriptorPoolSize pool_sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kMaxUniformSets},
+                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxUniformSets * kMaxTextures},
+                                          {VK_DESCRIPTOR_TYPE_SAMPLER, kMaxUniformSets},
+                                          {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxUniformSets}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;  // 텍스처를 지우면 그 세트도 돌려준다
     dp.maxSets = kMaxUniformSets;
-    dp.poolSizeCount = 3;
+    dp.poolSizeCount = 4;
     dp.pPoolSizes = pool_sizes;
     if (vkCreateDescriptorPool(device_, &dp, nullptr, &descriptor_pool_) != VK_SUCCESS) return fail("descriptor pool");
     if (timestamp_period_ > 0) {
@@ -312,7 +325,7 @@ public:
       }
     }
     for (auto it = texture_sets_.begin(); it != texture_sets_.end();) {
-      if (it->first.buffer == handle.id) {
+      if (it->first.buffer == handle.id || it->first.frame == handle.id) {
         vkFreeDescriptorSets(device_, descriptor_pool_, 1, &it->second);
         it = texture_sets_.erase(it);
       } else {
@@ -525,14 +538,17 @@ public:
     gp.pColorBlendState = &cb;
     gp.pDynamicState = &dyn;
     const uint32_t ntex = desc.texture_count();
-    if ((ntex && !desc.uniform_size) || ntex > 4) {
+    if ((ntex && !desc.uniform_size) || ntex > kMaxTextures || (desc.frame_uniform_size && !ntex) ||
+        desc.frame_uniform_size > kMaxFrameUniform) {
       vkDestroyShaderModule(device_, module, nullptr);
-      fail("pipeline: texture needs a uniform block (and at most 4 textures)");
+      fail("pipeline: texture needs a uniform block (at most 6 textures; frame block needs textures, <= 16 KiB)");
       return {};
     }
-    gp.layout = ntex ? texture_layouts_[ntex - 1] : desc.uniform_size ? uniform_layout_ : empty_layout_;
+    const uint32_t fi = desc.frame_uniform_size ? 1 : 0;
+    gp.layout = ntex ? texture_layouts_[fi][ntex - 1] : desc.uniform_size ? uniform_layout_ : empty_layout_;
     Pipeline p;
     p.uniform_size = desc.uniform_size;
+    p.frame_size = desc.frame_uniform_size;
     p.has_vertices = desc.vertex.stride > 0;
     p.textures = ntex;
     p.repeat = desc.repeat;
@@ -643,7 +659,8 @@ public:
       vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, p->pipeline);
       if (sets[i]) {
         vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                p->textures ? texture_layouts_[p->textures - 1] : uniform_layout_, 0, 1, &sets[i], 1,
+                                p->textures ? texture_layouts_[p->frame_size ? 1 : 0][p->textures - 1] : uniform_layout_,
+                                0, 1, &sets[i], 1,
                                 &d.uniform_offset);
       }
       if (vb) {
@@ -1166,26 +1183,34 @@ private:
       fail("render: draw needs a uniform buffer and textures");
       return VK_NULL_HANDLE;
     }
+    Buffer* fb = p.frame_size ? buffer(d.frame_uniforms) : nullptr;
+    if (p.frame_size && (!fb || !(fb->desc.usage & BufferUsage::Uniform) || p.frame_size > fb->desc.size)) {
+      fail("render: draw needs a frame uniform buffer");
+      return VK_NULL_HANDLE;
+    }
     TextureSetKey key;
     key.buffer = d.uniforms.id;
     key.range = p.uniform_size;
     key.count = p.textures;
     key.repeat = p.repeat;
+    key.frame = fb ? d.frame_uniforms.id : 0;
+    key.frame_range = p.frame_size;
     for (uint32_t i = 0; i < p.textures; ++i) key.textures[i] = (i == 0 ? d.texture : d.more[i - 1]).id;
     if (auto it = texture_sets_.find(key); it != texture_sets_.end()) return it->second;
     VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     ai.descriptorPool = descriptor_pool_;
     ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &texture_set_layouts_[p.textures - 1];
+    ai.pSetLayouts = &texture_set_layouts_[p.frame_size ? 1 : 0][p.textures - 1];
     VkDescriptorSet set = VK_NULL_HANDLE;
     if (vkAllocateDescriptorSets(device_, &ai, &set) != VK_SUCCESS) {
       fail("render: out of texture descriptor sets");
       return VK_NULL_HANDLE;
     }
     VkDescriptorBufferInfo binfo{b->buffer, 0, p.uniform_size};
-    VkDescriptorImageInfo iinfo[4]{};
+    VkDescriptorBufferInfo finfo{fb ? fb->buffer : VK_NULL_HANDLE, 0, p.frame_size};
+    VkDescriptorImageInfo iinfo[kMaxTextures]{};
     VkDescriptorImageInfo sinfo{p.repeat ? repeat_sampler_ : sampler_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-    VkWriteDescriptorSet w[6]{};
+    VkWriteDescriptorSet w[kMaxTextures + 3]{};
     for (auto& x : w) {
       x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
       x.dstSet = set;
@@ -1203,7 +1228,14 @@ private:
       w[2 + i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
       w[2 + i].pImageInfo = &iinfo[i];
     }
-    vkUpdateDescriptorSets(device_, 2 + p.textures, w, 0, nullptr);
+    uint32_t nw = 2 + p.textures;
+    if (fb) {
+      w[nw].dstBinding = 8;
+      w[nw].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+      w[nw].pBufferInfo = &finfo;
+      ++nw;
+    }
+    vkUpdateDescriptorSets(device_, nw, w, 0, nullptr);
     texture_sets_[key] = set;
     return set;
   }
@@ -1285,10 +1317,11 @@ private:
       if (descriptor_pool_) vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr);
       if (uniform_layout_) vkDestroyPipelineLayout(device_, uniform_layout_, nullptr);
       if (uniform_set_layout_) vkDestroyDescriptorSetLayout(device_, uniform_set_layout_, nullptr);
-      for (uint32_t i = 0; i < 4; ++i) {
-        if (texture_layouts_[i]) vkDestroyPipelineLayout(device_, texture_layouts_[i], nullptr);
-        if (texture_set_layouts_[i]) vkDestroyDescriptorSetLayout(device_, texture_set_layouts_[i], nullptr);
-      }
+      for (uint32_t f = 0; f < 2; ++f)
+        for (uint32_t i = 0; i < kMaxTextures; ++i) {
+          if (texture_layouts_[f][i]) vkDestroyPipelineLayout(device_, texture_layouts_[f][i], nullptr);
+          if (texture_set_layouts_[f][i]) vkDestroyDescriptorSetLayout(device_, texture_set_layouts_[f][i], nullptr);
+        }
       if (sampler_) vkDestroySampler(device_, sampler_, nullptr);
       if (repeat_sampler_) vkDestroySampler(device_, repeat_sampler_, nullptr);
       if (query_pool_) vkDestroyQueryPool(device_, query_pool_, nullptr);
@@ -1336,8 +1369,8 @@ private:
   VkDescriptorSetLayout uniform_set_layout_ = VK_NULL_HANDLE;
   VkPipelineLayout uniform_layout_ = VK_NULL_HANDLE;
   VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
-  VkDescriptorSetLayout texture_set_layouts_[4] = {};  // 텍스처 1~4개
-  VkPipelineLayout texture_layouts_[4] = {};
+  VkDescriptorSetLayout texture_set_layouts_[2][kMaxTextures] = {};  // [프레임 유니폼 있음][텍스처 1~6개]
+  VkPipelineLayout texture_layouts_[2][kMaxTextures] = {};
   VkSampler sampler_ = VK_NULL_HANDLE;
   VkSampler repeat_sampler_ = VK_NULL_HANDLE;
   bool bc_ = false;          // 블록 압축 그림을 받는가

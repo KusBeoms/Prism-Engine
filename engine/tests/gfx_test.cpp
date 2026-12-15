@@ -112,3 +112,105 @@ TEST_CASE("gfx: half 변환") {
     CHECK(std::fabs(g - f) <= std::fabs(f) * 1e-3f + 1e-7f);
   }
 }
+
+// ── 광원 (C3a) ──
+#include "prism/gfx/lights.hpp"
+
+TEST_CASE("gfx: 색온도 6500 K는 거의 흰색, 2700 K는 따뜻하고 10000 K는 푸르다") {
+  const V3 d65 = kelvin_to_rgb(6500);
+  for (double c : d65) CHECK(std::fabs(c - 1.0) < 0.08);
+  const V3 warm = kelvin_to_rgb(2700);
+  CHECK(warm[0] > warm[1]);
+  CHECK(warm[1] > warm[2]);
+  CHECK(std::fabs(luminance(warm) - 1.0) < 1e-9);
+  const V3 cold = kelvin_to_rgb(10000);
+  CHECK(cold[2] > cold[0]);
+  CHECK(std::fabs(luminance(cold) - 1.0) < 1e-9);
+  // 범위 밖은 묶는다
+  const V3 lo = kelvin_to_rgb(100), lo2 = kelvin_to_rgb(1000);
+  for (int i = 0; i < 3; ++i) CHECK(std::fabs(lo[size_t(i)] - lo2[size_t(i)]) < 1e-12);
+}
+
+TEST_CASE("gfx: 광원 단위 바꾸기 (lm·cd·lx)") {
+  const double pi = 3.14159265358979323846;
+  CHECK(std::fabs(to_candela(LightType::Point, 4 * pi, LightUnit::Lumen) - 1.0) < 1e-12);
+  CHECK(std::fabs(to_candela(LightType::Spot, 4 * pi * 100, LightUnit::Lumen) - 100.0) < 1e-9);
+  CHECK(std::fabs(to_candela(LightType::Rect, pi, LightUnit::Lumen) - 1.0) < 1e-12);
+  CHECK(std::fabs(to_candela(LightType::Disk, 50, LightUnit::Candela) - 50.0) < 1e-12);
+  CHECK(std::fabs(to_candela(LightType::Point, 30, LightUnit::Lux) - 30.0) < 1e-12);  // 1 m 앞에서 30 lx
+  CHECK(std::fabs(to_candela(LightType::Directional, 120000, LightUnit::Lumen) - 120000.0) < 1e-6);
+  CHECK(to_candela(LightType::Point, -5, LightUnit::Lumen) == 0.0);
+  for (LightType t : {LightType::Point, LightType::Spot, LightType::Rect, LightType::Disk})
+    for (LightUnit u : {LightUnit::Lumen, LightUnit::Candela, LightUnit::Lux})
+      CHECK(std::fabs(from_candela(t, to_candela(t, 800, u), u) - 800.0) < 1e-9);
+  CHECK(light_type("spot") == LightType::Spot);
+  CHECK(light_type("모름") == LightType::Point);
+  CHECK(light_unit("lux") == LightUnit::Lux);
+}
+
+TEST_CASE("gfx: 광원 밝기는 거리 제곱에 반비례하고 스포트는 원뿔 밖이 어둡다") {
+  Light l;
+  l.candela = 1000;
+  l.range = 1000;
+  CHECK(std::fabs(illuminance_at(l, {0, -2, 0}) - 250.0) < 0.1);
+  CHECK(std::fabs(illuminance_at(l, {0, -4, 0}) - 62.5) < 0.1);
+  l.range = 4;
+  CHECK(illuminance_at(l, {0, -4, 0}) == 0.0);  // 닿는 거리 끝
+  CHECK(illuminance_at(l, {0, -1, 0}) > 900);
+  l.range = 1000;
+  l.type = LightType::Spot;
+  l.inner_deg = 20;
+  l.outer_deg = 40;
+  CHECK(std::fabs(illuminance_at(l, {0, -2, 0}) - 250.0) < 0.1);   // 가운데
+  CHECK(illuminance_at(l, {2, -2, 0}) == 0.0);                       // 45도 옆: 원뿔 밖
+  const double edge = illuminance_at(l, {std::tan(15.0 * 3.14159265 / 180) * 2, -2, 0});
+  CHECK(edge > 0.0);
+  CHECK(edge < 250.0);
+  l.type = LightType::Rect;
+  CHECK(illuminance_at(l, {0, 2, 0}) == 0.0);  // 면광 뒤
+  CHECK(illuminance_at(l, {0, -2, 0}) > 0.0);
+}
+
+TEST_CASE("gfx: 광원 고르기는 가깝고 센 것부터, 많아야 max개") {
+  std::vector<Light> ls(5);
+  for (size_t i = 0; i < ls.size(); ++i) {
+    ls[i].candela = 100;
+    ls[i].range = 1000;
+    ls[i].position = {double(i) * 10, 0, 0};
+  }
+  ls[3].candela = 1e6;  // 멀어도 아주 세다
+  ls[4].type = LightType::Sky;
+  const auto pick = select_lights(ls, {0, 0, 0}, 3);
+  CHECK(pick.size() == 3);
+  CHECK(pick[0] == 3);
+  CHECK(pick[1] == 0);
+  CHECK(pick[2] == 1);
+  CHECK(select_lights(ls, {0, 0, 0}).size() == 4);  // 하늘은 빼고
+  Light sun;
+  sun.type = LightType::Directional;
+  sun.candela = 1;
+  ls.push_back(sun);
+  CHECK(select_lights(ls, {0, 0, 0}, 1)[0] == 5);  // 방향광은 늘 먼저
+}
+
+TEST_CASE("gfx: 광원 칸은 카메라 상대 위치와 셰이더 값을 담는다") {
+  Light l;
+  l.type = LightType::Spot;
+  l.position = {4'000'010.0, 5.0, -4'000'000.0};
+  l.candela = 1000;
+  l.color = {1, 0.5, 0.25};
+  l.range = 30;
+  l.inner_deg = 60;
+  l.outer_deg = 90;
+  const PackedLight p = pack_light(l, {4'000'000.0, 0.0, -4'000'000.0});
+  CHECK(p.pos[0] == 10.0f);
+  CHECK(p.pos[1] == 5.0f);
+  CHECK(p.pos[2] == 0.0f);
+  CHECK(p.pos[3] == 30.0f);
+  CHECK(std::fabs(p.color[0] - float(1000 * kLuxScale)) < 1e-6f);
+  CHECK(std::fabs(p.color[1] - float(500 * kLuxScale)) < 1e-6f);
+  CHECK(p.color[3] == 1.0f);
+  CHECK(std::fabs(p.dir[3] - std::cos(45.0f * 3.14159265f / 180.0f)) < 1e-5f);
+  CHECK(std::fabs(p.shape[0] - std::cos(30.0f * 3.14159265f / 180.0f)) < 1e-5f);
+  CHECK(p.shape[3] == -1.0f);
+}

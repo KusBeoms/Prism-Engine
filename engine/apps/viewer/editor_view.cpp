@@ -11,6 +11,7 @@
 #include "prism/editor/material.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/lights.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::viewer {
@@ -166,6 +167,24 @@ void EditorView::sync_city() {
   city_->sync(*device_, m.cells());
 }
 
+std::vector<gfx::Light> EditorView::scene_lights() {
+  // 씬 광원 (숨긴 노드는 빼고) + 도시가 보이면 가로등
+  std::vector<gfx::Light> out = editor::scene_lights(editor_->scene(), viewport_->world_origin,
+                                                     [this](editor::NodeId id) { return viewport_->node_visible(id); });
+  const gfx::RenderSettings rs = editor_->render_settings();
+  if (rs.street_lights && viewport_->city_visible()) {
+    const city::CityModel& m = editor_->city_model();
+    if (&m != lamps_model_ || m.revision() != lamps_rev_) {
+      lamps_ = editor::street_lamps(m);
+      lamps_model_ = &m;
+      lamps_rev_ = m.revision();
+    }
+    std::vector<gfx::Light> street = editor::street_lights(lamps_, rs, viewport_->world_origin);
+    out.insert(out.end(), street.begin(), street.end());
+  }
+  return out;
+}
+
 scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
                                           uint32_t height, gpu::Rect view, float dt) {
   scene::FrameInput in;
@@ -179,6 +198,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.quality = editor_->render_quality();
   in.mode = viewport_->render_mode();
   in.city = viewport_->city_visible();
+  in.lights = scene_lights();
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;
@@ -236,6 +256,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.bloom_levels = fi.bloom_levels;
   st.env_bakes = fi.env_bakes;
   st.env_bake_ms = fi.env_bake_ms;
+  st.lights = fi.lights;
+  st.lights_total = fi.lights_total;
   draw_material_preview();
 }
 

@@ -134,6 +134,16 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   dfg_ = device.create_texture({uint32_t(n), uint32_t(n), gpu::Format::RGBA16Float});
   env_ = device.create_texture({uint32_t(gfx::kEnvSize), uint32_t(gfx::kEnvHeight), gpu::Format::RGBA16Float});
   for (auto& e : expo_) e = device.create_texture({1, 1, gpu::Format::RGBA16Float});
+  frame_block_ = device.create_buffer({sizeof(FrameLightBlock), gpu::BufferUsage::Uniform});
+  no_shadow_ = device.create_texture({1, 1, gpu::Format::RGBA16Float});
+  if (!frame_block_.id || !no_shadow_.id) {
+    if (error) *error = "광원 자원: " + device.last_error();
+    return false;
+  }
+  {
+    const uint16_t zero[4] = {0, 0, 0, 0};
+    device.write_texture(no_shadow_, gpu::as_bytes(std::span<const uint16_t>(zero)));
+  }
   if (!uniforms_.id || !dfg_.id || !env_.id || !expo_[0].id || !expo_[1].id ||
       !device.write_texture(dfg_, gpu::as_bytes(std::span<const uint16_t>(half)))) {
     if (error) *error = "후처리 자원: " + device.last_error();
@@ -173,6 +183,10 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   env_ = dfg_ = {};
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
+  if (frame_block_.id) device.destroy_buffer(frame_block_);
+  if (no_shadow_.id) device.destroy_texture(no_shadow_);
+  frame_block_ = {};
+  no_shadow_ = {};
   env_baked_ = false;
 }
 
@@ -236,7 +250,28 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   }
   l.env = env_;
   l.dfg = dfg_;
+  l.shadow = no_shadow_;
+  l.frame = frame_block_;
   return l;
+}
+
+void FrameRenderer::fill_lights(const FrameInput& in, bool pbr) {
+  block_ = FrameLightBlock{};
+  info_.lights = info_.lights_total = 0;
+  if (!pbr) return;
+  // 하늘 광원: 처음 것만 (색 × 세기를 환경광에 곱한다)
+  for (const gfx::Light& l : in.lights)
+    if (l.type == gfx::LightType::Sky) {
+      for (int i = 0; i < 3; ++i) block_.sky[i] = float(l.color[size_t(i)] * l.candela);
+      break;
+    }
+  const std::array<double, 3> eye{in.camera.eye.x, in.camera.eye.y, in.camera.eye.z};
+  const std::vector<size_t> pick = gfx::select_lights(in.lights, eye);
+  for (size_t i = 0; i < pick.size(); ++i) block_.lights[i] = gfx::pack_light(in.lights[pick[i]], eye);
+  block_.info[0] = float(pick.size());
+  info_.lights = int(pick.size());
+  info_.lights_total = int(std::count_if(in.lights.begin(), in.lights.end(),
+                                         [](const gfx::Light& l) { return l.type != gfx::LightType::Sky; }));
 }
 
 void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameInput& in) {
@@ -287,6 +322,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
 
   // 1. 하늘
   const SceneLighting light = lighting(s);
+  fill_lights(in, pbr);
+  if (pbr) device.write_buffer(frame_block_, 0, gpu::as_bytes(block_));
   uint32_t sky_slot = 0;
   if (pbr) {
     SkyUniforms su{};

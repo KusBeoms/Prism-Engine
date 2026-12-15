@@ -3,9 +3,11 @@
 // 2) 그림 캐시가 장치에 맞는 형식(BC가 되면 BC1, 법선은 BC5)과 밉을 올렸는지, RGBA8로 올려도 같은 모습인지.
 // 3) 그림 파일을 고치면(초록으로) 다시 읽어 바로 바뀌는지 (기능 202).
 // 4) 재질 패널의 미리보기(기능 201)가 그 재질을 구에 그리는지.
+// 6) 광원(C3a): 빨간 점광원이 바닥을 빨갛게 하고 끄면 돌아오는지, render.info 광원 수.
 // 5) 데칼(204): 알파가 둥근 초록 그림 재질을 상자 윗면과 그 옆 땅에 붙이면 그 자리가 초록이 되는지.
 // 종료 코드: 0 통과, 1 실패, 2 장치 없음.
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -325,6 +327,53 @@ int main(int argc, char** argv) {
           std::printf("윗면 데칼 모서리(알파 0): 초록 %d, 빨강·파랑 %d / 25\n", gc, rb);
           if (gc > 0 || rb < 20) fail("알파 0인 데칼 둘레가 밑을 가림");
         }
+      }
+      // 광원 (C3a): 바닥 옆에 빨간 점광원을 두면 그 둘레 바닥이 빨개지고, 끄면 돌아온다. render.info에 광원 수
+      {
+        ui::Viewport& vp = view.viewport();
+        auto red_at = [&](DVec3 p) {
+          float sx = 0, sy = 0;
+          double sum = 0;
+          int count = 0;
+          if (!vp.camera().project(p, vp.view(), &sx, &sy)) return -1.0;
+          device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+            if (!ok) return;
+            for (int y = int(sy) - 3; y <= int(sy) + 3; ++y)
+              for (int x = int(sx) - 3; x <= int(sx) + 3; ++x) {
+                if (x < 0 || y < 0 || x >= int(kW) || y >= int(kH)) continue;
+                const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+                sum += double(rgba[i]) - double(rgba[i + 1]);
+                ++count;
+              }
+          });
+          return count ? sum / count : -1.0;
+        };
+        const DVec3 spot_pt{2.6, 0.0, -0.6};  // 광원 표시(빛 색 팔면체)에 가리지 않는 바닥 자리
+        const double before = red_at(spot_pt);
+        const editor::Json lit = ed.run(
+            "scene.create",
+            editor::Json::parse(R"({"name":"빨간 등","shape":"light","position":[2.6,0.35,0.3],"select":false,
+                                    "components":{"light":{"type":"point","color":[1,0,0],"intensity":200000,"range":4}}})"),
+            "editor", &err);
+        if (!frames(3)) return 1;
+        const double after = red_at(spot_pt);
+        read("광원 켬", argc > 1 ? std::string(argv[1]) + ".lit.png" : "");
+        const editor::Json info = ed.run("render.info", editor::Json::object(), "editor", &err);
+        std::printf("광원: 바닥 빨강-초록 %.1f → %.1f, 셰이딩 광원 %d/%d\n", before, after, int(info.num("lights", -1)),
+                    int(info.num("lights_total", -1)));
+        if (!(after > before + 12)) fail("점광원이 바닥을 밝히지 않음");
+        if (int(info.num("lights", 0)) != 1) fail("render.info의 광원 수가 틀림");
+        editor::Json off = editor::Json::parse(R"({"component":"light","key":"enabled","value":false})");
+        editor::Json ids = editor::Json::array();
+        ids.push(lit["id"]);
+        off.set("ids", ids);
+        ed.run("scene.set", off, "editor", &err);
+        if (!frames(3)) return 1;
+        const double offv = red_at(spot_pt);
+        const editor::Json info2 = ed.run("render.info", editor::Json::object(), "editor", &err);
+        std::printf("광원 끔: %.1f, 셰이딩 광원 %d/%d\n", offv, int(info2.num("lights", -1)), int(info2.num("lights_total", -1)));
+        if (std::abs(offv - before) > 6) fail("광원을 꺼도 빛이 남음");
+        read("광원", argc > 1 ? std::string(argv[1]) + ".light.png" : "");
       }
     } else {
       // 예전 모습은 재질 값만 쓴다: 흰 바탕색이라 빨강·파랑이 보이지 않아야 한다

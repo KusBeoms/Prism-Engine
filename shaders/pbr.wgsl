@@ -6,6 +6,8 @@
 //       group(0) binding(0) 유니폼(동적 오프셋) Draw 하나에 블록 하나(224바이트). 앞 176바이트는 mesh.wgsl과 같은 배치.
 //       binding(1) 환경 텍스처(RGBA16F, 32 × 193): 거칠기 6단계의 팔면체 지도를 세로로 쌓고, 맨 아래 줄 x 0..8에 조도 SH.
 //       binding(2) 샘플러(선형, 가장자리 고정), binding(3) DFG LUT(32×32, rg = x, y; u = NoV, v = 거칠기).
+//       binding(4) 해 그림자 아틀라스(C3a, 지금은 비어 있음 = 모두 밝음), binding(8) 프레임 유니폼(FrameLightBlock 10560바이트:
+//         info·splits·texel·sky·cascades[4]·광원 128개 × 80바이트, 카메라 상대 위치).
 // 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m).
 // 좌표: model은 카메라 상대 행렬(카메라가 원점). 그래서 보는 방향은 -자리다.
 
@@ -24,6 +26,7 @@ struct Uniforms {
 @group(0) @binding(1) var env_map: texture_2d<f32>;
 @group(0) @binding(2) var lin: sampler;
 @group(0) @binding(3) var dfg_lut: texture_2d<f32>;
+@group(0) @binding(4) var shadow_map: texture_2d<f32>;  // 해 그림자 아틀라스 (r + g/1024 = 깊이)
 
 const PI: f32 = 3.14159265359;
 const MIN_ROUGHNESS: f32 = 0.045;
@@ -112,6 +115,143 @@ fn sh_irradiance(n: vec3<f32>) -> vec3<f32> {
     + sh(8) * (0.546274 * (n.x * n.x - n.y * n.y));
 }
 
+// ── 광원·그림자 (C3a): binding 8 프레임 블록 (scene::FrameLightBlock과 같은 배치) ──
+struct Light {
+  pos: vec4<f32>,    // xyz 카메라 상대 위치, w 닿는 거리
+  color: vec4<f32>,  // rgb 색 × 세기, w 종류 (0 점, 1 스포트, 2 방향, 3 사각 면광, 4 원판 면광)
+  dir: vec4<f32>,    // xyz 빛이 나가는 쪽, w 바깥 원뿔 cos(반각)
+  shape: vec4<f32>,  // x 안쪽 원뿔 cos(반각), y 반 가로(원판은 반지름), z 반 세로
+  right: vec4<f32>,  // xyz 면광 가로 쪽
+}
+
+struct Frame {
+  info: vec4<f32>,    // x 광원 수, y 그림자 단계 수(0 끔), z 그림자 세기, w 아틀라스 한 칸 크기(px)
+  splits: vec4<f32>,  // 단계마다 끝 거리(m)
+  texel: vec4<f32>,   // 단계마다 그림자 텍셀의 월드 크기(m)
+  sky: vec4<f32>,     // rgb 하늘 환경광에 곱하는 색
+  cascades: array<mat4x4<f32>, 4>,
+  lights: array<Light, 128>,
+}
+
+@group(0) @binding(8) var<uniform> frame: Frame;
+
+fn spec_term(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, NoV: f32, a: f32, f0: vec3<f32>, comp: vec3<f32>) -> vec3<f32> {
+  let NoL = clamp(dot(n, l), 0.0, 1.0);
+  if (NoL <= 0.0) { return vec3<f32>(0.0); }
+  let h = normalize(v + l);
+  let NoH = clamp(dot(n, h), 0.0, 1.0);
+  let LoH = clamp(dot(l, h), 0.0, 1.0);
+  return d_ggx(NoH, a) * v_smith_ggx_correlated(NoV, NoL, a) * f_schlick(f0, 1.0, LoH) * comp * NoL;
+}
+
+fn diffuse_term(n: vec3<f32>, l: vec3<f32>, diffuse_color: vec3<f32>) -> vec3<f32> {
+  return diffuse_color / PI * clamp(dot(n, l), 0.0, 1.0);
+}
+
+// 닿는 거리 창 × 거리 제곱 반비례
+fn falloff(range: f32, to: vec3<f32>) -> f32 {
+  let d2 = max(dot(to, to), 1e-4);
+  let q = d2 / max(range * range, 1e-4);
+  let w = clamp(1.0 - q * q, 0.0, 1.0);
+  return w * w / max(d2, 0.01);
+}
+
+// 면광 위 대표점: ray가 면에 닿는 점(없으면 p에서 가장 가까운 면 위 점)을 모양 안으로 묶는다
+fn area_point(L: Light, p: vec3<f32>, ray: vec3<f32>, use_ray: bool) -> vec3<f32> {
+  let c = L.pos.xyz;
+  let nl = L.dir.xyz;
+  let rt = L.right.xyz;
+  let up = cross(nl, rt);
+  var hit = p - nl * dot(p - c, nl);
+  let denom = dot(ray, nl);
+  if (use_ray && denom < -1e-4) {
+    let t = dot(c - p, nl) / denom;
+    if (t > 0.0) { hit = p + ray * t; }
+  }
+  var x = dot(hit - c, rt);
+  var y = dot(hit - c, up);
+  if (u32(L.color.w + 0.5) == 4u) {
+    let k = min(1.0, L.shape.y / max(length(vec2<f32>(x, y)), 1e-6));
+    x = x * k;
+    y = y * k;
+  } else {
+    x = clamp(x, -L.shape.y, L.shape.y);
+    y = clamp(y, -L.shape.z, L.shape.z);
+  }
+  return c + rt * x + up * y;
+}
+
+// 점·스포트·방향·면광 모두 더한다 (p, v는 카메라 상대)
+fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32, a: f32, f0: vec3<f32>,
+                diffuse_color: vec3<f32>, comp: vec3<f32>) -> vec3<f32> {
+  var sum = vec3<f32>(0.0);
+  let count = min(u32(frame.info.x + 0.5), 128u);
+  for (var i = 0u; i < count; i = i + 1u) {
+    let L = frame.lights[i];
+    let kind = u32(L.color.w + 0.5);
+    if (kind == 2u) {
+      let l = -L.dir.xyz;
+      sum += (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb;
+    } else if (kind == 3u || kind == 4u) {
+      // 한쪽 면으로만 낸다. 디퓨즈는 가장 가까운 점, 스펙큘러는 반사 광선이 닿는 점 (대표점 근사)
+      let pd = area_point(L, p, r, false) - p;
+      let ps = area_point(L, p, r, true) - p;
+      let ld = normalize(pd);
+      let ls = normalize(ps);
+      let ed = max(dot(-ld, L.dir.xyz), 0.0) * falloff(L.pos.w, pd);
+      let es = max(dot(-ls, L.dir.xyz), 0.0) * falloff(L.pos.w, ps);
+      sum += (diffuse_term(n, ld, diffuse_color) * ed + spec_term(n, v, ls, NoV, a, f0, comp) * es) * L.color.rgb;
+    } else {
+      let to = L.pos.xyz - p;
+      let l = normalize(to);
+      var att = falloff(L.pos.w, to);
+      if (kind == 1u) {
+        let t = clamp((dot(-l, L.dir.xyz) - L.dir.w) / max(L.shape.x - L.dir.w, 1e-4), 0.0, 1.0);
+        att = att * t * t;
+      }
+      if (att > 0.0) {
+        sum += (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * att;
+      }
+    }
+  }
+  return sum;
+}
+
+fn shadow_depth(c: vec2<i32>) -> f32 {
+  let e = textureLoad(shadow_map, c, 0);
+  return e.r + e.g / 1024.0;
+}
+
+// 해 그림자 (단계 그림자 지도, 3×3 PCF). 1은 다 밝음.
+fn sun_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
+  let count = min(u32(frame.info.y + 0.5), 4u);
+  if (count == 0u) { return 1.0; }
+  let dist = length(p);
+  var ci = 4u;
+  for (var c = 0u; c < count; c = c + 1u) {
+    if (ci == 4u && dist < frame.splits[c]) { ci = c; }
+  }
+  if (ci == 4u) { return 1.0; }
+  // 법선 쪽으로 밀어 스스로 드리우는 그림자(여드름)를 막는다. 비스듬한 면일수록 더 민다.
+  let NoL = clamp(dot(n, l), 0.0, 1.0);
+  let q = p + n * frame.texel[ci] * (1.0 + 2.0 * (1.0 - NoL)) + l * frame.texel[ci];
+  let s = frame.cascades[ci] * vec4<f32>(q, 1.0);
+  let tile = frame.info.w;
+  let lo = vec2<f32>(f32(ci % 2u), f32(ci / 2u)) * tile;
+  let hi = lo + vec2<f32>(tile - 1.0);
+  var lit = 0.0;
+  for (var dy = -1; dy <= 1; dy = dy + 1) {
+    for (var dx = -1; dx <= 1; dx = dx + 1) {
+      let t = clamp(floor(s.xy) + vec2<f32>(f32(dx), f32(dy)), lo, hi);
+      lit += select(0.0, 1.0, s.z + 2e-5 >= shadow_depth(vec2<i32>(t)));
+    }
+  }
+  lit = lit / 9.0;
+  let end = frame.splits[count - 1u];
+  let fade = clamp((end - dist) / max(end * 0.1, 1e-3), 0.0, 1.0);
+  return mix(1.0, lit, frame.info.z * fade);
+}
+
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   var n = normalize(in.normal);
@@ -143,21 +283,19 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let comp = 1.0 + f0 * (1.0 / max(dfg.y, 1e-4) - 1.0);
 
   var color = vec3<f32>(0.0);
-  // 해
+  // 해 (그림자 단계가 있으면 그림자)
   let l = normalize(u.sun_dir.xyz);
-  let NoL = clamp(dot(n, l), 0.0, 1.0);
-  if (NoL > 0.0) {
-    let h = normalize(v + l);
-    let NoH = clamp(dot(n, h), 0.0, 1.0);
-    let LoH = clamp(dot(l, h), 0.0, 1.0);
-    let spec = d_ggx(NoH, a) * v_smith_ggx_correlated(NoV, NoL, a) * f_schlick(f0, 1.0, LoH) * comp;
-    color += (spec + diffuse_color / PI) * u.sun_color.rgb * NoL;
-  }
-  // 하늘 환경광
   let r = reflect(-v, n);
+  if (dot(n, l) > 0.0) {
+    let sun = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * u.sun_color.rgb;
+    color += sun * sun_shadow(in.rel, n, l);
+  }
+  // 점·스포트·방향·면광 (C3a)
+  color += local_lights(in.rel, n, v, r, NoV, a, f0, diffuse_color, comp);
+  // 하늘 환경광 (하늘 광원이 있으면 그 색을 곱한다)
   let spec_env = env_radiance(r, roughness) * mix(vec3<f32>(dfg.x), vec3<f32>(dfg.y), f0) * comp;
   let diff_env = diffuse_color * max(sh_irradiance(n), vec3<f32>(0.0)) / PI;
-  color += (spec_env + diff_env) * u.sun_color.w;
+  color += (spec_env + diff_env) * u.sun_color.w * frame.sky.rgb;
   color += u.emissive.rgb;
   return vec4<f32>(color, dist);
 }

@@ -3,6 +3,8 @@
 // begin_frame → draw_scene → render 순서로 부른다. 카메라 조작도 모두 이 안(Viewport)에서 한다.
 #pragma once
 
+#include "prism/gfx/lights.hpp"
+
 #include <functional>
 #include <map>
 #include <memory>
@@ -77,6 +79,11 @@ private:
   std::map<std::string, uint64_t> shader_revs_;  // 그리개가 쓰는 셰이더 판 (mesh·pbr·sky·post)
   float dt_ = 1.0f / 60.0f;
   uint64_t last_nodes_ = 0;  // 지난 3D 뷰에서 그린 노드 수
+  // 도시 가로등 자리 (도시가 바뀔 때만 다시 구한다)
+  std::vector<DVec3> lamps_;
+  uint64_t lamps_rev_ = ~0ull;
+  const void* lamps_model_ = nullptr;
+  std::vector<gfx::Light> scene_lights();
   bool poll_textures_ = false;
   double shader_poll_ = 0;    // 셰이더 파일을 다음에 볼 때까지 남은 초
   scene::RenderTargets shot_;

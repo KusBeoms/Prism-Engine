@@ -44,6 +44,8 @@ struct FrameInput {
   ExtraDraws extra;             // 노드
   // 0 이상이면 하늘과 환경광이 모든 방향에서 이 휘도다 (흰 노 시험: 에너지가 보존되면 흰 금속 공이 배경과 같아진다)
   double uniform_sky = -1;
+  // 광원 (월드 자리, PBR 경로만). 하늘 광원은 환경광 색·세기를 바꾸고, 나머지는 가깝고 센 것부터 gfx::kMaxFrameLights개
+  std::vector<gfx::Light> lights;
 };
 
 struct FrameInfo {
@@ -53,6 +55,8 @@ struct FrameInfo {
   bool pbr = false;
   double env_bake_ms = 0;          // 마지막 환경광 굽기 시간
   uint64_t env_bakes = 0;          // 환경광을 구운 횟수 (해 방향이 바뀌면 다시 굽는다)
+  int lights = 0;                  // 이번 프레임에 셰이더로 보낸 광원 수
+  int lights_total = 0;            // 받은 광원 수 (하늘 광원 빼고)
 };
 
 class FrameRenderer {
@@ -68,6 +72,7 @@ public:
   const FrameInfo& info() const { return info_; }
   gpu::TextureHandle hdr() const { return hdr_; }  // 마지막 HDR 장면(TAA 전)
   gpu::TextureHandle env() const { return env_; }
+  const FrameLightBlock& light_block() const { return block_; }
   gpu::TextureHandle dfg() const { return dfg_; }
   // 지금 빛 (도시·노드가 쓴다)
   SceneLighting lighting(const gfx::RenderSettings& s) const;
@@ -92,6 +97,11 @@ private:
   std::array<gpu::TextureHandle, 2> expo_{};
   gpu::TextureHandle env_, dfg_;
   gpu::BufferHandle uniforms_;
+  // 광원·그림자 (C3a)
+  gpu::BufferHandle frame_block_;
+  gpu::TextureHandle no_shadow_;  // 1×1, 깊이 0 (그림자 없음)
+  FrameLightBlock block_;
+  void fill_lights(const FrameInput& in, bool pbr);
   uint32_t width_ = 0, height_ = 0;
   int bloom_levels_ = -1;
   bool history_targets_ = false;
