@@ -1,0 +1,61 @@
+// 그림 파일 읽기 (C2, 기능 7): PNG, JPG, TGA, HDR(Radiance), EXR, KTX2, WebP를 RGBA로 푼다.
+// 바깥 라이브러리 없이 직접 짠 디코더다. 8비트 그림은 rgba8, HDR·EXR·16비트 float은 rgbaf(선형)로 준다.
+// KTX2의 BC 압축 블록은 풀지 않고 그대로 blocks에 담는다 (압축 텍스처로 바로 올린다, 기능 8).
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace prism::image {
+
+// 블록 압축 꼴 (4×4 화소 블록)
+enum class Block { None, BC1, BC3, BC4, BC5, BC7 };
+inline constexpr uint32_t block_bytes(Block b) { return b == Block::BC1 || b == Block::BC4 ? 8u : 16u; }
+
+struct Image {
+  uint32_t width = 0;
+  uint32_t height = 0;
+  std::vector<uint8_t> rgba8;  // 8비트 RGBA (위에서 아래로)
+  std::vector<float> rgbaf;    // 또는 float RGBA (HDR, 선형)
+  Block block = Block::None;   // 압축 블록이면 blocks에 담는다 (rgba8·rgbaf는 비었다)
+  std::vector<uint8_t> blocks;
+  bool srgb = true;            // 8비트 색이 sRGB인가 (KTX2가 알려 준다, 나머지는 참)
+  std::string format;          // "png" "jpg" …
+
+  bool hdr() const { return !rgbaf.empty(); }
+  bool empty() const { return width == 0 || height == 0; }
+};
+
+// 파일 머리로 꼴을 알아내 푼다
+bool decode(std::span<const uint8_t> bytes, Image* out, std::string* error);
+bool load(const std::string& path, Image* out, std::string* error);
+// 읽을 수 있는 확장자 (점 없이 작은 글자)
+const std::vector<std::string>& extensions();
+bool is_image_path(std::string_view path);
+
+// 꼴마다
+bool decode_png(std::span<const uint8_t> bytes, Image* out, std::string* error);
+bool decode_jpeg(std::span<const uint8_t> bytes, Image* out, std::string* error);
+bool decode_tga(std::span<const uint8_t> bytes, Image* out, std::string* error);
+bool decode_hdr(std::span<const uint8_t> bytes, Image* out, std::string* error);
+bool decode_exr(std::span<const uint8_t> bytes, Image* out, std::string* error);
+bool decode_ktx2(std::span<const uint8_t> bytes, Image* out, std::string* error);
+bool decode_webp(std::span<const uint8_t> bytes, Image* out, std::string* error);
+
+// zlib(머리·adler32 있음)과 날 deflate 풀기. PNG, EXR(ZIP), FBX가 쓴다.
+bool inflate_zlib(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::string* error);
+bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::string* error, size_t* used = nullptr);
+// zlib으로 줄인다 (FBX·PNG 쓰기). level 0이면 줄이지 않는 블록만.
+std::vector<uint8_t> deflate_zlib(std::span<const uint8_t> in, int level = 6);
+
+// HDR → 8비트 (보기용: 노출 1, 감마 2.2 sRGB)
+void to_rgba8(Image& img);
+// 8비트 → float (sRGB면 선형으로)
+void to_rgbaf(Image& img);
+// 블록 압축을 풀어 rgba8로 (BC1·3·4·5·7)
+bool decompress_blocks(Image& img, std::string* error);
+
+}  // namespace prism::image

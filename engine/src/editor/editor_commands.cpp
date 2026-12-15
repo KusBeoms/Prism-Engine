@@ -155,6 +155,10 @@ void Editor::Impl::register_builtin_components() {
       "size":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":3,"maxItems":3,"default":[1,1,1],"title":"크기(m)","x-unit":"length"},
       "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[0.8,0.8,0.8],"title":"색","x-widget":"color"},
       "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"모양 위치(피벗 기준, m)","x-unit":"length"},
+      "roughness":{"type":"number","minimum":0,"maximum":1,"default":0.5,"title":"거칠기"},
+      "metallic":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"금속도"},
+      "emissive":{"type":"array","items":{"type":"number","minimum":0,"maximum":100},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"스스로 내는 빛","x-widget":"color"},
+      "materials":{"type":"array","items":{"type":"string","maxLength":64},"maxItems":256,"default":[],"title":"슬롯 재질","x-asset":"material"},
       "cast_shadow":{"type":"boolean","default":true,"title":"그림자 드리우기"}
     }})J");
   add("light", "광원", "점·스포트·방향 광원", R"J({
@@ -1391,6 +1395,7 @@ void Editor::Impl::register_commands() {
   register_perf_commands();
   register_city_commands();
   register_render_commands();
+  register_material_commands();
 }
 
 // ---------------- 도움말 글 ----------------

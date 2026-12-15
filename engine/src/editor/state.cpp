@@ -1,5 +1,6 @@
 // 노드 편집 상태(숨김·잠금·클릭 안 됨·레이어), 아웃라이너 찾기, 셀 묶기.
 #include "prism/editor/state.hpp"
+#include "prism/editor/material.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -124,6 +125,11 @@ bool node_matches(const Node& node, const NodeQuery& q) {
     if (c["material"].is_obj()) m = c["material"].str("name", c["material"].stringify());
     else if (c["mesh"].is_obj()) {
       m = c["mesh"].str("material");
+      // 입힌 재질 에셋의 이름
+      if (const Json& mats = c["mesh"]["materials"]; mats.is_arr())
+        for (auto& x : mats.arr())
+          if (x.is_str() && !x.as_str().empty())
+            if (const Material* mt = material_store().resolve(x.as_str())) m += " " + mt->name;
       // 기본 도형은 색으로 찾는다: #rrggbb
       if (const Json& col = c["mesh"]["color"]; col.is_arr() && col.size() == 3) {
         char hex[8];
