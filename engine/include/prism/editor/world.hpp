@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "prism/city/json.hpp"
+#include "prism/city/preview_mesh.hpp"
 #include "prism/math.hpp"
 #include "prism/world/origin.hpp"
 
@@ -39,11 +40,20 @@ struct WorldCell {
   uint64_t city_bytes = 0, node_bytes = 0;
   int nodes = 0;
   bool over_budget = false;
+  uint64_t signature = 0;      // 내용(도시 칸 해시·메시 노드) 지문. 합친 메시가 낡았는지 본다
   uint64_t triangles() const { return city_triangles + node_triangles; }
   uint64_t bytes() const { return city_bytes + node_bytes; }
 };
 
 const char* state_name(WorldCell::State s);
+
+// 셀 하나의 합친 메시 (289): LOD 1은 도시와 메시 노드를 한데 모아 줄인 것, LOD 2는 2.5D 기둥 임포스터. 편집 좌표.
+struct WorldHlod {
+  std::vector<city::PreviewVertex> lod1, lod2;
+  uint64_t signature = 0;          // 만들 때의 셀 지문
+  uint64_t source_triangles = 0;   // 합치기 전 삼각형
+  uint64_t serial = 0;             // 만들 때마다 바뀐다 (GPU에 다시 올릴지)
+};
 
 class World {
 public:
@@ -66,6 +76,8 @@ public:
   bool node_loaded(const Scene& scene, NodeId id) const;
   // 도시 64 m 칸이 든 셀이 올라와 있는가
   bool city_cell_loaded(int ix, int iz, double cell_size) const;
+  // 셀의 LOD (0 가까움, 1, 2 멂). update 전이나 내용 없는 셀은 0
+  int cell_lod(const Key& k) const;
 
   // 사람이 올리기·내리기 (반경·일하는 셀 규칙보다 앞선다). 바꾼 셀 수
   int set_user_unloaded(const std::vector<Key>& keys, bool unloaded);
@@ -88,6 +100,18 @@ public:
 
   uint64_t revision() const { return revision_; }
 
+  // --- 멀리 보이는 셀의 합친 메시 (289) ---
+  // keys가 비면 내용이 있는 모든 셀. cluster(m)는 LOD 1 모으기 칸, grid는 LOD 2 기둥 수(한 변). 만든 수
+  int build_hlod(const Scene& scene, const city::CityModel* city, const std::vector<Key>& keys, double cluster, int grid);
+  void clear_hlod();
+  const std::map<Key, WorldHlod>& hlod() const { return hlod_; }
+  bool hlod_stale(const Key& k) const;
+  // 지금 이 셀을 합친 메시로 그리나: 0 아니오, 1 LOD 1, 2 LOD 2 (멀고, 올라와 있고, 낡지 않고, world_hlod가 켜짐)
+  int hlod_level(const Key& k) const;
+  // 노드가 합친 메시로 그려지는 셀의 메시 노드인가 (그리기에서 뺀다)
+  bool node_in_hlod(const Scene& scene, NodeId id) const;
+  uint64_t hlod_revision() const { return hlod_rev_; }
+
 private:
   void count(const Scene& scene, const city::CityModel* city) const;
   WorldCell& cell(const Key& k) const;
@@ -103,6 +127,9 @@ private:
   std::set<Key> focus_;
   std::set<Key> user_unloaded_;
   uint64_t revision_ = 1;
+  bool use_hlod_ = true;
+  std::map<Key, WorldHlod> hlod_;
+  uint64_t hlod_rev_ = 1, hlod_serial_ = 0;
 
   // 셀 통계 (내용이 바뀔 때만 다시 센다)
   mutable std::map<Key, WorldCell> cells_;
@@ -111,6 +138,7 @@ private:
   mutable const city::CityModel* city_ = nullptr;
   mutable uint64_t city_rev_ = ~0ull;
   mutable std::unordered_map<NodeId, Key> node_cell_;
+  mutable std::unordered_map<NodeId, bool> node_mesh_;  // 메시 노드인가
 };
 
 }  // namespace prism::editor

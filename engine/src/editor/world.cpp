@@ -2,17 +2,36 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "prism/city/city_model.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/scene.hpp"
+#include "prism/editor/simplify.hpp"
 
 namespace prism::editor {
 namespace {
 
 constexpr double kCityVertexBytes = 36.0;  // CityVertex
 constexpr double kNodeVertexBytes = 44.0;  // 노드 정점 (위치·법선·uv·색)
+
+uint64_t mix(uint64_t h, uint64_t v) {
+  h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+  return h;
+}
+
+uint64_t hash_str(const std::string& s) {
+  uint64_t h = 1469598103934665603ull;
+  for (unsigned char ch : s) h = (h ^ ch) * 1099511628211ull;
+  return h;
+}
+
+uint64_t bits(double v) {
+  uint64_t b = 0;
+  std::memcpy(&b, &v, sizeof b);
+  return b;
+}
 
 double rect_distance(double x, double z, int64_t cx, int64_t cz) {
   const double x0 = double(cx) * kCellSize, z0 = double(cz) * kCellSize;
@@ -64,16 +83,27 @@ void World::count(const Scene& scene, const city::CityModel* city) const {
       WorldCell& c = cell(cell_of_local((double(key.first) + 0.5) * cs, (double(key.second) + 0.5) * cs));
       c.city_triangles += pc.triangles.size() / 3;
       c.city_bytes += uint64_t(double(pc.triangles.size()) * kCityVertexBytes);
+      c.signature = mix(c.signature, mix(pc.hash, uint64_t(int64_t(key.first) * 73856093 ^ int64_t(key.second) * 19349663)));
     }
   }
   node_cell_.clear();
+  node_mesh_.clear();
   for (const auto& [id, n] : scene.nodes()) {
-    const DVec3 t = node_world(scene, id).t;
+    const xf::Affine w = node_world(scene, id);
+    const DVec3 t = w.t;
     const Key k = cell_of_local(t.x, t.z);
     node_cell_.emplace(id, k);
     const Json& comps = n.components;
+    node_mesh_.emplace(id, comps["mesh"].is_obj());
     if (!comps["mesh"].is_obj() && !comps["light"].is_obj() && !comps["decal"].is_obj()) continue;
     WorldCell& c = cell(k);
+    if (comps["mesh"].is_obj()) {
+      uint64_t h = mix(id, hash_str(comps["mesh"].canonical()));
+      for (int r = 0; r < 3; ++r)
+        for (int q = 0; q < 3; ++q) h = mix(h, bits(w.l.m[r][q]));
+      h = mix(mix(mix(h, bits(t.x)), bits(t.y)), bits(t.z));
+      c.signature = mix(c.signature, h);
+    }
     ++c.nodes;
     const uint64_t tris = Editor::triangles_of(comps);
     c.node_triangles += tris;
@@ -109,6 +139,7 @@ const std::map<World::Key, WorldCell>& World::cells() const { return cells_; }
 bool World::update(const Scene& scene, const city::CityModel* city, DVec3 camera_local, const Json& settings) {
   active_ = true;
   streaming_ = settings.flag("world_streaming", true);
+  use_hlod_ = settings.flag("world_hlod", true);
   radius_ = settings.num("world_load_radius", 2048);
   camera_world_ = camera_local + offset_;
   refresh(scene, city);
@@ -220,6 +251,101 @@ double World::farthest() const {
 double World::precision_mm() const {
   // float 가수 24비트: 거리 d에서 한 칸은 d·2^-23
   return farthest() * std::ldexp(1.0, -23) * 1000.0;
+}
+
+int World::build_hlod(const Scene& scene, const city::CityModel* city, const std::vector<Key>& keys, double cluster, int grid) {
+  refresh(scene, city);
+  std::set<Key> want(keys.begin(), keys.end());
+  if (want.empty())
+    for (const auto& [k, c] : cells_)
+      if (c.city_triangles || c.node_triangles) want.insert(k);
+  // 셀마다 삼각형 모으기 (편집 좌표)
+  std::map<Key, std::vector<city::PreviewVertex>> soup;
+  if (city && city->ok()) {
+    const double cs = city->cell_size();
+    for (const auto& [key, pc] : city->cells()) {
+      const Key k = cell_of_local((double(key.first) + 0.5) * cs, (double(key.second) + 0.5) * cs);
+      if (!want.count(k)) continue;
+      auto& v = soup[k];
+      v.insert(v.end(), pc.triangles.begin(), pc.triangles.end());
+    }
+  }
+  for (const auto& [id, n] : scene.nodes()) {
+    if (!n.components["mesh"].is_obj()) continue;
+    auto kit = node_cell_.find(id);
+    if (kit == node_cell_.end() || !want.count(kit->second)) continue;
+    const std::string name = node_shape(n);
+    if (name.empty()) continue;
+    const Primitive& p = primitive(name);
+    const xf::Affine w = node_world(scene, id) * shape_local(n);
+    const xf::M3 nm = xf::inverse(w.l).transposed();
+    const Json& col = n.components["mesh"]["color"];
+    DVec3 tint{0.8, 0.8, 0.8};
+    if (col.is_arr() && col.size() == 3) tint = {col[0].as_num(), col[1].as_num(), col[2].as_num()};
+    auto& v = soup[kit->second];
+    for (size_t i = 0; i < p.positions.size(); ++i) {
+      const DVec3 q = w.point(p.positions[i]);
+      const DVec3 nn = xf::normalize(nm * (i < p.normals.size() ? p.normals[i] : DVec3{0, 1, 0}));
+      const DVec3 c = i < p.colors.size() ? DVec3{p.colors[i].x * tint.x, p.colors[i].y * tint.y, p.colors[i].z * tint.z} : tint;
+      v.push_back({float(q.x), float(q.y), float(q.z), float(nn.x), float(nn.y), float(nn.z), float(c.x), float(c.y), float(c.z)});
+    }
+  }
+  int built = 0;
+  for (const Key& k : want) {
+    auto it = soup.find(k);
+    if (it == soup.end() || it->second.empty()) {
+      hlod_.erase(k);
+      continue;
+    }
+    WorldHlod h;
+    h.source_triangles = it->second.size() / 3;
+    h.lod1 = cluster_soup(it->second, cluster);
+    const double x0 = double(k.first) * kCellSize - offset_.x, z0 = double(k.second) * kCellSize - offset_.z;
+    h.lod2 = column_impostor(it->second, x0, z0, kCellSize, grid);
+    h.signature = cell(k).signature;
+    h.serial = ++hlod_serial_;
+    hlod_[k] = std::move(h);
+    ++built;
+  }
+  ++hlod_rev_;
+  ++revision_;
+  return built;
+}
+
+void World::clear_hlod() {
+  hlod_.clear();
+  ++hlod_rev_;
+  ++revision_;
+}
+
+bool World::hlod_stale(const Key& k) const {
+  auto h = hlod_.find(k);
+  if (h == hlod_.end()) return false;
+  auto c = cells_.find(k);
+  return c == cells_.end() || c->second.signature != h->second.signature;
+}
+
+int World::cell_lod(const Key& k) const {
+  if (!active_) return 0;
+  auto c = cells_.find(k);
+  return c == cells_.end() ? 0 : c->second.lod;
+}
+
+int World::hlod_level(const Key& k) const {
+  if (!active_ || !use_hlod_) return 0;
+  auto c = cells_.find(k);
+  if (c == cells_.end() || c->second.state != WorldCell::State::Loaded || c->second.lod == 0) return 0;
+  if (!hlod_.count(k) || hlod_stale(k)) return 0;
+  return c->second.lod;
+}
+
+bool World::node_in_hlod(const Scene& scene, NodeId id) const {
+  if (hlod_.empty()) return false;
+  if (&scene != scene_ || scene.revision() != scene_rev_) refresh(scene, city_);
+  auto m = node_mesh_.find(id);
+  if (m == node_mesh_.end() || !m->second) return false;
+  auto it = node_cell_.find(id);
+  return it != node_cell_.end() && hlod_level(it->second) > 0;
 }
 
 }  // namespace prism::editor

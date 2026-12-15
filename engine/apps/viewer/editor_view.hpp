@@ -57,6 +57,8 @@ public:
   std::function<void(const std::string& path)> on_saved;
 
 private:
+  bool node_drawn(editor::NodeId id) const;   // 보이고, 합친 메시가 대신 그리지 않는 노드
+  scene::CityDrawOptions::Lod city_lod() const;
   bool screenshot(int width, int height, const std::string& path, std::string* error);
   void apply_shaders();
   scene::FrameInput frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width, uint32_t height,
@@ -68,6 +70,7 @@ private:
   editor::Editor* editor_ = nullptr;
   scene::CityRenderer* city_ = nullptr;
   uint64_t world_rev_ = 0;          // 마지막으로 맞춘 월드 셀 판
+  uint64_t hlod_rev_ = 0;           // 마지막으로 올린 합친 메시 판
   uint64_t city_rev_ = 0;           // 마지막으로 올린 도시 모델 판
   const void* city_model_ = nullptr;  // 그 판의 모델 (씬을 바꾸면 달라진다)
   ImGuiContext* context_ = nullptr;

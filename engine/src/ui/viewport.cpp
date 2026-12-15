@@ -316,8 +316,10 @@ void Viewport::register_commands() {
 
 int Viewport::render_mode() const {
   const std::string m = ed_.settings().str("view_mode", "lit");
-  return m == "unlit" ? 1 : m == "wireframe" ? 2 : m == "normals" ? 3 : 0;
+  return m == "unlit" || m == "lod" ? 1 : m == "wireframe" ? 2 : m == "normals" ? 3 : 0;
 }
+
+bool Viewport::lod_view() const { return ed_.settings().str("view_mode", "lit") == "lod"; }
 
 bool Viewport::busy() const {
   return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None || elem_grab_ || city_moving_ || city_painting_;
@@ -1662,13 +1664,13 @@ void Viewport::draw_toolbar() {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("고를 수 있는 것");
   }
   {
-    static const char* kModes[] = {"lit", "unlit", "wireframe", "normals"};
-    static const char* kModeNames[] = {"빛", "빛 없이", "선", "법선"};
-    const int idx = render_mode();
+    static const char* kModes[] = {"lit", "unlit", "wireframe", "normals", "lod"};
+    static const char* kModeNames[] = {"빛", "빛 없이", "선", "법선", "LOD"};
+    const int idx = lod_view() ? 4 : render_mode();
     flow(82);
     ImGui::SetNextItemWidth(82);
     if (ImGui::BeginCombo("##mode", kModeNames[idx])) {
-      for (int i = 0; i < 4; ++i)
+      for (int i = 0; i < 5; ++i)
         if (ImGui::Selectable(kModeNames[i], i == idx)) set("view_mode", kModes[i]);
       ImGui::EndCombo();
     }

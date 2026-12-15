@@ -11,6 +11,7 @@
 #include "editor_impl.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/simplify.hpp"
 #include "prism/editor/state.hpp"
 
 namespace prism::editor {
@@ -456,6 +457,68 @@ void Editor::Impl::register_mesh_commands() {
         E.prune_selection();
         r.set("draw_calls_after", double(draw_calls()));
         E.set_label("셀·재질로 묶기: " + std::to_string(merged_nodes) + "개 → " + std::to_string(merged_groups) + "개");
+        return ok(std::move(r));
+      });
+
+  def("mesh.lod.generate", "메시를 줄인 LOD 단계를 만들고 바꿀 거리를 정한다 (노드 lod 성분). 단계마다 남는 삼각형 수를 돌려준다",
+      R"J({"type":"object","title":"LOD 단계 만들기","x-group":"mesh","x-context":["node"],"additionalProperties":false,
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
+                        "levels":{"type":"array","minItems":1,"maxItems":4,"title":"단계",
+                          "default":[{"ratio":0.5,"distance":30},{"ratio":0.25,"distance":80}],
+                          "items":{"type":"object","additionalProperties":false,"required":["ratio","distance"],
+                            "properties":{"ratio":{"type":"number","minimum":0.001,"maximum":1,"title":"삼각형 비율"},
+                                          "distance":{"type":"number","minimum":0,"maximum":100000,"title":"거리(m)"}}}},
+                        "remove":{"type":"boolean","default":false,"title":"LOD 단계 지우기"}}})J",
+      [&E, mesh_nodes](const Json& a) -> Out {
+        std::string error;
+        const auto ids = mesh_nodes(a, &error);
+        if (ids.empty()) return err(error);
+        Scene& sc = E.scene();
+        Json levels = Json::array();
+        if (a.has("levels")) {
+          // 거리 순으로 (가까운 단계부터)
+          std::vector<std::pair<double, double>> v;
+          for (size_t i = 0; i < a["levels"].size(); ++i) v.push_back({a["levels"][i].num("distance", 0), a["levels"][i].num("ratio", 1)});
+          std::stable_sort(v.begin(), v.end());
+          for (auto& [d, r] : v) {
+            Json l = Json::object();
+            l.set("ratio", r);
+            l.set("distance", d);
+            levels.push(l);
+          }
+        } else {
+          for (auto [r, d] : {std::pair{0.5, 30.0}, std::pair{0.25, 80.0}}) {
+            Json l = Json::object();
+            l.set("ratio", r);
+            l.set("distance", d);
+            levels.push(l);
+          }
+        }
+        const bool remove = a.flag("remove", false);
+        Json out = Json::array();
+        for (NodeId id : ids) {
+          const Node* n = sc.get(id);
+          const std::string shape = node_shape(*n);
+          if (remove) {
+            if (n->components["lod"].is_obj()) sc.remove_component(id, "lod");
+            continue;
+          }
+          Json comp = Json::object();
+          comp.set("levels", levels);
+          sc.set_component(id, "lod", comp);
+          Json r = Json::object();
+          r.set("id", double(id));
+          Json tris = Json::array();
+          tris.push(double(primitive(shape).positions.size() / 3));
+          for (size_t i = 0; i < levels.size(); ++i)
+            tris.push(double(lod_primitive(shape, levels[i].num("ratio", 1)).positions.size() / 3));
+          r.set("triangles", tris);
+          out.push(r);
+        }
+        E.set_label(remove ? "LOD 단계 지우기" : "LOD 단계 만들기: " + std::to_string(ids.size()) + "개");
+        Json r = Json::object();
+        r.set("nodes", out);
+        r.set("levels", levels);
         return ok(std::move(r));
       });
 

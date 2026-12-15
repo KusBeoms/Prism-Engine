@@ -4,6 +4,7 @@
 
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
+#include "prism/editor/simplify.hpp"
 #include "prism/kernel/kernel.hpp"
 
 using prism::DVec3;
@@ -175,4 +176,99 @@ TEST_CASE("world: 일하는 셀만 올리기와 정밀도 경고 (288·287)") {
   f.run("world.cell.unload", R"({"cells":[")" + key + "\"]}");
   f.frame({10, 0, 10});
   CHECK(!f.run("world.origin").flag("precision_warn", true));
+}
+
+TEST_CASE("world: 멀리 셀 합친 메시, 낡음, 그리는 단계 (289)") {
+  Fx f;
+  // 원점 셀에 구 여러 개 (삼각형이 많다)
+  NodeId first = 0;
+  for (int i = 0; i < 6; ++i) {
+    const NodeId id = NodeId(f.run("scene.create", R"({"shape":"sphere","position":[)" + std::to_string(20 + i * 12) + ",5,40]}")["id"].as_num());
+    if (!first) first = id;
+  }
+  Json r = f.run("world.hlod.build", R"({"cells":["0,0"],"cluster":4,"grid":8})");
+  CHECK(r.num("built", 0) == 1);
+  CHECK(r.num("lod1_triangles", 0) > 0);
+  CHECK(r.num("lod1_triangles", 0) < r.num("source_triangles", 0));
+  CHECK(r.num("lod2_triangles", 0) > 0);
+  CHECK(r.num("lod2_triangles", 0) < r.num("lod1_triangles", 0));
+  World& w = f.ed.world();
+  CHECK(w.hlod().size() == 1);
+  CHECK(!w.hlod_stale({0, 0}));
+  // 카메라가 가까우면 원래 메시로, 멀면 합친 메시로 (그 셀 노드는 그리기에서 뺀다)
+  f.run("settings.set", R"({"world_load_radius":3000,"world_lod1":300,"world_lod2":800})");
+  f.frame({100, 0, 100});
+  CHECK(w.hlod_level({0, 0}) == 0);
+  CHECK(!w.node_in_hlod(f.ed.scene(), first));
+  f.frame({600, 0, 100});
+  CHECK(w.cell_lod({0, 0}) == 1);
+  CHECK(w.hlod_level({0, 0}) == 1);
+  CHECK(w.node_in_hlod(f.ed.scene(), first));
+  f.frame({1100, 0, 100});
+  CHECK(w.hlod_level({0, 0}) == 2);
+  // 설정을 끄면 원래 메시
+  f.run("settings.set", R"({"world_hlod":false})");
+  f.frame({1100, 0, 100});
+  CHECK(w.hlod_level({0, 0}) == 0);
+  f.run("settings.set", R"({"world_hlod":true})");
+  f.frame({1100, 0, 100});
+  CHECK(w.hlod_level({0, 0}) == 2);
+  // 셀 내용을 바꾸면 낡아서 원래 메시로 그린다
+  f.run("transform.set", R"({"items":[{"id":)" + std::to_string(first) + R"(,"position":[30,9,40]}]})");
+  w.refresh(f.ed.scene(), &f.ed.city_model());
+  CHECK(w.hlod_stale({0, 0}));
+  CHECK(w.hlod_level({0, 0}) == 0);
+  Json cells = f.run("world.cells");
+  const Json* c = find_cell(cells, "0,0");
+  CHECK(c && (*c)["hlod"].flag("stale", false));
+  // 다시 만들면 새것, 지우면 없음
+  f.run("world.hlod.build");
+  CHECK(!w.hlod_stale({0, 0}));
+  f.run("world.hlod.clear");
+  CHECK(w.hlod().empty());
+  CHECK(f.fails("world.hlod.build", R"({"cells":["x"]})"));
+}
+
+TEST_CASE("mesh: LOD 단계 만들기와 거리로 고르기 (428)") {
+  Fx f;
+  const NodeId s = NodeId(f.run("scene.create", R"({"shape":"sphere","position":[0,1,0]})")["id"].as_num());
+  Json r = f.run("mesh.lod.generate", R"({"ids":[)" + std::to_string(s) + R"(],"levels":[{"ratio":0.2,"distance":60},{"ratio":0.5,"distance":20}]})");
+  const Json& tris = r["nodes"][0]["triangles"];
+  CHECK(tris.size() == 3);
+  CHECK(tris[1].as_num() < tris[0].as_num());  // 가까운 단계 (0.5)
+  CHECK(tris[2].as_num() < tris[1].as_num());  // 먼 단계 (0.2)
+  CHECK(tris[1].as_num() <= tris[0].as_num() * 0.5 + 1);
+  // 거리 순으로 저장
+  const Json& lod = f.ed.scene().get(s)->components["lod"];
+  CHECK(lod["levels"][0].num("distance", 0) == 20);
+  double ratio = 0;
+  CHECK(prism::editor::lod_level(lod, 5, &ratio) == 0);
+  CHECK(ratio == 1.0);
+  CHECK(prism::editor::lod_level(lod, 30, &ratio) == 1);
+  CHECK(ratio == 0.5);
+  CHECK(prism::editor::lod_level(lod, 500, &ratio) == 2);
+  CHECK(ratio == 0.2);
+  // 그리기 이름
+  const std::string name = prism::editor::lod_shape_name("sphere", 0.5);
+  std::string base;
+  double back = 0;
+  CHECK(prism::editor::parse_lod_shape(name, &base, &back));
+  CHECK(base == "sphere");
+  CHECK(back == 0.5);
+  CHECK(prism::editor::lod_shape_name("sphere", 1.0) == "sphere");
+  CHECK(!prism::editor::parse_lod_shape("sphere", &base, &back));
+  // 줄인 메시도 슬롯을 지키고 정점 셋씩
+  const auto& p = prism::editor::lod_primitive("sphere", 0.25);
+  CHECK(p.positions.size() % 3 == 0);
+  CHECK(p.positions.size() < prism::editor::primitive("sphere").positions.size());
+  // 되돌리기, 지우기
+  f.run("edit.undo");
+  CHECK(!f.ed.scene().get(s)->components["lod"].is_obj());
+  f.run("mesh.lod.generate", R"({"ids":[)" + std::to_string(s) + R"(]})");
+  CHECK(f.ed.scene().get(s)->components["lod"]["levels"].size() == 2);
+  f.run("mesh.lod.generate", R"({"ids":[)" + std::to_string(s) + R"(],"remove":true})");
+  CHECK(!f.ed.scene().get(s)->components["lod"].is_obj());
+  // 메시가 아닌 노드
+  const NodeId empty = NodeId(f.run("scene.create", R"({"shape":"empty"})")["id"].as_num());
+  CHECK(f.fails("mesh.lod.generate", R"({"ids":[)" + std::to_string(empty) + "]}"));
 }

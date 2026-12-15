@@ -7,6 +7,7 @@
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/simplify.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::viewer {
@@ -64,6 +65,12 @@ Vec4 vec3_of(const Json& j, Vec4 fallback) {
 }
 
 }  // namespace
+
+Vec4 lod_color(int level) {
+  static const Vec4 kColors[] = {{0.25f, 0.8f, 0.3f, 0.6f}, {0.95f, 0.85f, 0.2f, 0.6f}, {0.95f, 0.5f, 0.15f, 0.6f},
+                                 {0.9f, 0.2f, 0.2f, 0.6f}};
+  return kColors[std::clamp(level, 0, 3)];
+}
 
 bool NodeRenderer::init(gpu::Device& device, std::string* error) {
   pipeline_ = node_pipeline(device, nullptr, scene::DrawTarget::Ldr);
@@ -161,12 +168,16 @@ void NodeRenderer::rebuild_decals(gpu::Device& device, const editor::Scene& scen
 }
 
 const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::string& name) {
+  // LOD 단계(428)는 "모양#lod:비율"
+  std::string base = name;
+  double ratio = 1.0;
+  const bool lod = editor::parse_lod_shape(name, &base, &ratio);
   // 아직 못 읽은 메시 에셋은 상자로 그리고 기억하지 않는다 (나중에 폴더가 열리면 진짜 모양)
-  if (name.starts_with("asset:") && !shapes_.count(name) && !editor::mesh_store().resolve(name.substr(6)))
+  if (base.starts_with("asset:") && !shapes_.count(name) && !editor::mesh_store().resolve(base.substr(6)))
     return shape(device, "box");
   auto it = shapes_.find(name);
   if (it != shapes_.end()) return it->second.vertices.id ? &it->second : nullptr;
-  const editor::Primitive& p = editor::primitive(name);
+  const editor::Primitive& p = lod ? editor::lod_primitive(base, ratio) : editor::primitive(name);
   std::vector<NodeVertex> v;
   v.reserve(p.positions.size());
   for (size_t i = 0; i < p.positions.size(); ++i) {
@@ -211,11 +222,19 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     const Json& mesh = node.components["mesh"];
     if (!mesh.is_obj() || (mesh["cast_shadow"].is_bool() && !mesh["cast_shadow"].as_bool())) continue;
     if (options.visible && !options.visible(id)) continue;
-    const std::string name = editor::node_shape(node);
+    std::string name = editor::node_shape(node);
     if (name.empty()) continue;
+    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
+    int level = 0;
+    if (node.components["lod"].is_obj() && node.components["mesh"].is_obj()) {
+      double ratio = 1.0;
+      level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
+      if (level > 0) name = editor::lod_shape_name(name, ratio);
+    }
     const Shape* s = shape(device, name);
     if (!s) continue;
-    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    if (node.components["mesh"].is_obj()) ++lod_draws_[size_t(std::min(level, 4))];
     Mat4 local = Mat4::identity();
     double scale = 0;
     for (int r = 0; r < 3; ++r) {
@@ -254,15 +273,24 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     const Decal* decal = nullptr;  // 데칼이면 그 조각 (모양 대신)
   };
   std::vector<Item> items;
+  lod_draws_.fill(0);
   const Mat4 view_proj = camera.view_proj(aspect);
   editor::MaterialStore& mats = editor::material_store();
   for (auto& [id, node] : scene.nodes()) {
     if (options.visible && !options.visible(id)) continue;
-    const std::string name = editor::node_shape(node);
+    std::string name = editor::node_shape(node);
     if (name.empty()) continue;
+    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
+    int level = 0;
+    if (node.components["lod"].is_obj() && node.components["mesh"].is_obj()) {
+      double ratio = 1.0;
+      level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
+      if (level > 0) name = editor::lod_shape_name(name, ratio);
+    }
     const Shape* s = shape(device, name);
     if (!s) continue;
-    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    if (node.components["mesh"].is_obj()) ++lod_draws_[size_t(std::min(level, 4))];
     Mat4 local = Mat4::identity();
     for (int r = 0; r < 3; ++r)
       for (int c = 0; c < 3; ++c) local.at(r, c) = float(w.l.m[r][c]);
@@ -296,6 +324,13 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       tint = {float((*color)[0].as_num()), float((*color)[1].as_num()), float((*color)[2].as_num()), 0.6f};
     u.tint = tint;
     u.params = {float(mode), s->vertex_colors ? 0.0f : 1.0f, 0, 0};
+    if (options.lod_colors && mesh) {
+      // LOD 보기: 단계 색으로 빛 없이 (재질은 쓰지 않는다)
+      u.tint = lod_color(level);
+      u.params = {1.0f, 1.0f, 0, 0};
+      items.push_back({s, base, 0, 0, {}, {}});
+      continue;
+    }
 
     // 슬롯마다 재질 (없으면 노드 값). 모두 노드 값이면 한 번에 그린다.
     const Json* list = mesh && (*mesh)["materials"].is_arr() && (*mesh)["materials"].size() ? &(*mesh)["materials"] : nullptr;
@@ -337,7 +372,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   // 데칼: 불투명한 것들 뒤에 그린다 (선·법선 보기에서는 그리지 않는다)
   decal_draws_ = decal_triangles_ = 0;
   rebuild_decals(device, scene, options);
-  if (options.mode == 0 || options.mode == 1)
+  if ((options.mode == 0 || options.mode == 1) && !options.lod_colors)  // LOD 보기에서는 데칼을 그리지 않는다
     for (auto& [id, d] : decals_) {
       if (!d.count || (options.visible && !options.visible(id))) continue;
       const Node* node = scene.get(id);

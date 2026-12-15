@@ -12,6 +12,7 @@
 
 #include "editor_impl.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/simplify.hpp"
 
 namespace prism::editor {
 namespace {
@@ -48,7 +49,7 @@ bool parse_keys(const Json& list, std::vector<World::Key>& out, std::string* why
   return true;
 }
 
-Json cell_json(const WorldCell& c) {
+Json cell_json(const World& w, const WorldCell& c) {
   Json j = Json::object();
   j.set("key", cell_key(c.cx, c.cz));
   j.set("cell", key_json({c.cx, c.cz}));
@@ -63,6 +64,16 @@ Json cell_json(const WorldCell& c) {
   j.set("over_budget", c.over_budget);
   j.set("user_unloaded", c.user_unloaded);
   j.set("focus", c.focus);
+  auto h = w.hlod().find({c.cx, c.cz});
+  if (h != w.hlod().end()) {
+    Json hj = Json::object();
+    hj.set("source_triangles", double(h->second.source_triangles));
+    hj.set("lod1_triangles", double(h->second.lod1.size() / 3));
+    hj.set("lod2_triangles", double(h->second.lod2.size() / 3));
+    hj.set("stale", w.hlod_stale({c.cx, c.cz}));
+    hj.set("drawn", w.hlod_level({c.cx, c.cz}));
+    j.set("hlod", std::move(hj));
+  }
   return j;
 }
 
@@ -109,7 +120,7 @@ void Editor::Impl::register_world_commands() {
             bytes += c.bytes();
           }
           if (!only.empty() && only != state_name(c.state)) continue;
-          list.push(cell_json(c));
+          list.push(cell_json(w, c));
         }
         Json focus = Json::array();
         for (const auto& k : w.focus()) focus.push(cell_key(k.first, k.second));
@@ -183,6 +194,49 @@ void Editor::Impl::register_world_commands() {
       [&E, refresh](const Json&) -> Out {
         refresh();
         E.world().set_focus({});
+        return ok();
+      });
+
+  def("world.hlod.build",
+      "멀리 보이는 셀의 합친 메시를 만든다: LOD 1은 셀의 도시와 메시 노드를 한데 모아 줄인 것(모으기 칸 cluster m), "
+      "LOD 2는 2.5D 기둥 임포스터(grid×grid). cells가 비면 내용이 있는 모든 셀. 셀 내용이 바뀌면 낡음(stale)이 되어 원래 메시로 그린다",
+      R"J({"type":"object","title":"셀 합친 메시 만들기","x-history":false,"x-group":"world","additionalProperties":false,
+          "properties":{"cells":{"type":"array","maxItems":4096,"items":{"type":"string","maxLength":40},"title":"셀 열쇠"},
+                        "cluster":{"type":"number","minimum":0.25,"maximum":64,"title":"LOD 1 모으기 칸(m)"},
+                        "grid":{"type":"integer","minimum":2,"maximum":64,"title":"LOD 2 기둥 수(한 변)"}}})J",
+      [&E](const Json& a) -> Out {
+        std::vector<World::Key> keys;
+        std::string why;
+        if (a.has("cells") && !parse_keys(a["cells"], keys, &why)) return err(why);
+        const double cluster = a.num("cluster", E.settings().num("world_hlod_cluster", 4));
+        const int grid = int(a.num("grid", E.settings().num("world_hlod_grid", 16)));
+        World& w = E.world();
+        const int n = w.build_hlod(E.scene(), &E.city_model(), keys, cluster, grid);
+        Json cells = Json::array();
+        uint64_t src = 0, l1 = 0, l2 = 0;
+        for (const auto& [k, h] : w.hlod()) {
+          src += h.source_triangles;
+          l1 += h.lod1.size() / 3;
+          l2 += h.lod2.size() / 3;
+          Json c = Json::object();
+          c.set("key", cell_key(k.first, k.second));
+          c.set("source_triangles", double(h.source_triangles));
+          c.set("lod1_triangles", double(h.lod1.size() / 3));
+          c.set("lod2_triangles", double(h.lod2.size() / 3));
+          cells.push(std::move(c));
+        }
+        Json r = Json::object();
+        r.set("built", n);
+        r.set("source_triangles", double(src));
+        r.set("lod1_triangles", double(l1));
+        r.set("lod2_triangles", double(l2));
+        r.set("cells", std::move(cells));
+        return ok(std::move(r));
+      });
+  def("world.hlod.clear", "셀 합친 메시를 모두 지운다 (멀리 있는 셀도 원래 메시로 그린다)",
+      R"J({"type":"object","title":"셀 합친 메시 지우기","x-history":false,"x-group":"world","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) -> Out {
+        E.world().clear_hlod();
         return ok();
       });
 
