@@ -11,6 +11,7 @@
 #include "prism/editor/editor.hpp"
 #include "prism/editor/expr.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/lights.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "prism/ui/editor_ui.hpp"
 #include "prism/ui/viewport.hpp"
@@ -595,4 +596,66 @@ TEST_CASE("3D 뷰 도시 도구: 점을 찍어 도로를 긋고, 칠하고, 필�
   f.key(ImGuiKey_Escape);
   CHECK(f.vp->city_tool() == Viewport::CityTool::Off);
   CHECK(f.run("view.city").str("tool") == "off");
+}
+
+TEST_CASE("3D 뷰 광원 손잡이: 범위 점·원뿔 점·방향 화살표를 끌면 값이 바뀌고, 한 번 되돌리면 돌아온다") {
+  Fixture f;
+  const NodeId a = NodeId(f.run("scene.create", R"({"shape":"light","position":[0,2,0],"components":{"light":{"type":"spot","range":3,"cone_deg":40}}})")["id"].as_num());
+  f.select(a);
+  f.frame();
+  auto light = [&] { return f.ed.scene().get(a)->components["light"]; };
+  // 점광원이 아니면 손잡이 셋, 점광원은 방향이 없다
+  CHECK(f.vp->light_handle_screen(1).has_value());
+  CHECK(f.vp->light_handle_screen(2).has_value());
+  CHECK(f.vp->light_handle_screen(3).has_value());
+  // 범위: 바깥으로 끌면 커진다
+  {
+    const ImVec2 h = *f.vp->light_handle_screen(1);
+    const ImVec2 c = f.screen({0, 2, 0});
+    f.drag(h.x, h.y, h.x + (h.x - c.x) * 0.8f, h.y + (h.y - c.y) * 0.8f);
+    CHECK(light().num("range", 0) > 4.5);
+    CHECK(f.ed.undo());
+    CHECK(near(light().num("range", 0), 3));
+  }
+  f.idle();
+  // 원뿔: 축에서 멀리 끌면 넓어진다
+  {
+    const ImVec2 h = *f.vp->light_handle_screen(2);
+    const ImVec2 c = f.screen({0, 2, 0});
+    const float dx = h.x - c.x;
+    f.drag(h.x, h.y, h.x + (dx > 0 ? 60.0f : -60.0f), h.y);
+    CHECK(light().num("cone_deg", 0) > 50);
+    CHECK(f.ed.undo());
+    CHECK(near(light().num("cone_deg", 0), 40));
+  }
+  f.idle();
+  // 방향: 화살표 끝을 옆으로 끌면 옆을 비춘다
+  {
+    const ImVec2 h = *f.vp->light_handle_screen(3);
+    f.drag(h.x, h.y, h.x + 120.0f, h.y - 40.0f);
+    const auto l = prism::editor::node_light(f.ed.scene(), a);
+    CHECK(l.has_value());
+    CHECK(l->forward[0] > 0.3);  // 오른쪽(+X 쪽)으로 돌았다
+    CHECK(f.ed.undo());
+    const auto l2 = prism::editor::node_light(f.ed.scene(), a);
+    CHECK(near(l2->forward[1], -1, 1e-6));
+  }
+  f.idle();
+  // 오른쪽 클릭은 끌기 취소
+  {
+    const ImVec2 h = *f.vp->light_handle_screen(1);
+    f.move(h.x, h.y);
+    f.button(0, true);
+    f.move(h.x + 80, h.y);
+    f.move(h.x + 90, h.y);
+    f.button(1, true);
+    f.button(1, false);
+    f.button(0, false);
+    CHECK(near(light().num("range", 0), 3));
+  }
+  // 점광원: 방향 손잡이 없음
+  f.run("scene.set", "{\"ids\":[" + std::to_string(a) + "],\"component\":\"light\",\"key\":\"type\",\"value\":\"point\"}");
+  f.frame();
+  CHECK(!f.vp->light_handle_screen(3).has_value());
+  CHECK(!f.vp->light_handle_screen(2).has_value());
 }

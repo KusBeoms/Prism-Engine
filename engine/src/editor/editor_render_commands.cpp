@@ -48,6 +48,9 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("sun_azimuth", s.sun_azimuth);
   j.set("sun_intensity", s.sun_intensity);
   j.set("env_intensity", s.env_intensity);
+  j.set("street_lights", s.street_lights);
+  j.set("street_light_lm", s.street_light_lm);
+  j.set("street_light_kelvin", s.street_light_kelvin);
   return j;
 }
 
@@ -73,6 +76,9 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.sun_azimuth = j.num("sun_azimuth", s.sun_azimuth);
   s.sun_intensity = j.num("sun_intensity", s.sun_intensity);
   s.env_intensity = j.num("env_intensity", s.env_intensity);
+  s.street_lights = j.flag("street_lights", s.street_lights);
+  s.street_light_lm = std::max(0.0, j.num("street_light_lm", s.street_light_lm));
+  s.street_light_kelvin = std::clamp(j.num("street_light_kelvin", s.street_light_kelvin), 1000.0, 20000.0);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
 }
 
@@ -113,7 +119,10 @@ constexpr const char* kSettingsProps = R"J(
   "sun_elevation":{"type":"number","minimum":-10,"maximum":90,"title":"해 높이(도)"},
   "sun_azimuth":{"type":"number","minimum":-360,"maximum":360,"title":"해 방위(도)"},
   "sun_intensity":{"type":"number","minimum":0,"maximum":100,"title":"해 세기"},
-  "env_intensity":{"type":"number","minimum":0,"maximum":10,"title":"하늘 환경광 세기"})J";
+  "env_intensity":{"type":"number","minimum":0,"maximum":10,"title":"하늘 환경광 세기"},
+  "street_lights":{"type":"boolean","title":"도시 가로등 모두 켜기"},
+  "street_light_lm":{"type":"number","minimum":0,"maximum":200000,"title":"가로등 하나 밝기(lm)"},
+  "street_light_kelvin":{"type":"number","minimum":1000,"maximum":20000,"title":"가로등 색온도(K)"})J";
 
 }  // namespace
 
@@ -183,7 +192,8 @@ void Editor::Impl::register_render_commands() {
           "additionalProperties":false,"properties":{)J") +
       kSettingsProps + R"J(,"reset":{"type":"boolean","title":"모두 기본값으로"}}})J";
   def("render.settings",
-      "씬의 그리기 설정을 바꾼다 (준 칸만): 경로, 톤매핑, 노출, 자동 노출 범위·속도, 블룸, TAA, FXAA, 후처리 보기, 해, 환경광. "
+      "씬의 그리기 설정을 바꾼다 (준 칸만): 경로, 톤매핑, 노출, 자동 노출 범위·속도, 블룸, TAA, FXAA, 후처리 보기, 해, 환경광, "
+      "도시 가로등(한꺼번에 켜기·밝기·색온도). "
       "아무 칸도 안 주면 지금 값과 품질 단계를 합친 실제 값을 돌려준다",
       settings_schema.c_str(), [&E](const Json& a) {
         gfx::RenderSettings s = E.render_settings();
@@ -229,7 +239,7 @@ void Editor::Impl::register_render_commands() {
         return ok(std::move(r));
       });
 
-  def("render.info", "지난 프레임을 어떻게 그렸는지(내부 해상도, PBR·TAA 여부, 블룸 단계, 환경광 굽기)와 지금 그리기 설정·품질을 합친 실제 값",
+  def("render.info", "지난 프레임을 어떻게 그렸는지(내부 해상도, PBR·TAA 여부, 블룸 단계, 환경광 굽기, 셰이딩한 광원 수)와 지금 그리기 설정·품질을 합친 실제 값",
       R"J({"type":"object","title":"그리기 정보","x-readonly":true,"x-group":"render","additionalProperties":false,"properties":{}})J",
       [&E](const Json&) {
         const auto& v = E.view();
@@ -241,6 +251,8 @@ void Editor::Impl::register_render_commands() {
         r.set("bloom_levels", double(v.bloom_levels));
         r.set("env_bakes", double(v.env_bakes));
         r.set("env_bake_ms", r3(v.env_bake_ms));
+        r.set("lights", double(v.lights));
+        r.set("lights_total", double(v.lights_total));
         r.set("quality", E.render_quality().name);
         r.set("settings", settings_json(E.render_settings()));
         r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));

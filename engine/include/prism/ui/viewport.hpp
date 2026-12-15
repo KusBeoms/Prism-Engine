@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "prism/editor/lights.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/mesh.hpp"
@@ -109,6 +110,9 @@ public:
 
   struct Cmd;  // 명령 손잡이 (cpp 안)
 
+  // 고른 광원 하나의 손잡이 화면 자리 (1 범위, 2 원뿔, 3 방향). 그 광원에 없는 손잡이면 없음
+  std::optional<ImVec2> light_handle_screen(int handle) const;
+
 private:
   struct Start {
     NodeId id = 0;
@@ -116,7 +120,7 @@ private:
     xf::Affine parent;  // 부모 월드 변형
     xf::Trs trs;        // 처음 지역 값
   };
-  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface };
+  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light };
   enum Handle { kNone = 0, kAxisX, kAxisY, kAxisZ, kPlaneX, kPlaneY, kPlaneZ, kCenter, kViewRing };
 
   void register_commands();
@@ -171,6 +175,24 @@ private:
   void elem_draw(ImDrawList* dl);
   void elem_toolbar();
   void elem_finish_grab(bool cancel);
+  // 광원 표시와 손잡이 (viewport_lights.cpp)
+  enum { kLightRange = 1, kLightCone = 2, kLightAim = 3 };
+  struct LightFrame {
+    NodeId id = 0;
+    editor::LightSettings s;
+    DVec3 pos, forward, right;  // 에디터 좌표
+  };
+  std::optional<LightFrame> light_frame(NodeId id) const;
+  std::optional<LightFrame> light_selected() const;
+  DVec3 light_handle_point(const LightFrame& f, int handle) const;
+  bool light_has_handle(const LightFrame& f, int handle) const;
+  int light_hit(ImVec2 m) const;
+  void light_begin(int handle, ImVec2 m);
+  void light_drag(ImVec2 m);
+  void light_end(bool cancel);
+  void light_draw(ImDrawList* dl);
+  NodeId light_drag_node_ = 0;
+  int light_handle_ = 0, light_hover_ = 0;
   // 도시 편집 (viewport_city.cpp)
   void city_mouse(bool hovered);
   bool city_key(const std::string& key);

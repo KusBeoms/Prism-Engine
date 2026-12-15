@@ -128,3 +128,23 @@ TEST_CASE("재질: 에셋 목록에 나오고, 3D 뷰의 물체에 끌어 놓으
   f.run("edit.undo");
   CHECK(prism::editor::slot_material(f.ed.scene().get(box)->components["mesh"], 0) == mid);
 }
+
+TEST_CASE("광원 패널: 목록·고른 광원 값·가로등 칸을 그리고, 여러 개를 골라도 된다 (한국어·영어)") {
+  Fixture f;
+  const NodeId a = f.make(R"({"shape":"light","components":{"light":{"type":"spot","cast_shadow":true}}})");
+  const NodeId b = f.make(R"({"shape":"light","components":{"light":{"type":"rect","use_temperature":true}}})");
+  f.run("city.props.along", R"({"kind":"lamp","roadClass":"local","spacing":20})");
+  f.ui->show_panel("light", true);
+  f.ui->focus_panel("light");
+  f.run("selection.set", ("{\"ids\":[" + std::to_string(a) + "]}").c_str());
+  for (int i = 0; i < 3; ++i) f.frame();
+  f.run("selection.set", ("{\"ids\":[" + std::to_string(a) + "," + std::to_string(b) + "]}").c_str());
+  f.frame();
+  f.run("settings.set", R"({"language":"en"})");
+  f.frame();
+  f.frame();
+  CHECK(f.ui->panel_shown("light"));
+  // 패널은 명령으로만 바꾸므로 그리기만으로는 씬이 바뀌지 않는다
+  CHECK(f.ed.scene().get(a)->components["light"].str("type") == "spot");
+  CHECK(f.run("light.list")["lights"].size() == 2);
+}

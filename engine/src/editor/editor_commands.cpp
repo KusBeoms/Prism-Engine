@@ -161,14 +161,24 @@ void Editor::Impl::register_builtin_components() {
       "materials":{"type":"array","items":{"type":"string","maxLength":64},"maxItems":256,"default":[],"title":"슬롯 재질","x-asset":"material"},
       "cast_shadow":{"type":"boolean","default":true,"title":"그림자 드리우기"}
     }})J");
-  add("light", "광원", "점·스포트·방향 광원", R"J({
+  add("light", "광원", "점·스포트·방향·사각 면광·원판 면광·하늘 광원. 노드의 -Y로 비추고 +X가 면광의 가로다", R"J({
     "type":"object","additionalProperties":false,
     "properties":{
-      "type":{"type":"string","enum":["point","spot","directional"],"default":"point","title":"종류"},
+      "type":{"type":"string","enum":["point","spot","directional","rect","disk","sky"],"default":"point","title":"종류"},
       "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[1,0.95,0.85],"title":"색","x-widget":"color"},
-      "intensity":{"type":"number","minimum":0,"maximum":100000,"default":800,"title":"세기(lm)"},
+      "use_temperature":{"type":"boolean","default":false,"title":"색온도로 색 정하기"},
+      "temperature":{"type":"number","minimum":1000,"maximum":20000,"default":6500,"title":"색온도(K)"},
+      "intensity":{"type":"number","minimum":0,"maximum":1000000,"default":800,"title":"세기"},
+      "unit":{"type":"string","enum":["lm","cd","lux"],"default":"lm","title":"세기 단위 (루멘, 칸델라, 럭스)"},
       "range":{"type":"number","exclusiveMinimum":0,"maximum":10000,"default":20,"title":"닿는 거리(m)","x-unit":"length"},
-      "cone_deg":{"type":"number","minimum":1,"maximum":179,"default":45,"title":"스포트 각(도)"}
+      "cone_deg":{"type":"number","minimum":1,"maximum":179,"default":45,"title":"스포트 바깥 각(도)"},
+      "inner_deg":{"type":"number","minimum":0,"maximum":179,"default":30,"title":"스포트 안쪽 각(도)"},
+      "width":{"type":"number","exclusiveMinimum":0,"maximum":1000,"default":1,"title":"면광 가로 (원판은 지름, m)","x-unit":"length"},
+      "height":{"type":"number","exclusiveMinimum":0,"maximum":1000,"default":1,"title":"면광 세로(m)","x-unit":"length"},
+      "cast_shadow":{"type":"boolean","default":false,"title":"그림자 드리우기"},
+      "shadow_resolution":{"type":"integer","enum":[256,512,1024,2048,4096],"default":1024,"title":"그림자 해상도"},
+      "shadow_distance":{"type":"number","minimum":1,"maximum":10000,"default":100,"title":"그림자 거리(m)","x-unit":"length"},
+      "enabled":{"type":"boolean","default":true,"title":"켜기"}
     }})J");
   add("camera", "카메라", "원근 카메라", R"J({
     "type":"object","additionalProperties":false,
@@ -1408,6 +1418,7 @@ void Editor::Impl::register_commands() {
   register_city_commands();
   register_render_commands();
   register_material_commands();
+  register_light_commands();
 }
 
 // ---------------- 도움말 글 ----------------

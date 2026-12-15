@@ -226,6 +226,7 @@ private:
   void draw_ai_overlay();
   void draw_assets();
   void draw_material();  // editor_ui_material.cpp
+  void draw_light();     // editor_ui_light.cpp
   void draw_perf();
   void draw_render();  // editor_ui_render.cpp
   void draw_city();
@@ -302,6 +303,7 @@ private:
   std::string material_sel_;   // 재질 패널에서 보는 재질
   int material_shape_ = 0;     // 미리보기 모양 (0 구, 1 상자, 2 평면)
   bool material_editing_ = false;
+  bool light_editing_ = false;  // 광원 패널에서 값을 끄는 중 (기록 하나)
   // 성능·셰이더
   std::vector<std::string> overlay_lines_;
   std::string shader_sel_, shader_buf_;
