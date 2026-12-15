@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/mesh.hpp"
 
 namespace prism::viewer {
 
@@ -21,6 +22,18 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
   return true;
 }
 
+bool NodeRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
+  gpu::PipelineDesc pd = scene::mesh_pipeline_desc(&shader);
+  pd.cull = gpu::CullMode::None;
+  const gpu::PipelineHandle p = device.create_pipeline(pd);
+  if (!p.id) {
+    if (error) *error = device.last_error();
+    return false;
+  }
+  pipeline_ = p;
+  return true;
+}
+
 void NodeRenderer::shutdown(gpu::Device& device) {
   for (auto& [name, s] : shapes_)
     if (s.vertices.id) device.destroy_buffer(s.vertices);
@@ -32,6 +45,9 @@ void NodeRenderer::shutdown(gpu::Device& device) {
 }
 
 const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::string& name) {
+  // 아직 못 읽은 메시 에셋은 상자로 그리고 기억하지 않는다 (나중에 폴더가 열리면 진짜 모양)
+  if (name.starts_with("asset:") && !shapes_.count(name) && !editor::mesh_store().resolve(name.substr(6)))
+    return shape(device, "box");
   auto it = shapes_.find(name);
   if (it != shapes_.end()) return it->second.vertices.id ? &it->second : nullptr;
   const editor::Primitive& p = editor::primitive(name);
@@ -40,9 +56,11 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
   for (size_t i = 0; i < p.positions.size(); ++i) {
     const DVec3 q = p.positions[i];
     const DVec3 n = i < p.normals.size() ? p.normals[i] : DVec3{0, 1, 0};
-    v.push_back({float(q.x), float(q.y), float(q.z), float(n.x), float(n.y), float(n.z), 1, 1, 1});
+    const DVec3 c = i < p.colors.size() ? p.colors[i] : DVec3{1, 1, 1};
+    v.push_back({float(q.x), float(q.y), float(q.z), float(n.x), float(n.y), float(n.z), float(c.x), float(c.y), float(c.z)});
   }
   Shape s;
+  s.vertex_colors = !p.colors.empty();
   if (!v.empty()) {
     s.vertices = device.create_buffer({v.size() * sizeof(scene::CityVertex), gpu::BufferUsage::Vertex},
                                       gpu::as_bytes(std::span<const scene::CityVertex>(v)));
@@ -92,7 +110,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     if (color && color->is_arr() && color->size() == 3)
       tint = {float((*color)[0].as_num()), float((*color)[1].as_num()), float((*color)[2].as_num()), 0.6f};
     u.tint = tint;
-    u.params = {float(mode), 1, 0, 0};
+    u.params = {float(mode), s->vertex_colors ? 0.0f : 1.0f, 0, 0};
     items.push_back({s, u});
   }
   if (items.empty()) return draws;

@@ -414,3 +414,63 @@ TEST_CASE("3D 뷰: 거리 재기와 3D 커서") {
   CHECK(near(f.ed.cursor.x, 1, 0.05));
   CHECK(near(f.ed.cursor.z, 1, 0.05));
 }
+
+TEST_CASE("3D 뷰 요소 편집: Tab으로 켜고, 점을 골라 끌거나 G·Y·숫자로 옮기고, 면을 떼어 낸다") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0);
+  f.select(a);
+  const auto v = f.vp->view();
+  f.move(v.x + v.w * 0.5f, v.y + v.h * 0.5f);
+  f.key(ImGuiKey_Tab);
+  CHECK(f.vp->elem_mode() == Viewport::ElemMode::Vertex);
+  CHECK(f.vp->elem_node() == a);
+  // 위 앞쪽 오른쪽 꼭짓점 (0.5, 1, 0.5)을 클릭
+  Json el = f.run("mesh.edit.elements", "{\"id\":" + std::to_string(a) + "}");
+  int corner = -1;
+  for (size_t i = 0; i < el["vertices"].size(); ++i)
+    if (near(el["vertices"][i][0].as_num(), 0.5) && near(el["vertices"][i][1].as_num(), 1) && near(el["vertices"][i][2].as_num(), 0.5))
+      corner = int(i);
+  CHECK(corner >= 0);
+  const ImVec2 p = f.screen({0.5, 1, 0.5});
+  f.click(p.x, p.y);
+  CHECK(f.vp->elem_selection().size() == 1 && *f.vp->elem_selection().begin() == uint32_t(corner));
+  // 노드 선택은 그대로 (요소 편집 중 클릭은 노드를 고르지 않는다)
+  CHECK(f.ed.selection().size() == 1 && f.ed.selection()[0] == a);
+  // G, Y, 2, Enter → 그 점만 2 m 위로
+  f.key(ImGuiKey_G);
+  CHECK(f.vp->elem_grabbing());
+  f.key(ImGuiKey_Y);
+  f.key(ImGuiKey_2);
+  f.key(ImGuiKey_Enter);
+  CHECK(!f.vp->elem_grabbing());
+  CHECK(near(prism::editor::node_world_bounds(f.ed.scene(), a).hi.y, 3, 1e-4));
+  f.run("edit.undo");
+  CHECK(near(prism::editor::node_world_bounds(f.ed.scene(), a).hi.y, 1, 1e-4));
+  // 끌어 옮기기: 놓으면 한 번에 하나의 기록
+  f.drag(p.x, p.y, p.x + 60, p.y - 40);
+  CHECK(prism::editor::node_world_bounds(f.ed.scene(), a).hi.y > 1.01 || prism::editor::node_world_bounds(f.ed.scene(), a).hi.x > 0.51);
+  f.run("edit.undo");
+  CHECK(near(prism::editor::node_world_bounds(f.ed.scene(), a).hi.y, 1, 1e-4));
+  // Delete는 요소 편집 중에 노드를 지우지 않는다
+  f.key(ImGuiKey_Delete);
+  CHECK(f.ed.scene().has(a));
+  // 면 모드: 윗면 가운데를 클릭해 떼어 내기 (명령으로)
+  f.key(ImGuiKey_3);
+  CHECK(f.vp->elem_mode() == Viewport::ElemMode::Face);
+  const ImVec2 top = f.screen({0.2, 1, 0.3});
+  f.click(top.x, top.y);
+  CHECK(f.vp->elem_selection().size() == 1);
+  // Ctrl+A 모두, Esc 고른 것 비우기, Tab 끄기
+  f.key(ImGuiKey_A, true);
+  CHECK(f.vp->elem_selection().size() == 12);
+  f.key(ImGuiKey_Escape);
+  CHECK(f.vp->elem_selection().empty());
+  f.key(ImGuiKey_Tab);
+  CHECK(f.vp->elem_mode() == Viewport::ElemMode::Off);
+  // 메시가 아니면 켜지지 않는다
+  const NodeId l = NodeId(f.run("scene.create", R"({"shape":"light"})")["id"].as_num());
+  f.select(l);
+  std::string error;
+  f.ed.run("view.elements", Json::parse(R"({"mode":"vertex"})"), "editor", &error);
+  CHECK(!error.empty());
+}

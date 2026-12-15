@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "prism/editor/editor.hpp"
+#include "prism/editor/prefab.hpp"
 #include "prism/ui/view_camera.hpp"
 
 namespace prism::ui {
@@ -33,6 +34,12 @@ struct FieldEvents {
   bool deactivated = false;  // 이 프레임에 입력을 놓음
 };
 FieldEvents schema_field(const char* label, const Json& schema, Json& value, bool mixed = false);
+// 파일 고르기 창: 앱이 채운다 (네이티브는 SDL 창, 웹은 <input type=file>로 받아 메모리 파일에 둔다).
+// save가 참이면 저장할 이름을 고른다. done(경로)은 나중에, 다른 스레드에서 불려도 된다. 고르지 않으면 빈 글.
+// 스키마에서 "x-widget":"file"인 글 칸 옆에 "찾기" 단추가 생긴다 ("x-save":true면 저장 창).
+using FileDialog = std::function<void(bool save, const std::string& current, std::function<void(std::string)> done)>;
+void set_file_dialog(FileDialog dialog);
+bool has_file_dialog();
 // 객체 스키마의 모든 칸 (명령 인자 폼, 설정)
 bool schema_form(const Json& schema, Json& value, std::map<std::string, std::vector<editor::SchemaIssue>>* issues = nullptr);
 
@@ -56,6 +63,8 @@ public:
   std::function<bool(const std::string& key)> key_filter;
   // 3D 뷰가 오른쪽 버튼을 쓰는 중이면 참 (오른쪽 클릭 메뉴를 열지 않는다)
   std::function<bool()> busy;
+  // 화면 점 아래의 3D 점 (에셋을 3D 뷰에 끌어 놓을 때). 앱이 채운다.
+  std::function<std::optional<DVec3>(float sx, float sy)> surface_at;
   // 에디터 좌표 (0,0,0)의 월드 자리: 인스펙터의 셀 번호·월드 좌표 줄에 쓴다
   DVec3 world_origin{0, 0, 0};
 
@@ -126,7 +135,30 @@ public:
   bool recovery_prompt() const { return recovery_prompt_; }
   // 저장 폴더가 늦게 열렸을 때(웹의 IndexedDB): 설정의 배치를 다시 읽고 복구할 작업을 다시 묻는다.
   void storage_ready();
+  // 명령 인자 폼을 연다 (args로 칸을 미리 채운다)
+  void open_form(const std::string& command, const Json& args);
+  // 파일을 화면에 끌어 놓았다: 모델이면 가져오기(설정의 import_ask면 폼을 먼저), 씬 파일이면 열기.
+  // point는 놓은 자리의 3D 점(3D 뷰 밖이면 없음).
+  void drop_file(const std::string& path, const std::optional<DVec3>& point);
   void answer_recovery(int choice);
+
+  // --- 에셋 브라우저 (editor_ui_assets.cpp) ---
+  // 에셋을 3D 뷰에 끌어 놓은 것과 같은 길: point가 있으면 그 자리 바닥에 놓는다
+  bool drop_asset(const std::string& id, const std::optional<DVec3>& point);
+  // 지금 보이는 목록 (asset.list 결과: items, folders, root). 바뀐 것이 있으면 다시 읽는다.
+  const Json& asset_items();
+  void refresh_assets();
+  void set_asset_query(std::string q) { asset_query_ = std::move(q); assets_dirty_ = true; }
+  void set_asset_folder(std::string f) { asset_folder_ = std::move(f); assets_dirty_ = true; }  // "*"는 모두
+  size_t asset_thumbs() const { return asset_thumbs_.size(); }
+  // 에셋 타일을 끌고 있다 (놓으면 3D 뷰 위일 때 그 자리에 놓는다)
+  void begin_asset_drag(std::string id) { asset_drag_ = std::move(id); }
+  // 3D 뷰 구석 통계 (설정 stats_overlay가 켜졌을 때 지난 프레임에 그린 줄)
+  const std::vector<std::string>& overlay_lines() const { return overlay_lines_; }
+  // 셰이더 패널에서 고른 셰이더와 고치는 원문
+  const std::string& shader_selected() const { return shader_sel_; }
+  void select_shader(const std::string& name);
+  std::string& shader_text() { return shader_buf_; }
 
   // 테스트가 보는 상태
   bool palette_open() const { return palette_open_; }
@@ -178,6 +210,13 @@ private:
   void draw_context_menu();
   void draw_toasts();
   void draw_ai_overlay();
+  void draw_assets();
+  void draw_perf();
+  void draw_frame_graph(float height);
+  void draw_shaders();
+  void draw_view_overlay();
+  void finish_asset_drag();
+  const editor::Thumb* asset_thumb(const std::string& id, const std::string& kind, int* budget);
   bool command_item(const std::string& name, const char* label = nullptr, bool menu = true);
   void tooltip_for(const std::string& command);
   void select_node(NodeId id, bool add = false);
@@ -225,6 +264,22 @@ private:
   Json layers_cache_;
   const void* layers_scene_ = nullptr;
   uint64_t layers_rev_ = ~uint64_t(0);
+  // 에셋 브라우저
+  Json assets_;
+  bool assets_dirty_ = true;
+  uint64_t assets_rev_ = ~uint64_t(0);
+  std::string asset_query_, asset_folder_ = "*", new_folder_;
+  int asset_kind_ = 0;  // 0 모두, 1 메시, 2 프리팹
+  // 성능·셰이더
+  std::vector<std::string> overlay_lines_;
+  std::string shader_sel_, shader_buf_;
+  uint64_t shader_buf_rev_ = ~uint64_t(0);
+  bool shader_dirty_ = false;
+  std::map<std::string, editor::Thumb> asset_thumbs_;
+  std::string asset_drag_;
+  std::string asset_rename_id_, asset_rename_;
+  Json asset_usages_;
+  bool asset_usages_open_ = false;
   // 파일
   bool recovery_prompt_ = false, recovery_checked_ = false;
 

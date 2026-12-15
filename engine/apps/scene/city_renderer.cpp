@@ -11,9 +11,9 @@
 
 namespace prism::scene {
 
-gpu::PipelineDesc mesh_pipeline_desc() {
+gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader) {
   gpu::PipelineDesc pd;
-  pd.shader = &shaders::mesh;
+  pd.shader = shader ? shader : &shaders::mesh;
   pd.vertex.stride = sizeof(CityVertex);
   pd.vertex.attribute_count = 3;
   pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x3, offsetof(CityVertex, px)};
@@ -28,6 +28,16 @@ gpu::PipelineDesc mesh_pipeline_desc() {
 namespace {
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
 }  // namespace
+
+bool CityRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
+  const gpu::PipelineHandle p = device.create_pipeline(mesh_pipeline_desc(&shader));
+  if (!p.id) {
+    if (error) *error = device.last_error();
+    return false;
+  }
+  pipeline_ = p;  // 앞의 파이프라인은 장치가 끝날 때 함께 지운다
+  return true;
+}
 
 Camera OrbitCamera::camera() const {
   const double cp = std::cos(pitch * kDeg), sp = std::sin(pitch * kDeg);

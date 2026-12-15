@@ -40,6 +40,15 @@ add_library(prism_editor STATIC
   src/editor/schema.cpp
   src/editor/scene.cpp
   src/editor/geometry.cpp
+  src/editor/mesh.cpp
+  src/editor/prefab.cpp
+  src/editor/mesh_io.cpp
+  src/editor/editor_asset_commands.cpp
+  src/editor/editor_mesh_commands.cpp
+  src/editor/editor_layout_commands.cpp
+  src/editor/editor_library_commands.cpp
+  src/editor/editor_perf_commands.cpp
+  src/editor/shader_live.cpp
   src/editor/editor.cpp
   src/editor/editor_commands.cpp
   src/editor/editor_transform_commands.cpp
@@ -51,6 +60,11 @@ target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inclu
 target_link_libraries(prism_editor PUBLIC prism_kernel prism_city PRIVATE prism_warnings)
 if(NOT EMSCRIPTEN AND NOT WIN32)
   target_compile_definitions(prism_editor PRIVATE PRISM_HAS_DLOPEN=1)
+endif()
+# 셰이더 고쳐 보기(shader_live.cpp)가 쓰는 naga: 빌드가 찾은 것 (없으면 PATH의 naga)
+if(NOT EMSCRIPTEN AND PRISM_NAGA)
+  file(TO_CMAKE_PATH "${PRISM_NAGA}" PRISM_NAGA_CMAKE_PATH)
+  target_compile_definitions(prism_editor PRIVATE "PRISM_NAGA_PATH=\"${PRISM_NAGA_CMAKE_PATH}\"")
 endif()
 
 # GPU 층 (RHI). 헤더만 담은 API 타깃과 백엔드 구현.
@@ -86,7 +100,10 @@ add_library(prism_ui STATIC
   src/ui/editor_ui.cpp
   src/ui/editor_ui_layout.cpp
   src/ui/editor_ui_outliner.cpp
-  src/ui/viewport.cpp)
+  src/ui/editor_ui_assets.cpp
+  src/ui/editor_ui_perf.cpp
+  src/ui/viewport.cpp
+  src/ui/viewport_elements.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)
 

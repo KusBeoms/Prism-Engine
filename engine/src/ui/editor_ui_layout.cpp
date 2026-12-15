@@ -51,6 +51,76 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"도시", "City"},
       {"조명", "Lighting"},
       {"새 씬...", "New scene..."},
+      {"상자", "Box"},
+      {"구", "Sphere"},
+      {"원기둥", "Cylinder"},
+      {"판", "Plane"},
+      {"원뿔", "Cone"},
+      {"계단", "Stairs"},
+      {"경사로", "Ramp"},
+      {"회색 블록", "Gray block"},
+      {"광원", "Light"},
+      {"카메라", "Camera"},
+      {"파일에서 가져오기...", "Import from file..."},
+      {"메시", "Mesh"},
+      {"요소 편집 (점·선·면)", "Edit elements (vertex, edge, face)"},
+      {"떨어진 덩어리로 나누기", "Separate loose parts"},
+      {"재질별로 나누기", "Separate by material"},
+      {"하나로 합치기", "Merge into one"},
+      {"합친 것 풀기", "Unmerge"},
+      {"셀·재질로 묶기...", "Batch by cell and material..."},
+      {"법선 뒤집기", "Flip normals"},
+      {"메시 정보", "Mesh info"},
+      {"곡선", "Curve"},
+      {"배치", "Arrange"},
+      {"오토 레이아웃으로 묶기", "Group as auto layout"},
+      {"배열 만들기", "Make array"},
+      {"줄로 복제...", "Linear array..."},
+      {"격자로 복제...", "Grid array..."},
+      {"둥글게 복제...", "Radial array..."},
+      {"곡선 따라 놓기...", "Along curve..."},
+      {"영역에 흩뿌리기...", "Scatter in area..."},
+      {"배열 다시 만들기", "Rebuild array"},
+      {"규칙 굽기 (보통 노드로)", "Bake rule (plain nodes)"},
+      {"맞추기", "Align"},
+      {"작은 쪽", "min"},
+      {"가운데", "center"},
+      {"큰 쪽", "max"},
+      {"자세히...", "More..."},
+      {"간격 똑같이", "Distribute"},
+      {" 축", " axis"},
+      {"간격을 숫자로...", "Exact gap..."},
+      {"거울 복사", "Mirror copy"},
+      {"같은 자리 교체...", "Replace in place..."},
+      {"프리팹", "Prefab"}, {"고른 것을 프리팹으로...", "Make prefab from selection..."}, {"원본에 반영", "Apply to prefab"},
+      {"원본대로 되돌리기", "Revert to prefab"}, {"프리팹 풀기", "Unpack prefab"}, {"에셋 브라우저", "Asset browser"},
+      {"에셋", "Assets"}, {"찾기", "Search"}, {"모두", "All"}, {"새 폴더", "New folder"},
+      {"새로 고침", "Refresh"}, {"프리팹 만들기", "Make prefab"}, {"폴더 이름", "Folder name"},
+      {"작업 폴더가 없어 메모리 안의 에셋만 보임", "No work folder: showing in-memory assets only"},
+      {"모든 에셋", "All assets"}, {"(맨 위)", "(top)"}, {"가운데에 놓기", "Place at center"},
+      {"폴더로 옮기기", "Move to folder"}, {"쓰는 곳 찾기", "Find usages"},
+      {"삼각형", "triangles"}, {"노드", "nodes"},
+      {"에셋이 없음. 모델을 가져오거나 고른 것을 프리팹으로 만든다", "No assets. Import a model or make a prefab from the selection"},
+      {"바꾸기", "Rename"}, {"취소", "Cancel"}, {"쓰는 곳", "Used by"}, {"프리팹 안", "Inside prefab"},
+      {"쓰는 곳이 없음", "Not used anywhere"}, {"프리팹 복사본", "Prefab instance"}, {"덮어쓴 칸", "overrides"},
+      {"원본대로", "Revert all"}, {"풀기", "Unpack"}, {"프리팹 원본을 찾지 못함", "Prefab source not found"},
+      {"원본 값으로", "Revert to prefab value"},
+      {"성능", "Performance"}, {"셰이더", "Shaders"}, {"셰이더 오류", "shader error"}, {"예산", "Budget"}, {" · 예산을 넘음", " · over budget"},
+      {"아직 그린 프레임이 없음", "No frames drawn yet"}, {"평균", "avg"}, {"최대", "max"},
+      {"예산을 넘은 프레임", "frames over budget"}, {"예산(ms)", "Budget (ms)"},
+      {"3D 뷰에 통계 겹쳐 보이기", "Show stats over the 3D view"}, {"그리기 호출", "Draw calls"}, {"정점", "Vertices"},
+      {"노드 (그림/모두)", "Nodes (drawn/all)"}, {"3D 뷰 크기", "3D view size"}, {"그리기", "draws"},
+      {"등록된 셰이더가 없음", "No shaders registered"}, {"컴파일", "Compiler"}, {"WGSL 그대로 (웹)", "WGSL as is (web)"},
+      {"오류", "error"}, {"고친 판", "edited"}, {"검사 중", "checking"}, {"빌드 판", "built-in"}, {"줄", " line"},
+      {"칸", " col"}, {"이 파일을 다른 편집기로 고쳐도 저장하면 바로 다시 불러온다",
+                     "You can edit this file in another editor too; saving reloads it at once"},
+      {"작업 폴더가 없어 고친 셰이더를 둘 곳이 없음", "No work folder to keep edited shaders"},
+      {"저장하고 다시 불러오기", "Save and reload"}, {"파일에서 다시 읽기", "Reload from file"},
+      {"빌드 판으로 되돌리기", "Revert to built-in"}, {"저장 안 됨", "Unsaved"},
+      {"앞의 판으로 그리는 중. 눌러서 고치기", "Drawing with the previous version. Click to fix"},
+      {"프리팹 원본과 다르게 바꾼 칸. 오른쪽 클릭으로 원본 값으로 되돌린다", "Overridden from the prefab. Right-click to revert"},
+      {"내보내기...", "Export..."},
+      {"가져오기...", "Import..."},
       {"열기...", "Open..."},
       {"저장", "Save"},
       {"다른 이름으로 저장...", "Save as..."},
@@ -163,6 +233,9 @@ void EditorUi::register_panels() {
   add_panel({"mcp", "MCP", {"mcp"}, "", "", [this] { draw_mcp(); }});
   add_panel({"plugins", "플러그인", {"plugin"}, "", "", [this] { draw_plugins(); }});
   add_panel({"help", "도움말", {"help"}, "", "", [this] { draw_help(); }});
+  add_panel({"assets", "에셋", {"asset"}, "", "", [this] { draw_assets(); }});
+  add_panel({"perf", "성능", {"view"}, "", "", [this] { draw_perf(); }});
+  add_panel({"shaders", "셰이더", {"shader"}, "", "", [this] { draw_shaders(); }});
   add_panel({"settings", "설정", {"settings", "ui", "view"}, "", "", [this] { draw_settings(); }});
 }
 
@@ -329,7 +402,7 @@ Json EditorUi::builtin_layout(std::string_view name) {
   if (name == "도시") {
     l.set("left", str_list({"outliner"}));
     l.set("right", str_list({"inspector", "plugins"}));
-    l.set("bottom", str_list({"log", "history", "mcp", "help", "settings"}));
+    l.set("bottom", str_list({"log", "assets", "history", "perf", "mcp", "help", "settings"}));
     l.set("left_w", 300.0);
     l.set("right_w", 360.0);
     l.set("bottom_h", 200.0);
@@ -343,7 +416,7 @@ Json EditorUi::builtin_layout(std::string_view name) {
   } else if (name == "편집") {
     l.set("left", str_list({"outliner"}));
     l.set("right", str_list({"inspector"}));
-    l.set("bottom", str_list({"history", "log", "mcp", "plugins", "help", "settings"}));
+    l.set("bottom", str_list({"history", "log", "assets", "perf", "mcp", "plugins", "help", "settings"}));
     l.set("left_w", 250.0);
     l.set("right_w", 330.0);
     l.set("bottom_h", 230.0);
@@ -758,6 +831,9 @@ void EditorUi::draw_file_menu() {
   command_item("file.save", tr("저장"));
   command_item("file.save.as", tr("다른 이름으로 저장..."));
   command_item("scene.clone", tr("씬 복제"));
+  ImGui::Separator();
+  command_item("file.import", tr("가져오기..."));
+  command_item("file.export", tr("내보내기..."));
   ImGui::Separator();
   command_item("file.autosave", tr("지금 자동 저장"));
   if (ed_.recovery_available()) command_item("file.recover", tr("지난 작업 복구"));

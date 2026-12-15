@@ -24,7 +24,8 @@ struct MeshUniforms {
 static_assert(sizeof(MeshUniforms) == 176 && sizeof(MeshUniforms) <= gpu::kUniformAlign);
 
 // 위치·법선·색(float 3개씩) 정점을 쓰는 메시 파이프라인(뒷면 컬링, reverse-Z 깊이)
-gpu::PipelineDesc mesh_pipeline_desc();
+// shader가 nullptr이면 빌드에 넣은 mesh 셰이더
+gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader = nullptr);
 
 // 도시가 놓이는 월드 위치. 원점에서 4000 km 떨어져 있다(카메라 상대 렌더링 검사).
 inline const DVec3 kCityBase{4'000'000.0, 0.0, -4'000'000.0};
@@ -65,6 +66,8 @@ public:
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width, uint32_t height,
             const Camera& camera, const CityDrawOptions& options = {}, std::span<const gpu::Draw> extra = {});
   const CityMesh& mesh() const { return mesh_; }
+  // 셰이더를 바꾼다 (셰이더 고쳐 보기). 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
+  bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
 
 private:
   CityMesh mesh_;

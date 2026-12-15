@@ -15,12 +15,21 @@
 #include <sstream>
 
 #include "editor_impl.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
 
 namespace prism::editor {
 namespace fs = std::filesystem;
 namespace {
+// 같은 파일인가: 윈도우의 \\ 와 / 차이, ./ 같은 꼴을 맞춰 본다.
+bool same_file(const std::string& a, const std::string& b) {
+  if (a == b) return true;
+  std::error_code ec;
+  if (std::filesystem::equivalent(a, b, ec) && !ec) return true;
+  return std::filesystem::path(a).lexically_normal().generic_string() ==
+         std::filesystem::path(b).lexically_normal().generic_string();
+}
 
 using Out = Editor::Impl::Out;
 Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
@@ -189,6 +198,7 @@ uint64_t Editor::Impl::scene_hash(const std::string& name) {
 void Editor::set_data_dir(std::string dir) {
   impl_->data_dir = std::move(dir);
   impl_->recovery = false;
+  shaders_->set_dir(impl_->data_dir.empty() ? std::string() : (fs::path(impl_->data_dir) / "shaders").string());
   if (impl_->data_dir.empty()) return;
   std::error_code ec;
   fs::create_directories(fs::path(impl_->data_dir) / "recovery", ec);
@@ -225,6 +235,7 @@ void Editor::use_data_dir(const std::string& dir) {
   fs::create_directories(dir, ec);
   set_settings_path((fs::path(dir) / "settings.json").string());
   set_data_dir(dir);
+  mesh_store().add_folder((fs::path(dir) / "assets").string());
 }
 bool Editor::recovery_available() const { return impl_->recovery; }
 
@@ -381,6 +392,7 @@ void Editor::Impl::register_file_commands() {
     Json r;
     std::string error = save_to(name, path, &r);
     if (!error.empty()) return err(error);
+    store_assets_near(name, path);
     // 저장했으면 복구 파일은 필요 없다 (다른 씬도 다 저장됐을 때)
     bool any = false;
     for (auto& n : E.scene_order_) any = any || E.scene_dirty(n);
@@ -412,7 +424,7 @@ void Editor::Impl::register_file_commands() {
         const std::string path = a.str("path");
         // 이미 연 파일이면 그 씬으로
         for (auto& [name, f] : files)
-          if (f.path == path && E.scene(name)) {
+          if (same_file(f.path, path) && E.scene(name)) {
             E.active_ = name;
             E.selection_.clear();
             Json r = Json::object();
@@ -420,6 +432,7 @@ void Editor::Impl::register_file_commands() {
             r.set("already_open", true);
             return ok(std::move(r));
           }
+        use_assets_near(path);
         Json scene;
         int from = 0;
         std::string error, text;

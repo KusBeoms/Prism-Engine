@@ -1,0 +1,289 @@
+// 에셋 브라우저 패널: 왼쪽 폴더 나무, 위에 찾기·종류, 가운데 미리보기 그림 타일.
+// 타일을 3D 뷰로 끌어 놓으면 그 자리 바닥에 놓고(asset.place), 폴더에 놓으면 옮긴다(asset.move).
+// 오른쪽 클릭: 놓기, 이름 바꾸기, 폴더로 옮기기, 쓰는 곳 찾기. 모든 동작은 에디터 명령을 부른다.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <utility>
+
+#include "prism/editor/mesh.hpp"
+#include "prism/editor/prefab.hpp"
+#include "prism/ui/editor_ui.hpp"
+#include "ui_common.hpp"
+
+namespace prism::ui {
+
+using namespace uc;
+
+namespace {
+constexpr float kTile = 92.0f;
+constexpr const char* kPayload = "PRISM_ASSET";
+}  // namespace
+
+void EditorUi::refresh_assets() { assets_dirty_ = true; }
+
+const Json& EditorUi::asset_items() {
+  const uint64_t rev = editor::mesh_store().revision() * 1000003u + editor::prefab_store().revision();
+  if (assets_dirty_ || rev != assets_rev_) {
+    Json a = Json::object();
+    a.set("kind", asset_kind_ == 1 ? "mesh" : asset_kind_ == 2 ? "prefab" : "all");
+    a.set("query", asset_query_);
+    if (asset_folder_ != "*") a.set("folder", asset_folder_);
+    Json r = ed_.run("asset.list", a);
+    assets_ = r.is_obj() ? r : Json::object();
+    assets_dirty_ = false;
+    // 목록을 읽으며 폴더를 다시 훑어 번호가 바뀌었다: 읽은 뒤의 번호를 기억한다
+    assets_rev_ = editor::mesh_store().revision() * 1000003u + editor::prefab_store().revision();
+  }
+  return assets_;
+}
+
+bool EditorUi::drop_asset(const std::string& id, const std::optional<DVec3>& point) {
+  Json a = Json::object();
+  a.set("id", id);
+  if (point) {
+    const double v[3] = {point->x, point->y, point->z};
+    a.set("position", Json::numbers(std::begin(v), std::end(v)));
+  }
+  return !run("asset.place", a).is_null();
+}
+
+void EditorUi::finish_asset_drag() {
+  if (asset_drag_.empty() || ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
+  const ImGuiIO& io = ImGui::GetIO();
+  const std::string id = std::exchange(asset_drag_, {});
+  if (!view_.contains(io.MousePos.x, io.MousePos.y) || ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) return;
+  std::optional<DVec3> at;
+  if (surface_at) at = surface_at(io.MousePos.x, io.MousePos.y);
+  drop_asset(id, at);
+}
+
+const editor::Thumb* EditorUi::asset_thumb(const std::string& id, const std::string& kind, int* budget) {
+  if (auto it = asset_thumbs_.find(id); it != asset_thumbs_.end()) return &it->second;
+  if (*budget <= 0) return nullptr;  // 한 프레임에 몇 개만 만든다
+  --*budget;
+  editor::MeshData mesh;
+  if (kind == "mesh") {
+    if (const editor::MeshAsset* m = editor::mesh_store().resolve(id)) mesh = m->data;
+  } else if (const editor::Prefab* p = editor::prefab_store().resolve(id)) {
+    editor::tree_mesh(p->tree, &mesh);
+  }
+  return &(asset_thumbs_[id] = editor::make_thumb(mesh, 1500));
+}
+
+void EditorUi::draw_assets() {
+  const Json& list = asset_items();
+  // 위: 찾기·종류·새 폴더
+  ImGui::SetNextItemWidth(180);
+  if (input_string("##asset_query", &asset_query_, 0, tr("찾기"))) assets_dirty_ = true;
+  ImGui::SameLine();
+  const char* kinds[] = {tr("모두"), tr("메시"), tr("프리팹")};
+  ImGui::SetNextItemWidth(90);
+  if (ImGui::Combo("##asset_kind", &asset_kind_, kinds, 3)) assets_dirty_ = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton(tr("새 폴더"))) ImGui::OpenPopup("##new_folder");
+  ImGui::SameLine();
+  if (ImGui::SmallButton(tr("새로 고침"))) assets_dirty_ = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton(tr("프리팹 만들기"))) invoke("prefab.create");
+  if (ImGui::BeginPopup("##new_folder")) {
+    ImGui::SetNextItemWidth(200);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = input_string("##folder_name", &new_folder_, ImGuiInputTextFlags_EnterReturnsTrue, tr("폴더 이름"));
+    if ((enter || ImGui::Button(tr("만들기"))) && !new_folder_.empty()) {
+      Json a = Json::object();
+      a.set("path", asset_folder_ == "*" || asset_folder_.empty() ? new_folder_ : asset_folder_ + "/" + new_folder_);
+      run("asset.folder.create", a);
+      new_folder_.clear();
+      assets_dirty_ = true;
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+  if (list.str("root").empty())
+    ImGui::TextColored(kDim, "%s", tr("작업 폴더가 없어 메모리 안의 에셋만 보임"));
+
+  // 왼쪽: 폴더 나무
+  const float avail_h = ImGui::GetContentRegionAvail().y;
+  ImGui::BeginChild("##asset_folders", {150, avail_h}, kChildBorder);
+  auto folder_row = [&](const std::string& path, const std::string& label, int depth) {
+    ImGui::PushID(path.c_str());
+    ImGui::Indent(float(depth) * 10.0f + 0.001f);
+    if (ImGui::Selectable(label.c_str(), asset_folder_ == path)) {
+      asset_folder_ = path;
+      assets_dirty_ = true;
+    }
+    // 타일을 폴더에 놓으면 옮긴다
+    if (ImGui::BeginDragDropTarget()) {
+      if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(kPayload)) {
+        Json a = Json::object();
+        a.set("id", std::string(static_cast<const char*>(pl->Data), size_t(pl->DataSize)));
+        a.set("folder", path == "*" ? std::string() : path);
+        run("asset.move", a);
+        asset_drag_.clear();
+        assets_dirty_ = true;
+      }
+      ImGui::EndDragDropTarget();
+    }
+    ImGui::Unindent(float(depth) * 10.0f + 0.001f);
+    ImGui::PopID();
+  };
+  folder_row("*", tr("모든 에셋"), 0);
+  for (auto& f : items(list["folders"])) {
+    const std::string path = f.as_str();
+    if (path.empty()) {
+      folder_row("", tr("(맨 위)"), 0);
+      continue;
+    }
+    if (path.front() == '/' || (path.size() > 1 && path[1] == ':')) continue;  // 에셋 폴더 밖
+    const int depth = int(std::count(path.begin(), path.end(), '/')) + 1;
+    const size_t cut = path.rfind('/');
+    folder_row(path, cut == std::string::npos ? path : path.substr(cut + 1), depth);
+  }
+  ImGui::EndChild();
+  ImGui::SameLine();
+
+  // 가운데: 타일
+  ImGui::BeginChild("##asset_tiles", {0, avail_h});
+  const float width = ImGui::GetContentRegionAvail().x;
+  const int cols = std::max(1, int(width / (kTile + 8.0f)));
+  int budget = 3;
+  int col = 0;
+  std::string menu_id;
+  for (auto& it : items(list["items"])) {
+    const std::string id = it.str("id"), kind = it.str("kind"), name = it.str("name");
+    ImGui::PushID(id.c_str());
+    if (col > 0) ImGui::SameLine();
+    ImGui::BeginGroup();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##tile", {kTile, kTile});
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) drop_asset(id, std::nullopt);
+    if (ImGui::BeginDragDropSource()) {
+      ImGui::SetDragDropPayload(kPayload, id.data(), id.size());
+      asset_drag_ = id;
+      ImGui::TextUnformatted(name.c_str());
+      ImGui::EndDragDropSource();
+    }
+    if (ImGui::BeginPopupContextItem("##asset_menu")) {
+      menu_id = id;
+      if (ImGui::MenuItem(tr("가운데에 놓기"))) drop_asset(id, std::nullopt);
+      if (ImGui::MenuItem(tr("이름 바꾸기"))) {
+        asset_rename_id_ = id;
+        asset_rename_ = name;
+      }
+      if (ImGui::BeginMenu(tr("폴더로 옮기기"))) {
+        for (auto& f : items(list["folders"])) {
+          const std::string path = f.as_str();
+          if (!path.empty() && (path.front() == '/' || (path.size() > 1 && path[1] == ':'))) continue;
+          if (ImGui::MenuItem(path.empty() ? tr("(맨 위)") : path.c_str(), nullptr, it.str("folder") == path)) {
+            Json a = Json::object();
+            a.set("id", id);
+            a.set("folder", path);
+            run("asset.move", a);
+            assets_dirty_ = true;
+          }
+        }
+        ImGui::EndMenu();
+      }
+      if (ImGui::MenuItem(tr("쓰는 곳 찾기"))) {
+        Json a = Json::object();
+        a.set("id", id);
+        asset_usages_ = run("asset.usages", a);
+        asset_usages_.set("name", name);
+        asset_usages_open_ = true;
+      }
+      ImGui::EndPopup();
+    }
+    // 그림
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 bg = ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
+    dl->AddRectFilled(p0, {p0.x + kTile, p0.y + kTile}, bg, 4.0f);
+    if (const editor::Thumb* t = asset_thumb(id, kind, &budget)) {
+      const size_t n = t->rgba.size();
+      const float pad = 6.0f, s = kTile - pad * 2;
+      for (size_t i = 0; i < n; ++i) {
+        const float* q = &t->xy[i * 6];
+        dl->AddTriangleFilled({p0.x + pad + q[0] * s, p0.y + pad + q[1] * s}, {p0.x + pad + q[2] * s, p0.y + pad + q[3] * s},
+                              {p0.x + pad + q[4] * s, p0.y + pad + q[5] * s}, t->rgba[i]);
+      }
+    }
+    if (kind == "prefab") dl->AddText({p0.x + 4, p0.y + 2}, ImGui::GetColorU32(kAi), "P");
+    // 이름 (잘라서)
+    std::string label = name;
+    while (label.size() > 1 && ImGui::CalcTextSize(label.c_str()).x > kTile) {
+      label.pop_back();
+      while (!label.empty() && (static_cast<unsigned char>(label.back()) & 0xC0) == 0x80) label.pop_back();
+      if (!label.empty()) label.pop_back();
+    }
+    ImGui::TextUnformatted(label.c_str());
+    ImGui::EndGroup();
+    if (hovered) {
+      if (kind == "mesh")
+        ImGui::SetTooltip("%s\n%s · %s %d\n%s", name.c_str(), tr("메시"), tr("삼각형"), int(it.num("triangles", 0)),
+                          it.str("path").c_str());
+      else
+        ImGui::SetTooltip("%s\n%s · %s %d\n%s", name.c_str(), tr("프리팹"), tr("노드"), int(it.num("nodes", 0)),
+                          it.str("path").c_str());
+    }
+    ImGui::PopID();
+    col = (col + 1) % cols;
+  }
+  if (items(list["items"]).empty()) ImGui::TextColored(kDim, "%s", tr("에셋이 없음. 모델을 가져오거나 고른 것을 프리팹으로 만든다"));
+  ImGui::EndChild();
+
+  // 이름 바꾸기 창
+  if (!asset_rename_id_.empty()) ImGui::OpenPopup("##asset_rename");
+  if (ImGui::BeginPopup("##asset_rename")) {
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(220);
+    const bool enter = input_string("##asset_new_name", &asset_rename_, ImGuiInputTextFlags_EnterReturnsTrue);
+    if ((enter || ImGui::Button(tr("바꾸기"))) && !asset_rename_.empty()) {
+      Json a = Json::object();
+      a.set("id", asset_rename_id_);
+      a.set("name", asset_rename_);
+      run("asset.rename", a);
+      asset_rename_id_.clear();
+      assets_dirty_ = true;
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(tr("취소"))) {
+      asset_rename_id_.clear();
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  } else {
+    asset_rename_id_.clear();
+  }
+
+  // 쓰는 곳
+  if (asset_usages_open_) {
+    ImGui::OpenPopup("##asset_usages");
+    asset_usages_open_ = false;
+  }
+  if (ImGui::BeginPopup("##asset_usages")) {
+    ImGui::Text("%s: %s", tr("쓰는 곳"), asset_usages_.str("name").c_str());
+    ImGui::Separator();
+    const std::string here = ed_.active_scene();
+    for (auto& u : items(asset_usages_["nodes"])) {
+      const std::string label = u.str("scene") + " / " + u.str("name");
+      if (ImGui::Selectable(label.c_str())) {
+        if (u.str("scene") != here) {
+          Json a = Json::object();
+          a.set("name", u.str("scene"));
+          run("scene.open", a);
+        }
+        select_node(NodeId(u.num("id", 0)));
+        scroll_to_ = NodeId(u.num("id", 0));
+      }
+    }
+    for (auto& p : items(asset_usages_["prefabs"]))
+      ImGui::TextColored(kAi, "%s: %s", tr("프리팹 안"), p.str("name").c_str());
+    if (items(asset_usages_["nodes"]).empty() && items(asset_usages_["prefabs"]).empty())
+      ImGui::TextColored(kDim, "%s", tr("쓰는 곳이 없음"));
+    ImGui::EndPopup();
+  }
+}
+
+}  // namespace prism::ui

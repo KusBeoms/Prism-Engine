@@ -14,6 +14,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -135,6 +138,8 @@ EM_JS(void, sync_storage, (), {
   });
 });
 
+void flush_downloads();
+
 EM_BOOL frame(double, void*) {
   App& a = *g_app;
   if (a.stopped) return EM_FALSE;
@@ -156,7 +161,7 @@ EM_BOOL frame(double, void*) {
   const double now = emscripten_get_now();
   const float dt = a.last_ms > 0 ? float((now - a.last_ms) / 1000.0) : 1.0f / 60.0f;
   a.last_ms = now;
-  a.editor.view().frame_ms = double(dt) * 1000.0;
+  a.editor.record_frame(double(dt) * 1000.0);
   a.dpr = float(dpr);
   a.view->begin_frame(float(css_w), float(css_h), float(dpr), dt);
   a.view->draw_scene(a.targets);
@@ -176,6 +181,7 @@ EM_BOOL frame(double, void*) {
   a.state.height = a.targets.height;
   ++a.state.frames;
   a.kernel.frame();
+  flush_downloads();
   if (a.storage && now - a.synced_ms > 10000.0) {  // 설정·자동 저장을 10초마다 IndexedDB에 남긴다
     a.synced_ms = now;
     sync_storage();
@@ -187,11 +193,11 @@ EM_BOOL frame(double, void*) {
   return EM_TRUE;
 }
 
-// MEMFS의 파일을 브라우저 내려받기로 넘긴다 (화면 저장 PNG)
+// MEMFS의 파일을 브라우저 내려받기로 넘긴다 (화면 저장 PNG, 내보낸 모델)
 EM_JS(void, download_file, (const char* path_ptr), {
   const path = UTF8ToString(path_ptr);
   const data = FS.readFile(path);
-  const blob = new Blob([data], {type : 'image/png'});
+  const blob = new Blob([data], {type : path.endsWith('.png') ? 'image/png' : 'application/octet-stream'});
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -201,6 +207,81 @@ EM_JS(void, download_file, (const char* path_ptr), {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+
+// 끌어 놓은 파일과 "찾기"로 고른 파일은 /upload에 쓴다 (OBJ와 .mtl·그림처럼 여러 개를 같이 놓아도 된다).
+// 모델·씬 파일마다 prism_drop_file(경로, x, y)을 부른다.
+EM_JS(void, install_file_input, (), {
+  const canvas = document.querySelector('#canvas');
+  if (!canvas) return;
+  const save = async (files) => {
+    try { FS.mkdir('/upload'); } catch (e) {}
+    const paths = [];
+    for (const f of files) {
+      const p = '/upload/' + f.name.split('/').join('_');
+      FS.writeFile(p, new Uint8Array(await f.arrayBuffer()));
+      paths.push(p);
+    }
+    return paths;
+  };
+  const main = (p) => ['.gltf', '.glb', '.obj', '.stl', '.ply', '.pscene'].some((x) => p.toLowerCase().endsWith(x));
+  Module.prismSaveFiles = save;
+  Module.prismMainFile = main;
+  canvas.addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+  canvas.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    if (!e.dataTransfer) return;
+    const x = e.clientX, y = e.clientY;
+    const paths = await save(Array.from(e.dataTransfer.files));
+    for (const p of paths.filter(main)) {
+      const ptr = stringToNewUTF8(p);
+      Module['_prism_drop_file'](ptr, x, y);
+      _free(ptr);
+    }
+  });
+});
+
+// "찾기": 열기는 <input type=file>로 받아 /upload에 쓰고, 저장은 이름만 물어 /downloads 아래 경로를 준다
+// (그 폴더에 파일이 생기면 내려받기로 넘긴다).
+EM_JS(void, pick_file_js, (int token, int save, const char* current_ptr), {
+  const current = UTF8ToString(current_ptr);
+  const answer = (path) => {
+    const ptr = stringToNewUTF8(path);
+    Module['_prism_file_picked'](token, ptr);
+    _free(ptr);
+  };
+  if (save) {
+    const base = current ? current.split('/').pop() : 'model.glb';
+    const name = window.prompt('내려받을 파일 이름 (.glb .gltf .obj .stl .ply .pscene)', base);
+    if (name) { try { FS.mkdir('/downloads'); } catch (e) {} }
+    answer(name ? '/downloads/' + name.split('/').join('_') : "");
+    return;
+  }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  input.accept = '.gltf,.glb,.bin,.obj,.mtl,.stl,.ply,.pscene,.png,.jpg,.jpeg';
+  input.onchange = async () => {
+    const paths = await Module.prismSaveFiles(Array.from(input.files || []));
+    answer(paths.find(Module.prismMainFile) || paths[0] || "");
+  };
+  input.click();
+});
+
+std::map<int, std::function<void(std::string)>>& pending_picks() {
+  static std::map<int, std::function<void(std::string)>> m;
+  return m;
+}
+
+// /downloads에 생긴 파일을 내려받기로 넘기고 지운다 (웹에서 내보내기·저장의 끝)
+void flush_downloads() {
+  std::error_code ec;
+  if (!std::filesystem::is_directory("/downloads", ec)) return;
+  for (auto& e : std::filesystem::directory_iterator("/downloads", ec)) {
+    if (!e.is_regular_file(ec)) continue;
+    download_file(e.path().c_str());
+    std::filesystem::remove(e.path(), ec);
+  }
+}
 
 // KeyboardEvent.code → ImGuiKey (자판 배치와 상관없는 물리 키)
 ImGuiKey key_of(const char* code) {
@@ -306,6 +387,21 @@ extern "C" EMSCRIPTEN_KEEPALIVE void prism_storage_ready() {
   std::printf("작업 폴더: %s (IndexedDB)\n", g_app->editor.data_dir().c_str());
 }
 
+// 캔버스에 파일을 끌어 놓았다 (x, y: CSS 픽셀)
+extern "C" EMSCRIPTEN_KEEPALIVE void prism_drop_file(const char* path, double x, double y) {
+  if (g_app && g_app->view && path) g_app->view->drop_file(path, float(x), float(y));
+}
+
+// "찾기" 창의 답 (빈 글이면 고르지 않음)
+extern "C" EMSCRIPTEN_KEEPALIVE void prism_file_picked(int token, const char* path) {
+  auto& m = pending_picks();
+  auto it = m.find(token);
+  if (it == m.end()) return;
+  auto done = std::move(it->second);
+  m.erase(it);
+  done(path ? path : "");
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_app ? g_app->result.c_str() : ""; }
 
 int main(int argc, char** argv) {
@@ -346,6 +442,13 @@ int main(int argc, char** argv) {
           return;
         }
         a.view->on_saved = [](const std::string& path) { download_file(path.c_str()); };
+        prism::ui::set_file_dialog([](bool save, const std::string& current, std::function<void(std::string)> done) {
+          static int next = 1;
+          const int token = next++;
+          pending_picks()[token] = std::move(done);
+          pick_file_js(token, save ? 1 : 0, current.c_str());
+        });
+        install_file_input();
         std::printf("UI 글꼴: %s\n", a.view->font().empty() ? "(기본 글꼴, 한글 없음)" : a.view->font().c_str());
         emscripten_set_mousemove_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, on_mouse_move);
         emscripten_set_mousedown_callback(kCanvas, nullptr, EM_TRUE, on_mouse_button);

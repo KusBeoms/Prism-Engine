@@ -19,6 +19,7 @@
 
 #include "prism/editor/editor.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/ui/view_camera.hpp"
 
 namespace prism::ui {
@@ -84,6 +85,15 @@ public:
   };
   SurfacePoint surface_at(float sx, float sy, const std::set<NodeId>& skip) const;
 
+  // 요소 편집 (Tab): 고른 메시 노드의 점·선·면을 골라 끌거나 G·X/Y/Z·숫자로 옮긴다. 바꾸기는 mesh.edit.move 명령으로 한다.
+  enum class ElemMode { Off, Vertex, Edge, Face };
+  ElemMode elem_mode() const { return elem_mode_; }
+  NodeId elem_node() const { return elem_node_; }
+  const std::set<uint32_t>& elem_selection() const { return elem_sel_; }
+  // 켜기·바꾸기 (Off면 끈다). 메시 노드가 아니면 오류 글
+  std::string set_elem_mode(ElemMode mode);
+  bool elem_grabbing() const { return elem_grab_; }
+
   struct Cmd;  // 명령 손잡이 (cpp 안)
 
 private:
@@ -130,6 +140,36 @@ private:
   bool to_screen(DVec3 p, ImVec2* out) const;
   std::set<NodeId> selected_subtrees() const;
   xf::Box selection_bounds() const;
+
+  // 요소 편집 (viewport_elements.cpp)
+  struct ElemCache {
+    std::string key;              // mesh 컴포넌트 글 (바뀌면 다시 읽는다)
+    editor::MeshTopology topo;    // 메시 좌표
+    std::vector<DVec3> world;     // 점의 월드 자리
+    xf::Affine to_world;
+  };
+  bool elem_sync();                   // 노드 메시가 바뀌었으면 다시 읽는다. 노드가 없으면 끈다
+  int elem_hit(ImVec2 m) const;       // 마우스 아래 요소 번호 (-1 없음)
+  DVec3 elem_center() const;          // 고른 요소 가운데 (월드)
+  DVec3 elem_offset(ImVec2 m) const;  // 끌기·G 중 옮긴 거리 (월드)
+  void elem_mouse(bool hovered);
+  bool elem_key(const std::string& key);
+  void elem_apply(DVec3 offset);
+  void elem_draw(ImDrawList* dl);
+  void elem_toolbar();
+  void elem_finish_grab(bool cancel);
+  ElemMode elem_mode_ = ElemMode::Off;
+  NodeId elem_node_ = 0;
+  std::set<uint32_t> elem_sel_;
+  std::unique_ptr<ElemCache> elem_;
+  int elem_hover_ = -1;
+  bool elem_grab_ = false;           // G 또는 끌기로 옮기는 중
+  bool elem_dragging_ = false;       // 마우스 끌기 (놓으면 확정)
+  ImVec2 elem_mouse0_{0, 0};
+  DVec3 elem_plane_p_, elem_plane_n_;  // 끌기 평면
+  int elem_axis_ = -1;
+  std::string elem_typed_;
+  float elem_move_[3] = {0, 0, 0};    // 도구 막대의 숫자 옮기기
 
   editor::Editor& ed_;
   ViewCamera& camera_;

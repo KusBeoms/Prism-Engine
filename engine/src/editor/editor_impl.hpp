@@ -5,10 +5,12 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "prism/editor/editor.hpp"
+#include "prism/editor/mesh.hpp"
 
 namespace prism::editor {
 
@@ -53,6 +55,36 @@ struct Editor::Impl {
   void register_transform_commands();  // editor_transform_commands.cpp: 고르기 넓히기, 변형, 피벗, 바닥
   void register_file_commands();       // editor_file_commands.cpp: 저장·열기·자동 저장·복구·씬 복제
   void register_outliner_commands();   // editor_outliner_commands.cpp: 숨김·잠금·그룹·레이어·찾기
+  void register_asset_commands();      // editor_asset_commands.cpp: 모델 가져오기·내보내기, 메시 에셋
+  void register_mesh_commands();       // editor_mesh_commands.cpp: 나누기·합치기·묶기·요소 편집
+  void register_layout_commands();     // editor_layout_commands.cpp: 오토 레이아웃·배열·맞추기·거울·교체
+  void register_library_commands();    // editor_library_commands.cpp: 에셋 목록·프리팹
+  void register_perf_commands();       // editor_perf_commands.cpp: 프레임 시간·화면 통계·셰이더
+  std::string library_dir();
+  void sync_instance(Scene& sc, NodeId inst, const Json& old_tree, const Json& new_tree);
+
+  // 배치 규칙 (editor_layout_commands.cpp). 명령이 씬을 바꾼 뒤 같은 기록 칸 안에서 부른다.
+  void run_rules();
+  bool run_layout(Scene& sc, NodeId id);              // 바꿨으면 참
+  bool run_array(Scene& sc, NodeId id, bool force);   // 바꿨으면 참
+  bool rules_running = false;
+
+  // 메시 에셋 (editor_asset_commands.cpp)
+  std::string asset_dir() const;  // <작업 폴더>/assets (작업 폴더가 없으면 빈 글)
+  // 창고에 넣고 에셋 폴더에 쓴다. id를 돌려준다.
+  std::string add_asset(MeshAsset asset);
+  std::set<std::string> scene_assets(const Scene& sc) const;
+  // 씬 파일 옆 에셋 폴더에 쓴 에셋을 둔다 / 그 폴더를 찾을 곳에 넣는다
+  void store_assets_near(const std::string& scene, const std::string& path);
+  void use_assets_near(const std::string& path);
+  // 노드의 메시를 노드 안 좌표로 (도형 크기·offset·색을 구움). 메시가 없거나 에셋을 못 찾으면 거짓
+  bool node_mesh(const Node& node, MeshData* out) const;
+  // 노드의 메시를 노드 안 좌표로, 색은 굽지 않고 (요소 편집·나누기). 기본 도형은 흰 재질 하나
+  bool edit_mesh(const Node& node, MeshData* out) const;
+  // like의 mesh 컴포넌트(없으면 흰 기본값)에 에셋을 넣고 크기 1·offset 0으로 (모양은 에셋에 구웠다)
+  Json mesh_component(const Node* like, const std::string& asset) const;
+  // tops 아래 메시를 하나로 합쳐 새 노드(피벗은 바닥 가운데)를 만들고 tops를 지운다. 0이면 실패
+  NodeId merge_nodes(const std::vector<NodeId>& tops, const std::string& name, NodeId parent, int index, std::string* error);
 
   // 파일 상태
   struct SceneFile {

@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <memory>
 #include <string>
 
 #include "city_renderer.hpp"
@@ -145,6 +147,19 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
+    // "찾기" 단추: 운영체제 파일 창 (답은 나중에 올 수 있다)
+    ui::set_file_dialog([window](bool save, const std::string& current, std::function<void(std::string)> done) {
+      auto* box = new std::function<void(std::string)>(std::move(done));
+      static const SDL_DialogFileFilter kFilters[] = {
+          {"모델·씬", "gltf;glb;obj;stl;ply;pscene"}, {"모든 파일", "*"}};
+      auto answer = [](void* user, const char* const* files, int) {
+        std::unique_ptr<std::function<void(std::string)>> fn(static_cast<std::function<void(std::string)>*>(user));
+        (*fn)(files && files[0] ? std::string(files[0]) : std::string());
+      };
+      const char* where = current.empty() ? nullptr : current.c_str();
+      if (save) SDL_ShowSaveFileDialog(answer, box, window, kFilters, 2, where);
+      else SDL_ShowOpenFileDialog(answer, box, window, kFilters, 2, where, false);
+    });
     Uint64 last = SDL_GetTicksNS();
     float view_ratio = 1.0f;
     while (running) {
@@ -152,6 +167,7 @@ int main(int argc, char** argv) {
       while (SDL_PollEvent(&e)) {
         viewer::sdl_event_to_imgui(e);  // 마우스·키는 모두 에디터 화면으로 (3D 뷰 조작도 그 안에서 한다)
         if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
+        if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) view.drop_file(e.drop.data, e.drop.x, e.drop.y);
       }
       int w = 0, h = 0, lw = 0, lh = 0;
       SDL_GetWindowSizeInPixels(window, &w, &h);
@@ -168,7 +184,7 @@ int main(int argc, char** argv) {
       const Uint64 now = SDL_GetTicksNS();
       const float dt = float(double(now - last) * 1e-9);
       last = now;
-      editor.view().frame_ms = double(dt) * 1000.0;
+      editor.record_frame(double(dt) * 1000.0);
       view_ratio = float(w) / float(lw);
       view.begin_frame(float(lw), float(lh), view_ratio, dt);
       viewer::sdl_sync_text_input(window);

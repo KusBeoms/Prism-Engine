@@ -275,6 +275,19 @@ void Viewport::register_commands() {
           return ed_.run("transform.reset", a, "editor", error);
         });
   }
+  add("view.elements", "고른 메시의 요소 편집(점·선·면 고르고 옮기기)을 켜고 끈다. mode가 없으면 켜고 끄기를 바꾼다",
+      R"J({"type":"object","title":"요소 편집","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"mode":{"type":"string","enum":["off","vertex","edge","face"],"title":"요소 (끄기·점·선·면)"}}})J",
+      [this](const Json& a, std::string* error) {
+        const std::string m = a.str("mode", elem_mode_ == ElemMode::Off ? "vertex" : "off");
+        const ElemMode mode = m == "vertex" ? ElemMode::Vertex : m == "edge" ? ElemMode::Edge : m == "face" ? ElemMode::Face : ElemMode::Off;
+        *error = set_elem_mode(mode);
+        Json r = Json::object();
+        r.set("mode", m);
+        r.set("id", double(elem_node_));
+        return r;
+      });
+  ed_.set_default_keys("view.elements", {"Tab"});
   ed_.set_default_keys("view.frame", {"F"});
   ed_.set_default_keys("view.top", {"T"});
   ed_.set_default_keys("view.isolate", {"Shift+H"});
@@ -295,7 +308,7 @@ int Viewport::render_mode() const {
   return m == "unlit" ? 1 : m == "wireframe" ? 2 : m == "normals" ? 3 : 0;
 }
 
-bool Viewport::busy() const { return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None; }
+bool Viewport::busy() const { return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None || elem_grab_; }
 
 bool Viewport::snapping() const { return ed_.settings().flag("snap", false) != ImGui::GetIO().KeyCtrl; }
 
@@ -926,6 +939,7 @@ void Viewport::modal_finish(bool cancel) {
 }
 
 bool Viewport::key_filter(const std::string& key) {
+  if (elem_key(key)) return true;
   if (modal_ != Modal::None) {
     if (key == "Escape") {
       modal_finish(true);
@@ -1121,6 +1135,13 @@ void Viewport::handle_mouse(bool hovered) {
     return;
   }
 
+  // 요소 편집 중에는 노드를 고르거나 옮기지 않는다
+  if (elem_mode_ != ElemMode::Off) {
+    hovered_ = 0;
+    elem_mouse(hovered);
+    return;
+  }
+
   // 마우스 아래 노드 (끌기 중이 아닐 때)
   if (drag_ == Drag::None) {
     hovered_ = hovered ? pick_at(m.x, m.y) : 0;
@@ -1250,6 +1271,8 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   for (auto it = isolated_.begin(); it != isolated_.end();)
     it = ed_.scene().get(*it) ? std::next(it) : isolated_.erase(it);
   if (modal_ != Modal::None && ed_.selection().empty()) modal_finish(true);
+  // 다른 것을 고르면 요소 편집을 끝낸다
+  if (elem_mode_ != ElemMode::Off && (ed_.selection().size() != 1 || ed_.selection()[0] != elem_node_)) set_elem_mode(ElemMode::Off);
   hovered_view_ = hovered || (view.contains(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y) && drag_ != Drag::None);
   camera_input(hovered);
   handle_mouse(hovered);
@@ -1293,6 +1316,23 @@ void Viewport::draw_overlays() {
         if (!view_.contains(p.x, p.y)) continue;
         text_shadowed(dl, p, IM_COL32(255, 255, 120, 230), cell_key(c.cx + i, c.cz + j));
       }
+  }
+
+  // 곡선: 선과 조절점 (고른 곡선은 주황)
+  for (const auto& [id, n] : sc.nodes()) {
+    if (!n.components["curve"].is_obj() || !node_visible(id)) continue;
+    const xf::Affine w = node_world(sc, id);
+    const bool on = std::find(ed_.selection().begin(), ed_.selection().end(), id) != ed_.selection().end();
+    const ImU32 col = on ? IM_COL32(255, 170, 40, 255) : IM_COL32(80, 220, 255, 220);
+    const auto pts = editor::curve_points(n);
+    for (size_t i = 1; i < pts.size(); ++i) draw_line(dl, w.point(pts[i - 1]), w.point(pts[i]), col, on ? 3.0f : 2.0f);
+    const Json& cps = n.components["curve"]["points"];
+    if (!cps.is_arr()) continue;
+    for (auto& q : cps.arr()) {
+      if (!q.is_arr() || q.size() != 3) continue;
+      ImVec2 sp;
+      if (to_screen(w.point({q[0].as_num(), q[1].as_num(), q[2].as_num()}), &sp)) dl->AddCircleFilled(sp, on ? 4.5f : 3.0f, col);
+    }
   }
 
   // 마우스 아래(파랑)와 고른 것(주황) 외곽선: 모양 상자의 모서리 12개
@@ -1452,6 +1492,7 @@ void Viewport::draw_overlays() {
     const ImVec2 size = ImGui::CalcTextSize(s.c_str());
     text_shadowed(dl, {view_.x + view_.w - size.x - 10, view_.y + view_.h - size.y - 8}, IM_COL32(220, 220, 220, 200), s);
   }
+  if (elem_mode_ != ElemMode::Off) elem_draw(dl);
   dl->PopClipRect();
 }
 
@@ -1564,6 +1605,8 @@ void Viewport::draw_toolbar() {
   }
   if (toggle_button("가기…", goto_open_, "월드 좌표나 셀 번호로 가기")) goto_open_ = !goto_open_;
   if (toggle_button("화면 저장…", shot_open_, "지금 그림을 정한 해상도로 PNG로 남긴다")) shot_open_ = !shot_open_;
+  flow(80);
+  elem_toolbar();
   ImGui::End();
 }
 

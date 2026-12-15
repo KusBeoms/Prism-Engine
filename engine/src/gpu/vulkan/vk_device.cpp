@@ -444,6 +444,7 @@ public:
       fail("render: bad color texture");
       return;
     }
+    count(draws);
     Texture* depth = pass.depth.id ? texture(pass.depth) : nullptr;
     if (pass.depth.id && (!depth || !is_depth(depth->desc.format) || depth->desc.width != t->desc.width ||
                           depth->desc.height != t->desc.height)) {

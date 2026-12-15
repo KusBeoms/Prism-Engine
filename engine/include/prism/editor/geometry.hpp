@@ -15,19 +15,23 @@ namespace prism::editor {
 struct Primitive {
   std::vector<DVec3> positions;  // 3개씩 삼각형
   std::vector<DVec3> normals;
+  std::vector<DVec3> colors;  // 정점색(재질 색). 비면 흰색
   xf::Box bounds;
 };
-// box, sphere, plane, cylinder, cone, 그리고 아이콘용 light(팔면체), camera(사각뿔). 없는 이름은 box.
+// box, sphere, plane, cylinder, cone, stairs, ramp, 그리고 아이콘용 light(팔면체), camera(사각뿔). 없는 이름은 box.
+// "asset:<id>"는 메시 창고의 메시 (아직 없으면 box).
 const Primitive& primitive(std::string_view shape);
 
 xf::Trs node_trs(const Node& node);
 void set_trs(Json& transform, const xf::Trs& t);
 // 부모 사슬을 모두 곱한 월드 변형
 xf::Affine node_world(const Scene& scene, NodeId id);
-// 노드의 모양 이름: 메시면 그 도형, 광원·카메라면 아이콘, 아무것도 없으면 빈 문자열
+// 노드의 모양 이름: 메시면 그 도형(메시 에셋이면 "asset:<id>"), 광원·카메라면 아이콘, 아무것도 없으면 빈 문자열
 std::string node_shape(const Node& node);
 // 노드 안 좌표의 모양: 도형 변형(메시 크기·offset)
 xf::Affine shape_local(const Node& node);
+// curve 컴포넌트의 점 (노드 안 좌표). smooth면 캣멀롬으로 잘게 나누고, closed면 처음 점으로 돌아온다
+std::vector<DVec3> curve_points(const Node& node);
 // 노드 안 좌표에서 모양을 감싸는 상자 (빈 노드는 작은 상자)
 xf::Box node_local_bounds(const Node& node);
 // 월드 축 정렬 상자 (아래 노드는 넣지 않음)

@@ -37,6 +37,9 @@ public:
   bool render(gpu::TextureHandle target);
   void shutdown();
 
+  // 창에 파일을 끌어 놓았다 (x, y: 논리 픽셀). 3D 뷰 위면 그 자리 표면에 놓는다.
+  void drop_file(const std::string& path, float x, float y);
+
   ui::EditorUi& ui() { return *ui_; }
   ui::Viewport& viewport() { return *viewport_; }
   bool wants_text() const;
@@ -48,6 +51,7 @@ public:
 
 private:
   bool screenshot(int width, int height, const std::string& path, std::string* error);
+  void apply_shaders();
 
   gpu::Device* device_ = nullptr;
   editor::Editor* editor_ = nullptr;
@@ -57,6 +61,8 @@ private:
   std::unique_ptr<ui::EditorUi> ui_;
   std::unique_ptr<ui::Viewport> viewport_;
   NodeRenderer nodes_;
+  uint64_t shader_rev_ = 0;   // 그리개가 쓰는 mesh 셰이더 판
+  double shader_poll_ = 0;    // 셰이더 파일을 다음에 볼 때까지 남은 초
   scene::RenderTargets shot_;
   bool shot_busy_ = false;
   float width_ = 1, height_ = 1, ratio_ = 1;
