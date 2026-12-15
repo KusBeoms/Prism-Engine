@@ -252,6 +252,7 @@ Targets draw(gpu::Device& device) {
     return out;
   }
   city_renderer.draw(device, city, depth, kWidth, kHeight, city_camera());
+  out.pbr = draw_furnace(device, city_renderer);
 
   out.main = color;
   out.probe = probe;

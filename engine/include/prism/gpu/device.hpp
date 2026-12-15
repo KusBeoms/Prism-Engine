@@ -20,7 +20,10 @@
 namespace prism::gpu {
 
 enum class Backend { Vulkan, WebGPU };
-enum class Format { Undefined, RGBA8Unorm, Depth32Float };
+enum class Format { Undefined, RGBA8Unorm, Depth32Float, RGBA16Float };
+
+// 화소 하나의 바이트 수 (깊이는 4)
+inline constexpr uint32_t bytes_per_pixel(Format f) { return f == Format::RGBA16Float ? 8 : 4; }
 
 struct TextureHandle { uint32_t id = 0; };
 struct PipelineHandle { uint32_t id = 0; };
@@ -59,7 +62,8 @@ struct TextureDesc {
   uint32_t width = 0;
   uint32_t height = 0;
   Format format = Format::RGBA8Unorm;  // Depth32Float이면 깊이 타깃(읽기 안 됨)
-  // RGBA8 텍스처는 늘 그리기 대상이면서 셰이더에서 읽을 수 있고 write_texture로 채울 수 있다.
+  // 색 텍스처(RGBA8, RGBA16Float)는 늘 그리기 대상이면서 셰이더에서 읽을 수 있고 write_texture로 채울 수 있다.
+  // RGBA16Float는 HDR 장면·후처리용이다(half float, 선형 필터 가능).
 };
 
 namespace BufferUsage {
@@ -89,6 +93,9 @@ struct VertexLayout {
 };
 
 enum class CullMode { None, Back };
+// 섞기: Alpha = src*a + dst*(1-a) (알파도 같은 식), Add = src + dst (블룸 합치기),
+// Over = 색은 Alpha처럼 섞고 대상의 알파는 그대로 둔다(HDR 장면의 알파 칸에 든 거리를 지키는 데칼).
+enum class Blend { Off, Alpha, Add, Over };
 enum class CompareOp { Always, Greater, GreaterEqual };
 
 struct PipelineDesc {
@@ -106,8 +113,17 @@ struct PipelineDesc {
   uint32_t uniform_size = 0;
   // group(0) binding(1) 텍스처와 binding(2) 샘플러를 쓴다. 유니폼도 있어야 한다(uniform_size > 0).
   bool texture = false;
-  // 알파 섞기(곧은 알파): 색 = src*a + dst*(1-a), 알파 = src + dst*(1-a).
+  // 텍스처를 여럿 쓸 때 그 수(1~4). binding(1)이 첫째, binding(3), (4), (5)가 둘째~넷째, 샘플러는 binding(2) 하나.
+  // 0이면 texture가 참일 때 1이다.
+  uint32_t textures = 0;
+  // 샘플러가 가장자리에서 되풀이한다(재질 그림). 거짓이면 가장자리 고정(후처리).
+  bool repeat = false;
+  // 알파 섞기(곧은 알파): 색 = src*a + dst*(1-a), 알파 = src + dst*(1-a). blend_mode가 Off가 아니면 그것을 쓴다.
   bool blend = false;
+  Blend blend_mode = Blend::Off;
+
+  uint32_t texture_count() const { return textures ? textures : texture ? 1u : 0u; }
+  Blend effective_blend() const { return blend_mode != Blend::Off ? blend_mode : blend ? Blend::Alpha : Blend::Off; }
 };
 
 // 그리기를 이 사각형 안으로 자른다(픽셀, 왼쪽 위 원점).
@@ -126,7 +142,8 @@ struct Draw {
   BufferHandle uniforms;       // 파이프라인이 유니폼을 쓰면 필요
   uint32_t uniform_offset = 0;  // kUniformAlign의 배수
   uint32_t instances = 1;
-  TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (RGBA8, 이 패스의 색 타깃이면 안 됨)
+  TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (색 텍스처, 이 패스의 색 타깃이면 안 됨)
+  TextureHandle more[3];       // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~넷째 (binding 3, 4, 5)
   uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스
   int32_t base_vertex = 0;     // indices가 있을 때 인덱스에 더하는 값
   bool clip = false;           // 참이면 clip_rect 밖은 그리지 않는다(타깃 밖은 잘라 낸다)
@@ -138,7 +155,15 @@ struct PassDesc {
   TextureHandle depth;  // 없으면 깊이 없이 그린다
   float clear[4] = {0, 0, 0, 1};
   float clear_depth = 0.0f;  // reverse-Z: 먼 곳
-  bool load = false;         // 참이면 색을 지우지 않고 이전 내용 위에 그린다(깊이는 늘 지운다)
+  bool load = false;         // 참이면 색을 지우지 않고 이전 내용 위에 그린다
+  bool load_depth = false;   // 참이면 깊이도 지우지 않는다(앞 패스의 깊이 위에 이어 그린다)
+  const char* label = nullptr;  // GPU 시간을 잴 때 패스 이름 (없으면 "pass")
+};
+
+// 패스 하나가 GPU에서 걸린 시간
+struct PassTiming {
+  std::string label;
+  double ms = 0;
 };
 
 // 읽은 픽셀: 위에서 아래로, 줄마다 width*4 바이트 (패딩 없음).
@@ -168,13 +193,15 @@ public:
   virtual void destroy_buffer(BufferHandle buffer) = 0;
   // 버퍼 일부를 바꾼다. offset과 크기는 4의 배수. 다음 render부터 보인다.
   virtual void write_buffer(BufferHandle buffer, uint64_t offset, std::span<const uint8_t> bytes) = 0;
-  // RGBA8 텍스처 전체를 채운다. 줄마다 width*4 바이트, 위에서 아래로(패딩 없음). 다음 render부터 보인다.
+  // 색 텍스처 전체를 채운다. 줄마다 width*bytes_per_pixel 바이트, 위에서 아래로(패딩 없음). 다음 render부터 보인다.
+  // RGBA16Float는 화소마다 half 넷(8바이트).
   virtual bool write_texture(TextureHandle texture, std::span<const uint8_t> rgba) = 0;
 
   // 패스 하나를 기록해 바로 제출한다. 프레임 그래프는 뒤 단계에서 이 위에 얹는다.
   virtual void render(const PassDesc& pass, std::span<const Draw> draws) = 0;
 
   // 색 텍스처를 읽는다. Vulkan은 이 안에서 콜백을 부르고, WebGPU는 나중에(다음 이벤트 루프) 부른다.
+  // RGBA16Float는 화소마다 half 넷(8바이트)이 그대로 온다.
   virtual void read_texture(TextureHandle texture, ReadCallback done) = 0;
 
   // 색 텍스처를 창(캔버스)에 보여 준다. width·height는 창의 픽셀 크기이고, 바뀌면 스왑체인을 다시 만든다.
@@ -187,6 +214,11 @@ public:
     (void)shader;
     done(true, {}, 0);
   }
+
+  // GPU 타이머: 패스마다 걸린 시간을 잰다. 장치가 못 재면(웹에서 timestamp-query가 없을 때) false.
+  virtual bool gpu_timers() const { return false; }
+  // 지난번 부른 뒤로 끝난 패스들의 시간. WebGPU는 몇 프레임 늦게 온다. 못 재면 빈 목록.
+  virtual std::vector<PassTiming> take_timings() { return {}; }
 
   const RenderStats& stats() const { return stats_; }
   void reset_stats() { stats_ = {}; }

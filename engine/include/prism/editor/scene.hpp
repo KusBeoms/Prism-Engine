@@ -89,6 +89,13 @@ public:
     ++city_revision_;
   }
   uint64_t city_revision() const { return city_revision_; }
+  // 그리기 설정(톤매핑·노출·블룸·TAA·FXAA·해, 없으면 null = 기본값). 바꾸는 것은 render.settings
+  // (실행 취소는 x-undo의 render.get/render.put)가 한다.
+  const Json& render() const { return render_; }
+  void raw_set_render(Json render) {
+    render_ = std::move(render);
+    ++revision_;
+  }
   // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
   uint64_t revision() const { return revision_; }
 
@@ -118,6 +125,7 @@ private:
   Json layers_ = Json::array();
   Json city_;
   uint64_t city_revision_ = 0;
+  Json render_;
   Recorder* recorder_ = nullptr;
   uint64_t revision_ = 0;
 };

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,7 @@ WGPUTextureFormat to_wgpu(Format f) {
     case Format::Undefined: return WGPUTextureFormat_Undefined;
     case Format::RGBA8Unorm: return WGPUTextureFormat_RGBA8Unorm;
     case Format::Depth32Float: return WGPUTextureFormat_Depth32Float;
+    case Format::RGBA16Float: return WGPUTextureFormat_RGBA16Float;
   }
   return WGPUTextureFormat_Undefined;
 }
@@ -63,19 +65,18 @@ struct Pipeline {
   WGPUBindGroupLayout uniform_layout = nullptr;  // 유니폼을 쓰면 있음
   uint32_t uniform_size = 0;
   bool has_vertices = false;
-  bool texture = false;
+  uint32_t textures = 0;  // 쓰는 텍스처 수 (0~4)
+  bool repeat = false;
 };
 
-// 바인드 그룹 열쇠: (파이프라인, 유니폼 버퍼, 텍스처)
+// 바인드 그룹 열쇠: (파이프라인, 유니폼 버퍼, 텍스처들)
 struct GroupKey {
   uint32_t pipeline = 0;
   uint32_t buffer = 0;
-  uint32_t texture = 0;
-  bool operator<(const GroupKey& o) const {
-    if (pipeline != o.pipeline) return pipeline < o.pipeline;
-    if (buffer != o.buffer) return buffer < o.buffer;
-    return texture < o.texture;
-  }
+  uint32_t textures[4] = {0, 0, 0, 0};
+  auto tie() const { return std::tie(pipeline, buffer, textures[0], textures[1], textures[2], textures[3]); }
+  bool operator<(const GroupKey& o) const { return tie() < o.tie(); }
+  bool uses(uint32_t t) const { return textures[0] == t || textures[1] == t || textures[2] == t || textures[3] == t; }
 };
 
 struct Buffer {
@@ -105,6 +106,10 @@ public:
       wgpuTextureRelease(t.texture);
     }
     if (sampler_) wgpuSamplerRelease(sampler_);
+    if (repeat_sampler_) wgpuSamplerRelease(repeat_sampler_);
+    if (query_set_) wgpuQuerySetRelease(query_set_);
+    if (resolve_) wgpuBufferRelease(resolve_);
+    if (readback_) wgpuBufferRelease(readback_);
     if (surface_) wgpuSurfaceRelease(surface_);
     if (queue_) wgpuQueueRelease(queue_);
     if (device_) wgpuDeviceRelease(device_);
@@ -115,6 +120,55 @@ public:
   void attach(WGPUDevice device) {
     device_ = device;
     queue_ = wgpuDeviceGetQueue(device_);
+    if (wgpuDeviceHasFeature(device_, WGPUFeatureName_TimestampQuery)) {
+      WGPUQuerySetDescriptor qd = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+      qd.type = WGPUQueryType_Timestamp;
+      qd.count = kMaxTimed * 2;
+      query_set_ = wgpuDeviceCreateQuerySet(device_, &qd);
+      WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+      bd.size = kMaxTimed * 2 * 8;
+      bd.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+      resolve_ = wgpuDeviceCreateBuffer(device_, &bd);
+      bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+      readback_ = wgpuDeviceCreateBuffer(device_, &bd);
+      if (!query_set_ || !resolve_ || !readback_) query_set_ = nullptr;
+    }
+  }
+
+  bool gpu_timers() const override { return query_set_ != nullptr; }
+
+  // 이번 프레임에 잰 패스들의 타임스탬프를 버퍼로 풀어 읽기 시작한다. 읽기가 끝난 앞 프레임 결과를 돌려준다.
+  std::vector<PassTiming> take_timings() override {
+    if (query_set_ && !reading_ && !labels_.empty()) {
+      const uint32_t n = uint32_t(labels_.size());
+      WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+      wgpuCommandEncoderResolveQuerySet(enc, query_set_, 0, n * 2, resolve_, 0);
+      wgpuCommandEncoderCopyBufferToBuffer(enc, resolve_, 0, readback_, 0, uint64_t(n) * 16);
+      WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
+      wgpuQueueSubmit(queue_, 1, &cb);
+      wgpuCommandBufferRelease(cb);
+      wgpuCommandEncoderRelease(enc);
+      reading_ = true;
+      reading_labels_ = std::exchange(labels_, {});
+      WGPUBufferMapCallbackInfo info = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+      info.mode = WGPUCallbackMode_AllowSpontaneous;
+      info.userdata1 = this;
+      info.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* u1, void*) {
+        auto* self = static_cast<WebGpuDevice*>(u1);
+        self->reading_ = false;
+        if (status != WGPUMapAsyncStatus_Success) return;
+        const size_t n = self->reading_labels_.size();
+        auto* t = static_cast<const uint64_t*>(wgpuBufferGetConstMappedRange(self->readback_, 0, n * 16));
+        for (size_t i = 0; t && i < n; ++i)
+          if (t[2 * i + 1] >= t[2 * i])
+            self->ready_.push_back({self->reading_labels_[i], double(t[2 * i + 1] - t[2 * i]) * 1e-6});
+        wgpuBufferUnmap(self->readback_);
+        if (self->ready_.size() > 4096) self->ready_.clear();
+      };
+      wgpuBufferMapAsync(readback_, WGPUMapMode_Read, 0, size_t(n) * 16, info);
+    }
+    labels_.clear();
+    return std::exchange(ready_, {});
   }
 
   void on_error(WGPUErrorType type, WGPUStringView message) {
@@ -153,7 +207,7 @@ public:
     Texture& t = textures_[handle.id - 1];
     if (!t.texture) return;
     for (auto it = bind_groups_.begin(); it != bind_groups_.end();) {
-      if (it->first.texture == handle.id) {
+      if (it->first.uses(handle.id)) {
         wgpuBindGroupRelease(it->second);
         it = bind_groups_.erase(it);
       } else {
@@ -289,14 +343,15 @@ public:
       error_ = "write_texture: bad texture";
       return false;
     }
-    if (rgba.size() != size_t(t->desc.width) * t->desc.height * 4) {
-      error_ = "write_texture: size must be width*height*4";
+    const uint32_t bpp = bytes_per_pixel(t->desc.format);
+    if (rgba.size() != size_t(t->desc.width) * t->desc.height * bpp) {
+      error_ = "write_texture: size must be width*height*bytes_per_pixel";
       return false;
     }
     WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     dst.texture = t->texture;
     WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
-    layout.bytesPerRow = t->desc.width * 4;  // writeTexture는 256 정렬이 필요 없다
+    layout.bytesPerRow = t->desc.width * bpp;  // writeTexture는 256 정렬이 필요 없다
     layout.rowsPerImage = t->desc.height;
     WGPUExtent3D extent{t->desc.width, t->desc.height, 1};
     wgpuQueueWriteTexture(queue_, &dst, rgba.data(), rgba.size(), &layout, &extent);
@@ -357,13 +412,19 @@ public:
     target.format = to_wgpu(desc.color_format);
     target.writeMask = WGPUColorWriteMask_All;
     WGPUBlendState blend = WGPU_BLEND_STATE_INIT;
-    if (desc.blend) {
+    const Blend mode = desc.effective_blend();
+    if (mode != Blend::Off) {
       blend.color.operation = WGPUBlendOperation_Add;
-      blend.color.srcFactor = WGPUBlendFactor_SrcAlpha;
-      blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
       blend.alpha.operation = WGPUBlendOperation_Add;
-      blend.alpha.srcFactor = WGPUBlendFactor_One;
-      blend.alpha.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+      if (mode == Blend::Add) {
+        blend.color.srcFactor = blend.color.dstFactor = WGPUBlendFactor_One;
+        blend.alpha.srcFactor = blend.alpha.dstFactor = WGPUBlendFactor_One;
+      } else {
+        blend.color.srcFactor = WGPUBlendFactor_SrcAlpha;
+        blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+        blend.alpha.srcFactor = mode == Blend::Over ? WGPUBlendFactor_Zero : WGPUBlendFactor_One;
+        blend.alpha.dstFactor = mode == Blend::Over ? WGPUBlendFactor_One : WGPUBlendFactor_OneMinusSrcAlpha;
+      }
       target.blend = &blend;
     }
     WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
@@ -406,32 +467,36 @@ public:
     Pipeline p;
     p.uniform_size = desc.uniform_size;
     p.has_vertices = desc.vertex.stride > 0;
-    p.texture = desc.texture;
-    if (desc.texture && !desc.uniform_size) {
+    p.textures = desc.texture_count();
+    p.repeat = desc.repeat;
+    if ((p.textures && !desc.uniform_size) || p.textures > 4) {
       wgpuShaderModuleRelease(module);
-      error_ = "pipeline: texture needs a uniform block";
+      error_ = "pipeline: texture needs a uniform block (and at most 4 textures)";
       return {};
     }
     WGPUPipelineLayout layout = nullptr;
     if (desc.uniform_size) {
       // 두 백엔드가 같은 규칙을 쓰도록 배치를 직접 정한다: group 0 binding 0, 동적 오프셋.
-      // 텍스처를 쓰면 binding 1 텍스처, binding 2 샘플러.
-      WGPUBindGroupLayoutEntry entries[3] = {WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-                                             WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT};
+      // 텍스처를 쓰면 binding 1 텍스처, binding 2 샘플러, 더 쓰면 binding 3, 4, 5 텍스처.
+      WGPUBindGroupLayoutEntry entries[6];
+      for (auto& e : entries) e = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
       entries[0].binding = 0;
       entries[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
       entries[0].buffer.type = WGPUBufferBindingType_Uniform;
       entries[0].buffer.hasDynamicOffset = WGPU_TRUE;
       entries[0].buffer.minBindingSize = desc.uniform_size;
-      entries[1].binding = 1;
+      entries[1].binding = 2;
       entries[1].visibility = WGPUShaderStage_Fragment;
-      entries[1].texture.sampleType = WGPUTextureSampleType_Float;
-      entries[1].texture.viewDimension = WGPUTextureViewDimension_2D;
-      entries[2].binding = 2;
-      entries[2].visibility = WGPUShaderStage_Fragment;
-      entries[2].sampler.type = WGPUSamplerBindingType_Filtering;
+      entries[1].sampler.type = WGPUSamplerBindingType_Filtering;
+      for (uint32_t i = 0; i < p.textures; ++i) {
+        WGPUBindGroupLayoutEntry& e = entries[2 + i];
+        e.binding = i == 0 ? 1 : 2 + i;
+        e.visibility = WGPUShaderStage_Fragment;
+        e.texture.sampleType = WGPUTextureSampleType_Float;
+        e.texture.viewDimension = WGPUTextureViewDimension_2D;
+      }
       WGPUBindGroupLayoutDescriptor bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-      bgld.entryCount = desc.texture ? 3 : 1;
+      bgld.entryCount = p.textures ? 2 + p.textures : 1;
       bgld.entries = entries;
       p.uniform_layout = wgpuDeviceCreateBindGroupLayout(device_, &bgld);
       WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
@@ -470,14 +535,14 @@ public:
     for (size_t i = 0; i < draws.size(); ++i) {
       Pipeline* p = pipeline(draws[i].pipeline);
       if (!p || !p->uniform_size) continue;
-      if (p->texture) {
-        Texture* st = texture(draws[i].texture);
+      for (uint32_t k = 0; k < p->textures; ++k) {
+        Texture* st = texture(k == 0 ? draws[i].texture : draws[i].more[k - 1]);
         if (!st || is_depth(st->desc.format) || st == t) {
-          error_ = "render: draw needs a color texture that is not the pass target";
+          error_ = "render: draw needs color textures that are not the pass target";
           return;
         }
       }
-      groups[i] = bind_group(draws[i].pipeline, draws[i].uniforms, p->texture ? draws[i].texture : TextureHandle{});
+      groups[i] = bind_group(draws[i], *p);
       if (!groups[i]) return;
     }
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(device_, nullptr);
@@ -492,10 +557,18 @@ public:
     WGPURenderPassDepthStencilAttachment depth_info = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
     if (depth) {
       depth_info.view = depth->view;
-      depth_info.depthLoadOp = WGPULoadOp_Clear;
-      depth_info.depthStoreOp = WGPUStoreOp_Discard;
+      depth_info.depthLoadOp = pass.load_depth ? WGPULoadOp_Load : WGPULoadOp_Clear;
+      depth_info.depthStoreOp = WGPUStoreOp_Store;
       depth_info.depthClearValue = pass.clear_depth;
       rp.depthStencilAttachment = &depth_info;
+    }
+    WGPUPassTimestampWrites stamps = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+    if (query_set_ && !reading_ && labels_.size() < kMaxTimed) {
+      stamps.querySet = query_set_;
+      stamps.beginningOfPassWriteIndex = uint32_t(labels_.size() * 2);
+      stamps.endOfPassWriteIndex = uint32_t(labels_.size() * 2 + 1);
+      rp.timestampWrites = &stamps;
+      labels_.push_back(pass.label ? pass.label : "pass");
     }
     WGPURenderPassEncoder pe = wgpuCommandEncoderBeginRenderPass(enc, &rp);
     bool clipped = false;
@@ -541,7 +614,7 @@ public:
       return;
     }
     // 복사 줄 간격은 256바이트 배수여야 한다. 읽은 뒤 빈칸 없이 다시 붙인다.
-    const uint32_t row = t->desc.width * 4;
+    const uint32_t row = t->desc.width * bytes_per_pixel(t->desc.format);
     const uint32_t stride = (row + 255u) & ~255u;
     const uint64_t size = uint64_t(stride) * t->desc.height;
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -606,37 +679,43 @@ private:
     return h.id && h.id <= pipelines_.size() ? &pipelines_[h.id - 1] : nullptr;
   }
 
-  // (파이프라인, 버퍼, 텍스처)마다 바인드 그룹 하나. 동적 오프셋으로 블록을 고른다.
-  WGPUBindGroup bind_group(PipelineHandle ph, BufferHandle bh, TextureHandle th) {
-    Pipeline* p = pipeline(ph);
-    Buffer* b = buffer(bh);
-    if (!b || !(b->desc.usage & BufferUsage::Uniform) || p->uniform_size > b->desc.size) {
+  // (파이프라인, 버퍼, 텍스처들)마다 바인드 그룹 하나. 동적 오프셋으로 블록을 고른다.
+  WGPUBindGroup bind_group(const Draw& d, const Pipeline& p) {
+    Buffer* b = buffer(d.uniforms);
+    if (!b || !(b->desc.usage & BufferUsage::Uniform) || p.uniform_size > b->desc.size) {
       error_ = "render: draw needs a uniform buffer";
       return nullptr;
     }
-    GroupKey key{ph.id, bh.id, th.id};
+    GroupKey key;
+    key.pipeline = d.pipeline.id;
+    key.buffer = d.uniforms.id;
+    for (uint32_t i = 0; i < p.textures; ++i) key.textures[i] = (i == 0 ? d.texture : d.more[i - 1]).id;
     if (auto it = bind_groups_.find(key); it != bind_groups_.end()) return it->second;
-    WGPUBindGroupEntry entries[3] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
-                                     WGPU_BIND_GROUP_ENTRY_INIT};
+    WGPUBindGroupEntry entries[6];
+    for (auto& e : entries) e = WGPU_BIND_GROUP_ENTRY_INIT;
     entries[0].binding = 0;
     entries[0].buffer = b->buffer;
     entries[0].offset = 0;
-    entries[0].size = p->uniform_size;
-    if (p->texture) {
-      if (!sampler_) {
+    entries[0].size = p.uniform_size;
+    if (p.textures) {
+      WGPUSampler& sampler = p.repeat ? repeat_sampler_ : sampler_;
+      if (!sampler) {
         WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
         sd.magFilter = WGPUFilterMode_Linear;
         sd.minFilter = WGPUFilterMode_Linear;
-        sampler_ = wgpuDeviceCreateSampler(device_, &sd);  // 기본 주소 모드는 가장자리 고정
+        if (p.repeat) sd.addressModeU = sd.addressModeV = sd.addressModeW = WGPUAddressMode_Repeat;
+        sampler = wgpuDeviceCreateSampler(device_, &sd);  // 기본 주소 모드는 가장자리 고정
       }
-      entries[1].binding = 1;
-      entries[1].textureView = texture(th)->view;
-      entries[2].binding = 2;
-      entries[2].sampler = sampler_;
+      entries[1].binding = 2;
+      entries[1].sampler = sampler;
+      for (uint32_t i = 0; i < p.textures; ++i) {
+        entries[2 + i].binding = i == 0 ? 1 : 2 + i;
+        entries[2 + i].textureView = texture({key.textures[i]})->view;
+      }
     }
     WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    bgd.layout = p->uniform_layout;
-    bgd.entryCount = p->texture ? 3 : 1;
+    bgd.layout = p.uniform_layout;
+    bgd.entryCount = p.textures ? 2 + p.textures : 1;
     bgd.entries = entries;
     WGPUBindGroup group = wgpuDeviceCreateBindGroup(device_, &bgd);
     if (!group) {
@@ -663,6 +742,14 @@ private:
   std::vector<Buffer> buffers_;
   std::map<GroupKey, WGPUBindGroup> bind_groups_;
   WGPUSampler sampler_ = nullptr;
+  WGPUSampler repeat_sampler_ = nullptr;
+  // GPU 타이머 (timestamp-query가 있을 때): 프레임마다 패스 kMaxTimed개까지 잰다
+  static constexpr uint32_t kMaxTimed = 64;
+  WGPUQuerySet query_set_ = nullptr;
+  WGPUBuffer resolve_ = nullptr, readback_ = nullptr;
+  bool reading_ = false;
+  std::vector<std::string> labels_, reading_labels_;
+  std::vector<PassTiming> ready_;
 };
 
 struct Request {
@@ -714,6 +801,12 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
 
   WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
   dd.label = sv("prism");
+  // GPU 타이머: 있으면 켠다 (패스마다 시간)
+  static const WGPUFeatureName kTimestamp = WGPUFeatureName_TimestampQuery;
+  if (wgpuAdapterHasFeature(adapter, kTimestamp)) {
+    dd.requiredFeatureCount = 1;
+    dd.requiredFeatures = &kTimestamp;
+  }
   dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type, WGPUStringView msg, void* u,
                                                void*) { static_cast<Request*>(u)->device->on_error(type, msg); };
   dd.uncapturedErrorCallbackInfo.userdata1 = r;

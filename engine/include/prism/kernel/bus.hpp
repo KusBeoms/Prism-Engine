@@ -27,6 +27,13 @@ public:
   // 전달한 메시지 수를 돌려준다.
   uint32_t dispatch();
   uint32_t pending() const { return static_cast<uint32_t>(queue_.size()); }
+  // 구독자 owner별 전달 CPU 시간(ms)과 전달 수 (reset_times부터). owner가 없으면 nullptr 칸.
+  struct OwnerTime {
+    double ms = 0;
+    uint64_t messages = 0;
+  };
+  const std::unordered_map<const void*, OwnerTime>& times() const { return times_; }
+  void reset_times() { times_.clear(); }
 
 private:
   struct Sub {
@@ -44,6 +51,7 @@ private:
   std::vector<std::vector<Sub>> subs_{{}};
   std::vector<Pending> queue_, delivering_;
   std::vector<uint8_t> bytes_, delivering_bytes_;
+  std::unordered_map<const void*, OwnerTime> times_;
 };
 
 }  // namespace prism

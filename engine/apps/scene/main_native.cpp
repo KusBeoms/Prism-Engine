@@ -1,4 +1,4 @@
-// prism_scene [출력.png [시험장.png [도시.png]]]: Vulkan으로 C1 검사 장면을 그려 PNG로 쓰고 그림을 검사한다.
+// prism_scene [출력.png [시험장.png [도시.png [흰노.png]]]]: Vulkan으로 C1 검사 장면을 그려 PNG로 쓰고 그림을 검사한다.
 // 종료 코드: 0 통과, 1 그림이 틀림 또는 검증 오류, 2 장치 없음.
 #include <cstdio>
 #include <cstdlib>
@@ -63,6 +63,29 @@ int main(int argc, char** argv) {
       if (argc > 3 && !image::write_png(argv[3], rgba, scene::kWidth, scene::kHeight))
         std::fprintf(stderr, "PNG 쓰기 실패: %s\n", argv[3]);
       why = scene::check_city(rgba);
+    });
+  }
+  // C2: 흰 노와 톤매핑 (GPU 한 프레임 그리기 = CPU 기준 계산)
+  if (why.empty()) {
+    if (!t.pbr.furnace.id) why = "흰 노 그리기 실패: " + device->last_error();
+    else
+      device->read_texture(t.pbr.furnace, [&](bool ok, std::span<const uint8_t> rgba) {
+        if (!ok) {
+          why = "흰 노 픽셀 읽기 실패";
+          return;
+        }
+        if (argc > 4 && !image::write_png(argv[4], rgba, scene::kFurnaceWidth, scene::kFurnaceHeight))
+          std::fprintf(stderr, "PNG 쓰기 실패: %s\n", argv[4]);
+        why = scene::check_furnace(rgba);
+      });
+  }
+  for (size_t k = 0; why.empty() && k < t.pbr.tonemap.size(); ++k) {
+    if (!t.pbr.tonemap[k].id) {
+      why = "톤매핑 그리기 실패";
+      break;
+    }
+    device->read_texture(t.pbr.tonemap[k], [&](bool ok, std::span<const uint8_t> rgba) {
+      why = ok ? scene::check_tonemap(k, rgba) : "톤매핑 픽셀 읽기 실패";
     });
   }
   device.reset();

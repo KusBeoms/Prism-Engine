@@ -1,0 +1,59 @@
+// 그리기 설정: 장면에 저장하는 겉모습(톤매핑·노출·블룸·TAA·FXAA·경로·해·환경광)과
+// 에디터 설정에 저장하는 품질 단계(low·medium·high·web). 실제로 쓰는 값은 둘을 합친 것이다(effective).
+// TS gfx/post/hdr-post.ts의 기본값을 그대로 따른다(자동 노출만 기본으로 켠다: 에디터에서 어떤 장면이든 알맞게 보이도록).
+#pragma once
+
+#include <array>
+#include <string>
+#include <string_view>
+
+#include "prism/gfx/tonemap.hpp"
+
+namespace prism::gfx {
+
+enum class RenderPath { Classic = 0, Pbr = 1 };
+inline constexpr std::array<std::string_view, 2> kRenderPathNames{"classic", "pbr"};
+// 후처리 보기: 최종, HDR 그대로, 블룸만, 휘도 열지도 (TS POST_VIEWS)
+inline constexpr std::array<std::string_view, 4> kPostViewNames{"final", "hdr", "bloom", "luminance"};
+inline constexpr std::array<std::string_view, 4> kQualityNames{"low", "medium", "high", "web"};
+
+struct RenderSettings {
+  RenderPath path = RenderPath::Pbr;
+  ToneMap tonemap = ToneMap::Aces;
+  double exposure_ev = 0;    // 노출 보정(EV). 자동이면 자동 노출 결과에 더한다
+  bool auto_exposure = true;
+  double auto_key = 0.18;    // 평균 휘도를 맞출 중간 회색
+  double auto_min_ev = -4;   // 자동 노출 범위(노출 배율의 log2)
+  double auto_max_ev = 6;
+  double adapt_up = 3;       // 눈 적응 속도(초당): 밝아질 때
+  double adapt_down = 1;     //                     어두워질 때
+  double bloom = 0.04;       // 블룸 세기(0 끔)
+  double bloom_radius = 0.85;
+  bool fxaa = true;
+  bool taa = false;
+  double taa_feedback = 0.9;
+  int view = 0;              // kPostViewNames 번호
+  double sun_elevation = 53;  // 해 높이(도)
+  double sun_azimuth = 59;    // 해 방위(도, +z에서 +x 쪽으로)
+  double sun_intensity = 3;   // 해 직사광 세기 (PBR 경로)
+  double env_intensity = 1;   // 하늘 환경광 세기
+  bool operator==(const RenderSettings&) const = default;
+};
+
+struct QualityProfile {
+  std::string name = "high";
+  double resolution_scale = 1.0;  // 3D 뷰 내부 해상도 배율
+  int bloom_levels = 6;           // 0이면 블룸 끔
+  bool taa = true;                // 거짓이면 설정과 상관없이 TAA를 끈다
+  bool fxaa = true;               // 거짓이면 FXAA를 끈다
+  bool auto_exposure = true;      // 거짓이면 수동 노출만
+  bool pbr = true;                // 거짓이면 classic 경로로 그린다
+};
+
+// 이름으로 품질 단계 (모르는 이름은 high)
+QualityProfile quality_profile(std::string_view name);
+bool is_quality_name(std::string_view name);
+// 설정과 품질을 합친 실제 값
+RenderSettings effective(const RenderSettings& look, const QualityProfile& quality);
+
+}  // namespace prism::gfx

@@ -64,3 +64,16 @@ TEST_CASE("origin: 셀 좌표는 TS world/origin.ts와 같다") {
   CHECK(w.x == -1.0 && w.z == 513.5);
   CHECK(cell_key(-1, 2) == "-1,2");
 }
+
+TEST_CASE("math: 역행렬은 투영·보기 행렬을 되돌린다") {
+  Mat4 vp = perspective_reverse_z(kPi / 3, 1.6f, 0.5f) * look_at({0, 0, 0}, {1, -0.3f, 2}, {0, 1, 0});
+  Mat4 id = inverse(vp) * vp;
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 4; ++c) CHECK(near_eq(id.at(r, c), r == c ? 1.0f : 0.0f, 1e-4f));
+  Vec4 p = project(vp, {3, 1, 7});
+  Vec4 back = inverse(vp) * p;
+  CHECK(near_eq(back.x / back.w, 3, 1e-3f) && near_eq(back.y / back.w, 1, 1e-3f) && near_eq(back.z / back.w, 7, 1e-3f));
+  Mat4 o = ortho_reverse_z(10, 5, 100) * Mat4::translation({1, 2, 3});
+  Mat4 oi = inverse(o) * o;
+  CHECK(near_eq(oi.at(0, 3), 0, 1e-5f) && near_eq(oi.at(2, 2), 1, 1e-5f));
+}

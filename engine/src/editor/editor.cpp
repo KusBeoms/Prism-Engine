@@ -612,6 +612,8 @@ const Json& Editor::settings_schema() {
                   "additionalProperties": {"type": "object"}},
       "pick_filter": {"type": "string", "enum": ["all", "mesh", "light", "camera", "collider", "empty"], "default": "all",
                       "title": "고를 대상"},
+      "render_profile": {"type": "string", "enum": ["low", "medium", "high", "web"], "default": "high",
+                         "title": "그리기 품질 (낮음, 보통, 높음, 웹)"},
       "view_mode": {"type": "string", "enum": ["lit", "unlit", "wireframe", "normals"], "default": "lit",
                     "title": "보기 방식"},
       "show_cells": {"type": "boolean", "default": false, "title": "셀 경계와 번호 보이기"},

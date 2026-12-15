@@ -200,6 +200,7 @@ Json Scene::to_json() const {
   j.set("nodes", std::move(ns));
   if (layers_.size()) j.set("layers", layers_);
   if (city_.is_obj()) j.set("city", city_);
+  if (render_.is_obj()) j.set("render", render_);
   return j;
 }
 
@@ -212,6 +213,7 @@ Scene Scene::from_json(const Json& j) {
   s.next_id_ = std::max(s.next_id_, NodeId(j.num("next_id", 1)));
   if (j["layers"].is_arr()) s.layers_ = j["layers"];
   if (j["city"].is_obj()) s.city_ = j["city"];
+  if (j["render"].is_obj()) s.render_ = j["render"];
   return s;
 }
 

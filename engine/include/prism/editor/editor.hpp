@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "prism/editor/scene.hpp"
+#include "prism/gfx/render_settings.hpp"
 #include "prism/math.hpp"
 #include "prism/editor/schema.hpp"
 #include "prism/editor/shader_live.hpp"
@@ -221,6 +222,12 @@ public:
     uint64_t vertices = 0;
     uint64_t visible_nodes = 0;  // 그린 씬 노드
     int width = 0, height = 0;   // 3D 뷰 크기(픽셀)
+    // 그리기 경로가 채우는 값 (C2)
+    int render_width = 0, render_height = 0;  // 내부(장면) 해상도
+    bool pbr = false, taa = false;
+    int bloom_levels = 0;
+    uint64_t env_bakes = 0;  // 환경광을 구운 횟수
+    double env_bake_ms = 0;
   };
   ViewStats& view() { return view_; }
   const ViewStats& view() const { return view_; }
@@ -231,6 +238,21 @@ public:
   const std::deque<double>& frames() const { return frames_; }
   // 프레임 예산(ms, 설정 frame_budget_ms)
   double frame_budget_ms() const;
+
+  // --- 그리기 (editor_render_commands.cpp) ---
+  // 지금 씬의 그리기 설정 (씬에 없는 값은 기본값)
+  gfx::RenderSettings render_settings() const;
+  // 설정 render_profile의 품질 단계
+  gfx::QualityProfile render_quality() const;
+  // 패스 하나의 GPU 시간 (부드럽게 한 값, ms). 이름의 '/' 앞이 플러그인.
+  struct GpuPass {
+    std::string name;
+    double ms = 0;
+  };
+  // 앱이 매 프레임 장치에서 읽은 GPU 시간을 넣는다. supported가 거짓이면 장치가 못 잰다.
+  void record_gpu(const std::vector<GpuPass>& passes, bool supported);
+  const std::vector<GpuPass>& gpu_passes() const { return gpu_passes_; }
+  bool gpu_timing() const { return gpu_timing_; }
 
   // --- 도시 (editor_city_commands.cpp) ---
   // 씬의 도시 원본에서 만든 모델. 씬에 도시가 없으면 예시 도시로 만든다 (보이는 것을 고친다).
@@ -304,6 +326,8 @@ private:
 
   ViewStats view_;
   std::deque<double> frames_;
+  std::vector<GpuPass> gpu_passes_;
+  bool gpu_timing_ = false;
   std::unique_ptr<ShaderLive> shaders_;
   Json settings_;
   std::string settings_path_;

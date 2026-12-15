@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 
+#include "furnace.hpp"
 #include "prism/gpu/device.hpp"
 
 namespace prism::scene {
@@ -18,6 +19,7 @@ struct Targets {
   gpu::TextureHandle probe;  // 감김 검사: 왼쪽 앞면 삼각형은 보이고 오른쪽 뒷면 삼각형은 안 보여야 한다
   gpu::TextureHandle ground;  // 키트 시험장(build_proving_ground)을 비스듬한 위 카메라로 본 그림
   gpu::TextureHandle city;    // C++ citygen으로 지은 표본 도시(지형·도로·건물·나무)를 높은 곳에서 본 그림
+  FurnaceTargets pbr;         // C2: 흰 노와 톤매핑 (furnace.hpp)
 };
 
 // 네 그림을 그린다. 실패하면 id 0이 든다(이유는 device.last_error()).

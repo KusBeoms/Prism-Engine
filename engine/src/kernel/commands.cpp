@@ -1,5 +1,6 @@
 #include "prism/kernel/commands.hpp"
 
+#include <chrono>
 #include <cstdio>
 
 struct PrismCommandCtx {
@@ -62,7 +63,11 @@ CommandResult Commands::call(std::string_view name, std::string_view args_json) 
   }
   PrismCommandCtx ctx;
   std::string args(args_json.empty() ? std::string_view("{}") : args_json);
+  const auto t0 = std::chrono::steady_clock::now();
   int32_t rc = it->second.fn(it->second.user, args.c_str(), &ctx);
+  PluginTime& pt = times_[it->second.info.plugin];
+  pt.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  ++pt.calls;
   if (rc != 0 || ctx.has_error) {
     out.error = ctx.has_error ? ctx.error : "command failed with code " + std::to_string(rc);
     return out;

@@ -1,5 +1,6 @@
 #include "prism/kernel/bus.hpp"
 
+#include <chrono>
 #include <cstring>
 
 namespace prism {
@@ -48,7 +49,13 @@ uint32_t Bus::dispatch() {
   bytes_.clear();
   for (const Pending& p : delivering_) {
     const void* msg = p.size ? delivering_bytes_.data() + p.offset : nullptr;
-    for (const Sub& s : subs_[p.topic]) s.fn(s.user, msg, p.size);
+    for (const Sub& s : subs_[p.topic]) {
+      const auto t0 = std::chrono::steady_clock::now();
+      s.fn(s.user, msg, p.size);
+      OwnerTime& t = times_[s.owner];
+      t.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      ++t.messages;
+    }
   }
   auto n = static_cast<uint32_t>(delivering_.size());
   delivering_.clear();

@@ -24,6 +24,15 @@ add_library(prism_kit STATIC
 target_include_directories(prism_kit PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_kit PRIVATE prism_warnings)
 
+# gfx: 그리기 계산의 CPU 판(BRDF·DFG LUT, 하늘·SH·사전 필터 환경, 톤매핑, 그리기 설정). GPU에 기대지 않는다.
+add_library(prism_gfx STATIC
+  src/gfx/brdf.cpp
+  src/gfx/sky.cpp
+  src/gfx/tonemap.cpp
+  src/gfx/render_settings.cpp)
+target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(prism_gfx PRIVATE prism_warnings)
+
 # city: 도시 생성기(city/ TS 이식). TS 판과 같은 비트를 내야 하므로 FMA 합치기를 끈다.
 file(GLOB PRISM_CITY_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/city/*.cpp)
 add_library(prism_city STATIC ${PRISM_CITY_SOURCES})
@@ -57,6 +66,7 @@ add_library(prism_editor STATIC
   src/editor/editor_library_commands.cpp
   src/editor/editor_perf_commands.cpp
   src/editor/editor_city_commands.cpp
+  src/editor/editor_render_commands.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
   src/editor/shader_live.cpp
   src/editor/editor.cpp
@@ -68,7 +78,7 @@ add_library(prism_editor STATIC
   src/editor/mcp_server.cpp)
 target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
   PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated_editor)
-target_link_libraries(prism_editor PUBLIC prism_kernel prism_city PRIVATE prism_warnings)
+target_link_libraries(prism_editor PUBLIC prism_kernel prism_city prism_gfx PRIVATE prism_warnings)
 if(NOT EMSCRIPTEN AND NOT WIN32)
   target_compile_definitions(prism_editor PRIVATE PRISM_HAS_DLOPEN=1)
 endif()
@@ -100,7 +110,10 @@ endif()
 # 엔진 공용 셰이더
 prism_add_shaders(prism_shaders SHADERS
   triangle=shaders/triangle.wgsl
-  mesh=shaders/mesh.wgsl)
+  mesh=shaders/mesh.wgsl
+  pbr=shaders/pbr.wgsl
+  sky=shaders/sky.wgsl
+  post=shaders/post.wgsl)
 
 # 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.
 include(PrismImGui)
@@ -113,6 +126,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_outliner.cpp
   src/ui/editor_ui_assets.cpp
   src/ui/editor_ui_perf.cpp
+  src/ui/editor_ui_render.cpp
   src/ui/editor_ui_city.cpp
   src/ui/viewport.cpp
   src/ui/viewport_elements.cpp

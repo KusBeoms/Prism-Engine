@@ -1390,6 +1390,7 @@ void Editor::Impl::register_commands() {
   register_library_commands();
   register_perf_commands();
   register_city_commands();
+  register_render_commands();
 }
 
 // ---------------- 도움말 글 ----------------

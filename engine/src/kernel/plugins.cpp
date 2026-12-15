@@ -401,4 +401,11 @@ std::string Plugins::status_json() const {
   return s + "]";
 }
 
+std::string Plugins::owner_name(const void* owner) const {
+  if (!owner) return {};
+  for (const auto& l : loaded_)
+    if (l.get() == owner && l->desc && l->desc->name) return l->desc->name;
+  return {};
+}
+
 }  // namespace prism

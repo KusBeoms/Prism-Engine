@@ -233,3 +233,88 @@ TEST_CASE("셰이더 고쳐 보기: 장치 검사(웹)가 나중에 답하고, �
   CHECK(live.get("testmesh") == v1);
   CHECK(live.revision("testmesh") == rev + 1);
 }
+
+TEST_CASE("그리기 설정: 준 칸만 바꾸고, 기록 하나로 되돌리며, 씬과 함께 저장된다") {
+  Fx f("render_settings");
+  Json r = f.run("render.info");
+  CHECK(r["settings"].str("tonemap") == "aces");
+  CHECK(r["settings"].flag("auto_exposure", false));
+  CHECK(f.ed.scene().render().is_null());
+  r = f.run("render.settings", R"({"tonemap":"agx","exposure_ev":1.5,"auto_min_ev":3,"auto_max_ev":-2})");
+  CHECK(f.last_error.empty());
+  CHECK(r["settings"].str("tonemap") == "agx");
+  CHECK(r["settings"].num("exposure_ev", 0) == 1.5);
+  // 범위가 뒤집혀 오면 바로잡는다
+  CHECK(r["settings"].num("auto_min_ev", 0) == -2);
+  CHECK(r["settings"].num("auto_max_ev", 0) == 3);
+  CHECK(f.ed.render_settings().tonemap == prism::gfx::ToneMap::Agx);
+  // 틀린 값은 스키마가 막는다
+  f.run("render.settings", R"({"tonemap":"filmic"})");
+  CHECK(!f.last_error.empty());
+  CHECK(f.ed.render_settings().tonemap == prism::gfx::ToneMap::Agx);
+  // 씬 JSON에 들어간다
+  CHECK(f.ed.scene().to_json()["render"].str("tonemap") == "agx");
+  const auto back = prism::editor::Scene::from_json(f.ed.scene().to_json());
+  CHECK(back.render().str("tonemap") == "agx");
+  // 되돌리기 한 번이면 기본값
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().tonemap == prism::gfx::ToneMap::Aces);
+  CHECK(f.ed.render_settings().exposure_ev == 0);
+  f.run("edit.redo");
+  CHECK(f.ed.render_settings().exposure_ev == 1.5);
+  // 모두 기본값으로: 씬에서 지운다
+  f.run("render.settings", R"({"reset":true})");
+  CHECK(f.ed.scene().render().is_null());
+  CHECK(f.ed.render_settings() == prism::gfx::RenderSettings{});
+}
+
+TEST_CASE("그리기 품질: low·medium·high·web 단계를 바꾸고 실제 값은 단계가 낮춘다") {
+  Fx f("render_quality");
+  CHECK(f.ed.render_quality().name == "high");
+  f.run("render.settings", R"({"taa":true})");
+  Json r = f.run("render.quality", R"({"profile":"low"})");
+  CHECK(f.last_error.empty());
+  CHECK(r["quality"].str("name") == "low");
+  CHECK(r["profiles"].size() == 4);
+  CHECK(f.ed.settings().str("render_profile") == "low");
+  r = f.run("render.info");
+  CHECK(r["settings"].flag("taa", false));          // 장면 값은 그대로
+  CHECK(!r["effective"].flag("taa", true));         // low는 TAA를 끈다
+  CHECK(r["effective"].str("path") == "classic");  // low는 예전 모습
+  f.run("render.quality", R"({"profile":"ultra"})");
+  CHECK(!f.last_error.empty());
+  f.run("settings.set", R"({"render_profile":"web"})");
+  CHECK(f.ed.render_quality().name == "web");
+}
+
+TEST_CASE("GPU 패스 시간: 이름마다 부드럽게 하고, 플러그인별로 묶는다") {
+  Fx f("perf_gpu");
+  Json r = f.run("perf.gpu");
+  CHECK(!r.flag("supported", true));
+  f.ed.record_gpu({{"prism.city/cells", 2.0}, {"prism.post/bloom", 0.5}, {"prism.post/fxaa", 0.25}}, true);
+  r = f.run("perf.gpu");
+  CHECK(r.flag("supported", false));
+  CHECK(r["passes"].size() == 3);
+  CHECK(r.num("total_ms", 0) == 2.75);
+  f.ed.record_gpu({{"prism.city/cells", 12.0}, {"prism.post/bloom", 0.5}, {"prism.post/fxaa", 0.25}}, true);
+  CHECK(f.ed.gpu_passes()[0].ms == 3.0);  // 2 + (12-2)*0.1
+  r = f.run("perf.plugins");
+  bool post = false, city = false, editor = false;
+  for (const Json& p : r["plugins"].arr()) {
+    if (p.str("plugin") == "prism.post") post = p.num("gpu_ms", 0) == 0.75;
+    if (p.str("plugin") == "prism.city") city = p.num("gpu_ms", 0) == 3.0;
+    // 에디터 명령을 부른 시간이 에디터 플러그인에 잡힌다
+    if (p.str("plugin") == "prism.editor") editor = p.num("calls", 0) >= 2;
+  }
+  CHECK(post);
+  CHECK(city);
+  CHECK(editor);
+  // 누적을 0으로
+  f.run("perf.plugins", R"({"reset":true})");
+  // 0으로 만든 뒤에는 그 호출 하나만 남는다
+  const auto& times = f.ed.kernel().commands().times();
+  CHECK(times.size() == 1);
+  CHECK(times.begin()->second.calls == 1);
+  f.ed.record_gpu({}, false);
+  CHECK(f.ed.gpu_passes().empty());
+}
