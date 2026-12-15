@@ -254,9 +254,9 @@ TEST_CASE("city validation matches TS") {
   }
 }
 
-// 예외를 끈 빌드(웹 기본값)에서는 throw가 곧 중단이라 이 시험은 예외가 켜진 빌드에서만 돈다.
+// 웹 빌드(Emscripten 기본값)는 예외를 잡지 못해 throw가 곧 중단이라 이 시험은 예외가 켜진 빌드에서만 돈다.
 // 검증 결과 자체는 위의 "city validation matches TS"가 두 빌드 모두에서 본다.
-#if defined(__cpp_exceptions)
+#if !defined(__EMSCRIPTEN__)
 TEST_CASE("city build rejects invalid source") {
   for (const auto& v : vcases()) {
     if (v.name != "many") continue;
