@@ -52,7 +52,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build clang-18 g++-13 \
-            libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers spirv-tools
+            libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers spirv-tools \
+            libx11-dev libxext-dev  # SDL3 소스 빌드에 필요(창은 offscreen 드라이버로 띄운다)
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-18 100
       - name: naga 캐시
@@ -106,7 +107,7 @@ jobs:
         run: cargo install naga-cli --version "$NAGA_VERSION" --locked
       - run: cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPRISM_WARNINGS_AS_ERRORS=ON -DCMAKE_PREFIX_PATH="$(brew --prefix)"
       - run: cmake --build build/macos
-      - run: ctest --test-dir build/macos --output-on-failure
+      - run: ctest --test-dir build/macos --output-on-failure --verbose
         env:
           PRISM_REQUIRE_VALIDATION: '1'
           PRISM_REQUIRE_WINDOW: '1'
