@@ -4,7 +4,9 @@
 import {buildCity, buildRoadsAndTerrain} from '../../../city/gen/build.ts';
 import {canonicalJson, fnvHex} from '../../../city/gen/bytes.ts';
 import {encodeHeights} from '../../../city/city-terrain-codec.ts';
-import type {CitySource} from '../../../city/city-schema.ts';
+import type {CitySource, PortSource} from '../../../city/city-schema.ts';
+import {validateCitySource} from '../../../city/city-validate.ts';
+import {buildModel, craneAtClock, dockedSpan, shipState} from '../../../city/gen/port-schedule.ts';
 
 const out: string[] = ['# city.txt: gen_city.ts가 만든 C++ citygen 비교 기준. 손으로 고치지 않는다.'];
 const h = (v: unknown) => fnvHex(canonicalJson(v));
@@ -78,7 +80,30 @@ function sampleB(): CitySource {
   } as CitySource;
 }
 
-for (const [name, src] of [['a', sampleA()], ['b', sampleB()]] as const) {
+// 램프 표본: 지상 고속도로 ↔ 고가 간선도로를 램프 도로로 잇는다
+function sampleC(): CitySource {
+  const b = sampleB();
+  return {
+    ...b, seed: 7,
+    roads: [
+      {id: 'x1', cls: 'expressway', curve: 'line', pts: [[-140, -40], [140, -40]]},
+      {id: 'x2', cls: 'arterial2', curve: 'line', pts: [[-140, 40], [140, 40]], segments: [
+        {id: 'x2b', from: 0, to: 1, layer: 1, kind: 'bridge', heights: [{s: 0, y: 16}, {s: 280, y: 16}]},
+      ]},
+      {id: 'r1', cls: 'local', curve: 'line', oneWay: true, pts: [[0, -40], [20, 0], [0, 40]], segments: [
+        {id: 'r1a', from: 0, to: 2, layer: 0, kind: 'ramp', heights: [{s: 0, y: 10}, {s: 89, y: 16}]},
+      ]},
+      {id: 'x3', cls: 'collector', curve: 'line', pts: [[-60, -95], [-60, 95]]},
+    ],
+    nodes: [
+      {id: 'na', kind: 'rampEnd', at: [0, -40], layer: 0, roads: ['x1']},
+      {id: 'nb', kind: 'rampEnd', at: [0, 40], layer: 1, roads: ['x2']},
+    ],
+    ramps: [{id: 'rp1', road: 'r1', fromNode: 'na', toNode: 'nb', oneWay: true}],
+  } as CitySource;
+}
+
+for (const [name, src] of [['a', sampleA()], ['b', sampleB()], ['c', sampleC()]] as const) {
   const r = buildRoadsAndTerrain(src, {validate: true});
   const c = r.compiled as any;
   out.push(`city ${name}`);
@@ -135,10 +160,33 @@ function placeA(): CitySource {
     ],
   } as CitySource;
 }
+function portSrc(): PortSource {
+  return {
+    id: 'port1', name: '남항', deckY: 3, baseY: -8, waterY: 0,
+    platforms: [
+      {id: 'apron1', kind: 'apron', x0: -60, z0: 70, x1: 60, z1: 95},
+      {id: 'pier1', kind: 'pier', x0: 20, z0: 95, x1: 40, z1: 140},
+    ],
+    yard: {blocks: [{id: 'y1', x0: -50, z0: 75, cols: 3, rows: 4, maxTiers: 3, fill: 0.6}]},
+    buildings: [
+      {id: 'w1', kind: 'warehouse', x0: 0, z0: 76, x1: 15, z1: 90, h: 8},
+      {id: 'gh', kind: 'gatehouse', x0: 6, z0: 71, x1: 10, z1: 74, h: 3},
+    ],
+    gate: {x: 0, z: 70, outward: -90, width: 8},
+    access: {pts: [[0, 60], [0, 64], [0, 70]], width: 7},
+    berths: [{id: 'b1', x: 55, z: 117, heading: -90, length: 60, beam: 20, kinds: ['feeder'], platform: 'pier1'}],
+    cranes: [{id: 'c1', berth: 'b1', x: 38, z: 117, boom: 0, gauge: 16, outreach: 30, backreach: 10, height: 40, approach: [[30, 100], [30, 110], [30, 117]], swapSide: 1, slots: [0, 15]}],
+    guards: [{id: 'g1', post: 'gate', x: 0, z: 70, rot: 0}],
+    routes: [{id: 'r1', pts: [[55, 420], [80, 260], [55, 117]], hold: 60}],
+    ships: [{id: 's1', kind: 'feeder', berth: 'b1', route: 'r1', length: 50, beam: 14, draft: 6, bays: 4, rows: 4, tiers: 3, hull: '#3366aa', arriveAt: 30, dwell: 400}],
+    schedule: {seed: 5, periodSec: 960, sailSec: 60, settleSec: 20, craneCycleSec: 90},
+  };
+}
 function placeB(): CitySource {
   const b = sampleB();
   return {
     ...b,
+    facilities: {port: portSrc()},
     zones: [
       {id: 'q1', use: 'office', density: 0.9, poly: [[-140, 64], [-24, 64], [-24, 98], [-140, 98]]},
       {id: 'q2', use: 'industrial', poly: [[-16, -95], [56, -95], [56, -30], [-16, -30]]},
@@ -155,7 +203,8 @@ for (const [name, src] of [['pa', placeA()], ['pb', placeB()]] as const) {
   const c = r.compiled as any;
   out.push(`place ${name}`);
   out.push(`source ${JSON.stringify(src)}`);
-  for (const k of ['terrain', 'placements', 'colliders', 'graph', 'parking', 'buildings', 'parcels', 'rejected']) out.push(`hash ${k} ${h(c[k])}`);
+  for (const k of ['terrain', 'placements', 'colliders', 'graph', 'parking', 'buildings', 'parcels', 'rejected', 'port']) out.push(`hash ${k} ${h(c[k] ?? null)}`);
+  if (c.port) for (const k of ['decks', 'access', 'edges', 'gateGap', 'colliders', 'controlled', 'quayLength']) out.push(`hash port.${k} ${h(c.port[k])}`);
   out.push(`hash compiled ${h(c)}`);
   out.push(`hash graph.nodes ${h(c.graph.nodes)}`);
   out.push(`hash graph.edges ${h(c.graph.edges)}`);
@@ -179,5 +228,62 @@ for (const [name, src] of [['pa', placeA()], ['pb', placeB()]] as const) {
   out.push(`stat graphEdges ${ps.graph.edges}`);
   out.push(`info rejected ${c.rejected.map((x: any) => x.owner + ':' + x.code).join(',')}`);
   out.push(`info counts lots=${ps.lots.accepted} buildings=${ps.buildings} props=${JSON.stringify(ps.props)} trees=${JSON.stringify(ps.trees)} parking=${JSON.stringify(ps.parking)} graph=${JSON.stringify(ps.graph)}`);
+}
+// ── 항구 시간표: 하루 주기 안 여러 시각의 선박·크레인 모습 ──
+{
+  const m = buildModel(portSrc());
+  out.push('sched port1');
+  out.push(`sched-h0 ${m.ships.map(s => s.h0.join(',')).join(';')}`);
+  out.push(`sched-order ${m.cranes.map(c => c.order.join(',')).join(';')}`);
+  out.push(`sched-span ${dockedSpan(m, 0).join(',')}`);
+  const v = (x: {x: number; z: number; hdg: number; carry: number; moving: boolean}) => `${x.x} ${x.z} ${x.hdg} ${x.carry} ${x.moving}`;
+  for (let t = 0; t < 960; t += 3.7) {
+    const s = shipState(m, 0, t), f = craneAtClock(m, 0, t);
+    out.push(`sched-ship ${t} ${s.phase} ${s.x} ${s.z} ${s.heading} ${s.present} ${s.docked} ${s.tWork} ${s.gang} ${s.cycles}`);
+    out.push(`sched-crane ${t} ${f.active} ${f.sc} ${f.r} ${f.y} ${f.carry} ${f.slot} ${f.slotHidden} ${f.tops.join(',')} ${f.swapId} ${v(f.u)} ${v(f.l)}`);
+  }
+}
+
+// ── 원본 검증: 일부러 망가뜨린 원본의 오류 목록 ──
+{
+  const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+  const cases: [string, unknown][] = [];
+  cases.push(['ok-pa', placeA()], ['ok-pb', placeB()], ['ok-c', sampleC()]);
+  cases.push(['ver', {...clone(sampleB()), schemaVersion: 2}]);
+  cases.push(['arr', [1, 2]]);
+  const m: any = clone(placeB());
+  m.name = 123; m.seed = 1.5; m.bounds = [[0, 0], [10, 10], [10, 0], [0, 10]];
+  m.roads[0].cls = 'bogus'; m.roads[0].lanes = {lanes: 9, laneW: 0}; m.roads[1].pts = [[0, 0], [0, 0]];
+  m.roads[2].segments = [{id: 's', from: 1, to: 1, layer: 9, kind: 'bridge'}, {id: 's2', from: 0, to: 1, layer: 0, kind: 'ground', heights: [{s: 5, y: 1}, {s: 5, y: 2}, 3]}];
+  m.roads[3].id = m.roads[0].id;
+  m.terrain.grid.cell = 4;
+  m.terrain.edits = [{kind: 'pad', id: 'p', x: 0, z: 0, r: 0, falloff: 5, warp: 5}, {kind: 'corridor', id: 'c', roadId: 'nope', cut: 1, fill: 1, shoulder: 1},
+    {kind: 'brush', id: 'b', mode: 'x', r: 5, strength: 2, pts: [], warp: {amp: 2, lambda: 40, seed: 1}}];
+  m.nodes = [{id: 'n', kind: 'k', at: [1], layer: 0, roads: ['x1', 'zz', 5, [1, 2], null]}];
+  m.zones[0].name = '이름이아주아주아주아주아주아주아주아주긴구역이름입니다'; m.zones[1].poly = [[0, 0], [1, 0], [2, 0]];
+  m.parcels = [{id: 'P', road: 'x3', side: 'up', t0: 50, t1: 40, depth: -1, zone: 'nope'}, {id: 'Q', road: 'x2', side: 'left', t0: 0, t1: 9999, depth: 5}];
+  m.buildings = [{id: 'b', x: 0, z: 0, w: 10, d: 10, rot: 0, floors: 2, style: 'house', interior: {mode: 'onsite', floors: 2, floorH: 3, door: {x: 9, z: 0, w: 0, h: 2, facing: 's'}}}, {id: 'b2', x: 'a'}, 5];
+  m.anchors = [{id: 'a', kind: 'base', x: 0, z: 0, fixed: 'yes', flattenRadius: 10}];
+  m.ramps = [{id: 'r', road: 'x1', fromNode: 'n', toNode: 'n'}];
+  m.greenery = [{id: 'g', kind: 'lawn', spacing: {min: 5, target: 3, max: 9}, clearance: 1}];
+  m.props = [{id: 'p', kind: 'lamp', roadClass: 'local', side: 'both', spacing: null, offset: 1, clearance: 1}];
+  m.exceptions = [{kind: 'fixed', id: 'e', target: 'nope', x: 0, z: 0}, {kind: 'style', id: 'e2', target: 'b', style: 'castle'}, {kind: 'noBuild', id: 'e3', poly: [[0, 0], [1, 1]]}];
+  const pp = m.facilities.port;
+  pp.platforms[1].x1 = pp.platforms[1].x0; pp.ships[0].hull = 'blue'; pp.ships[0].length = 500; pp.cranes[0].slots = [5, 2];
+  pp.cranes[0].approach = [[30, 100], [300, 117]]; pp.cranes[0].swapSide = 0; pp.schedule.periodSec = 100; pp.berths[0].kinds = ['feeder', 'tanker'];
+  cases.push(['many', m]);
+  const m2: any = clone(placeB());
+  m2.facilities = 'x'; delete m2.terrain;
+  cases.push(['fac', m2]);
+  const m3: any = clone(placeB());
+  const p3 = m3.facilities.port;
+  p3.berths[0].length = 40; p3.routes[0].pts[2] = [50, 117]; p3.cranes[0].slots = [0, 99]; p3.yard.blocks[0].cols = 20; p3.gate = null; p3.schedule.seed = -1;
+  cases.push(['port', m3]);
+  for (const [name, raw] of cases) {
+    const r = validateCitySource(raw);
+    out.push(`valid ${name} ${r.ok} ${r.errors.length}`);
+    out.push(`vsource ${JSON.stringify(raw)}`);
+    for (const e of r.errors) out.push(`verr ${e.path}|${e.code}|${e.msg}`);
+  }
 }
 console.log(out.join('\n'));

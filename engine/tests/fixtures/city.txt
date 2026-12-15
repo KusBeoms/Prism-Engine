@@ -294,6 +294,126 @@ stat compiledJsonBytes 119681
 stat warnings 5
 info rejected 
 info junctions auto0@0:cross:4,auto1@0:cross:4,auto2@0:cross:4,auto3@0:cross:4,auto4@0:cross:4
+city c
+source {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":7,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"terrain":{"grid":{"cell":5,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[]},"roads":[{"id":"x1","cls":"expressway","curve":"line","pts":[[-140,-40],[140,-40]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,40],[140,40]],"segments":[{"id":"x2b","from":0,"to":1,"layer":1,"kind":"bridge","heights":[{"s":0,"y":16},{"s":280,"y":16}]}]},{"id":"r1","cls":"local","curve":"line","oneWay":true,"pts":[[0,-40],[20,0],[0,40]],"segments":[{"id":"r1a","from":0,"to":2,"layer":0,"kind":"ramp","heights":[{"s":0,"y":10},{"s":89,"y":16}]}]},{"id":"x3","cls":"collector","curve":"line","pts":[[-60,-95],[-60,95]]}],"nodes":[{"id":"na","kind":"rampEnd","at":[0,-40],"layer":0,"roads":["x1"]},{"id":"nb","kind":"rampEnd","at":[0,40],"layer":1,"roads":["x2"]}],"ramps":[{"id":"rp1","road":"r1","fromNode":"na","toNode":"nb","oneWay":true}],"zones":[],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[],"exceptions":[]}
+hash header 34abefbe13cfab2a
+hash bounds 85c48381de5a8976
+hash terrain c0215626a608214c
+hash roads 6e83de74b22ce8ec
+hash ribbons 53eb4be5a22c66c5
+hash junctions 1518b1a9d3d1f902
+hash rejected 741638a5207b31de
+hash compiled 2ebd764e82e0b6b7
+hash warnings 741638a5207b31de
+hash road:x1 9bc2c8a819fb84d9
+hash road:x2 9b0f7112862600d4
+hash road:r1 2eb893b875ac1592
+hash road:x3 1e0c3a8d36628dff
+hash chunk:0:0:asphalt:-3,-1 2e4aecf000b8bea0
+hash chunk:1:0:asphalt:-2,-2 d5f65ed7f7831bb9
+hash chunk:2:0:asphalt:-2,-1 b5f3b9a5e53c2723
+hash chunk:3:0:asphalt:-2,0 c98f74a3f0430ad2
+hash chunk:4:0:asphalt:-2,1 4f11b5bfdb5677fb
+hash chunk:5:0:asphalt:-1,-2 cc04e1da1f383672
+hash chunk:6:0:asphalt:-1,-1 9e10df8799997d53
+hash chunk:7:0:asphalt:-1,0 e5f5c3d75bc8b754
+hash chunk:8:0:asphalt:-1,1 2d9f3733a79e22aa
+hash chunk:9:0:asphalt:0,-1 b1317a1abc0252b2
+hash chunk:10:0:asphalt:0,0 8c2a421dbe44703b
+hash chunk:11:0:asphalt:1,-1 1b6cdb472f88d7ee
+hash chunk:12:0:asphalt:2,-1 e775be72053a347f
+hash chunk:13:0:shoulder:-3,-1 4d41eaabfaa5680f
+hash chunk:14:0:shoulder:-2,-1 2e734da747cc9832
+hash chunk:15:0:shoulder:-1,-1 8ee413958ea424bd
+hash chunk:16:0:shoulder:0,-1 45a8b36975f7887c
+hash chunk:17:0:shoulder:1,-1 5449f45afb377c8a
+hash chunk:18:0:shoulder:2,-1 efaf997c17a26d77
+hash chunk:19:0:median:-3,-1 219753e42f16e5e6
+hash chunk:20:0:median:-2,-1 9ef167b3e147ee12
+hash chunk:21:0:median:-1,-1 b0ea3d810c945d99
+hash chunk:22:0:median:0,-1 1fbbba85e5f6d41c
+hash chunk:23:0:median:1,-1 e3ed21303a7acba8
+hash chunk:24:0:median:2,-1 dcc633c84b888cc7
+hash chunk:25:0:sidewalk:-2,-2 b706f91ad1c8dd05
+hash chunk:26:0:sidewalk:-2,-1 bb50d422775ea4bc
+hash chunk:27:0:sidewalk:-2,0 470673d740fdea59
+hash chunk:28:0:sidewalk:-2,1 ce9c74ddb0f9ab51
+hash chunk:29:0:sidewalk:-1,-2 cda63258ae6b6ccc
+hash chunk:30:0:sidewalk:-1,-1 c2d22743d8052f40
+hash chunk:31:0:sidewalk:-1,0 af07767f5c946368
+hash chunk:32:0:sidewalk:-1,1 9c529c5fe6145607
+hash chunk:33:0:sidewalk:0,-1 d2247a4d7261b13e
+hash chunk:34:0:sidewalk:0,0 fc99650719022254
+hash chunk:35:0:curb:-3,-1 048377f926c1487b
+hash chunk:36:0:curb:-2,-2 8d0121a16aa7c5d4
+hash chunk:37:0:curb:-2,-1 268132962caf4c92
+hash chunk:38:0:curb:-2,0 eaec214710c99a42
+hash chunk:39:0:curb:-2,1 1c881304807a8b4c
+hash chunk:40:0:curb:-1,-2 0a1c74a4d917595c
+hash chunk:41:0:curb:-1,-1 dd923f37777419cb
+hash chunk:42:0:curb:-1,0 1c397fd92cfe29b8
+hash chunk:43:0:curb:-1,1 17b2b37fef77392b
+hash chunk:44:0:curb:0,-1 60115053d0c953ce
+hash chunk:45:0:curb:0,0 da4b07f7970b40fb
+hash chunk:46:0:curb:1,-1 3f240d0ce54c90da
+hash chunk:47:0:curb:2,-1 8cccf503b0f2a39a
+hash chunk:48:0:marking:-3,-1 0e9b994e7ab1fc9b
+hash chunk:49:0:marking:-2,-1 892c2c3ad38bf49b
+hash chunk:50:0:marking:-1,-2 06db898135ee3a0e
+hash chunk:51:0:marking:-1,-1 fac3738f7e2aea65
+hash chunk:52:0:marking:-1,0 4c9dcf7d774ce7ed
+hash chunk:53:0:marking:-1,1 e6439cbcea3b0724
+hash chunk:54:0:marking:0,-1 79a09ec7b3d0ba6f
+hash chunk:55:0:marking:0,0 6e2aa11d6a665c89
+hash chunk:56:0:marking:1,-1 fb45d94fd4caf60e
+hash chunk:57:0:marking:2,-1 174e7560bfed6aa2
+hash chunk:58:0:deck:0,-1 75c12e00db99b9d3
+hash chunk:59:0:deck:0,0 a8a02bef88901ce3
+hash chunk:60:1:asphalt:-3,0 872c8a7391fed598
+hash chunk:61:1:asphalt:-2,0 8bc7fdbbab60e585
+hash chunk:62:1:asphalt:-1,0 73725d3ca1c34c3a
+hash chunk:63:1:asphalt:0,0 1a5440989201e03f
+hash chunk:64:1:asphalt:1,0 3939bf8f277e8519
+hash chunk:65:1:asphalt:2,0 7f840bd042e86e63
+hash chunk:66:1:sidewalk:-3,0 ee2483100e7c8eea
+hash chunk:67:1:sidewalk:-2,0 4b27219d04f55bf8
+hash chunk:68:1:sidewalk:-1,0 9eccf016e69b6655
+hash chunk:69:1:sidewalk:0,0 fe86fcd63c514886
+hash chunk:70:1:sidewalk:1,0 1eeaab86e8d958db
+hash chunk:71:1:sidewalk:2,0 2a723352ed3c9c5e
+hash chunk:72:1:curb:-3,0 3c9564cd6543852f
+hash chunk:73:1:curb:-2,0 8f4c1a915c5f17f1
+hash chunk:74:1:curb:-1,0 bc0084bedb3f34e5
+hash chunk:75:1:curb:0,0 30878863c6c2abcc
+hash chunk:76:1:curb:1,0 fa49fead594ec118
+hash chunk:77:1:curb:2,0 66a078b3ea51023a
+hash chunk:78:1:marking:-3,0 b332fbc4a9e58b37
+hash chunk:79:1:marking:-2,0 b0bc089362122e9f
+hash chunk:80:1:marking:-1,0 d1ec69ee05057791
+hash chunk:81:1:marking:0,0 4ad924cc12efad5f
+hash chunk:82:1:marking:1,0 0dcf6b6b63e91261
+hash chunk:83:1:marking:2,0 00ec05982a38d4ff
+hash chunk:84:1:deck:-3,0 66c07a434ecf7cfb
+hash chunk:85:1:deck:-2,0 a1ea019db8e88b3b
+hash chunk:86:1:deck:-1,0 0f2638b03c7a3bd3
+hash chunk:87:1:deck:0,0 1b81574fad4b21fc
+hash chunk:88:1:deck:1,0 9e229e8825479e74
+hash chunk:89:1:deck:2,0 f5f3be7fa6f61eed
+hash junction:auto0@0 15a968ad4cae13ab
+hash junction:na cd0afadba9c27793
+hash junction:nb 1ca734a99bab5c6e
+stat roadsIn 4
+stat roadsOut 4
+stat roadsRejected 0
+stat roadLengthM 839
+stat junctions 3
+stat ribbonChunks 90
+stat ribbonVertices 3101
+stat ribbonTriangles 2366
+stat compiledJsonBytes 112281
+stat warnings 0
+info rejected 
+info junctions auto0@0:cross:4,na:rampEnd:3,nb:rampEnd:3
 place pa
 source {"schemaVersion":1,"cityRevision":3,"generatorVersion":1,"seed":1234,"bounds":[[-200,-200],[200,-200],[200,200],[-200,200]],"terrain":{"grid":{"cell":5,"x0":-200,"z0":-200,"cols":81,"rows":81,"encoding":"delta-cm-b64","data":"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"},"edits":[{"kind":"pad","id":"p1","x":-150,"z":-100,"r":20,"falloff":15},{"kind":"pad","id":"p2","x":150,"z":60,"r":14,"y":6,"falloff":10,"warp":{"amp":0.4,"lambda":40,"seed":7}},{"kind":"brush","id":"b1","mode":"raise","r":12,"strength":0.9,"pts":[[-60,-150],[-20,-130],[20,-150]],"warp":{"amp":0.3,"lambda":30,"seed":3}},{"kind":"brush","id":"b2","mode":"smooth","r":15,"strength":0.6,"pts":[[100,100],[130,80]]},{"kind":"brush","id":"b3","mode":"flatten","r":10,"strength":0.8,"pts":[[-150,60]]},{"kind":"corridor","id":"c1","roadId":"C","cut":2,"fill":2,"shoulder":1}]},"roads":[{"id":"A","cls":"arterial1","curve":"line","pts":[[-190,-5],[0,0],[190,8]]},{"id":"B","cls":"collector","curve":"catmull","pts":[[5,-190],[15,-90],[2,10],[-8,110],[0,190]]},{"id":"C","cls":"local","curve":"line","pts":[[-110,-170],[-105,170]]},{"id":"D","cls":"local","curve":"catmull","oneWay":true,"pts":[[60,1.4],[110,-60],[150,-130]],"lanes":{"walk":3}},{"id":"E","cls":"arterial2","curve":"line","pts":[[-190,140],[-60,140],[60,140],[190,140]],"segments":[{"id":"e0","from":0,"to":1,"layer":0,"kind":"ground"},{"id":"e1","from":1,"to":2,"layer":1,"kind":"bridge","heights":[{"s":130,"y":4.87},{"s":190,"y":4.755},{"s":250,"y":2.04}],"lanes":{"parkL":0,"parkR":0}},{"id":"e2","from":2,"to":3,"layer":0,"kind":"ground"}]},{"id":"G","cls":"local","curve":"line","pts":[[160,-180],[175,-160]],"segments":[{"id":"g0","from":0,"to":1,"layer":0,"kind":"ground","heights":[{"s":0,"y":0},{"s":25,"y":12}]}]},{"id":"H","cls":"local","curve":"catmull","pts":[[-170,-60],[-140,-40],[-112,-30]]}],"nodes":[{"id":"n1","kind":"signal","at":[3,0],"layer":0,"roads":["A","B"]},{"id":"n2","kind":"roundabout","at":[-107.5,-3.5],"layer":0,"roads":["A","C"]}],"ramps":[],"zones":[{"id":"z1","use":"residential","poly":[[-100,-180],[-2,-180],[-2,-12],[-100,-12]]},{"id":"z2","use":"commercial","name":"시장","poly":[[12,-70],[70,-70],[70,-10],[12,-10]]},{"id":"z3","use":"park","poly":[[-190,12],[-116,12],[-116,125],[-190,125]]},{"id":"z4","use":"office","density":0.8,"poly":[[12,12],[120,12],[120,125],[12,125]]},{"id":"z5","use":"water","poly":[[150,150],[195,150],[195,195],[150,195]]},{"id":"z6","use":"farm","poly":[[-190,-190],[-118,-190],[-118,-70],[-190,-70]]},{"id":"z7","use":"nature","poly":[[130,-100],[195,-100],[195,-20],[130,-20]]},{"id":"z8","use":"residential","style":"apartment","poly":[[-100,12],[-2,12],[-2,125],[-100,125]]}],"parcels":[{"id":"P1","road":"A","side":"right","t0":150,"t1":175,"depth":24},{"id":"P2","road":"B","side":"left","t0":300,"t1":322,"depth":22,"zone":"z8"}],"buildings":[{"id":"b-hall","x":-60,"z":70,"w":20,"d":16,"rot":0,"floors":3,"style":"civic","interior":{"mode":"onsite","door":{"x":0,"z":8,"w":2,"h":2.5,"facing":"s"},"floors":3,"floorH":4}},{"id":"b-p1","parcel":"P1","x":0,"z":0,"w":10,"d":10,"rot":0,"floors":2,"style":"house","interior":{"mode":"onsite","door":{"x":0,"z":5,"w":2,"h":2.5,"facing":"s"},"floors":2,"floorH":3}}],"anchors":[{"id":"base1","kind":"base","x":-150,"z":60,"fixed":true,"flattenRadius":10},{"id":"st1","kind":"stadium","x":160,"z":95,"fixed":false,"flattenRadius":0}],"parking":[],"greenery":[{"id":"st-local","kind":"streetTree","roadClass":"local","species":["pine","round"],"spacing":{"min":7,"target":9,"max":12},"clearance":3},{"id":"lawn-park","kind":"lawn","zone":"z3","species":["round"],"spacing":{"min":4,"target":6,"max":8},"clearance":1.5,"coverage":0.6}],"props":[],"exceptions":[{"kind":"noBuild","id":"nb1","poly":[[-60,-60],[-40,-60],[-40,-40],[-60,-40]],"reason":"공터"},{"kind":"style","id":"sx1","target":"b-hall","style":"landmark"},{"kind":"fixed","id":"fx1","target":"b-hall","x":-58,"z":72}]}
 hash terrain 16bc65d3545f8faf
@@ -304,6 +424,7 @@ hash parking db99b7aa46d07dea
 hash buildings 4b0d2ca878788162
 hash parcels d05268cb42f7a3ac
 hash rejected 17adfba049d42d30
+hash port 77074ba492213af7
 hash compiled 3c8c36c8dab9e850
 hash graph.nodes e8b7e9dd778a0761
 hash graph.edges a5530fc6c2b94130
@@ -457,16 +578,24 @@ stat graphEdges 803
 info rejected G:grade-exceeded,p-z1-A-l-117:no-build,p-z1-A-l-130:no-build,p-z1-A-l-144:no-build,p-z1-B-r-32:no-room,p-z1-B-r-146:no-room,p-z1-B-r-159:no-room,p-z1-C-l-123:no-room,p-z1-C-l-136:no-room,p-z2-A-l-241:junction-reserve,p-z2-B-l-159:no-room,p-z2-B-l-145:slope,p-z4-B-l-210:no-room,p-z4-B-l-221:no-room,p-z4-B-l-231:no-room,p-z8-B-r-212:no-room,p-z8-B-r-225:no-room,p-z8-C-l-184:no-room,p-z8-C-l-198:no-room,P2:road-overlap,P1:lot-overlap,b-hall:fixed-site,b-hall:site-warning,bench.arterial1@A:blocked-by-prop,bin.arterial1@A:blocked-by-prop,lamp.collector@B:under-structure,tree.collector@B:under-structure,tree.collector@B:under-structure,tree.collector@B:under-structure,tree.collector@B:under-structure,tree.collector@B:under-structure,green.st-local@C:blocked-by-prop,green.st-local@D:blocked-by-prop,green.st-local@D:blocked-by-prop,bench.arterial2@E:blocked-by-prop,bench.arterial2@E:blocked-by-prop,bench.arterial2@E:blocked-by-prop,bin.arterial2@E:blocked-by-prop,bin.arterial2@E:blocked-by-prop
 info counts lots=63 buildings=51 props={"bench":12,"bin":8,"bollard":113,"tree":213,"lamp":25,"sign":5,"signal":4} trees={"street":213,"zone":824,"edge":952} parking={"lot":14,"street":113,"anchor":7,"occupied":98} graph={"stitchedPed":1,"stitchedCar":0,"pedComponents":1,"carComponents":2,"pedMinDeg":2,"pedLowDeg":0,"doorNodes":51,"doorUnreachable":0,"nodes":765,"edges":803}
 place pb
-source {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":99,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"terrain":{"grid":{"cell":5,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[]},"roads":[{"id":"x1","cls":"expressway","curve":"catmull","pts":[[-140,-80],[-40,-20],[40,20],[140,80]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,60],[140,60]]},{"id":"x3","cls":"collector","curve":"line","pts":[[-20,-90],[-20,90]]},{"id":"x4","cls":"local","curve":"catmull","pts":[[60,-90],[80,-40],[70,0],[90,90]]}],"nodes":[],"ramps":[],"zones":[{"id":"q1","use":"office","density":0.9,"poly":[[-140,64],[-24,64],[-24,98],[-140,98]]},{"id":"q2","use":"industrial","poly":[[-16,-95],[56,-95],[56,-30],[-16,-30]]},{"id":"q3","use":"residential","poly":[[-16,0],[140,0],[140,56],[-16,56]]}],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[{"id":"lamp.c","kind":"lamp","roadClass":"collector","side":"both","spacing":{"min":20,"target":25,"max":30},"offset":0.5,"clearance":3},{"id":"bench.l","kind":"bench","roadClass":"local","side":"right","spacing":{"min":30,"target":40,"max":60},"offset":1,"clearance":4}],"exceptions":[]}
+source {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":99,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"terrain":{"grid":{"cell":5,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[]},"roads":[{"id":"x1","cls":"expressway","curve":"catmull","pts":[[-140,-80],[-40,-20],[40,20],[140,80]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,60],[140,60]]},{"id":"x3","cls":"collector","curve":"line","pts":[[-20,-90],[-20,90]]},{"id":"x4","cls":"local","curve":"catmull","pts":[[60,-90],[80,-40],[70,0],[90,90]]}],"nodes":[],"ramps":[],"zones":[{"id":"q1","use":"office","density":0.9,"poly":[[-140,64],[-24,64],[-24,98],[-140,98]]},{"id":"q2","use":"industrial","poly":[[-16,-95],[56,-95],[56,-30],[-16,-30]]},{"id":"q3","use":"residential","poly":[[-16,0],[140,0],[140,56],[-16,56]]}],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[{"id":"lamp.c","kind":"lamp","roadClass":"collector","side":"both","spacing":{"min":20,"target":25,"max":30},"offset":0.5,"clearance":3},{"id":"bench.l","kind":"bench","roadClass":"local","side":"right","spacing":{"min":30,"target":40,"max":60},"offset":1,"clearance":4}],"exceptions":[],"facilities":{"port":{"id":"port1","name":"남항","deckY":3,"baseY":-8,"waterY":0,"platforms":[{"id":"apron1","kind":"apron","x0":-60,"z0":70,"x1":60,"z1":95},{"id":"pier1","kind":"pier","x0":20,"z0":95,"x1":40,"z1":140}],"yard":{"blocks":[{"id":"y1","x0":-50,"z0":75,"cols":3,"rows":4,"maxTiers":3,"fill":0.6}]},"buildings":[{"id":"w1","kind":"warehouse","x0":0,"z0":76,"x1":15,"z1":90,"h":8},{"id":"gh","kind":"gatehouse","x0":6,"z0":71,"x1":10,"z1":74,"h":3}],"gate":{"x":0,"z":70,"outward":-90,"width":8},"access":{"pts":[[0,60],[0,64],[0,70]],"width":7},"berths":[{"id":"b1","x":55,"z":117,"heading":-90,"length":60,"beam":20,"kinds":["feeder"],"platform":"pier1"}],"cranes":[{"id":"c1","berth":"b1","x":38,"z":117,"boom":0,"gauge":16,"outreach":30,"backreach":10,"height":40,"approach":[[30,100],[30,110],[30,117]],"swapSide":1,"slots":[0,15]}],"guards":[{"id":"g1","post":"gate","x":0,"z":70,"rot":0}],"routes":[{"id":"r1","pts":[[55,420],[80,260],[55,117]],"hold":60}],"ships":[{"id":"s1","kind":"feeder","berth":"b1","route":"r1","length":50,"beam":14,"draft":6,"bays":4,"rows":4,"tiers":3,"hull":"#3366aa","arriveAt":30,"dwell":400}],"schedule":{"seed":5,"periodSec":960,"sailSec":60,"settleSec":20,"craneCycleSec":90}}}}
 hash terrain 93fbd013b98f70b9
 hash placements 7a0755ef9cc9a826
-hash colliders 805ac5a8c1c06b26
+hash colliders c32c286e776b6943
 hash graph 1f2f6c3aca2b73d8
 hash parking d836ecff73ae0e7a
 hash buildings cfb5b1d89a589ee5
 hash parcels f1f237187316ee5b
 hash rejected 463a60b7b391436b
-hash compiled 6d25ca70b51f08b7
+hash port 5385ff118df96e86
+hash port.decks 4aef0556e5c9f65a
+hash port.access 6d74b33c4907d9d9
+hash port.edges 7d05954203286f06
+hash port.gateGap f30de09835e833a3
+hash port.colliders 7e183ae70414c5f9
+hash port.controlled a247165671970cad
+hash port.quayLength b7e2c74b574f4d31
+hash compiled 1ae5f8d0beaf396e
 hash graph.nodes 148a855315ba43b1
 hash graph.edges c584e971e896099d
 hash building:b-p-q1-x2-r-0 f184dd284eb5c7a7
@@ -496,7 +625,7 @@ hash placements:tree:zone:q1 a1d7095b6eee27d8
 hash placements:tree:zone:q2 2ce7d18b6bfc96db
 hash placements:tree:zone:q3 2ccd8afcadd20924
 hash parking:ps d836ecff73ae0e7a
-stat compiledJsonBytes 272784
+stat compiledJsonBytes 277709
 stat buildings 9
 stat lotsAccepted 11
 stat lotsTried 15
@@ -507,3 +636,614 @@ stat graphNodes 269
 stat graphEdges 303
 info rejected p-q3-x2-l-170:no-room,p-q3-x3-l-116:no-room,junction.sign@x4:on-carriageway,lamp.c@x3:on-carriageway,lamp.c@x3:on-carriageway,lamp.c@x3:on-carriageway,lamp.c@x3:on-carriageway,bench.l@x4:on-carriageway,bench.l@x4:on-carriageway
 info counts lots=11 buildings=9 props={"sign":7} trees={"street":0,"zone":60,"edge":411} parking={"lot":0,"street":12,"anchor":0,"occupied":9} graph={"stitchedPed":4,"stitchedCar":1,"pedComponents":2,"carComponents":1,"pedMinDeg":1,"pedLowDeg":1,"doorNodes":9,"doorUnreachable":0,"nodes":269,"edges":303}
+sched port1
+sched-h0 3,2,1,0,1,2,3,1,2,2,2,0,1,3,3,3
+sched-order 0,1,2,4,5,6,7,8,9,10,12,13,14,15
+sched-span 90,530
+sched-ship 0 away 55 117 -90 false false 0 0 4
+sched-crane 0 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 3.7 away 55 117 -90 false false 0 0 4
+sched-crane 3.7 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 7.4 away 55 117 -90 false false 0 0 4
+sched-crane 7.4 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 11.100000000000001 away 55 117 -90 false false 0 0 4
+sched-crane 11.100000000000001 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 14.8 away 55 117 -90 false false 0 0 4
+sched-crane 14.8 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 18.5 away 55 117 -90 false false 0 0 4
+sched-crane 18.5 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 22.2 away 55 117 -90 false false 0 0 4
+sched-crane 22.2 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 25.9 away 55 117 -90 false false 0 0 4
+sched-crane 25.9 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 29.599999999999998 away 55 117 -90 false false 0 0 4
+sched-crane 29.599999999999998 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 33.3 arriving 61.313862315729324 387.7050564617516 -78.34984750764829 true false 0 0 0
+sched-crane 33.3 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 37 arriving 68.14177667519314 353.6998269430065 -79.05773593067647 true false 0 0 0
+sched-crane 37 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 40.7 arriving 73.82631545809109 321.85998717143326 -81.30070941905956 true false 0 0 0
+sched-crane 40.7 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 44.400000000000006 arriving 77.91051282990179 292.1380482531437 -83.99249376937325 true false 0 0 0
+sched-crane 44.400000000000006 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 48.10000000000001 arriving 79.87681332616337 264.5543768063765 -88.4938482160245 true false 0 0 0
+sched-crane 48.10000000000001 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 51.80000000000001 arriving 78.97112634598538 239.26177383045868 -93.0587641023848 true false 0 0 0
+sched-crane 51.80000000000001 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 55.500000000000014 arriving 76.16629547923546 216.45249621578984 -93.10566796325877 true false 0 0 0
+sched-crane 55.500000000000014 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 59.20000000000002 arriving 72.64188378901584 196.1114520506914 -91.24359034492917 true false 0 0 0
+sched-crane 59.20000000000002 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 62.90000000000002 arriving 68.9898391117173 178.17357999182084 -90.0280929831933 true false 0 0 0
+sched-crane 62.90000000000002 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 66.60000000000002 arriving 65.47599020430617 162.59839351542618 -90 true false 0 0 0
+sched-crane 66.60000000000002 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 70.30000000000003 arriving 62.349439741628686 149.33486989700657 -90 true false 0 0 0
+sched-crane 70.30000000000003 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 74.00000000000003 arriving 59.720678002555196 138.3578383773451 -90 true false 0 0 0
+sched-crane 74.00000000000003 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 77.70000000000003 arriving 57.668495221951616 129.64864374444622 -90 true false 0 0 0
+sched-crane 77.70000000000003 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 81.40000000000003 arriving 56.22991326281938 123.199099157055 -90 true false 0 0 0
+sched-crane 81.40000000000003 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 85.10000000000004 arriving 55.395733448752004 119.01318664338612 -90 true false 0 0 0
+sched-crane 85.10000000000004 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 88.80000000000004 arriving 55.02373411770941 117.12074088989904 -90 true false 0 0 0
+sched-crane 88.80000000000004 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 92.50000000000004 settling 55 117 -90 true true 0 0.04296875 0
+sched-crane 92.50000000000004 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 96.20000000000005 settling 55 117 -90 true true 0 0.22871800000000292 0
+sched-crane 96.20000000000005 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 99.90000000000005 settling 55 117 -90 true true 0 0.4925002500000068 0
+sched-crane 99.90000000000005 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 103.60000000000005 settling 55 117 -90 true true 0 0.758336000000009 0
+sched-crane 103.60000000000005 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 107.30000000000005 settling 55 117 -90 true true 0 0.9502457499999984 0
+sched-crane 107.30000000000005 false 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 111.00000000000006 working 55 117 -90 true true 1 1 0
+sched-crane 111.00000000000006 true 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 114.70000000000006 working 55 117 -90 true true 4.7000000000000455 1 0
+sched-crane 114.70000000000006 true 7 13.174999999999997 23 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 118.40000000000006 working 55 117 -90 true true 8.400000000000091 1 0
+sched-crane 118.40000000000006 true 7 13.174999999999997 22.87641481481476 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 122.10000000000007 working 55 117 -90 true true 12.100000000000136 1 0
+sched-crane 122.10000000000007 true 7 13.174999999999997 15.602043518518231 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 125.80000000000007 working 55 117 -90 true true 15.800000000000182 1 0
+sched-crane 125.80000000000007 true 7 13.174999999999997 13.3 -1 0 false 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 129.50000000000006 working 55 117 -90 true true 19.5 1 0
+sched-crane 129.50000000000006 true 7 13.174999999999997 19.35127314814815 1002 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 9000 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 133.20000000000005 working 55 117 -90 true true 23.200000000000045 1 0
+sched-crane 133.20000000000005 true 7 12.37461874999994 23 1002 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 93.5 90 -1 false 30 106.5 90 9000 false
+sched-ship 136.90000000000003 working 55 117 -90 true true 26.90000000000009 1 0
+sched-crane 136.90000000000003 true 7 4.401736621093537 23 1002 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30.549490722402524 117.4808043821022 41.18592516570965 -1 true 38 111 -36.86989764584402 9000 false
+sched-ship 140.60000000000002 working 55 117 -90 true true 30.59999999999991 1 0
+sched-crane 140.60000000000002 true 7 0 22.36807040000018 1002 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 9000 false
+sched-ship 144.3 working 55 117 -90 true true 34.299999999999955 1 0
+sched-crane 144.3 true 7 0 7.947660800000106 1002 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 9000 false
+sched-ship 148 working 55 117 -90 true true 38 1 0
+sched-crane 148 true 7 0 8.7536 -1 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 1002 false 38 111 -36.86989764584402 9000 false
+sched-ship 151.7 working 55 117 -90 true true 41.700000000000045 1 0
+sched-crane 151.7 true 7 0 22.83514880000005 -1 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 112.33014581273424 90 1002 true 38 111 -36.86989764584402 9000 false
+sched-ship 155.39999999999998 working 55 117 -90 true true 45.40000000000009 1 0
+sched-crane 155.39999999999998 true 1.9515312499997828 0 23 -1 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 9000 false
+sched-ship 159.09999999999997 working 55 117 -90 true true 49.09999999999991 1 0
+sched-crane 159.09999999999997 true -5.543425781249912 0 23 -1 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 9000 false
+sched-ship 162.79999999999995 working 55 117 -90 true true 52.799999999999955 1 0
+sched-crane 162.79999999999995 true -6 0 13.625868800000212 -1 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 9000 false
+sched-ship 166.49999999999994 working 55 117 -90 true true 56.5 1 0
+sched-crane 166.49999999999994 true -6 0 7.1 -1 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 9000 false
+sched-ship 170.19999999999993 working 55 117 -90 true true 60.19999999999982 1 0
+sched-crane 170.19999999999993 true -6 0 18.301740799999198 9000 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 173.89999999999992 working 55 117 -90 true true 63.899999999999864 1 0
+sched-crane 173.89999999999992 true -4.770434000000164 1.2461178499998335 23 9000 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 177.5999999999999 working 55 117 -90 true true 67.59999999999991 1 0
+sched-crane 177.5999999999999 true 1.664383999999827 7.767558399999823 23 9000 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 181.2999999999999 working 55 117 -90 true true 71.29999999999995 1 0
+sched-crane 181.2999999999999 true 6.817817999999978 12.990365549999975 23 9000 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 184.9999999999999 working 55 117 -90 true true 75 1 0
+sched-crane 184.9999999999999 true 7 13.174999999999997 18.15 9000 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 188.69999999999987 working 55 117 -90 true true 78.69999999999982 1 0
+sched-crane 188.69999999999987 true 7 13.174999999999997 13.3 9000 0 true 1002,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 192.39999999999986 working 55 117 -90 true true 82.39999999999986 1 0
+sched-crane 192.39999999999986 true 7 13.174999999999997 16.714399999999685 -1 0 false 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 196.09999999999985 working 55 117 -90 true true 86.09999999999991 1 0
+sched-crane 196.09999999999985 true 7 13.174999999999997 23 -1 0 false 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 199.79999999999984 working 55 117 -90 true true 89.79999999999973 1 0
+sched-crane 199.79999999999984 true 7 13.174999999999997 23 -1 0 false 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 203.49999999999983 working 55 117 -90 true true 93.49999999999977 1 1
+sched-crane 203.49999999999983 true 7 14.212182617187391 23 -1 1 false 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 207.19999999999982 working 55 117 -90 true true 97.19999999999982 1 1
+sched-crane 207.19999999999982 true 7 15.65359999999997 23 -1 1 false 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 210.8999999999998 working 55 117 -90 true true 100.89999999999986 1 1
+sched-crane 210.8999999999998 true 7 15.725000000000001 17.157386111111528 -1 1 false 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 214.5999999999998 working 55 117 -90 true true 104.59999999999991 1 1
+sched-crane 214.5999999999998 true 7 15.725000000000001 10.7 -1 1 false 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 218.29999999999978 working 55 117 -90 true true 108.29999999999973 1 1
+sched-crane 218.29999999999978 true 7 15.725000000000001 14.736563888888096 1011 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 221.99999999999977 working 55 117 -90 true true 111.99999999999977 1 1
+sched-crane 221.99999999999977 true 7 15.725000000000001 23 1011 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1002 30 93.5 90 -1 false 30 106.50000000000205 90 -1 true
+sched-ship 225.69999999999976 working 55 117 -90 true true 115.69999999999982 1 1
+sched-crane 225.69999999999976 true 7 8.745372753906784 23 1011 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 106.93014581273302 90 -1 true 33.83999999999869 114.12000000000099 -36.86989764584402 1002 true
+sched-ship 229.39999999999975 working 55 117 -90 true true 119.39999999999964 1 1
+sched-crane 229.39999999999975 true 7 0.2520914062502957 23 1011 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 1002 false
+sched-ship 233.09999999999974 working 55 117 -90 true true 123.09999999999968 1 1
+sched-crane 233.09999999999974 true 7 0 12.24295040000143 1011 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 1002 false
+sched-ship 236.79999999999973 working 55 117 -90 true true 126.79999999999973 1 1
+sched-crane 236.79999999999973 true 7 0 7.1 1011 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 1002 false
+sched-ship 240.49999999999972 working 55 117 -90 true true 130.49999999999977 1 1
+sched-crane 240.49999999999972 true 7 0 19.56559999999909 -1 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 34.61340487382059 121.03672926459302 41.18592516570965 1011 true 38 111 -36.86989764584402 1002 false
+sched-ship 244.1999999999997 working 55 117 -90 true true 134.19999999999982 1 1
+sched-crane 244.1999999999997 true 4.5913437500003536 0 23 -1 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 1002 false
+sched-ship 247.8999999999997 working 55 117 -90 true true 137.89999999999964 1 1
+sched-crane 247.8999999999997 true -3.7829414062493143 0 23 -1 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 1002 false
+sched-ship 251.59999999999968 working 55 117 -90 true true 141.59999999999968 1 1
+sched-crane 251.59999999999968 true -6 0 19.157542400001322 -1 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 1002 false
+sched-ship 255.29999999999967 working 55 117 -90 true true 145.29999999999973 1 1
+sched-crane 255.29999999999967 true -6 0 7.1 -1 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 1002 false
+sched-ship 258.99999999999966 working 55 117 -90 true true 148.99999999999955 1 1
+sched-crane 258.99999999999966 true -6 0 12.696799999997918 1002 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 262.69999999999965 working 55 117 -90 true true 152.6999999999996 1 1
+sched-crane 262.69999999999965 true -5.817818000000208 0.2203701499997486 23 1002 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 266.39999999999964 working 55 117 -90 true true 156.39999999999964 1 1
+sched-crane 266.39999999999964 true -0.6643840000006982 6.454043199999156 23 1002 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 270.0999999999996 working 55 117 -90 true true 160.09999999999968 1 1
+sched-crane 270.0999999999996 true 5.770433999999618 14.237698049999539 23 1002 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 273.7999999999996 working 55 117 -90 true true 163.79999999999973 1 1
+sched-crane 273.7999999999996 true 7 15.725000000000001 20.343200000000706 1002 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 277.4999999999996 working 55 117 -90 true true 167.49999999999955 1 1
+sched-crane 277.4999999999996 true 7 15.725000000000001 10.942013888889315 1002 1 true 9000,1011,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 281.1999999999996 working 55 117 -90 true true 171.1999999999996 1 1
+sched-crane 281.1999999999996 true 7 15.725000000000001 11.979199999999194 -1 1 false 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 284.8999999999996 working 55 117 -90 true true 174.89999999999964 1 1
+sched-crane 284.8999999999996 true 7 15.725000000000001 21.91133611111044 -1 1 false 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 288.59999999999957 working 55 117 -90 true true 178.59999999999945 1 1
+sched-crane 288.59999999999957 true 7 15.725000000000001 23 -1 1 false 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 292.29999999999956 working 55 117 -90 true true 182.2999999999995 1 2
+sched-crane 292.29999999999956 true 7 16.236125585937305 23 -1 2 false 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 295.99999999999955 working 55 117 -90 true true 185.99999999999955 1 2
+sched-crane 295.99999999999955 true 7 17.876562499999835 23 -1 2 false 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 299.69999999999953 working 55 117 -90 true true 189.6999999999996 1 2
+sched-crane 299.69999999999953 true 7 18.275 20.08939537037161 -1 2 false 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 303.3999999999995 working 55 117 -90 true true 193.39999999999964 1 2
+sched-crane 303.3999999999995 true 7 18.275 8.517200000000487 -1 2 false 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 307.0999999999995 working 55 117 -90 true true 197.09999999999945 1 2
+sched-crane 307.0999999999995 true 7 18.275 9.418787962961746 1020 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 310.7999999999995 working 55 117 -90 true true 200.7999999999995 1 2
+sched-crane 310.7999999999995 true 7 18.275 21.450399999998808 1020 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1011 30 93.5 90 -1 false 30.240000000003597 116.81999999999731 -36.86989764584402 -1 true
+sched-ship 314.4999999999995 working 55 117 -90 true true 204.49999999999955 1 2
+sched-crane 314.4999999999995 true 7 14.036413574220088 23 1020 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 96.13014581273056 90 -1 true 30 110.99999999999591 90 1011 true
+sched-ship 318.1999999999995 working 55 117 -90 true true 208.19999999999936 1 2
+sched-crane 318.1999999999995 true 7 2.3591882812515212 23 1020 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 1011 false
+sched-ship 321.89999999999947 working 55 117 -90 true true 211.8999999999994 1 2
+sched-crane 321.89999999999947 true 7 0 17.857049600002657 1020 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 1011 false
+sched-ship 325.59999999999945 working 55 117 -90 true true 215.59999999999945 1 2
+sched-crane 325.59999999999945 true 7 0 7.1 1020 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 -1 false 38 111 -36.86989764584402 1011 false
+sched-ship 329.29999999999944 working 55 117 -90 true true 219.2999999999995 1 2
+sched-crane 329.29999999999944 true 7 0 14.098035199997629 -1 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 124 41.18592516570965 1020 false 38 111 -36.86989764584402 1011 false
+sched-ship 332.99999999999943 working 55 117 -90 true true 222.99999999999955 1 2
+sched-crane 332.99999999999943 true 6.441406250000485 0 23 -1 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 100.63014581273875 90 1020 true 38 111 -36.86989764584402 1011 false
+sched-ship 336.6999999999994 working 55 117 -90 true true 226.69999999999936 1 2
+sched-crane 336.6999999999994 true -1.1888320312484968 0 23 -1 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 1011 false
+sched-ship 340.3999999999994 working 55 117 -90 true true 230.3999999999994 1 2
+sched-crane 340.3999999999994 true -6 0 22.71100160000083 -1 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 1011 false
+sched-ship 344.0999999999994 working 55 117 -90 true true 234.09999999999945 1 2
+sched-crane 344.0999999999994 true -6 0 8.460022400001538 -1 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 1011 false
+sched-ship 347.7999999999994 working 55 117 -90 true true 237.79999999999927 1 2
+sched-crane 347.7999999999994 true -6 0 8.190867199998134 1011 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 351.4999999999994 working 55 117 -90 true true 241.49999999999932 1 2
+sched-crane 351.4999999999994 true -6 0 22.554799999998828 1011 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 355.19999999999936 working 55 117 -90 true true 245.19999999999936 1 2
+sched-crane 355.19999999999936 true -2.8583680000010805 4.416409599998481 23 1011 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 358.89999999999935 working 55 117 -90 true true 248.8999999999994 1 2
+sched-crane 358.89999999999935 true 4.026665999999013 14.09517854999861 23 1011 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 362.59999999999934 working 55 117 -90 true true 252.59999999999945 1 2
+sched-crane 362.59999999999934 true 7 18.275 22.58280000000073 1011 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 366.29999999999933 working 55 117 -90 true true 256.2999999999993 1 2
+sched-crane 366.29999999999933 true 7 18.275 11.010604629631828 1011 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 369.9999999999993 working 55 117 -90 true true 259.9999999999993 1 2
+sched-crane 369.9999999999993 true 7 18.275 8.1 1011 2 true 9000,1002,1020,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 373.6999999999993 working 55 117 -90 true true 263.69999999999936 1 2
+sched-crane 373.6999999999993 true 7 18.275 18.110178703701465 -1 2 false 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 377.3999999999993 working 55 117 -90 true true 267.3999999999992 1 2
+sched-crane 377.3999999999993 true 7 18.275 23 -1 2 false 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 381.0999999999993 working 55 117 -90 true true 271.0999999999992 1 3
+sched-crane 381.0999999999993 true 6.361157812500853 18.01225039062535 23 -1 4 false 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 384.7999999999993 working 55 117 -90 true true 274.7999999999993 1 3
+sched-crane 384.7999999999993 true -1.0351999999983796 14.970200000000666 23 -1 4 false 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 388.49999999999926 working 55 117 -90 true true 278.4999999999993 1 3
+sched-crane 388.49999999999926 true -5.400000000000006 13.174999999999997 22.70682870370448 -1 4 false 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 392.19999999999925 working 55 117 -90 true true 282.19999999999936 1 3
+sched-crane 392.19999999999925 true -5.400000000000006 13.174999999999997 11.318400000001992 -1 4 false 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 395.89999999999924 working 55 117 -90 true true 285.8999999999992 1 3
+sched-crane 395.89999999999924 true -5.400000000000006 13.174999999999997 8.1 -1 4 false 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 399.5999999999992 working 55 117 -90 true true 289.5999999999992 1 3
+sched-crane 399.5999999999992 true -5.400000000000006 13.174999999999997 17.755199999997238 1040 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1020 30 93.5 90 -1 false 38 111 -36.86989764584402 -1 false
+sched-ship 403.2999999999992 working 55 117 -90 true true 293.2999999999993 1 3
+sched-crane 403.2999999999992 true -5.400000000000006 12.244361230469726 23 1040 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 93.5 90 -1 false 30 106.5 90 1020 false
+sched-ship 406.9999999999992 working 55 117 -90 true true 296.9999999999991 1 3
+sched-crane 406.9999999999992 true -5.400000000000006 4.168652343752106 23 1040 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30.54036193331238 116.63525569501414 -34.01934998982648 -1 true 38 124.6 43.53119928561416 1020 false
+sched-ship 410.6999999999992 working 55 117 -90 true true 300.69999999999914 1 3
+sched-crane 410.6999999999992 true -5.400000000000006 0 22.152339200001986 1040 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 111.6 -34.01934998982648 -1 false 38 124.6 43.53119928561416 1020 false
+sched-ship 414.3999999999992 working 55 117 -90 true true 304.3999999999992 1 3
+sched-crane 414.3999999999992 true -5.400000000000006 0 7.731929600001651 1040 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 111.6 -34.01934998982648 -1 false 38 124.6 43.53119928561416 1020 false
+sched-ship 418.09999999999917 working 55 117 -90 true true 308.0999999999992 1 3
+sched-crane 418.09999999999917 true -5.400000000000006 0 9.070073599997468 -1 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 111.6 -34.01934998982648 1040 false 38 124.6 43.53119928561416 1020 false
+sched-ship 421.79999999999916 working 55 117 -90 true true 311.7999999999993 1 3
+sched-crane 421.79999999999916 true -5.400000000000006 0 22.925715199999466 -1 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 110.45194280961748 90 1040 true 38 124.6 43.53119928561416 1020 false
+sched-ship 425.49999999999915 working 55 117 -90 true true 315.4999999999991 1 3
+sched-crane 425.49999999999915 true -0.11240234375218794 0 23 -1 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 1020 false
+sched-ship 429.19999999999914 working 55 117 -90 true true 319.19999999999914 1 3
+sched-crane 429.19999999999914 true 7.235999999999235 0 23 -1 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 1020 false
+sched-ship 432.8999999999991 working 55 117 -90 true true 322.8999999999992 1 3
+sched-crane 432.8999999999991 true 7.599999999999994 0 13.158281600003804 -1 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 1020 false
+sched-ship 436.5999999999991 working 55 117 -90 true true 326.599999999999 1 3
+sched-crane 436.5999999999991 true 7.599999999999994 0 7.1 -1 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 1020 false
+sched-ship 440.2999999999991 working 55 117 -90 true true 330.29999999999905 1 3
+sched-crane 440.2999999999991 true 7.599999999999994 0 18.73574719999591 1020 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 443.9999999999991 working 55 117 -90 true true 333.9999999999991 1 3
+sched-crane 443.9999999999991 true 6.248000000001129 1.3701999999988492 23 1020 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 447.6999999999991 working 55 117 -90 true true 337.69999999999914 1 3
+sched-crane 447.6999999999991 true -0.25608199999835346 7.9618369499983235 23 1020 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 451.39999999999907 working 55 117 -90 true true 341.3999999999992 1 3
+sched-crane 451.39999999999907 true -5.265215999999645 13.038401599999633 23 1020 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 455.09999999999906 working 55 117 -90 true true 345.099999999999 1 3
+sched-crane 455.09999999999906 true -5.400000000000006 13.174999999999997 15.177637962966685 1020 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 458.79999999999905 working 55 117 -90 true true 348.79999999999905 1 3
+sched-crane 458.79999999999905 true -5.400000000000006 13.174999999999997 8.1 1020 4 true 9000,1002,1011,-1,1040,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 462.49999999999903 working 55 117 -90 true true 352.4999999999991 1 3
+sched-crane 462.49999999999903 true -5.400000000000006 13.174999999999997 13.704745370367077 -1 4 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 466.199999999999 working 55 117 -90 true true 356.1999999999989 1 3
+sched-crane 466.199999999999 true -5.400000000000006 13.174999999999997 23 -1 4 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 469.899999999999 working 55 117 -90 true true 359.89999999999895 1 3
+sched-crane 469.899999999999 true -5.400000000000006 13.174999999999997 23 -1 4 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 473.599999999999 working 55 117 -90 true true 363.599999999999 1 4
+sched-crane 473.599999999999 true -5.400000000000006 14.259387499999525 23 -1 5 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 477.299999999999 working 55 117 -90 true true 367.29999999999905 1 4
+sched-crane 477.299999999999 true -5.400000000000006 15.669846289062356 23 -1 5 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 480.999999999999 working 55 117 -90 true true 370.9999999999991 1 4
+sched-crane 480.999999999999 true -5.400000000000006 15.725000000000001 16.850000000002797 -1 5 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 484.69999999999897 working 55 117 -90 true true 374.6999999999989 1 4
+sched-crane 484.69999999999897 true -5.400000000000006 15.725000000000001 10.7 -1 5 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 488.39999999999895 working 55 117 -90 true true 378.39999999999895 1 4
+sched-crane 488.39999999999895 true -5.400000000000006 15.725000000000001 15.029599999996911 1051 5 true 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 38 124.6 43.53119928561416 -1 false
+sched-ship 492.09999999999894 working 55 117 -90 true true 382.099999999999 1 4
+sched-crane 492.09999999999894 true -5.400000000000006 15.717690332031397 23 1051 5 true 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 93.5 90 -1 false 30 106.5 90 1040 false
+sched-ship 495.79999999999893 working 55 117 -90 true true 385.7999999999988 1 4
+sched-crane 495.79999999999893 true -5.400000000000006 8.451696093753476 23 1051 5 true 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 30 106.85194280960027 90 -1 true 34.13249677148045 120.92587193290642 43.53119928561416 1040 true
+sched-ship 499.4999999999989 working 55 117 -90 true true 389.49999999999886 1 4
+sched-crane 499.4999999999989 true -5.400000000000006 0.1765991210945348 23 1051 5 true 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 111.6 -34.01934998982648 -1 false 38 124.6 43.53119928561416 1040 false
+sched-ship 503.1999999999989 working 55 117 -90 true true 393.1999999999989 1 4
+sched-crane 503.1999999999989 true -5.400000000000006 0 11.798259200004797 1051 5 true 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 111.6 -34.01934998982648 -1 false 38 124.6 43.53119928561416 1040 false
+sched-ship 506.8999999999989 working 55 117 -90 true true 396.89999999999895 1 4
+sched-crane 506.8999999999989 true -5.400000000000006 0 7.1 1051 5 true 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 -1 38 111.6 -34.01934998982648 -1 false 38 124.6 43.53119928561416 1040 false
+sched-ship 510.5999999999989 unmooring 55 117 -90 true true 0 0.9973540000000087 4
+sched-crane 510.5999999999989 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 514.2999999999989 unmooring 55 117 -90 true true 0 0.8812017500000598 4
+sched-crane 514.2999999999989 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 517.999999999999 unmooring 55 117 -90 true true 0 0.6480000000000655 4
+sched-crane 517.999999999999 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 521.699999999999 unmooring 55 117 -90 true true 0 0.3737282500000795 4
+sched-crane 521.699999999999 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 525.3999999999991 unmooring 55 117 -90 true true 0 0.1343660000000435 4
+sched-crane 525.3999999999991 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 529.0999999999991 unmooring 55 117 -90 true true 0 0.005892750000012881 4
+sched-crane 529.0999999999991 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 532.7999999999992 leaving 55.129219085306715 117.6573670672278 -90 true false 0 0 4
+sched-crane 532.7999999999992 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 536.4999999999992 leaving 55.69636560640433 120.54257124877304 -90 true false 0 0 4
+sched-crane 536.4999999999992 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 540.1999999999992 leaving 56.789496158599555 125.70785773960577 -90 true false 0 0 4
+sched-crane 540.1999999999992 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 543.8999999999993 leaving 58.488400834360725 133.1357059670776 -90 true false 0 0 4
+sched-crane 543.8999999999993 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 547.5999999999993 leaving 60.79194962046506 142.82510839960267 -90 true false 0 0 4
+sched-crane 547.5999999999993 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 551.2999999999994 leaving 63.648940165751654 154.78784513899757 -90 true false 0 0 4
+sched-crane 551.2999999999994 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 554.9999999999994 leaving 66.95840055011978 169.04759478073697 -90 true false 0 0 4
+sched-crane 554.9999999999994 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 558.6999999999995 leaving 70.55607431176203 185.64024516346637 -84.93395669269249 true false 0 0 4
+sched-crane 558.6999999999995 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 562.3999999999995 leaving 74.2139242159874 204.60778871363786 -53.845558428082605 true false 0 0 4
+sched-crane 562.3999999999995 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 566.0999999999996 leaving 77.5391962526838 226.00690370700977 0.31222076306589486 true false 0 0 4
+sched-crane 566.0999999999996 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 569.7999999999996 leaving 79.72166374387555 249.8988033807202 61.26249812175112 true false 0 0 4
+sched-crane 569.7999999999996 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 573.4999999999997 leaving 79.34331595788778 276.21562645526734 94.07658833855339 true false 0 0 4
+sched-crane 573.4999999999997 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 577.1999999999997 leaving 76.35422990325141 304.7292749638742 97.51225607379024 true false 0 0 4
+sched-crane 577.1999999999997 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 580.8999999999997 leaving 71.54203361966657 335.36786084312666 99.63914675982028 true false 0 0 4
+sched-crane 580.8999999999997 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 584.5999999999998 leaving 65.30401768597535 368.1349369733586 -258.65331738180294 true false 0 0 4
+sched-crane 584.5999999999998 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 588.2999999999998 leaving 58.160146872591554 403.10875780214764 -258.5218586494691 true false 0 0 4
+sched-crane 588.2999999999998 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 591.9999999999999 away 55 117 -90 false false 0 0 4
+sched-crane 591.9999999999999 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 595.6999999999999 away 55 117 -90 false false 0 0 4
+sched-crane 595.6999999999999 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 599.4 away 55 117 -90 false false 0 0 4
+sched-crane 599.4 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 603.1 away 55 117 -90 false false 0 0 4
+sched-crane 603.1 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 606.8000000000001 away 55 117 -90 false false 0 0 4
+sched-crane 606.8000000000001 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 610.5000000000001 away 55 117 -90 false false 0 0 4
+sched-crane 610.5000000000001 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 614.2000000000002 away 55 117 -90 false false 0 0 4
+sched-crane 614.2000000000002 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 617.9000000000002 away 55 117 -90 false false 0 0 4
+sched-crane 617.9000000000002 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 621.6000000000003 away 55 117 -90 false false 0 0 4
+sched-crane 621.6000000000003 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 625.3000000000003 away 55 117 -90 false false 0 0 4
+sched-crane 625.3000000000003 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 629.0000000000003 away 55 117 -90 false false 0 0 4
+sched-crane 629.0000000000003 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 632.7000000000004 away 55 117 -90 false false 0 0 4
+sched-crane 632.7000000000004 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 636.4000000000004 away 55 117 -90 false false 0 0 4
+sched-crane 636.4000000000004 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 640.1000000000005 away 55 117 -90 false false 0 0 4
+sched-crane 640.1000000000005 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 643.8000000000005 away 55 117 -90 false false 0 0 4
+sched-crane 643.8000000000005 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 647.5000000000006 away 55 117 -90 false false 0 0 4
+sched-crane 647.5000000000006 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 651.2000000000006 away 55 117 -90 false false 0 0 4
+sched-crane 651.2000000000006 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 654.9000000000007 away 55 117 -90 false false 0 0 4
+sched-crane 654.9000000000007 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 658.6000000000007 away 55 117 -90 false false 0 0 4
+sched-crane 658.6000000000007 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 662.3000000000008 away 55 117 -90 false false 0 0 4
+sched-crane 662.3000000000008 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 666.0000000000008 away 55 117 -90 false false 0 0 4
+sched-crane 666.0000000000008 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 669.7000000000008 away 55 117 -90 false false 0 0 4
+sched-crane 669.7000000000008 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 673.4000000000009 away 55 117 -90 false false 0 0 4
+sched-crane 673.4000000000009 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 677.1000000000009 away 55 117 -90 false false 0 0 4
+sched-crane 677.1000000000009 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 680.800000000001 away 55 117 -90 false false 0 0 4
+sched-crane 680.800000000001 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 684.500000000001 away 55 117 -90 false false 0 0 4
+sched-crane 684.500000000001 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 688.2000000000011 away 55 117 -90 false false 0 0 4
+sched-crane 688.2000000000011 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 691.9000000000011 away 55 117 -90 false false 0 0 4
+sched-crane 691.9000000000011 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 695.6000000000012 away 55 117 -90 false false 0 0 4
+sched-crane 695.6000000000012 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 699.3000000000012 away 55 117 -90 false false 0 0 4
+sched-crane 699.3000000000012 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 703.0000000000013 away 55 117 -90 false false 0 0 4
+sched-crane 703.0000000000013 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 706.7000000000013 away 55 117 -90 false false 0 0 4
+sched-crane 706.7000000000013 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 710.4000000000013 away 55 117 -90 false false 0 0 4
+sched-crane 710.4000000000013 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 714.1000000000014 away 55 117 -90 false false 0 0 4
+sched-crane 714.1000000000014 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 717.8000000000014 away 55 117 -90 false false 0 0 4
+sched-crane 717.8000000000014 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 721.5000000000015 away 55 117 -90 false false 0 0 4
+sched-crane 721.5000000000015 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 725.2000000000015 away 55 117 -90 false false 0 0 4
+sched-crane 725.2000000000015 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 728.9000000000016 away 55 117 -90 false false 0 0 4
+sched-crane 728.9000000000016 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 732.6000000000016 away 55 117 -90 false false 0 0 4
+sched-crane 732.6000000000016 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 736.3000000000017 away 55 117 -90 false false 0 0 4
+sched-crane 736.3000000000017 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 740.0000000000017 away 55 117 -90 false false 0 0 4
+sched-crane 740.0000000000017 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 743.7000000000018 away 55 117 -90 false false 0 0 4
+sched-crane 743.7000000000018 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 747.4000000000018 away 55 117 -90 false false 0 0 4
+sched-crane 747.4000000000018 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 751.1000000000018 away 55 117 -90 false false 0 0 4
+sched-crane 751.1000000000018 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 754.8000000000019 away 55 117 -90 false false 0 0 4
+sched-crane 754.8000000000019 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 758.5000000000019 away 55 117 -90 false false 0 0 4
+sched-crane 758.5000000000019 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 762.200000000002 away 55 117 -90 false false 0 0 4
+sched-crane 762.200000000002 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 765.900000000002 away 55 117 -90 false false 0 0 4
+sched-crane 765.900000000002 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 769.6000000000021 away 55 117 -90 false false 0 0 4
+sched-crane 769.6000000000021 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 773.3000000000021 away 55 117 -90 false false 0 0 4
+sched-crane 773.3000000000021 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 777.0000000000022 away 55 117 -90 false false 0 0 4
+sched-crane 777.0000000000022 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 780.7000000000022 away 55 117 -90 false false 0 0 4
+sched-crane 780.7000000000022 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 784.4000000000023 away 55 117 -90 false false 0 0 4
+sched-crane 784.4000000000023 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 788.1000000000023 away 55 117 -90 false false 0 0 4
+sched-crane 788.1000000000023 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 791.8000000000023 away 55 117 -90 false false 0 0 4
+sched-crane 791.8000000000023 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 795.5000000000024 away 55 117 -90 false false 0 0 4
+sched-crane 795.5000000000024 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 799.2000000000024 away 55 117 -90 false false 0 0 4
+sched-crane 799.2000000000024 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 802.9000000000025 away 55 117 -90 false false 0 0 4
+sched-crane 802.9000000000025 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 806.6000000000025 away 55 117 -90 false false 0 0 4
+sched-crane 806.6000000000025 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 810.3000000000026 away 55 117 -90 false false 0 0 4
+sched-crane 810.3000000000026 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 814.0000000000026 away 55 117 -90 false false 0 0 4
+sched-crane 814.0000000000026 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 817.7000000000027 away 55 117 -90 false false 0 0 4
+sched-crane 817.7000000000027 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 821.4000000000027 away 55 117 -90 false false 0 0 4
+sched-crane 821.4000000000027 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 825.1000000000028 away 55 117 -90 false false 0 0 4
+sched-crane 825.1000000000028 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 828.8000000000028 away 55 117 -90 false false 0 0 4
+sched-crane 828.8000000000028 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 832.5000000000028 away 55 117 -90 false false 0 0 4
+sched-crane 832.5000000000028 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 836.2000000000029 away 55 117 -90 false false 0 0 4
+sched-crane 836.2000000000029 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 839.9000000000029 away 55 117 -90 false false 0 0 4
+sched-crane 839.9000000000029 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 843.600000000003 away 55 117 -90 false false 0 0 4
+sched-crane 843.600000000003 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 847.300000000003 away 55 117 -90 false false 0 0 4
+sched-crane 847.300000000003 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 851.0000000000031 away 55 117 -90 false false 0 0 4
+sched-crane 851.0000000000031 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 854.7000000000031 away 55 117 -90 false false 0 0 4
+sched-crane 854.7000000000031 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 858.4000000000032 away 55 117 -90 false false 0 0 4
+sched-crane 858.4000000000032 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 862.1000000000032 away 55 117 -90 false false 0 0 4
+sched-crane 862.1000000000032 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 865.8000000000033 away 55 117 -90 false false 0 0 4
+sched-crane 865.8000000000033 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 869.5000000000033 away 55 117 -90 false false 0 0 4
+sched-crane 869.5000000000033 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 873.2000000000033 away 55 117 -90 false false 0 0 4
+sched-crane 873.2000000000033 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 876.9000000000034 away 55 117 -90 false false 0 0 4
+sched-crane 876.9000000000034 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 880.6000000000034 away 55 117 -90 false false 0 0 4
+sched-crane 880.6000000000034 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 884.3000000000035 away 55 117 -90 false false 0 0 4
+sched-crane 884.3000000000035 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 888.0000000000035 away 55 117 -90 false false 0 0 4
+sched-crane 888.0000000000035 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 891.7000000000036 away 55 117 -90 false false 0 0 4
+sched-crane 891.7000000000036 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 895.4000000000036 away 55 117 -90 false false 0 0 4
+sched-crane 895.4000000000036 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 899.1000000000037 away 55 117 -90 false false 0 0 4
+sched-crane 899.1000000000037 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 902.8000000000037 away 55 117 -90 false false 0 0 4
+sched-crane 902.8000000000037 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 906.5000000000038 away 55 117 -90 false false 0 0 4
+sched-crane 906.5000000000038 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 910.2000000000038 away 55 117 -90 false false 0 0 4
+sched-crane 910.2000000000038 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 913.9000000000038 away 55 117 -90 false false 0 0 4
+sched-crane 913.9000000000038 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 917.6000000000039 away 55 117 -90 false false 0 0 4
+sched-crane 917.6000000000039 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 921.3000000000039 away 55 117 -90 false false 0 0 4
+sched-crane 921.3000000000039 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 925.000000000004 away 55 117 -90 false false 0 0 4
+sched-crane 925.000000000004 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 928.700000000004 away 55 117 -90 false false 0 0 4
+sched-crane 928.700000000004 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 932.4000000000041 away 55 117 -90 false false 0 0 4
+sched-crane 932.4000000000041 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 936.1000000000041 away 55 117 -90 false false 0 0 4
+sched-crane 936.1000000000041 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 939.8000000000042 away 55 117 -90 false false 0 0 4
+sched-crane 939.8000000000042 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 943.5000000000042 away 55 117 -90 false false 0 0 4
+sched-crane 943.5000000000042 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 947.2000000000043 away 55 117 -90 false false 0 0 4
+sched-crane 947.2000000000043 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 950.9000000000043 away 55 117 -90 false false 0 0 4
+sched-crane 950.9000000000043 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 954.6000000000043 away 55 117 -90 false false 0 0 4
+sched-crane 954.6000000000043 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+sched-ship 958.3000000000044 away 55 117 -90 false false 0 0 4
+sched-crane 958.3000000000044 false 7 13.174999999999997 23 -1 0 false 9000,1002,1011,-1,1020,1051,1062,1070,1081,1091,1101,-1,1120,1132,1142,1152 1040 30 93.5 90 -1 false 30 106.5 90 -1 false
+valid ok-pa true 0
+vsource {"schemaVersion":1,"cityRevision":3,"generatorVersion":1,"seed":1234,"bounds":[[-200,-200],[200,-200],[200,200],[-200,200]],"terrain":{"grid":{"cell":5,"x0":-200,"z0":-200,"cols":81,"rows":81,"encoding":"delta-cm-b64","data":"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"},"edits":[{"kind":"pad","id":"p1","x":-150,"z":-100,"r":20,"falloff":15},{"kind":"pad","id":"p2","x":150,"z":60,"r":14,"y":6,"falloff":10,"warp":{"amp":0.4,"lambda":40,"seed":7}},{"kind":"brush","id":"b1","mode":"raise","r":12,"strength":0.9,"pts":[[-60,-150],[-20,-130],[20,-150]],"warp":{"amp":0.3,"lambda":30,"seed":3}},{"kind":"brush","id":"b2","mode":"smooth","r":15,"strength":0.6,"pts":[[100,100],[130,80]]},{"kind":"brush","id":"b3","mode":"flatten","r":10,"strength":0.8,"pts":[[-150,60]]},{"kind":"corridor","id":"c1","roadId":"C","cut":2,"fill":2,"shoulder":1}]},"roads":[{"id":"A","cls":"arterial1","curve":"line","pts":[[-190,-5],[0,0],[190,8]]},{"id":"B","cls":"collector","curve":"catmull","pts":[[5,-190],[15,-90],[2,10],[-8,110],[0,190]]},{"id":"C","cls":"local","curve":"line","pts":[[-110,-170],[-105,170]]},{"id":"D","cls":"local","curve":"catmull","oneWay":true,"pts":[[60,1.4],[110,-60],[150,-130]],"lanes":{"walk":3}},{"id":"E","cls":"arterial2","curve":"line","pts":[[-190,140],[-60,140],[60,140],[190,140]],"segments":[{"id":"e0","from":0,"to":1,"layer":0,"kind":"ground"},{"id":"e1","from":1,"to":2,"layer":1,"kind":"bridge","heights":[{"s":130,"y":4.87},{"s":190,"y":4.755},{"s":250,"y":2.04}],"lanes":{"parkL":0,"parkR":0}},{"id":"e2","from":2,"to":3,"layer":0,"kind":"ground"}]},{"id":"G","cls":"local","curve":"line","pts":[[160,-180],[175,-160]],"segments":[{"id":"g0","from":0,"to":1,"layer":0,"kind":"ground","heights":[{"s":0,"y":0},{"s":25,"y":12}]}]},{"id":"H","cls":"local","curve":"catmull","pts":[[-170,-60],[-140,-40],[-112,-30]]}],"nodes":[{"id":"n1","kind":"signal","at":[3,0],"layer":0,"roads":["A","B"]},{"id":"n2","kind":"roundabout","at":[-107.5,-3.5],"layer":0,"roads":["A","C"]}],"ramps":[],"zones":[{"id":"z1","use":"residential","poly":[[-100,-180],[-2,-180],[-2,-12],[-100,-12]]},{"id":"z2","use":"commercial","name":"시장","poly":[[12,-70],[70,-70],[70,-10],[12,-10]]},{"id":"z3","use":"park","poly":[[-190,12],[-116,12],[-116,125],[-190,125]]},{"id":"z4","use":"office","density":0.8,"poly":[[12,12],[120,12],[120,125],[12,125]]},{"id":"z5","use":"water","poly":[[150,150],[195,150],[195,195],[150,195]]},{"id":"z6","use":"farm","poly":[[-190,-190],[-118,-190],[-118,-70],[-190,-70]]},{"id":"z7","use":"nature","poly":[[130,-100],[195,-100],[195,-20],[130,-20]]},{"id":"z8","use":"residential","style":"apartment","poly":[[-100,12],[-2,12],[-2,125],[-100,125]]}],"parcels":[{"id":"P1","road":"A","side":"right","t0":150,"t1":175,"depth":24},{"id":"P2","road":"B","side":"left","t0":300,"t1":322,"depth":22,"zone":"z8"}],"buildings":[{"id":"b-hall","x":-60,"z":70,"w":20,"d":16,"rot":0,"floors":3,"style":"civic","interior":{"mode":"onsite","door":{"x":0,"z":8,"w":2,"h":2.5,"facing":"s"},"floors":3,"floorH":4}},{"id":"b-p1","parcel":"P1","x":0,"z":0,"w":10,"d":10,"rot":0,"floors":2,"style":"house","interior":{"mode":"onsite","door":{"x":0,"z":5,"w":2,"h":2.5,"facing":"s"},"floors":2,"floorH":3}}],"anchors":[{"id":"base1","kind":"base","x":-150,"z":60,"fixed":true,"flattenRadius":10},{"id":"st1","kind":"stadium","x":160,"z":95,"fixed":false,"flattenRadius":0}],"parking":[],"greenery":[{"id":"st-local","kind":"streetTree","roadClass":"local","species":["pine","round"],"spacing":{"min":7,"target":9,"max":12},"clearance":3},{"id":"lawn-park","kind":"lawn","zone":"z3","species":["round"],"spacing":{"min":4,"target":6,"max":8},"clearance":1.5,"coverage":0.6}],"props":[],"exceptions":[{"kind":"noBuild","id":"nb1","poly":[[-60,-60],[-40,-60],[-40,-40],[-60,-40]],"reason":"공터"},{"kind":"style","id":"sx1","target":"b-hall","style":"landmark"},{"kind":"fixed","id":"fx1","target":"b-hall","x":-58,"z":72}]}
+valid ok-pb true 0
+vsource {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":99,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"terrain":{"grid":{"cell":5,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[]},"roads":[{"id":"x1","cls":"expressway","curve":"catmull","pts":[[-140,-80],[-40,-20],[40,20],[140,80]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,60],[140,60]]},{"id":"x3","cls":"collector","curve":"line","pts":[[-20,-90],[-20,90]]},{"id":"x4","cls":"local","curve":"catmull","pts":[[60,-90],[80,-40],[70,0],[90,90]]}],"nodes":[],"ramps":[],"zones":[{"id":"q1","use":"office","density":0.9,"poly":[[-140,64],[-24,64],[-24,98],[-140,98]]},{"id":"q2","use":"industrial","poly":[[-16,-95],[56,-95],[56,-30],[-16,-30]]},{"id":"q3","use":"residential","poly":[[-16,0],[140,0],[140,56],[-16,56]]}],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[{"id":"lamp.c","kind":"lamp","roadClass":"collector","side":"both","spacing":{"min":20,"target":25,"max":30},"offset":0.5,"clearance":3},{"id":"bench.l","kind":"bench","roadClass":"local","side":"right","spacing":{"min":30,"target":40,"max":60},"offset":1,"clearance":4}],"exceptions":[],"facilities":{"port":{"id":"port1","name":"남항","deckY":3,"baseY":-8,"waterY":0,"platforms":[{"id":"apron1","kind":"apron","x0":-60,"z0":70,"x1":60,"z1":95},{"id":"pier1","kind":"pier","x0":20,"z0":95,"x1":40,"z1":140}],"yard":{"blocks":[{"id":"y1","x0":-50,"z0":75,"cols":3,"rows":4,"maxTiers":3,"fill":0.6}]},"buildings":[{"id":"w1","kind":"warehouse","x0":0,"z0":76,"x1":15,"z1":90,"h":8},{"id":"gh","kind":"gatehouse","x0":6,"z0":71,"x1":10,"z1":74,"h":3}],"gate":{"x":0,"z":70,"outward":-90,"width":8},"access":{"pts":[[0,60],[0,64],[0,70]],"width":7},"berths":[{"id":"b1","x":55,"z":117,"heading":-90,"length":60,"beam":20,"kinds":["feeder"],"platform":"pier1"}],"cranes":[{"id":"c1","berth":"b1","x":38,"z":117,"boom":0,"gauge":16,"outreach":30,"backreach":10,"height":40,"approach":[[30,100],[30,110],[30,117]],"swapSide":1,"slots":[0,15]}],"guards":[{"id":"g1","post":"gate","x":0,"z":70,"rot":0}],"routes":[{"id":"r1","pts":[[55,420],[80,260],[55,117]],"hold":60}],"ships":[{"id":"s1","kind":"feeder","berth":"b1","route":"r1","length":50,"beam":14,"draft":6,"bays":4,"rows":4,"tiers":3,"hull":"#3366aa","arriveAt":30,"dwell":400}],"schedule":{"seed":5,"periodSec":960,"sailSec":60,"settleSec":20,"craneCycleSec":90}}}}
+valid ok-c true 0
+vsource {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":7,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"terrain":{"grid":{"cell":5,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[]},"roads":[{"id":"x1","cls":"expressway","curve":"line","pts":[[-140,-40],[140,-40]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,40],[140,40]],"segments":[{"id":"x2b","from":0,"to":1,"layer":1,"kind":"bridge","heights":[{"s":0,"y":16},{"s":280,"y":16}]}]},{"id":"r1","cls":"local","curve":"line","oneWay":true,"pts":[[0,-40],[20,0],[0,40]],"segments":[{"id":"r1a","from":0,"to":2,"layer":0,"kind":"ramp","heights":[{"s":0,"y":10},{"s":89,"y":16}]}]},{"id":"x3","cls":"collector","curve":"line","pts":[[-60,-95],[-60,95]]}],"nodes":[{"id":"na","kind":"rampEnd","at":[0,-40],"layer":0,"roads":["x1"]},{"id":"nb","kind":"rampEnd","at":[0,40],"layer":1,"roads":["x2"]}],"ramps":[{"id":"rp1","road":"r1","fromNode":"na","toNode":"nb","oneWay":true}],"zones":[],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[],"exceptions":[]}
+valid ver false 1
+vsource {"schemaVersion":2,"cityRevision":1,"generatorVersion":1,"seed":99,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"terrain":{"grid":{"cell":5,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[]},"roads":[{"id":"x1","cls":"expressway","curve":"catmull","pts":[[-140,-80],[-40,-20],[40,20],[140,80]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,60],[140,60]]},{"id":"x3","cls":"collector","curve":"line","pts":[[-20,-90],[-20,90]]},{"id":"x4","cls":"local","curve":"catmull","pts":[[60,-90],[80,-40],[70,0],[90,90]]}],"nodes":[],"ramps":[],"zones":[],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[],"exceptions":[]}
+verr schemaVersion|unsupported-version|지원하지 않는 스키마 버전: 2 (지원: 1)
+valid arr false 1
+vsource [1,2]
+verr |not-object|최상위가 객체가 아닙니다
+valid many false 61
+vsource {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":1.5,"bounds":[[0,0],[10,10],[10,0],[0,10]],"terrain":{"grid":{"cell":4,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[{"kind":"pad","id":"p","x":0,"z":0,"r":0,"falloff":5,"warp":5},{"kind":"corridor","id":"c","roadId":"nope","cut":1,"fill":1,"shoulder":1},{"kind":"brush","id":"b","mode":"x","r":5,"strength":2,"pts":[],"warp":{"amp":2,"lambda":40,"seed":1}}]},"roads":[{"id":"x1","cls":"bogus","curve":"catmull","pts":[[-140,-80],[-40,-20],[40,20],[140,80]],"lanes":{"lanes":9,"laneW":0}},{"id":"x2","cls":"arterial2","curve":"line","pts":[[0,0],[0,0]]},{"id":"x3","cls":"collector","curve":"line","pts":[[-20,-90],[-20,90]],"segments":[{"id":"s","from":1,"to":1,"layer":9,"kind":"bridge"},{"id":"s2","from":0,"to":1,"layer":0,"kind":"ground","heights":[{"s":5,"y":1},{"s":5,"y":2},3]}]},{"id":"x1","cls":"local","curve":"catmull","pts":[[60,-90],[80,-40],[70,0],[90,90]]}],"nodes":[{"id":"n","kind":"k","at":[1],"layer":0,"roads":["x1","zz",5,[1,2],null]}],"ramps":[{"id":"r","road":"x1","fromNode":"n","toNode":"n"}],"zones":[{"id":"q1","use":"office","density":0.9,"poly":[[-140,64],[-24,64],[-24,98],[-140,98]],"name":"이름이아주아주아주아주아주아주아주아주긴구역이름입니다"},{"id":"q2","use":"industrial","poly":[[0,0],[1,0],[2,0]]},{"id":"q3","use":"residential","poly":[[-16,0],[140,0],[140,56],[-16,56]]}],"parcels":[{"id":"P","road":"x3","side":"up","t0":50,"t1":40,"depth":-1,"zone":"nope"},{"id":"Q","road":"x2","side":"left","t0":0,"t1":9999,"depth":5}],"buildings":[{"id":"b","x":0,"z":0,"w":10,"d":10,"rot":0,"floors":2,"style":"house","interior":{"mode":"onsite","floors":2,"floorH":3,"door":{"x":9,"z":0,"w":0,"h":2,"facing":"s"}}},{"id":"b2","x":"a"},5],"anchors":[{"id":"a","kind":"base","x":0,"z":0,"fixed":"yes","flattenRadius":10}],"parking":[],"greenery":[{"id":"g","kind":"lawn","spacing":{"min":5,"target":3,"max":9},"clearance":1}],"props":[{"id":"p","kind":"lamp","roadClass":"local","side":"both","spacing":null,"offset":1,"clearance":1}],"exceptions":[{"kind":"fixed","id":"e","target":"nope","x":0,"z":0},{"kind":"style","id":"e2","target":"b","style":"castle"},{"kind":"noBuild","id":"e3","poly":[[0,0],[1,1]]}],"facilities":{"port":{"id":"port1","name":"남항","deckY":3,"baseY":-8,"waterY":0,"platforms":[{"id":"apron1","kind":"apron","x0":-60,"z0":70,"x1":60,"z1":95},{"id":"pier1","kind":"pier","x0":20,"z0":95,"x1":20,"z1":140}],"yard":{"blocks":[{"id":"y1","x0":-50,"z0":75,"cols":3,"rows":4,"maxTiers":3,"fill":0.6}]},"buildings":[{"id":"w1","kind":"warehouse","x0":0,"z0":76,"x1":15,"z1":90,"h":8},{"id":"gh","kind":"gatehouse","x0":6,"z0":71,"x1":10,"z1":74,"h":3}],"gate":{"x":0,"z":70,"outward":-90,"width":8},"access":{"pts":[[0,60],[0,64],[0,70]],"width":7},"berths":[{"id":"b1","x":55,"z":117,"heading":-90,"length":60,"beam":20,"kinds":["feeder","tanker"],"platform":"pier1"}],"cranes":[{"id":"c1","berth":"b1","x":38,"z":117,"boom":0,"gauge":16,"outreach":30,"backreach":10,"height":40,"approach":[[30,100],[300,117]],"swapSide":0,"slots":[5,2]}],"guards":[{"id":"g1","post":"gate","x":0,"z":70,"rot":0}],"routes":[{"id":"r1","pts":[[55,420],[80,260],[55,117]],"hold":60}],"ships":[{"id":"s1","kind":"feeder","berth":"b1","route":"r1","length":500,"beam":14,"draft":6,"bays":4,"rows":4,"tiers":3,"hull":"blue","arriveAt":30,"dwell":400}],"schedule":{"seed":5,"periodSec":100,"sailSec":60,"settleSec":20,"craneCycleSec":90}}},"name":123}
+verr name|type|도시 이름은 40자 이하 문자열이어야 합니다
+verr seed|type|정수여야 합니다 (1.5)
+verr bounds|self-intersect|변 0 와 변 2 가 교차합니다
+verr roads[0].cls|bad-enum|허용값: expressway, arterial1, arterial2, collector, local
+verr roads[0].lanes.lanes|range|차로 수는 1~8 정수
+verr roads[0].lanes.laneW|bad-width|차로 폭은 0 보다 커야 합니다
+verr roads[1].pts[1]|zero-length|길이 0 인 선분 (점 0→1)
+verr roads[2].segments[0]|zero-length|구간 from(1) 은 to(1) 보다 작아야 합니다
+verr roads[2].segments[0].layer|range|범위 -4~6 를 벗어났습니다 (9)
+verr roads[2].segments[0].heights|missing|bridge 구간은 높이 프로파일이 필요합니다
+verr roads[2].segments[1].heights[1].s|order|s 는 증가해야 합니다
+verr roads[2].segments[1].heights[2]|not-object|{s,y} 객체여야 합니다
+verr roads[3].id|duplicate-id|중복된 ID "x1"
+verr terrain.grid.cell|range|현재 격자 간격은 5m 로 고정입니다
+verr terrain.edits[0].warp|type|warp 는 {amp, lambda, seed} 객체여야 합니다
+verr terrain.edits[0].r|bad-width|반경은 0 보다 커야 합니다
+verr terrain.edits[1].roadId|bad-ref|존재하지 않는 도로 참조: nope
+verr terrain.edits[2].warp.amp|range|범위 0~0.9 를 벗어났습니다 (2)
+verr terrain.edits[2].mode|bad-enum|허용값: raise, lower, flatten, smooth
+verr terrain.edits[2].strength|range|범위 0~1 를 벗어났습니다 (2)
+verr terrain.edits[2].pts|degenerate-poly|점이 최소 1개 필요합니다 (0)
+verr nodes[0].kind|bad-enum|허용값: junction, signal, roundabout, endpoint, bridgeEnd, rampEnd
+verr nodes[0].at|type|[x, z] 두 수여야 합니다
+verr nodes[0].roads[1]|bad-ref|존재하지 않는 도로 참조: zz
+verr nodes[0].roads[2]|bad-ref|존재하지 않는 도로 참조: 5
+verr nodes[0].roads[3]|bad-ref|존재하지 않는 도로 참조: 1,2
+verr nodes[0].roads[4]|bad-ref|존재하지 않는 도로 참조: null
+verr zones[0].name|type|구역 이름은 24자 이하 문자열이어야 합니다
+verr zones[1].poly|degenerate-poly|면적이 0 인 다각형입니다
+verr parcels[0].side|bad-enum|허용값: left, right
+verr parcels[0]|zero-length|t1(40) 은 t0(50) 보다 커야 합니다
+verr parcels[0].depth|bad-width|필지 깊이는 0 보다 커야 합니다
+verr parcels[0].zone|bad-ref|존재하지 않는 구역 참조: nope
+verr parcels[1].t1|range|도로 길이(0.0m) 를 넘었습니다
+verr buildings[0].interior.door.w|bad-width|문 폭은 0 보다 커야 합니다
+verr buildings[0].interior.door|range|문 위치가 발자국 밖입니다
+verr buildings[1].x|type|숫자여야 합니다 (받은 값: string)
+verr buildings[1].z|missing|숫자여야 합니다 (받은 값: 없음)
+verr buildings[1].w|missing|숫자여야 합니다 (받은 값: 없음)
+verr buildings[1].d|missing|숫자여야 합니다 (받은 값: 없음)
+verr buildings[1].rot|missing|숫자여야 합니다 (받은 값: 없음)
+verr buildings[1].floors|missing|숫자여야 합니다 (받은 값: 없음)
+verr buildings[1].style|bad-enum|허용값: house, shop, apartment, office, highrise, civic, barn, lodge, landmark
+verr buildings[1].interior|missing|실내 정의가 필요합니다
+verr buildings[2]|not-object|객체여야 합니다
+verr ramps[0]|zero-length|램프 시작/끝 노드가 같습니다
+verr anchors[0].fixed|type|true/false 여야 합니다
+verr greenery[0].species|missing|배열이어야 합니다
+verr greenery[0].spacing|order|min <= target <= max 여야 합니다
+verr props[0].spacing|not-object|{min,target,max} 가 필요합니다
+verr exceptions[0].target|bad-ref|존재하지 않는 건물 참조: nope
+verr exceptions[1].style|bad-enum|허용값: house, shop, apartment, office, highrise, civic, barn, lodge, landmark
+verr exceptions[2].poly|degenerate-poly|점이 최소 3개 필요합니다 (2)
+verr facilities.port.platforms[1]|bad-width|사각형은 x0<x1, z0<z1 이고 한 변이 1m 이상이어야 합니다
+verr facilities.port.berths[0].kinds|bad-enum|허용값: container, feeder
+verr facilities.port.ships[0].length|range|범위 20~400 를 벗어났습니다 (500)
+verr facilities.port.ships[0].hull|type|#rrggbb 색이어야 합니다
+verr facilities.port.cranes[0].swapSide|bad-enum|1 또는 -1
+verr facilities.port.cranes[0].approach|range|트럭 경로가 부두 상판 밖으로 나갑니다
+verr facilities.port.cranes[0].slots|type|[from, to] 정수 두 개(from ≤ to)여야 합니다
+verr facilities.port.ships|range|선박 s1 한 번 입출항(560s)이 하루 주기(100s)보다 길어요
+valid fac false 2
+vsource {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":99,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"roads":[{"id":"x1","cls":"expressway","curve":"catmull","pts":[[-140,-80],[-40,-20],[40,20],[140,80]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,60],[140,60]]},{"id":"x3","cls":"collector","curve":"line","pts":[[-20,-90],[-20,90]]},{"id":"x4","cls":"local","curve":"catmull","pts":[[60,-90],[80,-40],[70,0],[90,90]]}],"nodes":[],"ramps":[],"zones":[{"id":"q1","use":"office","density":0.9,"poly":[[-140,64],[-24,64],[-24,98],[-140,98]]},{"id":"q2","use":"industrial","poly":[[-16,-95],[56,-95],[56,-30],[-16,-30]]},{"id":"q3","use":"residential","poly":[[-16,0],[140,0],[140,56],[-16,56]]}],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[{"id":"lamp.c","kind":"lamp","roadClass":"collector","side":"both","spacing":{"min":20,"target":25,"max":30},"offset":0.5,"clearance":3},{"id":"bench.l","kind":"bench","roadClass":"local","side":"right","spacing":{"min":30,"target":40,"max":60},"offset":1,"clearance":4}],"exceptions":[],"facilities":"x"}
+verr terrain|missing|지형 정의가 필요합니다
+verr facilities|not-object|시설 정의는 객체여야 합니다
+valid port false 6
+vsource {"schemaVersion":1,"cityRevision":1,"generatorVersion":1,"seed":99,"bounds":[[-150,-100],[150,-100],[150,100],[-150,100]],"terrain":{"grid":{"cell":5,"x0":-150,"z0":-100,"cols":61,"rows":41,"encoding":"delta-cm-b64","data":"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"},"edits":[]},"roads":[{"id":"x1","cls":"expressway","curve":"catmull","pts":[[-140,-80],[-40,-20],[40,20],[140,80]]},{"id":"x2","cls":"arterial2","curve":"line","pts":[[-140,60],[140,60]]},{"id":"x3","cls":"collector","curve":"line","pts":[[-20,-90],[-20,90]]},{"id":"x4","cls":"local","curve":"catmull","pts":[[60,-90],[80,-40],[70,0],[90,90]]}],"nodes":[],"ramps":[],"zones":[{"id":"q1","use":"office","density":0.9,"poly":[[-140,64],[-24,64],[-24,98],[-140,98]]},{"id":"q2","use":"industrial","poly":[[-16,-95],[56,-95],[56,-30],[-16,-30]]},{"id":"q3","use":"residential","poly":[[-16,0],[140,0],[140,56],[-16,56]]}],"parcels":[],"buildings":[],"anchors":[],"parking":[],"greenery":[],"props":[{"id":"lamp.c","kind":"lamp","roadClass":"collector","side":"both","spacing":{"min":20,"target":25,"max":30},"offset":0.5,"clearance":3},{"id":"bench.l","kind":"bench","roadClass":"local","side":"right","spacing":{"min":30,"target":40,"max":60},"offset":1,"clearance":4}],"exceptions":[],"facilities":{"port":{"id":"port1","name":"남항","deckY":3,"baseY":-8,"waterY":0,"platforms":[{"id":"apron1","kind":"apron","x0":-60,"z0":70,"x1":60,"z1":95},{"id":"pier1","kind":"pier","x0":20,"z0":95,"x1":40,"z1":140}],"yard":{"blocks":[{"id":"y1","x0":-50,"z0":75,"cols":20,"rows":4,"maxTiers":3,"fill":0.6}]},"buildings":[{"id":"w1","kind":"warehouse","x0":0,"z0":76,"x1":15,"z1":90,"h":8},{"id":"gh","kind":"gatehouse","x0":6,"z0":71,"x1":10,"z1":74,"h":3}],"gate":null,"access":{"pts":[[0,60],[0,64],[0,70]],"width":7},"berths":[{"id":"b1","x":55,"z":117,"heading":-90,"length":40,"beam":20,"kinds":["feeder"],"platform":"pier1"}],"cranes":[{"id":"c1","berth":"b1","x":38,"z":117,"boom":0,"gauge":16,"outreach":30,"backreach":10,"height":40,"approach":[[30,100],[30,110],[30,117]],"swapSide":1,"slots":[0,99]}],"guards":[{"id":"g1","post":"gate","x":0,"z":70,"rot":0}],"routes":[{"id":"r1","pts":[[55,420],[80,260],[50,117]],"hold":60}],"ships":[{"id":"s1","kind":"feeder","berth":"b1","route":"r1","length":50,"beam":14,"draft":6,"bays":4,"rows":4,"tiers":3,"hull":"#3366aa","arriveAt":30,"dwell":400}],"schedule":{"seed":-1,"periodSec":960,"sailSec":60,"settleSec":20,"craneCycleSec":90}}}}
+verr facilities.port.yard.blocks[0]|range|적재 칸 격자가 부두 상판 밖으로 나갑니다
+verr facilities.port.gate|missing|정문 정의가 필요합니다
+verr facilities.port.ships[0].length|range|선박 길이 50 가 선석 길이 40 보다 깁니다
+verr facilities.port.ships[0].route|range|항로의 마지막 점이 선석 중심과 달라요
+verr facilities.port.cranes[0].slots|range|선박 칸 수 16 를 넘습니다
+verr facilities.port.schedule.seed|range|범위 0~2147483647 를 벗어났습니다 (-1)

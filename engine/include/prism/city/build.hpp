@@ -18,6 +18,8 @@ struct BuildOptions {
   bool uv = true;
   double maxVertices = 4000000;
   bool surfaceMask = true;
+  /** 빌드 전에 원본을 검증하고 실패하면 BuildError */
+  bool validate = true;
 };
 struct BuildStats {
   double roadsIn = 0, roadsOut = 0, roadsRejected = 0, roadLengthM = 0, junctions = 0, ribbonChunks = 0, ribbonVertices = 0, ribbonTriangles = 0;

@@ -1,4 +1,5 @@
 #include "prism/city/schema.hpp"
+#include "prism/city/validate.hpp"
 
 #include <stdexcept>
 
@@ -74,7 +75,11 @@ std::vector<P2> read_pts(const Json& j) {
   return out;
 }
 
-CitySource read_source(Json j) {
+CitySource read_source(Json j, bool validate) {
+  if (validate) {
+    auto v = validate_city_source(j);
+    if (!v.ok) throw BuildError(std::move(v.errors));
+  }
   CitySource s;
   if (!j.is_obj()) bad("최상위가 객체가 아니다");
   s.schemaVersion = j.num("schemaVersion", kCitySchemaVersion);
