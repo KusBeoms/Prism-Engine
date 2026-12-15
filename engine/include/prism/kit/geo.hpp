@@ -17,8 +17,8 @@ struct Geo {
   std::vector<float> normal;    // xyz
   std::vector<float> color;     // rgb (0..1)
   std::vector<float> surface;   // 비어 있거나 xyz (표면 디테일 힌트, merge가 기본값 0,4,0)
-  size_t count() const { return position.size() / 3; }
-  size_t triangles() const { return count() / 3; }
+  std::size_t count() const { return position.size() / 3; }
+  std::size_t triangles() const { return count() / 3; }
   // 비인덱스 삼각형의 면 법선을 다시 만든다(three의 computeVertexNormals와 같은 식).
   void compute_normals();
 };

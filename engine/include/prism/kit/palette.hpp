@@ -1,6 +1,7 @@
 #pragma once
 // 색 팔레트 토큰(kit/palette.ts)과 색 공간 정책(kit/color-space.ts).
 // 월드의 모든 색은 여기 이름 상수에서만 가져온다.
+#include <cstddef>
 #include <array>
 #include <cstdint>
 

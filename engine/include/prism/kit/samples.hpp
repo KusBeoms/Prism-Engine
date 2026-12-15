@@ -1,6 +1,7 @@
 #pragma once
 // 전시·시험장용 샘플(kit/samples.ts)과 벤치 시험장(kit/proving-ground.ts).
 // 같은 시드 → 같은 모양.
+#include <cstddef>
 #include <array>
 #include <optional>
 

@@ -23,7 +23,7 @@ namespace {
 struct Record {
   std::string kind;  // geo, sum, val
   std::map<std::string, std::vector<double>> rows;  // p, n, c (geo·sum), v (val)
-  size_t count = 0;
+  std::size_t count = 0;
 };
 
 const std::map<std::string, Record>& fixture() {
@@ -83,7 +83,7 @@ void same_rows(const std::string& name, const char* attr, const std::vector<floa
                         name + "." + attr + " 길이 " + std::to_string(got.size()) + " vs " + std::to_string(want.size()));
     return;
   }
-  for (size_t i = 0; i < got.size(); ++i) {
+  for (std::size_t i = 0; i < got.size(); ++i) {
     if (!close(got[i], want[i], tol)) {
       char buf[160];
       std::snprintf(buf, sizeof buf, "%s.%s[%zu] = %.9g, 기준 %.9g", name.c_str(), attr, i, got[i], want[i]);
@@ -106,7 +106,7 @@ void same_geo(const std::string& name, const Geo& g) {
   same_rows(name, "c", g.color, r->rows.at("c"), 2e-6);
 }
 
-double weight(size_t i) { return static_cast<double>((static_cast<uint32_t>(i) * 2654435761u) % 1000u) / 1000.0; }
+double weight(std::size_t i) { return static_cast<double>((static_cast<uint32_t>(i) * 2654435761u) % 1000u) / 1000.0; }
 
 // 큰 지오메트리: 개수, 합, 가중 합, 절댓값 합, 최소, 최대
 void same_summary(const std::string& name, const Geo& g) {
@@ -119,7 +119,7 @@ void same_summary(const std::string& name, const Geo& g) {
   }
   auto check = [&](const char* attr, const std::vector<float>& a) {
     double s = 0, ws = 0, abs = 0, lo = INFINITY, hi = -INFINITY;
-    for (size_t i = 0; i < a.size(); ++i) {
+    for (std::size_t i = 0; i < a.size(); ++i) {
       const double v = a[i];
       s += v, ws += v * weight(i), abs += std::fabs(v), lo = std::min(lo, v), hi = std::max(hi, v);
     }
@@ -154,23 +154,23 @@ TEST_CASE("kit: 기준 파일을 읽는다") { CHECK(fixture().size() > 40); }
 TEST_CASE("kit: mulberry32, hash2, 노이즈, mix가 TS와 같다") {
   Mulberry32 r(42);
   const auto seq = val("mulberry32_42");
-  CHECK_EQ(seq.size(), size_t{16});
-  for (size_t i = 0; i < seq.size(); ++i) CHECK(r() == seq[i]);
+  CHECK_EQ(seq.size(), std::size_t{16});
+  for (std::size_t i = 0; i < seq.size(); ++i) CHECK(r() == seq[i]);
 
   const int32_t h[][3] = {{0, 0, 0}, {1, 2, 3}, {-5, 7, 11}, {123456, -654321, 99}, {2147483647, INT32_MIN, 7}};
   const auto hw = val("hash2");
-  for (size_t i = 0; i < hw.size() && i < 5; ++i) CHECK(hash2(h[i][0], h[i][1], h[i][2]) == hw[i]);
+  for (std::size_t i = 0; i < hw.size() && i < 5; ++i) CHECK(hash2(h[i][0], h[i][1], h[i][2]) == hw[i]);
 
   const double n[][3] = {{0.5, 0.25, 0}, {12.3, -4.7, 5}, {-100.01, 33.3, 2}};
   const auto nw = val("noise");
-  CHECK_EQ(nw.size(), size_t{6});
-  for (size_t i = 0; i < 3 && nw.size() == 6; ++i) {
+  CHECK_EQ(nw.size(), std::size_t{6});
+  for (std::size_t i = 0; i < 3 && nw.size() == 6; ++i) {
     const auto s = static_cast<int32_t>(n[i][2]);
     CHECK(close(noise2(n[i][0], n[i][1], s), nw[i * 2], 1e-14));
     CHECK(close(fbm(n[i][0], n[i][1], 4, s), nw[i * 2 + 1], 1e-14));
   }
   const auto mw = val("mix");
-  CHECK_EQ(mw.size(), size_t{4});
+  CHECK_EQ(mw.size(), std::size_t{4});
   if (mw.size() == 4) {
     CHECK_EQ(static_cast<double>(mix(neutral::coal, accent::green, 0)), mw[0]);
     CHECK_EQ(static_cast<double>(mix(neutral::coal, accent::green, 0.37)), mw[1]);

@@ -38,7 +38,7 @@ Geo build(const Soup& s, Hex color, double x, double y, double z, double ry, dou
   g.color.resize(p.size());
   const auto col = rgb(color);
   const double c = std::cos(ry), n = std::sin(ry);
-  for (size_t i = 0; i < p.size(); i += 3) {
+  for (std::size_t i = 0; i < p.size(); i += 3) {
     g.position[i] = static_cast<float>(p[i] * c + p[i + 2] * n + x);
     g.position[i + 1] = static_cast<float>(p[i + 1] * sy + y);
     g.position[i + 2] = static_cast<float>(-p[i] * n + p[i + 2] * c + z);
@@ -52,10 +52,10 @@ Geo build(const Soup& s, Hex color, double x, double y, double z, double ry, dou
 
 // 위에서 봐서 반시계 방향인 n각형 고리
 std::vector<XZ> ngon(int n, double r) {
-  std::vector<XZ> out(static_cast<size_t>(n));
+  std::vector<XZ> out(static_cast<std::size_t>(n));
   for (int i = 0; i < n; ++i) {
     const double a = (static_cast<double>(i) / n) * kPi * 2;
-    out[static_cast<size_t>(i)] = {r * std::cos(a), -r * std::sin(a)};
+    out[static_cast<std::size_t>(i)] = {r * std::cos(a), -r * std::sin(a)};
   }
   return out;
 }
@@ -65,11 +65,11 @@ std::vector<XZ> rect(double w, double d) { return {{w / 2, -d / 2}, {-w / 2, -d 
 // 아래 고리 → 위 고리(높이 h) 옆면 + 윗면/아랫면 부채꼴
 Soup loft(const std::vector<XZ>& bottom, const std::vector<XZ>& top, double h) {
   Soup s;
-  const size_t n = bottom.size();
-  auto B = [&](size_t i) -> V3 { return {bottom[i % n][0], 0, bottom[i % n][1]}; };
-  auto T = [&](size_t i) -> V3 { return {top[i % n][0], h, top[i % n][1]}; };
-  for (size_t i = 0; i < n; ++i) s.quad(B(i), B(i + 1), T(i + 1), T(i));
-  for (size_t i = 1; i + 1 < n; ++i) {
+  const std::size_t n = bottom.size();
+  auto B = [&](std::size_t i) -> V3 { return {bottom[i % n][0], 0, bottom[i % n][1]}; };
+  auto T = [&](std::size_t i) -> V3 { return {top[i % n][0], h, top[i % n][1]}; };
+  for (std::size_t i = 0; i < n; ++i) s.quad(B(i), B(i + 1), T(i + 1), T(i));
+  for (std::size_t i = 1; i + 1 < n; ++i) {
     s.tri(T(0), T(i), T(i + 1));
     s.tri(B(0), B(i + 1), B(i));
   }
@@ -100,22 +100,22 @@ std::vector<float> icosahedron(double radius, int detail) {
   std::vector<double> buf;
   auto push = [&](const V3& p) { buf.insert(buf.end(), {p[0], p[1], p[2]}); };
   const int cols = detail + 1;
-  for (size_t f = 0; f < std::size(idx); f += 3) {
+  for (std::size_t f = 0; f < std::size(idx); f += 3) {
     const V3 a = vert(idx[f]), b = vert(idx[f + 1]), c = vert(idx[f + 2]);
-    std::vector<std::vector<V3>> grid(static_cast<size_t>(cols + 1));
+    std::vector<std::vector<V3>> grid(static_cast<std::size_t>(cols + 1));
     for (int i = 0; i <= cols; ++i) {
       const V3 aj = lerp(a, c, static_cast<double>(i) / cols), bj = lerp(b, c, static_cast<double>(i) / cols);
       const int rows = cols - i;
       for (int j = 0; j <= rows; ++j) {
-        grid[static_cast<size_t>(i)].push_back(j == 0 && i == cols ? aj
+        grid[static_cast<std::size_t>(i)].push_back(j == 0 && i == cols ? aj
                                                                    : lerp(aj, bj, static_cast<double>(j) / rows));
       }
     }
     for (int i = 0; i < cols; ++i) {
-      const auto& r0 = grid[static_cast<size_t>(i)];
-      const auto& r1 = grid[static_cast<size_t>(i + 1)];
+      const auto& r0 = grid[static_cast<std::size_t>(i)];
+      const auto& r1 = grid[static_cast<std::size_t>(i + 1)];
       for (int j = 0; j < 2 * (cols - i) - 1; ++j) {
-        const size_t k = static_cast<size_t>(j / 2);
+        const std::size_t k = static_cast<std::size_t>(j / 2);
         if (j % 2 == 0) {
           push(r0[k + 1]);
           push(r1[k]);
@@ -129,21 +129,21 @@ std::vector<float> icosahedron(double radius, int detail) {
     }
   }
   std::vector<float> out(buf.size());
-  for (size_t i = 0; i < buf.size(); i += 3) {
+  for (std::size_t i = 0; i < buf.size(); i += 3) {
     const V3 n = normalize({buf[i], buf[i + 1], buf[i + 2]});
-    for (size_t k = 0; k < 3; ++k) out[i + k] = static_cast<float>(n[k] * radius);
+    for (std::size_t k = 0; k < 3; ++k) out[i + k] = static_cast<float>(n[k] * radius);
   }
   return out;
 }
 
-V3 read3(const std::vector<float>& a, size_t i) { return {a[i * 3], a[i * 3 + 1], a[i * 3 + 2]}; }
-void write3(std::vector<float>& a, size_t i, const V3& v) {
-  for (size_t k = 0; k < 3; ++k) a[i * 3 + k] = static_cast<float>(v[k]);
+V3 read3(const std::vector<float>& a, std::size_t i) { return {a[i * 3], a[i * 3 + 1], a[i * 3 + 2]}; }
+void write3(std::vector<float>& a, std::size_t i, const V3& v) {
+  for (std::size_t k = 0; k < 3; ++k) a[i * 3 + k] = static_cast<float>(v[k]);
 }
 
 // 3×3 행렬(열 우선)을 위치에 곱하고 더한다.
 void transform(Geo& g, const std::array<double, 9>& m, const V3& t, bool rotate_normals) {
-  for (size_t i = 0; i < g.count(); ++i) {
+  for (std::size_t i = 0; i < g.count(); ++i) {
     const V3 p = read3(g.position, i);
     write3(g.position, i,
            {m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + t[0], m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + t[1],
@@ -162,14 +162,14 @@ constexpr std::array<double, 9> kIdentity3 = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 
 void Geo::compute_normals() {
   normal.assign(position.size(), 0.0f);
-  for (size_t i = 0; i + 2 < count(); i += 3) {
+  for (std::size_t i = 0; i + 2 < count(); i += 3) {
     const V3 a = read3(position, i), b = read3(position, i + 1), c = read3(position, i + 2);
     const V3 cb = {c[0] - b[0], c[1] - b[1], c[2] - b[2]}, ab = {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
     const V3 n = {cb[1] * ab[2] - cb[2] * ab[1], cb[2] * ab[0] - cb[0] * ab[2], cb[0] * ab[1] - cb[1] * ab[0]};
-    for (size_t k = 0; k < 3; ++k) write3(normal, i + k, n);
+    for (std::size_t k = 0; k < 3; ++k) write3(normal, i + k, n);
   }
   // three의 normalizeNormals: float에 담긴 값을 다시 읽어 정규화한다.
-  for (size_t i = 0; i < count(); ++i) write3(normal, i, normalize(read3(normal, i)));
+  for (std::size_t i = 0; i < count(); ++i) write3(normal, i, normalize(read3(normal, i)));
 }
 
 Geo box(double w, double h, double d, Hex color, double x, double y, double z, double ry) {
@@ -215,7 +215,7 @@ Geo panel(double w, double h, Hex color, double x, double y, double z, double ry
 Geo ico(double r, int detail, Hex color, double x, double y, double z, double ry, double sy) {
   const std::vector<float> p = icosahedron(r, detail);
   Soup s;
-  for (size_t i = 0; i + 8 < p.size(); i += 9) {
+  for (std::size_t i = 0; i + 8 < p.size(); i += 9) {
     s.tri({p[i], p[i + 1], p[i + 2]}, {p[i + 3], p[i + 4], p[i + 5]}, {p[i + 6], p[i + 7], p[i + 8]});
   }
   return build(s, color, x, y, z, ry, sy);
@@ -223,7 +223,7 @@ Geo ico(double r, int detail, Hex color, double x, double y, double z, double ry
 
 Geo& wobble(Geo& geo, double amp, int seed) {
   auto q = [](double v) { return to_int32(js_round(v * 64)); };
-  for (size_t i = 0; i < geo.count(); ++i) {
+  for (std::size_t i = 0; i < geo.count(); ++i) {
     const V3 p = read3(geo.position, i);
     const int32_t kx = q(p[0]), ky = q(p[1]), kz = q(p[2]);
     auto mix_key = [](int32_t a, int32_t b) {
@@ -239,9 +239,9 @@ Geo& wobble(Geo& geo, double amp, int seed) {
 }
 
 Geo& speckle(Geo& geo, double amp, int seed) {
-  for (size_t t = 0; t < geo.count(); t += 3) {
+  for (std::size_t t = 0; t < geo.count(); t += 3) {
     const double k = 1 + (hash2(static_cast<int32_t>(t), seed, 7) - 0.5) * 2 * amp;
-    for (size_t i = t; i < t + 3 && i < geo.count(); ++i) {
+    for (std::size_t i = t; i < t + 3 && i < geo.count(); ++i) {
       const V3 c = read3(geo.color, i);
       write3(geo.color, i, {std::min(1.0, c[0] * k), std::min(1.0, c[1] * k), std::min(1.0, c[2] * k)});
     }
@@ -251,20 +251,20 @@ Geo& speckle(Geo& geo, double amp, int seed) {
 
 Geo& gradient_y(Geo& geo, Hex bottom, Hex top) {
   double lo = std::numeric_limits<double>::infinity(), hi = -lo;
-  for (size_t i = 0; i < geo.count(); ++i) {
+  for (std::size_t i = 0; i < geo.count(); ++i) {
     lo = std::min(lo, static_cast<double>(geo.position[i * 3 + 1]));
     hi = std::max(hi, static_cast<double>(geo.position[i * 3 + 1]));
   }
   const double span = hi - lo != 0 ? hi - lo : 1;
-  for (size_t i = 0; i < geo.count(); ++i) {
+  for (std::size_t i = 0; i < geo.count(); ++i) {
     const auto c = rgb(mix(bottom, top, (geo.position[i * 3 + 1] - lo) / span));
-    for (size_t k = 0; k < 3; ++k) geo.color[i * 3 + k] = c[k];
+    for (std::size_t k = 0; k < 3; ++k) geo.color[i * 3 + k] = c[k];
   }
   return geo;
 }
 
 Geo merge_placed(std::span<const Placed> list) {
-  size_t total = 0;
+  std::size_t total = 0;
   bool surface = false;
   for (const Placed& it : list) {
     total += it.g->count();
@@ -275,12 +275,12 @@ Geo merge_placed(std::span<const Placed> list) {
   out.normal.resize(total * 3);
   out.color.assign(total * 3, 1.0f);
   if (surface) out.surface.resize(total * 3);
-  size_t o = 0;
+  std::size_t o = 0;
   for (const Placed& it : list) {
     const Geo& g = *it.g;
     const double c = std::cos(it.ry), sn = std::sin(it.ry);
     const bool has_color = !g.color.empty(), has_surface = !g.surface.empty();
-    for (size_t i = 0; i < g.count() * 3; i += 3, o += 3) {
+    for (std::size_t i = 0; i < g.count() * 3; i += 3, o += 3) {
       const double px = g.position[i], py = g.position[i + 1], pz = g.position[i + 2];
       out.position[o] = static_cast<float>((px * c + pz * sn) * it.s + it.x);
       out.position[o + 1] = static_cast<float>(py * it.s + it.y);
@@ -348,7 +348,7 @@ std::vector<Geo> ring(double radius, double width, Hex color, double x, double y
             z + std::sin(a) * radius * std::sin(tilt)};
   };
   std::vector<Geo> out;
-  out.reserve(static_cast<size_t>(segments));
+  out.reserve(static_cast<std::size_t>(segments));
   for (int i = 0; i < segments; ++i) {
     out.push_back(beam(point(i * kPi * 2 / segments), point((i + 1) * kPi * 2 / segments), width, color));
   }

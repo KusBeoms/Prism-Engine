@@ -1,6 +1,7 @@
 #pragma once
 // 시드 난수와 값 노이즈. kit/rng.ts와 같은 수열을 낸다(같은 시드 → 같은 도시).
 // JS의 Math.imul·>>>0 규칙을 uint32 연산으로 그대로 옮겼다.
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <span>
@@ -38,9 +39,9 @@ inline double range(Mulberry32& r, double a, double b) { return a + (b - a) * r(
 
 template <class T>
 const T& pick(Mulberry32& r, std::span<const T> list) {
-  return list[static_cast<size_t>(std::floor(r() * static_cast<double>(list.size())))];
+  return list[static_cast<std::size_t>(std::floor(r() * static_cast<double>(list.size())))];
 }
-template <class T, size_t N>
+template <class T, std::size_t N>
 const T& pick(Mulberry32& r, const T (&list)[N]) {
   return pick(r, std::span<const T>(list, N));
 }
