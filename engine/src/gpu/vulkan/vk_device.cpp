@@ -36,6 +36,10 @@ VkFormat to_vk(Format f) {
     case Format::RGBA8Unorm: return VK_FORMAT_R8G8B8A8_UNORM;
     case Format::Depth32Float: return VK_FORMAT_D32_SFLOAT;
     case Format::RGBA16Float: return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case Format::BC1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case Format::BC3: return VK_FORMAT_BC3_UNORM_BLOCK;
+    case Format::BC5: return VK_FORMAT_BC5_UNORM_BLOCK;
+    case Format::BC7: return VK_FORMAT_BC7_UNORM_BLOCK;
   }
   return VK_FORMAT_UNDEFINED;
 }
@@ -171,11 +175,17 @@ public:
     }
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
-    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    // 밉이 있는 텍스처는 단계 사이를 선형으로 섞는다 (밉이 하나뿐이면 늘 0단계)
+    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sci.maxLod = 0.0f;
+    sci.maxLod = VK_LOD_CLAMP_NONE;
     if (vkCreateSampler(device_, &sci, nullptr, &sampler_) != VK_SUCCESS) return fail("sampler");
+    // 재질 그림: 되풀이, 비스듬한 바닥이 흐려지지 않게 비등방 필터 (장치가 받으면 8배)
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    if (anisotropy_ > 1.0f) {
+      sci.anisotropyEnable = VK_TRUE;
+      sci.maxAnisotropy = anisotropy_;
+    }
     if (vkCreateSampler(device_, &sci, nullptr, &repeat_sampler_) != VK_SUCCESS) return fail("sampler");
     VkDescriptorPoolSize pool_sizes[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kMaxUniformSets},
                                           {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxUniformSets * 4},
@@ -209,13 +219,18 @@ public:
     ici.imageType = VK_IMAGE_TYPE_2D;
     ici.format = to_vk(desc.format);
     ici.extent = {desc.width, desc.height, 1};
-    ici.mipLevels = 1;
+    ici.mipLevels = std::max(1u, desc.mips);
     ici.arrayLayers = 1;
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage = is_depth(desc.format) ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                                      : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                                            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (!supports(desc.format)) {
+      fail("create_texture: format not supported by this device");
+      return {};
+    }
+    ici.usage = is_depth(desc.format)                 ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                : is_block_compressed(desc.format) ? VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                                                   : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VK_TRY(vkCreateImage(device_, &ici, nullptr, &t.image));
     VkMemoryRequirements req;
@@ -230,7 +245,7 @@ public:
     vci.image = t.image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = ici.format;
-    vci.subresourceRange = {aspect(desc.format), 0, 1, 0, 1};
+    vci.subresourceRange = {aspect(desc.format), 0, ici.mipLevels, 0, 1};
     VK_TRY(vkCreateImageView(device_, &vci, nullptr, &t.view));
     textures_.push_back(t);
     return {static_cast<uint32_t>(textures_.size())};
@@ -320,7 +335,11 @@ public:
 
   bool write_texture(TextureHandle handle, std::span<const uint8_t> rgba) override {
     Texture* t = texture(handle);
-    if (!t || is_depth(t->desc.format)) return fail("write_texture: bad texture");
+    if (!t || is_depth(t->desc.format) || is_block_compressed(t->desc.format)) return fail("write_texture: bad texture");
+    if (t->desc.mips > 1) {
+      const std::span<const uint8_t> one[1] = {rgba};
+      return upload_texture(handle, one);
+    }
     VkDeviceSize size = VkDeviceSize(t->desc.width) * t->desc.height * bytes_per_pixel(t->desc.format);
     if (rgba.size() != size) return fail("write_texture: size must be width*height*bytes_per_pixel");
     VkBuffer staging = VK_NULL_HANDLE;
@@ -346,6 +365,59 @@ public:
       region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
       region.imageExtent = {t->desc.width, t->desc.height, 1};
       vkCmdCopyBufferToImage(cmd_, staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+      transition(*t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+      ok = submit_and_wait();
+    }
+    vkDestroyBuffer(device_, staging, nullptr);
+    if (memory) vkFreeMemory(device_, memory, nullptr);
+    return ok;
+  }
+
+  bool supports(Format f) const override { return !is_block_compressed(f) || bc_; }
+
+  bool upload_texture(TextureHandle handle, std::span<const std::span<const uint8_t>> levels) override {
+    Texture* t = texture(handle);
+    if (!t || is_depth(t->desc.format)) return fail("upload_texture: bad texture");
+    const uint32_t mips = std::max(1u, t->desc.mips);
+    if (levels.empty() || levels.size() > mips) return fail("upload_texture: level count");
+    VkDeviceSize total = 0;
+    for (uint32_t i = 0; i < levels.size(); ++i) {
+      if (levels[i].size() != mip_bytes(t->desc.format, t->desc.width, t->desc.height, i))
+        return fail("upload_texture: level " + std::to_string(i) + " size");
+      total += (levels[i].size() + 15) & ~VkDeviceSize(15);
+    }
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bci.size = total;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    if (vkCreateBuffer(device_, &bci, nullptr, &staging) != VK_SUCCESS) return fail("upload_texture: buffer");
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(device_, staging, &req);
+    VkDeviceMemory memory = allocate(req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    void* mapped = nullptr;
+    bool ok = memory && vkBindBufferMemory(device_, staging, memory, 0) == VK_SUCCESS &&
+              vkMapMemory(device_, memory, 0, total, 0, &mapped) == VK_SUCCESS;
+    std::vector<VkBufferImageCopy> regions;
+    if (ok) {
+      VkDeviceSize off = 0;
+      for (uint32_t i = 0; i < levels.size(); ++i) {
+        std::memcpy(static_cast<uint8_t*>(mapped) + off, levels[i].data(), levels[i].size());
+        VkBufferImageCopy r{};
+        r.bufferOffset = off;
+        r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1};
+        r.imageExtent = {mip_size(t->desc.width, i), mip_size(t->desc.height, i), 1};
+        regions.push_back(r);
+        off += (levels[i].size() + 15) & ~VkDeviceSize(15);
+      }
+      vkUnmapMemory(device_, memory);
+      ok = begin();
+    }
+    if (ok) {
+      transition(*t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT, /*discard=*/true);
+      vkCmdCopyBufferToImage(cmd_, staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regions.size()),
+                             regions.data());
       transition(*t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
       ok = submit_and_wait();
@@ -891,6 +963,17 @@ private:
     VkPhysicalDeviceVulkan13Features want13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     want13.dynamicRendering = VK_TRUE;
     want13.synchronization2 = VK_TRUE;
+    // 있으면 켠다: 블록 압축 그림(BC), 비등방 필터
+    VkPhysicalDeviceFeatures2 want{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    want.pNext = &want13;
+    want.features.textureCompressionBC = f2.features.textureCompressionBC;
+    want.features.samplerAnisotropy = f2.features.samplerAnisotropy;
+    bc_ = f2.features.textureCompressionBC == VK_TRUE;
+    if (f2.features.samplerAnisotropy) {
+      VkPhysicalDeviceProperties props;
+      vkGetPhysicalDeviceProperties(physical_, &props);
+      anisotropy_ = std::min(8.0f, props.limits.maxSamplerAnisotropy);
+    }
     float priority = 1.0f;
     VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     q.queueFamilyIndex = queue_family_;
@@ -901,7 +984,7 @@ private:
     // 이 확장을 내놓는 구현(MoltenVK)에서는 반드시 켜야 한다.
     if (has_device_extension(physical_, "VK_KHR_portability_subset")) extensions.push_back("VK_KHR_portability_subset");
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-    dci.pNext = &want13;
+    dci.pNext = &want;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &q;
     dci.enabledExtensionCount = uint32_t(extensions.size());
@@ -1182,7 +1265,7 @@ private:
     b.newLayout = to;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = t.image;
-    b.subresourceRange = {aspect(t.desc.format), 0, 1, 0, 1};
+    b.subresourceRange = {aspect(t.desc.format), 0, std::max(1u, t.desc.mips), 0, 1};
     VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dep.imageMemoryBarrierCount = 1;
     dep.pImageMemoryBarriers = &b;
@@ -1257,6 +1340,8 @@ private:
   VkPipelineLayout texture_layouts_[4] = {};
   VkSampler sampler_ = VK_NULL_HANDLE;
   VkSampler repeat_sampler_ = VK_NULL_HANDLE;
+  bool bc_ = false;          // 블록 압축 그림을 받는가
+  float anisotropy_ = 1.0f;  // 재질 샘플러의 비등방 배수 (1이면 끔)
   VkQueryPool query_pool_ = VK_NULL_HANDLE;  // 패스 시작·끝 타임스탬프 둘
   float timestamp_period_ = 0;               // 눈금 하나의 ns (0이면 못 잰다)
   uint64_t timestamp_mask_ = ~uint64_t(0);

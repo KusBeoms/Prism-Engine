@@ -1,4 +1,5 @@
 // 그림 읽기(기능 7): 꼴마다 Pillow(libpng·libjpeg·libwebp)가 푼 기준과 견주고, 단순한 꼴은 바이트를 직접 만들어 본다.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -326,4 +327,78 @@ TEST_CASE("image: 꼴 알아내기와 틀린 파일") {
       (void)decode(part, &t, &e);  // 결과는 상관없다 (죽지만 않으면 된다)
     }
   }
+}
+
+TEST_CASE("image: 밉 사슬 (sRGB 평균·법선 다시 정규화)") {
+  // 2×2: 검정·흰색 체커 → 1×1은 선형 평균 0.5 → sRGB 188
+  const std::vector<uint8_t> px = {0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255};
+  auto m = prism::image::mip_chain(px, 2, 2, prism::image::MipKind::Srgb);
+  CHECK_EQ(m.size(), size_t(2));
+  CHECK_EQ(m[1].size(), size_t(4));
+  CHECK(std::abs(int(m[1][0]) - 188) <= 1);
+  auto l = prism::image::mip_chain(px, 2, 2, prism::image::MipKind::Linear);
+  CHECK(std::abs(int(l[1][0]) - 128) <= 1);
+  // 67×45 → 33×22 → … → 1×1 (단계 7개)
+  Image img;
+  CHECK(load_ok("rgba.png", &img));
+  auto chain = prism::image::mip_chain(img.rgba8, img.width, img.height, prism::image::MipKind::Srgb);
+  CHECK_EQ(chain.size(), size_t(7));
+  CHECK_EQ(chain.back().size(), size_t(4));
+  CHECK_EQ(chain[1].size(), size_t(33 * 22 * 4));
+  // 법선: 서로 기운 두 법선의 평균은 길이 1로 돌아온다
+  const std::vector<uint8_t> nrm = {218, 128, 218, 255, 37, 128, 218, 255, 218, 128, 218, 255, 37, 128, 218, 255};
+  auto n = prism::image::mip_chain(nrm, 2, 2, prism::image::MipKind::Normal);
+  CHECK(std::abs(int(n[1][0]) - 128) <= 1);
+  CHECK(n[1][2] >= 253);
+}
+
+TEST_CASE("image: BC1·BC3·BC4·BC5로 줄였다 풀면 원본에 가깝다") {
+  Image src;
+  CHECK(load_ok("rgba.png", &src));
+  for (Block b : {Block::BC1, Block::BC3, Block::BC4, Block::BC5}) {
+    Image c;
+    c.width = src.width;
+    c.height = src.height;
+    c.block = b;
+    c.blocks = prism::image::encode_blocks(src.rgba8, src.width, src.height, b);
+    CHECK_EQ(c.blocks.size(), size_t((67 + 3) / 4) * ((45 + 3) / 4) * prism::image::block_bytes(b));
+    std::string err;
+    CHECK(prism::image::decompress_blocks(c, &err));
+    // 쓰는 채널만 견준다
+    const int channels = b == Block::BC4 ? 1 : b == Block::BC5 ? 2 : 3;
+    double sum = 0;
+    int mx = 0;
+    for (size_t i = 0; i < size_t(src.width) * src.height; ++i) {
+      for (int k = 0; k < channels; ++k) {
+        const int d = std::abs(int(src.rgba8[i * 4 + size_t(k)]) - int(c.rgba8[i * 4 + size_t(k)]));
+        sum += d;
+        mx = std::max(mx, d);
+      }
+      if (b == Block::BC3) {
+        const int d = std::abs(int(src.rgba8[i * 4 + 3]) - int(c.rgba8[i * 4 + 3]));
+        sum += d;
+        mx = std::max(mx, d);
+      }
+    }
+    const double mean = sum / double(size_t(src.width) * src.height * size_t(channels + (b == Block::BC3)));
+    std::printf("  BC%d: 평균 차 %.2f, 최대 %d\n", b == Block::BC1 ? 1 : b == Block::BC3 ? 3 : b == Block::BC4 ? 4 : 5, mean,
+                mx);
+    CHECK(mean < (b == Block::BC1 ? 5.0 : b == Block::BC3 ? 4.0 : 2.0));
+  }
+  // 한 색 블록은 정확히
+  std::vector<uint8_t> flat(8 * 8 * 4);
+  for (size_t i = 0; i < flat.size(); i += 4) {
+    flat[i] = 200;
+    flat[i + 1] = 100;
+    flat[i + 2] = 40;
+    flat[i + 3] = 255;
+  }
+  Image c;
+  c.width = c.height = 8;
+  c.block = Block::BC1;
+  c.blocks = prism::image::encode_blocks(flat, 8, 8, Block::BC1);
+  std::string err;
+  CHECK(prism::image::decompress_blocks(c, &err));
+  CHECK(std::abs(int(c.rgba8[0]) - 200) <= 4 && std::abs(int(c.rgba8[1]) - 100) <= 2 && std::abs(int(c.rgba8[2]) - 40) <= 4);
+  CHECK(!prism::image::has_alpha(flat));
 }

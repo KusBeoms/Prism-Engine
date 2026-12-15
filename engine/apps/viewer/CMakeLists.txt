@@ -1,9 +1,9 @@
 # C1-4 뷰어: 창(네이티브, SDL3)과 캔버스(웹)에 같은 도시를 그린다.
 # 둘 다 같은 C++ 명령(viewer.camera.*, viewer.stats)을 커널에 등록한다. TS 에디터와 MCP는 그 명령을 부른다.
 # editor_view: 에디터 화면(ImGui 패널)을 도시 위에 겹쳐 그린다. 창과 캔버스가 같이 쓴다.
-add_library(prism_viewer_core STATIC viewer_commands.cpp editor_view.cpp node_renderer.cpp)
+add_library(prism_viewer_core STATIC viewer_commands.cpp editor_view.cpp node_renderer.cpp texture_cache.cpp)
 target_include_directories(prism_viewer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel prism_editor prism_ui PRIVATE prism_city prism_warnings)
+target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel prism_editor prism_ui PRIVATE prism_city prism_image prism_warnings)
 
 if(EMSCRIPTEN)
   # 웹 뷰어: 캔버스에 그리고, 명령 C API를 JS에 내보낸다(editor/native-bridge.ts가 쓴다).
@@ -56,6 +56,16 @@ prism_link_plugins(prism_editor_check)
 if(PRISM_BUILD_TESTS)
   add_test(NAME gpu.editor.vulkan COMMAND prism_editor_check ${CMAKE_CURRENT_BINARY_DIR}/editor.png)
   set_tests_properties(gpu.editor.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+endif()
+
+# 재질 그림 검사(C2 기능 7·8·199–202): 그림 재질을 입힌 상자를 그려 두 색이 보이는지, BC 압축·밉을 올려도 검증 오류가 없는지.
+add_executable(prism_material_check material_check.cpp)
+target_link_libraries(prism_material_check PRIVATE prism_viewer_core prism_image prism_warnings)
+prism_link_plugins(prism_material_check)
+if(PRISM_BUILD_TESTS)
+  add_test(NAME gpu.material.vulkan COMMAND prism_material_check ${CMAKE_CURRENT_BINARY_DIR}/material.png)
+  set_tests_properties(gpu.material.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endif()
 

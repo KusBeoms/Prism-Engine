@@ -287,6 +287,7 @@ void Editor::Impl::register_library_commands() {
             e.set("color", std::move(c));
             e.set("roughness", double(m.roughness));
             e.set("metallic", double(m.metallic));
+            if (!m.base_map.empty()) e.set("base_map", m.base_map);
             e.set("version", double(m.version));
             items.push(std::move(e));
           };

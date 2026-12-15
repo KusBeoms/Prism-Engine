@@ -1,5 +1,7 @@
 // 에디터 장면 노드(상자·구·원기둥… 메시, 광원·카메라 표시)를 도시와 같은 패스에 그린다.
-// 도형마다 정점 버퍼 하나를 GPU에 올려 두고, 노드마다 유니폼 칸(256바이트) 하나를 쓴다.
+// 도형마다 정점 버퍼 하나를 GPU에 올려 두고, 그리기마다 유니폼 칸(256바이트) 하나를 쓴다.
+// 재질(C2b): 노드 mesh.materials[슬롯]에 재질 에셋이 있으면 그 값과 그림으로 슬롯마다 따로 그린다(인덱스 범위).
+// PBR 경로는 material 셰이더(바탕색·법선 그림, UV), 예전 경로(classic)는 재질 값만 쓰고 그림은 쓰지 않는다.
 // 위치는 카메라 상대(model_relative)라 도시가 원점에서 수천 km 떨어져 있어도 떨리지 않는다.
 #pragma once
 
@@ -9,6 +11,7 @@
 #include <vector>
 
 #include "city_renderer.hpp"
+#include "texture_cache.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/gpu/device.hpp"
 
@@ -31,25 +34,35 @@ public:
   // 노드 그리기 목록을 만들고 유니폼을 올린다. 돌려준 목록은 CityRenderer::draw의 extra로 넘긴다.
   std::vector<gpu::Draw> prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera, float aspect,
                                  const NodeDrawOptions& options);
-  // 셰이더를 바꾼다 (셰이더 고쳐 보기). name은 "mesh"(classic) 또는 "pbr".
+  // 셰이더를 바꾼다 (셰이더 고쳐 보기). name은 "mesh"(classic) 또는 "material"(PBR 경로의 노드). "pbr"은 도시만 쓴다.
   // 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
   bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
 
+  // 재질 그림 (바뀐 파일은 poll로 다시 올린다)
+  TextureCache& textures() { return textures_; }
+
 private:
+  struct Range {
+    uint32_t first = 0, count = 0;  // 인덱스 범위
+    uint32_t slot = 0;              // 메시 재질 번호
+  };
   struct Shape {
     gpu::BufferHandle vertices;
+    gpu::BufferHandle indices;  // 0,1,2,… (슬롯 범위로 나눠 그릴 때)
     uint32_t count = 0;
     bool vertex_colors = false;  // 메시 에셋: 재질·정점색을 쓴다
+    std::vector<Range> ranges;   // 슬롯마다 (같은 슬롯 범위는 하나로 붙지 않을 수 있다)
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
 
   gpu::PipelineHandle pipeline_;     // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;  // RGBA16F, mesh
-  gpu::PipelineHandle hdr_pbr_;      // RGBA16F, pbr
+  gpu::PipelineHandle hdr_pbr_;      // RGBA16F, material (재질 그림·UV)
   gpu::BufferHandle uniforms_;
   size_t capacity_ = 0;  // 유니폼 칸 수
   std::map<std::string, Shape> shapes_;
   std::vector<uint8_t> staging_;
+  TextureCache textures_;
 };
 
 }  // namespace prism::viewer

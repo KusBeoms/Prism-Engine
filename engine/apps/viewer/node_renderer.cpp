@@ -1,10 +1,13 @@
 #include "node_renderer.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::viewer {
 
@@ -12,9 +15,36 @@ using editor::Json;
 using editor::Node;
 
 namespace {
+
+// 노드 정점: 도시 정점(위치·법선·색) 뒤에 UV
+struct NodeVertex {
+  float px, py, pz;
+  float nx, ny, nz;
+  float r, g, b;
+  float u, v;
+};
+static_assert(sizeof(NodeVertex) == 44);
+
+// PBR 노드 유니폼: 메시 유니폼 뒤에 그림 칸
+struct NodeUniforms {
+  scene::MeshUniforms mesh;
+  Vec4 maps{0, 0, 1, 0};  // x 바탕색 그림, y 법선 그림, z 법선 세기
+  Vec4 uv{1, 1, 0, 0};    // xy 되풀이, zw 밀기
+};
+static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
+
 gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target) {
-  gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader, target);
+  const bool pbr = target == scene::DrawTarget::HdrPbr;
+  gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader ? shader : pbr ? &shaders::material : nullptr, target);
   pd.cull = gpu::CullMode::None;  // 거울 크기(음수)도 보이게
+  pd.vertex.stride = sizeof(NodeVertex);
+  if (pbr) {
+    pd.vertex.attribute_count = 4;
+    pd.vertex.attributes[3] = {3, gpu::VertexFormat::Float32x2, offsetof(NodeVertex, u)};
+    pd.textures = 4;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림
+    pd.repeat = true;
+    pd.uniform_size = sizeof(NodeUniforms);
+  }
   return device.create_pipeline(pd);
 }
 
@@ -23,6 +53,7 @@ Vec4 vec3_of(const Json& j, Vec4 fallback) {
     return {float(j[0].as_num()), float(j[1].as_num()), float(j[2].as_num()), fallback.w};
   return fallback;
 }
+
 }  // namespace
 
 bool NodeRenderer::init(gpu::Device& device, std::string* error) {
@@ -38,7 +69,8 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
 
 bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader,
                               std::string* error) {
-  if (name == "pbr") {
+  if (name == "pbr") return true;  // 노드는 material 셰이더를 쓴다
+  if (name == "material") {
     const gpu::PipelineHandle p = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr);
     if (!p.id) {
       if (error) *error = device.last_error();
@@ -59,12 +91,15 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
 }
 
 void NodeRenderer::shutdown(gpu::Device& device) {
-  for (auto& [name, s] : shapes_)
+  for (auto& [name, s] : shapes_) {
     if (s.vertices.id) device.destroy_buffer(s.vertices);
+    if (s.indices.id) device.destroy_buffer(s.indices);
+  }
   shapes_.clear();
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
   capacity_ = 0;
+  textures_.clear(device);
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
 }
 
@@ -75,20 +110,30 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
   auto it = shapes_.find(name);
   if (it != shapes_.end()) return it->second.vertices.id ? &it->second : nullptr;
   const editor::Primitive& p = editor::primitive(name);
-  std::vector<scene::CityVertex> v;
+  std::vector<NodeVertex> v;
   v.reserve(p.positions.size());
   for (size_t i = 0; i < p.positions.size(); ++i) {
     const DVec3 q = p.positions[i];
     const DVec3 n = i < p.normals.size() ? p.normals[i] : DVec3{0, 1, 0};
     const DVec3 c = i < p.colors.size() ? p.colors[i] : DVec3{1, 1, 1};
-    v.push_back({float(q.x), float(q.y), float(q.z), float(n.x), float(n.y), float(n.z), float(c.x), float(c.y), float(c.z)});
+    // UV: 메시에 있으면 그것, 없으면 상자 투영
+    const std::array<float, 2> uv = i < p.uvs.size() ? p.uvs[i] : editor::box_uv(q, n);
+    v.push_back({float(q.x), float(q.y), float(q.z), float(n.x), float(n.y), float(n.z), float(c.x), float(c.y),
+                 float(c.z), uv[0], uv[1]});
   }
   Shape s;
   s.vertex_colors = !p.colors.empty();
   if (!v.empty()) {
-    s.vertices = device.create_buffer({v.size() * sizeof(scene::CityVertex), gpu::BufferUsage::Vertex},
-                                      gpu::as_bytes(std::span<const scene::CityVertex>(v)));
+    s.vertices = device.create_buffer({v.size() * sizeof(NodeVertex), gpu::BufferUsage::Vertex},
+                                      gpu::as_bytes(std::span<const NodeVertex>(v)));
     s.count = uint32_t(v.size());
+    for (const editor::Primitive::Slot& sl : p.slots) s.ranges.push_back({sl.first, sl.count, sl.material});
+    if (s.ranges.empty()) s.ranges.push_back({0, s.count, 0});
+    if (s.ranges.size() > 1) {
+      std::vector<uint32_t> idx(v.size());
+      for (uint32_t i = 0; i < idx.size(); ++i) idx[i] = i;
+      s.indices = device.create_buffer({idx.size() * 4, gpu::BufferUsage::Index}, gpu::as_bytes(std::span<const uint32_t>(idx)));
+    }
   }
   auto& slot = shapes_[name] = s;
   return slot.vertices.id ? &slot : nullptr;
@@ -97,16 +142,20 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
 std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                                              float aspect, const NodeDrawOptions& options) {
   std::vector<gpu::Draw> draws;
-  const gpu::PipelineHandle pipeline = options.target == scene::DrawTarget::HdrPbr       ? hdr_pbr_
+  const bool pbr = options.target == scene::DrawTarget::HdrPbr;
+  const gpu::PipelineHandle pipeline = pbr                                                ? hdr_pbr_
                                        : options.target == scene::DrawTarget::HdrClassic ? hdr_classic_
                                                                                          : pipeline_;
   if (!pipeline.id) return draws;
   struct Item {
     const Shape* shape;
-    scene::MeshUniforms u;
+    NodeUniforms u;
+    uint32_t first = 0, count = 0;  // 인덱스 범위 (count 0이면 정점 전체)
+    gpu::TextureHandle base, normal;
   };
   std::vector<Item> items;
   const Mat4 view_proj = camera.view_proj(aspect);
+  editor::MaterialStore& mats = editor::material_store();
   for (auto& [id, node] : scene.nodes()) {
     if (options.visible && !options.visible(id)) continue;
     const std::string name = editor::node_shape(node);
@@ -117,7 +166,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     Mat4 local = Mat4::identity();
     for (int r = 0; r < 3; ++r)
       for (int c = 0; c < 3; ++c) local.at(r, c) = float(w.l.m[r][c]);
-    scene::MeshUniforms u{};
+    NodeUniforms base{};
+    scene::MeshUniforms& u = base.mesh;
     u.view_proj = view_proj;
     u.model = camera.model_relative(options.origin + w.t, local);
     u.sun_dir = options.light.sun_dir;
@@ -126,10 +176,12 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     Vec4 tint{0.8f, 0.8f, 0.8f, 0.6f};
     int mode = options.mode;
     const Json* color = nullptr;
+    const Json* mesh = nullptr;
     if (node.components["mesh"].is_obj()) {
-      const Json& m = node.components["mesh"];
+      mesh = &node.components["mesh"];
+      const Json& m = *mesh;
       color = &m["color"];
-      // 재질 값 (없으면 거칠기 0.5 비금속). 재질 편집(C2b)이 같은 키를 쓴다.
+      // 노드 자체 재질 값 (없으면 거칠기 0.5 비금속). 재질 에셋을 입힌 슬롯은 아래에서 바꾼다.
       u.material = {float(m["roughness"].is_num() ? m["roughness"].as_num() : 0.5),
                     float(m["metallic"].is_num() ? m["metallic"].as_num() : 0.0), 0.5f, 0};
       u.emissive = vec3_of(m["emissive"], {0, 0, 0, 0});
@@ -144,7 +196,43 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       tint = {float((*color)[0].as_num()), float((*color)[1].as_num()), float((*color)[2].as_num()), 0.6f};
     u.tint = tint;
     u.params = {float(mode), s->vertex_colors ? 0.0f : 1.0f, 0, 0};
-    items.push_back({s, u});
+
+    // 슬롯마다 재질 (없으면 노드 값). 모두 노드 값이면 한 번에 그린다.
+    const Json* list = mesh && (*mesh)["materials"].is_arr() && (*mesh)["materials"].size() ? &(*mesh)["materials"] : nullptr;
+    auto material_of = [&](uint32_t slot) -> const editor::Material* {
+      if (!list || slot >= list->size() || !(*list)[slot].is_str() || (*list)[slot].as_str().empty()) return nullptr;
+      return mats.resolve((*list)[slot].as_str());
+    };
+    auto fill = [&](const editor::Material* m, Item& it) {
+      it.u = base;
+      if (!m) return;
+      scene::MeshUniforms& mu = it.u.mesh;
+      mu.tint = {m->base_color[0], m->base_color[1], m->base_color[2], 0.6f};
+      mu.params.y = 1.0f;  // 재질 색이 메시에 구운 색을 대신한다
+      mu.material = {m->roughness, m->metallic, 0.5f, 0};
+      mu.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
+                     m->emissive[2] * m->emissive_strength, 0};
+      if (pbr) {
+        it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
+        it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
+        it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, 0};
+        it.u.uv = {m->uv_scale[0], m->uv_scale[1], 0, 0};
+      }
+    };
+    bool any = false;
+    if (list)
+      for (const Range& r : s->ranges) any = any || material_of(r.slot);
+    if (!any || !s->indices.id) {
+      Item it{s, base, 0, 0, {}, {}};
+      fill(any ? material_of(s->ranges[0].slot) : nullptr, it);
+      items.push_back(it);
+      continue;
+    }
+    for (const Range& r : s->ranges) {
+      Item it{s, base, r.first, r.count, {}, {}};
+      fill(material_of(r.slot), it);
+      items.push_back(it);
+    }
   }
   if (items.empty()) return draws;
   if (items.size() > capacity_) {
@@ -157,16 +245,27 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     }
   }
   staging_.assign(items.size() * gpu::kUniformAlign, 0);
+  const gpu::TextureHandle white = pbr ? textures_.white(device) : gpu::TextureHandle{};
+  const gpu::TextureHandle flat = pbr ? textures_.flat_normal(device) : gpu::TextureHandle{};
   for (size_t i = 0; i < items.size(); ++i) {
-    std::memcpy(staging_.data() + i * gpu::kUniformAlign, &items[i].u, sizeof(scene::MeshUniforms));
+    const Item& it = items[i];
+    std::memcpy(staging_.data() + i * gpu::kUniformAlign, &it.u, pbr ? sizeof(NodeUniforms) : sizeof(scene::MeshUniforms));
     gpu::Draw d;
     d.pipeline = pipeline;
-    if (options.target == scene::DrawTarget::HdrPbr) {
+    if (pbr) {
       d.texture = options.light.env;
       d.more[0] = options.light.dfg;
+      d.more[1] = it.base.id ? it.base : white;
+      d.more[2] = it.normal.id ? it.normal : flat;
     }
-    d.vertices = items[i].shape->vertices;
-    d.count = items[i].shape->count;
+    d.vertices = it.shape->vertices;
+    if (it.count) {
+      d.indices = it.shape->indices;
+      d.first_index = it.first;
+      d.count = it.count;
+    } else {
+      d.count = it.shape->count;
+    }
     d.uniforms = uniforms_;
     d.uniform_offset = uint32_t(i * gpu::kUniformAlign);
     d.clip = options.clip;

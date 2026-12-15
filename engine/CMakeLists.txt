@@ -60,7 +60,7 @@ add_library(prism_image STATIC
   src/image/jpeg.cpp
   src/image/tga_hdr.cpp
   src/image/exr_ktx2.cpp
-  src/image/webp.cpp)
+  src/image/webp.cpp src/image/encode.cpp)
 target_include_directories(prism_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_image PRIVATE prism_warnings)
 
@@ -126,6 +126,7 @@ prism_add_shaders(prism_shaders SHADERS
   triangle=shaders/triangle.wgsl
   mesh=shaders/mesh.wgsl
   pbr=shaders/pbr.wgsl
+  material=shaders/material.wgsl
   sky=shaders/sky.wgsl
   post=shaders/post.wgsl)
 
@@ -139,6 +140,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_layout.cpp
   src/ui/editor_ui_outliner.cpp
   src/ui/editor_ui_assets.cpp
+  src/ui/editor_ui_material.cpp
   src/ui/editor_ui_perf.cpp
   src/ui/editor_ui_render.cpp
   src/ui/editor_ui_city.cpp

@@ -58,4 +58,16 @@ void to_rgbaf(Image& img);
 // 블록 압축을 풀어 rgba8로 (BC1·3·4·5·7)
 bool decompress_blocks(Image& img, std::string* error);
 
+// ---------------- GPU에 올리기 (기능 8) ----------------
+// 밉 사슬을 만들 때 값의 뜻: sRGB 색(선형으로 풀어 평균), 그냥 값(거칠기·마스크), 탄젠트 공간 법선(xy를 벡터로 평균)
+enum class MipKind { Srgb, Linear, Normal };
+// rgba8에서 1×1까지의 밉 사슬 (0단계는 원본 복사)
+std::vector<std::vector<uint8_t>> mip_chain(std::span<const uint8_t> rgba, uint32_t width, uint32_t height,
+                                            MipKind kind);
+// RGBA8을 블록으로 줄인다: BC1(색, 알파 없음), BC3(색+알파), BC4(R), BC5(R·G: 법선). 가장자리 블록은 마지막 화소를 되풀이.
+// 다른 꼴(BC7, None)은 빈 것을 준다.
+std::vector<uint8_t> encode_blocks(std::span<const uint8_t> rgba, uint32_t width, uint32_t height, Block block);
+// 알파가 255가 아닌 화소가 있는가
+bool has_alpha(std::span<const uint8_t> rgba);
+
 }  // namespace prism::image
