@@ -1,0 +1,374 @@
+// 3D 뷰 조작 테스트: GPU 없이 ImGui 프레임에 마우스·키를 넣어 고르기, 기즈모, G/R/S, 표면 끌기, 책갈피,
+// 거리 재기, 보기 명령이 에디터 명령(같은 기록)으로 이어지는지 본다. 숫자 칸 식도 여기서 본다.
+#include <imgui.h>
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "check.hpp"
+#include "prism/editor/editor.hpp"
+#include "prism/editor/expr.hpp"
+#include "prism/editor/geometry.hpp"
+#include "prism/kernel/kernel.hpp"
+#include "prism/ui/editor_ui.hpp"
+#include "prism/ui/viewport.hpp"
+
+using prism::DVec3;
+using prism::Kernel;
+using prism::editor::Editor;
+using prism::editor::eval_number_expr;
+using prism::editor::Json;
+using prism::editor::NodeId;
+using prism::ui::EditorUi;
+using prism::ui::ViewCamera;
+using prism::ui::Viewport;
+
+namespace {
+
+bool near(double a, double b, double eps = 1e-6) { return std::abs(a - b) <= eps; }
+
+struct Fixture {
+  Kernel kernel;
+  Editor ed{kernel};
+  ViewCamera camera;
+  ImGuiContext* ctx = nullptr;
+  std::unique_ptr<EditorUi> ui;
+  std::unique_ptr<Viewport> vp;
+  Fixture() {
+    kernel.log().set_sink([](const prism::LogRecord&) {});
+    std::string error;
+    kernel.plugins().add_builtin(&error);
+    kernel.plugins().start(&error);
+    ctx = ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.ConfigMacOSXBehaviors = false;
+    io.DisplaySize = {1280, 800};
+    io.DeltaTime = 1.0f / 60.0f;
+#if IMGUI_VERSION_NUM >= 19200
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+#else
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+#endif
+    ui = std::make_unique<EditorUi>(ed);
+    vp = std::make_unique<Viewport>(ed, camera);
+    ui->key_filter = [this](const std::string& k) { return vp->key_filter(k); };
+    ui->busy = [this] { return vp->busy(); };
+    // 가까이서 -z 쪽을 내려다본다
+    camera.yaw = 0;
+    camera.pitch = 25;
+    camera.distance = 12;
+    camera.target = {0, 0, 0};
+    // 아래 패널을 숨겨 3D 뷰를 넓게
+    ui->show_panel("bottom", false);
+    frame();
+    frame();
+  }
+  ~Fixture() {
+    vp.reset();
+    ui.reset();
+    ImGui::DestroyContext(ctx);
+  }
+  void frame() {
+    ImGui::NewFrame();
+    ui->draw();
+    vp->update(ui->view(), ui->view_hovered(), 1280, 800);
+    ImGui::Render();
+#if IMGUI_VERSION_NUM >= 19200
+    if (ImDrawData* d = ImGui::GetDrawData(); d && d->Textures)
+      for (ImTextureData* t : *d->Textures) {
+        if (t->Status == ImTextureStatus_WantDestroy) t->SetStatus(ImTextureStatus_Destroyed);
+        else if (t->Status != ImTextureStatus_OK) {
+          t->SetTexID(ImTextureID(1));
+          t->SetStatus(ImTextureStatus_OK);
+        }
+      }
+#endif
+  }
+  void move(float x, float y) {
+    ImGui::GetIO().AddMousePosEvent(x, y);
+    frame();
+  }
+  void button(int b, bool down) {
+    ImGui::GetIO().AddMouseButtonEvent(b, down);
+    frame();
+  }
+  void click(float x, float y) {
+    move(x, y);
+    button(0, true);
+    button(0, false);
+  }
+  void drag(float x0, float y0, float x1, float y1, int steps = 6) {
+    move(x0, y0);
+    button(0, true);
+    for (int i = 1; i <= steps; ++i) move(x0 + (x1 - x0) * float(i) / float(steps), y0 + (y1 - y0) * float(i) / float(steps));
+    button(0, false);
+  }
+  void mods(bool ctrl, bool shift, bool alt = false) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+    io.AddKeyEvent(ImGuiMod_Shift, shift);
+    io.AddKeyEvent(ImGuiMod_Alt, alt);
+  }
+  void key(ImGuiKey k, bool ctrl = false, bool shift = false) {
+    ImGuiIO& io = ImGui::GetIO();
+    mods(ctrl, shift);
+    io.AddKeyEvent(k, true);
+    frame();
+    io.AddKeyEvent(k, false);
+    mods(false, false);
+    frame();
+  }
+  Json run(const char* name, const std::string& args = "{}") {
+    std::string error;
+    Json r = ed.run(name, Json::parse(args), "editor", &error);
+    if (!error.empty()) std::printf("  %s: %s\n", name, error.c_str());
+    return r;
+  }
+  NodeId box(double x, double y, double z) {
+    const NodeId id = NodeId(run("scene.create", R"({"name":"상자","shape":"box"})")["id"].as_num());
+    run("transform.set", "{\"items\":[{\"id\":" + std::to_string(id) + ",\"position\":[" + std::to_string(x) + "," +
+                             std::to_string(y) + "," + std::to_string(z) + "]}]}");
+    return id;
+  }
+  DVec3 pos(NodeId id) { return prism::editor::node_trs(*ed.scene().get(id)).position; }
+  DVec3 rot(NodeId id) { return prism::editor::node_trs(*ed.scene().get(id)).rotation; }
+  // 노드 가운데의 화면 점
+  ImVec2 screen(DVec3 p) {
+    float x = 0, y = 0;
+    CHECK(camera.project(p, vp->view(), &x, &y));
+    return {x, y};
+  }
+  ImVec2 center_of(NodeId id) { return screen(prism::editor::node_world_bounds(ed.scene(), id).center()); }
+  void select(NodeId id) { run("selection.set", "{\"ids\":[" + std::to_string(id) + "]}"); }
+};
+
+}  // namespace
+
+TEST_CASE("숫자 칸 식: 절대·상대·지금 값") {
+  CHECK(near(*eval_number_expr("12.5", 3), 12.5));
+  CHECK(near(*eval_number_expr("2*(3+4)", 0), 14));
+  CHECK(near(*eval_number_expr("x*2", 3), 6));
+  CHECK(near(*eval_number_expr("=5", 3), 5));
+  CHECK(near(*eval_number_expr("+5", 3), 8));
+  CHECK(near(*eval_number_expr("+=5", 3), 8));
+  CHECK(near(*eval_number_expr("-=1", 3), 2));
+  CHECK(near(*eval_number_expr("*2", 3), 6));
+  CHECK(near(*eval_number_expr("/4", 2), 0.5));
+  CHECK(near(*eval_number_expr("-5", 3), -5));
+  CHECK(near(*eval_number_expr("pi/2", 0), 3.14159265358979 / 2, 1e-9));
+  CHECK(near(*eval_number_expr("1,5", 0), 1.5));
+  CHECK(near(*eval_number_expr("1e2", 0), 100));
+  CHECK(!eval_number_expr("", 0));
+  CHECK(!eval_number_expr("2+", 0));
+  CHECK(!eval_number_expr("abc", 0));
+  CHECK(!eval_number_expr("1/0", 0));
+}
+
+TEST_CASE("3D 뷰: 클릭 고르기, Shift 더하기, Ctrl 빼기, 빈 곳 클릭 해제") {
+  Fixture f;
+  const NodeId a = f.box(-1.5, 0.5, 0);
+  const NodeId b = f.box(1.5, 0.5, 0);
+  f.run("selection.clear");
+  f.frame();
+  const ImVec2 pa = f.center_of(a), pb = f.center_of(b);
+  f.click(pa.x, pa.y);
+  CHECK_EQ(f.ed.selection().size(), size_t(1));
+  CHECK_EQ(f.ed.selection().back(), a);
+  CHECK_EQ(f.vp->hovered(), a);
+  f.mods(false, true);
+  f.click(pb.x, pb.y);
+  f.mods(false, false);
+  CHECK_EQ(f.ed.selection().size(), size_t(2));
+  CHECK_EQ(f.ed.selection().back(), b);
+  f.mods(true, false);
+  f.click(pa.x, pa.y);
+  f.mods(false, false);
+  CHECK_EQ(f.ed.selection().size(), size_t(1));
+  CHECK_EQ(f.ed.selection().back(), b);
+  // 하늘 클릭
+  const auto v = f.vp->view();
+  f.click(v.x + v.w * 0.5f, v.y + v.h * 0.25f);
+  CHECK(f.ed.selection().empty());
+}
+
+TEST_CASE("3D 뷰: 사각형 고르기와 고르기 필터") {
+  Fixture f;
+  const NodeId a = f.box(-1.5, 0.5, 0);
+  const NodeId b = f.box(1.5, 0.5, 0);
+  f.run("scene.create", R"({"name":"빛","shape":"light","position":[0,0.5,0]})");
+  f.run("selection.clear");
+  f.frame();
+  const ImVec2 pa = f.center_of(a), pb = f.center_of(b);
+  f.drag(pa.x - 60, pa.y - 60, pb.x + 60, pb.y + 60);
+  CHECK_EQ(f.ed.selection().size(), size_t(3));
+  f.run("selection.clear");
+  f.run("settings.set", R"({"pick_filter":"mesh"})");
+  f.drag(pa.x - 60, pa.y - 60, pb.x + 60, pb.y + 60);
+  CHECK_EQ(f.ed.selection().size(), size_t(2));
+  // 필터에 안 맞는 것은 클릭해도 안 골라진다
+  f.run("settings.set", R"({"pick_filter":"light"})");
+  f.run("selection.clear");
+  f.click(pa.x, pa.y);
+  CHECK(f.ed.selection().empty());
+}
+
+TEST_CASE("3D 뷰: 그룹 고르기는 맨 위 노드를 고른다") {
+  Fixture f;
+  const NodeId parent = NodeId(f.run("scene.create", R"({"name":"묶음","shape":"empty"})")["id"].as_num());
+  const NodeId child = f.box(0, 0.5, 0);
+  f.run("scene.reparent", "{\"ids\":[" + std::to_string(child) + "],\"parent\":" + std::to_string(parent) + "}");
+  f.run("selection.clear");
+  f.frame();
+  const ImVec2 p = f.center_of(child);
+  f.click(p.x, p.y);
+  CHECK_EQ(f.ed.selection().back(), child);
+  f.run("settings.set", R"({"select_mode":"group"})");
+  f.run("selection.clear");  // 고른 것 가운데는 기즈모 손잡이라 클릭이 고르기가 아니다
+  f.click(p.x, p.y);
+  CHECK_EQ(f.ed.selection().back(), parent);
+}
+
+TEST_CASE("3D 뷰: 이동 기즈모의 X 화살표를 끌면 X만 바뀌고 되돌리기 하나") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0);
+  f.select(a);
+  f.frame();
+  const size_t history = f.run("edit.history")["entries"].size();
+  // X 화살표 위의 점 (가운데에서 화면 쪽 X 방향으로 60픽셀)
+  const ImVec2 c = f.screen({0, 0.5, 0});
+  const ImVec2 e = f.screen({1, 0.5, 0});
+  const float dx = e.x - c.x, dy = e.y - c.y, len = std::sqrt(dx * dx + dy * dy);
+  const ImVec2 grip{c.x + dx / len * 60.0f, c.y + dy / len * 60.0f};
+  f.drag(grip.x, grip.y, grip.x + 80, grip.y);
+  const DVec3 p = f.pos(a);
+  CHECK(p.x > 0.5);
+  CHECK(near(p.y, 0.5));
+  CHECK(near(p.z, 0));
+  CHECK_EQ(f.run("edit.history")["entries"].size(), history + 1);
+  f.run("edit.undo");
+  CHECK(near(f.pos(a).x, 0));
+}
+
+TEST_CASE("3D 뷰: G·X·숫자·Enter로 옮기고, Esc로 취소한다") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0);
+  f.select(a);
+  const auto v = f.vp->view();
+  f.move(v.x + v.w * 0.5f, v.y + v.h * 0.7f);
+  f.key(ImGuiKey_G);
+  CHECK(f.vp->modal() == Viewport::Modal::Grab);
+  f.key(ImGuiKey_X);
+  f.key(ImGuiKey_2);
+  f.key(ImGuiKey_Enter);
+  CHECK(f.vp->modal() == Viewport::Modal::None);
+  CHECK(near(f.pos(a).x, 2));
+  CHECK(near(f.pos(a).y, 0.5));
+  // 마우스로 옮기다 Esc
+  f.key(ImGuiKey_G);
+  f.move(v.x + v.w * 0.6f, v.y + v.h * 0.6f);
+  CHECK(!near(f.pos(a).x, 2) || !near(f.pos(a).y, 0.5) || !near(f.pos(a).z, 0));
+  f.key(ImGuiKey_Escape);
+  CHECK(near(f.pos(a).x, 2));
+  CHECK(near(f.pos(a).y, 0.5));
+  CHECK(near(f.pos(a).z, 0));
+  CHECK(!f.ed.selection().empty());  // Esc가 고른 것을 풀지 않았다
+  // R·Z·90
+  f.key(ImGuiKey_R);
+  f.key(ImGuiKey_Z);
+  f.key(ImGuiKey_9);
+  f.key(ImGuiKey_0);
+  f.key(ImGuiKey_Enter);
+  CHECK(near(f.rot(a).z, 90, 1e-6));
+  // S·2 (모든 축)
+  f.key(ImGuiKey_S);
+  f.key(ImGuiKey_2);
+  f.key(ImGuiKey_Enter);
+  const auto t = prism::editor::node_trs(*f.ed.scene().get(a));
+  CHECK(near(t.scale.x, 2) && near(t.scale.y, 2) && near(t.scale.z, 2));
+  // 되돌리기 하나에 한 번씩
+  f.run("edit.undo");
+  f.run("edit.undo");
+  CHECK(near(f.rot(a).z, 0));
+}
+
+TEST_CASE("3D 뷰: 끌어 옮기면 바닥 위로 미끄러진다") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0);
+  f.run("selection.clear");
+  f.frame();
+  const ImVec2 p = f.center_of(a);
+  f.drag(p.x, p.y, p.x + 90, p.y + 10);
+  CHECK_EQ(f.ed.selection().back(), a);
+  const DVec3 q = f.pos(a);
+  CHECK(q.x > 0.5);
+  CHECK(near(q.y, 0.5, 1e-6));  // 바닥(y=0)에 밑면이 닿아 있다
+  // 다른 상자 위로 끌면 그 위에 올라선다
+  const NodeId b = f.box(-3, 1, 0);
+  f.run("transform.set", "{\"items\":[{\"id\":" + std::to_string(b) + ",\"scale\":[2,2,2]}]}");
+  f.run("selection.clear");
+  f.frame();
+  const ImVec2 from = f.center_of(a);
+  const ImVec2 to = f.screen({-3, 2, 0});
+  f.drag(from.x, from.y, to.x, to.y, 10);
+  CHECK(near(f.pos(a).y, 2.5, 1e-3));
+}
+
+TEST_CASE("3D 뷰: 책갈피, 고른 것 보기, 좌표로 가기, 평면도, 선택만 보기") {
+  Fixture f;
+  const NodeId a = f.box(30, 0.5, -20);
+  const auto v = f.vp->view();
+  f.move(v.x + v.w * 0.5f, v.y + v.h * 0.6f);
+  f.key(ImGuiKey_1, true);  // Ctrl+1 남기기
+  f.camera.yaw = 123;
+  f.camera.distance = 99;
+  f.key(ImGuiKey_1);  // 1 가기
+  CHECK(near(f.camera.yaw, 0));
+  CHECK(near(f.camera.distance, 12));
+  CHECK(f.ed.settings()["view_bookmarks"]["1"].is_obj());
+  f.select(a);
+  f.run("view.frame");
+  CHECK(near(f.camera.target.x, 30, 0.01));
+  CHECK(near(f.camera.target.z, -20, 0.01));
+  f.run("view.goto", R"({"cell":[2,-1]})");
+  CHECK(near(f.camera.target.x, 2 * 256 + 128));
+  CHECK(near(f.camera.target.z, -256 + 128));
+  f.run("view.top", R"({"on":true})");
+  CHECK(f.camera.ortho);
+  f.key(ImGuiKey_T);
+  CHECK(!f.camera.ortho);
+  const NodeId b = f.box(0, 0.5, 0);
+  f.select(a);
+  f.run("view.isolate");
+  CHECK(f.vp->node_visible(a));
+  CHECK(!f.vp->node_visible(b));
+  CHECK(!f.vp->city_visible());
+  f.run("view.isolate");
+  CHECK(f.vp->node_visible(b));
+}
+
+TEST_CASE("3D 뷰: 거리 재기와 3D 커서") {
+  Fixture f;
+  f.frame();
+  f.key(ImGuiKey_M);
+  CHECK(f.vp->tool() == Viewport::Tool::Measure);
+  const ImVec2 p0 = f.screen({-2, 0, 0}), p1 = f.screen({2, 0, 0});
+  f.click(p0.x, p0.y);
+  f.click(p1.x, p1.y);
+  CHECK(f.vp->measured().has_value());
+  CHECK(near(*f.vp->measured(), 4, 0.05));
+  f.key(ImGuiKey_Escape);
+  CHECK(f.vp->tool() == Viewport::Tool::Select);
+  // Shift+오른쪽 클릭: 3D 커서를 놓는다 (오른쪽 클릭 메뉴는 열지 않는다)
+  const ImVec2 c = f.screen({1, 0, 1});
+  f.move(c.x, c.y);
+  f.mods(false, true);
+  f.button(1, true);
+  f.button(1, false);
+  f.mods(false, false);
+  CHECK(near(f.ed.cursor.x, 1, 0.05));
+  CHECK(near(f.ed.cursor.z, 1, 0.05));
+}

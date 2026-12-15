@@ -18,17 +18,12 @@
 #include <vector>
 
 #include "prism/editor/editor.hpp"
+#include "prism/ui/view_camera.hpp"
 
 namespace prism::ui {
 
 using editor::Json;
 using editor::NodeId;
-
-// 3D 뷰가 차지하는 곳 (ImGui 좌표, 논리 픽셀)
-struct ViewRect {
-  float x = 0, y = 0, w = 0, h = 0;
-  bool contains(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; }
-};
 
 // 스키마로 입력 칸 하나를 그린다. 값이 바뀐 프레임에 true.
 // active: 끌기처럼 이어지는 입력이 시작/끝난 때를 알린다 (기록 하나로 묶을 때 쓴다).
@@ -57,6 +52,12 @@ public:
 
   // 노드의 세계 위치를 화면 좌표로 (AI 표시를 뷰포트에 그릴 때). 없으면 목록으로만 보인다.
   std::function<bool(NodeId, float* sx, float* sy)> project;
+  // 단축키를 명령으로 보내기 전에 3D 뷰에 묻는다 (참이면 뷰가 썼다)
+  std::function<bool(const std::string& key)> key_filter;
+  // 3D 뷰가 오른쪽 버튼을 쓰는 중이면 참 (오른쪽 클릭 메뉴를 열지 않는다)
+  std::function<bool()> busy;
+  // 에디터 좌표 (0,0,0)의 월드 자리: 인스펙터의 셀 번호·월드 좌표 줄에 쓴다
+  DVec3 world_origin{0, 0, 0};
 
   // --- 앱·테스트가 부르는 동작 (화면에서 누르는 것과 같은 길) ---
   // 단축키 하나 ("Ctrl+Z" 꼴). 명령이 있으면 돌리고 true.
@@ -91,6 +92,7 @@ private:
   void draw_outliner();
   void draw_node(const Json& node);
   void draw_inspector();
+  void draw_transform_extras(const Json& info);
   void draw_bottom();
   void draw_history();
   void draw_log();

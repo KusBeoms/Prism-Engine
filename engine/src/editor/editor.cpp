@@ -465,6 +465,14 @@ std::map<std::string, std::vector<std::string>> Editor::keymap() const {
   return map;
 }
 
+void Editor::set_default_keys(std::string command, std::vector<std::string> keys) {
+  std::vector<std::string> v;
+  for (auto& k : keys)
+    if (auto n = normalize_key(k); !n.empty()) v.push_back(std::move(n));
+  if (v.empty()) impl_->default_keys.erase(command);
+  else impl_->default_keys[std::move(command)] = std::move(v);
+}
+
 std::vector<std::string> Editor::keys_for(std::string_view command) const {
   auto map = keymap();
   auto it = map.find(std::string(command));
@@ -563,6 +571,25 @@ const Json& Editor::settings_schema() {
       "camera_speed": {"type": "number", "minimum": 0.1, "maximum": 10, "default": 1, "title": "카메라 속도"},
       "show_tooltips": {"type": "boolean", "default": true, "title": "툴팁 보이기"},
       "ui_scale": {"type": "number", "minimum": 0.5, "maximum": 3, "default": 1, "title": "화면 크기 배율"},
+      "snap": {"type": "boolean", "default": false, "title": "스냅 켜기 (Ctrl을 누르는 동안 반대로)"},
+      "snap_move": {"type": "number", "minimum": 0, "maximum": 1000, "default": 1, "title": "이동 스냅(m)"},
+      "snap_rotate": {"type": "number", "minimum": 0, "maximum": 180, "default": 15, "title": "회전 스냅(도)"},
+      "snap_scale": {"type": "number", "minimum": 0, "maximum": 10, "default": 0.1, "title": "크기 스냅"},
+      "snap_surface": {"type": "boolean", "default": false, "title": "끌 때 표면에 놓고 법선으로 세우기"},
+      "snap_points": {"type": "boolean", "default": false, "title": "다른 물체의 점·모서리·면에 붙이기"},
+      "gizmo_space": {"type": "string", "enum": ["world", "local"], "default": "world", "title": "기즈모 방향"},
+      "gizmo_pivot": {"type": "string", "enum": ["median", "individual"], "default": "median",
+                      "title": "여럿을 돌리고 키울 때 기준 (공통 중심, 각자 피벗)"},
+      "select_mode": {"type": "string", "enum": ["object", "group"], "default": "object",
+                      "title": "클릭하면 고를 것 (오브젝트, 그룹 전체)"},
+      "pick_filter": {"type": "string", "enum": ["all", "mesh", "light", "camera", "collider", "empty"], "default": "all",
+                      "title": "고를 대상"},
+      "view_mode": {"type": "string", "enum": ["lit", "unlit", "wireframe", "normals"], "default": "lit",
+                    "title": "보기 방식"},
+      "show_cells": {"type": "boolean", "default": false, "title": "셀 경계와 번호 보이기"},
+      "show_dimensions": {"type": "boolean", "default": true, "title": "고른 것의 크기 보이기"},
+      "view_bookmarks": {"type": "object", "default": {}, "title": "카메라 책갈피 (1~9, Ctrl+숫자로 남김)", "x-hidden": true,
+                         "additionalProperties": {"type": "object"}},
       "keymap": {"type": "object", "title": "단축키",
                  "additionalProperties": {"type": "array", "items": {"type": "string"}}}
     }

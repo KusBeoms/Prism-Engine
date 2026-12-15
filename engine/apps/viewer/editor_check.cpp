@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
   int code = 1;
   {
     viewer::EditorView view;
-    if (!view.init(*device, ed, &error)) {
+    if (!view.init(*device, ed, state.orbit, scene::kCityBase, city, &error)) {
       std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
       return 1;
     }
@@ -71,6 +71,12 @@ int main(int argc, char** argv) {
     ed.run("mcp.set", editor::Json::parse(R"({"approval":true})"));
     ed.call("scene.create", R"({"name":"AI 나무"})", "mcp");
     ed.notify("warn", "시험 경고", "editor_check");
+    // 상자를 골라 기즈모·치수·셀 경계가 그려지게 하고, 화면 저장을 한 번 해 본다
+    ed.run("selection.set", editor::Json::parse("{\"ids\":[1]}"));
+    ed.run("settings.set", editor::Json::parse(R"({"show_cells":true})"));
+    std::string shot_error;
+    bool saved = false;
+    view.on_saved = [&](const std::string&) { saved = true; };
 
     scene::RenderTargets targets;
     if (!targets.ensure(*device, kW, kH)) {
@@ -80,7 +86,12 @@ int main(int argc, char** argv) {
     for (int frame = 0; frame < 4; ++frame) {
       if (frame == 2) view.ui().open_palette("되돌");
       view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
-      city.draw(*device, targets.color, targets.depth, kW, kH, state.orbit.camera());
+      if (frame == 1) {
+        editor::Json a = editor::Json::parse(R"({"width":320,"height":200,"path":"editor_shot.png"})");
+        if (argc > 1) a.set("path", std::string(argv[1]) + ".shot.png");
+        ed.run("view.screenshot", a, "editor", &shot_error);
+      }
+      view.draw_scene(targets);
       if (!view.render(targets.color)) {
         std::fprintf(stderr, "UI 그리기 실패: %s\n", view.error().c_str());
         return 1;
@@ -114,6 +125,10 @@ int main(int argc, char** argv) {
       }
       code = 0;
     });
+    if (!saved) {
+      std::fprintf(stderr, "화면 저장이 안 됨: %s\n", shot_error.c_str());
+      code = 1;
+    }
     if (ed.pending().size() != 1) {
       std::fprintf(stderr, "AI 요청이 확인을 기다리지 않음\n");
       code = 1;

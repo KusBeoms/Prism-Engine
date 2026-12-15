@@ -111,6 +111,16 @@ inline Mat4 perspective_reverse_z(float fov_y, float aspect, float near_plane) {
   return r;
 }
 
+// 직교 투영, reverse-Z: 눈 앞 0m에서 깊이 1, depth m에서 0. width·height는 보이는 넓이(m).
+inline Mat4 ortho_reverse_z(float width, float height, float depth) {
+  Mat4 r;
+  r.at(0, 0) = 2.0f / width;
+  r.at(1, 1) = 2.0f / height;
+  r.at(2, 2) = 1.0f / depth;  // z_view는 앞쪽이 음수: z = 1 + z_view/depth
+  r.at(2, 3) = 1.0f;
+  return r;
+}
+
 // 보기 행렬: eye에서 target을 본다. 카메라 상대 렌더링에서는 eye를 원점(0,0,0)으로 준다.
 inline Mat4 look_at(Vec3 eye, Vec3 target, Vec3 up) {
   Vec3 f = normalize(target - eye);

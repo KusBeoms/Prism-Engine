@@ -1,0 +1,1609 @@
+#include "prism/ui/viewport.hpp"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "prism/editor/expr.hpp"
+#include "prism/kernel/commands.hpp"
+#include "prism/world/origin.hpp"
+
+namespace prism::ui {
+namespace {
+
+// 테두리만 있는 네모. ImGui 1.92.8에서 thickness와 flags 인자 자리가 바뀌었다.
+void outline_rect(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thickness) {
+#if IMGUI_VERSION_NUM >= 19280
+  dl->AddRect(a, b, col, 0.0f, thickness);
+#else
+  dl->AddRect(a, b, col, 0.0f, 0, thickness);
+#endif
+}
+
+using editor::Hit;
+using editor::Node;
+using editor::node_world;
+using editor::node_world_bounds;
+
+constexpr const char* kPlugin = "prism.viewport";
+constexpr float kDragPx = 4.0f;
+constexpr float kGizmoPx = 90.0f;
+constexpr float kSnapPx = 12.0f;
+
+const ImU32 kAxisColor[3] = {IM_COL32(235, 75, 75, 255), IM_COL32(110, 205, 70, 255), IM_COL32(70, 130, 245, 255)};
+const ImU32 kHot = IM_COL32(255, 220, 60, 255);
+const ImU32 kSelected = IM_COL32(255, 150, 40, 255);
+const ImU32 kActive = IM_COL32(255, 205, 120, 255);
+const ImU32 kHover = IM_COL32(120, 200, 255, 220);
+const ImU32 kWhite = IM_COL32(240, 240, 240, 255);
+const ImU32 kShadow = IM_COL32(0, 0, 0, 170);
+
+float dist2(ImVec2 a, ImVec2 b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+
+// 점과 선분 사이 거리(픽셀)
+float seg_dist(ImVec2 p, ImVec2 a, ImVec2 b) {
+  const float vx = b.x - a.x, vy = b.y - a.y;
+  const float len2 = vx * vx + vy * vy;
+  float t = len2 > 0 ? ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2 : 0.0f;
+  t = std::clamp(t, 0.0f, 1.0f);
+  const ImVec2 c{a.x + vx * t, a.y + vy * t};
+  return std::sqrt(dist2(p, c));
+}
+
+Json vec_json(DVec3 v) {
+  Json a = Json::array();
+  a.push(v.x);
+  a.push(v.y);
+  a.push(v.z);
+  return a;
+}
+
+std::string fmt(const char* f, double v) {
+  char buf[64];
+  std::snprintf(buf, sizeof buf, f, v);
+  return buf;
+}
+
+void text_shadowed(ImDrawList* dl, ImVec2 p, ImU32 color, const std::string& s) {
+  dl->AddText({p.x + 1, p.y + 1}, kShadow, s.c_str());
+  dl->AddText(p, color, s.c_str());
+}
+
+// 축 회전 행렬 (라디안)
+xf::M3 axis_rotation(DVec3 axis, double rad) { return xf::rot_axis(xf::normalize(axis), rad); }
+
+// (0,1,0)을 n으로 돌리는 회전
+xf::M3 align_up(DVec3 n) {
+  n = xf::normalize(n);
+  const DVec3 up{0, 1, 0};
+  const double c = xf::dot(up, n);
+  if (c > 0.999999) return {};
+  if (c < -0.999999) return xf::rot_x(xf::kPiD);
+  return axis_rotation(xf::cross(up, n), std::acos(std::clamp(c, -1.0, 1.0)));
+}
+
+}  // namespace
+
+// ---------------- 명령 ----------------
+
+struct Viewport::Cmd {
+  Viewport* vp;
+  std::function<Json(const Json&, std::string*)> fn;
+};
+
+namespace {
+int32_t viewport_cmd(void* user, const char* args, PrismCommandCtx* ctx) {
+  auto* c = static_cast<Viewport::Cmd*>(user);
+  const std::string text = args && *args ? args : "{}";
+  Json a = Json::valid(text) ? Json::parse(text) : Json::object();
+  if (!a.is_obj()) a = Json::object();
+  std::string error;
+  Json r = c->fn(a, &error);
+  if (!error.empty()) {
+    detail::command_error(ctx, error.c_str());
+    return 1;
+  }
+  detail::command_result(ctx, r.stringify().c_str());
+  return 0;
+}
+}  // namespace
+
+Viewport::Viewport(editor::Editor& editor, ViewCamera& camera) : ed_(editor), camera_(camera) {
+  register_commands();
+  // 책갈피는 설정 파일에 남는다
+  const Json& saved = ed_.settings()["view_bookmarks"];
+  if (saved.is_obj())
+    for (auto& [k, v] : saved.obj()) {
+      const int slot = std::atoi(k.c_str());
+      if (slot < 1 || slot > 9 || !v.is_obj()) continue;
+      ViewCamera c;
+      c.yaw = v.num("yaw", c.yaw);
+      c.pitch = v.num("pitch", c.pitch);
+      c.distance = v.num("distance", c.distance);
+      c.fov_deg = float(v.num("fov", c.fov_deg));
+      c.ortho = v.flag("ortho", false);
+      const Json& t = v["target"];
+      if (t.is_arr() && t.size() == 3) c.target = {t[0].as_num(), t[1].as_num(), t[2].as_num()};
+      bookmarks_[slot] = c;
+    }
+}
+
+Viewport::~Viewport() {
+  if (editing_) end_edit(true);
+  ed_.kernel().commands().remove_plugin(kPlugin);
+}
+
+void Viewport::register_commands() {
+  auto add = [this](const char* name, const char* desc, const char* schema, std::function<Json(const Json&, std::string*)> fn) {
+    commands_.push_back(std::make_unique<Cmd>(Cmd{this, std::move(fn)}));
+    ed_.kernel().commands().add({name, desc, schema, viewport_cmd, commands_.back().get()}, kPlugin);
+  };
+  add("view.frame", "고른 것(없으면 씬 전체)이 화면에 꽉 차게 카메라를 옮긴다",
+      R"J({"type":"object","title":"고른 것 보기","x-history":false,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        xf::Box box = selection_bounds();
+        if (box.empty())
+          for (auto& [id, n] : ed_.scene().nodes())
+            if (auto b = node_world_bounds(ed_.scene(), id); !b.empty()) {
+              box.add(b.lo);
+              box.add(b.hi);
+            }
+        if (box.empty()) return Json(nullptr);
+        camera_.frame(box, view_);
+        Json r = Json::object();
+        r.set("target", vec_json(camera_.target));
+        r.set("distance", camera_.distance);
+        return r;
+      });
+  add("view.top", "위에서 본 평면도(직교)와 원근 보기를 바꾼다",
+      R"J({"type":"object","title":"평면도","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"on":{"type":"boolean","title":"평면도 켜기"}}})J",
+      [this](const Json& a, std::string*) {
+        camera_.ortho = a.flag("on", !camera_.ortho);
+        Json r = Json::object();
+        r.set("ortho", camera_.ortho);
+        return r;
+      });
+  add("view.isolate", "고른 것만 보이고 나머지(도시 포함)를 숨긴다. 다시 부르면 모두 보인다",
+      R"J({"type":"object","title":"고른 것만 보기","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"on":{"type":"boolean","title":"켜기"}}})J",
+      [this](const Json& a, std::string* error) {
+        const bool on = a.flag("on", isolated_.empty());
+        isolated_.clear();
+        if (on) {
+          isolated_ = selected_subtrees();
+          if (isolated_.empty()) *error = "고른 것이 없음";
+        }
+        Json r = Json::object();
+        r.set("isolated", double(isolated_.size()));
+        return r;
+      });
+  add("view.goto",
+      "카메라를 그 자리로 옮긴다. position은 에디터 좌표, world는 월드 좌표, cell은 셀 번호 [cx, cz] (셀 가운데로)",
+      R"J({"type":"object","title":"좌표로 가기","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"에디터 좌표"},
+                        "world":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"월드 좌표"},
+                        "cell":{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":2,"title":"셀 번호"}}})J",
+      [this](const Json& a, std::string* error) {
+        auto vec = [](const Json& j) { return DVec3{j[0].as_num(), j[1].as_num(), j[2].as_num()}; };
+        if (a["position"].is_arr()) camera_.target = vec(a["position"]);
+        else if (a["world"].is_arr()) camera_.target = vec(a["world"]) - world_origin;
+        else if (a["cell"].is_arr()) {
+          const DVec3 w = from_cell({int64_t(a["cell"][0].as_num()), int64_t(a["cell"][1].as_num()), kCellSize * 0.5, kCellSize * 0.5});
+          camera_.target = w - world_origin;
+          camera_.distance = std::max(camera_.distance, 300.0);
+        } else {
+          *error = "position, world, cell 중 하나가 필요";
+          return Json(nullptr);
+        }
+        Json r = Json::object();
+        r.set("target", vec_json(camera_.target));
+        return r;
+      });
+  add("view.bookmark", "카메라 자리 책갈피(1~9): save는 지금 자리를 남기고, go는 그 자리로 간다. Ctrl+숫자 남기기, 숫자 가기",
+      R"J({"type":"object","title":"카메라 책갈피","x-history":false,"x-group":"view","additionalProperties":false,"required":["slot"],
+          "properties":{"slot":{"type":"integer","minimum":1,"maximum":9,"title":"번호"},
+                        "action":{"type":"string","enum":["save","go"],"default":"go","title":"할 일"}}})J",
+      [this](const Json& a, std::string* error) {
+        const int slot = int(a.num("slot", 1));
+        if (a.str("action", "go") == "save") save_bookmark(slot);
+        else if (!go_bookmark(slot)) *error = std::to_string(slot) + "번 책갈피가 없음";
+        Json r = Json::object();
+        r.set("slot", double(slot));
+        return r;
+      });
+  add("view.screenshot", "지금 카메라 그림을 정한 크기로 PNG에 남긴다 (웹은 내려받기)",
+      R"J({"type":"object","title":"화면 저장","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"width":{"type":"integer","minimum":16,"maximum":8192,"default":1920,"title":"가로(픽셀)"},
+                        "height":{"type":"integer","minimum":16,"maximum":8192,"default":1080,"title":"세로(픽셀)"},
+                        "path":{"type":"string","maxLength":500,"title":"파일 이름"}}})J",
+      [this](const Json& a, std::string* error) {
+        if (!screenshot) {
+          *error = "이 판은 화면 저장을 못 함";
+          return Json(nullptr);
+        }
+        const int w = int(a.num("width", 1920)), h = int(a.num("height", 1080));
+        std::string path = a.str("path");
+        if (path.empty()) {
+          static int counter = 0;
+          path = "prism_shot_" + std::to_string(++counter) + "_" + std::to_string(w) + "x" + std::to_string(h) + ".png";
+        }
+        if (!screenshot(w, h, path, error)) return Json(nullptr);
+        Json r = Json::object();
+        r.set("path", path);
+        return r;
+      });
+  // 사람만 쓰는 도구 (마우스로 이어진다)
+  add("view.grab", "고른 것을 마우스로 옮긴다 (X·Y·Z 축 잠금, 숫자 입력, 클릭·Enter 확정, Esc·오른쪽 클릭 취소)",
+      R"J({"type":"object","title":"옮기기 (G)","x-history":false,"x-human-only":true,"x-group":"transform","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) { start_modal(Modal::Grab); return Json(nullptr); });
+  add("view.rotate", "고른 것을 마우스로 돌린다 (X·Y·Z 축 잠금, 각도 입력)",
+      R"J({"type":"object","title":"돌리기 (R)","x-history":false,"x-human-only":true,"x-group":"transform","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) { start_modal(Modal::Rotate); return Json(nullptr); });
+  add("view.scale", "고른 것을 마우스로 키운다 (X·Y·Z 축 잠금, 배율 입력)",
+      R"J({"type":"object","title":"크기 (S)","x-history":false,"x-human-only":true,"x-group":"transform","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) { start_modal(Modal::Scale); return Json(nullptr); });
+  add("view.measure", "두 점 사이 거리 재기 도구를 켜고 끈다 (점·표면에 붙음)",
+      R"J({"type":"object","title":"거리 재기","x-history":false,"x-human-only":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        tool_ = tool_ == Tool::Measure ? Tool::Select : Tool::Measure;
+        measure_.clear();
+        return Json(nullptr);
+      });
+  add("view.pivot.pick", "다른 물체나 자기 꼭짓점을 클릭해 고른 것의 피벗을 그 점으로 옮긴다",
+      R"J({"type":"object","title":"피벗을 꼭짓점으로","x-history":false,"x-human-only":true,"x-group":"transform","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string* error) {
+        if (ed_.selection().empty()) *error = "고른 것이 없음";
+        else tool_ = Tool::PivotPick;
+        return Json(nullptr);
+      });
+  for (auto [name, part, desc] : {std::tuple{"view.reset.position", "position", "고른 것의 위치를 0으로"},
+                                  std::tuple{"view.reset.rotation", "rotation", "고른 것의 회전을 0으로"},
+                                  std::tuple{"view.reset.scale", "scale", "고른 것의 크기를 1로"}}) {
+    const std::string p = part;
+    add(name, desc,
+        R"J({"type":"object","title":"기본값으로","x-history":false,"x-group":"transform","additionalProperties":false,"properties":{}})J",
+        [this, p](const Json&, std::string* error) {
+          Json a = Json::object();
+          Json parts = Json::array();
+          parts.push(p);
+          a.set("parts", std::move(parts));
+          return ed_.run("transform.reset", a, "editor", error);
+        });
+  }
+  ed_.set_default_keys("view.frame", {"F"});
+  ed_.set_default_keys("view.top", {"T"});
+  ed_.set_default_keys("view.isolate", {"Shift+H"});
+  ed_.set_default_keys("view.grab", {"G"});
+  ed_.set_default_keys("view.rotate", {"R"});
+  ed_.set_default_keys("view.scale", {"S"});
+  ed_.set_default_keys("view.measure", {"M"});
+  ed_.set_default_keys("view.reset.position", {"Alt+G"});
+  ed_.set_default_keys("view.reset.rotation", {"Alt+R"});
+  ed_.set_default_keys("view.reset.scale", {"Alt+S"});
+  ed_.set_default_keys("transform.drop", {"End"});
+}
+
+// ---------------- 상태 ----------------
+
+int Viewport::render_mode() const {
+  const std::string m = ed_.settings().str("view_mode", "lit");
+  return m == "unlit" ? 1 : m == "wireframe" ? 2 : m == "normals" ? 3 : 0;
+}
+
+bool Viewport::busy() const { return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None; }
+
+bool Viewport::snapping() const { return ed_.settings().flag("snap", false) != ImGui::GetIO().KeyCtrl; }
+
+std::optional<double> Viewport::measured() const {
+  if (measure_.size() < 2) return std::nullopt;
+  return xf::length(measure_[1] - measure_[0]);
+}
+
+void Viewport::save_bookmark(int slot) {
+  bookmarks_[slot] = camera_;
+  Json all = Json::object();
+  for (auto& [k, c] : bookmarks_) {
+    Json v = Json::object();
+    v.set("yaw", c.yaw);
+    v.set("pitch", c.pitch);
+    v.set("distance", c.distance);
+    v.set("fov", double(c.fov_deg));
+    v.set("ortho", c.ortho);
+    v.set("target", vec_json(c.target));
+    all.set(std::to_string(k), std::move(v));
+  }
+  Json a = Json::object();
+  a.set("view_bookmarks", std::move(all));
+  std::string error;
+  ed_.run("settings.set", a, "editor", &error);
+  ed_.notify("info", std::to_string(slot) + "번 책갈피에 카메라 자리를 남김", "view");
+}
+
+bool Viewport::go_bookmark(int slot) {
+  auto it = bookmarks_.find(slot);
+  if (it == bookmarks_.end()) return false;
+  const double speed = camera_.fly_speed;
+  camera_ = it->second;
+  camera_.fly_speed = speed;
+  return true;
+}
+
+bool Viewport::accept(const Node& n) const {
+  if (!node_visible(n.id)) return false;
+  const std::string f = ed_.settings().str("pick_filter", "all");
+  if (f == "all") return true;
+  const Json& c = n.components;
+  if (f == "mesh") return c["mesh"].is_obj();
+  if (f == "light") return c["light"].is_obj();
+  if (f == "camera") return c["camera"].is_obj();
+  if (f == "collider") return c["collider"].is_obj();
+  if (f == "empty") return editor::node_shape(n).empty();
+  return true;
+}
+
+NodeId Viewport::selectable(NodeId leaf) const {
+  if (!leaf || ed_.settings().str("select_mode", "object") != "group") return leaf;
+  const editor::Scene& sc = ed_.scene();
+  NodeId id = leaf;
+  while (const Node* n = sc.get(id)) {
+    if (!n->parent) break;
+    id = n->parent;
+  }
+  return id;
+}
+
+NodeId Viewport::pick_at(float sx, float sy, Hit* out) const {
+  const xf::Ray ray = camera_.ray(sx, sy, view_);
+  Hit h = editor::pick(ed_.scene(), ray, [this](const Node& n) { return accept(n); });
+  if (out) *out = h;
+  return selectable(h.id);
+}
+
+std::set<NodeId> Viewport::selected_subtrees() const {
+  std::set<NodeId> s;
+  for (NodeId id : ed_.selection())
+    for (NodeId x : ed_.scene().subtree(id)) s.insert(x);
+  return s;
+}
+
+xf::Box Viewport::selection_bounds() const {
+  xf::Box box;
+  for (NodeId id : selected_subtrees())
+    if (auto b = node_world_bounds(ed_.scene(), id); !b.empty()) {
+      box.add(b.lo);
+      box.add(b.hi);
+    }
+  return box;
+}
+
+Viewport::SurfacePoint Viewport::surface_at(float sx, float sy, const std::set<NodeId>& skip) const {
+  const xf::Ray ray = camera_.ray(sx, sy, view_);
+  Hit h = editor::pick(ed_.scene(), ray, [&](const Node& n) { return !skip.count(n.id) && node_visible(n.id); });
+  SurfacePoint sp;
+  // 땅: y=0 평면 (ground_height가 있으면 그 높이로 한 번 고친다)
+  double ground_t = -1;
+  if (std::abs(ray.dir.y) > 1e-9) {
+    ground_t = -ray.origin.y / ray.dir.y;
+    if (ground_t > 0 && ed_.ground_height) {
+      const DVec3 p = ray.at(ground_t);
+      const double g = ed_.ground_height(p.x, p.z, p.y + 1e4);
+      if (!std::isnan(g) && std::abs(ray.dir.y) > 1e-9) ground_t = (g - ray.origin.y) / ray.dir.y;
+    }
+  }
+  if (h.id && (ground_t <= 0 || h.t < ground_t)) {
+    sp.point = h.point;
+    sp.normal = h.normal;
+    sp.id = h.id;
+  } else if (ground_t > 0) {
+    sp.point = ray.at(ground_t);
+  } else {
+    sp.point = ray.at(camera_.distance);
+  }
+  return sp;
+}
+
+std::vector<NodeId> Viewport::moving_roots() const { return ed_.scene().top_level(ed_.selection()); }
+
+void Viewport::begin_edit(const std::string& label) {
+  starts_.clear();
+  const editor::Scene& sc = ed_.scene();
+  for (NodeId id : moving_roots()) {
+    const Node* n = sc.get(id);
+    if (!n) continue;
+    Start s;
+    s.id = id;
+    s.world = node_world(sc, id);
+    s.parent = n->parent ? node_world(sc, n->parent) : xf::Affine{};
+    s.trs = editor::node_trs(*n);
+    starts_.push_back(s);
+  }
+  Json a = Json::object();
+  a.set("label", label);
+  std::string error;
+  editing_ = !ed_.run("edit.group.begin", a, "editor", &error).is_null() || error.empty();
+  changed_ = false;
+}
+
+void Viewport::end_edit(bool cancel) {
+  if (!editing_) return;
+  std::string error;
+  ed_.run("edit.group.end", Json::object(), "editor", &error);
+  if (cancel && changed_) ed_.run("edit.undo", Json::object(), "editor", &error);
+  editing_ = false;
+  changed_ = false;
+  starts_.clear();
+  snapped_marker_.reset();
+}
+
+void Viewport::apply_affine(const std::function<xf::Affine(const Start&)>& next) {
+  Json items = Json::array();
+  for (const Start& s : starts_) {
+    const xf::Affine world = next(s);
+    const xf::Affine local = xf::inverse(s.parent) * world;
+    xf::Trs t = xf::decompose(local);
+    // 회전·크기가 그대로면 처음 값을 지켜 반올림이 쌓이지 않게 한다
+    auto same = [](const xf::M3& a, const xf::M3& b) {
+      for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+          if (std::abs(a.m[i][j] - b.m[i][j]) > 1e-12) return false;
+      return true;
+    };
+    if (same(world.l, s.world.l)) {
+      t.rotation = s.trs.rotation;
+      t.scale = s.trs.scale;
+    }
+    for (double* v : {&t.scale.x, &t.scale.y, &t.scale.z}) *v = std::max(*v, 1e-6);
+    Json it = Json::object();
+    it.set("id", double(s.id));
+    it.set("position", vec_json(t.position));
+    it.set("rotation", vec_json(t.rotation));
+    it.set("scale", vec_json(t.scale));
+    items.push(std::move(it));
+  }
+  if (items.size() == 0) return;
+  Json a = Json::object();
+  a.set("items", std::move(items));
+  std::string error;
+  if (!ed_.run("transform.set", a, "editor", &error).is_null()) changed_ = true;
+}
+
+DVec3 Viewport::pivot_point() const {
+  const editor::Scene& sc = ed_.scene();
+  const auto& sel = ed_.selection();
+  if (sel.empty()) return {};
+  if (ed_.settings().str("gizmo_pivot", "median") == "individual") return node_world(sc, sel.back()).t;
+  DVec3 sum{0, 0, 0};
+  int n = 0;
+  for (NodeId id : moving_roots()) {
+    sum = sum + node_world(sc, id).t;
+    ++n;
+  }
+  return n ? sum * (1.0 / n) : DVec3{};
+}
+
+xf::M3 Viewport::gizmo_axes() const {
+  if (ed_.settings().str("gizmo_space", "world") != "local" || ed_.selection().empty()) return {};
+  const xf::Affine w = node_world(ed_.scene(), ed_.selection().back());
+  // 크기를 빼고 직교로 다듬는다
+  const xf::Trs t = xf::decompose(w);
+  return xf::euler_deg(t.rotation);
+}
+
+double Viewport::gizmo_world_size() const {
+  const DVec3 c = pivot_point();
+  const double depth = xf::dot(c - camera_.eye(), camera_.forward());
+  return kGizmoPx * camera_.meters_per_pixel(depth, view_);
+}
+
+bool Viewport::to_screen(DVec3 p, ImVec2* out) const {
+  float x, y;
+  if (!camera_.project(p, view_, &x, &y)) return false;
+  *out = {x, y};
+  return true;
+}
+
+void Viewport::draw_line(ImDrawList* dl, DVec3 a, DVec3 b, ImU32 color, float thickness) const {
+  // 눈 앞 평면으로 잘라서 그린다 (뒤로 넘어간 선이 화면을 가로지르지 않게)
+  const DVec3 eye = camera_.eye(), f = camera_.forward();
+  const double near = camera_.ortho ? -1e9 : std::max(0.05, camera_.distance * 0.001);
+  double da = xf::dot(a - eye, f), db = xf::dot(b - eye, f);
+  if (da < near && db < near) return;
+  if (da < near) a = a + (b - a) * ((near - da) / (db - da));
+  else if (db < near) b = b + (a - b) * ((near - db) / (da - db));
+  ImVec2 sa, sb;
+  if (!to_screen(a, &sa) || !to_screen(b, &sb)) return;
+  dl->AddLine(sa, sb, color, thickness);
+}
+
+// ---------------- 기즈모 ----------------
+
+int Viewport::gizmo_hit(ImVec2 m) const {
+  if (ed_.selection().empty() || tool_ != Tool::Select) return kNone;
+  const DVec3 c = pivot_point();
+  ImVec2 sc;
+  if (!to_screen(c, &sc)) return kNone;
+  const xf::M3 axes = gizmo_axes();
+  const double L = gizmo_world_size();
+  const float tol = 7.0f;
+  if (gizmo_mode_ == GizmoMode::Rotate) {
+    int best = kNone;
+    float best_d = tol;
+    for (int i = 0; i < 3; ++i) {
+      const DVec3 u = axes.col((i + 1) % 3), v = axes.col((i + 2) % 3);
+      ImVec2 prev;
+      bool have = false;
+      for (int k = 0; k <= 48; ++k) {
+        const double a = k * 2.0 * xf::kPiD / 48;
+        ImVec2 p;
+        if (!to_screen(c + (u * std::cos(a) + v * std::sin(a)) * L, &p)) {
+          have = false;
+          continue;
+        }
+        if (have) {
+          const float d = seg_dist(m, prev, p);
+          if (d < best_d) {
+            best_d = d;
+            best = kAxisX + i;
+          }
+        }
+        prev = p;
+        have = true;
+      }
+    }
+    if (best != kNone) return best;
+    const float r = std::sqrt(dist2(m, sc));
+    if (std::abs(r - kGizmoPx * 1.18f) < tol) return kViewRing;
+    return kNone;
+  }
+  if (dist2(m, sc) < 8.0f * 8.0f) return kCenter;
+  for (int i = 0; i < 3; ++i) {
+    ImVec2 e;
+    if (!to_screen(c + axes.col(i) * L, &e)) continue;
+    if (seg_dist(m, sc, e) < tol) return kAxisX + i;
+  }
+  if (gizmo_mode_ == GizmoMode::Move) {
+    for (int i = 0; i < 3; ++i) {  // 평면 손잡이: 축 i에 수직인 평면
+      const DVec3 u = axes.col((i + 1) % 3), v = axes.col((i + 2) % 3);
+      const DVec3 q = c + (u + v) * (L * 0.3);
+      ImVec2 p;
+      if (to_screen(q, &p) && std::abs(m.x - p.x) < 9 && std::abs(m.y - p.y) < 9) return kPlaneX + i;
+    }
+  }
+  return kNone;
+}
+
+void Viewport::gizmo_begin(int handle, ImVec2 m) {
+  static const char* kNames[] = {"옮기기", "돌리기", "크기"};
+  begin_edit(std::string(kNames[int(gizmo_mode_)]) + (ed_.selection().size() > 1 ? " (노드 " + std::to_string(starts_.size()) + "개)" : ""));
+  gizmo_active_ = handle;
+  drag_pivot_ = pivot_point();
+  drag_axes_ = gizmo_axes();
+  press_ = m;
+  const xf::Ray ray = camera_.ray(m.x, m.y, view_);
+  if (gizmo_mode_ == GizmoMode::Move) {
+    if (handle >= kAxisX && handle <= kAxisZ) {
+      drag_s0_ = xf::closest_on_line(ray, drag_pivot_, drag_axes_.col(handle - kAxisX));
+    } else {
+      const DVec3 n = handle == kCenter ? camera_.forward() : drag_axes_.col(handle - kPlaneX);
+      const double t = xf::ray_plane(ray, drag_pivot_, n);
+      drag_origin_ = t > 0 ? ray.at(t) : drag_pivot_;
+    }
+  }
+  drag_ = Drag::Gizmo;
+}
+
+void Viewport::gizmo_drag(ImVec2 m) {
+  const xf::Ray ray = camera_.ray(m.x, m.y, view_);
+  const bool snap = snapping();
+  const Json& st = ed_.settings();
+  snapped_marker_.reset();
+  if (gizmo_mode_ == GizmoMode::Move) {
+    DVec3 delta{0, 0, 0};
+    if (gizmo_active_ >= kAxisX && gizmo_active_ <= kAxisZ) {
+      const DVec3 axis = drag_axes_.col(gizmo_active_ - kAxisX);
+      double s = xf::closest_on_line(ray, drag_pivot_, axis) - drag_s0_;
+      if (snap) s = xf::snap(s, st.num("snap_move", 1.0));
+      delta = axis * s;
+    } else {
+      const DVec3 n = gizmo_active_ == kCenter ? camera_.forward() : drag_axes_.col(gizmo_active_ - kPlaneX);
+      const double t = xf::ray_plane(ray, drag_pivot_, n);
+      if (t <= 0) return;
+      const DVec3 d = ray.at(t) - drag_origin_;
+      // 기즈모 축 좌표로 붙인다
+      const xf::M3 inv = drag_axes_.transposed();
+      DVec3 local = inv * d;
+      if (snap) local = {xf::snap(local.x, st.num("snap_move", 1.0)), xf::snap(local.y, st.num("snap_move", 1.0)),
+                         xf::snap(local.z, st.num("snap_move", 1.0))};
+      delta = drag_axes_ * local;
+      if (st.flag("snap_points", false)) {
+        std::set<NodeId> skip;
+        for (const Start& s0 : starts_)
+          for (NodeId x : ed_.scene().subtree(s0.id)) skip.insert(x);
+        if (auto p = snap_point_near(m, skip)) {
+          delta = *p - drag_pivot_;
+          snapped_marker_ = *p;
+        }
+      }
+    }
+    apply_affine([&](const Start& s) { return xf::Affine{s.world.l, s.world.t + delta}; });
+    modal_text_ = "이동 " + fmt("%.3f", delta.x) + ", " + fmt("%.3f", delta.y) + ", " + fmt("%.3f", delta.z);
+    return;
+  }
+  ImVec2 c;
+  if (!to_screen(drag_pivot_, &c)) return;
+  if (gizmo_mode_ == GizmoMode::Rotate) {
+    const double a0 = std::atan2(press_.y - c.y, press_.x - c.x), a1 = std::atan2(m.y - c.y, m.x - c.x);
+    double deg = std::remainder((a1 - a0) / xf::kDeg, 360.0);
+    DVec3 axis = gizmo_active_ == kViewRing ? camera_.forward() * -1.0 : drag_axes_.col(gizmo_active_ - kAxisX);
+    // 화면에서 시계 방향 끌기가 보는 쪽에서 시계 방향 회전이 되게
+    if (xf::dot(axis, camera_.forward()) > 0) deg = -deg;
+    deg = -deg;
+    if (snap) deg = xf::snap(deg, st.num("snap_rotate", 15.0));
+    drag_angle_ = deg;
+    const xf::M3 R = axis_rotation(axis, deg * xf::kDeg);
+    const bool each = st.str("gizmo_pivot", "median") == "individual";
+    apply_affine([&](const Start& s) {
+      const DVec3 p = each ? s.world.t : drag_pivot_;
+      return xf::Affine{R * s.world.l, p + R * (s.world.t - p)};
+    });
+    modal_text_ = "회전 " + fmt("%.1f°", deg);
+    return;
+  }
+  // 크기
+  DVec3 f{1, 1, 1};
+  if (gizmo_active_ == kCenter) {
+    double k = 1.0 + (m.x - press_.x) / 120.0;
+    if (snap) k = 1.0 + xf::snap(k - 1.0, st.num("snap_scale", 0.1));
+    k = std::max(k, 0.001);
+    f = {k, k, k};
+  } else {
+    const int i = gizmo_active_ - kAxisX;
+    ImVec2 e;
+    if (!to_screen(drag_pivot_ + drag_axes_.col(i) * gizmo_world_size(), &e)) return;
+    const float ax = e.x - c.x, ay = e.y - c.y;
+    const float len2 = std::max(1.0f, ax * ax + ay * ay);
+    double k = 1.0 + double(((m.x - press_.x) * ax + (m.y - press_.y) * ay) / len2);
+    if (snap) k = 1.0 + xf::snap(k - 1.0, st.num("snap_scale", 0.1));
+    k = std::max(k, 0.001);
+    xf::set(f, i, k);
+  }
+  drag_scale_ = std::max({f.x, f.y, f.z});
+  const xf::M3 G = drag_axes_;
+  xf::M3 D;
+  D.m[0][0] = f.x;
+  D.m[1][1] = f.y;
+  D.m[2][2] = f.z;
+  const xf::M3 S = G * D * G.transposed();
+  const bool each = st.str("gizmo_pivot", "median") == "individual";
+  apply_affine([&](const Start& s) {
+    const DVec3 p = each ? s.world.t : drag_pivot_;
+    return xf::Affine{S * s.world.l, p + S * (s.world.t - p)};
+  });
+  modal_text_ = "크기 " + fmt("%.3f", f.x) + " × " + fmt("%.3f", f.y) + " × " + fmt("%.3f", f.z);
+}
+
+std::optional<DVec3> Viewport::snap_point_near(ImVec2 m, const std::set<NodeId>& skip, ImVec2* screen) const {
+  const editor::Scene& sc = ed_.scene();
+  float best = kSnapPx * kSnapPx;
+  std::optional<DVec3> out;
+  // 마우스 근처 노드만 본다: 광선이 닿는 노드 + 화면 상자가 가까운 노드
+  for (auto& [id, n] : sc.nodes()) {
+    if (skip.count(id) || !node_visible(id)) continue;
+    const std::string shape = editor::node_shape(n);
+    if (shape.empty()) continue;
+    const xf::Box wb = node_world_bounds(sc, id);
+    ImVec2 lo{FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX};
+    bool any = false;
+    for (const DVec3& c : wb.corners()) {
+      ImVec2 p;
+      if (!to_screen(c, &p)) continue;
+      any = true;
+      lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+      hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+    }
+    if (!any || m.x < lo.x - kSnapPx || m.x > hi.x + kSnapPx || m.y < lo.y - kSnapPx || m.y > hi.y + kSnapPx) continue;
+    const xf::Affine w = node_world(sc, id) * editor::shape_local(n);
+    const auto& prim = editor::primitive(shape);
+    auto consider = [&](DVec3 local) {
+      const DVec3 p = w.point(local);
+      ImVec2 s;
+      if (!to_screen(p, &s)) return;
+      const float d = dist2(s, m);
+      if (d < best) {
+        best = d;
+        out = p;
+        if (screen) *screen = s;
+      }
+    };
+    // 꼭짓점·모서리 가운데·면 가운데 (구·원기둥은 꼭짓점이 많아 꼭짓점만)
+    const auto& P = prim.positions;
+    const bool dense = P.size() > 300;
+    for (size_t i = 0; i + 2 < P.size(); i += 3) {
+      consider(P[i]);
+      consider(P[i + 1]);
+      consider(P[i + 2]);
+      if (!dense) {
+        consider((P[i] + P[i + 1]) * 0.5);
+        consider((P[i + 1] + P[i + 2]) * 0.5);
+        consider((P[i + 2] + P[i]) * 0.5);
+      }
+    }
+    if (!dense) consider(prim.bounds.center());
+    // 상자 면 가운데
+    const xf::Box& b = prim.bounds;
+    const DVec3 c = b.center();
+    if (!dense)
+      for (int ax = 0; ax < 3; ++ax) {
+        DVec3 lo3 = c, hi3 = c;
+        xf::set(lo3, ax, xf::get(b.lo, ax));
+        xf::set(hi3, ax, xf::get(b.hi, ax));
+        consider(lo3);
+        consider(hi3);
+      }
+  }
+  return out;
+}
+
+// ---------------- 표면 끌기 ----------------
+
+void Viewport::surface_begin(ImVec2 m) {
+  begin_edit(ed_.selection().size() > 1 ? "끌어 옮기기 (노드 " + std::to_string(ed_.selection().size()) + "개)" : "끌어 옮기기");
+  std::set<NodeId> skip = selected_subtrees();
+  surface_p0_ = surface_at(m.x, m.y, skip).point;
+  xf::Box box = selection_bounds();
+  surface_bottom0_ = box.empty() ? surface_p0_.y : box.lo.y;
+  drag_pivot_ = pivot_point();
+  drag_ = Drag::Surface;
+}
+
+void Viewport::surface_drag(ImVec2 m) {
+  const std::set<NodeId> skip = selected_subtrees();
+  const SurfacePoint sp = surface_at(m.x, m.y, skip);
+  const Json& st = ed_.settings();
+  DVec3 delta = sp.point - surface_p0_;
+  delta.y = sp.point.y - surface_bottom0_;
+  if (snapping()) {
+    const double step = st.num("snap_move", 1.0);
+    const DVec3 target = drag_pivot_ + delta;
+    delta.x = xf::snap(target.x, step) - drag_pivot_.x;
+    delta.z = xf::snap(target.z, step) - drag_pivot_.z;
+  }
+  snapped_marker_.reset();
+  if (st.flag("snap_points", false))
+    if (auto p = snap_point_near(m, skip)) {
+      delta = *p - drag_pivot_;
+      snapped_marker_ = *p;
+    }
+  const bool align = st.flag("snap_surface", false) && sp.id;
+  const xf::M3 R = align ? align_up(sp.normal) : xf::M3{};
+  apply_affine([&](const Start& s) {
+    if (!align) return xf::Affine{s.world.l, s.world.t + delta};
+    // 표면 법선에 세운다: 처음 회전의 y축 방향(요)은 두고 위쪽만 법선으로
+    return xf::Affine{R * s.world.l, s.world.t + delta};
+  });
+  modal_text_ = "표면 위로 " + fmt("%.2f", sp.point.x) + ", " + fmt("%.2f", sp.point.y) + ", " + fmt("%.2f", sp.point.z);
+}
+
+// ---------------- G/R/S ----------------
+
+void Viewport::start_modal(Modal m) {
+  if (ed_.selection().empty() || modal_ != Modal::None || drag_ != Drag::None) return;
+  static const char* kNames[] = {"", "옮기기", "돌리기", "크기"};
+  begin_edit(std::string(kNames[int(m)]) + " (키)");
+  modal_ = m;
+  modal_mouse0_ = ImGui::GetIO().MousePos;
+  modal_axis_ = -1;
+  modal_local_ = false;
+  modal_typed_.clear();
+  drag_pivot_ = pivot_point();
+  gizmo_mode_ = m == Modal::Grab ? GizmoMode::Move : m == Modal::Rotate ? GizmoMode::Rotate : GizmoMode::Scale;
+}
+
+void Viewport::modal_update(ImVec2 m) {
+  const Json& st = ed_.settings();
+  const bool snap = snapping();
+  const xf::M3 axes = modal_local_ ? gizmo_axes() : xf::M3{};
+  std::optional<double> typed;
+  if (!modal_typed_.empty() && modal_typed_ != "-") typed = editor::eval_number_expr(modal_typed_, 0.0);
+  const char* axis_names[] = {"X", "Y", "Z"};
+  const std::string axis_label = modal_axis_ < 0 ? "" : std::string(" ") + axis_names[modal_axis_] + (modal_local_ ? "(지역)" : "");
+  ImVec2 c;
+  const bool c_ok = to_screen(drag_pivot_, &c);
+  if (modal_ == Modal::Grab) {
+    DVec3 delta{0, 0, 0};
+    if (typed) {
+      delta = modal_axis_ >= 0 ? axes.col(modal_axis_) * *typed : axes.col(0) * *typed;
+    } else {
+      const double depth = xf::dot(drag_pivot_ - camera_.eye(), camera_.forward());
+      const double mpp = camera_.meters_per_pixel(depth, view_);
+      DVec3 d = camera_.right() * ((m.x - modal_mouse0_.x) * mpp) + camera_.up() * (-(m.y - modal_mouse0_.y) * mpp);
+      if (modal_axis_ >= 0) {
+        const DVec3 axis = axes.col(modal_axis_);
+        const xf::Ray r0 = camera_.ray(modal_mouse0_.x, modal_mouse0_.y, view_), r1 = camera_.ray(m.x, m.y, view_);
+        double s = xf::closest_on_line(r1, drag_pivot_, axis) - xf::closest_on_line(r0, drag_pivot_, axis);
+        if (!std::isfinite(s)) s = xf::dot(d, axis);
+        if (snap) s = xf::snap(s, st.num("snap_move", 1.0));
+        d = axis * s;
+      } else if (snap) {
+        const double step = st.num("snap_move", 1.0);
+        d = {xf::snap(d.x, step), xf::snap(d.y, step), xf::snap(d.z, step)};
+      }
+      delta = d;
+    }
+    apply_affine([&](const Start& s) { return xf::Affine{s.world.l, s.world.t + delta}; });
+    modal_text_ = "옮기기" + axis_label + ": " + fmt("%.3f", delta.x) + ", " + fmt("%.3f", delta.y) + ", " + fmt("%.3f", delta.z);
+  } else if (modal_ == Modal::Rotate) {
+    double deg = 0;
+    if (typed) deg = *typed;
+    else if (c_ok) {
+      const double a0 = std::atan2(modal_mouse0_.y - c.y, modal_mouse0_.x - c.x), a1 = std::atan2(m.y - c.y, m.x - c.x);
+      deg = -std::remainder((a1 - a0) / xf::kDeg, 360.0);
+      if (snap) deg = xf::snap(deg, st.num("snap_rotate", 15.0));
+    }
+    DVec3 axis = modal_axis_ >= 0 ? axes.col(modal_axis_) : camera_.forward() * -1.0;
+    if (!typed && modal_axis_ >= 0 && xf::dot(axis, camera_.forward()) > 0) deg = -deg;
+    const xf::M3 R = axis_rotation(axis, deg * xf::kDeg);
+    const bool each = st.str("gizmo_pivot", "median") == "individual";
+    apply_affine([&](const Start& s) {
+      const DVec3 p = each ? s.world.t : drag_pivot_;
+      return xf::Affine{R * s.world.l, p + R * (s.world.t - p)};
+    });
+    modal_text_ = "돌리기" + axis_label + ": " + fmt("%.2f°", deg);
+  } else if (modal_ == Modal::Scale) {
+    double k = 1.0;
+    if (typed) k = *typed;
+    else if (c_ok) {
+      const float d0 = std::max(4.0f, std::sqrt(dist2(modal_mouse0_, c)));
+      k = std::sqrt(dist2(m, c)) / d0;
+      if (snap) k = 1.0 + xf::snap(k - 1.0, st.num("snap_scale", 0.1));
+    }
+    k = std::abs(k) < 1e-4 ? 1e-4 : std::abs(k);
+    DVec3 f{k, k, k};
+    xf::M3 G = axes;
+    if (modal_axis_ >= 0) {
+      f = {1, 1, 1};
+      xf::set(f, modal_axis_, k);
+    }
+    xf::M3 D;
+    D.m[0][0] = f.x;
+    D.m[1][1] = f.y;
+    D.m[2][2] = f.z;
+    const xf::M3 S = G * D * G.transposed();
+    const bool each = st.str("gizmo_pivot", "median") == "individual";
+    apply_affine([&](const Start& s) {
+      const DVec3 p = each ? s.world.t : drag_pivot_;
+      return xf::Affine{S * s.world.l, p + S * (s.world.t - p)};
+    });
+    modal_text_ = "크기" + axis_label + ": " + fmt("%.3f", k);
+  }
+  if (!modal_typed_.empty()) modal_text_ += "   [" + modal_typed_ + "]";
+  modal_text_ += "   클릭·Enter 확정, Esc 취소, X/Y/Z 축";
+}
+
+void Viewport::modal_finish(bool cancel) {
+  modal_ = Modal::None;
+  modal_typed_.clear();
+  modal_text_.clear();
+  end_edit(cancel);
+}
+
+bool Viewport::key_filter(const std::string& key) {
+  if (modal_ != Modal::None) {
+    if (key == "Escape") {
+      modal_finish(true);
+      return true;
+    }
+    if (key == "Enter") {
+      modal_finish(false);
+      return true;
+    }
+    if (key == "X" || key == "Y" || key == "Z") {
+      const int axis = key[0] - 'X';
+      if (modal_axis_ != axis) {
+        modal_axis_ = axis;
+        modal_local_ = false;
+      } else if (!modal_local_) {
+        modal_local_ = true;
+      } else {
+        modal_axis_ = -1;
+        modal_local_ = false;
+      }
+      return true;
+    }
+    if (key.size() == 1 && (std::isdigit(static_cast<unsigned char>(key[0])) || key == "." || key == "-")) {
+      modal_typed_ += key;
+      return true;
+    }
+    if (key == "Backspace") {
+      if (!modal_typed_.empty()) modal_typed_.pop_back();
+      return true;
+    }
+    return true;  // 다른 키는 변형 중에 쓰지 않는다
+  }
+  if (look_active_) {
+    // 날기 중: WASD QE와 그 조합은 카메라가 쓴다
+    static const std::set<std::string> fly = {"W", "A", "S", "D", "Q", "E", "Shift+W", "Shift+A", "Shift+S", "Shift+D",
+                                              "Shift+Q", "Shift+E"};
+    if (fly.count(key)) return true;
+  }
+  if (tool_ != Tool::Select && key == "Escape") {
+    tool_ = Tool::Select;
+    measure_.clear();
+    return true;
+  }
+  if (!hovered_view_) return false;
+  // 책갈피: 숫자는 가기, Ctrl+숫자는 남기기
+  if (key.size() == 1 && key[0] >= '1' && key[0] <= '9') {
+    if (!go_bookmark(key[0] - '0')) ed_.notify("info", std::string(key) + "번 책갈피가 없음 (Ctrl+" + key + "로 남김)", "view");
+    return true;
+  }
+  if (key.size() == 6 && key.rfind("Ctrl+", 0) == 0 && key[5] >= '1' && key[5] <= '9') {
+    save_bookmark(key[5] - '0');
+    return true;
+  }
+  return false;
+}
+
+// ---------------- 입력 ----------------
+
+void Viewport::camera_input(bool hovered) {
+  ImGuiIO& io = ImGui::GetIO();
+  const ImVec2 d = io.MouseDelta;
+  // 오른쪽 버튼: 둘러보기 + WASD 날기 (Q 아래, E 위). 휠은 날기 빠르기.
+  if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right) && modal_ == Modal::None) {
+    look_active_ = true;
+    rmb_used_ = false;
+  }
+  if (look_active_) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+      look_active_ = false;
+    } else {
+      if ((d.x != 0 || d.y != 0) && io.MouseDragMaxDistanceSqr[1] > kDragPx * kDragPx) {
+        const DVec3 eye = camera_.eye();
+        camera_.yaw = std::fmod(camera_.yaw - d.x * 0.2 + 360.0, 360.0);
+        if (!camera_.ortho) camera_.pitch = std::clamp(camera_.pitch + d.y * 0.2, -89.0, 89.0);
+        if (!camera_.ortho) camera_.target = eye + camera_.forward() * camera_.distance;
+        rmb_used_ = true;
+      }
+      DVec3 mv{0, 0, 0};
+      if (ImGui::IsKeyDown(ImGuiKey_W)) mv.z += 1;
+      if (ImGui::IsKeyDown(ImGuiKey_S)) mv.z -= 1;
+      if (ImGui::IsKeyDown(ImGuiKey_D)) mv.x += 1;
+      if (ImGui::IsKeyDown(ImGuiKey_A)) mv.x -= 1;
+      if (ImGui::IsKeyDown(ImGuiKey_E)) mv.y += 1;
+      if (ImGui::IsKeyDown(ImGuiKey_Q)) mv.y -= 1;
+      if (mv.x != 0 || mv.y != 0 || mv.z != 0) {
+        if (camera_.ortho) {  // 평면도에서는 앞뒤가 화면 위아래
+          camera_.target = camera_.target + camera_.up() * (mv.z * camera_.fly_meters_per_second() * io.DeltaTime) +
+                           camera_.right() * (mv.x * camera_.fly_meters_per_second() * io.DeltaTime);
+        } else {
+          camera_.fly(mv * (io.KeyShift ? 3.0 : 1.0), io.DeltaTime);
+        }
+        rmb_used_ = true;
+      }
+      if (io.MouseWheel != 0) {
+        camera_.fly_speed = std::clamp(camera_.fly_speed * std::pow(1.2, double(io.MouseWheel)), 0.02, 50.0);
+        rmb_used_ = true;
+      }
+    }
+  } else if (rmb_used_ && !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+    rmb_used_ = false;
+  }
+
+  // 가운데 버튼: 옮겨 보기. Alt+왼쪽: 돌기, Alt+Shift+왼쪽: 옮겨 보기, Alt+Ctrl+왼쪽: 당기기
+  if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle) && drag_ == Drag::None) drag_ = Drag::Pan2;
+  if (drag_ == Drag::Pan2) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) drag_ = Drag::None;
+    else camera_.pan(d.x, d.y, view_);
+  }
+  if (drag_ == Drag::Orbit) camera_.orbit(d.x, d.y);
+  if (drag_ == Drag::Pan) camera_.pan(d.x, d.y, view_);
+  if (drag_ == Drag::Zoom) camera_.zoom(-d.y * 0.05);
+  if ((drag_ == Drag::Orbit || drag_ == Drag::Pan || drag_ == Drag::Zoom) && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+    drag_ = Drag::None;
+
+  // 휠: 당기기 (트랙패드 가로 밀기는 돌기)
+  if (hovered && !look_active_) {
+    if (io.MouseWheel != 0) {
+      // 마우스 쪽으로 당긴다: 목표점을 마우스 아래 표면 쪽으로 조금 옮긴다
+      const double before = camera_.distance;
+      camera_.zoom(io.MouseWheel);
+      if (!camera_.ortho && io.MouseWheel > 0) {
+        const SurfacePoint sp = surface_at(io.MousePos.x, io.MousePos.y, {});
+        const double k = 1.0 - camera_.distance / before;
+        camera_.target = camera_.target + (sp.point - camera_.target) * (k * 0.5);
+      }
+    }
+    if (io.MouseWheelH != 0) camera_.orbit(-io.MouseWheelH * 10.0, 0);
+  }
+}
+
+void Viewport::click_select(NodeId id, bool add, bool toggle) {
+  std::vector<NodeId> ids;
+  if (add || toggle) ids = ed_.selection();
+  if (id) {
+    auto it = std::find(ids.begin(), ids.end(), id);
+    if (toggle && it != ids.end()) ids.erase(it);
+    else {
+      if (it != ids.end()) ids.erase(it);
+      ids.push_back(id);  // 마지막이 활성
+    }
+  } else if (add || toggle) {
+    return;
+  }
+  Json arr = Json::array();
+  for (NodeId x : ids) arr.push(double(x));
+  Json a = Json::object();
+  a.set("ids", std::move(arr));
+  std::string error;
+  ed_.run("selection.set", a, "editor", &error);
+}
+
+void Viewport::marquee_select(ImVec2 a, ImVec2 b, bool add, bool remove) {
+  const ImVec2 lo{std::min(a.x, b.x), std::min(a.y, b.y)}, hi{std::max(a.x, b.x), std::max(a.y, b.y)};
+  std::vector<NodeId> ids = (add || remove) ? ed_.selection() : std::vector<NodeId>{};
+  const editor::Scene& sc = ed_.scene();
+  std::set<NodeId> inside;
+  for (auto& [id, n] : sc.nodes()) {
+    if (!accept(n)) continue;
+    const xf::Box wb = node_world_bounds(sc, id);
+    if (wb.empty()) continue;
+    ImVec2 p;
+    if (!to_screen(wb.center(), &p)) continue;
+    if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y) inside.insert(selectable(id));
+  }
+  for (NodeId id : inside) {
+    auto it = std::find(ids.begin(), ids.end(), id);
+    if (remove) {
+      if (it != ids.end()) ids.erase(it);
+    } else if (it == ids.end()) {
+      ids.push_back(id);
+    }
+  }
+  Json arr = Json::array();
+  for (NodeId x : ids) arr.push(double(x));
+  Json args = Json::object();
+  args.set("ids", std::move(arr));
+  std::string error;
+  ed_.run("selection.set", args, "editor", &error);
+}
+
+void Viewport::handle_mouse(bool hovered) {
+  ImGuiIO& io = ImGui::GetIO();
+  const ImVec2 m = io.MousePos;
+
+  if (modal_ != Modal::None) {
+    modal_update(m);
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) modal_finish(false);
+    else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      modal_finish(true);
+      rmb_used_ = true;  // 이 클릭으로 메뉴가 뜨지 않게
+      look_active_ = false;
+    }
+    return;
+  }
+
+  // 마우스 아래 노드 (끌기 중이 아닐 때)
+  if (drag_ == Drag::None) {
+    hovered_ = hovered ? pick_at(m.x, m.y) : 0;
+    gizmo_hover_ = hovered ? gizmo_hit(m) : kNone;
+  }
+
+  // Shift+오른쪽 클릭: 3D 커서를 표면에 놓는다
+  if (hovered && io.KeyShift && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && io.MouseDragMaxDistanceSqr[1] < 16.0f) {
+    const SurfacePoint sp = surface_at(m.x, m.y, {});
+    Json a = Json::object();
+    a.set("position", vec_json(sp.point));
+    std::string error;
+    ed_.run("cursor.set", a, "editor", &error);
+    rmb_used_ = true;
+  }
+
+  if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && drag_ == Drag::None) {
+    press_ = m;
+    press_shift_ = io.KeyShift;
+    press_ctrl_ = io.KeyCtrl;
+    if (io.KeyAlt) {
+      drag_ = io.KeyShift ? Drag::Pan : io.KeyCtrl ? Drag::Zoom : Drag::Orbit;
+      return;
+    }
+    if (tool_ == Tool::Measure) {
+      std::optional<DVec3> p = snap_point_near(m, {});
+      const DVec3 q = p ? *p : surface_at(m.x, m.y, {}).point;
+      if (measure_.size() >= 2) measure_.clear();
+      measure_.push_back(q);
+      return;
+    }
+    if (tool_ == Tool::PivotPick) {
+      std::optional<DVec3> p = snap_point_near(m, {});
+      if (!p) p = surface_at(m.x, m.y, {}).point;
+      Json a = Json::object();
+      a.set("mode", "point");
+      a.set("point", vec_json(*p));
+      std::string error;
+      ed_.run("transform.pivot", a, "editor", &error);
+      tool_ = Tool::Select;
+      return;
+    }
+    if (gizmo_hover_ != kNone) {
+      gizmo_begin(gizmo_hover_, m);
+      return;
+    }
+    press_node_ = pick_at(m.x, m.y);
+    drag_ = Drag::Pending;
+  }
+
+  if (drag_ == Drag::Pending) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      click_select(press_node_, press_shift_, press_ctrl_);
+      drag_ = Drag::None;
+    } else if (dist2(m, press_) > kDragPx * kDragPx) {
+      if (press_node_) {
+        // 고르지 않은 것을 끌면 그것을 골라서 옮긴다
+        const auto& sel = ed_.selection();
+        if (std::find(sel.begin(), sel.end(), press_node_) == sel.end()) click_select(press_node_, press_shift_, false);
+        surface_begin(press_);
+        surface_drag(m);
+      } else {
+        drag_ = Drag::Marquee;
+      }
+    }
+  }
+  if (drag_ == Drag::Marquee && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    marquee_select(press_, m, press_shift_, press_ctrl_);
+    drag_ = Drag::None;
+  }
+  if (drag_ == Drag::Gizmo) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      end_edit(false);
+      drag_ = Drag::None;
+      gizmo_active_ = kNone;
+      modal_text_.clear();
+    } else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0 || ImGui::IsKeyPressed(ImGuiKey_LeftCtrl) ||
+               ImGui::IsKeyReleased(ImGuiKey_LeftCtrl)) {
+      gizmo_drag(m);
+    }
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {  // 끌기 중 오른쪽 클릭은 취소
+      end_edit(true);
+      drag_ = Drag::None;
+      gizmo_active_ = kNone;
+      modal_text_.clear();
+      rmb_used_ = true;
+    }
+  }
+  if (drag_ == Drag::Surface) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      end_edit(false);
+      drag_ = Drag::None;
+      modal_text_.clear();
+    } else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) {
+      surface_drag(m);
+    }
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      end_edit(true);
+      drag_ = Drag::None;
+      modal_text_.clear();
+      rmb_used_ = true;
+    }
+  }
+}
+
+void Viewport::update(ViewRect view, bool hovered, float display_w, float display_h) {
+  view_ = view;
+  display_w_ = std::max(1.0f, display_w);
+  display_h_ = std::max(1.0f, display_h);
+  // 고른 것이 지워지면 선택만 보기도 정리
+  for (auto it = isolated_.begin(); it != isolated_.end();)
+    it = ed_.scene().get(*it) ? std::next(it) : isolated_.erase(it);
+  if (modal_ != Modal::None && ed_.selection().empty()) modal_finish(true);
+  hovered_view_ = hovered || (view.contains(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y) && drag_ != Drag::None);
+  camera_input(hovered);
+  handle_mouse(hovered);
+  draw_overlays();
+  draw_toolbar();
+  draw_goto_popup();
+  draw_shot_popup();
+}
+
+// ---------------- 그리기 ----------------
+
+void Viewport::draw_overlays() {
+  ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  dl->PushClipRect({view_.x, view_.y}, {view_.x + view_.w, view_.y + view_.h}, true);
+  const editor::Scene& sc = ed_.scene();
+  const Json& st = ed_.settings();
+
+  // 셀 경계와 번호 (땅 위)
+  if (st.flag("show_cells", false)) {
+    const DVec3 t = camera_.target + world_origin;
+    const CellPos c = to_cell(t.x, t.z);
+    const int n = int(std::clamp(camera_.distance / kCellSize * 2.0 + 2.0, 2.0, 12.0));
+    const double y = -world_origin.y;
+    for (int i = -n; i <= n + 1; ++i) {
+      const double wx = double(c.cx + i) * kCellSize - world_origin.x;
+      const double wz = double(c.cz + i) * kCellSize - world_origin.z;
+      const double z0 = double(c.cz - n) * kCellSize - world_origin.z, z1 = double(c.cz + n + 1) * kCellSize - world_origin.z;
+      const double x0 = double(c.cx - n) * kCellSize - world_origin.x, x1 = double(c.cx + n + 1) * kCellSize - world_origin.x;
+      draw_line(dl, {wx, y, z0}, {wx, y, z1}, IM_COL32(255, 255, 0, 110), 1.5f);
+      draw_line(dl, {x0, y, wz}, {x1, y, wz}, IM_COL32(255, 255, 0, 110), 1.5f);
+    }
+    for (int i = -n; i <= n; ++i)
+      for (int j = -n; j <= n; ++j) {
+        const DVec3 center{double(c.cx + i) * kCellSize + kCellSize * 0.5 - world_origin.x, y,
+                           double(c.cz + j) * kCellSize + kCellSize * 0.5 - world_origin.z};
+        ImVec2 p;
+        double depth = 0;
+        float sx, sy;
+        if (!camera_.project(center, view_, &sx, &sy, &depth) || (!camera_.ortho && depth > camera_.distance * 4)) continue;
+        p = {sx, sy};
+        if (!view_.contains(p.x, p.y)) continue;
+        text_shadowed(dl, p, IM_COL32(255, 255, 120, 230), cell_key(c.cx + i, c.cz + j));
+      }
+  }
+
+  // 마우스 아래(파랑)와 고른 것(주황) 외곽선: 모양 상자의 모서리 12개
+  auto outline = [&](NodeId id, ImU32 color, float thick) {
+    const Node* n = sc.get(id);
+    if (!n || !node_visible(id)) return;
+    const xf::Affine w = node_world(sc, id);
+    const auto c = editor::node_local_bounds(*n).corners();
+    static const int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    for (auto& e : kEdges) draw_line(dl, w.point(c[size_t(e[0])]), w.point(c[size_t(e[1])]), color, thick);
+  };
+  const auto& sel = ed_.selection();
+  std::set<NodeId> selset(sel.begin(), sel.end());
+  if (hovered_ && !selset.count(hovered_) && drag_ == Drag::None && modal_ == Modal::None)
+    for (NodeId x : sc.subtree(hovered_)) outline(x, kHover, 1.5f);
+  for (NodeId id : sel)
+    for (NodeId x : sc.subtree(id)) outline(x, id == sel.back() ? kActive : kSelected, id == sel.back() ? 2.5f : 2.0f);
+
+  // 치수: 고른 것 전체의 가로(x)·깊이(z)·높이(y)
+  if (st.flag("show_dimensions", true) && !sel.empty()) {
+    const xf::Box b = selection_bounds();
+    if (!b.empty()) {
+      const DVec3 s = b.size();
+      auto label = [&](DVec3 a, DVec3 c, const std::string& text) {
+        draw_line(dl, a, c, IM_COL32(255, 255, 255, 120), 1.0f);
+        ImVec2 p;
+        if (to_screen((a + c) * 0.5, &p)) text_shadowed(dl, {p.x + 3, p.y - 8}, kWhite, text);
+      };
+      label({b.lo.x, b.lo.y, b.hi.z}, {b.hi.x, b.lo.y, b.hi.z}, "가로 " + fmt("%.2f m", s.x));
+      label({b.hi.x, b.lo.y, b.lo.z}, {b.hi.x, b.lo.y, b.hi.z}, "깊이 " + fmt("%.2f m", s.z));
+      label({b.hi.x, b.lo.y, b.hi.z}, {b.hi.x, b.hi.y, b.hi.z}, "높이 " + fmt("%.2f m", s.y));
+    }
+  }
+
+  // 3D 커서
+  {
+    ImVec2 p;
+    if (to_screen(ed_.cursor, &p)) {
+      dl->AddCircle(p, 7, IM_COL32(255, 80, 80, 220), 16, 1.5f);
+      dl->AddCircle(p, 7, IM_COL32(255, 255, 255, 220), 16, 0.8f);
+      dl->AddLine({p.x - 11, p.y}, {p.x - 4, p.y}, kWhite);
+      dl->AddLine({p.x + 4, p.y}, {p.x + 11, p.y}, kWhite);
+      dl->AddLine({p.x, p.y - 11}, {p.x, p.y - 4}, kWhite);
+      dl->AddLine({p.x, p.y + 4}, {p.x, p.y + 11}, kWhite);
+    }
+  }
+
+  // 거리 재기
+  if (tool_ == Tool::Measure || !measure_.empty()) {
+    for (const DVec3& q : measure_) {
+      ImVec2 p;
+      if (to_screen(q, &p)) dl->AddCircleFilled(p, 4, kHot);
+    }
+    if (measure_.size() == 1 && tool_ == Tool::Measure && hovered_view_) {
+      const ImVec2 m = ImGui::GetIO().MousePos;
+      std::optional<DVec3> p = snap_point_near(m, {});
+      const DVec3 q = p ? *p : surface_at(m.x, m.y, {}).point;
+      draw_line(dl, measure_[0], q, IM_COL32(255, 220, 60, 160), 1.5f);
+      ImVec2 s;
+      if (to_screen(q, &s)) text_shadowed(dl, {s.x + 10, s.y - 18}, kHot, fmt("%.3f m", xf::length(q - measure_[0])));
+    }
+    if (measure_.size() == 2) {
+      draw_line(dl, measure_[0], measure_[1], kHot, 2.0f);
+      const DVec3 d = measure_[1] - measure_[0];
+      ImVec2 s;
+      if (to_screen((measure_[0] + measure_[1]) * 0.5, &s))
+        text_shadowed(dl, {s.x + 6, s.y - 18}, kHot,
+                      fmt("%.3f m", xf::length(d)) + "  (x " + fmt("%.2f", d.x) + ", y " + fmt("%.2f", d.y) + ", z " +
+                          fmt("%.2f", d.z) + ")");
+    }
+  }
+  // 점에 붙음 표시
+  if (snapped_marker_) {
+    ImVec2 p;
+    if (to_screen(*snapped_marker_, &p)) outline_rect(dl, {p.x - 6, p.y - 6}, {p.x + 6, p.y + 6}, kHot, 2.0f);
+  } else if ((st.flag("snap_points", false) || tool_ != Tool::Select) && hovered_view_ && drag_ == Drag::None &&
+             tool_ != Tool::Select) {
+    ImVec2 s;
+    if (snap_point_near(ImGui::GetIO().MousePos, {}, &s)) outline_rect(dl, {s.x - 5, s.y - 5}, {s.x + 5, s.y + 5}, kHot, 1.5f);
+  }
+
+  // 기즈모
+  if (!sel.empty() && tool_ == Tool::Select && modal_ == Modal::None && drag_ != Drag::Surface) {
+    const DVec3 c = pivot_point();
+    const xf::M3 axes = gizmo_axes();
+    const double L = gizmo_world_size();
+    ImVec2 sc2;
+    if (to_screen(c, &sc2)) {
+      const int hot = drag_ == Drag::Gizmo ? gizmo_active_ : gizmo_hover_;
+      if (gizmo_mode_ == GizmoMode::Rotate) {
+        for (int i = 0; i < 3; ++i) {
+          const DVec3 u = axes.col((i + 1) % 3), v = axes.col((i + 2) % 3);
+          const ImU32 col = hot == kAxisX + i ? kHot : kAxisColor[i];
+          for (int k = 0; k < 48; ++k) {
+            const double a0 = k * 2.0 * xf::kPiD / 48, a1 = (k + 1) * 2.0 * xf::kPiD / 48;
+            const DVec3 p0 = c + (u * std::cos(a0) + v * std::sin(a0)) * L, p1 = c + (u * std::cos(a1) + v * std::sin(a1)) * L;
+            // 뒤쪽 반은 옅게
+            const bool back = xf::dot((p0 + p1) * 0.5 - c, camera_.forward()) > 0;
+            draw_line(dl, p0, p1, back ? (col & 0x00FFFFFF) | 0x50000000 : col, hot == kAxisX + i ? 3.0f : 2.0f);
+          }
+        }
+        dl->AddCircle(sc2, kGizmoPx * 1.18f, hot == kViewRing ? kHot : IM_COL32(220, 220, 220, 160), 64, 1.5f);
+        if (drag_ == Drag::Gizmo) {
+          dl->AddLine(sc2, ImGui::GetIO().MousePos, IM_COL32(255, 255, 255, 140), 1.0f);
+          text_shadowed(dl, {sc2.x + 12, sc2.y + 12}, kWhite, fmt("%.1f°", drag_angle_));
+        }
+      } else {
+        for (int i = 0; i < 3; ++i) {
+          const DVec3 e = c + axes.col(i) * L;
+          const ImU32 col = hot == kAxisX + i ? kHot : kAxisColor[i];
+          draw_line(dl, c, e, col, hot == kAxisX + i ? 3.5f : 2.5f);
+          ImVec2 se;
+          if (!to_screen(e, &se)) continue;
+          if (gizmo_mode_ == GizmoMode::Move) {
+            const float dx = se.x - sc2.x, dy = se.y - sc2.y, len = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
+            const float ux = dx / len, uy = dy / len;
+            dl->AddTriangleFilled({se.x + ux * 12, se.y + uy * 12}, {se.x - uy * 5, se.y + ux * 5}, {se.x + uy * 5, se.y - ux * 5}, col);
+          } else {
+            dl->AddRectFilled({se.x - 5, se.y - 5}, {se.x + 5, se.y + 5}, col);
+          }
+        }
+        if (gizmo_mode_ == GizmoMode::Move)
+          for (int i = 0; i < 3; ++i) {
+            const DVec3 u = axes.col((i + 1) % 3), v = axes.col((i + 2) % 3);
+            ImVec2 p0, p1, p2, p3;
+            if (to_screen(c + (u * 0.2 + v * 0.2) * L, &p0) && to_screen(c + (u * 0.4 + v * 0.2) * L, &p1) &&
+                to_screen(c + (u * 0.4 + v * 0.4) * L, &p2) && to_screen(c + (u * 0.2 + v * 0.4) * L, &p3)) {
+              const ImU32 col = hot == kPlaneX + i ? kHot : ((kAxisColor[i] & 0x00FFFFFF) | 0x90000000);
+              dl->AddQuadFilled(p0, p1, p2, p3, col);
+            }
+          }
+        dl->AddCircleFilled(sc2, 6, hot == kCenter ? kHot : IM_COL32(230, 230, 230, 200));
+      }
+    }
+  }
+  // 사각형 고르기
+  if (drag_ == Drag::Marquee) {
+    const ImVec2 m = ImGui::GetIO().MousePos;
+    dl->AddRectFilled(press_, m, IM_COL32(90, 150, 255, 40));
+    outline_rect(dl, press_, m, IM_COL32(120, 180, 255, 220), 1.0f);
+  }
+  // 하는 일 글
+  if (!modal_text_.empty()) text_shadowed(dl, {view_.x + 12, view_.y + view_.h - 28}, kWhite, modal_text_);
+  if (tool_ == Tool::Measure)
+    text_shadowed(dl, {view_.x + 12, view_.y + view_.h - 48}, kHot, "거리 재기: 두 점을 클릭 (Esc로 끝)");
+  if (tool_ == Tool::PivotPick)
+    text_shadowed(dl, {view_.x + 12, view_.y + view_.h - 48}, kHot, "피벗: 꼭짓점이나 표면을 클릭 (Esc로 취소)");
+  if (look_active_ && rmb_used_)
+    text_shadowed(dl, {view_.x + 12, view_.y + view_.h - 28}, kWhite,
+                  "날기 " + fmt("%.0f m/s", camera_.fly_meters_per_second()) + " (휠로 빠르기, Shift 빠르게)");
+  // 오른쪽 아래: 카메라 자리 (월드 좌표와 셀)
+  {
+    const DVec3 w = camera_.target + world_origin;
+    const CellPos c = to_cell(w.x, w.z);
+    const std::string s = std::string(camera_.ortho ? "평면도  " : "") + "셀 " + cell_key(c.cx, c.cz) + "  월드 " +
+                          fmt("%.1f", w.x) + ", " + fmt("%.1f", w.y) + ", " + fmt("%.1f", w.z);
+    const ImVec2 size = ImGui::CalcTextSize(s.c_str());
+    text_shadowed(dl, {view_.x + view_.w - size.x - 10, view_.y + view_.h - size.y - 8}, IM_COL32(220, 220, 220, 200), s);
+  }
+  dl->PopClipRect();
+}
+
+void Viewport::draw_toolbar() {
+  ImGui::SetNextWindowPos({view_.x + 8, view_.y + 8});
+  ImGui::SetNextWindowSizeConstraints({0, 0}, {std::max(200.0f, view_.w - 16), FLT_MAX});
+  ImGui::SetNextWindowBgAlpha(0.78f);
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                 ImGuiWindowFlags_NoBringToFrontOnFocus;
+  if (!ImGui::Begin("##viewtools", nullptr, flags)) {
+    ImGui::End();
+    return;
+  }
+  const Json& st = ed_.settings();
+  const float limit = std::max(200.0f, view_.w - 40);
+  float used = 0;
+  auto flow = [&](float w) {  // 다음 칸이 들어가면 같은 줄에
+    if (used > 0 && used + w < limit) ImGui::SameLine();
+    else used = 0;
+    used += w + ImGui::GetStyle().ItemSpacing.x;
+  };
+  auto set = [&](const char* key, Json v) {
+    Json a = Json::object();
+    a.set(key, std::move(v));
+    std::string error;
+    ed_.run("settings.set", a, "editor", &error);
+  };
+  auto toggle_button = [&](const char* label, bool on, const char* tip) {
+    const float w = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2;
+    flow(w);
+    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    const bool pressed = ImGui::Button(label);
+    if (on) ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+    return pressed;
+  };
+  // 기즈모 모드
+  if (toggle_button("이동", gizmo_mode_ == GizmoMode::Move, "이동 기즈모 (G: 키로 옮기기)")) gizmo_mode_ = GizmoMode::Move;
+  if (toggle_button("회전", gizmo_mode_ == GizmoMode::Rotate, "회전 기즈모 (R: 키로 돌리기)")) gizmo_mode_ = GizmoMode::Rotate;
+  if (toggle_button("크기", gizmo_mode_ == GizmoMode::Scale, "크기 기즈모 (S: 키로 키우기)")) gizmo_mode_ = GizmoMode::Scale;
+  const bool local = st.str("gizmo_space", "world") == "local";
+  if (toggle_button(local ? "축: 지역" : "축: 월드", local, "기즈모 방향: 월드 축 또는 고른 것의 축")) set("gizmo_space", local ? "world" : "local");
+  const bool each = st.str("gizmo_pivot", "median") == "individual";
+  if (toggle_button(each ? "중심: 각자" : "중심: 가운데", each, "여럿을 돌리고 키울 때: 모두의 가운데 또는 각자 피벗"))
+    set("gizmo_pivot", each ? "median" : "individual");
+  // 붙이기
+  const bool snap = st.flag("snap", false);
+  if (toggle_button("붙이기", snap, "격자에 붙이기 (끄는 동안 Ctrl을 누르면 반대로)")) set("snap", !snap);
+  auto step = [&](const char* id, const char* key, double def, const char* tip) {
+    flow(58);
+    ImGui::SetNextItemWidth(58);
+    double v = st.num(key, def);
+    if (ImGui::InputDouble(id, &v, 0, 0, "%.3g", ImGuiInputTextFlags_EnterReturnsTrue) && v > 0) set(key, v);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+  };
+  step("##snap_move", "snap_move", 1.0, "이동 격자 간격 (m)");
+  step("##snap_rotate", "snap_rotate", 15.0, "회전 간격 (도)");
+  step("##snap_scale", "snap_scale", 0.1, "크기 간격");
+  const bool surface = st.flag("snap_surface", false);
+  if (toggle_button("표면에 세우기", surface, "끌어 옮길 때 아래 표면의 기울기대로 세운다")) set("snap_surface", !surface);
+  const bool points = st.flag("snap_points", false);
+  if (toggle_button("점에 붙이기", points, "다른 물체의 꼭짓점·모서리·면 가운데에 붙인다")) set("snap_points", !points);
+  // 고르기
+  const bool group = st.str("select_mode", "object") == "group";
+  if (toggle_button(group ? "고르기: 그룹" : "고르기: 물체", group, "클릭하면 맨 위 그룹을 고를지, 안쪽 물체를 고를지"))
+    set("select_mode", group ? "object" : "group");
+  {
+    static const char* kFilters[] = {"all", "mesh", "light", "camera", "collider", "empty"};
+    static const char* kFilterNames[] = {"모두", "메시만", "광원만", "카메라만", "충돌체만", "빈 노드만"};
+    const std::string cur = st.str("pick_filter", "all");
+    int idx = 0;
+    for (int i = 0; i < 6; ++i)
+      if (cur == kFilters[i]) idx = i;
+    flow(96);
+    ImGui::SetNextItemWidth(96);
+    if (ImGui::BeginCombo("##pick", kFilterNames[idx])) {
+      for (int i = 0; i < 6; ++i)
+        if (ImGui::Selectable(kFilterNames[i], i == idx)) set("pick_filter", kFilters[i]);
+      ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("고를 수 있는 것");
+  }
+  {
+    static const char* kModes[] = {"lit", "unlit", "wireframe", "normals"};
+    static const char* kModeNames[] = {"빛", "빛 없이", "선", "법선"};
+    const int idx = render_mode();
+    flow(82);
+    ImGui::SetNextItemWidth(82);
+    if (ImGui::BeginCombo("##mode", kModeNames[idx])) {
+      for (int i = 0; i < 4; ++i)
+        if (ImGui::Selectable(kModeNames[i], i == idx)) set("view_mode", kModes[i]);
+      ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("보기 방식");
+  }
+  const bool cells = st.flag("show_cells", false);
+  if (toggle_button("셀", cells, "월드 셀 경계와 번호")) set("show_cells", !cells);
+  const bool dims = st.flag("show_dimensions", true);
+  if (toggle_button("치수", dims, "고른 것의 가로·깊이·높이")) set("show_dimensions", !dims);
+  if (toggle_button("재기", tool_ == Tool::Measure, "두 점 사이 거리 (M)")) {
+    tool_ = tool_ == Tool::Measure ? Tool::Select : Tool::Measure;
+    measure_.clear();
+  }
+  if (toggle_button("평면도", camera_.ortho, "위에서 본 평면도 (T)")) camera_.ortho = !camera_.ortho;
+  if (toggle_button("고른 것만", !isolated_.empty(), "고른 것만 보기 (Shift+H)")) {
+    std::string error;
+    ed_.run("view.isolate", Json::object(), "editor", &error);
+    if (!error.empty()) ed_.notify("info", error, "view");
+  }
+  if (toggle_button("가기…", goto_open_, "월드 좌표나 셀 번호로 가기")) goto_open_ = !goto_open_;
+  if (toggle_button("화면 저장…", shot_open_, "지금 그림을 정한 해상도로 PNG로 남긴다")) shot_open_ = !shot_open_;
+  ImGui::End();
+}
+
+void Viewport::draw_goto_popup() {
+  if (!goto_open_) return;
+  ImGui::SetNextWindowPos({view_.x + 8, view_.y + 90}, ImGuiCond_Appearing);
+  if (!ImGui::Begin("좌표로 가기", &goto_open_, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+    ImGui::End();
+    return;
+  }
+  ImGui::RadioButton("월드 좌표 x, y, z", &goto_kind_, 0);
+  ImGui::SameLine();
+  ImGui::RadioButton("셀 번호 cx, cz", &goto_kind_, 1);
+  ImGui::SetNextItemWidth(260);
+  bool go = ImGui::InputText("##goto", goto_text_, sizeof goto_text_, ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SameLine();
+  go = ImGui::Button("가기") || go;
+  if (go) {
+    std::vector<double> nums;
+    const char* p = goto_text_;
+    while (*p) {
+      char* end = nullptr;
+      const double v = std::strtod(p, &end);
+      if (end != p) {
+        nums.push_back(v);
+        p = end;
+      } else {
+        ++p;
+      }
+    }
+    Json a = Json::object();
+    Json arr = Json::array();
+    if (goto_kind_ == 1 && nums.size() >= 2) {
+      arr.push(std::floor(nums[0]));
+      arr.push(std::floor(nums[1]));
+      a.set("cell", std::move(arr));
+    } else if (goto_kind_ == 0 && nums.size() >= 2) {
+      arr.push(nums[0]);
+      arr.push(nums.size() >= 3 ? nums[1] : 0.0);
+      arr.push(nums.size() >= 3 ? nums[2] : nums[1]);
+      a.set("world", std::move(arr));
+    }
+    std::string error;
+    if (a.size() == 0) error = goto_kind_ == 1 ? "셀 번호 두 개가 필요" : "좌표 세 개(또는 x, z 두 개)가 필요";
+    else ed_.run("view.goto", a, "editor", &error);
+    if (!error.empty()) ed_.notify("warn", error, "view");
+  }
+  const DVec3 w = camera_.target + world_origin;
+  const CellPos c = to_cell(w.x, w.z);
+  ImGui::TextDisabled("지금: 월드 %.1f, %.1f, %.1f · 셀 %s", w.x, w.y, w.z, cell_key(c.cx, c.cz).c_str());
+  ImGui::End();
+}
+
+void Viewport::draw_shot_popup() {
+  if (!shot_open_) return;
+  ImGui::SetNextWindowPos({view_.x + 8, view_.y + 90}, ImGuiCond_Appearing);
+  if (!ImGui::Begin("화면 저장", &shot_open_, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+    ImGui::End();
+    return;
+  }
+  static const int kPresets[][2] = {{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+  for (auto& p : kPresets) {
+    const std::string label = std::to_string(p[0]) + "×" + std::to_string(p[1]);
+    if (ImGui::Button(label.c_str())) {
+      shot_w_ = p[0];
+      shot_h_ = p[1];
+    }
+    ImGui::SameLine();
+  }
+  if (ImGui::Button("뷰 크기")) {
+    shot_w_ = int(view_.w * ImGui::GetIO().DisplayFramebufferScale.x);
+    shot_h_ = int(view_.h * ImGui::GetIO().DisplayFramebufferScale.y);
+  }
+  ImGui::SetNextItemWidth(90);
+  ImGui::InputInt("가로", &shot_w_, 0);
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(90);
+  ImGui::InputInt("세로", &shot_h_, 0);
+  shot_w_ = std::clamp(shot_w_, 16, 8192);
+  shot_h_ = std::clamp(shot_h_, 16, 8192);
+  if (ImGui::Button("저장")) {
+    Json a = Json::object();
+    a.set("width", double(shot_w_));
+    a.set("height", double(shot_h_));
+    std::string error;
+    Json r = ed_.run("view.screenshot", a, "editor", &error);
+    if (!error.empty()) ed_.notify("warn", error, "view");
+    else ed_.notify("info", "화면을 저장함: " + r.str("path"), "view");
+  }
+  ImGui::End();
+}
+
+}  // namespace prism::ui

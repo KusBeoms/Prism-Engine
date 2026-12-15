@@ -49,6 +49,7 @@ struct Editor::Impl {
   void def(const char* name, const char* description, const char* schema, Fn fn);
   void register_builtin_components();
   void register_commands();
+  void register_transform_commands();  // editor_transform_commands.cpp: 고르기 넓히기, 변형, 피벗, 바닥
 
   // 인자의 ids가 없으면 선택을 쓴다. 없는 노드는 뺀다.
   std::vector<NodeId> ids_or_selection(const Json& a, const char* key = "ids") const;

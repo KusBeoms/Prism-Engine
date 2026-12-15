@@ -152,6 +152,7 @@ void Editor::Impl::register_builtin_components() {
       "shape":{"type":"string","enum":["box","sphere","plane","cylinder","cone"],"default":"box","title":"도형"},
       "size":{"type":"array","items":{"type":"number","exclusiveMinimum":0},"minItems":3,"maxItems":3,"default":[1,1,1],"title":"크기(m)","x-unit":"length"},
       "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[0.8,0.8,0.8],"title":"색","x-widget":"color"},
+      "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"모양 위치(피벗 기준, m)","x-unit":"length"},
       "cast_shadow":{"type":"boolean","default":true,"title":"그림자 드리우기"}
     }})J");
   add("light", "광원", "점·스포트·방향 광원", R"J({
@@ -185,7 +186,8 @@ void Editor::Impl::register_commands() {
       {"scene.duplicate", {"Ctrl+D"}},    {"scene.delete", {"Delete", "Backspace"}},
       {"scene.copy", {"Ctrl+C"}},         {"scene.paste", {"Ctrl+V"}},
       {"ui.palette", {"Ctrl+K"}},         {"ui.help", {"F1"}},
-      {"selection.clear", {"Escape"}},
+      {"selection.clear", {"Escape"}},   {"selection.all", {"Ctrl+A"}},
+      {"selection.invert", {"Ctrl+I"}},
   };
 
   // ---------------- 씬 ----------------
@@ -1276,7 +1278,7 @@ void Editor::Impl::register_commands() {
         r.set("markdown", commands_markdown(E, a.str("plugin")));
         return ok(std::move(r));
       });
-  def("settings.get", "에디터 설정: 단위, 자동 저장 간격, 카메라 속도, 툴팁, 화면 배율, 단축키",
+  def("settings.get", "에디터 설정: 단위, 자동 저장 간격, 카메라 속도, 툴팁, 화면 배율, 스냅, 기즈모, 고르기, 보기 방식, 단축키",
       R"J({"type":"object","title":"설정 보기","x-readonly":true,"x-group":"settings","additionalProperties":false,"properties":{}})J",
       [&E](const Json&) {
         Json r = Json::object();
@@ -1284,13 +1286,26 @@ void Editor::Impl::register_commands() {
         r.set("schema", Editor::settings_schema());
         return ok(std::move(r));
       });
-  def("settings.set", "에디터 설정을 바꾼다 (준 칸만). 파일이 있으면 저장한다",
-      R"J({"type":"object","title":"설정 바꾸기","x-history":false,"x-group":"settings","additionalProperties":false,
-          "properties":{"units":{"type":"string","enum":["m","cm","ft"]},
-                        "autosave_minutes":{"type":"integer","minimum":0,"maximum":120},
-                        "camera_speed":{"type":"number","minimum":0.1,"maximum":10},
-                        "show_tooltips":{"type":"boolean"},
-                        "ui_scale":{"type":"number","minimum":0.5,"maximum":3}}})J",
+  // settings.set 인자 스키마는 설정 스키마에서 만든다 (단축키는 keymap.* 명령으로, 기본값은 빼서 준 칸만 바뀌게)
+  static const std::string settings_set_schema = [] {
+    Json props = Json::object();
+    for (auto& [k, v] : Editor::settings_schema()["properties"].obj()) {
+      if (k == "keymap") continue;
+      Json p = Json::object();
+      for (auto& [pk, pv] : v.obj())
+        if (pk != "default") p.set(pk, pv);
+      props.set(k, std::move(p));
+    }
+    Json sch = Json::object();
+    sch.set("type", "object");
+    sch.set("title", "설정 바꾸기");
+    sch.set("x-history", false);
+    sch.set("x-group", "settings");
+    sch.set("additionalProperties", false);
+    sch.set("properties", std::move(props));
+    return sch.stringify();
+  }();
+  def("settings.set", "에디터 설정을 바꾼다 (준 칸만). 파일이 있으면 저장한다", settings_set_schema.c_str(),
       [&E](const Json& a) {
         for (auto& [k, v] : a.obj()) E.settings_.set(k, v);
         std::string error;
@@ -1299,6 +1314,7 @@ void Editor::Impl::register_commands() {
         r.set("settings", E.settings_);
         return ok(std::move(r));
       });
+  register_transform_commands();
 }
 
 // ---------------- 도움말 글 ----------------

@@ -1,6 +1,6 @@
 // 웹 뷰어: 브라우저 캔버스(#canvas)에 창 뷰어와 같은 도시와 에디터 화면(ImGui 패널)을 WebGPU로 그린다.
-//   3D 뷰에서 왼쪽 끌기: 돌리기, 오른쪽(또는 가운데) 끌기: 옮기기, 휠: 확대·축소, F: 처음 자리.
-//   패널 위의 마우스·키보드는 에디터가 받는다. 맥의 Cmd는 Ctrl로 넣는다.
+//   3D 뷰 조작(고르기·기즈모·카메라)은 창 뷰어와 같은 코드(ui::Viewport)가 한다. 조작 표는 README.
+//   맥의 Cmd는 Ctrl로 넣는다. 화면 저장은 PNG 내려받기로 끝난다.
 // 카메라 명령(viewer.camera.*, viewer.stats)은 prism_command_call로 JS에 내보낸다.
 // TS 에디터와 MCP는 editor/native-bridge.ts로 그 명령을 부른다.
 // 검사: 페이지가 --check 인자를 주면 30프레임 뒤 마지막 그림을 읽어 prism_check_result()에 JSON을 낸다.
@@ -38,7 +38,6 @@ struct App {
   prism::scene::CityRenderer city;
   prism::scene::RenderTargets targets;
   std::unique_ptr<prism::viewer::EditorView> view;
-  bool camera_drag = false;  // 3D 뷰에서 시작한 끌기만 카메라가 받는다
   double last_ms = 0;
   float dpr = 1.0f;
   uint32_t validation_errors = 0;
@@ -132,7 +131,7 @@ EM_BOOL frame(double, void*) {
   a.editor.view().frame_ms = double(dt) * 1000.0;
   a.dpr = float(dpr);
   a.view->begin_frame(float(css_w), float(css_h), float(dpr), dt);
-  a.city.draw(*a.device, a.targets.color, a.targets.depth, a.targets.width, a.targets.height, a.state.orbit.camera());
+  a.view->draw_scene(a.targets);
   if (!a.view->render(a.targets.color)) {
     std::fprintf(stderr, "UI 그리기 실패: %s\n", a.view->error().c_str());
     a.stopped = true;
@@ -155,6 +154,21 @@ EM_BOOL frame(double, void*) {
   }
   return EM_TRUE;
 }
+
+// MEMFS의 파일을 브라우저 내려받기로 넘긴다 (화면 저장 PNG)
+EM_JS(void, download_file, (const char* path_ptr), {
+  const path = UTF8ToString(path_ptr);
+  const data = FS.readFile(path);
+  const blob = new Blob([data], {type : 'image/png'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = path.split('/').pop();
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
 // KeyboardEvent.code → ImGuiKey (자판 배치와 상관없는 물리 키)
 ImGuiKey key_of(const char* code) {
@@ -202,33 +216,25 @@ bool single_utf8_char(const char* s) {
 int imgui_button(unsigned short b) { return b == 0 ? 0 : b == 2 ? 1 : b == 1 ? 2 : -1; }
 
 EM_BOOL on_mouse_move(int, const EmscriptenMouseEvent* e, void*) {
-  App& a = *g_app;
   ImGui::GetIO().AddMousePosEvent(float(e->clientX), float(e->clientY));
-  if (!a.camera_drag) return EM_FALSE;
-  if (e->buttons & 1) a.state.orbit.orbit(double(e->movementX), double(e->movementY));
-  else if (e->buttons & (2 | 4)) a.state.orbit.pan(double(e->movementX), double(e->movementY), a.state.height ? double(a.state.height) / a.dpr : 1.0);
-  return EM_TRUE;
+  return EM_FALSE;
 }
 
 EM_BOOL on_mouse_button(int type, const EmscriptenMouseEvent* e, void*) {
-  App& a = *g_app;
   ImGuiIO& io = ImGui::GetIO();
   io.AddMousePosEvent(float(e->clientX), float(e->clientY));
   mods_of(e->ctrlKey, e->shiftKey, e->altKey, e->metaKey);
   const bool down = type == EMSCRIPTEN_EVENT_MOUSEDOWN;
-  if (down && !a.view->wants_mouse()) a.camera_drag = true;
   if (const int b = imgui_button(e->button); b >= 0) io.AddMouseButtonEvent(b, down);
-  if (!down && e->buttons == 0) a.camera_drag = false;
   return EM_TRUE;
 }
 
 EM_BOOL on_wheel(int, const EmscriptenWheelEvent* e, void*) {
-  App& a = *g_app;
   // 픽셀 단위면 100픽셀을 한 눈금으로 친다. 아래로 굴리면 멀어진다.
   const double steps = e->deltaMode == DOM_DELTA_PIXEL ? e->deltaY / 100.0 : e->deltaY;
   const double side = e->deltaMode == DOM_DELTA_PIXEL ? e->deltaX / 100.0 : e->deltaX;
-  if (a.view->wants_mouse()) ImGui::GetIO().AddMouseWheelEvent(float(-side), float(-steps));
-  else a.state.orbit.zoom(-steps);
+  mods_of(e->mouse.ctrlKey, e->mouse.shiftKey, e->mouse.altKey, e->mouse.metaKey);
+  ImGui::GetIO().AddMouseWheelEvent(float(-side), float(-steps));
   return EM_TRUE;
 }
 
@@ -245,7 +251,6 @@ bool browser_key(const EmscriptenKeyboardEvent* e) {
 }
 
 EM_BOOL on_key(int type, const EmscriptenKeyboardEvent* e, void*) {
-  App& a = *g_app;
   ImGuiIO& io = ImGui::GetIO();
   const bool down = type == EMSCRIPTEN_EVENT_KEYDOWN;
   mods_of(e->ctrlKey, e->shiftKey, e->altKey, e->metaKey);
@@ -254,10 +259,6 @@ EM_BOOL on_key(int type, const EmscriptenKeyboardEvent* e, void*) {
     // 글자: key가 글자 하나(여러 바이트 UTF-8 포함)면 넣는다. Ctrl·Cmd와 함께면 단축키라 넣지 않는다.
     const bool one_char = single_utf8_char(e->key);
     if (one_char && !e->ctrlKey && !e->metaKey) io.AddInputCharactersUTF8(e->key);
-    // F: 카메라 처음 자리. 글자 칸에 있거나 키맵이 F를 쓰면 에디터에 맡긴다.
-    if (std::strcmp(e->code, "KeyF") == 0 && !e->ctrlKey && !e->metaKey && !e->altKey && !a.view->wants_text() &&
-        a.editor.command_for_key("F").empty())
-      a.state.orbit = prism::scene::OrbitCamera{};
   }
   return browser_key(e) ? EM_FALSE : EM_TRUE;
 }
@@ -298,10 +299,11 @@ int main(int argc, char** argv) {
         std::printf("도시: 삼각형 %zu개, 건물 %d, 소품 %d, 나무 %d\n", a.city.mesh().triangles.size() / 3,
                     a.city.mesh().buildings, a.city.mesh().props, a.city.mesh().trees);
         a.view = std::make_unique<viewer::EditorView>();
-        if (!a.view->init(*a.device, a.editor, &error)) {
+        if (!a.view->init(*a.device, a.editor, a.state.orbit, scene::kCityBase, a.city, &error)) {
           finish("에디터 화면 준비 실패: " + error, 0);
           return;
         }
+        a.view->on_saved = [](const std::string& path) { download_file(path.c_str()); };
         std::printf("UI 글꼴: %s\n", a.view->font().empty() ? "(기본 글꼴, 한글 없음)" : a.view->font().c_str());
         emscripten_set_mousemove_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, on_mouse_move);
         emscripten_set_mousedown_callback(kCanvas, nullptr, EM_TRUE, on_mouse_button);
