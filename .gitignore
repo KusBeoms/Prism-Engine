@@ -6,3 +6,6 @@ bench-results/
 dist-demo/
 test-results/
 playwright-report/
+
+# C++ 빌드 결과
+/build/
