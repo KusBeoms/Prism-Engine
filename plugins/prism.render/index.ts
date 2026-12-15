@@ -11,7 +11,7 @@ export const manifest: PluginManifest = {
   version: '0.1.0',
   engineApi: '^1.0.0',
   description: '렌더 경로(classic, pbr)와 품질 프로필별 효과 묶음',
-  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0'},
+  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0'},
   components: [],
   systems: [{name: 'render.boot', phase: 'late', reads: [], writes: []}],
   topics: {publishes: [], subscribes: []},
@@ -26,6 +26,8 @@ export type RenderPath = typeof RENDER_PATHS[number];
 
 export interface Tier {
   hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean;
+  /** 밤 조명(빛나는 메시에서 뽑은 점광원) 최대 수. 0이면 끈다 */
+  nightLights: number;
 }
 
 /**
@@ -33,9 +35,9 @@ export interface Tier {
  * 하늘 돔은 아직 낮 하늘이 희게 나와서 묶음에서 뺐다(3단계 하늘 모델에서 다시 넣는다). 따로 켜려면 env.set {dome: true}.
  */
 export function tierFor(path: RenderPath, profile: Profile): Tier {
-  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true};
-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: false, fxaa: true};
-  return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: true, fxaa: false};
+  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, nightLights: 0};
+  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: false, fxaa: true, nightLights: 256};
+  return {hdr: true, prismMaterial: true, ibl: true, sky: false, taa: true, fxaa: false, nightLights: 1024};
 }
 
 export const plugin = definePlugin({
@@ -55,6 +57,8 @@ export const plugin = definePlugin({
       run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa});
       run('material.apply', {on: t.prismMaterial});
       run('env.set', {on: t.ibl, dome: t.sky});
+      if (t.nightLights > 0) run('lights.fromGlow', {maxLights: t.nightLights});
+      else run('lights.clear', {});
       path = p;
       applied = {path: p, profile: Q.profile};
       return t;
@@ -81,7 +85,7 @@ export const plugin = definePlugin({
     });
     ctx.addCommand({
       name: 'render.setPath', title: '렌더 경로 바꾸기',
-      description: 'classic: 예전 화면. pbr: 엔진 BRDF 재질, HDR 후처리, 환경광, (desktop이면) TAA. 품질 프로필이 power면 pbr도 classic처럼 가볍게 돈다. 되돌리기 한 번에 묶음 전체가 돌아간다.',
+      description: 'classic: 예전 화면. pbr: 엔진 BRDF 재질, HDR 후처리, 환경광, 밤 조명, (desktop이면) TAA. 품질 프로필이 power면 pbr도 classic처럼 가볍게 돈다. 되돌리기 한 번에 묶음 전체가 돌아간다.',
       schema: {type: 'object', additionalProperties: false, required: ['path'], properties: {path: {type: 'string', enum: [...RENDER_PATHS], title: '경로'}}},
       run({path: next}: {path: RenderPath}) {
         const prevPath = path, prevApplied = applied;

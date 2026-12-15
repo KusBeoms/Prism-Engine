@@ -1,0 +1,43 @@
+{
+  "name": "prism.lights",
+  "version": "0.1.0",
+  "engineApi": "^1.0.0",
+  "description": "밤 조명: 월드 격자로 묶은 점광원 수백~천 개(가로등, 창문), 빛나는 메시에서 자동 배치, 시간대 따라 켜기",
+  "dependsOn": {},
+  "components": [],
+  "systems": [
+    {
+      "name": "lights.update",
+      "phase": "late",
+      "reads": [],
+      "writes": []
+    }
+  ],
+  "topics": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "services": {
+    "provides": [],
+    "uses": []
+  },
+  "commands": [
+    "lights.status",
+    "lights.list",
+    "lights.add",
+    "lights.clear",
+    "lights.fromGlow",
+    "lights.setNight"
+  ],
+  "editorPanels": [
+    "lights.panel"
+  ],
+  "mcpTools": [
+    "lights_status",
+    "lights_list",
+    "lights_add",
+    "lights_clear",
+    "lights_fromGlow",
+    "lights_setNight"
+  ]
+}
