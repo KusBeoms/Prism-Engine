@@ -1,0 +1,869 @@
+From ffc0fb1f89dacfa36b61d749e325b4bb2b30d206 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 04:11:25 +0000
+Subject: [PATCH 8/9] =?UTF-8?q?feat:=20SH=20=ED=94=84=EB=A1=9C=EB=B8=8C=20?=
+ =?UTF-8?q?GI(4=EB=8B=A8=EA=B3=84=201:=20=EA=B2=A9=EC=9E=90=20=ED=94=84?=
+ =?UTF-8?q?=EB=A1=9C=EB=B8=8C=20=EA=B5=BD=EA=B8=B0,=202=EC=B0=A8=20SH=20?=
+ =?UTF-8?q?=EC=A1=B0=EB=8F=84,=20=EC=82=BC=EC=84=A0=ED=98=95=20=EC=A3=BC?=
+ =?UTF-8?q?=EB=B3=80=EA=B4=91)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                        |   5 +
+ gfx/gi/bake.ts                   | 164 +++++++++++++++++++++++++++++++
+ gfx/gi/probes.ts                 | 154 +++++++++++++++++++++++++++++
+ gfx/prism-material.ts            |  18 +++-
+ plugins/index.ts                 |   3 +-
+ plugins/prism.gi/index.ts        | 106 ++++++++++++++++++++
+ plugins/prism.gi/plugin.json     |  39 ++++++++
+ plugins/prism.material/index.ts  |   2 +-
+ plugins/prism.render/index.ts    |  11 ++-
+ plugins/prism.render/plugin.json |   3 +-
+ tests/browser/gi.spec.mjs        |  41 ++++++++
+ tests/gfx/gi.test.mjs            | 105 ++++++++++++++++++++
+ tests/render-path.test.mjs       |   2 +
+ 13 files changed, 643 insertions(+), 10 deletions(-)
+ create mode 100644 gfx/gi/bake.ts
+ create mode 100644 gfx/gi/probes.ts
+ create mode 100644 plugins/prism.gi/index.ts
+ create mode 100644 plugins/prism.gi/plugin.json
+ create mode 100644 tests/browser/gi.spec.mjs
+ create mode 100644 tests/gfx/gi.test.mjs
+
+diff --git a/README.md b/README.md
+index 32394fd..fbebb5f 100644
+--- a/README.md
++++ b/README.md
+@@ -59,6 +59,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ | prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시) |
+ | prism.fog | `fog_get`, `fog_set`(볼륨 안개 밀도·높이·산란 색·해 쪽 몰림·밤 조명 산란) |
+ | prism.stream | `stream_get`, `stream_set`(시험장 둘레 도시 스트리밍: 칸 크기·상세/대리 반경·버리기 여유·대리 타일·프레임당 짓기·가림 컬링·가리개 수·시드) |
++| prism.gi | `gi_get`, `gi_set`(SH 프로브 GI: 격자 첫 점·수·간격·프레임당 굽기·면 해상도·조도 배율·법선 밀기·자동 다시 굽기), `gi_bake` |
+ | prism.glass | `glass_get`, `glass_set`(유리 뒤 방 속: 방 크기·층 높이·밤에 불 켜진 방 비율·방 밝기·낮 하늘빛·유리 색) |
+ | prism.env | `env_get`, `env_set`(하늘 모델 analytic·atmosphere, 대기 값 포함), `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
+ | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+@@ -100,6 +101,10 @@ HDR 경로에서 `?vfog=1`이나 `fog_set {on: true}`로 켠다. 반 해상도
+ 
+ `stream_get`이 상세·대리 수, 메시·삼각형 수, 짓기 시간, 가림 컬링 통계(가리개·시험·가려짐, ms)를 준다.
+ 
++## 렌더링: SH 프로브 GI
++
++`?gi=1`이나 `gi_set {on: true}`로 켠다(아직 기본은 꺼짐: 굽는 동안 프로브마다 장면을 6번 그리므로 프레임이 무거워진다). 시험장 위에 프로브 격자(기본 14×4×14, 20m·7m 간격)를 깔고, 프레임마다 `bakePerFrame`개씩 프로브 자리에서 둘레 장면을 큐브 6면(면마다 `faceSize`², float 아틀라스 한 장)으로 그려 한 번에 읽고, 입체각 무게로 2차 SH(9계수)에 담아 코사인 합성곱한 조도로 저장한다. PrismMaterial은 하늘 SH 대신 가까운 프로브 8개를 삼선형으로(법선 쪽 프로브에 무게를 더 줘서) 섞어 확산 주변광으로 쓰고, 하늘보다 어두운 만큼 반사 환경광도 줄인다: 골목과 건물 아래는 어두워지고, 해 받은 벽의 색이 바닥으로 번진다. 프로브를 그릴 때 이미 GI가 켜진 재질을 쓰므로 다시 구울수록 여러 번 튕긴 빛이 쌓인다. 해·하늘·밤 조명이 바뀌거나 장면에 메시가 들어오면 다시 굽는다(`autoRebake`). 굽는 동안에도 처음 값(하늘 SH)에서 자연스럽게 바뀐다. 디버그 보기 `ambient`(`material_debugView`)로 주변광만 볼 수 있다. WebGL2에서 float 렌더 타깃(`EXT_color_buffer_float`)이 없으면 굽지 않고 `gi_get`의 `error`에 적는다.
++
+ ## 렌더링: 유리와 방 속
+ 
+ `?glass=1`이나 `glass_set {on: true}`로 켠다(pbr 경로는 데스크톱·모바일 모두 켠다). 팔레트 `glass` 칸은 확산 대신 프레넬 반사(직접광·환경광·SSR) + (1 − 프레넬) × 유리 뒤 방의 빛으로 그린다. 방은 월드 축 격자(`roomSize` × `roomHeight`)라 UV가 없는 합친 메시에도 된다: 시선이 유리에서 방 칸을 나가는 면(바닥·천장·벽)을 찾아 칠하고, 낮에는 하늘 조도의 `daylight`만큼, 밤에는 방마다 해시로 `litFraction`만큼 불을 켠다(밤 배율은 밤 조명과 같다). 시험장과 도시의 창문은 빛나는 Basic 재질 메시라서, 켜져 있는 동안 창용 PrismMaterial로 바꿔 둔다: 유리 색 창은 방 속, 불 켜진 창 색(`amber`)은 늘 불 켜진 방, 가로등 머리 같은 나머지는 예전처럼 빛나는 정점색(`glowBoost`)이다. 끄면 원래 재질로 돌아가고, `lights_fromGlow`는 바뀐 창 메시에서도 그대로 점광원을 뽑는다. 방은 평면 칸이라 가구·커튼은 없고, 창 크기와 방 격자가 맞지 않으면 한 창에 방 경계가 보일 수 있다.
+diff --git a/gfx/gi/bake.ts b/gfx/gi/bake.ts
+new file mode 100644
+index 0000000..e64f72d
+--- /dev/null
++++ b/gfx/gi/bake.ts
+@@ -0,0 +1,164 @@
++// SH 프로브 굽기: 프레임마다 프로브 몇 개를 큐브 6면(아틀라스 한 장에 칸으로)으로 찍고, 한 번에 읽어 SH로 줄인다.
++// 읽기(readPixels)는 프레임당 한 번이라 GPU 대기도 한 번이다. 결과는 float 데이터 텍스처(프로브마다 9텍셀)에 둔다.
++// 처음에는 모든 프로브를 환경 SH로 채워 두어, 굽는 동안에도 검지 않고 자연스럽게 바뀐다.
++import {three} from '../three-compat.js';
++import {csmUniforms} from '../shadows/csm.js';
++import {envState} from '../ibl/environment.js';
++import {cubeToIrradianceSH, defaultGi, FACES, probeCount, probePosition, texelIndex, textureSize, type GiSettings} from './probes.js';
++
++interface GiRuntime {
++  settings: GiSettings;
++  data: Float64Array;
++  cursor: number;
++  /** 이번 굽기 차례에서 끝낸 프로브 수 */
++  baked: number;
++  /** 다 구운 횟수 */
++  passes: number;
++  lastMs: number;
++  totalMs: number;
++  error: string | null;
++  version: number;
++}
++const state: GiRuntime = {settings: defaultGi(), data: new Float64Array(0), cursor: 0, baked: 0, passes: 0, lastMs: 0, totalMs: 0, error: null, version: 0};
++export const giState = (): Readonly<GiRuntime> => state;
++
++let uniforms: Record<string, {value: any}> | null = null, texture: any = null, texData: Float32Array | null = null;
++let target: any = null, cam: any = null, pixels: Float32Array | null = null;
++
++/** PrismMaterial이 그대로 붙여 쓰는 uniform */
++export function giUniforms(): Record<string, {value: any}> {
++  if (!uniforms) {
++    const T = three();
++    uniforms = {uGiProbes: {value: null}, uGiOrigin: {value: new T.Vector4()}, uGiSpacing: {value: new T.Vector4(1, 1, 1, 1)}, uGiCounts: {value: new T.Vector4(1, 1, 1, 0)}};
++    syncUniforms();
++  }
++  return uniforms;
++}
++
++function syncUniforms() {
++  if (!uniforms) return;
++  const s = state.settings;
++  uniforms.uGiOrigin.value.set(s.origin[0], s.origin[1], s.origin[2], s.on && texture ? 1 : 0);
++  uniforms.uGiSpacing.value.set(s.spacing[0], s.spacing[1], s.spacing[2], s.intensity);
++  uniforms.uGiCounts.value.set(s.counts[0], s.counts[1], s.counts[2], s.normalBias);
++  uniforms.uGiProbes.value = texture;
++}
++
++const sameGrid = (a: GiSettings, b: GiSettings) => a.counts.join() === b.counts.join() && a.origin.join() === b.origin.join() && a.spacing.join() === b.spacing.join();
++
++/** 설정을 바꾼다. 격자가 바뀌면 데이터를 새로 잡고 처음부터 굽는다. */
++export function setGi(next: Partial<GiSettings>): void {
++  const prev = state.settings;
++  state.settings = {...prev, ...next};
++  if (!sameGrid(prev, state.settings) || state.data.length !== probeCount(state.settings) * 27) {
++    if (texture) {texture.dispose(); texture = null;}
++    state.data = new Float64Array(0);
++    restart();
++  }
++  state.version++;
++  syncUniforms();
++}
++
++/** 처음부터 다시 굽는다(데이터는 남겨 바뀌는 동안 이어진다). */
++export function restart(): void {state.cursor = 0; state.baked = 0;}
++
++export function resetGi(): void {
++  if (texture) texture.dispose();
++  if (target) target.dispose();
++  texture = null; target = null; texData = null; pixels = null; cam = null;
++  state.settings = defaultGi(); state.data = new Float64Array(0); state.cursor = 0; state.baked = 0; state.passes = 0;
++  state.lastMs = 0; state.totalMs = 0; state.error = null; state.version++;
++  if (uniforms) {uniforms.uGiProbes.value = null; uniforms.uGiOrigin.value.w = 0;}
++}
++
++function ensureData() {
++  const s = state.settings, n = probeCount(s), T = three();
++  if (state.data.length === n * 27 && texture) return;
++  state.data = new Float64Array(n * 27);
++  // 처음 값: 환경 SH(하늘만, 가림 없음)
++  const e = envState(), k = e.on && e.sky ? e.intensity : 0;
++  for (let i = 0; i < n; i++) for (let j = 0; j < 27; j++) state.data[i * 27 + j] = (e.sh[j] ?? 0) * k;
++  const [w, h] = textureSize(s);
++  texData = new Float32Array(w * h * 4);
++  for (let i = 0; i < n; i++) writeTexels(i);
++  texture = new T.DataTexture(texData, w, h, T.RGBAFormat, T.FloatType);
++  texture.minFilter = texture.magFilter = T.NearestFilter;
++  texture.needsUpdate = true;
++  syncUniforms();
++}
++
++function writeTexels(i: number) {
++  const s = state.settings;
++  for (let k = 0; k < 9; k++) {
++    const t = texelIndex(i, k, s) * 4;
++    texData![t] = state.data[i * 27 + k * 3]; texData![t + 1] = state.data[i * 27 + k * 3 + 1]; texData![t + 2] = state.data[i * 27 + k * 3 + 2]; texData![t + 3] = 1;
++  }
++}
++
++/** 프로브를 최대 count개 굽는다. 구운 수를 돌려준다. 한 차례가 끝나면 passes가 오른다. */
++export function bakeSome(renderer: any, scene: any, count = state.settings.bakePerFrame): number {
++  const s = state.settings;
++  if (!s.on || !renderer || !scene) return 0;
++  const T = three();
++  if (!renderer.capabilities?.isWebGL2 && !renderer.extensions?.has?.('OES_texture_float')) {state.error = 'float 텍스처가 없다'; return 0;}
++  if (renderer.capabilities?.isWebGL2 && !renderer.extensions?.has?.('EXT_color_buffer_float')) {state.error = 'float 렌더 타깃(EXT_color_buffer_float)이 없다'; return 0;}
++  ensureData();
++  const n = probeCount(s), m = Math.min(count, n), fs = s.faceSize, W = fs * 6, H = fs * m;
++  if (!target || target.width !== W || target.height < H) {
++    target?.dispose();
++    target = new T.WebGLRenderTarget(W, fs * Math.max(m, s.bakePerFrame), {minFilter: T.NearestFilter, magFilter: T.NearestFilter, format: T.RGBAFormat, type: T.FloatType, depthBuffer: true, generateMipmaps: false});
++    pixels = null;
++  }
++  if (!cam) cam = new T.PerspectiveCamera(90, 1, 0.05, 4000);
++  if (!pixels || pixels.length !== target.width * target.height * 4) pixels = new Float32Array(target.width * target.height * 4);
++  const t0 = performance.now();
++  const csm = csmUniforms(), csmOn = csm.uCsmInfo.value.w;
++  csm.uCsmInfo.value.w = 0; // 캐스케이드는 본 카메라에 맞춘 것이라 프로브 시점에는 맞지 않는다
++  const prevTarget = renderer.getRenderTarget(), prevAuto = renderer.autoClear;
++  renderer.autoClear = true;
++  const ids: number[] = [];
++  try {
++    renderer.setRenderTarget(target);
++    for (let j = 0; j < m; j++) {
++      const i = (state.cursor + j) % n, p = probePosition(i, s);
++      ids.push(i);
++      for (let f = 0; f < 6; f++) {
++        target.viewport.set(f * fs, j * fs, fs, fs);
++        target.scissor.set(f * fs, j * fs, fs, fs);
++        target.scissorTest = true;
++        renderer.setRenderTarget(target);
++        const {dir, up} = FACES[f];
++        cam.position.set(p[0], p[1], p[2]);
++        cam.up.set(up[0], up[1], up[2]);
++        cam.lookAt(p[0] + dir[0], p[1] + dir[1], p[2] + dir[2]);
++        cam.updateMatrixWorld();
++        renderer.render(scene, cam);
++      }
++    }
++    renderer.readRenderTargetPixels(target, 0, 0, W, H, pixels);
++  } finally {
++    target.scissorTest = false;
++    target.viewport.set(0, 0, target.width, target.height);
++    renderer.setRenderTarget(prevTarget);
++    renderer.autoClear = prevAuto;
++    csm.uCsmInfo.value.w = csmOn;
++  }
++  const px = pixels!;
++  ids.forEach((i, j) => {
++    const sh = cubeToIrradianceSH(fs, (f, x, y) => {
++      const o = (((j * fs + y) * W) + f * fs + x) * 4;
++      return [px[o], px[o + 1], px[o + 2]];
++    });
++    for (let k = 0; k < 27; k++) state.data[i * 27 + k] = Number.isFinite(sh[k]) ? sh[k] : 0;
++    writeTexels(i);
++  });
++  texture.needsUpdate = true;
++  state.cursor = (state.cursor + m) % n;
++  state.baked += m;
++  if (state.baked >= n) {state.baked = 0; state.passes++;}
++  state.lastMs = performance.now() - t0;
++  state.totalMs += state.lastMs;
++  state.error = null;
++  syncUniforms();
++  return m;
++}
+diff --git a/gfx/gi/probes.ts b/gfx/gi/probes.ts
+new file mode 100644
+index 0000000..67d49dd
+--- /dev/null
++++ b/gfx/gi/probes.ts
+@@ -0,0 +1,154 @@
++// SH 프로브 GI(조도 볼륨): 격자 점마다 둘레 장면(하늘 + 해·점광원에 비친 건물·바닥)을 큐브 6면으로 찍어
++// 2차 SH(9계수)로 줄이고 코사인 합성곱한 조도를 저장한다. PrismMaterial은 환경 SH 대신 가까운 프로브 8개를
++// 삼선형으로 섞어 쓴다: 골목은 하늘이 가려 어두워지고(차폐), 햇빛 받은 벽의 색이 바닥으로 번진다(한 번 튕김).
++// 프로브를 찍을 때 이미 프로브 GI가 켜진 재질로 그리므로 다시 구울수록 여러 번 튕긴 빛이 쌓인다.
++// 이 파일은 three 없이 계산만 한다(시험이 같은 식을 쓴다).
++import {irradianceSH, shBasis} from '../ibl/sh.js';
++
++export type Vec3 = [number, number, number];
++
++export interface GiSettings {
++  on: boolean;
++  /** 격자 첫 점(world) */
++  origin: Vec3;
++  /** 축마다 프로브 수 */
++  counts: [number, number, number];
++  /** 축마다 간격(m) */
++  spacing: Vec3;
++  /** 프레임마다 구울 프로브 수 */
++  bakePerFrame: number;
++  /** 큐브 한 면 해상도 */
++  faceSize: number;
++  /** 조도 배율 */
++  intensity: number;
++  /** 법선 쪽으로 미는 거리(m): 벽 속 프로브가 새는 것을 줄인다 */
++  normalBias: number;
++  /** 해·하늘·조명이 바뀌면 저절로 다시 굽는다 */
++  autoRebake: boolean;
++}
++
++export const defaultGi = (): GiSettings => ({
++  on: false, origin: [-130, 1.5, -130], counts: [14, 4, 14], spacing: [20, 7, 20],
++  bakePerFrame: 8, faceSize: 16, intensity: 1, normalBias: 0.5, autoRebake: true,
++});
++
++export const probeCount = (s: GiSettings) => s.counts[0] * s.counts[1] * s.counts[2];
++
++/** 프로브 번호 ↔ 격자 칸 (x가 가장 빨리 돈다) */
++export function probeCoord(i: number, s: GiSettings): [number, number, number] {
++  const [nx, ny] = s.counts;
++  return [i % nx, Math.floor(i / nx) % ny, Math.floor(i / (nx * ny))];
++}
++export function probePosition(i: number, s: GiSettings): Vec3 {
++  const c = probeCoord(i, s);
++  return [s.origin[0] + c[0] * s.spacing[0], s.origin[1] + c[1] * s.spacing[1], s.origin[2] + c[2] * s.spacing[2]];
++}
++
++/** 데이터 텍스처 크기: 가로 9×nx(계수마다 한 텍셀), 세로 ny×nz */
++export const textureSize = (s: GiSettings): [number, number] => [9 * s.counts[0], s.counts[1] * s.counts[2]];
++/** 프로브 i의 계수 k 텍셀 번호 */
++export function texelIndex(i: number, k: number, s: GiSettings): number {
++  const [x, y, z] = probeCoord(i, s), [w] = textureSize(s);
++  return (z * s.counts[1] + y) * w + x * 9 + k;
++}
++
++/** 면 f(+x, −x, +y, −y, +z, −z)의 텍셀 (u, v)(0..1, 아래에서 위) 방향. bake.ts의 카메라와 같은 기저다. */
++export const FACES: {dir: Vec3; up: Vec3}[] = [
++  {dir: [1, 0, 0], up: [0, 1, 0]}, {dir: [-1, 0, 0], up: [0, 1, 0]},
++  {dir: [0, 1, 0], up: [0, 0, 1]}, {dir: [0, -1, 0], up: [0, 0, -1]},
++  {dir: [0, 0, 1], up: [0, 1, 0]}, {dir: [0, 0, -1], up: [0, 1, 0]},
++];
++const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
++/** lookAt 카메라 기저: 오른쪽 = 앞 × 위 */
++export function faceDirection(f: number, u: number, v: number): Vec3 {
++  const {dir, up} = FACES[f], right = cross(dir, up), x = u * 2 - 1, y = v * 2 - 1;
++  const d: Vec3 = [dir[0] + right[0] * x + up[0] * y, dir[1] + right[1] * x + up[1] * y, dir[2] + right[2] * x + up[2] * y];
++  const l = Math.hypot(...d);
++  return [d[0] / l, d[1] / l, d[2] / l];
++}
++
++/**
++ * 큐브 6면 픽셀(RGBA float, 한 면 size×size, 아래 줄부터)을 조도 SH(27개)로. 텍셀마다 입체각으로 무게를 준다.
++ * read(f, px, py) → [r, g, b]
++ */
++export function cubeToIrradianceSH(size: number, read: (f: number, px: number, py: number) => Vec3): Float64Array {
++  const sh = new Float64Array(27), b = new Float64Array(9);
++  let total = 0;
++  for (let f = 0; f < 6; f++) for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
++    const u = (px + 0.5) / size, v = (py + 0.5) / size, x = u * 2 - 1, y = v * 2 - 1;
++    const w = (4 / (size * size)) / Math.pow(x * x + y * y + 1, 1.5);
++    total += w;
++    const L = read(f, px, py);
++    shBasis(faceDirection(f, u, v), b);
++    for (let k = 0; k < 9; k++) {sh[k * 3] += L[0] * b[k] * w; sh[k * 3 + 1] += L[1] * b[k] * w; sh[k * 3 + 2] += L[2] * b[k] * w;}
++  }
++  // 이산 입체각 합을 정확히 4π로 맞춘다
++  const k = (4 * Math.PI) / total;
++  for (let i = 0; i < 27; i++) sh[i] *= k;
++  return irradianceSH(sh);
++}
++
++/** 셰이더와 같은 식(시험용): 조도 SH 데이터(프로브마다 27개)에서 위치 p, 법선 n의 조도 */
++export function sampleProbes(s: GiSettings, data: Float64Array, p: Vec3, n: Vec3): Vec3 | null {
++  const q = [p[0] + n[0] * s.normalBias, p[1] + n[1] * s.normalBias, p[2] + n[2] * s.normalBias];
++  const g = [0, 1, 2].map(a => (q[a] - s.origin[a]) / s.spacing[a]);
++  if (g.some((v, a) => v < 0 || v > s.counts[a] - 1)) return null;
++  const base = g.map((v, a) => Math.min(Math.floor(v), s.counts[a] - 2 < 0 ? 0 : s.counts[a] - 2));
++  const out: Vec3 = [0, 0, 0], b = shBasis(n);
++  let sum = 0;
++  for (let c = 0; c < 8; c++) {
++    const o = [c & 1, (c >> 1) & 1, (c >> 2) & 1], idx = o.map((v, a) => Math.min(base[a] + v, s.counts[a] - 1));
++    let w = 1;
++    for (let a = 0; a < 3; a++) {const t = g[a] - base[a]; w *= o[a] ? t : 1 - t;}
++    const pp = idx.map((v, a) => s.origin[a] + v * s.spacing[a]), dv = pp.map((v, a) => v - q[a]), l = Math.hypot(...dv) || 1;
++    const facing = (dv[0] * n[0] + dv[1] * n[1] + dv[2] * n[2]) / l;
++    w *= ((facing + 1) / 2) ** 2 + 0.2;
++    const i = idx[0] + idx[1] * s.counts[0] + idx[2] * s.counts[0] * s.counts[1];
++    for (let k = 0; k < 9; k++) for (let ch = 0; ch < 3; ch++) out[ch] += w * data[i * 27 + k * 3 + ch] * b[k];
++    sum += w;
++  }
++  return out.map(v => v / sum) as Vec3;
++}
++
++export const GI_GLSL = /* glsl */ `
++uniform sampler2D uGiProbes;
++uniform vec4 uGiOrigin;   // 첫 점, 켜짐
++uniform vec4 uGiSpacing;  // 간격, 배율
++uniform vec4 uGiCounts;   // 수, 법선 밀기
++vec3 prismGiCoef(vec3 idx, int k) {
++  vec2 tex = vec2(9.0 * uGiCounts.x, uGiCounts.y * uGiCounts.z);
++  vec2 t = vec2(idx.x * 9.0 + float(k) + 0.5, idx.z * uGiCounts.y + idx.y + 0.5) / tex;
++  return texture2D(uGiProbes, t).rgb;
++}
++// 볼륨 밖이면 false. 안이면 irr에 조도(배율 곱함)를 적는다.
++bool prismProbeIrradiance(vec3 wp, vec3 n, out vec3 irr) {
++  irr = vec3(0.0);
++  if (uGiOrigin.w < 0.5) return false;
++  vec3 q = wp + n * uGiCounts.w;
++  vec3 g = (q - uGiOrigin.xyz) / uGiSpacing.xyz;
++  vec3 cmax = uGiCounts.xyz - 1.0;
++  if (any(lessThan(g, vec3(0.0))) || any(greaterThan(g, cmax))) return false;
++  vec3 base = min(floor(g), max(cmax - 1.0, vec3(0.0)));
++  float b[9];
++  b[0] = 0.282095; b[1] = 0.488603 * n.y; b[2] = 0.488603 * n.z; b[3] = 0.488603 * n.x;
++  b[4] = 1.092548 * n.x * n.y; b[5] = 1.092548 * n.y * n.z; b[6] = 0.315392 * (3.0 * n.z * n.z - 1.0);
++  b[7] = 1.092548 * n.x * n.z; b[8] = 0.546274 * (n.x * n.x - n.y * n.y);
++  float sum = 0.0;
++  for (int c = 0; c < 8; c++) {
++    vec3 o = vec3(float(c - (c / 2) * 2), float((c / 2) - (c / 4) * 2), float(c / 4));
++    vec3 idx = min(base + o, cmax);
++    vec3 t = g - base;
++    vec3 tw = mix(1.0 - t, t, o);
++    float w = tw.x * tw.y * tw.z;
++    vec3 dv = uGiOrigin.xyz + idx * uGiSpacing.xyz - q;
++    float facing = dot(dv, n) / max(length(dv), 1e-4);
++    w *= (facing + 1.0) * (facing + 1.0) * 0.25 + 0.2;
++    vec3 e = vec3(0.0);
++    for (int k = 0; k < 9; k++) e += prismGiCoef(idx, k) * b[k];
++    irr += w * e;
++    sum += w;
++  }
++  irr = max(irr / max(sum, 1e-5), vec3(0.0)) * uGiSpacing.w;
++  return true;
++}
++`;
+diff --git a/gfx/prism-material.ts b/gfx/prism-material.ts
+index 1a92a29..fe7006f 100644
+--- a/gfx/prism-material.ts
++++ b/gfx/prism-material.ts
+@@ -15,11 +15,13 @@ import {ATMO_GLSL} from './sky/atmosphere.js';
+ import {atmoUniforms} from './sky/atmo-state.js';
+ import {SSR_WEIGHT_GLSL, ssrUniforms} from './post/ssr.js';
+ import {GLASS_GLSL, glassUniforms} from './glass/interior.js';
++import {GI_GLSL} from './gi/probes.js';
++import {giUniforms} from './gi/bake.js';
+ import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
+ import {three, threeRevision} from './three-compat.js';
+ 
+ /** 디버그 보기: 0 끔, 1 기반색, 2 법선, 3 거칠기, 4 금속도, 5 디퓨즈만, 6 스펙큘러만, 7 그림자, 8 재질 칸 */
+-export const DEBUG_VIEWS = ['off', 'baseColor', 'normal', 'roughness', 'metallic', 'diffuse', 'specular', 'shadow', 'slot', 'cascade'] as const;
++export const DEBUG_VIEWS = ['off', 'baseColor', 'normal', 'roughness', 'metallic', 'diffuse', 'specular', 'shadow', 'slot', 'cascade', 'ambient'] as const;
+ export type DebugView = typeof DEBUG_VIEWS[number];
+ 
+ const VERTEX = /* glsl */ `
+@@ -81,6 +83,7 @@ ${CSM_GLSL}
+ ${ATMO_GLSL}
+ ${SSR_WEIGHT_GLSL}
+ ${GLASS_GLSL}
++${GI_GLSL}
+ 
+ #ifdef PRISM_LEGACY_LIGHTS
+   #define PRISM_LIGHT_SCALE PRISM_PI
+@@ -148,6 +151,16 @@ void main() {
+     float horizon = min(1.0 + dot(r, n), 1.0);
+     envRadiance *= horizon * horizon;
+   }
++  {
++    // SH 프로브 GI: 볼륨 안이면 하늘·환경 조도 대신 프로브 조도(가림과 한 번 이상 튕긴 빛). 하늘 대비 비율로 주변 반사도 줄인다.
++    vec3 giIrr;
++    if (prismProbeIrradiance(vPrismWorld, inverseTransformDirection(n, viewMatrix), giIrr)) {
++      float skyL = dot(irradiance, vec3(0.2126, 0.7152, 0.0722));
++      float occ = clamp(dot(giIrr, vec3(0.2126, 0.7152, 0.0722)) / max(skyL, 1e-4), 0.0, 1.0);
++      envRadiance *= mix(1.0, occ, 0.8);
++      irradiance = giIrr + ambientLightColor * PRISM_LIGHT_SCALE;
++    }
++  }
+   vec3 ambientDiffuse = s.diffuseColor * prismFd_Lambert() * irradiance;
+   vec3 ambientSpec = mix(vec3(dfg.x), vec3(dfg.y), s.f0) * comp * envRadiance;
+ 
+@@ -180,6 +193,7 @@ void main() {
+   else if (uPrismDebug == 6) color = (directSpecular + ambientSpec) * uPrismExposure;
+   else if (uPrismDebug == 7) color = vec3(shadow);
+   else if (uPrismDebug == 8) color = vec3(fract(float(slot) * 0.618), fract(float(slot) * 0.371), fract(float(slot) * 0.137));
++  else if (uPrismDebug == 10) color = ambientDiffuse * uPrismExposure;
+   else if (uPrismDebug == 9) color = (csmIndex == 0 ? vec3(1.0, 0.3, 0.3) : csmIndex == 1 ? vec3(0.3, 1.0, 0.3) : csmIndex == 2 ? vec3(0.3, 0.4, 1.0) : csmIndex == 3 ? vec3(1.0, 1.0, 0.3) : vec3(0.5)) * (0.4 + 0.6 * shadow);
+ 
+   gl_FragColor = vec4(color, 1.0);
+@@ -236,7 +250,7 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams, op
+     uPrismGlow: {value: new T.Color(1, 1, 1)},
+   });
+   // 캐스케이드 그림자 uniform은 모든 PrismMaterial이 같은 객체를 나눠 쓴다(그림자 패스가 한 번 고치면 모두 따라간다).
+-  Object.assign(uniforms, csmUniforms(), atmoUniforms(), ssrUniforms(), glassUniforms());
++  Object.assign(uniforms, csmUniforms(), atmoUniforms(), ssrUniforms(), glassUniforms(), giUniforms());
+   const material = new T.ShaderMaterial({
+     name: 'PrismMaterial',
+     uniforms, vertexShader: VERTEX, fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
+diff --git a/plugins/index.ts b/plugins/index.ts
+index 19d604a..509425c 100644
+--- a/plugins/index.ts
++++ b/plugins/index.ts
+@@ -16,5 +16,6 @@ import {plugin as shadows} from './prism.shadows/index.js';
+ import {plugin as fog} from './prism.fog/index.js';
+ import {plugin as glass} from './prism.glass/index.js';
+ import {plugin as stream} from './prism.stream/index.js';
++import {plugin as gi} from './prism.gi/index.js';
+ 
+-export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, fog, glass, stream, render];
++export const builtinPlugins: PluginDef[] = [kit, collision, city, gfx, world, bench, scene, material, env, lights, shadows, fog, glass, stream, gi, render];
+diff --git a/plugins/prism.gi/index.ts b/plugins/prism.gi/index.ts
+new file mode 100644
+index 0000000..613af6a
+--- /dev/null
++++ b/plugins/prism.gi/index.ts
+@@ -0,0 +1,106 @@
++// prism.gi: SH 프로브 GI. 격자 프로브를 프레임마다 몇 개씩 구워 PrismMaterial의 주변광(하늘 SH)을 가림과 튕긴 빛이 든 조도로 바꾼다.
++// 하늘·해·밤 조명이 바뀌면 다시 굽고, 장면에 메시가 들어오면 이번 차례가 끝난 뒤 다시 굽는다.
++import {definePlugin, emptyObject, type PluginManifest} from '../../kernel/index.js';
++import {buildForm, h} from '../../editor/forms.js';
++import {hasThree} from '../../gfx/three-compat.js';
++import {envState} from '../../gfx/ibl/environment.js';
++import {lightsState} from '../../gfx/lights/lights-state.js';
++import {bakeSome, giState, resetGi, restart, setGi} from '../../gfx/gi/bake.js';
++import {defaultGi, probeCount, type GiSettings} from '../../gfx/gi/probes.js';
++import {SceneAdded} from '../../world/topics.js';
++
++export const manifest: PluginManifest = {
++  name: 'prism.gi',
++  version: '0.1.0',
++  engineApi: '^1.0.0',
++  description: 'SH 프로브 GI: 격자 프로브에 둘레 장면을 구워 주변광에 가림과 튕긴 빛을 넣는다',
++  dependsOn: {},
++  components: [],
++  systems: [{name: 'gi.bake', phase: 'late', reads: [], writes: []}],
++  topics: {publishes: [], subscribes: ['scene/added']},
++  services: {provides: [], uses: []},
++  commands: ['gi.get', 'gi.set', 'gi.bake'],
++  editorPanels: ['gi.panel'],
++  mcpTools: ['gi_get', 'gi_set', 'gi_bake'],
++};
++
++const vec3 = (title: string, min: number, max: number) => ({type: 'array' as const, items: {type: 'number' as const, minimum: min, maximum: max}, minItems: 3, maxItems: 3, title});
++export const giSchema = {
++  type: 'object' as const, additionalProperties: false, properties: {
++    on: {type: 'boolean' as const, title: '프로브 GI 켜기'},
++    origin: vec3('격자 첫 점(m)', -1e5, 1e5),
++    counts: {type: 'array' as const, items: {type: 'integer' as const, minimum: 2, maximum: 64}, minItems: 3, maxItems: 3, title: '축마다 프로브 수'},
++    spacing: vec3('간격(m)', 0.5, 500),
++    bakePerFrame: {type: 'integer' as const, minimum: 1, maximum: 64, title: '프레임당 굽기'},
++    faceSize: {type: 'integer' as const, minimum: 4, maximum: 64, title: '큐브 면 해상도'},
++    intensity: {type: 'number' as const, minimum: 0, maximum: 10, title: '조도 배율'},
++    normalBias: {type: 'number' as const, minimum: 0, maximum: 5, title: '법선 밀기(m)'},
++    autoRebake: {type: 'boolean' as const, title: '빛이 바뀌면 다시 굽기'},
++  },
++};
++
++export const plugin = definePlugin({
++  manifest,
++  setup(ctx) {
++    const host = ctx.host as any;
++    resetGi();
++    // ?gi=1은 첫 프레임에 켠다(렌더 등급이 시작할 때 끈 뒤에 덮도록)
++    let fromQuery = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gi') === '1';
++    let active = true, dirty = false, key = '';
++    const lightKey = () => {const e = envState(), l = lightsState(); return `${e.version}|${l.listVersion}|${l.scale > 0}`;};
++    ctx.bus.subscribe(SceneAdded, () => {dirty = true;});
++    ctx.addSystem({name: 'gi.bake', phase: 'late', run() {
++      if (fromQuery) {fromQuery = false; setGi({on: true}); active = true;}
++      const s = giState().settings;
++      if (!s.on || !host.renderer || !host.scene || !hasThree()) return;
++      const k = lightKey();
++      if (k !== key) {
++        if (key && s.autoRebake) {restart(); active = true;}
++        key = k;
++      }
++      if (!active) {
++        if (dirty && s.autoRebake) {dirty = false; restart(); active = true;} else return;
++      }
++      const before = giState().passes;
++      bakeSome(host.renderer, host.scene);
++      if (giState().passes > before && !dirty) active = false;
++    }});
++    const status = () => {
++      const st = giState(), n = probeCount(st.settings);
++      return {...st.settings, probes: n, passes: st.passes, progress: active ? st.baked / n : 1, baking: active && st.settings.on,
++        lastBakeMs: +st.lastMs.toFixed(2), totalBakeMs: +st.totalMs.toFixed(1), error: st.error};
++    };
++    ctx.addCommand({
++      name: 'gi.get', title: '프로브 GI 상태', readonly: true, schema: emptyObject,
++      description: '격자(첫 점, 수, 간격), 프로브 수, 구운 차례 수, 이번 차례 진행(0..1), 굽는 중인지, 굽기 시간, 오류.',
++      run: () => ({result: status()}),
++    });
++    ctx.addCommand({
++      name: 'gi.set', title: '프로브 GI 설정',
++      description: '프로브 GI를 켜고 끄거나 격자(첫 점, 축마다 수, 간격), 프레임당 굽기 수, 큐브 면 해상도, 조도 배율, 법선 밀기, 자동 다시 굽기를 바꾼다. 격자를 바꾸면 처음부터 굽는다. 준 값만 바꾼다. 되돌릴 수 있다.',
++      schema: giSchema,
++      coalesce: () => 'gi',
++      run(next: Partial<GiSettings>) {
++        const prev = {...giState().settings};
++        setGi(next);
++        if (next.on) active = true;
++        return {result: status(), undo: () => setGi(prev)};
++      },
++    });
++    ctx.addCommand({
++      name: 'gi.bake', title: '프로브 다시 굽기', schema: emptyObject,
++      description: '모든 프로브를 처음부터 다시 굽는다(프레임마다 bakePerFrame개씩).',
++      run() {restart(); active = true; return {result: status()};},
++    });
++    ctx.addPanel({id: 'gi.panel', title: '프로브 GI', mount(el, api) {
++      const info = h('pre', {class: 'prism-pre'});
++      const show = () => {info.textContent = JSON.stringify(status(), null, 1);};
++      const form = buildForm(giSchema, {...defaultGi(), ...giState().settings} as Record<string, unknown>, v => {api.execute('gi.set', v); show();});
++      const bake = h('button', {}, '다시 굽기');
++      bake.addEventListener('click', () => {api.execute('gi.bake', {}); show();});
++      show();
++      el.append(form.el, bake, info);
++    }});
++    return () => resetGi();
++  },
++});
+diff --git a/plugins/prism.gi/plugin.json b/plugins/prism.gi/plugin.json
+new file mode 100644
+index 0000000..b8bd823
+--- /dev/null
++++ b/plugins/prism.gi/plugin.json
+@@ -0,0 +1,39 @@
++{
++  "name": "prism.gi",
++  "version": "0.1.0",
++  "engineApi": "^1.0.0",
++  "description": "SH 프로브 GI: 격자 프로브에 둘레 장면을 구워 주변광에 가림과 튕긴 빛을 넣는다",
++  "dependsOn": {},
++  "components": [],
++  "systems": [
++    {
++      "name": "gi.bake",
++      "phase": "late",
++      "reads": [],
++      "writes": []
++    }
++  ],
++  "topics": {
++    "publishes": [],
++    "subscribes": [
++      "scene/added"
++    ]
++  },
++  "services": {
++    "provides": [],
++    "uses": []
++  },
++  "commands": [
++    "gi.get",
++    "gi.set",
++    "gi.bake"
++  ],
++  "editorPanels": [
++    "gi.panel"
++  ],
++  "mcpTools": [
++    "gi_get",
++    "gi_set",
++    "gi_bake"
++  ]
++}
+diff --git a/plugins/prism.material/index.ts b/plugins/prism.material/index.ts
+index 84a3204..fd0b1d9 100644
+--- a/plugins/prism.material/index.ts
++++ b/plugins/prism.material/index.ts
+@@ -96,7 +96,7 @@ export const plugin = definePlugin({
+     });
+     ctx.addCommand({
+       name: 'material.debugView', title: '재질 디버그 보기',
+-      description: 'PrismMaterial이 무엇을 그릴지 고른다: off(보통), baseColor, normal, roughness, metallic, diffuse(디퓨즈만), specular(스펙큘러만), shadow(그림자 마스크), slot(재질 칸 색). 되돌릴 수 있다.',
++      description: 'PrismMaterial이 무엇을 그릴지 고른다: off(보통), baseColor, normal, roughness, metallic, diffuse(디퓨즈만), specular(스펙큘러만), shadow(그림자 마스크), slot(재질 칸 색), cascade(그림자 조각), ambient(주변광 디퓨즈만, 프로브 GI 확인용). 되돌릴 수 있다.',
+       schema: {type: 'object', additionalProperties: false, required: ['view'], properties: {view: {type: 'string', enum: [...DEBUG_VIEWS], title: '보기'}}},
+       run({view}: {view: DebugView}) {
+         const prev = debug;
+diff --git a/plugins/prism.render/index.ts b/plugins/prism.render/index.ts
+index 451380a..34a3a22 100644
+--- a/plugins/prism.render/index.ts
++++ b/plugins/prism.render/index.ts
+@@ -11,7 +11,7 @@ export const manifest: PluginManifest = {
+   version: '0.1.0',
+   engineApi: '^1.0.0',
+   description: '렌더 경로(classic, pbr)와 품질 프로필별 효과 묶음',
+-  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0', 'prism.shadows': '^0.1.0', 'prism.fog': '^0.1.0', 'prism.glass': '^0.1.0'},
++  dependsOn: {'prism.gfx': '^0.1.0', 'prism.material': '^0.1.0', 'prism.env': '^0.1.0', 'prism.lights': '^0.1.0', 'prism.shadows': '^0.1.0', 'prism.fog': '^0.1.0', 'prism.glass': '^0.1.0', 'prism.gi': '^0.1.0'},
+   components: [],
+   systems: [{name: 'render.boot', phase: 'late', reads: [], writes: []}],
+   topics: {publishes: [], subscribes: []},
+@@ -25,7 +25,7 @@ export const RENDER_PATHS = ['classic', 'pbr'] as const;
+ export type RenderPath = typeof RENDER_PATHS[number];
+ 
+ export interface Tier {
+-  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean; fog: boolean; glass: boolean;
++  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean; fog: boolean; glass: boolean; gi: boolean;
+   /** 밤 조명(빛나는 메시에서 뽑은 점광원) 최대 수. 0이면 끈다 */
+   nightLights: number;
+   /** 캐스케이드 그림자(켜면 three 그림자 지도는 끈다). null이면 three 그림자 */
+@@ -37,9 +37,9 @@ export interface Tier {
+  * pbr은 물리 하늘(대기 산란 LUT)로 하늘 돔과 환경광, 공기 원근을 만든다.
+  */
+ export function tierFor(path: RenderPath, profile: Profile): Tier {
+-  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, fog: false, glass: false, nightLights: 0, csm: null};
+-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, fog: false, glass: true, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
+-  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, fog: true, glass: true, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
++  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, fog: false, glass: false, gi: false, nightLights: 0, csm: null};
++  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, fog: false, glass: true, gi: false, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
++  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, fog: true, glass: true, gi: false, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
+ }
+ 
+ export const plugin = definePlugin({
+@@ -60,6 +60,7 @@ export const plugin = definePlugin({
+       run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa, ssr: t.ssr});
+       run('fog.set', {on: t.fog});
+       run('glass.set', {on: t.glass});
++      run('gi.set', {on: t.gi});
+       run('material.apply', {on: t.prismMaterial});
+       run('env.set', {on: t.ibl, dome: t.sky, model: t.ibl ? 'atmosphere' : 'analytic'});
+       if (t.nightLights > 0) run('lights.fromGlow', {maxLights: t.nightLights});
+diff --git a/plugins/prism.render/plugin.json b/plugins/prism.render/plugin.json
+index 9dc188c..cf788c1 100644
+--- a/plugins/prism.render/plugin.json
++++ b/plugins/prism.render/plugin.json
+@@ -10,7 +10,8 @@
+     "prism.lights": "^0.1.0",
+     "prism.shadows": "^0.1.0",
+     "prism.fog": "^0.1.0",
+-    "prism.glass": "^0.1.0"
++    "prism.glass": "^0.1.0",
++    "prism.gi": "^0.1.0"
+   },
+   "components": [],
+   "systems": [
+diff --git a/tests/browser/gi.spec.mjs b/tests/browser/gi.spec.mjs
+new file mode 100644
+index 0000000..5405b2c
+--- /dev/null
++++ b/tests/browser/gi.spec.mjs
+@@ -0,0 +1,41 @@
++// SH 프로브 GI를 실제 WebGL2에서 검사한다: 두 three 버전에서 프로브가 한 차례 다 구워지고,
++// 켜고 끄면 화면(특히 주변광 디버그 보기)이 바뀌며 오류가 없다.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo, variance} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 6) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++
++for (const ver of ['latest', 'r128']) {
++  test(`프로브 GI가 ${ver}에서 구워지고 주변광을 바꾼다`, async ({page}, testInfo) => {
++    test.setTimeout(240_000);
++    const errors = await openDemo(page, `shot=crossing&time=day&orbit=0&mat=prism&hdr=1${ver === 'r128' ? '&three=r128' : ''}`);
++    await settle(page);
++    // 검사는 작은 격자로(프로브 8×3×8 = 192개, 프레임당 24개)
++    expect((await exec(page, 'gi.set', {on: true, origin: [-120, 1.5, -120], counts: [8, 3, 8], spacing: [34, 8, 34], bakePerFrame: 24, faceSize: 8})).ok).toBe(true);
++    await page.waitForFunction(() => globalThis.prism.engine.commands.execute('gi.get', {}).result.passes >= 1, null, {timeout: 180_000});
++    const st = (await exec(page, 'gi.get')).result;
++    console.log(`${ver} 프로브 ${st.probes}개 한 차례: 마지막 묶음 ${st.lastBakeMs}ms, 모두 ${st.totalBakeMs}ms, 오류 ${st.error}`);
++    expect(st.error).toBeNull();
++    await exec(page, 'material.debugView', {view: 'ambient'});
++    await settle(page);
++    const on = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`gi-${ver}-ambient.png`)});
++    expect(variance(on)).toBeGreaterThan(5);
++    await exec(page, 'gi.set', {on: false});
++    await settle(page);
++    const off = await canvasPixels(page);
++    const d = diff(on, off);
++    console.log(`${ver} 주변광 GI 켬 대 끔: 평균차 ${d.mean.toFixed(2)}, 다른 픽셀 ${(d.badRatio * 100).toFixed(1)}%`);
++    expect(d.mean).toBeGreaterThan(0.5);
++    await exec(page, 'material.debugView', {view: 'off'});
++    await exec(page, 'gi.set', {on: true});
++    await settle(page);
++    await page.screenshot({path: testInfo.outputPath(`gi-${ver}-lit.png`)});
++    expect(variance(await canvasPixels(page))).toBeGreaterThan(20);
++    expectNoErrors(errors);
++  });
++}
+diff --git a/tests/gfx/gi.test.mjs b/tests/gfx/gi.test.mjs
+new file mode 100644
+index 0000000..1b2c17b
+--- /dev/null
++++ b/tests/gfx/gi.test.mjs
+@@ -0,0 +1,105 @@
++import * as THREE from 'three';
++import * as THREE128 from 'three-r128';
++import {afterEach, describe, expect, it} from 'vitest';
++import {useThree} from '../../gfx/three-compat.ts';
++import {bruteIrradiance, evalSH} from '../../gfx/ibl/sh.ts';
++import {cubeToIrradianceSH, defaultGi, FACES, faceDirection, probeCount, probePosition, sampleProbes, texelIndex, textureSize} from '../../gfx/gi/probes.ts';
++import {giState, giUniforms, resetGi, setGi} from '../../gfx/gi/bake.ts';
++import {createPrismMaterial} from '../../gfx/prism-material.ts';
++import {createEngine} from '../../kernel/index.ts';
++import {builtinPlugins} from '../../plugins/index.ts';
++
++afterEach(() => resetGi());
++
++describe('프로브 큐브 → 조도 SH', () => {
++  it('면 방향이 three lookAt 카메라의 기저와 같다', () => {
++    useThree(THREE);
++    const cam = new THREE.PerspectiveCamera(90, 1, 0.1, 10);
++    for (let f = 0; f < 6; f++) {
++      const {dir, up} = FACES[f];
++      cam.position.set(0, 0, 0); cam.up.set(...up); cam.lookAt(...dir); cam.updateMatrixWorld();
++      for (const [u, v] of [[0.5, 0.5], [0.9, 0.5], [0.5, 0.9], [0.1, 0.2]]) {
++        // 화면 (u, v) → NDC → 월드 방향
++        const p = new THREE.Vector3(u * 2 - 1, v * 2 - 1, 0.5).unproject(cam).normalize();
++        const d = faceDirection(f, u, v);
++        expect(p.x).toBeCloseTo(d[0], 5); expect(p.y).toBeCloseTo(d[1], 5); expect(p.z).toBeCloseTo(d[2], 5);
++      }
++    }
++  });
++  it('고른 휘도 c는 어느 법선에서나 조도 πc가 된다', () => {
++    const sh = cubeToIrradianceSH(8, () => [1, 0.5, 2]);
++    for (const n of [[0, 1, 0], [1, 0, 0], [0.6, -0.8, 0]]) {
++      const e = evalSH(sh, n);
++      expect(e[0]).toBeCloseTo(Math.PI, 3); expect(e[1]).toBeCloseTo(Math.PI / 2, 3); expect(e[2]).toBeCloseTo(2 * Math.PI, 3);
++    }
++  });
++  it('위만 밝은 하늘은 무차별 대입 조도와 맞는다(2차 SH 오차 안)', () => {
++    const L = d => (d[1] > 0 ? [1, 1, 1] : [0.1, 0.1, 0.1]);
++    const sh = cubeToIrradianceSH(16, (f, x, y) => L(faceDirection(f, (x + 0.5) / 16, (y + 0.5) / 16)));
++    for (const n of [[0, 1, 0], [0, -1, 0], [1, 0, 0]]) {
++      const ref = bruteIrradiance(L, n), e = evalSH(sh, n);
++      expect(Math.abs(e[0] - ref[0])).toBeLessThan(0.12 * Math.PI);
++    }
++    expect(evalSH(sh, [0, 1, 0])[0]).toBeGreaterThan(evalSH(sh, [0, -1, 0])[0] * 3);
++  });
++});
++
++describe('프로브 격자', () => {
++  const s = {...defaultGi(), origin: [0, 0, 0], counts: [3, 2, 4], spacing: [10, 5, 10], normalBias: 0};
++  it('번호, 위치, 텍셀 자리가 겹치지 않는다', () => {
++    const seen = new Set(), [w, h] = textureSize(s);
++    for (let i = 0; i < probeCount(s); i++) for (let k = 0; k < 9; k++) {
++      const t = texelIndex(i, k, s);
++      expect(t).toBeGreaterThanOrEqual(0); expect(t).toBeLessThan(w * h);
++      seen.add(t);
++    }
++    expect(seen.size).toBe(probeCount(s) * 9);
++    expect(probePosition(3 + 6, s)).toEqual([0, 5, 10]);
++  });
++  it('프로브 점에서는 그 프로브 값이, 사이에서는 섞인 값이 나오고 격자 밖은 없다', () => {
++    const data = new Float64Array(probeCount(s) * 27);
++    // 계수 0만(고른 조도): 프로브 i의 밝기 = i
++    const c0 = 1 / 0.282095;
++    for (let i = 0; i < probeCount(s); i++) for (let ch = 0; ch < 3; ch++) data[i * 27 + ch] = i * c0;
++    const at = sampleProbes(s, data, [10, 5, 10], [0, 1, 0]);
++    expect(at[0]).toBeCloseTo(1 + 3 + 6, 4);
++    const mid = sampleProbes(s, data, [5, 0, 0], [0, 1, 0]);
++    expect(mid[0]).toBeGreaterThan(0); expect(mid[0]).toBeLessThan(1);
++    expect(sampleProbes(s, data, [-1, 0, 0], [0, 1, 0])).toBeNull();
++    expect(sampleProbes(s, data, [5, 0, 50], [0, 1, 0])).toBeNull();
++  });
++});
++
++describe('prism.gi 플러그인', () => {
++  for (const [name, T] of [['latest', THREE], ['r128', THREE128]]) {
++    it(`${name}: uniform을 PrismMaterial과 나눠 쓰고 설정·되돌리기가 된다`, () => {
++      useThree(T);
++      const scene = new T.Scene();
++      const engine = createEngine({plugins: builtinPlugins, host: {scene}});
++      const ex = (n, i) => engine.commands.execute(n, i);
++      const handle = createPrismMaterial();
++      expect(handle.material.uniforms.uGiOrigin).toBe(giUniforms().uGiOrigin);
++      expect(ex('gi.get').result.on).toBe(false);
++      expect(ex('gi.set', {on: true, counts: [4, 2, 4], spacing: [8, 4, 8], intensity: 2}).ok).toBe(true);
++      expect(ex('gi.get').result.probes).toBe(32);
++      expect(handle.material.uniforms.uGiSpacing.value.w).toBe(2);
++      expect(handle.material.uniforms.uGiCounts.value.x).toBe(4);
++      expect(ex('gi.set', {counts: [1, 2, 3]}).ok).toBe(false);
++      expect(ex('gi.bake').ok).toBe(true);
++      // 렌더러가 없으면 굽지 않고 셰이더도 꺼 둔다
++      engine.frame(0);
++      expect(giState().passes).toBe(0);
++      expect(handle.material.uniforms.uGiOrigin.value.w).toBe(0);
++      ex('history.undo');
++      expect(ex('gi.get').result.on).toBe(false);
++      expect(ex('gi.get').result.probes).toBe(probeCount(defaultGi()));
++    });
++  }
++  it('켜기 전엔 GLSL이 셰이더에 들어가도 꺼진 값이다', () => {
++    useThree(THREE);
++    const handle = createPrismMaterial();
++    expect(handle.material.fragmentShader).toContain('prismProbeIrradiance');
++    setGi({on: true});
++    expect(handle.material.uniforms.uGiOrigin.value.w).toBe(0); // 데이터가 생기기 전
++  });
++});
+diff --git a/tests/render-path.test.mjs b/tests/render-path.test.mjs
+index a1a3bfe..b3cf7fd 100644
+--- a/tests/render-path.test.mjs
++++ b/tests/render-path.test.mjs
+@@ -73,6 +73,7 @@ describe('렌더 경로', () => {
+       expect(post.ssr).toBe(tier.ssr);
+       expect(ex('fog.get').result.on).toBe(tier.fog);
+       expect(ex('glass.get').result.on).toBe(tier.glass);
++      expect(ex('gi.get').result.on).toBe(tier.gi);
+       expect(ex('material.status').result.on).toBe(tier.prismMaterial);
+       expect(ex('env.get').result.on).toBe(tier.ibl);
+       expect(ex('env.get').result.model).toBe(tier.ibl ? 'atmosphere' : 'analytic');
+@@ -87,6 +88,7 @@ describe('렌더 경로', () => {
+       expect(post.ssr).toBe(false);
+       expect(ex('fog.get').result.on).toBe(false);
+       expect(ex('glass.get').result.on).toBe(false);
++      expect(ex('gi.get').result.on).toBe(false);
+       expect(ex('material.status').result).toMatchObject({on: false, meshes: 0});
+       expect(ex('env.get').result).toMatchObject({on: false, dome: false, model: 'analytic'});
+       expect(ex('lights.status').result.count).toBe(0);
+-- 
+2.43.0
+

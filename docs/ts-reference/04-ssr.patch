@@ -1,0 +1,582 @@
+From 1b8863765af23427d1335642200f92b14fdfdf07 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 03:23:01 +0000
+Subject: [PATCH 4/9] =?UTF-8?q?feat:=20=ED=99=94=EB=A9=B4=20=EA=B3=B5?=
+ =?UTF-8?q?=EA=B0=84=20=EB=B0=98=EC=82=AC(3=EB=8B=A8=EA=B3=84=202:=20?=
+ =?UTF-8?q?=EA=B9=8A=EC=9D=B4=20=EC=9E=AC=EA=B5=AC=EC=84=B1=20=EA=B4=91?=
+ =?UTF-8?q?=EC=84=A0=20=EA=B1=B7=EA=B8=B0,=20=EC=9E=AC=EC=A7=88=20?=
+ =?UTF-8?q?=EC=95=8C=ED=8C=8C=EC=9D=98=20=EB=B0=98=EC=82=AC=20=EB=AA=AB)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                     |   8 +-
+ gfx/graphics-effects.ts       |   1 +
+ gfx/pipeline.ts               |   2 +-
+ gfx/post/hdr-post.ts          |  56 +++++++++++---
+ gfx/post/ssr.ts               | 142 ++++++++++++++++++++++++++++++++++
+ gfx/prism-material.ts         |   6 +-
+ plugins/prism.gfx/index.ts    |   6 +-
+ plugins/prism.render/index.ts |  10 +--
+ tests/browser/ssr.spec.mjs    |  45 +++++++++++
+ tests/gfx/ssr.test.mjs        |  38 +++++++++
+ tests/render-path.test.mjs    |   2 +
+ 11 files changed, 296 insertions(+), 20 deletions(-)
+ create mode 100644 gfx/post/ssr.ts
+ create mode 100644 tests/browser/ssr.spec.mjs
+ create mode 100644 tests/gfx/ssr.test.mjs
+
+diff --git a/README.md b/README.md
+index 8971ed7..f4a8386 100644
+--- a/README.md
++++ b/README.md
+@@ -37,7 +37,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ // requestAnimationFrame 안에서: engine.frame(now)
+ ```
+ 
+-주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?sky=atmo` 물리 하늘(대기 산란)과 공기 원근, `?taa=1` TAA(HDR 켰을 때), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께), `?csm=1` 캐스케이드 그림자(`?mat=prism`과 함께).
++주소 옵션: `?editor=1` 에디터, `?bench=1` 벤치 바로 시작, `?color=srgb` 올바른 색 관리(팔레트 hex를 sRGB로 읽음), `?mat=prism` 엔진 BRDF(PrismMaterial)로 그리기, `?gallery=materials` 재질 구 갤러리, `?hdr=1` HDR 후처리(반정밀 렌더 타깃, 블룸, 톤매핑, 자동 노출, FXAA), `?tonemap=agx|aces|neutral|reinhard|none`, `?ev=1.5` 노출 보정, `?autoexp=1` 자동 노출, `?postview=hdr|bloom|luminance` 후처리 디버그 화면, `?ibl=1` 환경광(IBL), `?sky=1` 하늘 돔, `?sky=atmo` 물리 하늘(대기 산란)과 공기 원근, `?taa=1` TAA(HDR 켰을 때), `?ssr=1` 화면 공간 반사(HDR과 `?mat=prism`과 함께), `?path=pbr` 엔진 렌더 경로 한꺼번에 켜기, `?lights=glow` 빛나는 메시에서 밤 조명 뽑기(`?mat=prism`과 함께), `?csm=1` 캐스케이드 그림자(`?mat=prism`과 함께).
+ 
+ ## MCP로 에이전트 붙이기
+ 
+@@ -78,9 +78,13 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ 
+ HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레임 투영 행렬을 할턴(2,3) 8점으로 반 픽셀 안쪽만큼 흔들어 그리고, 깊이로 이전 프레임 위치를 되짚어 기록 버퍼(반정밀, 핑퐁)에서 캐트멀롬 5탭으로 읽는다. 3×3 이웃의 YCoCg 평균·분산 상자로 기록을 잘라 유령 자국을 줄이고, 움직임이 크면 기록 비중(`taaFeedback`, 기본 0.9)을 낮춘다. 크기가 바뀌거나 카메라가 순간 이동하면 기록을 버린다. 블룸·노출·톤매핑은 TAA가 끝난 버퍼에서 한다. 물체 움직임 벡터는 아직 없어서 움직이는 물체에는 약간 번짐이 남는다.
+ 
++## 렌더링: 화면 공간 반사(SSR)
++
++HDR 경로에서 `?ssr=1`이나 `gfx_setPost {ssr: true}`로 켠다. PrismMaterial은 불투명 픽셀의 알파에 반사 몫(split-sum 스펙큘러 반사율, 거칠기 0.25~0.5에서 0으로 줄임)을 적고, 후처리의 SSR 패스가 깊이에서 시점 위치와 법선을 되살려 반사 방향으로 화면을 걷는다(원근 보정 깊이 보간 32걸음, 픽셀마다 지터, 이분 다듬기 5번, 두께 `ssrThickness`). 맞은 곳의 HDR 색으로 그 픽셀의 반사 몫을 바꾸고, 화면 가장자리·카메라 쪽 광선·먼 광선은 서서히 빼서 환경광에 넘긴다. TAA 앞에서 돌아서 지터 띠는 TAA가 지운다. `gfx_setPost {view: "ssr"}`로 반사만 본다. three 재질과 거친 면(아스팔트 기본값 0.95)에는 반사가 없다. 법선을 깊이에서 되살리므로 노멀맵 세부는 반사에 안 들어간다.
++
+ ## 렌더링: 렌더 경로
+ 
+-`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광과 물리 하늘, 밤 조명, 캐스케이드 그림자, TAA를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
++`render_setPath {path: "pbr"}`나 `?path=pbr`로 엔진 BRDF, HDR 후처리, 환경광과 물리 하늘, 밤 조명, 캐스케이드 그림자, TAA, 화면 공간 반사(desktop만)를 한꺼번에 켠다. 품질 프로필에 따라 묶음이 다르다: desktop은 TAA, 밤 조명 1024개, 그림자 조각 4개(2048, 250m), mobile은 TAA 대신 FXAA, 밤 조명 256개, 그림자 조각 2개(1024, 120m), power는 classic과 같다. 프로필이 바뀌면 같은 경로로 다시 맞춘다. 묶음 전체가 되돌리기 한 번에 돌아간다(명령 안에서 부른 명령의 되돌리기를 커널이 하나로 묶는다). 기본 경로는 classic이라 게임 화면은 그대로다.
+ 
+ ## 렌더링: 밤 조명
+ 
+diff --git a/gfx/graphics-effects.ts b/gfx/graphics-effects.ts
+index a2b7b57..b3433c5 100644
+--- a/gfx/graphics-effects.ts
++++ b/gfx/graphics-effects.ts
+@@ -22,6 +22,7 @@ export const post: PostSettings = defaultPostSettings();
+   if (params.get('autoexp') === '1') post.autoExposure = true;
+   if (params.get('fxaa') === '0') post.fxaa = false;
+   if (params.get('taa') === '1') post.taa = true;
++  if (params.get('ssr') === '1') post.ssr = true;
+   const v = params.get('postview');
+   if (v && (POST_VIEWS as readonly string[]).includes(v)) post.view = v as PostSettings['view'];
+ }
+diff --git a/gfx/pipeline.ts b/gfx/pipeline.ts
+index c8015ef..1ce83b4 100644
+--- a/gfx/pipeline.ts
++++ b/gfx/pipeline.ts
+@@ -79,7 +79,7 @@ export function createGraphicsPipeline(host: PipelineHost) {
+       const glow = glowMat();
+       glow.color.setScalar(postSettings.glowBoost);
+       try {
+-        metrics.measure('scene', () => hdrPost!.renderScene(scene, camera, {taa: postSettings.taa}));
++        metrics.measure('scene', () => hdrPost!.renderScene(scene, camera, {taa: postSettings.taa, ssr: postSettings.ssr}));
+       } finally {glow.color.setScalar(1);}
+       metrics.measure('postprocess', () => hdrPost!.finish(postSettings, performance.now(), Math.log2(Math.max(host.exposure, 1e-4))));
+       return;
+diff --git a/gfx/post/hdr-post.ts b/gfx/post/hdr-post.ts
+index f273d64..1e9e008 100644
+--- a/gfx/post/hdr-post.ts
++++ b/gfx/post/hdr-post.ts
+@@ -5,12 +5,13 @@
+ import {three, planeGeometry} from '../three-compat.js';
+ import {TONEMAP_GLSL, TONEMAPS, type ToneMap} from './tonemap.js';
+ import {jitterProjection, restoreProjection, TAA_FRAG, taaJitter} from './taa.js';
++import {createSsrMaterial, setSsrWrite} from './ssr.js';
+ import {srgbToLinear} from '../../kit/color-space.js';
+ import type {createGraphicsMetrics} from '../graphics-metrics.js';
+ 
+ type Metrics = ReturnType<typeof createGraphicsMetrics>;
+ 
+-export const POST_VIEWS = ['final', 'hdr', 'bloom', 'luminance'] as const;
++export const POST_VIEWS = ['final', 'hdr', 'bloom', 'luminance', 'ssr'] as const;
+ export type PostView = typeof POST_VIEWS[number];
+ 
+ export interface PostSettings {
+@@ -35,6 +36,14 @@ export interface PostSettings {
+   taa: boolean;
+   /** TAA 기록 비중(높을수록 매끈하지만 움직일 때 흐리다) */
+   taaFeedback: number;
++  /** 화면 공간 반사(SSR). PrismMaterial의 매끈한 면에만 */
++  ssr: boolean;
++  /** SSR 세기 배율 */
++  ssrStrength: number;
++  /** SSR 광선 최대 길이(m) */
++  ssrMaxDistance: number;
++  /** SSR 물체 두께(m) */
++  ssrThickness: number;
+   /** 빛나는 정점색 재질(창문·네온)을 HDR에서 몇 배 밝게 할지. 블룸이 이걸 잡는다 */
+   glowBoost: number;
+   view: PostView;
+@@ -42,7 +51,7 @@ export interface PostSettings {
+ 
+ export const defaultPostSettings = (): PostSettings => ({
+   toneMap: 'aces', exposureEV: 0, autoExposure: false, autoKey: 0.18, autoMinEV: -4, autoMaxEV: 6,
+-  adaptUp: 3, adaptDown: 1, bloomStrength: 0.04, bloomRadius: 0.85, fxaa: true, taa: false, taaFeedback: 0.9, glowBoost: 4, view: 'final',
++  adaptUp: 3, adaptDown: 1, bloomStrength: 0.04, bloomRadius: 0.85, fxaa: true, taa: false, taaFeedback: 0.9, ssr: false, ssrStrength: 1, ssrMaxDistance: 60, ssrThickness: 1.5, glowBoost: 4, view: 'final',
+ });
+ 
+ const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+@@ -162,6 +171,9 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     invViewProj: {value: new T.Matrix4()}, prevViewProj: {value: new T.Matrix4()}, texel: {value: new T.Vector2()},
+     jitterUv: {value: new T.Vector2()}, feedback: {value: 0.9}, clipGamma: {value: 1}, reset: {value: true}});
+   const fxaa = mat(FXAA, {src: {value: ldr.texture}, texel: {value: new T.Vector2()}});
++  const ssr = createSsrMaterial(VERT), ssrTarget = new T.WebGLRenderTarget(1, 1, halfOpts);
++  const ssrProj = new T.Matrix4();
++  let ssrReady = false, ssrFrame = 0;
+   const quadGeo = planeGeometry(2, 2), quad = new T.Mesh(quadGeo, down), screen = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+   quad.frustumCulled = false;
+   screen.add(quad);
+@@ -176,7 +188,7 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     const w = Math.max(1, size.x), h = Math.max(1, size.y);
+     if (w === width && h === height) return;
+     width = w; height = h;
+-    hdr.setSize(w, h); ldr.setSize(w, h);
++    hdr.setSize(w, h); ldr.setSize(w, h); ssrTarget.setSize(w, h);
+     // r128의 setSize는 깊이 텍스처 크기를 안 바꾼다: 새로 만든다.
+     hdr.depthTexture.dispose();
+     hdr.depthTexture = new T.DepthTexture(w, h);
+@@ -193,14 +205,16 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     metrics?.trackTarget('hdr', {width: w, height: h, colorBytes: [8], depthBytes: 4});
+     metrics?.trackTarget('ldr', {width: w, height: h, colorBytes: [4]});
+     metrics?.trackTarget('taa-history', {width: w, height: h, colorBytes: [8, 8]});
++    metrics?.trackTarget('ssr', {width: w, height: h, colorBytes: [8]});
+     let bytes = 0;
+     for (const b of bloom) bytes += b.width * b.height * 8;
+     metrics?.trackTarget('bloom-chain', {width: bytes / 8, height: 1, colorBytes: [8]});
+   }
+   const draw = (m: any, target: any) => {quad.material = m; renderer.setRenderTarget(target); renderer.render(screen, cam);};
+ 
+-  /** 장면을 HDR 타깃에 그린다. 호출하는 쪽이 metrics.measure('scene', ...)로 감싼다. taa면 투영을 화소 아래로 흔든다. */
+-  function renderScene(scene: any, camera: any, opts: {taa?: boolean} = {}) {
++  /** 장면을 HDR 타깃에 그린다. 호출하는 쪽이 metrics.measure('scene', ...)로 감싼다. taa면 투영을 화소 아래로 흔든다.
++   * ssr이면 PrismMaterial이 알파에 반사 몫을 적는다(이 그리기 동안만). */
++  function renderScene(scene: any, camera: any, opts: {taa?: boolean; ssr?: boolean} = {}) {
+     if (disposed) return;
+     resize();
+     jittered = !!opts.taa;
+@@ -216,11 +230,15 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     // 색 관리가 꺼진 경우(r128, legacy 모드)에는 sRGB → 선형으로 바꿔 둔다. 켜져 있으면 three가 이미 바꿔 준다.
+     const managed = !!T.ColorManagement?.enabled && parseInt(T.REVISION, 10) >= 152;
+     if (!managed) renderer.setClearColor(clear.setRGB(srgbToLinear(prevClear.r), srgbToLinear(prevClear.g), srgbToLinear(prevClear.b)), prevAlpha);
++    ssrReady = !!opts.ssr;
++    if (ssrReady) ssrProj.copy(camera.projectionMatrix);
++    setSsrWrite(ssrReady);
+     try {
+       renderer.setRenderTarget(hdr);
+       renderer.clear(true, true, true);
+       renderer.render(scene, camera);
+     } finally {
++      setSsrWrite(false);
+       if (saved) restoreProjection(camera.projectionMatrix, saved);
+       if (jittered) viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+       renderer.toneMapping = prevTone;
+@@ -235,10 +253,28 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     const prevTarget = renderer.getRenderTarget(), autoClear = renderer.autoClear;
+     renderer.autoClear = false;
+     try {
+-      // TAA: 흔들어 그린 이번 프레임과 기록을 섞어 새 기록을 만든다. 이후 단계는 이 기록을 장면으로 본다.
++      // SSR: 깊이로 반사 광선을 걸어 매끈한 면의 반사 몫을 화면 색으로 바꾼다. TAA가 지터 띠를 지운다.
+       let sceneTarget = hdr;
++      if (settings.ssr && ssrReady) {
++        const u = ssr.uniforms;
++        u.color.value = hdr.texture;
++        u.depthTex.value = hdr.depthTexture;
++        u.proj.value.copy(ssrProj);
++        u.invProj.value.copy(ssrProj).invert();
++        u.texel.value.set(1 / width, 1 / height);
++        u.maxDistance.value = settings.ssrMaxDistance;
++        u.thickness.value = settings.ssrThickness;
++        u.strength.value = settings.ssrStrength;
++        u.steps.value = 32;
++        u.frame.value = settings.taa ? (ssrFrame++ % 64) : 0;
++        u.debug.value = settings.view === 'ssr' ? 1 : 0;
++        draw(ssr, ssrTarget);
++        sceneTarget = ssrTarget;
++      }
++      // TAA: 흔들어 그린 이번 프레임과 기록을 섞어 새 기록을 만든다. 이후 단계는 이 기록을 장면으로 본다.
+       if (settings.taa && jittered) {
+         const t = taa.uniforms, next = history[1 - taaPing];
++        t.current.value = sceneTarget.texture;
+         t.history.value = history[taaPing].texture;
+         t.invViewProj.value.copy(viewProj).invert();
+         t.prevViewProj.value.copy(prevViewProj);
+@@ -316,10 +352,10 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     if (disposed) return;
+     disposed = true;
+     hdr.depthTexture?.dispose();
+-    for (const t of [hdr, ldr, ...history, ...bloom, ...lum, ...expo]) t.dispose();
+-    for (const m of [down, up, lumMat, adapt, composite, fxaa, taa]) m.dispose();
++    for (const t of [hdr, ldr, ssrTarget, ...history, ...bloom, ...lum, ...expo]) t.dispose();
++    for (const m of [down, up, lumMat, adapt, composite, fxaa, taa, ssr]) m.dispose();
+     quadGeo.dispose();
+-    for (const k of ['hdr', 'ldr', 'taa-history', 'bloom-chain']) metrics?.untrackTarget(k);
++    for (const k of ['hdr', 'ldr', 'taa-history', 'ssr', 'bloom-chain']) metrics?.untrackTarget(k);
+   }
+-  return {renderScene, finish, dispose, state: () => ({width, height, bloomMips: bloom.length, disposed, taaFrame, jitter: [jx, jy]}), resetHistory: () => {taaReset = true;}};
++  return {renderScene, finish, dispose, state: () => ({width, height, bloomMips: bloom.length, disposed, taaFrame, jitter: [jx, jy], ssrReady}), resetHistory: () => {taaReset = true;}};
+ }
+diff --git a/gfx/post/ssr.ts b/gfx/post/ssr.ts
+new file mode 100644
+index 0000000..d62c499
+--- /dev/null
++++ b/gfx/post/ssr.ts
+@@ -0,0 +1,142 @@
++// 화면 공간 반사(SSR).
++// PrismMaterial은 SSR이 켜져 있으면 불투명 픽셀의 알파에 1 − (스펙큘러 반사율 × 매끈함 가중)을 적는다(그 밖의 재질·하늘은 1 = 반사 없음).
++// 이 패스는 깊이에서 시점 위치와 법선을 되살려 반사 방향으로 화면 공간을 걷고(원근 보정 깊이, 지터, 이분 다듬기),
++// 맞은 곳의 HDR 색으로 그 픽셀의 반사 몫을 바꾼다. 화면 밖·카메라 쪽 광선·먼 광선은 서서히 뺀다(그 몫은 환경광이 맡는다).
++import {three} from '../three-compat.js';
++
++export interface SsrSettings {
++  on: boolean;
++  /** 반사 세기 배율 */
++  strength: number;
++  /** 광선 최대 길이(m) */
++  maxDistance: number;
++  /** 물체 두께(m). 이보다 깊이 뒤에 있으면 안 맞은 것으로 본다 */
++  thickness: number;
++  /** 걷는 걸음 수(최대 64) */
++  steps: number;
++}
++export const defaultSsr = (): SsrSettings => ({on: false, strength: 1, maxDistance: 60, thickness: 1.5, steps: 32});
++
++/** PrismMaterial과 나눠 쓰는 uniform(엔진 하나에 하나). x: 알파에 반사율 적기 */
++let shared: Record<string, {value: any}> | null = null;
++export function ssrUniforms(): Record<string, {value: any}> {
++  if (!shared) shared = {uSsrOn: {value: 0}};
++  return shared;
++}
++export function setSsrWrite(on: boolean): void {ssrUniforms().uSsrOn.value = on ? 1 : 0;}
++
++/** 머티리얼 쪽: 반사 몫(0..1). 거칠기 0.5 넘으면 0으로 줄인다(그쪽은 사전 필터 환경광이 더 맞다). */
++export const SSR_WEIGHT_GLSL = /* glsl */ `
++uniform float uSsrOn;
++float prismSsrWeight(vec3 specWeight, float roughness) {
++  float sm = 1.0 - smoothstep(0.25, 0.5, roughness);
++  return clamp(dot(specWeight, vec3(0.2126, 0.7152, 0.0722)) * sm, 0.0, 1.0);
++}
++`;
++
++/** CPU 쪽 같은 식(시험용) */
++export function ssrWeight(spec: [number, number, number], roughness: number): number {
++  const t = Math.min(1, Math.max(0, (roughness - 0.25) / 0.25)), s = 1 - t * t * (3 - 2 * t);
++  return Math.min(1, Math.max(0, (0.2126 * spec[0] + 0.7152 * spec[1] + 0.0722 * spec[2]) * s));
++}
++
++export const SSR_FRAG = /* glsl */ `
++uniform sampler2D color;
++uniform sampler2D depthTex;
++uniform mat4 proj;
++uniform mat4 invProj;
++uniform vec2 texel;
++uniform float maxDistance;
++uniform float thickness;
++uniform float strength;
++uniform float steps;
++uniform float frame;
++uniform int debug;
++varying vec2 vUv;
++
++vec3 viewPos(vec2 uv) {
++  float d = texture2D(depthTex, uv).r;
++  vec4 p = invProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
++  return p.xyz / p.w;
++}
++vec2 toUv(vec3 p) {
++  vec4 c = proj * vec4(p, 1.0);
++  return c.xy / c.w * 0.5 + 0.5;
++}
++// 깊이 경계에서 법선이 번지지 않게 가까운 쪽 이웃으로 미분한다.
++vec3 viewNormal(vec2 uv, vec3 p) {
++  vec3 l = viewPos(uv - vec2(texel.x, 0.0)), r = viewPos(uv + vec2(texel.x, 0.0));
++  vec3 b = viewPos(uv - vec2(0.0, texel.y)), t = viewPos(uv + vec2(0.0, texel.y));
++  vec3 dx = abs(r.z - p.z) < abs(p.z - l.z) ? r - p : p - l;
++  vec3 dy = abs(t.z - p.z) < abs(p.z - b.z) ? t - p : p - b;
++  return normalize(cross(dx, dy));
++}
++float ign(vec2 px) { return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715)))); }
++
++void main() {
++  vec4 base = texture2D(color, vUv);
++  float w = (1.0 - base.a) * strength;
++  float depth = texture2D(depthTex, vUv).r;
++  if (w < 0.004 || depth >= 1.0) { gl_FragColor = vec4(debug == 1 ? vec3(0.0) : base.rgb, 1.0); return; }
++  vec3 p = viewPos(vUv);
++  vec3 n = viewNormal(vUv, p);
++  vec3 v = normalize(p);
++  vec3 r = normalize(reflect(v, n));
++  // 카메라 쪽으로 오는 광선은 화면 밖 정보가 필요해서 줄인다.
++  float facing = 1.0 - smoothstep(0.0, 0.6, r.z);
++  // 근평면을 넘지 않게 자른다.
++  float len = maxDistance;
++  if (r.z > 0.0) len = min(len, (-p.z - 0.05) / r.z);
++  vec3 e = p + r * len;
++  vec2 s0 = vUv, s1 = toUv(e);
++  float iz0 = 1.0 / p.z, iz1 = 1.0 / e.z;
++  float jitter = ign(gl_FragCoord.xy + frame * 5.588238);
++  float hit = 0.0, tPrev = 0.0, tHit = 0.0;
++  for (int i = 1; i <= 64; i++) {
++    if (float(i) > steps) break;
++    float t = (float(i) - 1.0 + jitter) / steps;
++    vec2 uv = mix(s0, s1, t);
++    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
++    float rz = 1.0 / mix(iz0, iz1, t);
++    float sz = viewPos(uv).z;
++    // 광선이 표면 뒤로 들어갔고(더 멀고) 두께 안이면 맞았다.
++    if (rz < sz && sz - rz < thickness) {
++      // 이분 다듬기
++      float a = tPrev, b = t;
++      for (int k = 0; k < 5; k++) {
++        float m = 0.5 * (a + b);
++        float mz = 1.0 / mix(iz0, iz1, m);
++        if (mz < viewPos(mix(s0, s1, m)).z) b = m; else a = m;
++      }
++      tHit = b; hit = 1.0;
++      break;
++    }
++    tPrev = t;
++  }
++  vec3 refl = vec3(0.0);
++  if (hit > 0.5) {
++    vec2 uv = mix(s0, s1, tHit);
++    vec2 edge = min(uv, 1.0 - uv);
++    float fade = smoothstep(0.0, 0.08, min(edge.x, edge.y)) * (1.0 - smoothstep(0.6, 1.0, tHit)) * facing;
++    refl = texture2D(color, uv).rgb;
++    hit = fade;
++  }
++  float k = clamp(w * hit, 0.0, 1.0);
++  if (debug == 1) gl_FragColor = vec4(refl * hit, 1.0);
++  else if (debug == 2) gl_FragColor = vec4(vec3(k), 1.0);
++  else gl_FragColor = vec4(mix(base.rgb, refl, k), 1.0);
++}
++`;
++
++/** SSR 패스 재료(후처리 사슬이 그린다) */
++export function createSsrMaterial(vertexShader: string): any {
++  const T = three();
++  return new T.ShaderMaterial({
++    vertexShader, fragmentShader: SSR_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
++    uniforms: {
++      color: {value: null}, depthTex: {value: null}, proj: {value: new T.Matrix4()}, invProj: {value: new T.Matrix4()},
++      texel: {value: new T.Vector2()}, maxDistance: {value: 60}, thickness: {value: 1.5}, strength: {value: 1}, steps: {value: 32},
++      frame: {value: 0}, debug: {value: 0},
++    },
++  });
++}
+diff --git a/gfx/prism-material.ts b/gfx/prism-material.ts
+index 0df16e9..4fb4564 100644
+--- a/gfx/prism-material.ts
++++ b/gfx/prism-material.ts
+@@ -13,6 +13,7 @@ import {lightsState, lightTextures} from './lights/lights-state.js';
+ import {CSM_GLSL, csmUniforms} from './shadows/csm.js';
+ import {ATMO_GLSL} from './sky/atmosphere.js';
+ import {atmoUniforms} from './sky/atmo-state.js';
++import {SSR_WEIGHT_GLSL, ssrUniforms} from './post/ssr.js';
+ import {packTable, slotsFromColors, tableVersion, TABLE_SIZE, type SurfaceParams} from './material-table.js';
+ import {three, threeRevision} from './three-compat.js';
+ 
+@@ -76,6 +77,7 @@ ${ENV_GLSL}
+ ${LIGHT_GRID_GLSL}
+ ${CSM_GLSL}
+ ${ATMO_GLSL}
++${SSR_WEIGHT_GLSL}
+ 
+ #ifdef PRISM_LEGACY_LIGHTS
+   #define PRISM_LIGHT_SCALE PRISM_PI
+@@ -167,6 +169,8 @@ void main() {
+   if (uAtmoInfo.x < 0.5) {
+     #include <fog_fragment>
+   }
++  // 화면 공간 반사가 켜져 있으면 알파에 반사 몫을 적는다(HDR 타깃에 그릴 때만 켜진다).
++  if (uSsrOn > 0.5 && uPrismDebug == 0) gl_FragColor.a = 1.0 - prismSsrWeight(mix(vec3(dfg.x), vec3(dfg.y), s.f0) * comp, s.roughness);
+ }
+ `;
+ 
+@@ -212,7 +216,7 @@ export function createPrismMaterial(renderer?: any, override?: SurfaceParams): P
+     uPrismLightScale: {value: 0},
+   });
+   // 캐스케이드 그림자 uniform은 모든 PrismMaterial이 같은 객체를 나눠 쓴다(그림자 패스가 한 번 고치면 모두 따라간다).
+-  Object.assign(uniforms, csmUniforms(), atmoUniforms());
++  Object.assign(uniforms, csmUniforms(), atmoUniforms(), ssrUniforms());
+   const material = new T.ShaderMaterial({
+     name: 'PrismMaterial',
+     uniforms, vertexShader: VERTEX, fragmentShader: fragment(threeRevision() >= 154 ? 'colorspace_fragment' : 'encodings_fragment'),
+diff --git a/plugins/prism.gfx/index.ts b/plugins/prism.gfx/index.ts
+index 877b592..0cf54b4 100644
+--- a/plugins/prism.gfx/index.ts
++++ b/plugins/prism.gfx/index.ts
+@@ -53,8 +53,12 @@ const postSchema = {
+     fxaa: {type: 'boolean' as const, title: 'FXAA'},
+     taa: {type: 'boolean' as const, title: 'TAA(시간 누적 안티에일리어싱)'},
+     taaFeedback: {type: 'number' as const, minimum: 0.5, maximum: 0.98, title: 'TAA 기록 비중'},
++    ssr: {type: 'boolean' as const, title: '화면 공간 반사(SSR, PrismMaterial의 매끈한 면)'},
++    ssrStrength: {type: 'number' as const, minimum: 0, maximum: 2, title: 'SSR 세기'},
++    ssrMaxDistance: {type: 'number' as const, minimum: 1, maximum: 500, title: 'SSR 광선 길이(m)'},
++    ssrThickness: {type: 'number' as const, minimum: 0.05, maximum: 20, title: 'SSR 물체 두께(m)'},
+     glowBoost: {type: 'number' as const, minimum: 0, maximum: 64, title: '빛나는 재질 밝기 배율'},
+-    view: {type: 'string' as const, enum: [...POST_VIEWS], title: '보기(final, hdr, bloom, luminance)'},
++    view: {type: 'string' as const, enum: [...POST_VIEWS], title: '보기(final, hdr, bloom, luminance, ssr)'},
+   },
+ };
+ 
+diff --git a/plugins/prism.render/index.ts b/plugins/prism.render/index.ts
+index 40c6e70..b019aae 100644
+--- a/plugins/prism.render/index.ts
++++ b/plugins/prism.render/index.ts
+@@ -25,7 +25,7 @@ export const RENDER_PATHS = ['classic', 'pbr'] as const;
+ export type RenderPath = typeof RENDER_PATHS[number];
+ 
+ export interface Tier {
+-  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean;
++  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean;
+   /** 밤 조명(빛나는 메시에서 뽑은 점광원) 최대 수. 0이면 끈다 */
+   nightLights: number;
+   /** 캐스케이드 그림자(켜면 three 그림자 지도는 끈다). null이면 three 그림자 */
+@@ -37,9 +37,9 @@ export interface Tier {
+  * pbr은 물리 하늘(대기 산란 LUT)로 하늘 돔과 환경광, 공기 원근을 만든다.
+  */
+ export function tierFor(path: RenderPath, profile: Profile): Tier {
+-  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, nightLights: 0, csm: null};
+-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
+-  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
++  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, nightLights: 0, csm: null};
++  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
++  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
+ }
+ 
+ export const plugin = definePlugin({
+@@ -57,7 +57,7 @@ export const plugin = definePlugin({
+       };
+       run('gfx.setEffects', {hdr: t.hdr, shadows: !t.csm});
+       run('shadows.set', t.csm ? {on: true, ...t.csm} : {on: false});
+-      run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa});
++      run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa, ssr: t.ssr});
+       run('material.apply', {on: t.prismMaterial});
+       run('env.set', {on: t.ibl, dome: t.sky, model: t.ibl ? 'atmosphere' : 'analytic'});
+       if (t.nightLights > 0) run('lights.fromGlow', {maxLights: t.nightLights});
+diff --git a/tests/browser/ssr.spec.mjs b/tests/browser/ssr.spec.mjs
+new file mode 100644
+index 0000000..1c9ac78
+--- /dev/null
++++ b/tests/browser/ssr.spec.mjs
+@@ -0,0 +1,45 @@
++// 화면 공간 반사(SSR)를 실제 WebGL2에서 검사한다.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 6) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++
++for (const ver of ['latest', 'r128']) {
++  test(`SSR이 ${ver}에서 오류 없이 돌고 매끈한 길에 반사가 생긴다`, async ({page}, testInfo) => {
++    const errors = await openDemo(page, `shot=street&time=dusk&orbit=0&mat=prism&hdr=1&ssr=1${ver === 'r128' ? '&three=r128' : ''}`);
++    // 아스팔트를 젖은 것처럼 매끈하게
++    expect((await exec(page, 'material.set', {name: 'asphalt', roughness: 0.05, reflectance: 1})).ok).toBe(true);
++    await settle(page);
++    const on = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`ssr-${ver}-on.png`)});
++    await exec(page, 'gfx.setPost', {view: 'ssr'});
++    await settle(page);
++    const dbg = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`ssr-${ver}-reflection.png`)});
++    let lit = 0;
++    for (let i = 0; i < dbg.length; i += 4) if (dbg[i] + dbg[i + 1] + dbg[i + 2] > 6) lit++;
++    await exec(page, 'gfx.setPost', {view: 'final', ssr: false});
++    await settle(page);
++    const off = await canvasPixels(page);
++    const d = diff(on, off);
++    console.log(`${ver} SSR 켬 대 끔: 평균차 ${d.mean.toFixed(2)}, 다른 픽셀 ${(d.badRatio * 100).toFixed(1)}%, 반사가 맞은 픽셀 ${(lit / (dbg.length / 4) * 100).toFixed(1)}%`);
++    expect(lit / (dbg.length / 4)).toBeGreaterThan(0.01);
++    expect(d.mean).toBeGreaterThan(0.2);
++    expectNoErrors(errors);
++  });
++}
++
++test('SSR을 끄면 예전 화면과 같다(거친 재질은 반사 몫이 없다)', async ({page}) => {
++  const errors = await openDemo(page, 'shot=street&time=day&orbit=0&mat=prism&hdr=1');
++  const before = await canvasPixels(page);
++  await exec(page, 'gfx.setPost', {ssr: true});
++  await settle(page);
++  await exec(page, 'gfx.setPost', {ssr: false});
++  await settle(page);
++  expect(diff(before, await canvasPixels(page)).mean).toBeLessThan(0.5);
++  expectNoErrors(errors);
++});
+diff --git a/tests/gfx/ssr.test.mjs b/tests/gfx/ssr.test.mjs
+new file mode 100644
+index 0000000..d03977a
+--- /dev/null
++++ b/tests/gfx/ssr.test.mjs
+@@ -0,0 +1,38 @@
++import * as THREE from 'three';
++import * as THREE128 from 'three-r128';
++import {describe, expect, it} from 'vitest';
++import {useThree} from '../../gfx/three-compat.ts';
++import {defaultSsr, setSsrWrite, ssrUniforms, ssrWeight, SSR_FRAG} from '../../gfx/post/ssr.ts';
++import {createPrismMaterial} from '../../gfx/prism-material.ts';
++import {defaultPostSettings, POST_VIEWS} from '../../gfx/post/hdr-post.ts';
++
++describe('SSR 반사 몫', () => {
++  it('매끈하면 스펙큘러 반사율 그대로, 거칠기 0.5 넘으면 0', () => {
++    expect(ssrWeight([0.04, 0.04, 0.04], 0)).toBeCloseTo(0.04, 6);
++    expect(ssrWeight([1, 0.8, 0.5], 0.1)).toBeCloseTo(0.2126 + 0.7152 * 0.8 + 0.0722 * 0.5, 6);
++    expect(ssrWeight([1, 1, 1], 0.5)).toBe(0);
++    expect(ssrWeight([1, 1, 1], 0.95)).toBe(0);
++    const a = ssrWeight([0.5, 0.5, 0.5], 0.3), b = ssrWeight([0.5, 0.5, 0.5], 0.4);
++    expect(a).toBeGreaterThan(b);
++    expect(ssrWeight([2, 2, 2], 0)).toBe(1);
++  });
++  it('기본값: 꺼져 있고 후처리 설정과 보기에 들어 있다', () => {
++    expect(defaultSsr().on).toBe(false);
++    expect(defaultPostSettings()).toMatchObject({ssr: false, ssrStrength: 1, ssrMaxDistance: 60, ssrThickness: 1.5});
++    expect(POST_VIEWS).toContain('ssr');
++    expect(SSR_FRAG).toContain('viewNormal');
++  });
++  for (const [name, T] of [['latest', THREE], ['r128', THREE128]]) {
++    it(`${name}: PrismMaterial이 SSR 쓰기 uniform을 나눠 쓴다`, () => {
++      useThree(T);
++      const a = createPrismMaterial(), b = createPrismMaterial();
++      expect(a.material.uniforms.uSsrOn).toBe(ssrUniforms().uSsrOn);
++      expect(b.material.uniforms.uSsrOn).toBe(a.material.uniforms.uSsrOn);
++      setSsrWrite(true);
++      expect(a.material.uniforms.uSsrOn.value).toBe(1);
++      setSsrWrite(false);
++      expect(b.material.uniforms.uSsrOn.value).toBe(0);
++      expect(a.material.fragmentShader).toContain('prismSsrWeight');
++    });
++  }
++});
+diff --git a/tests/render-path.test.mjs b/tests/render-path.test.mjs
+index 3e04006..34a6f23 100644
+--- a/tests/render-path.test.mjs
++++ b/tests/render-path.test.mjs
+@@ -70,6 +70,7 @@ describe('렌더 경로', () => {
+       const tier = r.result.tier;
+       expect(effects.hdr).toBe(tier.hdr);
+       expect(post.taa).toBe(tier.taa);
++      expect(post.ssr).toBe(tier.ssr);
+       expect(ex('material.status').result.on).toBe(tier.prismMaterial);
+       expect(ex('env.get').result.on).toBe(tier.ibl);
+       expect(ex('env.get').result.model).toBe(tier.ibl ? 'atmosphere' : 'analytic');
+@@ -81,6 +82,7 @@ describe('렌더 경로', () => {
+       ex('history.undo');
+       expect(effects.hdr).toBe(false);
+       expect(post.taa).toBe(false);
++      expect(post.ssr).toBe(false);
+       expect(ex('material.status').result).toMatchObject({on: false, meshes: 0});
+       expect(ex('env.get').result).toMatchObject({on: false, dome: false, model: 'analytic'});
+       expect(ex('lights.status').result.count).toBe(0);
+-- 
+2.43.0
+

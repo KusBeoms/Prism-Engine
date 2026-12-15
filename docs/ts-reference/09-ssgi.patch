@@ -1,0 +1,581 @@
+From ccf2e9627833660c4cf1f65491a236804e416313 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 04:31:41 +0000
+Subject: [PATCH 9/9] =?UTF-8?q?feat:=20=ED=99=94=EB=A9=B4=20=EA=B3=B5?=
+ =?UTF-8?q?=EA=B0=84=20GI(4=EB=8B=A8=EA=B3=84=202:=20=EB=B0=98=20=ED=95=B4?=
+ =?UTF-8?q?=EC=83=81=EB=8F=84=20=EA=B4=91=EC=84=A0=20=EA=B1=B7=EA=B8=B0,?=
+ =?UTF-8?q?=20=EA=B9=8A=EC=9D=B4=20=EB=A7=9E=EC=B6=A4=20=EC=97=85=EC=83=98?=
+ =?UTF-8?q?=ED=94=8C,=20=EC=9E=AC=EC=A7=88=20=EC=95=8C=ED=8C=8C=20?=
+ =?UTF-8?q?=ED=8F=AC=EC=9E=A5)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/graphics-effects.ts       |   1 +
+ gfx/pipeline.ts               |   2 +-
+ gfx/post/hdr-post.ts          |  58 ++++++++++---
+ gfx/post/ssgi.ts              | 153 ++++++++++++++++++++++++++++++++++
+ gfx/post/ssr.ts               |   5 +-
+ gfx/prism-material.ts         |   3 +-
+ plugins/prism.gfx/index.ts    |   6 +-
+ plugins/prism.render/index.ts |  10 +--
+ tests/browser/ssgi.spec.mjs   |  36 ++++++++
+ tests/gfx/ssgi.test.mjs       |  48 +++++++++++
+ tests/render-path.test.mjs    |   2 +
+ 11 files changed, 305 insertions(+), 19 deletions(-)
+ create mode 100644 gfx/post/ssgi.ts
+ create mode 100644 tests/browser/ssgi.spec.mjs
+ create mode 100644 tests/gfx/ssgi.test.mjs
+
+diff --git a/gfx/graphics-effects.ts b/gfx/graphics-effects.ts
+index b3433c5..4f51cf8 100644
+--- a/gfx/graphics-effects.ts
++++ b/gfx/graphics-effects.ts
+@@ -23,6 +23,7 @@ export const post: PostSettings = defaultPostSettings();
+   if (params.get('fxaa') === '0') post.fxaa = false;
+   if (params.get('taa') === '1') post.taa = true;
+   if (params.get('ssr') === '1') post.ssr = true;
++  if (params.get('ssgi') === '1') post.ssgi = true;
+   const v = params.get('postview');
+   if (v && (POST_VIEWS as readonly string[]).includes(v)) post.view = v as PostSettings['view'];
+ }
+diff --git a/gfx/pipeline.ts b/gfx/pipeline.ts
+index 1ce83b4..12a927d 100644
+--- a/gfx/pipeline.ts
++++ b/gfx/pipeline.ts
+@@ -79,7 +79,7 @@ export function createGraphicsPipeline(host: PipelineHost) {
+       const glow = glowMat();
+       glow.color.setScalar(postSettings.glowBoost);
+       try {
+-        metrics.measure('scene', () => hdrPost!.renderScene(scene, camera, {taa: postSettings.taa, ssr: postSettings.ssr}));
++        metrics.measure('scene', () => hdrPost!.renderScene(scene, camera, {taa: postSettings.taa, ssr: postSettings.ssr, ssgi: postSettings.ssgi}));
+       } finally {glow.color.setScalar(1);}
+       metrics.measure('postprocess', () => hdrPost!.finish(postSettings, performance.now(), Math.log2(Math.max(host.exposure, 1e-4))));
+       return;
+diff --git a/gfx/post/hdr-post.ts b/gfx/post/hdr-post.ts
+index bf5a570..e10a96b 100644
+--- a/gfx/post/hdr-post.ts
++++ b/gfx/post/hdr-post.ts
+@@ -6,13 +6,14 @@ import {three, planeGeometry} from '../three-compat.js';
+ import {TONEMAP_GLSL, TONEMAPS, type ToneMap} from './tonemap.js';
+ import {jitterProjection, restoreProjection, TAA_FRAG, taaJitter} from './taa.js';
+ import {createSsrMaterial, setSsrWrite} from './ssr.js';
++import {createSsgiMaterials} from './ssgi.js';
+ import {createFogPass, fogState} from '../fog/volumetric.js';
+ import {srgbToLinear} from '../../kit/color-space.js';
+ import type {createGraphicsMetrics} from '../graphics-metrics.js';
+ 
+ type Metrics = ReturnType<typeof createGraphicsMetrics>;
+ 
+-export const POST_VIEWS = ['final', 'hdr', 'bloom', 'luminance', 'ssr', 'fog'] as const;
++export const POST_VIEWS = ['final', 'hdr', 'bloom', 'luminance', 'ssr', 'fog', 'ssgi'] as const;
+ export type PostView = typeof POST_VIEWS[number];
+ 
+ export interface PostSettings {
+@@ -45,6 +46,14 @@ export interface PostSettings {
+   ssrMaxDistance: number;
+   /** SSR 물체 두께(m) */
+   ssrThickness: number;
++  /** 화면 공간 GI(SSGI): 가까운 면에서 튕긴 빛. PrismMaterial에만 */
++  ssgi: boolean;
++  /** SSGI 세기 배율 */
++  ssgiStrength: number;
++  /** SSGI 광선 길이(m) */
++  ssgiRadius: number;
++  /** SSGI 물체 두께(m) */
++  ssgiThickness: number;
+   /** 빛나는 정점색 재질(창문·네온)을 HDR에서 몇 배 밝게 할지. 블룸이 이걸 잡는다 */
+   glowBoost: number;
+   view: PostView;
+@@ -52,7 +61,7 @@ export interface PostSettings {
+ 
+ export const defaultPostSettings = (): PostSettings => ({
+   toneMap: 'aces', exposureEV: 0, autoExposure: false, autoKey: 0.18, autoMinEV: -4, autoMaxEV: 6,
+-  adaptUp: 3, adaptDown: 1, bloomStrength: 0.04, bloomRadius: 0.85, fxaa: true, taa: false, taaFeedback: 0.9, ssr: false, ssrStrength: 1, ssrMaxDistance: 60, ssrThickness: 1.5, glowBoost: 4, view: 'final',
++  adaptUp: 3, adaptDown: 1, bloomStrength: 0.04, bloomRadius: 0.85, fxaa: true, taa: false, taaFeedback: 0.9, ssr: false, ssrStrength: 1, ssrMaxDistance: 60, ssrThickness: 1.5, ssgi: false, ssgiStrength: 1, ssgiRadius: 6, ssgiThickness: 1, glowBoost: 4, view: 'final',
+ });
+ 
+ const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+@@ -174,7 +183,9 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+   const fxaa = mat(FXAA, {src: {value: ldr.texture}, texel: {value: new T.Vector2()}});
+   const ssr = createSsrMaterial(VERT), ssrTarget = new T.WebGLRenderTarget(1, 1, halfOpts);
+   const ssrProj = new T.Matrix4();
+-  let ssrReady = false, ssrFrame = 0;
++  let ssrReady = false, ssrFrame = 0, ssgiReady = false, ssgiFrame = 0;
++  // SSGI: 반 해상도 추적 → 전 해상도 합치기
++  const ssgi = createSsgiMaterials(VERT), ssgiHalf = new T.WebGLRenderTarget(1, 1, halfOpts), ssgiTarget = new T.WebGLRenderTarget(1, 1, halfOpts);
+   // 볼륨 안개: 반 해상도 산란·투과율 → 합치기
+   const fog = createFogPass(VERT), fogHalf = new T.WebGLRenderTarget(1, 1, halfOpts), fogTarget = new T.WebGLRenderTarget(1, 1, halfOpts);
+   const fogInvViewProj = new T.Matrix4(), fogView = new T.Matrix4(), fogCam = new T.Vector3();
+@@ -193,7 +204,8 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     const w = Math.max(1, size.x), h = Math.max(1, size.y);
+     if (w === width && h === height) return;
+     width = w; height = h;
+-    hdr.setSize(w, h); ldr.setSize(w, h); ssrTarget.setSize(w, h); fogTarget.setSize(w, h);
++    hdr.setSize(w, h); ldr.setSize(w, h); ssrTarget.setSize(w, h); fogTarget.setSize(w, h); ssgiTarget.setSize(w, h);
++    ssgiHalf.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+     fogHalf.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+     // r128의 setSize는 깊이 텍스처 크기를 안 바꾼다: 새로 만든다.
+     hdr.depthTexture.dispose();
+@@ -212,6 +224,7 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     metrics?.trackTarget('ldr', {width: w, height: h, colorBytes: [4]});
+     metrics?.trackTarget('taa-history', {width: w, height: h, colorBytes: [8, 8]});
+     metrics?.trackTarget('ssr', {width: w, height: h, colorBytes: [8]});
++    metrics?.trackTarget('ssgi', {width: w, height: h * 1.25, colorBytes: [8]});
+     metrics?.trackTarget('fog', {width: w, height: h * 1.25, colorBytes: [8]});
+     let bytes = 0;
+     for (const b of bloom) bytes += b.width * b.height * 8;
+@@ -221,7 +234,7 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+ 
+   /** 장면을 HDR 타깃에 그린다. 호출하는 쪽이 metrics.measure('scene', ...)로 감싼다. taa면 투영을 화소 아래로 흔든다.
+    * ssr이면 PrismMaterial이 알파에 반사 몫을 적는다(이 그리기 동안만). */
+-  function renderScene(scene: any, camera: any, opts: {taa?: boolean; ssr?: boolean} = {}) {
++  function renderScene(scene: any, camera: any, opts: {taa?: boolean; ssr?: boolean; ssgi?: boolean} = {}) {
+     if (disposed) return;
+     resize();
+     jittered = !!opts.taa;
+@@ -238,8 +251,9 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     const managed = !!T.ColorManagement?.enabled && parseInt(T.REVISION, 10) >= 152;
+     if (!managed) renderer.setClearColor(clear.setRGB(srgbToLinear(prevClear.r), srgbToLinear(prevClear.g), srgbToLinear(prevClear.b)), prevAlpha);
+     ssrReady = !!opts.ssr;
+-    if (ssrReady) ssrProj.copy(camera.projectionMatrix);
+-    setSsrWrite(ssrReady);
++    ssgiReady = !!opts.ssgi;
++    if (ssrReady || ssgiReady) ssrProj.copy(camera.projectionMatrix);
++    setSsrWrite(ssrReady || ssgiReady);
+     try {
+       renderer.setRenderTarget(hdr);
+       renderer.clear(true, true, true);
+@@ -269,9 +283,33 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     try {
+       // SSR: 깊이로 반사 광선을 걸어 매끈한 면의 반사 몫을 화면 색으로 바꾼다. TAA가 지터 띠를 지운다.
+       let sceneTarget = hdr;
++      // SSGI: 반 해상도로 짧은 광선을 걸어 튕긴 빛을 모으고, 깊이 맞춰 올려 확산 반사율만큼 더한다.
++      if (settings.ssgi && ssgiReady) {
++        const t = ssgi.trace.uniforms, a = ssgi.apply.uniforms;
++        for (const u of [t, a]) {
++          u.depthTex.value = hdr.depthTexture;
++          u.proj.value.copy(ssrProj);
++          u.invProj.value.copy(ssrProj).invert();
++        }
++        t.texel.value.set(1 / width, 1 / height);
++        a.texel.value.set(1 / width, 1 / height);
++        t.color.value = hdr.texture;
++        t.radius.value = settings.ssgiRadius;
++        t.thickness.value = settings.ssgiThickness;
++        t.frame.value = settings.taa ? (ssgiFrame++ % 64) : 0;
++        draw(ssgi.trace, ssgiHalf);
++        a.color.value = hdr.texture;
++        a.gi.value = ssgiHalf.texture;
++        a.giTexel.value.set(1 / ssgiHalf.width, 1 / ssgiHalf.height);
++        a.strength.value = settings.ssgiStrength;
++        a.keepAlpha.value = settings.ssr && ssrReady ? 1 : 0;
++        a.debug.value = settings.view === 'ssgi' ? 1 : 0;
++        draw(ssgi.apply, ssgiTarget);
++        sceneTarget = ssgiTarget;
++      }
+       if (settings.ssr && ssrReady) {
+         const u = ssr.uniforms;
+-        u.color.value = hdr.texture;
++        u.color.value = sceneTarget.texture;
+         u.depthTex.value = hdr.depthTexture;
+         u.proj.value.copy(ssrProj);
+         u.invProj.value.copy(ssrProj).invert();
+@@ -376,11 +414,11 @@ export function createHdrPost(renderer: any, metrics?: Metrics) {
+     if (disposed) return;
+     disposed = true;
+     hdr.depthTexture?.dispose();
+-    for (const t of [hdr, ldr, ssrTarget, fogHalf, fogTarget, ...history, ...bloom, ...lum, ...expo]) t.dispose();
++    for (const t of [hdr, ldr, ssrTarget, ssgiHalf, ssgiTarget, fogHalf, fogTarget, ...history, ...bloom, ...lum, ...expo]) t.dispose();
+     for (const m of [down, up, lumMat, adapt, composite, fxaa, taa, ssr]) m.dispose();
+     fog.dispose();
+     quadGeo.dispose();
+-    for (const k of ['hdr', 'ldr', 'taa-history', 'ssr', 'fog', 'bloom-chain']) metrics?.untrackTarget(k);
++    for (const k of ['hdr', 'ldr', 'taa-history', 'ssr', 'ssgi', 'fog', 'bloom-chain']) metrics?.untrackTarget(k);
+   }
+   return {renderScene, finish, dispose, state: () => ({width, height, bloomMips: bloom.length, disposed, taaFrame, jitter: [jx, jy], ssrReady, fogReady}), resetHistory: () => {taaReset = true;}};
+ }
+diff --git a/gfx/post/ssgi.ts b/gfx/post/ssgi.ts
+new file mode 100644
+index 0000000..d66fedf
+--- /dev/null
++++ b/gfx/post/ssgi.ts
+@@ -0,0 +1,153 @@
++// 화면 공간 GI(SSGI): 가까운 면에서 튕겨 온 빛(한 번 튕김)을 화면 색에서 모은다.
++// PrismMaterial은 SSR·SSGI가 켜져 있으면 불투명 픽셀의 알파에 재질 정보를 묶어 적는다:
++//   알파 = 2 + 반사 몫(5비트)×32 + 확산 반사율 밝기(5비트). 반정밀 float는 2048까지 정수를 그대로 담는다.
++//   그 밖의 재질·하늘은 알파 1(반사 없음, 반사율 0)이라 예전 뜻(1 − 반사 몫) 그대로 읽힌다.
++// 추적(반 해상도): 깊이에서 시점 위치와 법선을 되살려 코사인 분포 광선 몇 개를 화면 공간으로 걷고, 맞은 곳의 HDR 색을 모은다.
++// 합치기(전 해상도): 깊이가 비슷한 반 해상도 이웃만 섞어(관절 쌍방 업샘플) 확산 반사율 × 세기만큼 더한다.
++// 안 맞은 광선은 0이다: 하늘·먼 곳의 빛은 환경광과 프로브 GI가 이미 맡는다. TAA가 남은 얼룩을 지운다.
++import {three} from '../three-compat.js';
++
++/** 알파 묶기(시험·셰이더가 같은 식을 쓴다) */
++export function packMaterialAlpha(ssrWeight: number, albedo: number): number {
++  const q = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 31);
++  return 2 + q(ssrWeight) * 32 + q(albedo);
++}
++export function unpackMaterialAlpha(a: number): {ssrWeight: number; albedo: number} {
++  if (a < 1.5) return {ssrWeight: Math.min(1, Math.max(0, 1 - a)), albedo: 0};
++  const v = Math.round(a - 2);
++  return {ssrWeight: Math.floor(v / 32) / 31, albedo: (v % 32) / 31};
++}
++
++export const MATERIAL_ALPHA_GLSL = /* glsl */ `
++float prismPackAlpha(float ssrW, float albedo) {
++  return 2.0 + floor(clamp(ssrW, 0.0, 1.0) * 31.0 + 0.5) * 32.0 + floor(clamp(albedo, 0.0, 1.0) * 31.0 + 0.5);
++}
++// x: 반사 몫, y: 확산 반사율 밝기
++vec2 prismUnpackAlpha(float a) {
++  if (a < 1.5) return vec2(clamp(1.0 - a, 0.0, 1.0), 0.0);
++  float v = floor(a - 2.0 + 0.5);
++  return vec2(floor(v / 32.0) / 31.0, mod(v, 32.0) / 31.0);
++}
++`;
++
++export const SSGI_COMMON = /* glsl */ `
++uniform sampler2D depthTex;
++uniform mat4 proj;
++uniform mat4 invProj;
++uniform vec2 texel;
++varying vec2 vUv;
++vec3 viewPos(vec2 uv) {
++  float d = texture2D(depthTex, uv).r;
++  vec4 p = invProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
++  return p.xyz / p.w;
++}
++`;
++
++export const SSGI_TRACE_FRAG = /* glsl */ `
++uniform sampler2D color;
++uniform float radius;
++uniform float thickness;
++uniform float frame;
++${SSGI_COMMON}
++${MATERIAL_ALPHA_GLSL}
++vec2 toUv(vec3 p) {
++  vec4 c = proj * vec4(p, 1.0);
++  return c.xy / c.w * 0.5 + 0.5;
++}
++vec3 viewNormal(vec2 uv, vec3 p) {
++  vec3 l = viewPos(uv - vec2(texel.x, 0.0)), r = viewPos(uv + vec2(texel.x, 0.0));
++  vec3 b = viewPos(uv - vec2(0.0, texel.y)), t = viewPos(uv + vec2(0.0, texel.y));
++  vec3 dx = abs(r.z - p.z) < abs(p.z - l.z) ? r - p : p - l;
++  vec3 dy = abs(t.z - p.z) < abs(p.z - b.z) ? t - p : p - b;
++  return normalize(cross(dx, dy));
++}
++float ign(vec2 px) { return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715)))); }
++
++void main() {
++  float depth = texture2D(depthTex, vUv).r;
++  if (depth >= 1.0) { gl_FragColor = vec4(0.0); return; }
++  vec3 p = viewPos(vUv);
++  vec3 n = viewNormal(vUv, p);
++  // 법선 둘레 기저
++  vec3 up = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
++  vec3 tx = normalize(cross(up, n)), ty = cross(n, tx);
++  float j0 = ign(gl_FragCoord.xy + frame * 7.31), j1 = ign(gl_FragCoord.yx * 1.37 + frame * 3.17);
++  vec3 sum = vec3(0.0);
++  const int RAYS = 4;
++  const int STEPS = 10;
++  for (int k = 0; k < RAYS; k++) {
++    // 코사인 분포(원판 → 반구), 광선마다 각을 돌린다
++    float u1 = fract(j0 + float(k) * 0.618034), u2 = (float(k) + j1) / float(RAYS);
++    float rr = sqrt(u2), phi = 6.2831853 * u1;
++    vec3 d = normalize(tx * (rr * cos(phi)) + ty * (rr * sin(phi)) + n * sqrt(max(0.0, 1.0 - u2)));
++    float len = radius;
++    if (d.z > 0.0) len = min(len, (-p.z - 0.05) / d.z);
++    vec3 e = p + d * len;
++    vec2 s0 = vUv, s1 = toUv(e);
++    float iz0 = 1.0 / p.z, iz1 = 1.0 / e.z;
++    for (int i = 1; i <= STEPS; i++) {
++      // 가까운 곳을 촘촘히(제곱 간격)
++      float t = (float(i) - 0.5 + j1) / float(STEPS);
++      t *= t;
++      vec2 uv = mix(s0, s1, t);
++      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
++      float rz = 1.0 / mix(iz0, iz1, t);
++      float sz = viewPos(uv).z;
++      if (rz < sz && sz - rz < thickness) {
++        vec4 hit = texture2D(color, uv);
++        // 맞은 면이 이쪽을 보는지(뒷면 빛 새기 줄이기): 맞은 점에서 시작점 쪽
++        vec2 edge = min(uv, 1.0 - uv);
++        float fade = smoothstep(0.0, 0.06, min(edge.x, edge.y)) * (1.0 - t * t);
++        sum += min(hit.rgb, vec3(32.0)) * fade;
++        break;
++      }
++    }
++  }
++  gl_FragColor = vec4(sum / float(RAYS), 1.0);
++}
++`;
++
++export const SSGI_APPLY_FRAG = /* glsl */ `
++uniform sampler2D color;
++uniform sampler2D gi;
++uniform vec2 giTexel;
++uniform float strength;
++uniform float keepAlpha;
++uniform int debug;
++${SSGI_COMMON}
++${MATERIAL_ALPHA_GLSL}
++void main() {
++  vec4 base = texture2D(color, vUv);
++  float depth = texture2D(depthTex, vUv).r;
++  vec2 m = prismUnpackAlpha(base.a);
++  // SSR이 뒤에서 읽을 때만 묶은 알파를 넘긴다(다른 단계는 알파 1을 기대한다)
++  float outA = keepAlpha > 0.5 ? base.a : 1.0;
++  if (depth >= 1.0 || m.y <= 0.0) { gl_FragColor = vec4(debug == 1 ? vec3(0.0) : base.rgb, outA); return; }
++  float z = viewPos(vUv).z;
++  // 반 해상도 3×3을 깊이가 비슷한 것만 섞는다
++  vec3 acc = vec3(0.0);
++  float wsum = 0.0;
++  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
++    vec2 uv = vUv + vec2(float(x), float(y)) * giTexel;
++    float dz = abs(viewPos(uv).z - z) / max(1.0, abs(z));
++    float w = exp(-dz * 40.0) * (x == 0 && y == 0 ? 2.0 : 1.0);
++    acc += texture2D(gi, uv).rgb * w;
++    wsum += w;
++  }
++  vec3 indirect = acc / max(wsum, 1e-4);
++  if (debug == 1) { gl_FragColor = vec4(indirect, 1.0); return; }
++  gl_FragColor = vec4(base.rgb + indirect * m.y * strength, outA);
++}
++`;
++
++export function createSsgiMaterials(vertexShader: string): {trace: any; apply: any} {
++  const T = three();
++  const common = () => ({depthTex: {value: null}, proj: {value: new T.Matrix4()}, invProj: {value: new T.Matrix4()}, texel: {value: new T.Vector2()}});
++  const opts = {vertexShader, depthTest: false, depthWrite: false, toneMapped: false};
++  return {
++    trace: new T.ShaderMaterial({...opts, fragmentShader: SSGI_TRACE_FRAG,
++      uniforms: {...common(), color: {value: null}, radius: {value: 6}, thickness: {value: 1}, frame: {value: 0}}}),
++    apply: new T.ShaderMaterial({...opts, fragmentShader: SSGI_APPLY_FRAG,
++      uniforms: {...common(), color: {value: null}, gi: {value: null}, giTexel: {value: new T.Vector2()}, strength: {value: 1}, keepAlpha: {value: 0}, debug: {value: 0}}}),
++  };
++}
+diff --git a/gfx/post/ssr.ts b/gfx/post/ssr.ts
+index d62c499..4e55b83 100644
+--- a/gfx/post/ssr.ts
++++ b/gfx/post/ssr.ts
+@@ -3,6 +3,7 @@
+ // 이 패스는 깊이에서 시점 위치와 법선을 되살려 반사 방향으로 화면 공간을 걷고(원근 보정 깊이, 지터, 이분 다듬기),
+ // 맞은 곳의 HDR 색으로 그 픽셀의 반사 몫을 바꾼다. 화면 밖·카메라 쪽 광선·먼 광선은 서서히 뺀다(그 몫은 환경광이 맡는다).
+ import {three} from '../three-compat.js';
++import {MATERIAL_ALPHA_GLSL} from './ssgi.js';
+ 
+ export interface SsrSettings {
+   on: boolean;
+@@ -28,6 +29,7 @@ export function setSsrWrite(on: boolean): void {ssrUniforms().uSsrOn.value = on
+ /** 머티리얼 쪽: 반사 몫(0..1). 거칠기 0.5 넘으면 0으로 줄인다(그쪽은 사전 필터 환경광이 더 맞다). */
+ export const SSR_WEIGHT_GLSL = /* glsl */ `
+ uniform float uSsrOn;
++${MATERIAL_ALPHA_GLSL}
+ float prismSsrWeight(vec3 specWeight, float roughness) {
+   float sm = 1.0 - smoothstep(0.25, 0.5, roughness);
+   return clamp(dot(specWeight, vec3(0.2126, 0.7152, 0.0722)) * sm, 0.0, 1.0);
+@@ -53,6 +55,7 @@ uniform float steps;
+ uniform float frame;
+ uniform int debug;
+ varying vec2 vUv;
++${MATERIAL_ALPHA_GLSL}
+ 
+ vec3 viewPos(vec2 uv) {
+   float d = texture2D(depthTex, uv).r;
+@@ -75,7 +78,7 @@ float ign(vec2 px) { return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.
+ 
+ void main() {
+   vec4 base = texture2D(color, vUv);
+-  float w = (1.0 - base.a) * strength;
++  float w = prismUnpackAlpha(base.a).x * strength;
+   float depth = texture2D(depthTex, vUv).r;
+   if (w < 0.004 || depth >= 1.0) { gl_FragColor = vec4(debug == 1 ? vec3(0.0) : base.rgb, 1.0); return; }
+   vec3 p = viewPos(vUv);
+diff --git a/gfx/prism-material.ts b/gfx/prism-material.ts
+index fe7006f..f3f4a22 100644
+--- a/gfx/prism-material.ts
++++ b/gfx/prism-material.ts
+@@ -203,7 +203,8 @@ void main() {
+     #include <fog_fragment>
+   }
+   // 화면 공간 반사가 켜져 있으면 알파에 반사 몫을 적는다(HDR 타깃에 그릴 때만 켜진다).
+-  if (uSsrOn > 0.5 && uPrismDebug == 0) gl_FragColor.a = 1.0 - prismSsrWeight(mix(vec3(dfg.x), vec3(dfg.y), s.f0) * comp, s.roughness);
++  // SSGI도 켜져 있으면 확산 반사율 밝기를 함께 묶는다(gfx/post/ssgi.ts).
++  if (uSsrOn > 0.5 && uPrismDebug == 0) gl_FragColor.a = prismPackAlpha(prismSsrWeight(mix(vec3(dfg.x), vec3(dfg.y), s.f0) * comp, s.roughness), dot(s.diffuseColor, vec3(0.2126, 0.7152, 0.0722)));
+ }
+ `;
+ 
+diff --git a/plugins/prism.gfx/index.ts b/plugins/prism.gfx/index.ts
+index 0cf54b4..784a947 100644
+--- a/plugins/prism.gfx/index.ts
++++ b/plugins/prism.gfx/index.ts
+@@ -57,8 +57,12 @@ const postSchema = {
+     ssrStrength: {type: 'number' as const, minimum: 0, maximum: 2, title: 'SSR 세기'},
+     ssrMaxDistance: {type: 'number' as const, minimum: 1, maximum: 500, title: 'SSR 광선 길이(m)'},
+     ssrThickness: {type: 'number' as const, minimum: 0.05, maximum: 20, title: 'SSR 물체 두께(m)'},
++    ssgi: {type: 'boolean' as const, title: '화면 공간 GI(SSGI, 가까운 면에서 튕긴 빛)'},
++    ssgiStrength: {type: 'number' as const, minimum: 0, maximum: 4, title: 'SSGI 세기'},
++    ssgiRadius: {type: 'number' as const, minimum: 0.5, maximum: 50, title: 'SSGI 광선 길이(m)'},
++    ssgiThickness: {type: 'number' as const, minimum: 0.05, maximum: 20, title: 'SSGI 물체 두께(m)'},
+     glowBoost: {type: 'number' as const, minimum: 0, maximum: 64, title: '빛나는 재질 밝기 배율'},
+-    view: {type: 'string' as const, enum: [...POST_VIEWS], title: '보기(final, hdr, bloom, luminance, ssr)'},
++    view: {type: 'string' as const, enum: [...POST_VIEWS], title: '보기(final, hdr, bloom, luminance, ssr, fog, ssgi)'},
+   },
+ };
+ 
+diff --git a/plugins/prism.render/index.ts b/plugins/prism.render/index.ts
+index 34a3a22..391a745 100644
+--- a/plugins/prism.render/index.ts
++++ b/plugins/prism.render/index.ts
+@@ -25,7 +25,7 @@ export const RENDER_PATHS = ['classic', 'pbr'] as const;
+ export type RenderPath = typeof RENDER_PATHS[number];
+ 
+ export interface Tier {
+-  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean; fog: boolean; glass: boolean; gi: boolean;
++  hdr: boolean; prismMaterial: boolean; ibl: boolean; sky: boolean; taa: boolean; fxaa: boolean; ssr: boolean; ssgi: boolean; fog: boolean; glass: boolean; gi: boolean;
+   /** 밤 조명(빛나는 메시에서 뽑은 점광원) 최대 수. 0이면 끈다 */
+   nightLights: number;
+   /** 캐스케이드 그림자(켜면 three 그림자 지도는 끈다). null이면 three 그림자 */
+@@ -37,9 +37,9 @@ export interface Tier {
+  * pbr은 물리 하늘(대기 산란 LUT)로 하늘 돔과 환경광, 공기 원근을 만든다.
+  */
+ export function tierFor(path: RenderPath, profile: Profile): Tier {
+-  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, fog: false, glass: false, gi: false, nightLights: 0, csm: null};
+-  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, fog: false, glass: true, gi: false, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
+-  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, fog: true, glass: true, gi: false, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
++  if (path === 'classic' || profile === 'power') return {hdr: false, prismMaterial: false, ibl: false, sky: false, taa: false, fxaa: true, ssr: false, ssgi: false, fog: false, glass: false, gi: false, nightLights: 0, csm: null};
++  if (profile === 'mobile') return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: false, fxaa: true, ssr: false, ssgi: false, fog: false, glass: true, gi: false, nightLights: 256, csm: {cascades: 2, size: 1024, maxDistance: 120}};
++  return {hdr: true, prismMaterial: true, ibl: true, sky: true, taa: true, fxaa: false, ssr: true, ssgi: true, fog: true, glass: true, gi: false, nightLights: 1024, csm: {cascades: 4, size: 2048, maxDistance: 250}};
+ }
+ 
+ export const plugin = definePlugin({
+@@ -57,7 +57,7 @@ export const plugin = definePlugin({
+       };
+       run('gfx.setEffects', {hdr: t.hdr, shadows: !t.csm});
+       run('shadows.set', t.csm ? {on: true, ...t.csm} : {on: false});
+-      run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa, ssr: t.ssr});
++      run('gfx.setPost', {taa: t.taa, fxaa: t.fxaa, ssr: t.ssr, ssgi: t.ssgi});
+       run('fog.set', {on: t.fog});
+       run('glass.set', {on: t.glass});
+       run('gi.set', {on: t.gi});
+diff --git a/tests/browser/ssgi.spec.mjs b/tests/browser/ssgi.spec.mjs
+new file mode 100644
+index 0000000..bf9c4ac
+--- /dev/null
++++ b/tests/browser/ssgi.spec.mjs
+@@ -0,0 +1,36 @@
++// 화면 공간 GI(SSGI)를 실제 WebGL2에서 검사한다: 두 three 버전에서 튕긴 빛이 모이고, 켜고 끄면 화면이 바뀌며,
++// SSR과 함께 켜도(묶은 알파) 오류가 없다.
++import {expect, test} from '@playwright/test';
++import {canvasPixels, diff, expectNoErrors, openDemo} from './helpers.mjs';
++
++const exec = (page, name, input = {}) => page.evaluate(([n, i]) => globalThis.prism.engine.commands.execute(n, i), [name, input]);
++async function settle(page, k = 6) {
++  const n = await page.evaluate(() => Number(document.body.dataset.frames));
++  await page.waitForFunction(m => Number(document.body.dataset.frames) >= m, n + k);
++}
++
++for (const ver of ['latest', 'r128']) {
++  test(`SSGI가 ${ver}에서 오류 없이 돌고 튕긴 빛을 더한다`, async ({page}, testInfo) => {
++    const errors = await openDemo(page, `shot=crossing&time=day&orbit=0&mat=prism&hdr=1&ssgi=1${ver === 'r128' ? '&three=r128' : ''}`);
++    await settle(page);
++    const on = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`ssgi-${ver}-on.png`)});
++    await exec(page, 'gfx.setPost', {view: 'ssgi'});
++    await settle(page);
++    const dbg = await canvasPixels(page);
++    await page.screenshot({path: testInfo.outputPath(`ssgi-${ver}-indirect.png`)});
++    let lit = 0;
++    for (let i = 0; i < dbg.length; i += 4) if (dbg[i] + dbg[i + 1] + dbg[i + 2] > 6) lit++;
++    await exec(page, 'gfx.setPost', {view: 'final', ssgi: false});
++    await settle(page);
++    const off = await canvasPixels(page);
++    const d = diff(on, off);
++    console.log(`${ver} SSGI 켬 대 끔: 평균차 ${d.mean.toFixed(2)}, 다른 픽셀 ${(d.badRatio * 100).toFixed(1)}%, 튕긴 빛이 모인 픽셀 ${(lit / (dbg.length / 4) * 100).toFixed(1)}%`);
++    expect(lit / (dbg.length / 4)).toBeGreaterThan(0.05);
++    expect(d.mean).toBeGreaterThan(0.2);
++    // SSR과 함께: 두 패스가 묶은 알파를 나눠 읽는다
++    await exec(page, 'gfx.setPost', {ssgi: true, ssr: true});
++    await settle(page);
++    expectNoErrors(errors);
++  });
++}
+diff --git a/tests/gfx/ssgi.test.mjs b/tests/gfx/ssgi.test.mjs
+new file mode 100644
+index 0000000..8e29be6
+--- /dev/null
++++ b/tests/gfx/ssgi.test.mjs
+@@ -0,0 +1,48 @@
++import * as THREE from 'three';
++import {describe, expect, it} from 'vitest';
++import {useThree} from '../../gfx/three-compat.ts';
++import {createSsgiMaterials, MATERIAL_ALPHA_GLSL, packMaterialAlpha, SSGI_TRACE_FRAG, unpackMaterialAlpha} from '../../gfx/post/ssgi.ts';
++import {SSR_FRAG} from '../../gfx/post/ssr.ts';
++import {defaultPostSettings, POST_VIEWS} from '../../gfx/post/hdr-post.ts';
++import {createPrismMaterial} from '../../gfx/prism-material.ts';
++
++const half = v => Math.fround(v); // 반정밀 float는 2048까지 정수를 그대로 담는다
++
++describe('재질 알파 묶기', () => {
++  it('반사 몫과 확산 반사율을 5비트씩 묶고 그대로 풀린다', () => {
++    for (const [w, a] of [[0, 0], [1, 1], [0.04, 0.5], [0.73, 0.12], [0.5, 0.95]]) {
++      const packed = packMaterialAlpha(w, a);
++      expect(Number.isInteger(packed)).toBe(true);
++      expect(packed).toBeLessThanOrEqual(2048);
++      const u = unpackMaterialAlpha(half(packed));
++      expect(Math.abs(u.ssrWeight - w)).toBeLessThanOrEqual(0.5 / 31 + 1e-9);
++      expect(Math.abs(u.albedo - a)).toBeLessThanOrEqual(0.5 / 31 + 1e-9);
++    }
++  });
++  it('예전 알파(0..1, 1 − 반사 몫)와 하늘·다른 재질(1)은 예전 뜻대로 읽힌다', () => {
++    expect(unpackMaterialAlpha(1)).toEqual({ssrWeight: 0, albedo: 0});
++    expect(unpackMaterialAlpha(0.25).ssrWeight).toBeCloseTo(0.75, 9);
++    expect(unpackMaterialAlpha(0.25).albedo).toBe(0);
++  });
++  it('셰이더가 같은 식을 쓰고 SSR이 묶은 알파를 푼다', () => {
++    expect(MATERIAL_ALPHA_GLSL).toContain('prismPackAlpha');
++    expect(SSR_FRAG).toContain('prismUnpackAlpha(base.a).x');
++    expect(SSGI_TRACE_FRAG).toContain('RAYS');
++    useThree(THREE);
++    expect(createPrismMaterial().material.fragmentShader).toContain('prismPackAlpha(prismSsrWeight(');
++  });
++});
++
++describe('SSGI 설정', () => {
++  it('기본은 꺼짐이고 후처리 설정·보기에 들어 있다', () => {
++    expect(defaultPostSettings()).toMatchObject({ssgi: false, ssgiStrength: 1, ssgiRadius: 6, ssgiThickness: 1});
++    expect(POST_VIEWS).toContain('ssgi');
++  });
++  it('추적·합치기 재질이 만들어진다', () => {
++    useThree(THREE);
++    const {trace, apply} = createSsgiMaterials('void main(){}');
++    expect(trace.uniforms.radius.value).toBe(6);
++    expect(apply.uniforms.keepAlpha.value).toBe(0);
++    expect(apply.fragmentShader).toContain('prismUnpackAlpha');
++  });
++});
+diff --git a/tests/render-path.test.mjs b/tests/render-path.test.mjs
+index b3cf7fd..429bb8d 100644
+--- a/tests/render-path.test.mjs
++++ b/tests/render-path.test.mjs
+@@ -71,6 +71,7 @@ describe('렌더 경로', () => {
+       expect(effects.hdr).toBe(tier.hdr);
+       expect(post.taa).toBe(tier.taa);
+       expect(post.ssr).toBe(tier.ssr);
++      expect(post.ssgi).toBe(tier.ssgi);
+       expect(ex('fog.get').result.on).toBe(tier.fog);
+       expect(ex('glass.get').result.on).toBe(tier.glass);
+       expect(ex('gi.get').result.on).toBe(tier.gi);
+@@ -86,6 +87,7 @@ describe('렌더 경로', () => {
+       expect(effects.hdr).toBe(false);
+       expect(post.taa).toBe(false);
+       expect(post.ssr).toBe(false);
++      expect(post.ssgi).toBe(false);
+       expect(ex('fog.get').result.on).toBe(false);
+       expect(ex('glass.get').result.on).toBe(false);
+       expect(ex('gi.get').result.on).toBe(false);
+-- 
+2.43.0
+

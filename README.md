@@ -3,6 +3,9 @@
 3D 게임용 재사용 엔진 코드 (TypeScript, three.js). 게임 레포 `client/src/engine/` 에 submodule 로 마운트된다.
 기능은 플러그인 단위로 나뉘고, 사람이 쓰는 웹 에디터와 AI 에이전트가 쓰는 MCP 서버가 같은 명령 층을 쓴다. 작업 규칙은 [CLAUDE.md](CLAUDE.md).
 
+엔진은 C++23 한 벌로 옮겨 가는 중이다. 네이티브는 Vulkan, 웹은 같은 코드를 WebAssembly와 WebGPU로 빌드한다.
+아래 TS 판은 게임이 C++ 판으로 넘어갈 때까지 지금처럼 쓰고, 새 기능은 C++ 판에만 더한다. 멈춘 TS 기능은 [docs/ts-reference/](docs/ts-reference/)에 있다.
+
 | 경로 | 내용 |
 |---|---|
 | `kernel/` | 플러그인 로더, ECS, 스케줄러, 잡, 메시지 버스, 서비스, 명령·되돌리기, 프로파일러 |

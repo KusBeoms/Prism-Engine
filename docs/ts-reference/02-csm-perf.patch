@@ -1,0 +1,307 @@
+From 1ca65f8a3fb845ae5666a3b81bc47ba940442274 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 04:26:28 +0000
+Subject: [PATCH 2/9] =?UTF-8?q?perf:=20=EB=A8=BC=20=EA=B7=B8=EB=A6=BC?=
+ =?UTF-8?q?=EC=9E=90=20=EC=A1=B0=EA=B0=81=EC=9D=80=20=EB=8D=9C=20=EC=9E=90?=
+ =?UTF-8?q?=EC=A3=BC=20=EB=8B=A4=EC=8B=9C=20=EA=B7=B8=EB=A6=AC=EA=B3=A0=20?=
+ =?UTF-8?q?=EA=B9=8A=EC=9D=B4=EB=A7=8C=20=EC=A7=80=EC=9A=B4=EB=8B=A4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                      |  4 +--
+ gfx/shadows/csm.ts             | 56 ++++++++++++++++++++++++-------
+ plugins/prism.shadows/index.ts |  7 ++--
+ tests/gfx/csm.test.mjs         | 60 +++++++++++++++++++++++++++++++++-
+ 4 files changed, 109 insertions(+), 18 deletions(-)
+
+diff --git a/README.md b/README.md
+index 3d72d69..9c7afb3 100644
+--- a/README.md
++++ b/README.md
+@@ -56,7 +56,7 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
+ | prism.material | `material_list`, `material_get`, `material_set`, `material_reset`, `material_apply`, `material_debugView`, `material_status` |
+ | prism.render | `render_getPath`, `render_setPath`(classic, pbr: 품질 프로필에 맞춰 효과를 한꺼번에 켜고 끈다) |
+ | prism.lights | `lights_status`, `lights_list`, `lights_add`, `lights_clear`, `lights_fromGlow`(빛나는 메시에서 광원 뽑기), `lights_setNight`(밤 배율 자동·수동) |
+-| prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값) |
++| prism.shadows | `shadows_get`, `shadows_set`(캐스케이드 그림자: 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시) |
+ | prism.env | `env_get`, `env_set`, `env_rebuild`, `env_probe`(한 방향의 조도·사전 필터 휘도) |
+ | prism.scene | `scene_list`, `scene_get`, `object_create`, `object_transform`, `object_setVisible`, `object_delete`, `camera_get`, `camera_set`, `render_screenshot` |
+ | prism.world | `world_origin`, `world_toCell`, `world_setRebaseThreshold` |
+@@ -88,7 +88,7 @@ HDR 경로에서 `?taa=1`이나 `gfx_setPost {taa: true}`로 켠다. 매 프레
+ 
+ ## 렌더링: 캐스케이드 그림자
+ 
+-`?csm=1`이나 `shadows_set {on: true}`로 켠다. 카메라 앞을 2~4 조각으로 나누고(로그와 균등 분할을 `lambda`로 섞는다), 조각마다 해 방향 정사영 깊이 지도를 아틀라스 한 장에 그린다. 조각 크기는 꼭짓점 경계 구로 정해서 카메라가 돌아도 바뀌지 않고, 중심을 빛 공간 텍셀에 맞춰 걸을 때 그림자 가장자리가 반짝이지 않는다. PrismMaterial은 시점 깊이로 조각을 고르고, 법선 쪽으로 텍셀만큼 밀어 여드름을 줄인 뒤 4×4 쌍선형 PCF로 읽는다. 조각 경계는 섞고 마지막 조각 끝은 서서히 뺀다. 그림자를 드리우지 않는 것은 투명, 빛나는 재질, 하늘 돔이다. three 재질(classic 경로)은 예전 그림자 지도를 그대로 쓴다. `material_debugView {view: "cascade"}`로 조각을 색으로 본다. 메모리는 조각 4개·2048이면 80MB(색 1바이트 + 깊이 4바이트)다.
++`?csm=1`이나 `shadows_set {on: true}`로 켠다. 카메라 앞을 2~4 조각으로 나누고(로그와 균등 분할을 `lambda`로 섞는다), 조각마다 해 방향 정사영 깊이 지도를 아틀라스 한 장에 그린다. 조각 크기는 꼭짓점 경계 구로 정해서 카메라가 돌아도 바뀌지 않고, 중심을 빛 공간 텍셀에 맞춰 걸을 때 그림자 가장자리가 반짝이지 않는다. PrismMaterial은 시점 깊이로 조각을 고르고, 법선 쪽으로 텍셀만큼 밀어 여드름을 줄인 뒤 4×4 쌍선형 PCF로 읽는다. 조각 경계는 섞고 마지막 조각 끝은 서서히 뺀다. 먼 조각은 덜 자주 다시 그린다(`cache`, 조각 i는 2^i 프레임마다, 해가 돌거나 조각 반지름의 1/4 넘게 움직이면 바로): 멈춰 있으면 프레임마다 평균 1.9조각만 그리고, 셰이더는 각 조각을 그린 때의 행렬로 읽으며 조각 밖으로 나간 점은 다음 조각에서 읽는다. 그릴 때는 그 조각의 깊이만 지운다. 그림자를 드리우지 않는 것은 투명, 빛나는 재질, 하늘 돔이다. three 재질(classic 경로)은 예전 그림자 지도를 그대로 쓴다. `material_debugView {view: "cascade"}`로 조각을 색으로 본다. 메모리는 조각 4개·2048이면 80MB(색 1바이트 + 깊이 4바이트)다.
+ 
+ ## 렌더링: 환경광(IBL)
+ 
+diff --git a/gfx/shadows/csm.ts b/gfx/shadows/csm.ts
+index c93c95d..70166b0 100644
+--- a/gfx/shadows/csm.ts
++++ b/gfx/shadows/csm.ts
+@@ -21,10 +21,12 @@ export interface CsmSettings {
+   blend: number;
+   /** 화면 밖 해 쪽 가림막까지 담는 거리(m) */
+   pad: number;
++  /** 먼 조각을 덜 자주 다시 그린다(조각 i는 2^i 프레임마다, 해가 돌거나 크게 움직이면 바로) */
++  cache: boolean;
+ }
+ 
+ export const defaultCsmSettings = (): CsmSettings => ({
+-  on: false, cascades: 4, size: 2048, maxDistance: 250, lambda: 0.8, normalBias: 1.5, depthBias: 0.0004, blend: 0.15, pad: 150,
++  on: false, cascades: 4, size: 2048, maxDistance: 250, lambda: 0.8, normalBias: 1.5, depthBias: 0.0004, blend: 0.15, pad: 150, cache: true,
+ });
+ 
+ interface State {
+@@ -33,13 +35,17 @@ interface State {
+   splits: number[];
+   renderMs: number;
+   renders: number;
++  /** 마지막 프레임에 다시 그린 조각 수 */
++  drawn: number;
+   casters: number;
+   version: number;
+ }
+-const state: State = {settings: defaultCsmSettings(), cascades: [], splits: [], renderMs: 0, renders: 0, casters: 0, version: 0};
++const state: State = {settings: defaultCsmSettings(), cascades: [], splits: [], renderMs: 0, renders: 0, drawn: 0, casters: 0, version: 0};
+ let uniforms: Record<string, {value: any}> | null = null;
+ let target: any = null, depthMat: any = null, cams: any[] = [];
+ let hidden: any[] = [], hiddenAt = -1e9;
++/** 조각마다 아틀라스에 실제로 그린 때의 행렬과 프레임(셰이더는 그린 때의 행렬로 읽는다) */
++let drawnWith: (Cascade | null)[] = [], drawnAt: number[] = [], frame = 0;
+ 
+ export const csmState = (): Readonly<State> => state;
+ export function setCsmSettings(next: Partial<CsmSettings>): void {
+@@ -107,6 +113,19 @@ const skip = (o: any) => {
+   return !m || m.transparent || m.isMeshBasicMaterial || m.userData?.noShadow;
+ };
+ 
++/**
++ * 조각을 이번 프레임에 다시 그릴지. 캐시가 꺼졌거나 처음이면 늘 그린다. 켜졌으면 조각 i는 2^i 프레임마다 그리고,
++ * 해 방향이 바뀌었거나(빛 공간 기저) 중심이 반지름의 1/4 넘게 옮겨졌으면 바로 그린다.
++ * 그 사이 셰이더는 그린 때의 행렬로 읽어 깊이와 행렬이 늘 맞는다(조각 밖으로 나간 점은 다음 조각이 받는다).
++ */
++export function needsDraw(c: Cascade, last: Cascade | null, age: number, i: number, cache: boolean): boolean {
++  if (!cache || !last || Math.abs(last.radius - c.radius) > c.radius * 1e-6) return true;
++  if (age >= 1 << i) return true;
++  for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) if (Math.abs(c.lightToWorld[k] - last.lightToWorld[k]) > 1e-5) return true;
++  const d = Math.hypot(c.center[0] - last.center[0], c.center[1] - last.center[1], c.center[2] - last.center[2]);
++  return d > c.radius * 0.25;
++}
++
+ /** 조각을 아틀라스에 그린다. 장면에 방향광이 없거나 카메라가 원근이 아니면 아무것도 안 한다. */
+ export function renderCascades(renderer: any, scene: any, camera: any, now = typeof performance !== 'undefined' ? performance.now() : 0): boolean {
+   const s = state.settings;
+@@ -115,7 +134,8 @@ export function renderCascades(renderer: any, scene: any, camera: any, now = typ
+   if (!sun || !updateCascades(camera, sun).length) return false;
+   const t0 = now;
+   const T = three(), n = s.cascades, size = s.size, u = csmUniforms();
+-  if (!target || target.width !== size * n || target.height !== size) {
++  const fresh = !target || target.width !== size * n || target.height !== size;
++  if (fresh) {
+     target?.dispose();
+     target = new T.WebGLRenderTarget(size * n, size, {format: T.RedFormat ?? T.RGBAFormat, depthBuffer: true, stencilBuffer: false});
+     target.texture.generateMipmaps = false;
+@@ -136,6 +156,10 @@ export function renderCascades(renderer: any, scene: any, camera: any, now = typ
+     state.casters = casters;
+     hiddenAt = now;
+   }
++  frame++;
++  if (fresh || drawnWith.length !== n) {drawnWith = new Array(n).fill(null); drawnAt = new Array(n).fill(-1e9);}
++  const due = state.cascades.map((c, i) => needsDraw(c, drawnWith[i], frame - drawnAt[i], i, s.cache));
++  state.drawn = due.filter(Boolean).length;
+   const prev = {rt: renderer.getRenderTarget(), override: scene.overrideMaterial, bg: scene.background, auto: renderer.autoClear,
+     shadow: renderer.shadowMap?.enabled ?? false};
+   const vis = hidden.map(o => o.visible);
+@@ -143,12 +167,9 @@ export function renderCascades(renderer: any, scene: any, camera: any, now = typ
+     hidden.forEach(o => {o.visible = false;});
+     scene.overrideMaterial = depthMat; scene.background = null; renderer.autoClear = false;
+     if (renderer.shadowMap) renderer.shadowMap.enabled = false;
+-    target.scissorTest = false;
+-    target.viewport.set(0, 0, size * n, size);
+-    renderer.setRenderTarget(target);
+-    renderer.clear(true, true, false);
+     target.scissorTest = true;
+     state.cascades.forEach((c, i) => {
++      if (!due[i]) return;
+       const cam = cams[i];
+       cam.matrix.fromArray(c.lightToWorld);
+       cam.matrixWorldNeedsUpdate = true;
+@@ -159,7 +180,10 @@ export function renderCascades(renderer: any, scene: any, camera: any, now = typ
+       target.viewport.set(i * size, 0, size, size);
+       target.scissor.set(i * size, 0, size, size);
+       renderer.setRenderTarget(target);
++      // 색은 쓰지 않으니 이 조각의 깊이만 지운다
++      renderer.clear(false, true, false);
+       renderer.render(scene, cam);
++      drawnWith[i] = c; drawnAt[i] = frame;
+     });
+   } finally {
+     hidden.forEach((o, k) => {o.visible = vis[k];});
+@@ -168,6 +192,7 @@ export function renderCascades(renderer: any, scene: any, camera: any, now = typ
+     if (renderer.shadowMap) renderer.shadowMap.enabled = prev.shadow;
+     renderer.setRenderTarget(prev.rt);
+   }
++  drawnWith.forEach((c, i) => {if (c) u.uCsmMatrix.value[i].fromArray(c.shadowMatrix);});
+   u.uCsmMap.value = target.depthTexture;
+   state.renders++;
+   state.renderMs = (typeof performance !== 'undefined' ? performance.now() : t0) - t0;
+@@ -180,10 +205,10 @@ export const csmBytes = (s: CsmSettings = state.settings) => s.size * s.size * s
+ export function resetCsm(): void {
+   target?.dispose(); target = null;
+   depthMat?.dispose(); depthMat = null;
+-  cams = []; hidden = []; hiddenAt = -1e9;
++  cams = []; hidden = []; hiddenAt = -1e9; drawnWith = []; drawnAt = []; frame = 0;
+   // uniform 객체는 남긴다: 이미 만든 PrismMaterial이 같은 객체를 붙들고 있다.
+   if (uniforms) {uniforms.uCsmMap.value = null; uniforms.uCsmInfo.value.w = 0;}
+-  state.settings = defaultCsmSettings(); state.cascades = []; state.splits = []; state.renders = 0; state.renderMs = 0; state.casters = 0; state.version++;
++  state.settings = defaultCsmSettings(); state.cascades = []; state.splits = []; state.renders = 0; state.drawn = 0; state.renderMs = 0; state.casters = 0; state.version++;
+ }
+ 
+ export const CSM_GLSL = /* glsl */ `
+@@ -226,19 +251,26 @@ float prismCsmPcf(vec3 c, float i) {
+ }
+ float prismCsmOne(int i, vec3 wp, vec3 nW) {
+   vec4 c = prismCsmM(i) * vec4(wp + nW * (prismCsmV(uCsmTexel, i) * uCsmBias.x), 1.0);
+-  if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
++  if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0 || c.z > 1.0) return -1.0;
+   return prismCsmPcf(c.xyz, float(i));
+ }
++// 조각 i 밖이면(먼 조각을 덜 자주 그려 행렬이 조금 늦을 때) 다음 조각에서 읽는다.
++float prismCsmAt(int i, vec3 wp, vec3 nW) {
++  int count = int(uCsmInfo.x + 0.5);
++  float s = prismCsmOne(i, wp, nW);
++  if (s < 0.0 && i + 1 < count) s = prismCsmOne(i + 1, wp, nW);
++  return s < 0.0 ? 1.0 : s;
++}
+ // depth: 시점 깊이(카메라 앞 거리). 조각 경계는 섞고, 마지막 조각 끝은 그림자를 서서히 뺀다.
+ float prismCsmShadow(vec3 wp, vec3 nW, float depth) {
+   int count = int(uCsmInfo.x + 0.5);
+   if (depth >= prismCsmV(uCsmSplits, count - 1)) return 1.0;
+   int i = prismCsmIndex(depth);
+-  float s = prismCsmOne(i, wp, nW);
++  float s = prismCsmAt(i, wp, nW);
+   float far = prismCsmV(uCsmSplits, i), near = i == 0 ? 0.0 : prismCsmV(uCsmSplits, i - 1);
+   float band = (far - near) * uCsmInfo.y;
+   float t = band > 0.0 ? (depth - (far - band)) / band : 0.0;
+-  if (t > 0.0) s = mix(s, i < count - 1 ? prismCsmOne(i + 1, wp, nW) : 1.0, clamp(t, 0.0, 1.0));
++  if (t > 0.0) s = mix(s, i < count - 1 ? prismCsmAt(i + 1, wp, nW) : 1.0, clamp(t, 0.0, 1.0));
+   return s;
+ }
+ `;
+diff --git a/plugins/prism.shadows/index.ts b/plugins/prism.shadows/index.ts
+index c6448ac..596172e 100644
+--- a/plugins/prism.shadows/index.ts
++++ b/plugins/prism.shadows/index.ts
+@@ -30,6 +30,7 @@ export const csmSchema = {
+     depthBias: {type: 'number' as const, minimum: 0, maximum: 0.01, title: '깊이 여유'},
+     blend: {type: 'number' as const, minimum: 0, maximum: 0.5, title: '조각 경계 섞기'},
+     pad: {type: 'number' as const, minimum: 0, maximum: 1000, title: '화면 밖 가림막 거리(m)'},
++    cache: {type: 'boolean' as const, title: '먼 조각은 덜 자주 다시 그리기'},
+   },
+ };
+ 
+@@ -47,18 +48,18 @@ export const plugin = definePlugin({
+         ...st.settings,
+         splits: st.splits.map(v => +v.toFixed(2)),
+         texels: st.cascades.map(c => +c.texel.toFixed(4)),
+-        renders: st.renders, renderMs: +st.renderMs.toFixed(2), casters: st.casters,
++        renders: st.renders, drawn: st.drawn, renderMs: +st.renderMs.toFixed(2), casters: st.casters,
+         megabytes: +(csmBytes() / 2 ** 20).toFixed(1), attached: !!off,
+       };
+     };
+     ctx.addCommand({
+       name: 'shadows.get', title: '캐스케이드 그림자 상태', readonly: true, schema: emptyObject,
+-      description: '설정, 조각 경계 거리(m), 조각마다 월드 텍셀 크기(m), 그린 횟수, 마지막 그리기 CPU 시간(ms), 그림자 드리우는 메시 수, 아틀라스 메모리(MB).',
++      description: '설정, 조각 경계 거리(m), 조각마다 월드 텍셀 크기(m), 그린 횟수, 마지막 프레임에 다시 그린 조각 수, 마지막 그리기 CPU 시간(ms), 그림자 드리우는 메시 수, 아틀라스 메모리(MB).',
+       run: () => ({result: status()}),
+     });
+     ctx.addCommand({
+       name: 'shadows.set', title: '캐스케이드 그림자 설정', schema: csmSchema,
+-      description: '캐스케이드 그림자를 켜고 끄거나 조각 수, 지도 크기, 거리, 분할, 여유 값을 바꾼다. PrismMaterial(material.apply)에만 보인다. 되돌릴 수 있다.',
++      description: '캐스케이드 그림자를 켜고 끄거나 조각 수, 지도 크기, 거리, 분할, 여유 값, 먼 조각 캐시를 바꾼다. PrismMaterial(material.apply)에만 보인다. 되돌릴 수 있다.',
+       coalesce: () => 'csm',
+       run(next: Partial<CsmSettings>) {
+         const prev = {...csmState().settings};
+diff --git a/tests/gfx/csm.test.mjs b/tests/gfx/csm.test.mjs
+index 969c9ab..ee3eddf 100644
+--- a/tests/gfx/csm.test.mjs
++++ b/tests/gfx/csm.test.mjs
+@@ -3,7 +3,7 @@ import * as THREE128 from 'three-r128';
+ import {describe, expect, it} from 'vitest';
+ import {useThree} from '../../gfx/three-compat.ts';
+ import {boundingSphere, cascadeSplits, fitCascade, lightBasis, sliceCorners, transformPoint} from '../../gfx/shadows/csm-math.ts';
+-import {csmState, csmUniforms, sunDirection, updateCascades} from '../../gfx/shadows/csm.ts';
++import {csmState, csmUniforms, needsDraw, renderCascades, resetCsm, setCsmSettings, sunDirection, updateCascades} from '../../gfx/shadows/csm.ts';
+ import {createPrismMaterial} from '../../gfx/prism-material.ts';
+ import {buildProvingGround} from '../../kit/proving-ground.ts';
+ import {createEngine} from '../../kernel/index.ts';
+@@ -107,3 +107,61 @@ describe('prism.shadows 플러그인', () => {
+     });
+   }
+ });
++
++describe('먼 조각 캐시', () => {
++  const fakeRenderer = () => {
++    const r = {draws: 0, clears: [], target: null, autoClear: true, shadowMap: {enabled: true},
++      render() {r.draws++;}, clear(c, d, st) {r.clears.push([c, d, st]);},
++      getRenderTarget: () => r.target, setRenderTarget(t) {r.target = t;}};
++    return r;
++  };
++  const sceneWithSun = T => {
++    const scene = new T.Scene(), sun = new T.DirectionalLight(0xffffff, 1);
++    sun.position.set(40, 80, 30); scene.add(sun, sun.target, new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial()));
++    return scene;
++  };
++  it('멈춘 카메라에서는 조각 i를 2^i 프레임마다 그리고 깊이만 지운다', () => {
++    useThree(THREE);
++    resetCsm();
++    setCsmSettings({on: true, cascades: 4, size: 512});
++    const r = fakeRenderer(), scene = sceneWithSun(THREE), cam = camAt(THREE, [0, 5, 30], [0, 2, 0]);
++    const per = [];
++    for (let f = 0; f < 16; f++) {const before = r.draws; renderCascades(r, scene, cam, f * 16); per.push(r.draws - before);}
++    expect(per.slice(0, 5)).toEqual([4, 1, 2, 1, 3]);
++    expect(per.slice(1).reduce((a, b) => a + b, 0) / 15).toBeLessThan(2);
++    expect(r.clears.every(([c, d]) => c === false && d === true)).toBe(true);
++    expect(csmState().drawn).toBe(per[15]);
++    // 캐시를 끄면 늘 모두 그린다
++    setCsmSettings({cache: false});
++    const before = r.draws; renderCascades(r, scene, cam, 300);
++    expect(r.draws - before).toBe(4);
++    resetCsm();
++  });
++  it('해가 돌거나 크게 움직이면 바로 다시 그리고, 셰이더 행렬은 그린 때의 것이다', () => {
++    useThree(THREE);
++    const sun = [0.4, 0.8, 0.3].map(v => v / Math.hypot(0.4, 0.8, 0.3)), sun2 = [0.5, 0.8, 0.2].map(v => v / Math.hypot(0.5, 0.8, 0.2));
++    const fit = (x, s) => {
++      const cam = camAt(THREE, [x, 20, 40], [x, 0, 0]);
++      return fitCascade(sliceCorners(cam.matrixWorld.elements, cam.fov, cam.aspect, 30, 80), s, 1024, 100);
++    };
++    const a = fit(0, sun);
++    expect(needsDraw(a, a, 1, 3, true)).toBe(false);
++    expect(needsDraw(a, a, 8, 3, true)).toBe(true);
++    expect(needsDraw(fit(0, sun2), a, 1, 3, true)).toBe(true);
++    expect(needsDraw(fit(0.5, sun), a, 1, 3, true)).toBe(false);
++    expect(needsDraw(fit(40, sun), a, 1, 3, true)).toBe(true);
++    expect(needsDraw(a, null, 1, 3, true)).toBe(true);
++    expect(needsDraw(a, a, 1, 3, false)).toBe(true);
++
++    resetCsm();
++    setCsmSettings({on: true, cascades: 2, size: 512});
++    const r = fakeRenderer(), scene = sceneWithSun(THREE);
++    renderCascades(r, scene, camAt(THREE, [0, 5, 30], [0, 2, 0]), 0);
++    const drawn1 = [...csmUniforms().uCsmMatrix.value[1].elements];
++    renderCascades(r, scene, camAt(THREE, [0.7, 5, 30], [0.7, 2, 0]), 16); // 조각 1은 이번에 안 그린다
++    expect(csmState().drawn).toBe(1);
++    expect([...csmUniforms().uCsmMatrix.value[1].elements]).toEqual(drawn1);
++    expect(csmUniforms().uCsmMatrix.value[0].elements[12]).toBeCloseTo(csmState().cascades[0].shadowMatrix[12], 9);
++    resetCsm();
++  });
++});
+-- 
+2.43.0
+
