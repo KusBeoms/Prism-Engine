@@ -72,7 +72,19 @@ Primitive make_sphere() {
       if (j > 0) b.tri(a, d, e, n(a), n(d), n(e));
       if (j < rings - 1) b.tri(e, d, c, n(e), n(d), n(c));
     }
-  return b.done();
+  Primitive p = b.done();
+  // 위도·경도 UV (그림이 이음매 하나로 감싼다): 같은 차례로 삼각형마다
+  auto uv = [&](int i, int j) { return std::array<float, 2>{float(i) / float(seg), float(j) / float(rings)}; };
+  p.uvs.reserve(p.positions.size());
+  for (int j = 0; j < rings; ++j)
+    for (int i = 0; i < seg; ++i) {
+      if (j > 0)
+        for (auto t : {uv(i, j), uv(i, j + 1), uv(i + 1, j)}) p.uvs.push_back(t);
+      if (j < rings - 1)
+        for (auto t : {uv(i + 1, j), uv(i, j + 1), uv(i + 1, j + 1)}) p.uvs.push_back(t);
+    }
+  if (p.uvs.size() != p.positions.size()) p.uvs.clear();
+  return p;
 }
 
 // 원기둥(top_r == bottom_r)과 원뿔(top_r == 0)

@@ -29,6 +29,10 @@ WGPUTextureFormat to_wgpu(Format f) {
     case Format::RGBA8Unorm: return WGPUTextureFormat_RGBA8Unorm;
     case Format::Depth32Float: return WGPUTextureFormat_Depth32Float;
     case Format::RGBA16Float: return WGPUTextureFormat_RGBA16Float;
+    case Format::BC1: return WGPUTextureFormat_BC1RGBAUnorm;
+    case Format::BC3: return WGPUTextureFormat_BC3RGBAUnorm;
+    case Format::BC5: return WGPUTextureFormat_BC5RGUnorm;
+    case Format::BC7: return WGPUTextureFormat_BC7RGBAUnorm;
   }
   return WGPUTextureFormat_Undefined;
 }
@@ -120,6 +124,7 @@ public:
   void attach(WGPUDevice device) {
     device_ = device;
     queue_ = wgpuDeviceGetQueue(device_);
+    bc_ = wgpuDeviceHasFeature(device_, WGPUFeatureName_TextureCompressionBC);
     if (wgpuDeviceHasFeature(device_, WGPUFeatureName_TimestampQuery)) {
       WGPUQuerySetDescriptor qd = WGPU_QUERY_SET_DESCRIPTOR_INIT;
       qd.type = WGPUQueryType_Timestamp;
@@ -183,10 +188,20 @@ public:
   std::string last_error() const override { return error_; }
 
   TextureHandle create_texture(const TextureDesc& desc) override {
+    if (!supports(desc.format)) {
+      error_ = "create_texture: format not supported by this device";
+      return {};
+    }
+    if (is_block_compressed(desc.format) && (desc.width % 4 || desc.height % 4)) {
+      error_ = "create_texture: block-compressed size must be a multiple of 4";
+      return {};
+    }
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
-    td.usage = is_depth(desc.format) ? WGPUTextureUsage_RenderAttachment
-                                     : WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
-                                           WGPUTextureUsage_CopyDst | WGPUTextureUsage_TextureBinding;
+    td.usage = is_depth(desc.format)                 ? WGPUTextureUsage_RenderAttachment
+               : is_block_compressed(desc.format) ? WGPUTextureUsage_CopyDst | WGPUTextureUsage_TextureBinding
+                                                  : WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
+                                                        WGPUTextureUsage_CopyDst | WGPUTextureUsage_TextureBinding;
+    td.mipLevelCount = desc.mips > 1 ? desc.mips : 1;
     td.dimension = WGPUTextureDimension_2D;
     td.size = {desc.width, desc.height, 1};
     td.format = to_wgpu(desc.format);
@@ -339,7 +354,7 @@ public:
 
   bool write_texture(TextureHandle handle, std::span<const uint8_t> rgba) override {
     Texture* t = texture(handle);
-    if (!t || is_depth(t->desc.format)) {
+    if (!t || is_depth(t->desc.format) || is_block_compressed(t->desc.format)) {
       error_ = "write_texture: bad texture";
       return false;
     }
@@ -355,6 +370,40 @@ public:
     layout.rowsPerImage = t->desc.height;
     WGPUExtent3D extent{t->desc.width, t->desc.height, 1};
     wgpuQueueWriteTexture(queue_, &dst, rgba.data(), rgba.size(), &layout, &extent);
+    return true;
+  }
+
+  bool supports(Format f) const override { return !is_block_compressed(f) || bc_; }
+
+  bool upload_texture(TextureHandle handle, std::span<const std::span<const uint8_t>> levels) override {
+    Texture* t = texture(handle);
+    if (!t || is_depth(t->desc.format)) {
+      error_ = "upload_texture: bad texture";
+      return false;
+    }
+    const uint32_t mips = t->desc.mips > 1 ? t->desc.mips : 1;
+    if (levels.empty() || levels.size() > mips) {
+      error_ = "upload_texture: level count";
+      return false;
+    }
+    const bool bc = is_block_compressed(t->desc.format);
+    for (uint32_t i = 0; i < levels.size(); ++i) {
+      if (levels[i].size() != mip_bytes(t->desc.format, t->desc.width, t->desc.height, i)) {
+        error_ = "upload_texture: level " + std::to_string(i) + " size";
+        return false;
+      }
+      const uint32_t w = mip_size(t->desc.width, i), h = mip_size(t->desc.height, i);
+      WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+      dst.texture = t->texture;
+      dst.mipLevel = i;
+      WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+      // 압축 꼴: 줄은 블록 한 줄, 복사 크기는 블록 단위로 올린 물리 크기
+      const uint32_t bw = bc ? (w + 3) / 4 : w, bh = bc ? (h + 3) / 4 : h;
+      layout.bytesPerRow = bw * (bc ? block_bytes(t->desc.format) : bytes_per_pixel(t->desc.format));
+      layout.rowsPerImage = bh;
+      WGPUExtent3D extent{bc ? bw * 4 : w, bc ? bh * 4 : h, 1};
+      wgpuQueueWriteTexture(queue_, &dst, levels[i].data(), levels[i].size(), &layout, &extent);
+    }
     return true;
   }
 
@@ -703,7 +752,11 @@ private:
         WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
         sd.magFilter = WGPUFilterMode_Linear;
         sd.minFilter = WGPUFilterMode_Linear;
-        if (p.repeat) sd.addressModeU = sd.addressModeV = sd.addressModeW = WGPUAddressMode_Repeat;
+        sd.mipmapFilter = WGPUMipmapFilterMode_Linear;  // 밉이 하나뿐이면 늘 0단계
+        if (p.repeat) {
+          sd.addressModeU = sd.addressModeV = sd.addressModeW = WGPUAddressMode_Repeat;
+          sd.maxAnisotropy = 8;  // 재질 그림: 비스듬한 바닥이 흐려지지 않게
+        }
         sampler = wgpuDeviceCreateSampler(device_, &sd);  // 기본 주소 모드는 가장자리 고정
       }
       entries[1].binding = 2;
@@ -743,6 +796,7 @@ private:
   std::map<GroupKey, WGPUBindGroup> bind_groups_;
   WGPUSampler sampler_ = nullptr;
   WGPUSampler repeat_sampler_ = nullptr;
+  bool bc_ = false;  // 블록 압축 그림(texture-compression-bc)을 켰는가
   // GPU 타이머 (timestamp-query가 있을 때): 프레임마다 패스 kMaxTimed개까지 잰다
   static constexpr uint32_t kMaxTimed = 64;
   WGPUQuerySet query_set_ = nullptr;
@@ -802,11 +856,14 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
   WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
   dd.label = sv("prism");
   // GPU 타이머: 있으면 켠다 (패스마다 시간)
-  static const WGPUFeatureName kTimestamp = WGPUFeatureName_TimestampQuery;
-  if (wgpuAdapterHasFeature(adapter, kTimestamp)) {
-    dd.requiredFeatureCount = 1;
-    dd.requiredFeatures = &kTimestamp;
-  }
+  // 블록 압축 그림(BC): 데스크톱 GPU면 켠다 (안 되면 RGBA8로 올린다)
+  static WGPUFeatureName features[2];
+  size_t nf = 0;
+  if (wgpuAdapterHasFeature(adapter, WGPUFeatureName_TimestampQuery)) features[nf++] = WGPUFeatureName_TimestampQuery;
+  if (wgpuAdapterHasFeature(adapter, WGPUFeatureName_TextureCompressionBC))
+    features[nf++] = WGPUFeatureName_TextureCompressionBC;
+  dd.requiredFeatureCount = nf;
+  dd.requiredFeatures = features;
   dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type, WGPUStringView msg, void* u,
                                                void*) { static_cast<Request*>(u)->device->on_error(type, msg); };
   dd.uncapturedErrorCallbackInfo.userdata1 = r;

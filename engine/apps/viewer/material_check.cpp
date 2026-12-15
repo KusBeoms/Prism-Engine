@@ -1,0 +1,252 @@
+// prism_material_check [출력.png]: 창 없이 Vulkan으로 그림 재질을 입힌 상자를 그린다 (C2 기능 7·8·199–202).
+// 1) 빨강·파랑 바둑판 PNG를 바탕색 그림으로 쓰는 재질을 만들어 상자에 입히고, 화면 가운데에 두 색이 다 보이는지.
+// 2) 그림 캐시가 장치에 맞는 형식(BC가 되면 BC1, 법선은 BC5)과 밉을 올렸는지, RGBA8로 올려도 같은 모습인지.
+// 3) 그림 파일을 고치면(초록으로) 다시 읽어 바로 바뀌는지 (기능 202).
+// 4) 재질 패널의 미리보기(기능 201)가 그 재질을 구에 그리는지.
+// 종료 코드: 0 통과, 1 실패, 2 장치 없음.
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "city_renderer.hpp"
+#include "editor_view.hpp"
+#include "image.hpp"
+#include "prism/editor/editor.hpp"
+#include "prism/editor/material.hpp"
+#include "prism/kernel/kernel.hpp"
+#include "viewer_commands.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr uint32_t kW = 1600, kH = 1000;
+
+// size×size 바둑판 (칸 cell 픽셀): 두 색 a·b
+std::vector<uint8_t> checker(uint32_t size, uint32_t cell, const uint8_t a[3], const uint8_t b[3]) {
+  std::vector<uint8_t> px(size_t(size) * size * 4);
+  for (uint32_t y = 0; y < size; ++y)
+    for (uint32_t x = 0; x < size; ++x) {
+      const uint8_t* c = ((x / cell) + (y / cell)) % 2 ? b : a;
+      uint8_t* p = &px[(size_t(y) * size + x) * 4];
+      p[0] = c[0];
+      p[1] = c[1];
+      p[2] = c[2];
+      p[3] = 255;
+    }
+  return px;
+}
+
+struct Counts {
+  int red = 0, blue = 0, green = 0;
+};
+
+// 3D 뷰 가운데 사각형의 색 비율(%)
+Counts count(std::span<const uint8_t> rgba, int x0, int y0, int x1, int y1) {
+  int r = 0, b = 0, g = 0, total = 0;
+  for (int y = y0; y < y1; ++y)
+    for (int x = x0; x < x1; ++x) {
+      const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+      const int cr = rgba[i], cg = rgba[i + 1], cb = rgba[i + 2];
+      r += cr > cg + 40 && cr > cb + 40 ? 1 : 0;
+      b += cb > cr + 40 && cb > cg + 20 ? 1 : 0;
+      g += cg > cr + 40 && cg > cb + 40 ? 1 : 0;
+      ++total;
+    }
+  if (!total) return {};
+  return {r * 100 / total, b * 100 / total, g * 100 / total};
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  using namespace prism;
+  std::string error;
+  uint32_t validation_errors = 0;
+  auto device = gpu::create_vulkan_device({.validation = true, .validation_error_sink = &validation_errors}, &error);
+  if (!device) {
+    std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
+    return std::getenv("PRISM_REQUIRE_GPU") ? 1 : 2;
+  }
+  scene::CityRenderer city;
+  if (!city.init(*device, &error)) {
+    std::fprintf(stderr, "도시 준비 실패: %s\n", error.c_str());
+    return 1;
+  }
+  Kernel kernel;
+  kernel.log().set_sink([](const LogRecord&) {});
+  viewer::ViewerState state;
+  state.city = &city;
+  viewer::register_commands(kernel, state);
+  editor::Editor ed(kernel);
+  std::string plugin_error;
+  kernel.plugins().add_builtin(&plugin_error);
+  kernel.plugins().start(&plugin_error);
+
+  const fs::path dir = fs::temp_directory_path() /
+                       ("prism_material_check_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directories(dir);
+  editor::material_store().clear();
+  ed.use_data_dir((dir / "data").string());
+  const uint8_t red[3] = {230, 20, 20}, blue[3] = {20, 40, 230}, green[3] = {20, 220, 30};
+  const std::string tex = (dir / "checker.png").string();
+  if (!image::write_png(tex, checker(64, 16, red, blue), 64, 64)) {
+    std::fprintf(stderr, "그림 쓰기 실패\n");
+    return 1;
+  }
+  std::printf("BC1 받음: %s, BC5 받음: %s\n", device->supports(gpu::Format::BC1) ? "예" : "아니오",
+              device->supports(gpu::Format::BC5) ? "예" : "아니오");
+
+  int code = 0;
+  auto fail = [&](const char* what) {
+    std::fprintf(stderr, "%s\n", what);
+    code = 1;
+  };
+  {
+    viewer::EditorView view;
+    if (!view.init(*device, ed, state.orbit, scene::kCityBase, city, &error)) {
+      std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
+      return 1;
+    }
+    std::string err;
+    ed.run("scene.create", editor::Json::parse(R"({"name":"상자","shape":"box"})"), "editor", &err);
+    editor::Json ma = editor::Json::parse(R"({"name":"바둑판","base_color":[1,1,1],"roughness":1,"metallic":0})");
+    ma.set("base_map", tex);
+    const editor::Json made = ed.run("material.create", ma, "editor", &err);
+    const std::string mat = made["id"].is_str() ? made["id"].as_str() : std::string();
+    if (mat.empty()) {
+      std::fprintf(stderr, "재질 만들기 실패: %s\n", err.c_str());
+      return 1;
+    }
+    editor::Json as = editor::Json::parse(R"({"ids":[1]})");
+    as.set("material", mat);
+    ed.run("material.assign", as, "editor", &err);
+    if (!err.empty()) {
+      std::fprintf(stderr, "재질 입히기 실패: %s\n", err.c_str());
+      return 1;
+    }
+    ed.run("selection.set", editor::Json::parse("{\"ids\":[1]}"));
+    ed.run("view.frame", editor::Json::parse("{}"));
+    ed.run("selection.set", editor::Json::parse("{\"ids\":[]}"));  // 고름 테두리 없이
+
+    scene::RenderTargets targets;
+    if (!targets.ensure(*device, kW, kH)) {
+      std::fprintf(stderr, "타깃: %s\n", device->last_error().c_str());
+      return 1;
+    }
+    auto frames = [&](int n) {
+      for (int f = 0; f < n; ++f) {
+        view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
+        view.draw_scene(targets);
+        if (!view.render(targets.color)) {
+          std::fprintf(stderr, "그리기 실패: %s\n", view.error().c_str());
+          return false;
+        }
+      }
+      return true;
+    };
+    auto read = [&](const char* label, const std::string& png) {
+      Counts c;
+      const auto r = view.ui().view();
+      device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+        if (!ok) return;
+        if (!png.empty()) image::write_png(png, rgba, kW, kH);
+        c = count(rgba, int(r.x + r.w * 0.4f), int(r.y + r.h * 0.4f), int(r.x + r.w * 0.6f), int(r.y + r.h * 0.6f));
+      });
+      std::printf("%s: 빨강 %d%%, 파랑 %d%%, 초록 %d%%\n", label, c.red, c.blue, c.green);
+      return c;
+    };
+    if (!frames(6)) return 1;
+    const bool pbr = view.frame_info().pbr;
+    std::printf("그리기 경로: %s\n", pbr ? "PBR" : "예전 모습");
+    const viewer::TextureCache::Entry* e = view.nodes().textures().entry(tex, viewer::TextureUse::Color);
+    if (pbr) {
+      if (!e || !e->texture.id) {
+        fail("바탕색 그림을 올리지 않음");
+      } else {
+        std::printf("올린 그림: %ux%u 밉 %u, 형식 %d\n", e->width, e->height, e->mips, int(e->format));
+        if (e->mips != 7) fail("밉 수가 틀림 (64×64면 7)");
+        if (device->supports(gpu::Format::BC1) && e->format != gpu::Format::BC1) fail("BC1로 올리지 않음");
+      }
+      const Counts c = read("BC/기본", argc > 1 ? argv[1] : "");
+      if (c.red < 15 || c.blue < 15) fail("상자에 바둑판 두 색이 안 보임");
+      // RGBA8로 다시 올려도 같은 모습
+      view.nodes().textures().clear(*device);
+      view.nodes().textures().force_rgba8 = true;
+      if (!frames(3)) return 1;
+      const Counts d = read("RGBA8", "");
+      if (d.red < 15 || d.blue < 15) fail("RGBA8 그림으로는 두 색이 안 보임");
+      view.nodes().textures().force_rgba8 = false;
+      // 그림 파일을 고치면 다시 읽는다 (바뀐 시각이 확실히 달라지게 1초 뒤로)
+      if (!image::write_png(tex, checker(64, 16, green, green), 64, 64)) return 1;
+      fs::last_write_time(tex, fs::last_write_time(tex) + std::chrono::seconds(2));
+      if (!frames(40)) return 1;  // 0.5초마다 본다 (프레임 1/60초)
+      const Counts g = read("고친 뒤", "");
+      if (g.green < 50) fail("그림 파일을 고쳐도 다시 읽지 않음");
+      // 법선 그림: 줄무늬 경사 → BC5로 올리고 검증 오류 없이 그린다. 빛이 면마다 달라져 밝기가 고르지 않다.
+      const std::string nrm = (dir / "normal.png").string();
+      std::vector<uint8_t> np(64 * 64 * 4);
+      for (uint32_t y = 0; y < 64; ++y)
+        for (uint32_t x = 0; x < 64; ++x) {
+          uint8_t* q = &np[(size_t(y) * 64 + x) * 4];
+          q[0] = (x / 8) % 2 ? 200 : 56;  // x 기울기 ±
+          q[1] = 128;
+          q[2] = 230;
+          q[3] = 255;
+        }
+      if (!image::write_png(nrm, np, 64, 64)) return 1;
+      editor::Json set = editor::Json::parse("{}");
+      set.set("id", mat);
+      set.set("normal_map", nrm);
+      ed.run("material.set", set, "editor", &err);
+      if (!frames(3)) return 1;
+      const viewer::TextureCache::Entry* n = view.nodes().textures().entry(nrm, viewer::TextureUse::Normal);
+      if (!n || !n->texture.id) {
+        fail("법선 그림을 올리지 않음");
+      } else {
+        std::printf("법선 그림: 밉 %u, 형식 %d\n", n->mips, int(n->format));
+        if (device->supports(gpu::Format::BC5) && n->format != gpu::Format::BC5) fail("법선을 BC5로 올리지 않음");
+      }
+      read("법선 그림", argc > 1 ? std::string(argv[1]) + ".normal.png" : "");
+      // 재질 패널 미리보기: 바둑판을 다시 빨강·파랑으로 그리고 패널을 연다
+      if (!image::write_png(tex, checker(64, 16, red, blue), 64, 64)) return 1;
+      fs::last_write_time(tex, fs::last_write_time(tex) + std::chrono::seconds(4));
+      view.ui().show_panel("material", true);
+      view.ui().focus_panel("material");
+      view.ui().select_material(mat);
+      if (!frames(40)) return 1;
+      const gpu::TextureHandle preview = view.preview_texture();
+      if (!preview.id) {
+        fail("재질 미리보기를 그리지 않음");
+      } else {
+        int r = 0, b = 0;
+        device->read_texture(preview, [&](bool ok, std::span<const uint8_t> rgba) {
+          if (!ok) return;
+          if (argc > 1) image::write_png(std::string(argv[1]) + ".preview.png", rgba, 256, 256);
+          for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+            r += rgba[i] > rgba[i + 1] + 40 && rgba[i] > rgba[i + 2] + 40 ? 1 : 0;
+            b += rgba[i + 2] > rgba[i] + 40 && rgba[i + 2] > rgba[i + 1] + 20 ? 1 : 0;
+          }
+        });
+        std::printf("미리보기: 빨강 %d, 파랑 %d 픽셀\n", r, b);
+        if (r < 2000 || b < 2000) fail("미리보기에 재질 그림이 안 보임");
+      }
+    } else {
+      // 예전 모습은 재질 값만 쓴다: 흰 바탕색이라 빨강·파랑이 보이지 않아야 한다
+      const Counts c = read("예전 모습", argc > 1 ? argv[1] : "");
+      if (c.red > 5 || c.blue > 50) fail("예전 모습에 그림이 보임");
+    }
+  }
+  device.reset();
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  if (validation_errors > 0) {
+    std::fprintf(stderr, "검증 오류 %u개\n", validation_errors);
+    code = 1;
+  }
+  if (code == 0) std::printf("재질 그림 통과\n");
+  return code;
+}

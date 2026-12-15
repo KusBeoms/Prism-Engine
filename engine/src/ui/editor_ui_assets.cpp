@@ -1,11 +1,14 @@
 // 에셋 브라우저 패널: 왼쪽 폴더 나무, 위에 찾기·종류, 가운데 미리보기 그림 타일.
 // 타일을 3D 뷰로 끌어 놓으면 그 자리 바닥에 놓고(asset.place), 폴더에 놓으면 옮긴다(asset.move).
 // 오른쪽 클릭: 놓기, 이름 바꾸기, 폴더로 옮기기, 쓰는 곳 찾기. 모든 동작은 에디터 명령을 부른다.
+// 재질(C2b 기능 199): 타일을 3D 뷰의 물체에 끌어 놓으면 그 노드에 입힌다(Alt를 누르고 놓으면 맞은 면 하나만).
+// 두 번 누르면 고른 노드에 입히고, 재질 패널에서 연다.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <utility>
 
+#include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/prefab.hpp"
 #include "prism/ui/editor_ui.hpp"
@@ -23,17 +26,21 @@ constexpr const char* kPayload = "PRISM_ASSET";
 void EditorUi::refresh_assets() { assets_dirty_ = true; }
 
 const Json& EditorUi::asset_items() {
-  const uint64_t rev = editor::mesh_store().revision() * 1000003u + editor::prefab_store().revision();
+  auto revision = [] {
+    return (editor::mesh_store().revision() * 1000003u + editor::prefab_store().revision()) * 1000003u +
+           editor::material_store().revision();
+  };
+  const uint64_t rev = revision();
   if (assets_dirty_ || rev != assets_rev_) {
     Json a = Json::object();
-    a.set("kind", asset_kind_ == 1 ? "mesh" : asset_kind_ == 2 ? "prefab" : "all");
+    a.set("kind", asset_kind_ == 1 ? "mesh" : asset_kind_ == 2 ? "prefab" : asset_kind_ == 3 ? "material" : "all");
     a.set("query", asset_query_);
     if (asset_folder_ != "*") a.set("folder", asset_folder_);
     Json r = ed_.run("asset.list", a);
     assets_ = r.is_obj() ? r : Json::object();
     assets_dirty_ = false;
     // 목록을 읽으며 폴더를 다시 훑어 번호가 바뀌었다: 읽은 뒤의 번호를 기억한다
-    assets_rev_ = editor::mesh_store().revision() * 1000003u + editor::prefab_store().revision();
+    assets_rev_ = revision();
   }
   return assets_;
 }
@@ -48,11 +55,31 @@ bool EditorUi::drop_asset(const std::string& id, const std::optional<DVec3>& poi
   return !run("asset.place", a).is_null();
 }
 
+bool EditorUi::drop_material(const std::string& id, float sx, float sy, bool face) {
+  if (!ray_at) return false;
+  const auto ray = ray_at(sx, sy);
+  if (!ray) return false;
+  Json a = Json::object();
+  a.set("material", id);
+  const double o[3] = {ray->first.x, ray->first.y, ray->first.z}, d[3] = {ray->second.x, ray->second.y, ray->second.z};
+  a.set("origin", Json::numbers(std::begin(o), std::end(o)));
+  a.set("direction", Json::numbers(std::begin(d), std::end(d)));
+  a.set("face", face);
+  const Json r = run("material.drop", a);
+  if (r.is_null()) return false;
+  material_sel_ = id;
+  return true;
+}
+
 void EditorUi::finish_asset_drag() {
   if (asset_drag_.empty() || ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
   const ImGuiIO& io = ImGui::GetIO();
   const std::string id = std::exchange(asset_drag_, {});
   if (!view_.contains(io.MousePos.x, io.MousePos.y) || ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) return;
+  if (editor::material_store().resolve(id)) {
+    drop_material(id, io.MousePos.x, io.MousePos.y, io.KeyAlt);
+    return;
+  }
   std::optional<DVec3> at;
   if (surface_at) at = surface_at(io.MousePos.x, io.MousePos.y);
   drop_asset(id, at);
@@ -77,15 +104,30 @@ void EditorUi::draw_assets() {
   ImGui::SetNextItemWidth(180);
   if (input_string("##asset_query", &asset_query_, 0, tr("찾기"))) assets_dirty_ = true;
   ImGui::SameLine();
-  const char* kinds[] = {tr("모두"), tr("메시"), tr("프리팹")};
+  const char* kinds[] = {tr("모두"), tr("메시"), tr("프리팹"), tr("재질")};
   ImGui::SetNextItemWidth(90);
-  if (ImGui::Combo("##asset_kind", &asset_kind_, kinds, 3)) assets_dirty_ = true;
+  if (ImGui::Combo("##asset_kind", &asset_kind_, kinds, 4)) assets_dirty_ = true;
   ImGui::SameLine();
   if (ImGui::SmallButton(tr("새 폴더"))) ImGui::OpenPopup("##new_folder");
   ImGui::SameLine();
   if (ImGui::SmallButton(tr("새로 고침"))) assets_dirty_ = true;
   ImGui::SameLine();
   if (ImGui::SmallButton(tr("프리팹 만들기"))) invoke("prefab.create");
+  ImGui::SameLine();
+  if (ImGui::SmallButton(tr("새 재질"))) {
+    // 메시 노드를 골랐으면 그 색·거칠기·금속도에서 시작한다
+    Json a = Json::object();
+    const auto& sel = ed_.selection();
+    if (!sel.empty())
+      if (const editor::Node* n = ed_.scene().get(sel[0]); n && n->components["mesh"].is_obj()) a.set("node", double(sel[0]));
+    const Json r = run("material.create", a);
+    if (r.is_obj() && !r.str("id").empty()) {
+      material_sel_ = r.str("id");
+      show_panel("material", true);
+      focus_panel("material");
+    }
+    assets_dirty_ = true;
+  }
   if (ImGui::BeginPopup("##new_folder")) {
     ImGui::SetNextItemWidth(200);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
@@ -158,7 +200,23 @@ void EditorUi::draw_assets() {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##tile", {kTile, kTile});
     const bool hovered = ImGui::IsItemHovered();
-    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) drop_asset(id, std::nullopt);
+    const bool material = kind == "material";
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+      if (material) {
+        // 고른 노드에 입히고 재질 패널에서 연다
+        material_sel_ = id;
+        if (!ed_.selection().empty()) {
+          Json a = Json::object();
+          a.set("material", id);
+          run("material.assign", a);
+        }
+        show_panel("material", true);
+        focus_panel("material");
+      } else {
+        drop_asset(id, std::nullopt);
+      }
+    }
+    if (hovered && material && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) material_sel_ = id;
     if (ImGui::BeginDragDropSource()) {
       ImGui::SetDragDropPayload(kPayload, id.data(), id.size());
       asset_drag_ = id;
@@ -167,7 +225,27 @@ void EditorUi::draw_assets() {
     }
     if (ImGui::BeginPopupContextItem("##asset_menu")) {
       menu_id = id;
-      if (ImGui::MenuItem(tr("가운데에 놓기"))) drop_asset(id, std::nullopt);
+      if (material) {
+        if (ImGui::MenuItem(tr("고른 것에 입히기"), nullptr, false, !ed_.selection().empty())) {
+          Json a = Json::object();
+          a.set("material", id);
+          run("material.assign", a);
+        }
+        if (ImGui::MenuItem(tr("재질 편집"))) {
+          material_sel_ = id;
+          show_panel("material", true);
+          focus_panel("material");
+        }
+        if (ImGui::MenuItem(tr("복사본 만들기"))) {
+          Json a = Json::object();
+          a.set("from", id);
+          const Json r = run("material.create", a);
+          if (r.is_obj()) material_sel_ = r.str("id");
+          assets_dirty_ = true;
+        }
+      } else if (ImGui::MenuItem(tr("가운데에 놓기"))) {
+        drop_asset(id, std::nullopt);
+      }
       if (ImGui::MenuItem(tr("이름 바꾸기"))) {
         asset_rename_id_ = id;
         asset_rename_ = name;
@@ -199,7 +277,38 @@ void EditorUi::draw_assets() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 bg = ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
     dl->AddRectFilled(p0, {p0.x + kTile, p0.y + kTile}, bg, 4.0f);
-    if (const editor::Thumb* t = asset_thumb(id, kind, &budget)) {
+    if (material) {
+      // 재질: 바탕색 공 (빛 방향으로 밝게, 거칠수록 반짝임이 넓고 흐리게)
+      const ImVec2 c{p0.x + kTile * 0.5f, p0.y + kTile * 0.5f};
+      const float rad = kTile * 0.36f;
+      float base[3] = {0.8f, 0.8f, 0.8f};
+      const Json& bc = it["color"];
+      if (bc.is_arr())
+        for (size_t k = 0; k < 3 && k < bc.size(); ++k) base[k] = float(bc[k].as_num());
+      auto to8 = [](float lin) {  // 선형 → sRGB 바이트
+        const float v = std::clamp(lin, 0.0f, 1.0f);
+        const float s8 = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+        return int(s8 * 255.0f + 0.5f);
+      };
+      const int rings = 10;
+      for (int k = 0; k < rings; ++k) {
+        const float t = float(k) / float(rings);
+        const float shade = 0.35f + 0.65f * (1.0f - t * t);
+        const float off = rad * 0.35f * t;
+        dl->AddCircleFilled({c.x - off * 0.5f, c.y - off * 0.5f}, rad * (1.0f - t * 0.85f),
+                            IM_COL32(to8(base[0] * shade), to8(base[1] * shade), to8(base[2] * shade), 255), 32);
+      }
+      const float rough = float(it.num("roughness", 0.5));
+      const float spot = rad * (0.12f + 0.4f * rough);
+      dl->AddCircleFilled({c.x - rad * 0.35f, c.y - rad * 0.35f}, spot, IM_COL32(255, 255, 255, int(160 * (1.0f - rough) + 20)), 24);
+      if (!it.str("base_map").empty()) dl->AddText({p0.x + kTile - 14, p0.y + 2}, ImGui::GetColorU32(kDim), "T");
+      dl->AddText({p0.x + 4, p0.y + 2}, ImGui::GetColorU32(kAi), "M");
+      if (material_sel_ == id) {  // 고른 재질: 두 겹 테두리 (ImGui 판마다 두께 인자 자리가 달라 겹쳐 그린다)
+        const ImU32 edge = ImGui::GetColorU32(ImGuiCol_ButtonActive);
+        dl->AddRect(p0, {p0.x + kTile, p0.y + kTile}, edge, 4.0f);
+        dl->AddRect({p0.x + 1, p0.y + 1}, {p0.x + kTile - 1, p0.y + kTile - 1}, edge, 4.0f);
+      }
+    } else if (const editor::Thumb* t = asset_thumb(id, kind, &budget)) {
       const size_t n = t->rgba.size();
       const float pad = 6.0f, s = kTile - pad * 2;
       for (size_t i = 0; i < n; ++i) {
@@ -219,7 +328,11 @@ void EditorUi::draw_assets() {
     ImGui::TextUnformatted(label.c_str());
     ImGui::EndGroup();
     if (hovered) {
-      if (kind == "mesh")
+      if (material)
+        ImGui::SetTooltip("%s\n%s · %s %.2f · %s %.2f\n%s\n%s", name.c_str(), tr("재질"), tr("거칠기"), it.num("roughness", 0.5),
+                          tr("금속도"), it.num("metallic", 0.0), tr("3D 뷰의 물체에 끌어 놓으면 입힌다 (Alt: 면 하나만)"),
+                          it.str("path").c_str());
+      else if (kind == "mesh")
         ImGui::SetTooltip("%s\n%s · %s %d\n%s", name.c_str(), tr("메시"), tr("삼각형"), int(it.num("triangles", 0)),
                           it.str("path").c_str());
       else

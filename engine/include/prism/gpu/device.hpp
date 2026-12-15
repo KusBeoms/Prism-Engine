@@ -20,10 +20,26 @@
 namespace prism::gpu {
 
 enum class Backend { Vulkan, WebGPU };
-enum class Format { Undefined, RGBA8Unorm, Depth32Float, RGBA16Float };
+// BC1·BC3·BC5·BC7은 블록 압축(4×4 화소 묶음) 그림 꼴이다: 셰이더에서 읽기만 하고 그리기 대상은 안 된다.
+// 장치가 받는지는 Device::supports로 묻는다 (Apple Silicon·데스크톱 GPU·데스크톱 크롬은 받는다).
+enum class Format { Undefined, RGBA8Unorm, Depth32Float, RGBA16Float, BC1, BC3, BC5, BC7 };
 
-// 화소 하나의 바이트 수 (깊이는 4)
-inline constexpr uint32_t bytes_per_pixel(Format f) { return f == Format::RGBA16Float ? 8 : 4; }
+// 화소 하나의 바이트 수 (깊이는 4). 블록 압축 꼴은 0 (block_bytes를 쓴다).
+inline constexpr uint32_t bytes_per_pixel(Format f) {
+  return f == Format::RGBA16Float ? 8 : f == Format::RGBA8Unorm || f == Format::Depth32Float ? 4 : 0;
+}
+inline constexpr bool is_block_compressed(Format f) {
+  return f == Format::BC1 || f == Format::BC3 || f == Format::BC5 || f == Format::BC7;
+}
+// 4×4 블록 하나의 바이트 수 (압축 꼴이 아니면 0)
+inline constexpr uint32_t block_bytes(Format f) { return f == Format::BC1 ? 8 : is_block_compressed(f) ? 16 : 0; }
+// 밉 단계 level의 크기 (1 아래로는 안 내려간다)
+inline constexpr uint32_t mip_size(uint32_t base, uint32_t level) { return base >> level ? base >> level : 1; }
+// 밉 단계 level의 자료 바이트 수 (압축 꼴은 블록 단위로 올림)
+inline constexpr uint64_t mip_bytes(Format f, uint32_t width, uint32_t height, uint32_t level) {
+  const uint64_t w = mip_size(width, level), h = mip_size(height, level);
+  return is_block_compressed(f) ? ((w + 3) / 4) * ((h + 3) / 4) * block_bytes(f) : w * h * bytes_per_pixel(f);
+}
 
 struct TextureHandle { uint32_t id = 0; };
 struct PipelineHandle { uint32_t id = 0; };
@@ -64,6 +80,8 @@ struct TextureDesc {
   Format format = Format::RGBA8Unorm;  // Depth32Float이면 깊이 타깃(읽기 안 됨)
   // 색 텍스처(RGBA8, RGBA16Float)는 늘 그리기 대상이면서 셰이더에서 읽을 수 있고 write_texture로 채울 수 있다.
   // RGBA16Float는 HDR 장면·후처리용이다(half float, 선형 필터 가능).
+  // 블록 압축 꼴(BC*)은 읽기 전용이고 upload_texture로만 채운다. 웹(WebGPU)에서는 가로·세로가 4의 배수여야 한다.
+  uint32_t mips = 1;  // 밉 단계 수 (1이면 밉 없음). 샘플러는 단계 사이를 선형으로 섞는다.
 };
 
 namespace BufferUsage {
@@ -196,6 +214,10 @@ public:
   // 색 텍스처 전체를 채운다. 줄마다 width*bytes_per_pixel 바이트, 위에서 아래로(패딩 없음). 다음 render부터 보인다.
   // RGBA16Float는 화소마다 half 넷(8바이트).
   virtual bool write_texture(TextureHandle texture, std::span<const uint8_t> rgba) = 0;
+  // 모든 밉 단계를 한 번에 채운다 (levels[i]는 mip_bytes(꼴, 가로, 세로, i) 바이트). 블록 압축 꼴도 이것으로.
+  virtual bool upload_texture(TextureHandle texture, std::span<const std::span<const uint8_t>> levels) = 0;
+  // 이 꼴의 텍스처를 만들 수 있는가 (블록 압축 꼴은 장치 기능에 달렸다)
+  virtual bool supports(Format format) const = 0;
 
   // 패스 하나를 기록해 바로 제출한다. 프레임 그래프는 뒤 단계에서 이 위에 얹는다.
   virtual void render(const PassDesc& pass, std::span<const Draw> draws) = 0;

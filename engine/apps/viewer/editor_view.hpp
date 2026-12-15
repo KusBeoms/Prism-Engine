@@ -43,6 +43,9 @@ public:
   void drop_file(const std::string& path, float x, float y);
 
   ui::EditorUi& ui() { return *ui_; }
+  NodeRenderer& nodes() { return nodes_; }
+  gpu::TextureHandle preview_texture() const { return preview_.color; }
+  const scene::FrameInfo& frame_info() const { return frame_.info(); }
   ui::Viewport& viewport() { return *viewport_; }
   bool wants_text() const;
   const std::string& font() const { return font_; }
@@ -57,6 +60,7 @@ private:
   scene::FrameInput frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width, uint32_t height,
                                 gpu::Rect view, float dt);
   void sync_city();
+  void draw_material_preview();
 
   gpu::Device* device_ = nullptr;
   editor::Editor* editor_ = nullptr;
@@ -73,9 +77,19 @@ private:
   std::map<std::string, uint64_t> shader_revs_;  // 그리개가 쓰는 셰이더 판 (mesh·pbr·sky·post)
   float dt_ = 1.0f / 60.0f;
   uint64_t last_nodes_ = 0;  // 지난 3D 뷰에서 그린 노드 수
+  bool poll_textures_ = false;
   double shader_poll_ = 0;    // 셰이더 파일을 다음에 볼 때까지 남은 초
   scene::RenderTargets shot_;
   bool shot_busy_ = false;
+  // 재질 미리보기 (재질 패널이 보일 때만 그린다): 노드 하나만 있는 작은 씬
+  editor::Scene preview_scene_{"재질 미리보기"};
+  NodeRenderer preview_nodes_;
+  scene::FrameRenderer preview_frame_;
+  scene::RenderTargets preview_;
+  std::string preview_material_;
+  int preview_shape_ = -1;  // 씬에 만든 모양 (-1 아직 없음)
+  int preview_want_ = -1;   // 이번 프레임에 그릴 모양
+  editor::NodeId preview_node_ = 0;
   float width_ = 1, height_ = 1, ratio_ = 1;
   std::string font_;
   std::string error_;

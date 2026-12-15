@@ -254,6 +254,7 @@ void EditorUi::register_panels() {
   add_panel({"plugins", "플러그인", {"plugin"}, "", "", [this] { draw_plugins(); }});
   add_panel({"help", "도움말", {"help"}, "", "", [this] { draw_help(); }});
   add_panel({"assets", "에셋", {"asset"}, "", "", [this] { draw_assets(); }});
+  add_panel({"material", "재질", {"material"}, "", "", [this] { draw_material(); }});
   add_panel({"perf", "성능", {"view"}, "", "", [this] { draw_perf(); }});
   add_panel({"render", "그리기 설정", {"render"}, "", "", [this] { draw_render(); }});
   add_panel({"city", "도시 편집", {"city"}, "", "", [this] { draw_city(); }});

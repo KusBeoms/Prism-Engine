@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "image.hpp"
+#include "prism/editor/material.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/shaders/prism_shaders.hpp"
@@ -45,23 +46,24 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     if (error) *error = error_;
     return false;
   }
-  if (!nodes_.init(device, &error_)) {
+  if (!nodes_.init(device, &error_) || !preview_nodes_.init(device, &error_)) {
     if (error) *error = error_;
     return false;
   }
-  if (!frame_.init(device, &error_) || !shot_frame_.init(device, &error_)) {
+  if (!frame_.init(device, &error_) || !shot_frame_.init(device, &error_) || !preview_frame_.init(device, &error_)) {
     error_ = "그리기 경로: " + error_;
     if (error) *error = error_;
     return false;
   }
   // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
-  // mesh(예전 모습)·pbr은 도시와 노드, sky·post는 한 프레임 그리기
-  for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::sky, &shaders::post}) editor.shaders().add(*b);
+  // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기
+  for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::post})
+    editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "sky", "post"}) shader_revs_[n] = editor.shaders().revision(n);
+  for (const char* n : {"mesh", "pbr", "material", "sky", "post"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -69,6 +71,17 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   ui_->key_filter = [this](const std::string& key) { return viewport_->key_filter(key); };
   ui_->busy = [this] { return viewport_->busy(); };
   ui_->city_tool = [this] { return std::string(ui::Viewport::city_tool_name(viewport_->city_tool())); };
+  ui_->ray_at = [this](float x, float y) -> std::optional<std::pair<DVec3, DVec3>> {
+    if (!viewport_->view().contains(x, y)) return std::nullopt;
+    const xf::Ray r = viewport_->camera().ray(x, y, viewport_->view());
+    return std::make_pair(r.origin, r.dir);
+  };
+  ui_->material_preview = [this](const std::string& material, int shape) -> uint32_t {
+    if (!preview_.ensure(*device_, 256, 256)) return 0;
+    preview_material_ = material;
+    preview_want_ = std::clamp(shape, 0, 2);
+    return preview_.color.id;
+  };
   ui_->surface_at = [this](float x, float y) -> std::optional<DVec3> {
     if (!viewport_->view().contains(x, y)) return std::nullopt;
     return viewport_->surface_at(x, y, {}).point;
@@ -111,6 +124,9 @@ void EditorView::begin_frame(float width, float height, float pixel_ratio, float
   if (shader_poll_ <= 0) {
     shader_poll_ = 0.5;
     editor_->shaders().poll();
+    // 재질 파일(.pmat)과 그 그림이 바뀌었으면 다시 읽는다 (기능 202)
+    editor::material_store().poll();
+    poll_textures_ = true;
   }
   ImGui::NewFrame();
   ui_->draw();
@@ -127,8 +143,11 @@ void EditorView::apply_shaders() {
     if (!blob) continue;
     std::string error;
     bool ok = true;
-    if (name == "mesh" || name == "pbr") {
-      ok = city_->set_shader(*device_, name, *blob, &error) && nodes_.set_shader(*device_, name, *blob, &error);
+    if (name == "material") {
+      ok = nodes_.set_shader(*device_, name, *blob, &error) && preview_nodes_.set_shader(*device_, name, *blob, &error);
+    } else if (name == "mesh" || name == "pbr") {
+      ok = city_->set_shader(*device_, name, *blob, &error) && nodes_.set_shader(*device_, name, *blob, &error) &&
+           preview_nodes_.set_shader(*device_, name, *blob, &error);
     } else {
       ok = frame_.set_shader(*device_, name, *blob, &error) && shot_frame_.set_shader(*device_, name, *blob, &error);
     }
@@ -177,6 +196,11 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
 void EditorView::draw_scene(scene::RenderTargets& targets) {
   apply_shaders();
   sync_city();
+  if (poll_textures_) {
+    poll_textures_ = false;
+    nodes_.textures().poll(*device_, 0, 0);
+    preview_nodes_.textures().poll(*device_, 0, 0);
+  }
   // 지난 프레임들의 GPU 패스 시간
   {
     std::vector<editor::Editor::GpuPass> passes;
@@ -209,6 +233,54 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.bloom_levels = fi.bloom_levels;
   st.env_bakes = fi.env_bakes;
   st.env_bake_ms = fi.env_bake_ms;
+  draw_material_preview();
+}
+
+void EditorView::draw_material_preview() {
+  // 재질 패널이 이번 프레임에 그림을 달라고 했을 때만 (기능 201)
+  const int want = std::exchange(preview_want_, -1);
+  if (want < 0 || !preview_.color.id) return;
+  if (want != preview_shape_ || !preview_scene_.get(preview_node_)) {
+    if (preview_node_) preview_scene_.remove(preview_node_);
+    static const char* kShapes[] = {"sphere", "box", "plane"};
+    editor::Json mesh = editor::Json::object();
+    mesh.set("shape", std::string(kShapes[want]));
+    editor::Json comps = editor::Json::object();
+    comps.set("mesh", std::move(mesh));
+    preview_node_ = preview_scene_.create("미리보기", 0, std::move(comps));
+    preview_shape_ = want;
+  }
+  if (const editor::Node* n = preview_scene_.get(preview_node_)) {
+    editor::Json mesh = n->components["mesh"];
+    editor::Json mats = editor::Json::array();
+    mats.push(preview_material_);
+    mesh.set("materials", std::move(mats));
+    preview_scene_.set_component(preview_node_, "mesh", std::move(mesh));
+  }
+  Camera cam;
+  cam.eye = want == 2 ? DVec3{0, 1.3, 1.3} : DVec3{1.5, 1.1, 1.9};
+  cam.target = {0, 0, 0};
+  cam.fov_y = 40.0f * kPi / 180.0f;
+  cam.near_plane = 0.05f;
+  scene::FrameInput in;
+  in.camera = cam;
+  in.output = preview_.color;
+  in.output_width = preview_.width;
+  in.output_height = preview_.height;
+  in.view.width = preview_.width;
+  in.view.height = preview_.height;
+  in.dt = dt_;
+  in.look = editor_->render_settings();
+  in.quality = editor_->render_quality();
+  in.quality.resolution_scale = 1.0;
+  in.city = false;
+  in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
+    NodeDrawOptions no;
+    no.target = target;
+    no.light = light;
+    return preview_nodes_.prepare(*device_, preview_scene_, c, aspect, no);
+  };
+  preview_frame_.render(*device_, *city_, in);
 }
 
 bool EditorView::screenshot(int width, int height, const std::string& path, std::string* error) {
@@ -263,8 +335,13 @@ void EditorView::shutdown() {
   renderer_.reset();
   if (device_) {
     nodes_.shutdown(*device_);
+    preview_nodes_.shutdown(*device_);
     frame_.shutdown(*device_);
     shot_frame_.shutdown(*device_);
+    preview_frame_.shutdown(*device_);
+    if (preview_.color.id) device_->destroy_texture(preview_.color);
+    if (preview_.depth.id) device_->destroy_texture(preview_.depth);
+    preview_ = {};
     if (shot_.color.id) device_->destroy_texture(shot_.color);
     if (shot_.depth.id) device_->destroy_texture(shot_.depth);
     shot_ = {};

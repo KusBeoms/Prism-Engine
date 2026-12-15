@@ -15,6 +15,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "prism/editor/editor.hpp"
@@ -67,6 +68,10 @@ public:
   std::function<std::string()> city_tool;
   // 화면 점 아래의 3D 점 (에셋을 3D 뷰에 끌어 놓을 때). 앱이 채운다.
   std::function<std::optional<DVec3>(float sx, float sy)> surface_at;
+  // 화면 점에서 나가는 에디터 좌표 광선 (시작, 방향). 재질을 3D 뷰에 끌어 놓을 때. 앱이 채운다.
+  std::function<std::optional<std::pair<DVec3, DVec3>>(float sx, float sy)> ray_at;
+  // 재질 미리보기 그림 (shape 0 구, 1 상자, 2 평면). 앱이 이번 프레임에 그려 GPU 텍스처 번호를 준다 (없으면 0).
+  std::function<uint32_t(const std::string& material, int shape)> material_preview;
   // 에디터 좌표 (0,0,0)의 월드 자리: 인스펙터의 셀 번호·월드 좌표 줄에 쓴다
   DVec3 world_origin{0, 0, 0};
 
@@ -153,6 +158,11 @@ public:
   void set_asset_query(std::string q) { asset_query_ = std::move(q); assets_dirty_ = true; }
   void set_asset_folder(std::string f) { asset_folder_ = std::move(f); assets_dirty_ = true; }  // "*"는 모두
   size_t asset_thumbs() const { return asset_thumbs_.size(); }
+  // 재질을 화면 점(sx, sy)에 끌어 놓는다: 맞은 노드에 입힌다. face면 맞은 면의 슬롯만 (Alt를 누르고 놓을 때)
+  bool drop_material(const std::string& id, float sx, float sy, bool face);
+  // 재질 패널에서 보는 재질
+  const std::string& material_selected() const { return material_sel_; }
+  void select_material(std::string id) { material_sel_ = std::move(id); }
   // 에셋 타일을 끌고 있다 (놓으면 3D 뷰 위일 때 그 자리에 놓는다)
   void begin_asset_drag(std::string id) { asset_drag_ = std::move(id); }
   // 3D 뷰 구석 통계 (설정 stats_overlay가 켜졌을 때 지난 프레임에 그린 줄)
@@ -213,6 +223,7 @@ private:
   void draw_toasts();
   void draw_ai_overlay();
   void draw_assets();
+  void draw_material();  // editor_ui_material.cpp
   void draw_perf();
   void draw_render();  // editor_ui_render.cpp
   void draw_city();
@@ -285,7 +296,10 @@ private:
   bool assets_dirty_ = true;
   uint64_t assets_rev_ = ~uint64_t(0);
   std::string asset_query_, asset_folder_ = "*", new_folder_;
-  int asset_kind_ = 0;  // 0 모두, 1 메시, 2 프리팹
+  int asset_kind_ = 0;  // 0 모두, 1 메시, 2 프리팹, 3 재질
+  std::string material_sel_;   // 재질 패널에서 보는 재질
+  int material_shape_ = 0;     // 미리보기 모양 (0 구, 1 상자, 2 평면)
+  bool material_editing_ = false;
   // 성능·셰이더
   std::vector<std::string> overlay_lines_;
   std::string shader_sel_, shader_buf_;
