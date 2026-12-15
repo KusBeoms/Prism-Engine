@@ -1,0 +1,376 @@
+// HDR 후처리 사슬 (gfx/post/hdr-post.ts·taa.ts 이식). 모든 패스가 화면을 덮는 삼각형 하나(정점 3개, 정점 버퍼 없음)를 그린다.
+//   fs_taa          : 시간 누적 안티에일리어싱. 거리(알파)로 지난 프레임 자리를 되짚고 YCoCg 분산 상자로 자른다
+//   fs_down_karis   : 블룸 첫 다운샘플(13탭, Karis 평균)        fs_down : 다음 다운샘플(13탭)
+//   fs_up           : 블룸 업샘플(3×3 텐트, 더하기 섞기)
+//   fs_lum_first    : 장면 휘도의 log2를 64×64로              fs_lum  : 쌍선형 한 탭으로 반씩 줄이기 (1×1까지)
+//   fs_adapt        : 자동 노출 적응 (1×1, 지난 값과 번갈이)
+//   fs_composite    : 블룸 섞기 → 노출 → 톤매핑 → sRGB (FXAA면 알파에 휘도)
+//   fs_fxaa         : FXAA (Lottes 간단판)
+// 공통 유니폼(192바이트)은 패스마다 칸 하나. a, b의 뜻은 패스마다 다르다(각 함수 위에 적었다).
+// uv는 출력 자리(rect)에서 잰다: uv = (화소 좌표 - rect.xy) / rect.zw. 텍스처 uv와 같이 위가 0.
+// 셰이더는 균일 제어 흐름 규칙 때문에 모두 textureSampleLevel로 읽는다.
+
+struct Post {
+  inv_view_proj: mat4x4<f32>,   // TAA: 이번 프레임(흔들림 뺀) 카메라 상대 투영 × 보기의 역
+  prev_view_proj: mat4x4<f32>,  // TAA: 지난 프레임 투영 × 보기 × (이번 눈 - 지난 눈 이동)
+  texel: vec4<f32>,             // xy: 읽는 그림의 1/크기, zw: 이번 흔들림(NDC)
+  a: vec4<f32>,
+  b: vec4<f32>,
+  rect: vec4<f32>,              // 쓰는 자리(픽셀): x, y, 너비, 높이
+}
+
+@group(0) @binding(0) var<uniform> u: Post;
+@group(0) @binding(1) var src: texture_2d<f32>;
+@group(0) @binding(2) var lin: sampler;
+@group(0) @binding(3) var src2: texture_2d<f32>;
+@group(0) @binding(4) var src3: texture_2d<f32>;
+
+const SKY_DIST: f32 = 50000.0;
+
+struct VsOut {
+  @builtin(position) position: vec4<f32>,
+}
+
+@vertex
+fn vs_full(@builtin(vertex_index) i: u32) -> VsOut {
+  var out: VsOut;
+  let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+  out.position = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+  return out;
+}
+
+fn uv_of(pos: vec4<f32>) -> vec2<f32> {
+  return (pos.xy - u.rect.xy) / u.rect.zw;
+}
+
+fn lum(c: vec3<f32>) -> f32 {
+  return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+fn tap(uv: vec2<f32>, o: vec2<f32>) -> vec3<f32> {
+  return textureSampleLevel(src, lin, uv + o * u.texel.xy, 0.0).rgb;
+}
+
+// ---- 블룸 ----
+
+fn kw(c: vec3<f32>) -> vec3<f32> {
+  return c / (1.0 + lum(c));
+}
+
+fn down13(uv: vec2<f32>, karis: bool) -> vec3<f32> {
+  let a = tap(uv, vec2<f32>(-2.0, 2.0));
+  let b = tap(uv, vec2<f32>(0.0, 2.0));
+  let c = tap(uv, vec2<f32>(2.0, 2.0));
+  let d = tap(uv, vec2<f32>(-2.0, 0.0));
+  let e = tap(uv, vec2<f32>(0.0, 0.0));
+  let f = tap(uv, vec2<f32>(2.0, 0.0));
+  let g = tap(uv, vec2<f32>(-2.0, -2.0));
+  let h = tap(uv, vec2<f32>(0.0, -2.0));
+  let i = tap(uv, vec2<f32>(2.0, -2.0));
+  let j = tap(uv, vec2<f32>(-1.0, 1.0));
+  let k = tap(uv, vec2<f32>(1.0, 1.0));
+  let l = tap(uv, vec2<f32>(-1.0, -1.0));
+  let m = tap(uv, vec2<f32>(1.0, -1.0));
+  if (karis) {
+    let g0 = (a + b + d + e) * 0.25;
+    let g1 = (b + c + e + f) * 0.25;
+    let g2 = (d + e + g + h) * 0.25;
+    let g3 = (e + f + h + i) * 0.25;
+    let g4 = (j + k + l + m) * 0.25;
+    let w0 = kw(g0);
+    let w1 = kw(g1);
+    let w2 = kw(g2);
+    let w3 = kw(g3);
+    let w4 = kw(g4);
+    let s = 0.125 * (lum(w0) / max(lum(g0), 1e-5) + lum(w1) / max(lum(g1), 1e-5) + lum(w2) / max(lum(g2), 1e-5)
+                     + lum(w3) / max(lum(g3), 1e-5)) + 0.5 * lum(w4) / max(lum(g4), 1e-5);
+    return (0.125 * (w0 + w1 + w2 + w3) + 0.5 * w4) / max(s, 1e-5);
+  }
+  return e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+}
+
+@fragment
+fn fs_down_karis(in: VsOut) -> @location(0) vec4<f32> {
+  return vec4<f32>(max(down13(uv_of(in.position), true), vec3<f32>(0.0)), 1.0);
+}
+
+@fragment
+fn fs_down(in: VsOut) -> @location(0) vec4<f32> {
+  return vec4<f32>(max(down13(uv_of(in.position), false), vec3<f32>(0.0)), 1.0);
+}
+
+// a.x: 반경 배율 (0.5 + bloom_radius)
+@fragment
+fn fs_up(in: VsOut) -> @location(0) vec4<f32> {
+  let uv = uv_of(in.position);
+  let r = u.a.x;
+  let s = tap(uv, vec2<f32>(0.0)) * 4.0
+    + (tap(uv, vec2<f32>(-r, 0.0)) + tap(uv, vec2<f32>(r, 0.0)) + tap(uv, vec2<f32>(0.0, -r)) + tap(uv, vec2<f32>(0.0, r))) * 2.0
+    + tap(uv, vec2<f32>(-r, -r)) + tap(uv, vec2<f32>(r, -r)) + tap(uv, vec2<f32>(-r, r)) + tap(uv, vec2<f32>(r, r));
+  return vec4<f32>(s / 16.0, 1.0);
+}
+
+// ---- 자동 노출 ----
+
+@fragment
+fn fs_lum_first(in: VsOut) -> @location(0) vec4<f32> {
+  let c = textureSampleLevel(src, lin, uv_of(in.position), 0.0);
+  return vec4<f32>(log2(max(lum(c.rgb), 1e-4)), 0.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_lum(in: VsOut) -> @location(0) vec4<f32> {
+  return vec4<f32>(textureSampleLevel(src, lin, uv_of(in.position), 0.0).r, 0.0, 0.0, 1.0);
+}
+
+// src: 평균 log 휘도(1×1), src2: 지난 적응 값(1×1)
+// a: (dt, key, min_ev, max_ev), b: (밝아지는 속도, 어두워지는 속도, 1이면 처음부터, -)
+@fragment
+fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
+  let avg = textureLoad(src, vec2<i32>(0, 0), 0).r;
+  let target_ev = clamp(log2(u.a.y) - avg, u.a.z, u.a.w);
+  var p = textureLoad(src2, vec2<i32>(0, 0), 0).r;
+  if (u.b.z > 0.5) {
+    p = target_ev;
+  }
+  let speed = select(u.b.y, u.b.x, target_ev > p);
+  return vec4<f32>(p + (target_ev - p) * (1.0 - exp(-u.a.x * speed)), 0.0, 0.0, 1.0);
+}
+
+// ---- 톤매핑 (engine/src/gfx/tonemap.cpp와 같은 식) ----
+
+fn rrt_odt(x: vec3<f32>) -> vec3<f32> {
+  return (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081);
+}
+
+fn agx_curve(x: vec3<f32>) -> vec3<f32> {
+  let x2 = x * x;
+  let x4 = x2 * x2;
+  return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+
+fn tone_map(op: i32, c: vec3<f32>) -> vec3<f32> {
+  if (op == 0) {
+    let aces_in = mat3x3<f32>(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+    let aces_out = mat3x3<f32>(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+    return clamp(aces_out * rrt_odt(aces_in * (c / 0.6)), vec3<f32>(0.0), vec3<f32>(1.0));
+  }
+  if (op == 1) {
+    let agx_in = mat3x3<f32>(0.856627153315983, 0.137318972929847, 0.11189821299995, 0.0951212405381588, 0.761241990602591,
+                             0.0767994186031903, 0.0482516061458583, 0.101439036467562, 0.811302368396859);
+    let agx_out = mat3x3<f32>(1.1271005818144368, -0.1413297634984383, -0.14132976349843826, -0.11060664309660323,
+                              1.157823702216272, -0.11060664309660294, -0.016493938717834573, -0.016493938717834257,
+                              1.2519364065950405);
+    let to2020 = mat3x3<f32>(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0113, 0.8956);
+    let from2020 = mat3x3<f32>(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187);
+    let v = agx_in * (to2020 * c);
+    let e = clamp((log2(max(v, vec3<f32>(1e-10))) + 12.47393) / (4.026069 + 12.47393), vec3<f32>(0.0), vec3<f32>(1.0));
+    let o = agx_out * agx_curve(e);
+    return clamp(from2020 * pow(max(o, vec3<f32>(0.0)), vec3<f32>(2.2)), vec3<f32>(0.0), vec3<f32>(1.0));
+  }
+  if (op == 2) {
+    let x = min(c.r, min(c.g, c.b));
+    let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
+    var v = c - offset;
+    let peak = max(v.r, max(v.g, v.b));
+    let start = 0.76;
+    if (peak < start) {
+      return clamp(v, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    let d = 1.0 - start;
+    let new_peak = 1.0 - d * d / (peak + d - start);
+    v = v * (new_peak / peak);
+    let g = 1.0 - 1.0 / (0.15 * (peak - new_peak) + 1.0);
+    return clamp(mix(v, vec3<f32>(new_peak), g), vec3<f32>(0.0), vec3<f32>(1.0));
+  }
+  if (op == 3) {
+    return clamp(c / (1.0 + c), vec3<f32>(0.0), vec3<f32>(1.0));
+  }
+  return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+  let lo = c * 12.92;
+  let hi = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
+  return select(hi, lo, c < vec3<f32>(0.0031308));
+}
+
+fn heat(t: f32) -> vec3<f32> {
+  return clamp(vec3<f32>(1.5 - abs(4.0 * t - 3.0), 1.5 - abs(4.0 * t - 2.0), 1.5 - abs(4.0 * t - 1.0)), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// src: HDR 장면, src2: 블룸 0단계, src3: 자동 노출(1×1)
+// a: (블룸 세기, 노출 EV, 1이면 자동 노출, 톤매핑 번호), b: (보기 번호, 1이면 알파에 휘도, 1이면 classic(그대로 내기), -)
+// texel.xy: 장면 1/크기. 출력 자리가 장면과 크기가 달라도 uv로 늘여 읽는다.
+@fragment
+fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
+  let uv = uv_of(in.position);
+  var c = textureSampleLevel(src, lin, uv, 0.0).rgb;
+  var outc: vec3<f32>;
+  if (u.b.z > 0.5) {
+    // classic 경로: 예전 화면과 같게 선형 값을 그대로 낸다(톤매핑·sRGB 없음)
+    outc = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+  } else {
+    let bl = textureSampleLevel(src2, lin, uv, 0.0).rgb;
+    c = mix(c, bl, u.a.x);
+    var ev = u.a.y;
+    if (u.a.z > 0.5) {
+      ev = ev + textureLoad(src3, vec2<i32>(0, 0), 0).r;
+    }
+    let view = i32(u.b.x + 0.5);
+    if (view == 1) {
+      outc = linear_to_srgb(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));
+    } else if (view == 2) {
+      outc = linear_to_srgb(tone_map(0, bl * exp2(ev)));
+    } else if (view == 3) {
+      outc = heat(clamp((log2(max(lum(c), 1e-4)) + ev + 6.0) / 12.0, 0.0, 1.0));
+    } else {
+      outc = linear_to_srgb(tone_map(i32(u.a.w + 0.5), c * exp2(ev)));
+    }
+  }
+  var a = 1.0;
+  if (u.b.y > 0.5) {
+    a = dot(outc, vec3<f32>(0.299, 0.587, 0.114));
+  }
+  return vec4<f32>(outc, a);
+}
+
+// ---- FXAA ---- (src: 합친 그림, 알파에 휘도. texel.xy: 1/크기)
+@fragment
+fn fs_fxaa(in: VsOut) -> @location(0) vec4<f32> {
+  let uv = uv_of(in.position);
+  let t = u.texel.xy;
+  let nw = textureSampleLevel(src, lin, uv + vec2<f32>(-1.0, -1.0) * t, 0.0).a;
+  let ne = textureSampleLevel(src, lin, uv + vec2<f32>(1.0, -1.0) * t, 0.0).a;
+  let sw = textureSampleLevel(src, lin, uv + vec2<f32>(-1.0, 1.0) * t, 0.0).a;
+  let se = textureSampleLevel(src, lin, uv + vec2<f32>(1.0, 1.0) * t, 0.0).a;
+  let mc = textureSampleLevel(src, lin, uv, 0.0);
+  let m = mc.a;
+  let lo = min(m, min(min(nw, ne), min(sw, se)));
+  let hi = max(m, max(max(nw, ne), max(sw, se)));
+  if (hi - lo < max(0.0312, hi * 0.125)) {
+    return vec4<f32>(mc.rgb, 1.0);
+  }
+  var dir = vec2<f32>(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
+  let reduce = max((nw + ne + sw + se) * 0.03125, 1.0 / 128.0);
+  dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2<f32>(-8.0), vec2<f32>(8.0)) * t;
+  let a = 0.5 * (textureSampleLevel(src, lin, uv + dir * (1.0 / 3.0 - 0.5), 0.0).rgb
+                 + textureSampleLevel(src, lin, uv + dir * (2.0 / 3.0 - 0.5), 0.0).rgb);
+  let b = a * 0.5 + 0.25 * (textureSampleLevel(src, lin, uv - dir * 0.5, 0.0).rgb
+                            + textureSampleLevel(src, lin, uv + dir * 0.5, 0.0).rgb);
+  let lb = dot(b, vec3<f32>(0.299, 0.587, 0.114));
+  if (lb < lo || lb > hi) {
+    return vec4<f32>(a, 1.0);
+  }
+  return vec4<f32>(b, 1.0);
+}
+
+// ---- TAA ----
+// src: 이번 프레임(흔들어 그린 HDR, 알파 거리), src2: 기록
+// a: (기록 비중, 분산 상자 폭, 1이면 처음부터, -)
+
+fn to_ycocg(c: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(dot(c, vec3<f32>(0.25, 0.5, 0.25)), dot(c, vec3<f32>(0.5, 0.0, -0.5)), dot(c, vec3<f32>(-0.25, 0.5, -0.25)));
+}
+
+fn from_ycocg(c: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+
+fn compress(c: vec3<f32>) -> vec3<f32> {
+  return c / (1.0 + max(c.r, max(c.g, c.b)));
+}
+
+fn expand(c: vec3<f32>) -> vec3<f32> {
+  return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4);
+}
+
+fn sample_history(uv: vec2<f32>) -> vec3<f32> {
+  let t = u.texel.xy;
+  let p = uv / t;
+  let tc = floor(p - 0.5) + 0.5;
+  let f = p - tc;
+  let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+  let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  let w3 = f * f * (-0.5 + 0.5 * f);
+  let w12 = w1 + w2;
+  let o12 = w2 / w12;
+  let t0 = (tc - 1.0) * t;
+  let t3 = (tc + 2.0) * t;
+  let t12 = (tc + o12) * t;
+  let c = textureSampleLevel(src2, lin, vec2<f32>(t12.x, t0.y), 0.0).rgb * (w12.x * w0.y)
+        + textureSampleLevel(src2, lin, vec2<f32>(t0.x, t12.y), 0.0).rgb * (w0.x * w12.y)
+        + textureSampleLevel(src2, lin, t12, 0.0).rgb * (w12.x * w12.y)
+        + textureSampleLevel(src2, lin, vec2<f32>(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y)
+        + textureSampleLevel(src2, lin, vec2<f32>(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
+  let w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+  return max(c / w, vec3<f32>(0.0));
+}
+
+fn ray_dir(ndc: vec2<f32>) -> vec3<f32> {
+  let a = u.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
+  let b = u.inv_view_proj * vec4<f32>(ndc, 1e-4, 1.0);
+  return normalize(b.xyz / b.w - a.xyz / a.w);
+}
+
+@fragment
+fn fs_taa(in: VsOut) -> @location(0) vec4<f32> {
+  let uv = uv_of(in.position);
+  let t = u.texel.xy;
+  // 이웃 3×3: 평균·분산(YCoCg, 눌린 값)과 가장 가까운 거리(물체 가장자리에서 앞 물체를 따른다)
+  var m1 = vec3<f32>(0.0);
+  var m2 = vec3<f32>(0.0);
+  var center = vec3<f32>(0.0);
+  var nearest = 1e9;
+  var nearest_uv = uv;
+  for (var y = -1; y <= 1; y = y + 1) {
+    for (var x = -1; x <= 1; x = x + 1) {
+      let q = uv + vec2<f32>(f32(x), f32(y)) * t;
+      let s = textureSampleLevel(src, lin, q, 0.0);
+      let c = to_ycocg(compress(max(s.rgb, vec3<f32>(0.0))));
+      if (x == 0 && y == 0) {
+        center = c;
+      }
+      m1 = m1 + c;
+      m2 = m2 + c * c;
+      if (s.a < nearest) {
+        nearest = s.a;
+        nearest_uv = q;
+      }
+    }
+  }
+  let alpha_out = textureSampleLevel(src, lin, uv, 0.0).a;
+  if (u.a.z > 0.5) {
+    return vec4<f32>(expand(from_ycocg(center)), alpha_out);
+  }
+  let mean = m1 / 9.0;
+  let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
+  let lo = mean - u.a.y * sigma;
+  let hi = mean + u.a.y * sigma;
+  // 재투영: 가장 가까운 화소의 거리로 카메라 상대 자리를 만들고 지난 프레임 화면으로 내린다. 하늘은 방향만.
+  let ndc = vec2<f32>(nearest_uv.x * 2.0 - 1.0, 1.0 - nearest_uv.y * 2.0) - u.texel.zw;
+  let d = ray_dir(ndc);
+  var prev: vec4<f32>;
+  if (nearest >= SKY_DIST) {
+    prev = u.prev_view_proj * vec4<f32>(d, 0.0);
+  } else {
+    prev = u.prev_view_proj * vec4<f32>(d * nearest, 1.0);
+  }
+  let pn = prev.xy / prev.w;
+  let prev_uv = vec2<f32>(pn.x * 0.5 + 0.5, 0.5 - pn.y * 0.5) + (uv - nearest_uv);
+  if (prev.w <= 0.0 || any(prev_uv < vec2<f32>(0.0)) || any(prev_uv > vec2<f32>(1.0))) {
+    return vec4<f32>(expand(from_ycocg(center)), alpha_out);
+  }
+  var h = to_ycocg(compress(sample_history(prev_uv)));
+  let dir = h - mean;
+  let ext = max((hi - lo) * 0.5, vec3<f32>(1e-5));
+  let ab = abs(dir / ext);
+  let s = max(ab.x, max(ab.y, ab.z));
+  if (s > 1.0) {
+    h = mean + dir / s;
+  }
+  let motion = length((prev_uv - uv) / t);
+  let fb = mix(u.a.x, u.a.x * 0.75, clamp(motion / 8.0, 0.0, 1.0));
+  return vec4<f32>(expand(from_ycocg(mix(center, h, fb))), alpha_out);
+}

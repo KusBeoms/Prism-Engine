@@ -52,6 +52,8 @@ public:
 
   std::vector<PluginStatus> status() const;
   std::string status_json() const;
+  // 버스 구독 owner가 어느 플러그인인가 (플러그인별 시간). 플러그인이 아니면 빈 문자열.
+  std::string owner_name(const void* owner) const;
 
   struct Loaded;  // 내부용
 

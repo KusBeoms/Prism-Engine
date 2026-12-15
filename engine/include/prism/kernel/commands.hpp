@@ -20,6 +20,12 @@ struct CommandInfo {
   std::string plugin;  // 등록한 플러그인 이름 (커널이면 "prism.kernel")
 };
 
+// 플러그인 하나가 명령에 쓴 CPU 시간 (reset_times부터)
+struct PluginTime {
+  double ms = 0;
+  uint64_t calls = 0;
+};
+
 struct CommandResult {
   bool ok = false;
   std::string json;   // ok일 때 결과 JSON (없으면 "null")
@@ -48,6 +54,10 @@ public:
   // 목록을 JSON 배열로: [{"name","tool","description","plugin","schema"}...]
   std::string list_json() const;
 
+  // 플러그인별 명령 CPU 시간 (명령을 부를 때마다 잰다). 키는 플러그인 이름.
+  const std::map<std::string, PluginTime, std::less<>>& times() const { return times_; }
+  void reset_times() { times_.clear(); }
+
 private:
   struct Entry {
     CommandInfo info;
@@ -56,6 +66,7 @@ private:
   };
   std::map<std::string, Entry, std::less<>> entries_;
   uint64_t revision_ = 0;
+  mutable std::map<std::string, PluginTime, std::less<>> times_;
 };
 
 // JSON 문자열 값으로 쓸 수 있게 따옴표와 제어 문자를 이스케이프한다.

@@ -4,10 +4,12 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 
 #include "city_renderer.hpp"
+#include "frame.hpp"
 #include "node_renderer.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/gpu/device.hpp"
@@ -52,6 +54,8 @@ public:
 private:
   bool screenshot(int width, int height, const std::string& path, std::string* error);
   void apply_shaders();
+  scene::FrameInput frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width, uint32_t height,
+                                gpu::Rect view, float dt);
   void sync_city();
 
   gpu::Device* device_ = nullptr;
@@ -64,7 +68,11 @@ private:
   std::unique_ptr<ui::EditorUi> ui_;
   std::unique_ptr<ui::Viewport> viewport_;
   NodeRenderer nodes_;
-  uint64_t shader_rev_ = 0;   // 그리개가 쓰는 mesh 셰이더 판
+  scene::FrameRenderer frame_;       // 3D 뷰 한 프레임 (HDR → 후처리)
+  scene::FrameRenderer shot_frame_;  // 화면 저장용 (TAA·노출 기록을 3D 뷰와 나누지 않는다)
+  std::map<std::string, uint64_t> shader_revs_;  // 그리개가 쓰는 셰이더 판 (mesh·pbr·sky·post)
+  float dt_ = 1.0f / 60.0f;
+  uint64_t last_nodes_ = 0;  // 지난 3D 뷰에서 그린 노드 수
   double shader_poll_ = 0;    // 셰이더 파일을 다음에 볼 때까지 남은 초
   scene::RenderTargets shot_;
   bool shot_busy_ = false;

@@ -1,0 +1,114 @@
+// 한 프레임 그리기 (C2 렌더 경로): 3D 뷰를 HDR 장면 타깃에 그리고 후처리해 화면 그림의 뷰 자리에 낸다.
+//   1. 하늘 (PBR 경로: 환경광과 같은 해석적 하늘 / classic: 예전 하늘색으로 지우기)  prism.render/sky
+//   2. 도시 칸들 (HDR 타깃, 깊이 지움)                                                   prism.city/cells
+//   3. 에디터 노드 (같은 색·깊이에 이어서)                                               prism.editor/nodes
+//   4. TAA (켜면, 원근만)                                                                prism.post/taa
+//   5. 블룸 다운·업 사슬                                                                 prism.post/bloom
+//   6. 자동 노출 (log 휘도 64×64 → 1×1, 적응)                                           prism.post/exposure
+//   7. 합치기: 블룸 → 노출 → 톤매핑 → sRGB                                              prism.post/composite
+//   8. FXAA (켜면) → 화면 그림의 뷰 자리                                                 prism.post/fxaa
+// 패스 이름의 '/' 앞이 그 일을 맡은 플러그인 이름이다(플러그인별 GPU 시간이 이것으로 묶는다).
+// classic 경로(품질 low)는 예전 화면과 같은 그림을 낸다: 톤매핑·sRGB 없이 선형 값을 그대로.
+#pragma once
+
+#include <array>
+#include <functional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "city_renderer.hpp"
+#include "prism/gfx/render_settings.hpp"
+#include "prism/gfx/sky.hpp"
+#include "prism/gpu/device.hpp"
+#include "prism/world/camera.hpp"
+
+namespace prism::scene {
+
+// 에디터 노드 같은 덧그림: 카메라·비율·타깃·빛을 받아 그리기 목록을 만든다(유니폼도 올린다).
+using ExtraDraws = std::function<std::vector<gpu::Draw>(const Camera& camera, float aspect, DrawTarget target,
+                                                         const SceneLighting& light)>;
+
+struct FrameInput {
+  // 3D 뷰 카메라. NDC 옮기기(ndc_*)는 무시한다: 뷰 크기 내부 타깃에 그린 뒤 뷰 자리에 낸다.
+  Camera camera;
+  gpu::TextureHandle output;    // 화면 그림 (RGBA8)
+  uint32_t output_width = 0, output_height = 0;
+  gpu::Rect view;               // 화면 그림 안 3D 뷰 자리(픽셀)
+  bool clear_output = true;     // 참이면 뷰 밖을 예전 하늘색으로 지운다
+  float dt = 1.0f / 60.0f;      // 지난 프레임부터 흐른 초 (자동 노출 적응)
+  gfx::RenderSettings look;     // 장면의 그리기 설정
+  gfx::QualityProfile quality;  // 품질 단계 (look과 합쳐 쓴다)
+  int mode = 0;                 // 에디터 보기 (0 빛, 1 빛 없이, 2 선, 3 법선)
+  bool city = true;             // 도시를 그릴지
+  ExtraDraws extra;             // 노드
+  // 0 이상이면 하늘과 환경광이 모든 방향에서 이 휘도다 (흰 노 시험: 에너지가 보존되면 흰 금속 공이 배경과 같아진다)
+  double uniform_sky = -1;
+};
+
+struct FrameInfo {
+  uint32_t width = 0, height = 0;  // 내부(장면) 해상도
+  int bloom_levels = 0;
+  bool taa = false;
+  bool pbr = false;
+  double env_bake_ms = 0;          // 마지막 환경광 굽기 시간
+  uint64_t env_bakes = 0;          // 환경광을 구운 횟수 (해 방향이 바뀌면 다시 굽는다)
+};
+
+class FrameRenderer {
+public:
+  bool init(gpu::Device& device, std::string* error);
+  void shutdown(gpu::Device& device);
+  void render(gpu::Device& device, CityRenderer& city, const FrameInput& in);
+  // TAA 기록을 버린다 (장면이 확 바뀌었을 때)
+  void reset_history() { history_valid_ = false; }
+  // 셰이더 고쳐 보기: "sky" 또는 "post". 못 만들면 앞의 것을 두고 false.
+  bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
+
+  const FrameInfo& info() const { return info_; }
+  gpu::TextureHandle hdr() const { return hdr_; }  // 마지막 HDR 장면(TAA 전)
+  gpu::TextureHandle env() const { return env_; }
+  gpu::TextureHandle dfg() const { return dfg_; }
+  // 지금 빛 (도시·노드가 쓴다)
+  SceneLighting lighting(const gfx::RenderSettings& s) const;
+
+private:
+  struct Target {
+    gpu::TextureHandle tex;
+    uint32_t w = 0, h = 0;
+  };
+  bool ensure(gpu::Device& device, uint32_t w, uint32_t h, int bloom_levels, bool taa);
+  void release(gpu::Device& device);
+  void bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky);
+  bool make_post_pipelines(gpu::Device& device, const gpu::ShaderBlob& post, std::string* error);
+
+  // 파이프라인
+  gpu::PipelineHandle sky_, taa_, down_karis_, down_, up_, lum_first_, lum_pass_, adapt_, composite_, fxaa_;
+  // 타깃
+  Target hdr_t_, ldr_, history_[2];
+  gpu::TextureHandle hdr_, depth_;
+  std::vector<Target> bloom_;
+  std::vector<Target> lum_;
+  std::array<gpu::TextureHandle, 2> expo_{};
+  gpu::TextureHandle env_, dfg_;
+  gpu::BufferHandle uniforms_;
+  uint32_t width_ = 0, height_ = 0;
+  int bloom_levels_ = -1;
+  bool history_targets_ = false;
+  // 상태
+  int expo_ping_ = 0;
+  bool expo_valid_ = false;
+  int history_ping_ = 0;
+  bool history_valid_ = false;
+  uint32_t taa_frame_ = 0;
+  Mat4 prev_view_proj_;
+  DVec3 prev_eye_;
+  gfx::SkyParams sky_params_;
+  bool env_baked_ = false;
+  FrameInfo info_;
+};
+
+// TAA 흔들림 (화소 단위, -0.5..0.5): 길이 8의 Halton(2,3)
+std::array<float, 2> taa_jitter(uint32_t frame);
+
+}  // namespace prism::scene

@@ -11,9 +11,11 @@
 
 namespace prism::scene {
 
-gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader) {
+gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget target) {
   gpu::PipelineDesc pd;
-  pd.shader = shader ? shader : &shaders::mesh;
+  pd.shader = shader ? shader : target == DrawTarget::HdrPbr ? &shaders::pbr : &shaders::mesh;
+  if (target != DrawTarget::Ldr) pd.color_format = gpu::Format::RGBA16Float;
+  if (target == DrawTarget::HdrPbr) pd.textures = 2;  // binding 1 환경, binding 3 DFG LUT
   pd.vertex.stride = sizeof(CityVertex);
   pd.vertex.attribute_count = 3;
   pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x3, offsetof(CityVertex, px)};
@@ -29,13 +31,26 @@ namespace {
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
 }  // namespace
 
-bool CityRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
-  const gpu::PipelineHandle p = device.create_pipeline(mesh_pipeline_desc(&shader));
-  if (!p.id) {
+bool CityRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader,
+                              std::string* error) {
+  // 앞의 파이프라인은 장치가 끝날 때 함께 지운다
+  if (name == "pbr") {
+    const gpu::PipelineHandle p = device.create_pipeline(mesh_pipeline_desc(&shader, DrawTarget::HdrPbr));
+    if (!p.id) {
+      if (error) *error = device.last_error();
+      return false;
+    }
+    hdr_pbr_ = p;
+    return true;
+  }
+  const gpu::PipelineHandle a = device.create_pipeline(mesh_pipeline_desc(&shader, DrawTarget::Ldr));
+  const gpu::PipelineHandle b = a.id ? device.create_pipeline(mesh_pipeline_desc(&shader, DrawTarget::HdrClassic)) : a;
+  if (!a.id || !b.id) {
     if (error) *error = device.last_error();
     return false;
   }
-  pipeline_ = p;  // 앞의 파이프라인은 장치가 끝날 때 함께 지운다
+  pipeline_ = a;
+  hdr_classic_ = b;
   return true;
 }
 
@@ -73,10 +88,12 @@ bool CityRenderer::init(gpu::Device& device, std::string* error) {
   mesh_ = build_city_mesh(error);
   if (mesh_.triangles.empty()) return false;
   pipeline_ = device.create_pipeline(mesh_pipeline_desc());
+  hdr_classic_ = device.create_pipeline(mesh_pipeline_desc(nullptr, DrawTarget::HdrClassic));
+  hdr_pbr_ = device.create_pipeline(mesh_pipeline_desc(nullptr, DrawTarget::HdrPbr));
   vertices_ = device.create_buffer({mesh_.triangles.size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
                                    gpu::as_bytes(std::span<const CityVertex>(mesh_.triangles)));
   uniforms_ = device.create_buffer({gpu::kUniformAlign, gpu::BufferUsage::Uniform});
-  if (!pipeline_.id || !vertices_.id || !uniforms_.id) {
+  if (!pipeline_.id || !hdr_classic_.id || !hdr_pbr_.id || !vertices_.id || !uniforms_.id) {
     if (error) *error = device.last_error();
     return false;
   }
@@ -87,15 +104,27 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
                         uint32_t height, const Camera& cam, const CityDrawOptions& options,
                         std::span<const gpu::Draw> extra) {
   const float aspect = float(width) / float(std::max<uint32_t>(height, 1));
-  MeshUniforms u{cam.view_proj(aspect), cam.model_relative(kCityBase), kCitySun, {1, 1, 1, 0.6f},
+  MeshUniforms u{cam.view_proj(aspect), cam.model_relative(kCityBase), options.light.sun_dir, {1, 1, 1, 0.6f},
                  {float(options.mode), 0, 0, 0}};
+  u.sun_color = options.light.sun_color;
   device.write_buffer(uniforms_, 0, gpu::as_bytes(u));
+  const gpu::PipelineHandle pipeline = options.target == DrawTarget::HdrPbr       ? hdr_pbr_
+                                       : options.target == DrawTarget::HdrClassic ? hdr_classic_
+                                                                                  : pipeline_;
+  const bool pbr = options.target == DrawTarget::HdrPbr;
+  auto bind = [&](gpu::Draw& d) {
+    d.pipeline = pipeline;
+    if (pbr) {
+      d.texture = options.light.env;
+      d.more[0] = options.light.dfg;
+    }
+  };
   std::vector<gpu::Draw> draws;
   if (options.city && synced_) {
     for (auto& [key, c] : cells_) {
       if (!c.count) continue;
       gpu::Draw d;
-      d.pipeline = pipeline_;
+      bind(d);
       d.vertices = c.vertices;
       d.count = c.count;
       d.uniforms = uniforms_;
@@ -105,7 +134,7 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
     }
   } else if (options.city) {
     gpu::Draw d;
-    d.pipeline = pipeline_;
+    bind(d);
     d.vertices = vertices_;
     d.count = uint32_t(mesh_.triangles.size());
     d.uniforms = uniforms_;
@@ -117,6 +146,8 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   gpu::PassDesc pass;
   pass.color = color;
   pass.depth = depth;
+  pass.load = options.load;
+  pass.label = "prism.city/cells";
   for (int i = 0; i < 4; ++i) pass.clear[i] = kSkyClear[i];
   device.render(pass, draws);
 }

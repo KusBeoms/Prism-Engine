@@ -14,19 +14,25 @@
 
 namespace prism::scene {
 
-// shaders/mesh.wgsl의 Uniforms와 같은 배치(160바이트)
+// shaders/pbr.wgsl의 Uniforms와 같은 배치(224바이트). 앞 176바이트는 shaders/mesh.wgsl과 같다(mesh는 뒤를 읽지 않는다).
 struct MeshUniforms {
   Mat4 view_proj;
   Mat4 model;
-  Vec4 sun_dir;  // xyz 방향, w 세기
-  Vec4 tint;     // xyz 곱할 색, w 하늘빛 세기
-  Vec4 params;   // x 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), y 1이면 정점색 대신 tint만
+  Vec4 sun_dir;    // xyz 방향, w 세기 (classic)
+  Vec4 tint;       // xyz 곱할 색, w 하늘빛 세기 (classic)
+  Vec4 params;     // x 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), y 1이면 정점색 대신 tint만
+  Vec4 sun_color{3, 2.9f, 2.7f, 1};  // PBR: rgb 해 복사 휘도, w 환경광 세기
+  Vec4 material{0.8f, 0, 0.5f, 0};   // PBR: x 거칠기, y 금속도, z 비금속 반사율(0.5 → f0 0.04)
+  Vec4 emissive{0, 0, 0, 0};         // PBR: rgb 스스로 내는 빛(선형)
 };
-static_assert(sizeof(MeshUniforms) == 176 && sizeof(MeshUniforms) <= gpu::kUniformAlign);
+static_assert(sizeof(MeshUniforms) == 224 && sizeof(MeshUniforms) <= gpu::kUniformAlign);
+
+// 어디에 어떻게 그리나: 예전 RGBA8 화면(classic, 셰이더 그대로), HDR 장면 타깃(RGBA16F)에 classic 셰이더, HDR에 PBR
+enum class DrawTarget { Ldr = 0, HdrClassic = 1, HdrPbr = 2 };
 
 // 위치·법선·색(float 3개씩) 정점을 쓰는 메시 파이프라인(뒷면 컬링, reverse-Z 깊이)
-// shader가 nullptr이면 빌드에 넣은 mesh 셰이더
-gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader = nullptr);
+// shader가 nullptr이면 빌드에 넣은 셰이더(Ldr·HdrClassic은 mesh, HdrPbr는 pbr)
+gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader = nullptr, DrawTarget target = DrawTarget::Ldr);
 
 // 도시가 놓이는 월드 위치. 원점에서 4000 km 떨어져 있다(카메라 상대 렌더링 검사).
 inline const DVec3 kCityBase{4'000'000.0, 0.0, -4'000'000.0};
@@ -47,16 +53,27 @@ struct OrbitCamera {
   void pan(double dx_px, double dy_px, double viewport_height_px);
 };
 
+// 도시와 에디터 노드가 같이 쓰는 해 방향(xyz)과 세기(w) (classic)
+inline constexpr Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
+
+// 장면 빛: 해 방향과 PBR 해 휘도·환경광. 도시와 노드가 같이 쓴다. PBR일 때 env·dfg 텍스처가 있어야 한다.
+struct SceneLighting {
+  Vec4 sun_dir = kCitySun;
+  Vec4 sun_color{3, 2.9f, 2.7f, 1};  // rgb 해 복사 휘도, w 환경광 세기
+  gpu::TextureHandle env;            // 하늘 환경 텍스처 (gfx::kEnvSize × kEnvHeight, RGBA16F)
+  gpu::TextureHandle dfg;            // DFG LUT (RGBA16F)
+};
+
 // 도시 그리기 방식: 에디터 보기(빛·빛 없이·선·법선)와 도시를 숨길지
 struct CityDrawOptions {
   int mode = 0;         // 0 빛, 1 빛 없이, 2 선, 3 법선
   bool city = true;     // 거짓이면 하늘만 (선택만 보기)
   bool clip = false;    // 참이면 clip_rect(픽셀) 밖은 그리지 않는다 (3D 뷰 자리)
   gpu::Rect clip_rect;
+  DrawTarget target = DrawTarget::Ldr;
+  SceneLighting light;
+  bool load = false;    // 참이면 색을 지우지 않는다 (하늘을 먼저 그린 HDR 장면)
 };
-
-// 도시와 에디터 노드가 같이 쓰는 해 방향(xyz)과 세기(w)
-inline constexpr Vec4 kCitySun{0.45f, 0.80f, 0.40f, 0.9f};
 
 class CityRenderer {
 public:
@@ -73,8 +90,9 @@ public:
   bool synced() const { return synced_; }
   size_t cell_count() const { return cells_.size(); }
   size_t triangle_count() const;  // 지금 그리는 삼각형 수
-  // 셰이더를 바꾼다 (셰이더 고쳐 보기). 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
-  bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
+  // 셰이더를 바꾼다 (셰이더 고쳐 보기). name은 "mesh"(classic) 또는 "pbr".
+  // 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
+  bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
 
 private:
   struct GpuCell {
@@ -86,7 +104,9 @@ private:
   CityMesh mesh_;
   std::map<city::CellKey, GpuCell> cells_;
   bool synced_ = false;
-  gpu::PipelineHandle pipeline_;
+  gpu::PipelineHandle pipeline_;      // RGBA8, mesh
+  gpu::PipelineHandle hdr_classic_;   // RGBA16F, mesh
+  gpu::PipelineHandle hdr_pbr_;       // RGBA16F, pbr
   gpu::BufferHandle vertices_;
   gpu::BufferHandle uniforms_;
 };

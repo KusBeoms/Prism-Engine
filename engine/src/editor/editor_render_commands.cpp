@@ -1,0 +1,314 @@
+// 그리기 명령 (C2 PBR 코어):
+// render.get/put   씬의 그리기 설정 원본 (되돌리기용 날것)
+// render.settings  톤매핑·노출·자동 노출 범위·블룸·TAA·FXAA·해·환경광을 바꾼다 (준 칸만, 되돌릴 수 있다)
+// render.quality   품질 단계 low·medium·high·web 바꾸기 (에디터 설정 render_profile)
+// perf.gpu         패스 이름마다 GPU 시간(ms)
+// perf.plugins     플러그인마다 CPU 시간(명령·메시지)과 GPU 시간(패스 이름의 '/' 앞)
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+#include "editor_impl.hpp"
+
+namespace prism::editor {
+namespace {
+
+using Out = Editor::Impl::Out;
+Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
+Out err(std::string why) { return {false, nullptr, std::move(why)}; }
+
+double r3(double v) { return std::round(v * 1000.0) / 1000.0; }
+
+template <size_t N>
+int name_index(const std::array<std::string_view, N>& names, const std::string& s, int d) {
+  for (size_t i = 0; i < N; ++i)
+    if (names[i] == s) return int(i);
+  return d;
+}
+
+// 설정 → JSON (모든 칸)
+Json settings_json(const gfx::RenderSettings& s) {
+  Json j = Json::object();
+  j.set("path", std::string(gfx::kRenderPathNames[size_t(s.path)]));
+  j.set("tonemap", std::string(gfx::kToneMapNames[size_t(s.tonemap)]));
+  j.set("exposure_ev", s.exposure_ev);
+  j.set("auto_exposure", s.auto_exposure);
+  j.set("auto_key", s.auto_key);
+  j.set("auto_min_ev", s.auto_min_ev);
+  j.set("auto_max_ev", s.auto_max_ev);
+  j.set("adapt_up", s.adapt_up);
+  j.set("adapt_down", s.adapt_down);
+  j.set("bloom", s.bloom);
+  j.set("bloom_radius", s.bloom_radius);
+  j.set("fxaa", s.fxaa);
+  j.set("taa", s.taa);
+  j.set("taa_feedback", s.taa_feedback);
+  j.set("view", std::string(gfx::kPostViewNames[size_t(std::clamp(s.view, 0, 3))]));
+  j.set("sun_elevation", s.sun_elevation);
+  j.set("sun_azimuth", s.sun_azimuth);
+  j.set("sun_intensity", s.sun_intensity);
+  j.set("env_intensity", s.env_intensity);
+  return j;
+}
+
+// JSON 위에 덮어 쓴다 (없는 칸은 그대로)
+void apply_json(gfx::RenderSettings& s, const Json& j) {
+  if (!j.is_obj()) return;
+  if (j["path"].is_str()) s.path = gfx::RenderPath(name_index(gfx::kRenderPathNames, j.str("path"), int(s.path)));
+  if (j["tonemap"].is_str()) s.tonemap = gfx::ToneMap(name_index(gfx::kToneMapNames, j.str("tonemap"), int(s.tonemap)));
+  s.exposure_ev = j.num("exposure_ev", s.exposure_ev);
+  s.auto_exposure = j.flag("auto_exposure", s.auto_exposure);
+  s.auto_key = j.num("auto_key", s.auto_key);
+  s.auto_min_ev = j.num("auto_min_ev", s.auto_min_ev);
+  s.auto_max_ev = j.num("auto_max_ev", s.auto_max_ev);
+  s.adapt_up = j.num("adapt_up", s.adapt_up);
+  s.adapt_down = j.num("adapt_down", s.adapt_down);
+  s.bloom = j.num("bloom", s.bloom);
+  s.bloom_radius = j.num("bloom_radius", s.bloom_radius);
+  s.fxaa = j.flag("fxaa", s.fxaa);
+  s.taa = j.flag("taa", s.taa);
+  s.taa_feedback = j.num("taa_feedback", s.taa_feedback);
+  if (j["view"].is_str()) s.view = name_index(gfx::kPostViewNames, j.str("view"), s.view);
+  s.sun_elevation = j.num("sun_elevation", s.sun_elevation);
+  s.sun_azimuth = j.num("sun_azimuth", s.sun_azimuth);
+  s.sun_intensity = j.num("sun_intensity", s.sun_intensity);
+  s.env_intensity = j.num("env_intensity", s.env_intensity);
+  if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
+}
+
+Json quality_json(const gfx::QualityProfile& q) {
+  Json j = Json::object();
+  j.set("name", q.name);
+  j.set("resolution_scale", q.resolution_scale);
+  j.set("bloom_levels", double(q.bloom_levels));
+  j.set("taa", q.taa);
+  j.set("fxaa", q.fxaa);
+  j.set("auto_exposure", q.auto_exposure);
+  j.set("pbr", q.pbr);
+  return j;
+}
+
+// GPU 패스 이름의 '/' 앞 = 플러그인
+std::string pass_plugin(const std::string& name) {
+  const size_t p = name.find('/');
+  return p == std::string::npos ? name : name.substr(0, p);
+}
+
+constexpr const char* kSettingsProps = R"J(
+  "path":{"type":"string","enum":["classic","pbr"],"title":"그리기 경로 (예전 모습, PBR)"},
+  "tonemap":{"type":"string","enum":["aces","agx","neutral","reinhard","none"],"title":"톤매핑 방법"},
+  "exposure_ev":{"type":"number","minimum":-10,"maximum":10,"title":"노출 보정(EV)"},
+  "auto_exposure":{"type":"boolean","title":"자동 노출"},
+  "auto_key":{"type":"number","minimum":0.01,"maximum":1,"title":"자동 노출이 맞출 중간 회색"},
+  "auto_min_ev":{"type":"number","minimum":-16,"maximum":16,"title":"자동 노출 범위: 가장 어둡게(EV)"},
+  "auto_max_ev":{"type":"number","minimum":-16,"maximum":16,"title":"자동 노출 범위: 가장 밝게(EV)"},
+  "adapt_up":{"type":"number","minimum":0.01,"maximum":50,"title":"밝아질 때 적응 속도(초당)"},
+  "adapt_down":{"type":"number","minimum":0.01,"maximum":50,"title":"어두워질 때 적응 속도(초당)"},
+  "bloom":{"type":"number","minimum":0,"maximum":1,"title":"블룸 세기 (0이면 끔)"},
+  "bloom_radius":{"type":"number","minimum":0,"maximum":2,"title":"블룸 퍼짐"},
+  "fxaa":{"type":"boolean","title":"FXAA 계단 줄이기"},
+  "taa":{"type":"boolean","title":"TAA 시간 계단 줄이기 (원근만)"},
+  "taa_feedback":{"type":"number","minimum":0,"maximum":0.98,"title":"TAA 이전 프레임 비율"},
+  "view":{"type":"string","enum":["final","hdr","bloom","luminance"],"title":"후처리 보기 (최종, HDR, 블룸만, 휘도)"},
+  "sun_elevation":{"type":"number","minimum":-10,"maximum":90,"title":"해 높이(도)"},
+  "sun_azimuth":{"type":"number","minimum":-360,"maximum":360,"title":"해 방위(도)"},
+  "sun_intensity":{"type":"number","minimum":0,"maximum":100,"title":"해 세기"},
+  "env_intensity":{"type":"number","minimum":0,"maximum":10,"title":"하늘 환경광 세기"})J";
+
+}  // namespace
+
+gfx::RenderSettings Editor::render_settings() const {
+  gfx::RenderSettings s;
+  auto it = scenes_.find(active_);
+  if (it != scenes_.end()) apply_json(s, it->second->render());
+  return s;
+}
+
+gfx::QualityProfile Editor::render_quality() const {
+  return gfx::quality_profile(settings_.str("render_profile", "high"));
+}
+
+void Editor::record_gpu(const std::vector<GpuPass>& passes, bool supported) {
+  gpu_timing_ = supported;
+  if (!supported) {
+    gpu_passes_.clear();
+    return;
+  }
+  // 이름이 같으면 부드럽게 (지수 평균), 이번에 없으면 뺀다
+  std::vector<GpuPass> next;
+  next.reserve(passes.size());
+  for (const GpuPass& p : passes) {
+    GpuPass q = p;
+    for (const GpuPass& old : gpu_passes_)
+      if (old.name == p.name) {
+        q.ms = old.ms + (p.ms - old.ms) * 0.1;
+        break;
+      }
+    // 같은 이름이 한 프레임에 여러 번이면 더한다
+    bool merged = false;
+    for (GpuPass& n : next)
+      if (n.name == q.name) {
+        n.ms += p.ms;
+        merged = true;
+        break;
+      }
+    if (!merged) next.push_back(q);
+  }
+  gpu_passes_ = std::move(next);
+}
+
+void Editor::Impl::register_render_commands() {
+  Editor& E = ed;
+
+  def("render.get", "지금 씬의 그리기 설정 원본 (되돌리기용 날것). 없으면 render는 null",
+      R"J({"type":"object","title":"그리기 설정 원본 읽기","x-readonly":true,"x-group":"render","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json r = Json::object();
+        r.set("scene", E.active_scene());
+        r.set("render", E.scene().render());
+        return ok(std::move(r));
+      });
+  def("render.put", "씬의 그리기 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). render가 null이면 기본값으로",
+      R"J({"type":"object","title":"그리기 설정 원본 쓰기","x-history":false,"x-group":"render","additionalProperties":false,
+          "required":["scene","render"],"properties":{"scene":{"type":"string"},"render":{}}})J",
+      [&E](const Json& a) {
+        Scene* sc = E.scene(a.str("scene"));
+        if (!sc) return err("없는 씬: " + a.str("scene"));
+        sc->raw_set_render(a["render"].is_obj() ? a["render"] : Json());
+        return ok();
+      });
+
+  static const std::string settings_schema =
+      std::string(R"J({"type":"object","title":"그리기 설정","x-group":"render","x-undo":{"read":"render.get","write":"render.put"},
+          "additionalProperties":false,"properties":{)J") +
+      kSettingsProps + R"J(,"reset":{"type":"boolean","title":"모두 기본값으로"}}})J";
+  def("render.settings",
+      "씬의 그리기 설정을 바꾼다 (준 칸만): 경로, 톤매핑, 노출, 자동 노출 범위·속도, 블룸, TAA, FXAA, 후처리 보기, 해, 환경광. "
+      "아무 칸도 안 주면 지금 값과 품질 단계를 합친 실제 값을 돌려준다",
+      settings_schema.c_str(), [&E](const Json& a) {
+        gfx::RenderSettings s = E.render_settings();
+        bool changed = false;
+        if (a.flag("reset", false)) {
+          s = {};
+          changed = true;
+        }
+        for (auto& [k, v] : a.obj())
+          if (k != "reset") changed = true;
+        apply_json(s, a);
+        if (changed) {
+          const gfx::RenderSettings before = E.render_settings();
+          if (!(before == s) || a.flag("reset", false)) {
+            const gfx::RenderSettings defaults;
+            E.scene().raw_set_render(s == defaults ? Json() : settings_json(s));
+            E.set_label("그리기 설정");
+          }
+        }
+        Json r = Json::object();
+        r.set("settings", settings_json(E.render_settings()));
+        r.set("quality", quality_json(E.render_quality()));
+        r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));
+        return ok(std::move(r));
+      });
+
+  def("render.quality", "그리기 품질 단계를 바꾼다: low(예전 모습, 반 해상도), medium, high, web. 에디터 설정 render_profile에 저장한다",
+      R"J({"type":"object","title":"그리기 품질","x-history":false,"x-group":"render","additionalProperties":false,
+          "properties":{"profile":{"type":"string","enum":["low","medium","high","web"],"title":"품질 단계"}}})J",
+      [&E](const Json& a) {
+        if (a["profile"].is_str()) {
+          const std::string p = a.str("profile");
+          if (!gfx::is_quality_name(p)) return err("없는 품질 단계: " + p);
+          E.settings_.set("render_profile", p);
+          std::string error;
+          if (!E.save_settings(&error)) E.notify("warn", error, "render.quality");
+        }
+        Json r = Json::object();
+        r.set("quality", quality_json(E.render_quality()));
+        Json all = Json::array();
+        for (auto n : gfx::kQualityNames) all.push(quality_json(gfx::quality_profile(n)));
+        r.set("profiles", std::move(all));
+        return ok(std::move(r));
+      });
+
+  def("render.info", "지난 프레임을 어떻게 그렸는지(내부 해상도, PBR·TAA 여부, 블룸 단계, 환경광 굽기)와 지금 그리기 설정·품질을 합친 실제 값",
+      R"J({"type":"object","title":"그리기 정보","x-readonly":true,"x-group":"render","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        const auto& v = E.view();
+        Json r = Json::object();
+        r.set("width", double(v.render_width));
+        r.set("height", double(v.render_height));
+        r.set("pbr", v.pbr);
+        r.set("taa", v.taa);
+        r.set("bloom_levels", double(v.bloom_levels));
+        r.set("env_bakes", double(v.env_bakes));
+        r.set("env_bake_ms", r3(v.env_bake_ms));
+        r.set("quality", E.render_quality().name);
+        r.set("settings", settings_json(E.render_settings()));
+        r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));
+        return ok(std::move(r));
+      });
+
+  def("perf.gpu", "패스 이름마다 GPU 시간(ms, 부드럽게 한 값). 장치가 못 재면 supported가 거짓",
+      R"J({"type":"object","title":"GPU 패스 시간","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        Json passes = Json::array();
+        double total = 0;
+        for (const auto& p : E.gpu_passes()) {
+          Json j = Json::object();
+          j.set("name", p.name);
+          j.set("ms", r3(p.ms));
+          passes.push(std::move(j));
+          total += p.ms;
+        }
+        Json r = Json::object();
+        r.set("supported", E.gpu_timing());
+        r.set("passes", std::move(passes));
+        r.set("total_ms", r3(total));
+        return ok(std::move(r));
+      });
+
+  def("perf.plugins",
+      "플러그인마다 시간: 명령 CPU 시간(ms·호출 수), 메시지 받기 CPU 시간(ms·메시지 수), GPU 패스 시간(ms). reset이면 CPU 누적을 0으로",
+      R"J({"type":"object","title":"플러그인별 시간","x-readonly":true,"x-group":"view","additionalProperties":false,
+          "properties":{"reset":{"type":"boolean","title":"누적을 0으로"}}})J",
+      [&E](const Json& a) {
+        Kernel& k = E.kernel();
+        struct Row {
+          double cmd_ms = 0, bus_ms = 0, gpu_ms = 0;
+          double calls = 0, messages = 0;
+        };
+        std::map<std::string, Row> rows;
+        for (const auto& [name, t] : k.commands().times()) {
+          rows[name].cmd_ms += t.ms;
+          rows[name].calls += double(t.calls);
+        }
+        for (const auto& [owner, t] : k.bus().times()) {
+          std::string name = owner ? k.plugins().owner_name(owner) : std::string();
+          if (name.empty()) name = "prism.kernel";
+          rows[name].bus_ms += t.ms;
+          rows[name].messages += double(t.messages);
+        }
+        for (const auto& p : E.gpu_passes()) rows[pass_plugin(p.name)].gpu_ms += p.ms;
+        Json list = Json::array();
+        for (const auto& [name, row] : rows) {
+          Json j = Json::object();
+          j.set("plugin", name);
+          j.set("cpu_ms", r3(row.cmd_ms + row.bus_ms));
+          j.set("command_ms", r3(row.cmd_ms));
+          j.set("calls", row.calls);
+          j.set("message_ms", r3(row.bus_ms));
+          j.set("messages", row.messages);
+          j.set("gpu_ms", r3(row.gpu_ms));
+          list.push(std::move(j));
+        }
+        if (a.flag("reset", false)) {
+          k.commands().reset_times();
+          k.bus().reset_times();
+        }
+        Json r = Json::object();
+        r.set("plugins", std::move(list));
+        r.set("gpu_supported", E.gpu_timing());
+        return ok(std::move(r));
+      });
+}
+
+}  // namespace prism::editor

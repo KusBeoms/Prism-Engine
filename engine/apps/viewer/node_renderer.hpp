@@ -20,6 +20,8 @@ struct NodeDrawOptions {
   std::function<bool(editor::NodeId)> visible;  // 비면 모두
   bool clip = false;
   gpu::Rect clip_rect;
+  scene::DrawTarget target = scene::DrawTarget::Ldr;  // HDR이면 HDR 장면 타깃용 파이프라인
+  scene::SceneLighting light;                         // 해·환경광 (PBR이면 env·dfg 텍스처도)
 };
 
 class NodeRenderer {
@@ -29,8 +31,9 @@ public:
   // 노드 그리기 목록을 만들고 유니폼을 올린다. 돌려준 목록은 CityRenderer::draw의 extra로 넘긴다.
   std::vector<gpu::Draw> prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera, float aspect,
                                  const NodeDrawOptions& options);
-  // 셰이더를 바꾼다 (셰이더 고쳐 보기). 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
-  bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
+  // 셰이더를 바꾼다 (셰이더 고쳐 보기). name은 "mesh"(classic) 또는 "pbr".
+  // 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
+  bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
 
 private:
   struct Shape {
@@ -40,7 +43,9 @@ private:
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
 
-  gpu::PipelineHandle pipeline_;
+  gpu::PipelineHandle pipeline_;     // RGBA8, mesh
+  gpu::PipelineHandle hdr_classic_;  // RGBA16F, mesh
+  gpu::PipelineHandle hdr_pbr_;      // RGBA16F, pbr
   gpu::BufferHandle uniforms_;
   size_t capacity_ = 0;  // 유니폼 칸 수
   std::map<std::string, Shape> shapes_;

@@ -144,3 +144,33 @@ TEST_CASE("로그: 최소 레벨 아래는 버린다") {
   log.write(PRISM_LOG_DEBUG, "x", "보임");
   CHECK_EQ(n, 2);
 }
+
+TEST_CASE("플러그인별 시간: 명령은 플러그인 이름으로, 메시지는 구독한 owner로 잰다") {
+  Commands c;
+  CHECK_EQ(c.add({"test.count", "센다", nullptr, counter, nullptr}, "plug.a"), 0);
+  CHECK_EQ(c.add({"test.broken", "", nullptr, broken, nullptr}, "plug.b"), 0);
+  c.call("test.count", "{}");
+  c.call("test.count", "{}");
+  c.call("test.broken", "{}");
+  c.call("nope.nope", "{}");  // 없는 명령은 아무 플러그인에도 안 잡힌다
+  CHECK_EQ(c.times().size(), size_t(2));
+  CHECK_EQ(c.times().at("plug.a").calls, uint64_t(2));
+  CHECK_EQ(c.times().at("plug.b").calls, uint64_t(1));
+  CHECK(c.times().at("plug.a").ms >= 0);
+  c.reset_times();
+  CHECK(c.times().empty());
+
+  prism::Bus bus;
+  const uint32_t t = bus.topic("t");
+  int a = 0, b = 0, owner_a = 0;
+  bus.subscribe(t, on_msg, &a, &owner_a);
+  bus.subscribe(t, on_msg, &b);
+  int v = 1;
+  bus.publish(t, &v, sizeof v);
+  bus.publish(t, &v, sizeof v);
+  bus.dispatch();
+  CHECK_EQ(bus.times().at(&owner_a).messages, uint64_t(2));
+  CHECK_EQ(bus.times().at(nullptr).messages, uint64_t(2));
+  bus.reset_times();
+  CHECK(bus.times().empty());
+}

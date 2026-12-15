@@ -11,26 +11,50 @@ namespace prism::viewer {
 using editor::Json;
 using editor::Node;
 
-bool NodeRenderer::init(gpu::Device& device, std::string* error) {
-  gpu::PipelineDesc pd = scene::mesh_pipeline_desc();
+namespace {
+gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target) {
+  gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader, target);
   pd.cull = gpu::CullMode::None;  // 거울 크기(음수)도 보이게
-  pipeline_ = device.create_pipeline(pd);
-  if (!pipeline_.id) {
+  return device.create_pipeline(pd);
+}
+
+Vec4 vec3_of(const Json& j, Vec4 fallback) {
+  if (j.is_arr() && j.size() == 3)
+    return {float(j[0].as_num()), float(j[1].as_num()), float(j[2].as_num()), fallback.w};
+  return fallback;
+}
+}  // namespace
+
+bool NodeRenderer::init(gpu::Device& device, std::string* error) {
+  pipeline_ = node_pipeline(device, nullptr, scene::DrawTarget::Ldr);
+  hdr_classic_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrClassic);
+  hdr_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr);
+  if (!pipeline_.id || !hdr_classic_.id || !hdr_pbr_.id) {
     if (error) *error = "노드 파이프라인: " + device.last_error();
     return false;
   }
   return true;
 }
 
-bool NodeRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
-  gpu::PipelineDesc pd = scene::mesh_pipeline_desc(&shader);
-  pd.cull = gpu::CullMode::None;
-  const gpu::PipelineHandle p = device.create_pipeline(pd);
-  if (!p.id) {
+bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader,
+                              std::string* error) {
+  if (name == "pbr") {
+    const gpu::PipelineHandle p = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr);
+    if (!p.id) {
+      if (error) *error = device.last_error();
+      return false;
+    }
+    hdr_pbr_ = p;
+    return true;
+  }
+  const gpu::PipelineHandle a = node_pipeline(device, &shader, scene::DrawTarget::Ldr);
+  const gpu::PipelineHandle b = a.id ? node_pipeline(device, &shader, scene::DrawTarget::HdrClassic) : a;
+  if (!a.id || !b.id) {
     if (error) *error = device.last_error();
     return false;
   }
-  pipeline_ = p;
+  pipeline_ = a;
+  hdr_classic_ = b;
   return true;
 }
 
@@ -41,7 +65,7 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
   capacity_ = 0;
-  pipeline_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
+  pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
 }
 
 const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::string& name) {
@@ -73,7 +97,10 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
 std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                                              float aspect, const NodeDrawOptions& options) {
   std::vector<gpu::Draw> draws;
-  if (!pipeline_.id) return draws;
+  const gpu::PipelineHandle pipeline = options.target == scene::DrawTarget::HdrPbr       ? hdr_pbr_
+                                       : options.target == scene::DrawTarget::HdrClassic ? hdr_classic_
+                                                                                         : pipeline_;
+  if (!pipeline.id) return draws;
   struct Item {
     const Shape* shape;
     scene::MeshUniforms u;
@@ -93,13 +120,19 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     scene::MeshUniforms u{};
     u.view_proj = view_proj;
     u.model = camera.model_relative(options.origin + w.t, local);
-    u.sun_dir = scene::kCitySun;
+    u.sun_dir = options.light.sun_dir;
+    u.sun_color = options.light.sun_color;
     // 메시는 그 색, 광원은 빛 색으로 빛 없이, 카메라는 회색으로 빛 없이
     Vec4 tint{0.8f, 0.8f, 0.8f, 0.6f};
     int mode = options.mode;
     const Json* color = nullptr;
     if (node.components["mesh"].is_obj()) {
-      color = &node.components["mesh"]["color"];
+      const Json& m = node.components["mesh"];
+      color = &m["color"];
+      // 재질 값 (없으면 거칠기 0.5 비금속). 재질 편집(C2b)이 같은 키를 쓴다.
+      u.material = {float(m["roughness"].is_num() ? m["roughness"].as_num() : 0.5),
+                    float(m["metallic"].is_num() ? m["metallic"].as_num() : 0.0), 0.5f, 0};
+      u.emissive = vec3_of(m["emissive"], {0, 0, 0, 0});
     } else if (node.components["light"].is_obj()) {
       color = &node.components["light"]["color"];
       mode = mode == 2 || mode == 3 ? mode : 1;
@@ -127,7 +160,11 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   for (size_t i = 0; i < items.size(); ++i) {
     std::memcpy(staging_.data() + i * gpu::kUniformAlign, &items[i].u, sizeof(scene::MeshUniforms));
     gpu::Draw d;
-    d.pipeline = pipeline_;
+    d.pipeline = pipeline;
+    if (options.target == scene::DrawTarget::HdrPbr) {
+      d.texture = options.light.env;
+      d.more[0] = options.light.dfg;
+    }
     d.vertices = items[i].shape->vertices;
     d.count = items[i].shape->count;
     d.uniforms = uniforms_;

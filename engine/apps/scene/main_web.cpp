@@ -28,6 +28,45 @@ void finish(const std::string& why) {
   std::printf("결과: %s\n", g_result.c_str());
 }
 
+void check_tonemap(size_t k) {
+  if (k >= g_targets.pbr.tonemap.size()) {
+    finish({});
+    return;
+  }
+  if (!g_targets.pbr.tonemap[k].id) {
+    finish("톤매핑 그리기 실패");
+    return;
+  }
+  g_device->read_texture(g_targets.pbr.tonemap[k], [k](bool ok, std::span<const uint8_t> rgba) {
+    const std::string why = ok ? prism::scene::check_tonemap(k, rgba) : "톤매핑 픽셀 읽기 실패";
+    if (!why.empty()) {
+      finish(why);
+      return;
+    }
+    check_tonemap(k + 1);
+  });
+}
+
+void check_furnace() {
+  if (!g_targets.pbr.furnace.id) {
+    finish("흰 노 그리기 실패: " + g_device->last_error());
+    return;
+  }
+  g_device->read_texture(g_targets.pbr.furnace, [](bool ok, std::span<const uint8_t> rgba) {
+    if (!ok) {
+      finish("흰 노 픽셀 읽기 실패");
+      return;
+    }
+    prism::image::write_png("/furnace.png", rgba, prism::scene::kFurnaceWidth, prism::scene::kFurnaceHeight);
+    const std::string why = prism::scene::check_furnace(rgba);
+    if (!why.empty()) {
+      finish(why);
+      return;
+    }
+    check_tonemap(0);
+  });
+}
+
 void check_city() {
   g_device->read_texture(g_targets.city, [](bool ok, std::span<const uint8_t> rgba) {
     if (!ok) {
@@ -35,7 +74,12 @@ void check_city() {
       return;
     }
     prism::image::write_png("/city.png", rgba, prism::scene::kWidth, prism::scene::kHeight);
-    finish(prism::scene::check_city(rgba));
+    const std::string why = prism::scene::check_city(rgba);
+    if (!why.empty()) {
+      finish(why);
+      return;
+    }
+    check_furnace();
   });
 }
 

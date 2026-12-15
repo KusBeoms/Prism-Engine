@@ -147,6 +147,63 @@ void EditorUi::draw_perf() {
     row(tr("3D 뷰 크기"), std::to_string(v.width) + " × " + std::to_string(v.height));
     ImGui::EndTable();
   }
+
+  // 패스마다 GPU 시간
+  ImGui::SeparatorText(tr("GPU 패스 시간"));
+  if (!ed_.gpu_timing()) {
+    ImGui::TextDisabled("%s", tr("이 장치는 GPU 시간을 재지 못함"));
+  } else if (ed_.gpu_passes().empty()) {
+    ImGui::TextDisabled("%s", tr("아직 잰 값이 없음"));
+  } else {
+    double total = 0, top = 0.001;
+    for (const auto& p : ed_.gpu_passes()) {
+      total += p.ms;
+      top = std::max(top, p.ms);
+    }
+    if (ImGui::BeginTable("##gpu", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("pass", ImGuiTableColumnFlags_WidthFixed, 190.0f);
+      ImGui::TableSetupColumn("ms");
+      for (const auto& p : ed_.gpu_passes()) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextUnformatted(p.name.c_str());
+        ImGui::TableSetColumnIndex(1);
+        char ms[32];
+        std::snprintf(ms, sizeof(ms), "%.3f ms", p.ms);
+        ImGui::ProgressBar(float(p.ms / top), {-1.0f, 0.0f}, ms);
+      }
+      ImGui::EndTable();
+    }
+    ImGui::TextColored(kDim, "%s %.3f ms", tr("모두"), total);
+  }
+
+  // 플러그인마다 CPU(명령·메시지)·GPU 시간
+  ImGui::SeparatorText(tr("플러그인별 시간"));
+  const Json pl = ed_.run("perf.plugins", Json::object());
+  if (pl.is_obj() && ImGui::BeginTable("##plugins", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+    ImGui::TableSetupColumn(tr("플러그인"));
+    ImGui::TableSetupColumn(tr("명령"), ImGuiTableColumnFlags_WidthFixed, 110.0f);
+    ImGui::TableSetupColumn(tr("메시지"), ImGuiTableColumnFlags_WidthFixed, 110.0f);
+    ImGui::TableSetupColumn("GPU", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+    ImGui::TableHeadersRow();
+    for (const Json& r : pl["plugins"].arr()) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextUnformatted(r.str("plugin").c_str());
+      ImGui::TableSetColumnIndex(1);
+      ImGui::Text("%.2f ms · %.0f", r.num("command_ms", 0), r.num("calls", 0));
+      ImGui::TableSetColumnIndex(2);
+      ImGui::Text("%.2f ms · %.0f", r.num("message_ms", 0), r.num("messages", 0));
+      ImGui::TableSetColumnIndex(3);
+      ImGui::Text("%.3f ms", r.num("gpu_ms", 0));
+    }
+    ImGui::EndTable();
+  }
+  if (ImGui::SmallButton(tr("누적 0으로"))) {
+    Json a = Json::object();
+    a.set("reset", true);
+    ed_.run("perf.plugins", a);
+  }
 }
 
 // ---------------------------------------------------------------- 셰이더

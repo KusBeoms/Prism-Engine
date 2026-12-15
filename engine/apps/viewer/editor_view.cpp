@@ -49,13 +49,19 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     if (error) *error = error_;
     return false;
   }
-  // 셰이더 고쳐 보기: 작업 폴더/shaders/mesh.wgsl을 고치면 다시 컴파일해 도시와 노드에 쓴다
-  editor.shaders().add(shaders::mesh);
+  if (!frame_.init(device, &error_) || !shot_frame_.init(device, &error_)) {
+    error_ = "그리기 경로: " + error_;
+    if (error) *error = error_;
+    return false;
+  }
+  // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
+  // mesh(예전 모습)·pbr은 도시와 노드, sky·post는 한 프레임 그리기
+  for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::sky, &shaders::post}) editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  shader_rev_ = editor.shaders().revision("mesh");
+  for (const char* n : {"mesh", "pbr", "sky", "post"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -99,6 +105,7 @@ void EditorView::begin_frame(float width, float height, float pixel_ratio, float
   io.DisplaySize = ImVec2(width, height);
   io.DisplayFramebufferScale = ImVec2(pixel_ratio, pixel_ratio);
   io.DeltaTime = dt > 0 ? dt : 1.0f / 60.0f;
+  dt_ = io.DeltaTime;
   // 셰이더 파일은 0.5초마다 본다
   shader_poll_ -= double(io.DeltaTime);
   if (shader_poll_ <= 0) {
@@ -112,15 +119,21 @@ void EditorView::begin_frame(float width, float height, float pixel_ratio, float
 
 void EditorView::apply_shaders() {
   editor::ShaderLive& live = editor_->shaders();
-  const uint64_t rev = live.revision("mesh");
-  if (rev == shader_rev_) return;
-  shader_rev_ = rev;
-  const gpu::ShaderBlob* blob = live.get("mesh");
-  if (!blob) return;
-  std::string error;
-  if (!city_->set_shader(*device_, *blob, &error) || !nodes_.set_shader(*device_, *blob, &error)) {
+  for (auto& [name, seen] : shader_revs_) {
+    const uint64_t rev = live.revision(name);
+    if (rev == seen) continue;
+    seen = rev;
+    const gpu::ShaderBlob* blob = live.get(name);
+    if (!blob) continue;
+    std::string error;
+    bool ok = true;
+    if (name == "mesh" || name == "pbr") {
+      ok = city_->set_shader(*device_, name, *blob, &error) && nodes_.set_shader(*device_, name, *blob, &error);
+    } else {
+      ok = frame_.set_shader(*device_, name, *blob, &error) && shot_frame_.set_shader(*device_, name, *blob, &error);
+    }
     // 장치가 받지 않았다: 앞의 좋은 판으로 (revision이 올라 다음 프레임에 다시 맞춘다)
-    live.fail("mesh", "파이프라인을 만들지 못함: " + error);
+    if (!ok) live.fail(name, "파이프라인을 만들지 못함: " + error);
   }
 }
 
@@ -134,40 +147,68 @@ void EditorView::sync_city() {
   city_->sync(*device_, m.cells());
 }
 
+scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
+                                          uint32_t height, gpu::Rect view, float dt) {
+  scene::FrameInput in;
+  in.camera = camera;
+  in.output = output;
+  in.output_width = width;
+  in.output_height = height;
+  in.view = view;
+  in.dt = dt;
+  in.look = editor_->render_settings();
+  in.quality = editor_->render_quality();
+  in.mode = viewport_->render_mode();
+  in.city = viewport_->city_visible();
+  in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
+    NodeDrawOptions no;
+    no.origin = viewport_->world_origin;
+    no.mode = viewport_->render_mode();
+    no.visible = [this](editor::NodeId id) { return viewport_->node_visible(id); };
+    no.target = target;
+    no.light = light;
+    std::vector<gpu::Draw> draws = nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
+    last_nodes_ = draws.size();
+    return draws;
+  };
+  return in;
+}
+
 void EditorView::draw_scene(scene::RenderTargets& targets) {
   apply_shaders();
   sync_city();
+  // 지난 프레임들의 GPU 패스 시간
+  {
+    std::vector<editor::Editor::GpuPass> passes;
+    for (const gpu::PassTiming& t : device_->take_timings()) passes.push_back({t.label, t.ms});
+    if (!passes.empty() || !device_->gpu_timers()) editor_->record_gpu(passes, device_->gpu_timers());
+  }
   const ui::ViewRect v = viewport_->view();
   const float k = float(targets.width) / std::max(1.0f, width_);
   gpu::Rect clip;
   clip.x = std::max(0, int(v.x * k));
   clip.y = std::max(0, int(v.y * k));
-  clip.width = uint32_t(std::max(1.0f, v.w * k));
-  clip.height = uint32_t(std::max(1.0f, v.h * k));
-  const Camera cam = viewport_->render_camera();
-  const float aspect = float(targets.width) / float(std::max<uint32_t>(targets.height, 1));
-  NodeDrawOptions no;
-  no.origin = viewport_->world_origin;
-  no.mode = viewport_->render_mode();
-  no.visible = [this](editor::NodeId id) { return viewport_->node_visible(id); };
-  no.clip = true;
-  no.clip_rect = clip;
-  const std::vector<gpu::Draw> extra = nodes_.prepare(*device_, editor_->scene(), cam, aspect, no);
-  scene::CityDrawOptions co;
-  co.mode = no.mode;
-  co.city = viewport_->city_visible();
-  co.clip = true;
-  co.clip_rect = clip;
+  clip.width = std::max(1u, std::min(uint32_t(std::max(1.0f, v.w * k)), targets.width - uint32_t(std::min(clip.x, int(targets.width) - 1))));
+  clip.height = std::max(1u, std::min(uint32_t(std::max(1.0f, v.h * k)), targets.height - uint32_t(std::min(clip.y, int(targets.height) - 1))));
   device_->reset_stats();
-  city_->draw(*device_, targets.color, targets.depth, targets.width, targets.height, cam, co, extra);
+  last_nodes_ = 0;
+  frame_.render(*device_, *city_, frame_input(viewport_->render_camera(), targets.color, targets.width, targets.height, clip, dt_));
   // 화면 통계 (3D 뷰 패스만, UI는 뺀다)
   editor::Editor::ViewStats& st = editor_->view();
   st.draw_calls = device_->stats().draws;
   st.vertices = device_->stats().vertices;
-  st.visible_nodes = extra.size();
-  st.extra_triangles = co.city ? city_->triangle_count() : 0;
+  st.visible_nodes = last_nodes_;
+  st.extra_triangles = viewport_->city_visible() ? city_->triangle_count() : 0;
   st.width = int(clip.width);
   st.height = int(clip.height);
+  const scene::FrameInfo& fi = frame_.info();
+  st.render_width = int(fi.width);
+  st.render_height = int(fi.height);
+  st.pbr = fi.pbr;
+  st.taa = fi.taa;
+  st.bloom_levels = fi.bloom_levels;
+  st.env_bakes = fi.env_bakes;
+  st.env_bake_ms = fi.env_bake_ms;
 }
 
 bool EditorView::screenshot(int width, int height, const std::string& path, std::string* error) {
@@ -183,17 +224,12 @@ bool EditorView::screenshot(int width, int height, const std::string& path, std:
   ui::ViewCamera cam = viewport_->camera();
   const ui::ViewRect full{0, 0, float(width), float(height)};
   const Camera c = cam.camera(viewport_->world_origin, full, float(width), float(height));
-  const float aspect = float(width) / float(height);
-  NodeDrawOptions no;
-  no.origin = viewport_->world_origin;
-  no.mode = viewport_->render_mode();
-  no.visible = [this](editor::NodeId id) { return viewport_->node_visible(id); };
-  const std::vector<gpu::Draw> extra = nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
-  scene::CityDrawOptions co;
-  co.mode = no.mode;
-  co.city = viewport_->city_visible();
   sync_city();
-  city_->draw(*device_, shot_.color, shot_.depth, shot_.width, shot_.height, c, co, extra);
+  gpu::Rect all;
+  all.width = shot_.width;
+  all.height = shot_.height;
+  shot_frame_.reset_history();
+  shot_frame_.render(*device_, *city_, frame_input(c, shot_.color, shot_.width, shot_.height, all, 1.0f / 60.0f));
   shot_busy_ = true;
   const uint32_t w = shot_.width, h = shot_.height;
   device_->read_texture(shot_.color, [this, path, w, h](bool ok, std::span<const uint8_t> rgba) {
@@ -227,6 +263,8 @@ void EditorView::shutdown() {
   renderer_.reset();
   if (device_) {
     nodes_.shutdown(*device_);
+    frame_.shutdown(*device_);
+    shot_frame_.shutdown(*device_);
     if (shot_.color.id) device_->destroy_texture(shot_.color);
     if (shot_.depth.id) device_->destroy_texture(shot_.depth);
     shot_ = {};
