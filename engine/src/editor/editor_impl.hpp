@@ -12,6 +12,7 @@
 #include "prism/editor/editor.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/xform.hpp"
 
 namespace prism::editor {
 
@@ -67,6 +68,7 @@ struct Editor::Impl {
   void register_terrain_commands();    // editor_terrain_commands.cpp: 지형 붓·길 깎기·높이 지도 (C3b)
   void register_paint_commands();      // editor_paint_commands.cpp: 칠해 놓기 (C3b 144)
   void register_world_commands();      // editor_world_commands.cpp: 월드 셀·원점·일하는 셀 (C3c)
+  void register_play_commands();       // editor_play.cpp: 플레이·멈춤·한 단계·남길 값 (C3d)
   void register_city_commands();       // editor_city_commands.cpp: 도시 편집 (도로·구역·필지·소품·가져오기·손으로 고친 것)
   struct CitySlot {
     std::unique_ptr<city::CityModel> model;
@@ -125,6 +127,26 @@ struct Editor::Impl {
 
   // 인자의 ids가 없으면 선택을 쓴다. 없는 노드는 뺀다.
   std::vector<NodeId> ids_or_selection(const Json& a, const char* key = "ids") const;
+};
+
+// 플레이 중 상태 (editor_play.cpp)
+struct Editor::PlayData {
+  Scene snapshot{""};      // 시작할 때 활성 씬
+  uint64_t start_seq = 0;  // 이 번호 뒤 기록은 플레이 중 고친 것
+  size_t start_pos = 0;
+  std::vector<NodeId> selection;
+  std::set<NodeId> sim_nodes;            // 시뮬레이션이 옮긴 노드
+  std::map<NodeId, DVec3> velocity;      // dynamic 몸체 속도
+  double acc = 0;                        // 고정 단계에 못 미친 시간
+  struct Obstacle {
+    NodeId id = 0;
+    xf::Box box;
+  };
+  std::vector<Obstacle> obstacles;       // 메시 노드 상자 (dynamic 몸체는 뺀다)
+  uint64_t obstacles_rev = ~0ull;
+  std::vector<city::BuildingBox> buildings;
+  uint64_t buildings_rev = ~0ull;
+  const void* buildings_model = nullptr;
 };
 
 }  // namespace prism::editor

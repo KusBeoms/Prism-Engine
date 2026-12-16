@@ -29,6 +29,7 @@
 #include <string_view>
 #include <vector>
 
+#include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/math.hpp"
@@ -176,6 +177,8 @@ public:
   std::function<double(double x, double z, double from_y)> ground_height;
   // 에디터 좌표 (0,0,0)의 월드 자리 (셀 번호, 셀별 저장)
   DVec3 world_origin{0, 0, 0};
+  // 3D 뷰 카메라 눈 자리 (에디터 좌표). 뷰포트가 매 프레임 넣는다 (플레이를 여기서 시작)
+  DVec3 view_eye{0, 10, 10};
 
   // --- 파일 (editor_file_commands.cpp) ---
   // 사용자 자료 폴더: 자동 저장·복구 파일을 둔다. 비면 자동 저장을 하지 않는다. 지난번 복구 파일이 있으면 알린다.
@@ -284,6 +287,13 @@ public:
   // 설정 budget_warn이 꺼지면 알리지 않는다. 앱이 world().update 뒤 매 프레임 부른다. 새로 알린 수.
   int check_budgets();
 
+  // --- 플레이 (410·411·412, editor_play.cpp). 명령: play.start·stop·pause·step·state·changes ---
+  const PlayInfo& play() const { return play_info_; }
+  bool playing() const { return play_info_.active; }
+  // 앱이 매 프레임 부른다: 멈춘 동안은 시간이 가지 않는다. input이 없으면 플레이어는 서 있다.
+  void play_tick(double dt, const PlayInput* input = nullptr);
+  std::vector<PlayChange> play_changes() const;
+
   // --- 셰이더 고쳐 보기 (shader_live.hpp). 앱이 빌드 셰이더를 넣고, 작업 폴더/shaders의 파일을 본다 ---
   ShaderLive& shaders() { return *shaders_; }
 
@@ -319,6 +329,16 @@ private:
   void apply(const HistoryEntry& e, bool forward);
   void prune_selection();
   void load_settings_file();
+  // 플레이 (editor_play.cpp)
+  void play_step_once(const PlayInput* input);
+  void play_walk(const PlayInput* input, double dt);
+  void play_bodies(double dt);
+  void play_refresh_obstacles();
+  double play_support(DVec3 p, double radius, double below, NodeId skip) const;
+  Json play_stop(const std::string& keep, const std::vector<NodeId>& ids);
+  struct PlayData;
+  std::unique_ptr<PlayData> play_data_;
+  PlayInfo play_info_;
 
   Kernel& kernel_;
   std::unique_ptr<Impl> impl_;

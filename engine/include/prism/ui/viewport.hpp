@@ -93,6 +93,15 @@ public:
   double fly_progress() const { return fly_.seconds > 0 ? std::min(1.0, fly_.elapsed / fly_.seconds) : 0.0; }
   const Json& fly_result() const { return fly_result_; }
 
+  // 플레이 (C3d 410·411·412, viewport_play.cpp): 아래 가운데 플레이 막대(시작·멈춤·한 프레임·끝), 걷기·날기 때는
+  // 1인칭 카메라로 WASD·스페이스·Shift·E/Q와 끌기로 둘러보기. Esc로 끝내면 설정 play_keep(ask·all·none)에 따라
+  // 바뀐 값을 남길지 묻는 창을 띄우거나 바로 끝낸다. 끝나면 시작 전 카메라로 돌아간다.
+  void request_play_stop();
+  bool play_stop_asking() const { return play_ui_.asking; }
+  // 묻는 창의 단추와 같다: keep "all"·"ids"(창에서 고른 것)·"none". "continue"면 창만 닫고 계속한다.
+  void finish_play_stop(const std::string& keep);
+  void set_play_pick(NodeId id, bool keep);
+
   // 마우스 아래 표면 점 (고른 것은 건너뛸 수 있다). 없으면 땅(y=0 또는 ground_height).
   struct SurfacePoint {
     DVec3 point;
@@ -308,6 +317,18 @@ private:
 
   std::optional<Camera> cull_frozen_;
   void draw_cull_frustum(ImDrawList* dl) const;
+
+  // 플레이 화면
+  struct PlayUi {
+    bool was_active = false;
+    ViewCamera saved;
+    bool asking = false;
+    std::vector<editor::PlayChange> changes;
+    std::map<NodeId, bool> pick;
+  } play_ui_;
+  void play_frame(bool hovered);
+  void draw_play_bar();
+  void draw_play_stop_window();
 
   // 비행 기록
   struct FlyKey {
