@@ -1,4 +1,5 @@
 // 그리기 패널(C2): 품질 단계(낮음·보통·높음·웹), 그리기 경로·톤매핑·노출·자동 노출 범위·블룸·TAA·FXAA·해·환경광.
+// 하늘(간단·물리·HDR 그림, C4a 218)·구름·안개(219)는 접는 묶음으로 따로 보인다.
 // 값은 render.info에서 읽고 바꾸는 일은 render.settings / render.quality 명령을 부른다(되돌리기는 명령이 한다).
 #include <cstdio>
 #include <string>
@@ -40,11 +41,31 @@ void EditorUi::draw_render() {
   const Json& props = meta->schema["properties"];
   const Json& cur = info["settings"];
   const Json& eff = info["effective"];
-  if (ImGui::BeginTable("##render", 2, ImGuiTableFlags_SizingStretchProp)) {
+  // 묶음: 하늘(218)·구름·안개(219)는 따로 접는다
+  auto section_of = [](const std::string& k) -> int {
+    if (k == "sky_mode" || k.rfind("atmo_", 0) == 0 || k.rfind("sky_image", 0) == 0) return 1;
+    if (k == "clouds" || k.rfind("cloud_", 0) == 0) return 2;
+    if (k == "fog" || k.rfind("fog_", 0) == 0) return 3;
+    return 0;
+  };
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개"};
+  const Json& sky = info["sky"];
+  for (int sec = 0; sec < 4; ++sec) {
+    const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;
+    if (!ImGui::CollapsingHeader(tr(kSections[sec]), open)) continue;
+    if (sec == 1) {
+      std::snprintf(line, sizeof(line), "%s: %s · %s %s · LUT %.2f ms", tr("그린 하늘"), sky.str("mode", "simple").c_str(),
+                    tr("직사광"), sky.str("direct", "sun") == "moon" ? tr("달") : tr("해"), sky.num("atmosphere_ms", 0));
+      ImGui::TextColored(kDim, "%s", line);
+      if (sky.has("image_error")) ImGui::TextColored(kRed, "%s: %s", tr("하늘 그림"), sky.str("image_error").c_str());
+    }
+    if (sec == 3 && sky.flag("aerial", false)) ImGui::TextColored(kDim, "%s", tr("공기 원근이 먼 곳을 하늘빛으로 바래게 한다"));
+    const std::string table = std::string("##render") + std::to_string(sec);
+    if (!ImGui::BeginTable(table.c_str(), 2, ImGuiTableFlags_SizingStretchProp)) continue;
     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 170.0f);
     ImGui::TableSetupColumn("value");
     for (auto& [k, ps] : members(props)) {
-      if (k == "reset") continue;
+      if (k == "reset" || section_of(k) != sec) continue;
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(tr(ps.str("title", k).c_str()));

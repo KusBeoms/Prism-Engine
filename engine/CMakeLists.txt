@@ -28,6 +28,7 @@ target_link_libraries(prism_kit PRIVATE prism_warnings)
 add_library(prism_gfx STATIC
   src/gfx/brdf.cpp
   src/gfx/sky.cpp
+  src/gfx/atmosphere.cpp
   src/gfx/lights.cpp
   src/gfx/shadows.cpp
   src/gfx/tonemap.cpp
@@ -145,6 +146,7 @@ prism_add_shaders(prism_shaders SHADERS
   material=shaders/material.wgsl
   shadow=shaders/shadow.wgsl
   sky=shaders/sky.wgsl
+  fog=shaders/fog.wgsl
   post=shaders/post.wgsl)
 
 # 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.

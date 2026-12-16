@@ -170,13 +170,17 @@ std::array<double, 9> sh_basis(V3 d) {
 }
 
 SH9 project_sh(const SkyParams& p, int samples) {
+  return project_sh(RadianceFn([&](V3 d) { return sky_radiance(p, d); }), samples);
+}
+
+SH9 project_sh(const RadianceFn& radiance, int samples) {
   SH9 sh{};
   const int n = std::max(64, samples);
   const double golden = kPiD * (3 - std::sqrt(5.0));
   for (int i = 0; i < n; ++i) {
     const double y = 1 - (2 * (i + 0.5)) / n, r = std::sqrt(1 - y * y), phi = golden * i;
     const V3 d{r * std::cos(phi), y, r * std::sin(phi)};
-    const V3 L = sky_radiance(p, d);
+    const V3 L = radiance(d);
     const auto b = sh_basis(d);
     for (size_t k = 0; k < 9; ++k)
       for (size_t c = 0; c < 3; ++c) sh[k * 3 + c] += L[c] * b[k];
@@ -270,6 +274,54 @@ EnvBake bake_uniform_environment(double radiance) {
   b.sky.zenith = b.sky.horizon = b.sky.ground = {radiance, radiance, radiance};
   b.sky.halo = {0, 0, 0};
   return b;
+}
+
+EnvBake bake_environment(const RadianceFn& radiance) {
+  const auto t0 = std::chrono::steady_clock::now();
+  EnvBake b = pack(build_atlas(radiance, 64), irradiance_sh(project_sh(radiance, 2048)));
+  b.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  return b;
+}
+
+std::array<double, 2> equirect_uv(V3 d, double rotation_deg) {
+  double u = std::atan2(d[0], d[2]) / (2 * kPiD) + 0.5 + rotation_deg / 360.0;
+  u -= std::floor(u);
+  return {u, std::acos(std::clamp(d[1], -1.0, 1.0)) / kPiD};
+}
+
+V3 sample_equirect(const SkyImage& img, V3 d, double rotation_deg) {
+  if (img.width <= 0 || img.height <= 0) return {0, 0, 0};
+  const auto [u, v] = equirect_uv(d, rotation_deg);
+  const double x = u * img.width - 0.5, y = std::clamp(v * img.height - 0.5, 0.0, double(img.height - 1));
+  const int x0 = int(std::floor(x)), y0 = int(y), y1 = std::min(img.height - 1, y0 + 1);
+  const double fx = x - x0, fy = y - y0;
+  const int xa = (x0 % img.width + img.width) % img.width, xb = (xa + 1) % img.width;
+  auto px = [&](int i, int j, size_t c) { return double(img.rgb[(size_t(j) * size_t(img.width) + size_t(i)) * 3 + c]); };
+  V3 o{};
+  for (size_t c = 0; c < 3; ++c)
+    o[c] = (px(xa, y0, c) * (1 - fx) + px(xb, y0, c) * fx) * (1 - fy) + (px(xa, y1, c) * (1 - fx) + px(xb, y1, c) * fx) * fy;
+  return o;
+}
+
+SkyImage downsample_equirect(const SkyImage& img, int max_width) {
+  if (img.width <= max_width || max_width <= 0) return img;
+  int f = 1;
+  while (img.width / f > max_width) f *= 2;
+  SkyImage out;
+  out.width = std::max(1, img.width / f);
+  out.height = std::max(1, img.height / f);
+  out.rgb.assign(size_t(out.width) * size_t(out.height) * 3, 0.0f);
+  for (int j = 0; j < out.height; ++j)
+    for (int i = 0; i < out.width; ++i) {
+      double acc[3] = {0, 0, 0};
+      int n = 0;
+      for (int y = j * f; y < std::min(img.height, (j + 1) * f); ++y)
+        for (int x = i * f; x < std::min(img.width, (i + 1) * f); ++x, ++n)
+          for (size_t c = 0; c < 3; ++c) acc[c] += img.rgb[(size_t(y) * size_t(img.width) + size_t(x)) * 3 + c];
+      for (size_t c = 0; c < 3; ++c)
+        out.rgb[(size_t(j) * size_t(out.width) + size_t(i)) * 3 + c] = float(acc[c] / std::max(1, n));
+    }
+  return out;
 }
 
 }  // namespace prism::gfx
