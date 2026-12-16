@@ -272,3 +272,53 @@ TEST_CASE("mesh: LOD 단계 만들기와 거리로 고르기 (428)") {
   const NodeId empty = NodeId(f.run("scene.create", R"({"shape":"empty"})")["id"].as_num());
   CHECK(f.fails("mesh.lod.generate", R"({"ids":[)" + std::to_string(empty) + "]}"));
 }
+
+TEST_CASE("perf: 메모리와 예산, 넘으면 한 번만 알림 (424·425)") {
+  Fx f;
+  f.box(10, 10);
+  f.frame({0, 0, 0});
+  Json m = f.run("perf.memory");
+  CHECK(m["cells"].size() >= 1);
+  CHECK(m.num("cells_over", -1) == 0);
+  CHECK(m["budgets"].num("textures_mb", 0) == 512);
+  CHECK(m["budgets"].num("geometry_mb", 0) == 512);
+  CHECK(!m["over"].flag("textures", true));
+  // GPU 값은 앱이 지난 프레임에서 채운다
+  f.ed.view().texture_bytes = 600ull * 1024 * 1024;
+  f.ed.view().texture_count = 3;
+  f.ed.view().mesh_bytes = 1024 * 1024;
+  m = f.run("perf.memory");
+  CHECK(m["over"].flag("textures", false));
+  CHECK(!m["over"].flag("geometry", true));
+  CHECK(m["gpu"]["textures"].num("mb", 0) == 600);
+  CHECK(m["gpu"]["textures"].num("count", 0) == 3);
+  CHECK(m["gpu"]["geometry"].num("mb", 0) == 1);
+  CHECK(f.ed.check_budgets() == 1);
+  CHECK(f.ed.log().back().level == "warn");
+  CHECK(f.ed.log().back().message.find("재질 그림") != std::string::npos);
+  CHECK(f.ed.check_budgets() == 0);  // 넘는 동안 다시 알리지 않는다
+  // 셀 폴리곤 예산: 지형만으로 넘게
+  f.run("settings.set", R"({"world_budget_triangles":1000})");
+  f.frame({100, 0, 100});  // 카메라에 가까운 셀부터 알린다
+  CHECK(f.cell(0, 0) && f.cell(0, 0)->over_budget);
+  CHECK(f.ed.check_budgets() >= 1);
+  bool cell_msg = false;
+  for (const auto& e : f.ed.log()) cell_msg = cell_msg || e.message.find("셀 (0, 0)") != std::string::npos;
+  CHECK(cell_msg);
+  CHECK(f.ed.check_budgets() == 0);
+  m = f.run("perf.memory", R"({"sort":"triangles","limit":1})");
+  CHECK(m["cells"].size() == 1);
+  CHECK(m.num("cells_over", 0) >= 1);
+  CHECK(m["cells"][0].flag("over_budget", false));
+  // 예산 안으로 돌아왔다가 다시 넘으면 다시 알린다
+  f.ed.view().texture_bytes = 0;
+  CHECK(f.ed.check_budgets() == 0);
+  f.ed.view().texture_bytes = 600ull * 1024 * 1024;
+  CHECK(f.ed.check_budgets() == 1);
+  // 끄면 알리지 않는다
+  f.ed.view().texture_bytes = 0;
+  f.ed.check_budgets();
+  f.run("settings.set", R"({"budget_warn":false})");
+  f.ed.view().texture_bytes = 600ull * 1024 * 1024;
+  CHECK(f.ed.check_budgets() == 0);
+}

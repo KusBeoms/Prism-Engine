@@ -13,7 +13,7 @@
 namespace prism::scene {
 
 namespace {
-constexpr uint32_t kSlots = 4;  // 유니폼 칸: 보통 + LOD 색 셋
+constexpr uint32_t kSlots = 6;  // 유니폼 칸: 보통 + LOD 색 셋 + 컬링 색 둘
 // LOD 보기 색 (노드 쪽 lod_color와 같다): 0 초록, 1 노랑, 2 주황
 const Vec4 kLodColors[3] = {{0.25f, 0.8f, 0.3f, 0.6f}, {0.95f, 0.85f, 0.2f, 0.6f}, {0.95f, 0.5f, 0.15f, 0.6f}};
 }  // namespace
@@ -147,13 +147,25 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   std::memcpy(staging.data(), &u, sizeof(u));
   for (uint32_t i = 1; i < kSlots; ++i) {
     MeshUniforms t = u;
-    t.tint = kLodColors[i - 1];
+    t.tint = i <= 3 ? kLodColors[i - 1] : i == 4 ? kCullFrustumColor : kCullOccludedColor;
     t.params = {1, 1, 0, 0};
     std::memcpy(staging.data() + i * gpu::kUniformAlign, &t, sizeof(t));
   }
   device.write_buffer(uniforms_, 0, std::span<const uint8_t>(staging));
   auto slot = [&](int lod) { return options.lod.colors ? uint32_t(1 + std::clamp(lod, 0, 2)) * gpu::kUniformAlign : 0u; };
   hlod_drawn_ = cells_skipped_ = 0;
+  culled_ = {};
+  // 컬링: 빼면 -1, 보기면 색 칸, 아니면 그대로
+  auto cull = [&](DVec3 center, double radius, uint32_t normal) -> int64_t {
+    if (!options.cull.culler) return normal;
+    ++culled_.tested;
+    const gfx::Culler::Result r = options.cull.culler->test(kCityBase + center, radius);
+    if (r == gfx::Culler::Result::Visible) return normal;
+    if (r == gfx::Culler::Result::Frustum) ++culled_.frustum;
+    else ++culled_.occluded;
+    if (!options.cull.show) return -1;
+    return int64_t(r == gfx::Culler::Result::Frustum ? 4 : 5) * gpu::kUniformAlign;
+  };
   const gpu::PipelineHandle pipeline = options.target == DrawTarget::HdrPbr       ? hdr_pbr_
                                        : options.target == DrawTarget::HdrClassic ? hdr_classic_
                                                                                   : pipeline_;
@@ -176,12 +188,14 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
         ++cells_skipped_;
         continue;
       }
+      const int64_t off = cull(c.center, c.radius, slot(lod));
+      if (off < 0) continue;
       gpu::Draw d;
       bind(d);
       d.vertices = c.vertices;
       d.count = c.count;
       d.uniforms = uniforms_;
-      d.uniform_offset = slot(lod);
+      d.uniform_offset = uint32_t(off);
       d.clip = options.clip;
       d.clip_rect = options.clip_rect;
       draws.push_back(d);
@@ -192,12 +206,14 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
     for (auto& [key, h] : hlod_) {
       const int level = options.lod.hlod(key.first, key.second);
       if (level < 1 || level > 2 || !h.count[level - 1]) continue;
+      const int64_t off = cull(h.center, h.radius, slot(level));
+      if (off < 0) continue;
       gpu::Draw d;
       bind(d);
       d.vertices = h.lod[level - 1];
       d.count = h.count[level - 1];
       d.uniforms = uniforms_;
-      d.uniform_offset = slot(level);
+      d.uniform_offset = uint32_t(off);
       d.clip = options.clip;
       d.clip_rect = options.clip_rect;
       draws.push_back(d);
@@ -252,6 +268,8 @@ size_t CityRenderer::sync_hlod(gpu::Device& device, const std::map<std::pair<int
                                       gpu::as_bytes(std::span<const CityVertex>(*lists[i])));
       g.count[i] = g.lod[i].id ? uint32_t(lists[i]->size()) : 0;
     }
+    if (src.lod1 && !src.lod1->empty()) bounds(std::span<const CityVertex>(*src.lod1), g.center, g.radius);
+    else if (src.lod2 && !src.lod2->empty()) bounds(std::span<const CityVertex>(*src.lod2), g.center, g.radius);
     ++uploaded;
   }
   return uploaded;
@@ -315,6 +333,20 @@ size_t CityRenderer::triangle_count() const {
   size_t n = 0;
   for (const auto& [k, c] : cells_) n += c.count / 3;
   return n;
+}
+
+uint64_t CityRenderer::city_bytes() const {
+  uint64_t n = 0;
+  if (vertices_.id) n += mesh_.triangles.size();
+  for (const auto& [k, c] : cells_)
+    if (c.vertices.id) n += c.count;
+  return n * sizeof(CityVertex);
+}
+
+uint64_t CityRenderer::hlod_bytes() const {
+  uint64_t n = 0;
+  for (const auto& [k, h] : hlod_) n += uint64_t(h.count[0]) + h.count[1];
+  return n * sizeof(CityVertex);
 }
 
 bool RenderTargets::ensure(gpu::Device& device, uint32_t w, uint32_t h) {

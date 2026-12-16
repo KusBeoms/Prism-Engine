@@ -148,9 +148,17 @@ void EditorUi::draw_perf() {
     row(tr("그림자 (단계/그린 수)"), v.shadow_cascades ? std::to_string(v.shadow_cascades) + " / " + std::to_string(v.shadow_draws) +
                                                           (v.shadow_from_light ? std::string(" · ") + tr("광원") : std::string())
                                                     : std::string(tr("없음")));
+    row(tr("컬링 (시험/시야 밖/가려짐)"),
+        ed_.settings().flag("culling", true)
+            ? thousands(v.cull_tested) + " / " + thousands(v.cull_frustum) + " / " + thousands(v.cull_occluded) + " · " +
+                  tr("가리개") + " " + thousands(v.cull_occluders)
+            : std::string(tr("꺼짐")));
     row(tr("3D 뷰 크기"), std::to_string(v.width) + " × " + std::to_string(v.height));
     ImGui::EndTable();
   }
+
+  draw_perf_memory();
+  draw_perf_flythrough();
 
   // 패스마다 GPU 시간
   ImGui::SeparatorText(tr("GPU 패스 시간"));
@@ -207,6 +215,114 @@ void EditorUi::draw_perf() {
     Json a = Json::object();
     a.set("reset", true);
     ed_.run("perf.plugins", a);
+  }
+}
+
+// 메모리와 예산 (424): GPU 메모리 막대 둘(재질 그림, 메시)과 예산, 메시 에셋, 메모리가 큰 셀
+void EditorUi::draw_perf_memory() {
+  ImGui::SeparatorText(tr("메모리와 예산"));
+  Json a = Json::object();
+  a.set("limit", 5.0);
+  const Json m = ed_.run("perf.memory", a);
+  if (!m.is_obj()) return;
+  auto bar = [this](const char* label, const Json& part, double budget_mb, const char* key) {
+    const double used = part.num("mb", 0);
+    const float frac = budget_mb > 0 ? float(std::min(1.0, used / budget_mb)) : 0.0f;
+    char text[96];
+    std::snprintf(text, sizeof(text), "%.1f / %.0f MB", used, budget_mb);
+    ImGui::TextColored(kDim, "%s", label);
+    ImGui::SameLine(150.0f);
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, used > budget_mb ? kRed : used > budget_mb * 0.8 ? kAmber : kGreen);
+    ImGui::SetNextItemWidth(-80.0f);
+    ImGui::ProgressBar(frac, {-80.0f, 0.0f}, text);
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    float b = float(budget_mb);
+    ImGui::SetNextItemWidth(70.0f);
+    ImGui::PushID(key);
+    ImGui::InputFloat("##budget", &b, 0, 0, "%.0f");
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+      Json s = Json::object();
+      s.set(key, std::clamp(double(b), 1.0, 1000000.0));
+      run("settings.set", s);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("예산(MB)"));
+    ImGui::PopID();
+  };
+  const Json& g = m["gpu"];
+  const Json& b = m["budgets"];
+  bar(tr("재질 그림"), g["textures"], b.num("textures_mb", 512), "memory_budget_textures_mb");
+  bar(tr("메시 (노드·도시·합친 것)"), g["geometry"], b.num("geometry_mb", 512), "memory_budget_geometry_mb");
+  ImGui::TextColored(kDim, "%s %.0f · %s %.1f MB · %s %.1f MB · %s %.1f MB", tr("그림 수"), g["textures"].num("count", 0),
+                     tr("노드 메시"), g["meshes"].num("mb", 0), tr("도시"), g["city"].num("mb", 0), tr("합친 메시"),
+                     g["hlod"].num("mb", 0));
+  ImGui::TextColored(kDim, "%s %.0f · %.1f MB (CPU)", tr("메시 에셋"), m["mesh_assets"].num("count", 0), m["mesh_assets"].num("mb", 0));
+  bool warn = ed_.settings().flag("budget_warn", true);
+  if (ImGui::Checkbox(tr("예산을 넘으면 알리기"), &warn)) {
+    Json s = Json::object();
+    s.set("budget_warn", warn);
+    run("settings.set", s);
+  }
+  const Json& cells = m["cells"];
+  if (cells.size() == 0) return;
+  ImGui::TextColored(m.num("cells_over", 0) > 0 ? kRed : kDim, "%s %.0f · %s %.0f · %s %.1f MB", tr("내용 있는 셀"),
+                     m.num("cells_total", 0), tr("예산 넘음"), m.num("cells_over", 0), tr("모두"), m.num("cells_mb", 0));
+  if (ImGui::BeginTable("##memcells", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+    ImGui::TableSetupColumn(tr("셀"));
+    ImGui::TableSetupColumn(tr("삼각형"));
+    ImGui::TableSetupColumn("MB");
+    ImGui::TableSetupColumn(tr("노드"));
+    ImGui::TableHeadersRow();
+    for (const Json& c : cells.arr()) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      const bool over = c.flag("over_budget", false);
+      const std::string key = std::to_string(int64_t(c["cell"][0].as_num())) + ", " + std::to_string(int64_t(c["cell"][1].as_num()));
+      ImGui::TextColored(over ? kRed : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s%s", key.c_str(), over ? " !" : "");
+      ImGui::TableSetColumnIndex(1);
+      ImGui::TextUnformatted(thousands(uint64_t(c.num("triangles", 0))).c_str());
+      ImGui::TableSetColumnIndex(2);
+      ImGui::Text("%.1f", c.num("mb", 0));
+      ImGui::TableSetColumnIndex(3);
+      ImGui::Text("%.0f", c.num("nodes", 0));
+    }
+    ImGui::EndTable();
+  }
+}
+
+// 비행 기록 (430): 길과 시간을 골라 시작, 도는 동안 진행 막대와 멈춤, 끝나면 결과 한 줄
+void EditorUi::draw_perf_flythrough() {
+  if (!ed_.kernel().commands().has("perf.flythrough.start")) return;
+  ImGui::SeparatorText(tr("비행 기록"));
+  const Json st = ed_.run("perf.flythrough.result", Json::object());
+  if (st.flag("running", false)) {
+    ImGui::ProgressBar(float(st.num("progress", 0)), {-90.0f, 0.0f});
+    ImGui::SameLine();
+    if (ImGui::Button(tr("멈춤"))) run("perf.flythrough.stop", Json::object());
+  } else {
+    static const char* kPaths[] = {"bookmarks", "orbit"};
+    ImGui::SetNextItemWidth(130.0f);
+    const char* names[] = {tr("책갈피 순서"), tr("한 바퀴")};
+    ImGui::Combo("##flypath", &fly_path_, names, 2);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::InputFloat(tr("초"), &fly_seconds_, 0, 0, "%.0f");
+    fly_seconds_ = std::clamp(fly_seconds_, 1.0f, 3600.0f);
+    ImGui::SameLine();
+    if (ImGui::Button(tr("시작"))) {
+      Json a = Json::object();
+      a.set("path", std::string(kPaths[std::clamp(fly_path_, 0, 1)]));
+      a.set("seconds", double(fly_seconds_));
+      run("perf.flythrough.start", a);
+    }
+  }
+  const Json& r = st["result"];
+  if (r.is_obj()) {
+    ImGui::TextColored(r.num("over", 0) > 0 ? kAmber : kGreen, "%s %.0f · %s %.1f ms (%.0f fps) · 95%% %.1f · %s %.1f ms",
+                       tr("프레임"), r.num("frames", 0), tr("평균"), r.num("avg_ms", 0), r.num("fps", 0), r.num("p95_ms", 0),
+                       tr("최대"), r.num("max_ms", 0));
+    ImGui::TextColored(kDim, "%s %.0f · %s %.0f → %.0f MB (%s %.0f)", tr("예산을 넘은 프레임"), r.num("over", 0), tr("메모리"),
+                       r.num("memory_start_mb", 0), r.num("memory_end_mb", 0), tr("최대"), r.num("memory_peak_mb", 0));
   }
 }
 

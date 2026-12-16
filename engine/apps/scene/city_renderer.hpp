@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "city_view.hpp"
+#include "prism/gfx/culling.hpp"
 #include "prism/gfx/lights.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
@@ -111,7 +112,20 @@ struct CityDrawOptions {
     // 합친 메시 셀(월드 셀 x·z)을 그릴 단계: 0 아니오, 1 LOD 1, 2 LOD 2. 비면 그리지 않는다.
     std::function<int(int64_t, int64_t)> hlod;
   } lod;
+  // 컬링 (C3c-3 429): culler가 있으면 시야 밖·가려진 칸을 뺀다. show면 빼지 않고 색으로 그린다 (빨강 시야 밖, 파랑 가려짐).
+  struct Cull {
+    const gfx::Culler* culler = nullptr;
+    bool show = false;
+  } cull;
 };
+
+// 컬링 수 (지난 그리기)
+struct CullCount {
+  uint32_t tested = 0, frustum = 0, occluded = 0;
+};
+// 컬링 보기 색 (빛 없이): 시야 밖, 가려짐
+inline constexpr Vec4 kCullFrustumColor{0.95f, 0.2f, 0.2f, 0.6f};
+inline constexpr Vec4 kCullOccludedColor{0.25f, 0.45f, 1.0f, 0.6f};
 
 // 월드 셀 하나의 합친 메시 (편집 좌표 정점). serial이 바뀌면 다시 올린다.
 struct HlodSource {
@@ -141,10 +155,15 @@ public:
   // 마지막 draw에서 합친 메시로 그린 셀 수와 건너뛴 도시 칸 수
   size_t hlod_drawn() const { return hlod_drawn_; }
   size_t cells_skipped() const { return cells_skipped_; }
+  // 마지막 draw의 컬링 수 (도시 칸·합친 메시)
+  const CullCount& culled() const { return culled_; }
   // 그림자를 드리우는 칸들 (카메라 상대). 표본 메시면 하나.
   void shadow_casters(const Camera& camera, std::vector<ShadowCaster>& out) const;
   size_t cell_count() const { return cells_.size(); }
   size_t triangle_count() const;  // 지금 그리는 삼각형 수
+  // GPU에 올린 정점 바이트 (424): 도시 칸(처음 표본 메시 포함), 합친 메시
+  uint64_t city_bytes() const;
+  uint64_t hlod_bytes() const;
   // 셰이더를 바꾼다 (셰이더 고쳐 보기). name은 "mesh"(classic) 또는 "pbr".
   // 파이프라인을 못 만들면 앞의 것을 두고 false와 이유.
   bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
@@ -166,9 +185,12 @@ private:
     uint64_t serial = 0;
     gpu::BufferHandle lod[2];
     uint32_t count[2]{0, 0};
+    DVec3 center;  // 감싸는 구 (kCityBase 기준)
+    double radius = 0;
   };
   std::map<std::pair<int64_t, int64_t>, GpuHlod> hlod_;
   size_t hlod_drawn_ = 0, cells_skipped_ = 0;
+  CullCount culled_;
   bool synced_ = false;
   gpu::PipelineHandle pipeline_;      // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;   // RGBA16F, mesh

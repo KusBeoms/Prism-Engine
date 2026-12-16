@@ -32,6 +32,9 @@ struct NodeDrawOptions {
   uint64_t decal_world_revision = 0;  // 바깥 표면이 바뀌면 바꾼다 (데칼 조각을 다시 만든다)
   // LOD 보기(427): 메시 노드를 지금 그리는 LOD 단계 색으로 (0 초록, 1 노랑, 2 주황, 3 이상 빨강)
   bool lod_colors = false;
+  // 컬링 (429): 메시 노드를 감싸는 구로 시험한다. cull_show면 빼지 않고 색으로 (빨강 시야 밖, 파랑 가려짐)
+  const gfx::Culler* cull = nullptr;
+  bool cull_show = false;
 };
 
 // LOD 보기 색 (도시 칸과 노드가 같이 쓴다)
@@ -58,6 +61,11 @@ public:
   size_t decal_triangles() const { return decal_triangles_; }
   // 마지막 prepare에서 LOD 단계마다 그린 메시 노드 수 (0은 원래 메시)
   const std::array<size_t, 5>& lod_draws() const { return lod_draws_; }
+  // 마지막 prepare의 컬링 수 (메시 노드)
+  const scene::CullCount& culled() const { return culled_; }
+  // GPU에 올린 메시 모양 수와 그 바이트 (정점·인덱스·데칼 조각, 424)
+  size_t mesh_count() const;
+  uint64_t mesh_bytes() const;
 
 private:
   struct Range {
@@ -90,6 +98,7 @@ private:
   uint64_t decal_key_[3] = {~0ull, ~0ull, ~0ull};  // 씬 revision, 바깥 표면 revision, 씬 주소
   size_t decal_draws_ = 0, decal_triangles_ = 0;
   std::array<size_t, 5> lod_draws_{};
+  scene::CullCount culled_;
   gpu::BufferHandle uniforms_;
   size_t capacity_ = 0;  // 유니폼 칸 수
   std::map<std::string, Shape> shapes_;

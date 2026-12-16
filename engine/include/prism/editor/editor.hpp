@@ -234,6 +234,13 @@ public:
     int shadow_cascades = 0;  // 그림자 단계 수 (0 없음)
     int shadow_draws = 0;     // 그림자 지도에 그린 수
     bool shadow_from_light = false;  // 방향 광원 노드가 그림자를 드리움 (아니면 해)
+    // GPU 메모리 (424): 재질 그림, 노드 메시(모양·데칼), 도시 칸, 합친 메시 (바이트)
+    uint64_t texture_count = 0, texture_bytes = 0;
+    uint64_t mesh_count = 0, mesh_bytes = 0;
+    uint64_t city_bytes = 0, hlod_bytes = 0;
+    uint64_t geometry_bytes() const { return mesh_bytes + city_bytes + hlod_bytes; }
+    // 컬링 (429): 시험한 것(메시 노드·도시 칸·합친 메시), 시야 밖으로 뺀 것, 가려서 뺀 것, 가리개 수
+    uint64_t cull_tested = 0, cull_frustum = 0, cull_occluded = 0, cull_occluders = 0;
   };
   ViewStats& view() { return view_; }
   const ViewStats& view() const { return view_; }
@@ -269,6 +276,13 @@ public:
   // --- 월드 셀 (world.hpp): 셀마다 올라와 있는지·LOD·통계, 원점. 앱이 매 프레임 world().update를 부른다 ---
   World& world() { return world_; }
   const World& world() const { return world_; }
+
+  // --- 예산 (424·425): 설정 memory_budget_textures_mb·memory_budget_geometry_mb (GPU), world_budget_* (셀) ---
+  uint64_t texture_budget_bytes() const;
+  uint64_t geometry_budget_bytes() const;
+  // 예산을 넘은 셀(올라온 것)·GPU 메모리가 새로 생기면 경고 알림을 한 번 낸다 (넘는 동안 다시 내지 않는다).
+  // 설정 budget_warn이 꺼지면 알리지 않는다. 앱이 world().update 뒤 매 프레임 부른다. 새로 알린 수.
+  int check_budgets();
 
   // --- 셰이더 고쳐 보기 (shader_live.hpp). 앱이 빌드 셰이더를 넣고, 작업 폴더/shaders의 파일을 본다 ---
   ShaderLive& shaders() { return *shaders_; }
@@ -336,6 +350,8 @@ private:
 
   ViewStats view_;
   World world_;
+  std::set<World::Key> budget_cells_;  // 넘었다고 알린 셀
+  bool budget_textures_ = false, budget_geometry_ = false;
   std::deque<double> frames_;
   std::vector<GpuPass> gpu_passes_;
   bool gpu_timing_ = false;

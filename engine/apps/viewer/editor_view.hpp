@@ -3,6 +3,8 @@
 // begin_frame → draw_scene → render 순서로 부른다. 카메라 조작도 모두 이 안(Viewport)에서 한다.
 #pragma once
 
+#include "prism/gfx/culling.hpp"
+
 #include "prism/gfx/lights.hpp"
 
 #include <functional>
@@ -65,6 +67,8 @@ private:
                                 gpu::Rect view, float dt);
   void sync_city();
   void draw_material_preview();
+  // 컬링 (429): 이번 프레임 컬링 카메라로 가리개(건물·큰 상자 노드)를 그린다. 꺼져 있으면 culler_가 쉰다.
+  void build_culler(const Camera& camera, float aspect);
 
   gpu::Device* device_ = nullptr;
   editor::Editor* editor_ = nullptr;
@@ -89,6 +93,11 @@ private:
   const void* lamps_model_ = nullptr;
   std::vector<gfx::Light> scene_lights();
   bool poll_textures_ = false;
+  gfx::Culler culler_;
+  bool cull_show_ = false;
+  std::vector<std::array<DVec3, 8>> building_boxes_;  // 건물 가리개 (월드, 조금 줄인 것)
+  uint64_t boxes_rev_ = ~0ull;
+  const void* boxes_model_ = nullptr;
   double shader_poll_ = 0;    // 셰이더 파일을 다음에 볼 때까지 남은 초
   scene::RenderTargets shot_;
   bool shot_busy_ = false;

@@ -237,6 +237,71 @@ void Viewport::register_commands() {
         r.set("path", path);
         return r;
       });
+  add("view.cull",
+      "컬링 (시야 밖·가려진 것을 그리지 않기): enabled 켜고 끄기, occlusion 가림 컬링, show 빼지 않고 색으로 보기 "
+      "(빨강 시야 밖, 파랑 가려짐), freeze 지금 카메라로 컬링을 얼리기(카메라를 옮겨 뺀 것을 본다). 지난 프레임에 시험한 수·뺀 수를 준다",
+      R"J({"type":"object","title":"컬링","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"enabled":{"type":"boolean","title":"컬링 켜기"},
+                        "occlusion":{"type":"boolean","title":"가림 컬링"},
+                        "show":{"type":"boolean","title":"뺀 것을 색으로 보기"},
+                        "freeze":{"type":"boolean","title":"컬링 카메라 얼리기"}}})J",
+      [this](const Json& a, std::string* error) {
+        Json set = Json::object();
+        if (a["enabled"].is_bool()) set.set("culling", a["enabled"].as_bool());
+        if (a["occlusion"].is_bool()) set.set("culling_occlusion", a["occlusion"].as_bool());
+        if (a["show"].is_bool()) set.set("culling_show", a["show"].as_bool());
+        if (set.size()) ed_.run("settings.set", set, "editor", error);
+        if (a["freeze"].is_bool()) set_cull_frozen(a["freeze"].as_bool());
+        const auto& st = ed_.settings();
+        const auto& v = ed_.view();
+        Json r = Json::object();
+        r.set("enabled", st.flag("culling", true));
+        r.set("occlusion", st.flag("culling_occlusion", true));
+        r.set("show", st.flag("culling_show", false));
+        r.set("frozen", cull_frozen_.has_value());
+        r.set("tested", double(v.cull_tested));
+        r.set("frustum", double(v.cull_frustum));
+        r.set("occluded", double(v.cull_occluded));
+        r.set("occluders", double(v.cull_occluders));
+        return r;
+      });
+  add("perf.flythrough.start",
+      "비행 기록: 카메라가 길을 따라 seconds초 동안 날며 프레임 시간과 GPU 메모리를 잰다. path는 bookmarks(책갈피 번호 순, "
+      "두 개 이상), orbit(지금 목표 둘레 한 바퀴), points(점 목록: [x,y,z] 또는 {target,yaw,pitch,distance}). "
+      "끝나면 알림과 perf.flythrough.result로 평균·95%·최대 ms, 예산 넘은 프레임, 메모리 최대를 준다",
+      R"J({"type":"object","title":"비행 기록 시작","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"path":{"type":"string","enum":["bookmarks","orbit","points"],"title":"길 (기본: 책갈피가 둘 이상이면 책갈피, 아니면 한 바퀴)"},
+                        "seconds":{"type":"number","minimum":1,"maximum":3600,"default":20,"title":"걸리는 시간(초)"},
+                        "points":{"type":"array","maxItems":1000,"title":"점 (path가 points일 때)","items":{"type":["array","object"]}},
+                        "restore":{"type":"boolean","default":true,"title":"끝나면 카메라를 처음 자리로"}}})J",
+      [this](const Json& a, std::string* error) {
+        *error = start_flythrough(a);
+        if (!error->empty()) return Json(nullptr);
+        Json r = Json::object();
+        r.set("path", fly_.path);
+        r.set("keys", double(fly_.keys.size()));
+        r.set("seconds", fly_.seconds);
+        return r;
+      });
+  add("perf.flythrough.stop", "도는 비행 기록을 멈추고 거기까지 잰 것을 결과로 남긴다",
+      R"J({"type":"object","title":"비행 기록 멈춤","x-history":false,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string* error) {
+        if (!fly_.active) {
+          *error = "도는 비행 기록이 없음";
+          return Json(nullptr);
+        }
+        stop_flythrough(false);
+        return fly_result_;
+      });
+  add("perf.flythrough.result", "비행 기록: 도는 중인지와 진행, 마지막 결과 (프레임 시간 평균·95%·최대, 메모리, 가장 느린 자리, 표본)",
+      R"J({"type":"object","title":"비행 기록 결과","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        Json r = Json::object();
+        r.set("running", fly_.active);
+        r.set("progress", fly_progress());
+        r.set("result", fly_result_);
+        return r;
+      });
   // 사람만 쓰는 도구 (마우스로 이어진다)
   add("view.grab", "고른 것을 마우스로 옮긴다 (X·Y·Z 축 잠금, 숫자 입력, 클릭·Enter 확정, Esc·오른쪽 클릭 취소)",
       R"J({"type":"object","title":"옮기기 (G)","x-history":false,"x-human-only":true,"x-group":"transform","additionalProperties":false,"properties":{}})J",
@@ -1339,8 +1404,15 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
       ed_.notify("warn", b, "world");
     }
   }
+  // 예산을 넘은 셀·GPU 메모리를 알린다 (425)
+  ed_.check_budgets();
   hovered_view_ = hovered || (view.contains(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y) && drag_ != Drag::None);
-  camera_input(hovered);
+  if (fly_.active) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) stop_flythrough(false);
+    else fly_step(double(ImGui::GetIO().DeltaTime));
+  } else {
+    camera_input(hovered);
+  }
   handle_mouse(hovered);
   draw_overlays();
   draw_toolbar();
@@ -1350,9 +1422,35 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
 
 // ---------------- 그리기 ----------------
 
+void Viewport::draw_cull_frustum(ImDrawList* dl) const {
+  if (!cull_frozen_) return;
+  const Camera& c = *cull_frozen_;
+  const DVec3 eye = c.eye - world_origin;
+  DVec3 f = c.target - c.eye;
+  const double fl = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
+  if (fl <= 0) return;
+  f = {f.x / fl, f.y / fl, f.z / fl};
+  const DVec3 up{c.up.x, c.up.y, c.up.z};
+  DVec3 r = xf::normalize(xf::cross(f, up));
+  const DVec3 u = xf::cross(r, f);
+  const double d = std::max(20.0, std::min(400.0, camera_.distance * 1.5));
+  const double h = c.ortho ? c.ortho_height * 0.5 : std::tan(double(c.fov_y) * 0.5) * d;
+  const double w = h * double(c.view_aspect > 0 ? c.view_aspect : 1.6f);
+  const ImU32 col = IM_COL32(255, 150, 40, 230);
+  DVec3 corner[4];
+  for (int i = 0; i < 4; ++i) {
+    const double sx = (i == 0 || i == 3) ? -1 : 1, sy = i < 2 ? 1 : -1;
+    const DVec3 base = c.ortho ? eye + r * (w * sx) + u * (h * sy) : eye;
+    corner[i] = eye + f * d + r * (w * sx) + u * (h * sy);
+    draw_line(dl, base, corner[i], col, 1.5f);
+  }
+  for (int i = 0; i < 4; ++i) draw_line(dl, corner[i], corner[(i + 1) % 4], col, 1.5f);
+}
+
 void Viewport::draw_overlays() {
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
   dl->PushClipRect({view_.x, view_.y}, {view_.x + view_.w, view_.y + view_.h}, true);
+  draw_cull_frustum(dl);
   const editor::Scene& sc = ed_.scene();
   const Json& st = ed_.settings();
 

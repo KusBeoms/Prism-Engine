@@ -5,6 +5,7 @@
 
 #include "check.hpp"
 #include "prism/gfx/brdf.hpp"
+#include "prism/gfx/culling.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/gfx/sky.hpp"
 #include "prism/gfx/tonemap.hpp"
@@ -344,4 +345,37 @@ TEST_CASE("gfx: 해가 높으면 한낮 하늘, 지면 노을, 지평선 아래�
   const SkyParams dark = sky_for_sun(-30, 59);
   CHECK(dark.zenith[2] < 0.02);
   CHECK(dark.sun_dir == night.dir);  // 밤 무리는 달 둘레
+}
+
+TEST_CASE("gfx: 컬링은 화면 밖과 가리개 뒤만 빼고, 애매하면 그린다 (429)") {
+  prism::Camera cam;
+  cam.eye = {1000000.0, 0, 5000000.0};  // 먼 곳에서도 카메라 상대로 잰다
+  cam.target = cam.eye + DVec3{0, 0, -1};
+  Culler c;
+  c.begin(cam, 16.0f / 9.0f, true, 160, 90);
+  auto at = [&](double x, double y, double z) { return cam.eye + DVec3{x, y, z}; };
+  CHECK(c.test(at(0, 0, -20), 1) == Culler::Result::Visible);
+  CHECK(c.test(at(0, 0, 20), 1) == Culler::Result::Frustum);    // 뒤
+  CHECK(c.test(at(500, 0, -20), 1) == Culler::Result::Frustum);  // 옆
+  CHECK(c.test(at(0, 0, 1), 2) == Culler::Result::Visible);      // 눈을 감싸는 구
+  CHECK(c.test(at(22, 0, -20), 5) == Culler::Result::Visible);   // 가장자리에 걸침
+  // 앞 10 m에 벽 (가로 10, 세로 8, 두께 1)
+  std::array<DVec3, 8> box;
+  for (int i = 0; i < 8; ++i) box[size_t(i)] = at((i & 1) ? 5 : -5, (i & 2) ? 4 : -4, (i & 4) ? -10 : -11);
+  c.add_box(box);
+  CHECK(c.occluders() == 1);
+  CHECK(c.depth_at(80, 45) < 12.0f);
+  CHECK(c.test(at(0, 0, -40), 2) == Culler::Result::Occluded);   // 벽 뒤
+  CHECK(c.test(at(0, 0, -5), 1) == Culler::Result::Visible);     // 벽 앞
+  CHECK(c.test(at(0, 0, -40), 40) == Culler::Result::Visible);   // 벽보다 큰 것
+  CHECK(c.test(at(60, 0, -80), 2) == Culler::Result::Visible);   // 벽 옆으로 보임
+  // 가림을 끄면 절두체만
+  c.begin(cam, 16.0f / 9.0f, false);
+  c.add_box(box);
+  CHECK(c.occluders() == 0);
+  CHECK(c.test(at(0, 0, -40), 2) == Culler::Result::Visible);
+  // 직교(평면도)는 절두체만 쓴다
+  cam.ortho = true;
+  c.begin(cam, 1.0f, true);
+  CHECK(!c.occlusion());
 }
