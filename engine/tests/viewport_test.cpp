@@ -877,3 +877,82 @@ TEST_CASE("3D 뷰: 컬링 명령은 설정을 바꾸고, 얼리면 카메라를 
   f.frame();
   CHECK(f.ui->panel_shown("perf"));
 }
+
+TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 값을 고른다 (410·411·412)") {
+  Fixture f;
+  const NodeId wall = f.box(0, 0.5, -20);
+  // 떨어질 상자
+  const NodeId drop = NodeId(
+      f.run("scene.create", R"({"name":"공","shape":"box","position":[4,6,0],"components":{"body":{"type":"dynamic"}}})")["id"].as_num());
+  const ViewCamera before = f.camera;
+  // Alt+P: 지금 자리에서 걷기 플레이
+  ImGuiIO& io = ImGui::GetIO();
+  f.mods(false, false, true);
+  io.AddKeyEvent(ImGuiKey_P, true);
+  f.frame();
+  io.AddKeyEvent(ImGuiKey_P, false);
+  f.mods(false, false, false);
+  f.frame();
+  CHECK(f.ed.playing());
+  CHECK(f.ed.play().mode == "walk");
+  // 1인칭: 카메라 눈이 플레이어 눈에 있다
+  CHECK(near(f.camera.eye().y, f.ed.play().player.eye().y, 1e-3));
+  CHECK(near(f.ed.play().player.feet.y, 0.0, 1e-6));
+  // W를 누르고 있으면 바라보는 쪽(yaw 0 → -z)으로 걷는다. W는 3D 뷰 단축키로 가지 않는다
+  const double z0 = f.ed.play().player.feet.z;
+  const size_t history0 = f.ed.history().size();
+  io.AddKeyEvent(ImGuiKey_W, true);
+  for (int i = 0; i < 30; ++i) f.frame();
+  io.AddKeyEvent(ImGuiKey_W, false);
+  f.frame();
+  CHECK(f.ed.play().player.feet.z < z0 - 1.0);
+  CHECK(f.ed.history().size() == history0);
+  // 상자는 떨어졌다
+  for (int i = 0; i < 90; ++i) f.frame();
+  CHECK(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num() < 1.0);
+  // 멈추면 한 프레임씩
+  f.run("play.pause", R"({"on":true})");
+  const auto frames = f.ed.play().frames;
+  f.frame();
+  f.frame();
+  CHECK(f.ed.play().frames == frames);
+  f.run("play.step", R"({"frames":2})");
+  CHECK(f.ed.play().frames == frames + 2);
+  f.run("play.pause", R"({"on":false})");
+  // Esc: 바뀐 것이 있으니 묻는 창. "계속"이면 그대로 돈다
+  f.key(ImGuiKey_Escape);
+  CHECK(f.vp->play_stop_asking());
+  CHECK(f.ed.playing());
+  f.frame();
+  f.vp->finish_play_stop("continue");
+  CHECK(!f.vp->play_stop_asking());
+  CHECK(f.ed.playing());
+  // 다시 Esc → 고른 것만 남기기: 상자를 빼면 남는 것이 없다
+  f.key(ImGuiKey_Escape);
+  CHECK(f.vp->play_stop_asking());
+  f.vp->set_play_pick(drop, false);
+  f.vp->finish_play_stop("ids");
+  f.frame();
+  CHECK(!f.ed.playing());
+  CHECK(near(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num(), 6.0, 1e-9));
+  // 카메라는 플레이 전으로
+  CHECK(near(f.camera.yaw, before.yaw));
+  CHECK(near(f.camera.distance, before.distance));
+  CHECK(near(f.camera.target.z, before.target.z));
+  // play_keep all이면 묻지 않고 모두 남긴다
+  f.run("settings.set", R"({"play_keep":"all"})");
+  f.run("play.start", R"({"mode":"none"})");
+  for (int i = 0; i < 120; ++i) f.frame();
+  f.key(ImGuiKey_Escape);
+  CHECK(!f.ed.playing());
+  CHECK(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num() < 1.0);
+  CHECK(f.ed.scene().get(wall) != nullptr);
+  // 막대: 플레이 전·중 모두 그려진다
+  f.run("settings.set", R"({"play_keep":"none"})");
+  f.run("play.start", R"({"mode":"fly","paused":true})");
+  f.frame();
+  f.frame();
+  CHECK(f.ed.play().paused);
+  f.key(ImGuiKey_Escape);
+  CHECK(!f.ed.playing());
+}

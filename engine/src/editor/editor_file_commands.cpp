@@ -279,7 +279,7 @@ bool Editor::autosave_now(std::string* error) {
 }
 
 bool Editor::autosave_tick() {
-  if (impl_->data_dir.empty()) return false;
+  if (impl_->data_dir.empty() || playing()) return false;  // 플레이 중 상태는 저장하지 않는다
   const double t = now();
   if (impl_->last_autosave < 0) {
     impl_->last_autosave = t;

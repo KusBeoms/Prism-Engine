@@ -652,6 +652,8 @@ const Json& Editor::settings_schema() {
       "culling": {"type": "boolean", "default": true, "title": "컬링: 시야 밖·가려진 것을 그리지 않기"},
       "culling_occlusion": {"type": "boolean", "default": true, "title": "가림 컬링 (건물·큰 상자 뒤에 가려진 것)"},
       "culling_show": {"type": "boolean", "default": false, "title": "컬링이 뺀 것을 색으로 보기 (빨강 시야 밖, 파랑 가려짐)"},
+      "play_keep": {"type": "string", "enum": ["ask", "all", "none"], "default": "ask",
+                    "title": "플레이를 끝낼 때 바뀐 값: 묻기, 모두 남기기, 모두 버리기"},
       "budget_warn": {"type": "boolean", "default": true, "title": "예산을 넘으면 알리기 (셀 폴리곤·메모리, GPU 메모리)"},
       "memory_budget_textures_mb": {"type": "number", "minimum": 1, "maximum": 1000000, "default": 512, "title": "재질 그림 GPU 메모리 예산(MB)"},
       "memory_budget_geometry_mb": {"type": "number", "minimum": 1, "maximum": 1000000, "default": 512,

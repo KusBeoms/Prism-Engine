@@ -1029,6 +1029,24 @@ void Viewport::modal_finish(bool cancel) {
 }
 
 bool Viewport::key_filter(const std::string& key) {
+  if (ed_.playing()) {
+    // 플레이: Esc·Alt+P는 끝내기(물어보기), 걷기·날기 중에는 움직이는 키를 플레이어가 쓴다
+    if (play_ui_.asking) {
+      if (key == "Escape") finish_play_stop("continue");
+      return key == "Escape";
+    }
+    if (key == "Escape" || key == "Alt+P") {
+      request_play_stop();
+      return true;
+    }
+    const editor::PlayInfo& pi = ed_.play();
+    if ((pi.mode == "walk" || pi.mode == "fly") && !pi.paused) {
+      static const std::set<std::string> moves = {"W",       "A",       "S",       "D",       "Q",       "E",
+                                                  "Space",   "Shift+W", "Shift+A", "Shift+S", "Shift+D", "Shift+Q",
+                                                  "Shift+E", "Shift+Space"};
+      if (moves.count(key)) return true;
+    }
+  }
   if (city_key(key)) return true;
   if (elem_key(key)) return true;
   if (modal_ != Modal::None) {
@@ -1407,14 +1425,33 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   // 예산을 넘은 셀·GPU 메모리를 알린다 (425)
   ed_.check_budgets();
   hovered_view_ = hovered || (view.contains(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y) && drag_ != Drag::None);
+  // 플레이 (C3d): 시작하면 카메라를 떠 두고, 끝나면 돌린다. 시작은 명령·키·막대 어디서든 올 수 있다.
+  const bool playing = ed_.playing();
+  if (playing && !play_ui_.was_active) {
+    play_ui_.was_active = true;
+    play_ui_.saved = camera_;
+    if (modal_ != Modal::None) modal_finish(true);
+  } else if (!playing && play_ui_.was_active) {
+    play_ui_.was_active = false;
+    play_ui_.asking = false;
+    camera_ = play_ui_.saved;
+  }
+  bool person_driving = false;
   if (fly_.active) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) stop_flythrough(false);
     else fly_step(double(ImGui::GetIO().DeltaTime));
+  } else if (playing) {
+    const editor::PlayInfo& pi = ed_.play();
+    person_driving = (pi.mode == "walk" || pi.mode == "fly") && !pi.paused && !play_ui_.asking;
+    play_frame(hovered);
   } else {
     camera_input(hovered);
   }
-  handle_mouse(hovered);
+  ed_.view_eye = camera_.eye();
+  if (!person_driving) handle_mouse(hovered);
   draw_overlays();
+  draw_play_bar();
+  draw_play_stop_window();
   draw_toolbar();
   draw_goto_popup();
   draw_shot_popup();

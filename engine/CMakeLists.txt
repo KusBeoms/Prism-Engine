@@ -92,6 +92,7 @@ add_library(prism_editor STATIC
   src/editor/editor_terrain_commands.cpp
   src/editor/editor_paint_commands.cpp
   src/editor/editor_world_commands.cpp
+  src/editor/editor_play.cpp
   src/editor/world.cpp
   src/editor/simplify.cpp
   src/editor/editor_render_commands.cpp
@@ -166,6 +167,7 @@ add_library(prism_ui STATIC
   src/ui/viewport_elements.cpp
   src/ui/viewport_lights.cpp
   src/ui/viewport_fly.cpp
+  src/ui/viewport_play.cpp
   src/ui/viewport_city.cpp)
 target_include_directories(prism_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE prism_ui_shaders prism_warnings)
