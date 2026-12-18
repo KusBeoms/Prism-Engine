@@ -79,10 +79,10 @@ std::vector<NodeId> Editor::Impl::ids_or_selection(const Json& a, const char* ke
   return out;
 }
 
-void Editor::Impl::def(const char* name, const char* description, const char* schema, Fn fn) {
+void Editor::Impl::def(const char* name, const char* description, const char* schema, Fn fn, const char* plugin) {
   auto h = std::make_unique<Handler>(Handler{&ed, std::move(fn)});
   PrismCommandDesc d{name, description, schema, trampoline, h.get()};
-  if (ed.kernel_.commands().add(d, "prism.editor") == 0) handlers.push_back(std::move(h));
+  if (ed.kernel_.commands().add(d, plugin) == 0) handlers.push_back(std::move(h));
 }
 
 void Editor::Impl::replace_scene(const std::string& name, const Json& j) {
@@ -251,6 +251,31 @@ void Editor::Impl::register_builtin_components() {
       probe_volume_schema());
   add("collider", "충돌체", "물리가 쓰는 모양: box·sphere·convex(볼록 껍질)·mesh(삼각형 그대로, 움직이는 몸체에서는 볼록). "
       "값은 노드 안 좌표. 없으면 메시를 감싸는 상자(구 도형은 구). physics.collider.fit이 메시에 맞춰 채운다", collider_schema());
+  add("animator", "애니메이터", "이 노드와 아래 노드의 동작: 클립(키 묶음), 타임라인 트랙, 지금 시각, 재생 범위, 자동 키. "
+      "고치는 것은 anim.* 명령 (prism.anim 플러그인)", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "time":{"type":"number","minimum":0,"default":0,"title":"지금 시각(초)"},
+      "view":{"type":"string","enum":["clip","timeline"],"default":"clip","title":"보기 (clip: 고른 클립, timeline: 트랙 합성)"},
+      "active":{"type":"integer","minimum":0,"default":0,"title":"키를 찍는 클립"},
+      "range":{"type":"array","items":{"type":"number","minimum":0},"minItems":2,"maxItems":2,"default":[0,0],"title":"재생 범위(초, 끝이 시작보다 작거나 같으면 전체)"},
+      "loop":{"type":"boolean","default":true,"title":"되풀이"},
+      "auto_key":{"type":"boolean","default":false,"title":"자동 키"},
+      "ik":{"type":"boolean","default":false,"title":"손발 끝 끌면 IK"},
+      "tolerance":{"type":"object","title":"기본자세 허용치","x-hidden":true,"default":{"deg":0.5,"m":0.001},
+        "properties":{"deg":{"type":"number","minimum":0,"maximum":45},"m":{"type":"number","minimum":0,"maximum":1}}},
+      "clips":{"type":"array","default":[],"title":"클립","x-hidden":true,"items":{"type":"object"}},
+      "tracks":{"type":"array","default":[],"title":"트랙","x-hidden":true,"items":{"type":"object"}},
+      "rest":{"type":"object","default":{},"title":"바인드 포즈","x-hidden":true}
+    }})J");
+  add("skin", "뼈대 메시", "메시 정점이 뼈(관절 노드)를 따라 굽는다. joints는 root_up 단계 위 노드에서 이름으로 내려가는 경로, "
+      "inverse_bind는 뼈마다 역바인드 행렬(3×3 행 우선 + 이동 = 12개)", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "root_up":{"type":"integer","minimum":0,"maximum":1000,"default":1,"title":"경로 기준 노드 (몇 단계 위)"},
+      "joints":{"type":"array","items":{"type":"string"},"default":[],"title":"뼈 경로","x-hidden":true},
+      "inverse_bind":{"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":12,"maxItems":12},"default":[],"title":"역바인드","x-hidden":true}
+    }})J");
   add("lod", "LOD 단계", "카메라가 멀어지면 줄인 메시로 바꿔 그린다. 단계마다 남길 삼각형 비율과 바꾸기 시작할 거리", R"J({
     "type":"object","additionalProperties":false,
     "properties":{
@@ -1447,6 +1472,7 @@ void Editor::Impl::register_commands() {
   register_world_commands();
   register_play_commands();
   register_physics_commands();
+  register_anim_commands();
   register_render_commands();
   register_material_commands();
   register_light_commands();

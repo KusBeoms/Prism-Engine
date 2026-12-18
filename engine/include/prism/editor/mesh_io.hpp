@@ -43,11 +43,32 @@ struct ImportedNode {
   int parent = -1;  // nodes 안 번호
   xf::Affine local;
   int mesh = -1;    // meshes 안 번호
+  int skin = -1;    // skins 안 번호 (뼈대 메시)
+};
+// 뼈대: 뼈 노드(nodes 안 번호)와 역바인드 행렬 (3×3 행 우선 + 옮김, 12개). 정점의 뼈 번호는 joints 안 번호다
+struct ImportedSkin {
+  std::vector<int> joints;
+  std::vector<std::array<double, 12>> inverse_bind;
+};
+// 동작 채널: 노드 하나의 위치·회전(쿼터니언 xyzw)·크기 키
+struct ImportedChannel {
+  int node = -1;      // nodes 안 번호
+  std::string prop;   // position, rotation, scale
+  std::vector<double> times;
+  std::vector<std::array<double, 4>> values;  // 위치·크기는 앞 셋
+  bool linear = true;  // STEP·CUBICSPLINE은 가깝게 바꿨다
+};
+struct ImportedClip {
+  std::string name;
+  double length = 0;
+  std::vector<ImportedChannel> channels;
 };
 
 struct ImportResult {
   std::vector<MeshAsset> meshes;
   std::vector<ImportedNode> nodes;  // 부모가 먼저 온다
+  std::vector<ImportedSkin> skins;  // glTF만
+  std::vector<ImportedClip> clips;  // glTF만
   ImportReport report;
 };
 

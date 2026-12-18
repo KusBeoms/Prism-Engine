@@ -360,6 +360,7 @@ void Editor::Impl::run_rules() {
     }
     if (!changed) break;
   }
+  anim_auto_key();
   rules_running = false;
 }
 

@@ -415,3 +415,69 @@ TEST_CASE("광원 패널 하늘 판 (184): 해를 끌면 높이·방위가 바�
   CHECK(std::abs(s["settings"].num("sun_elevation", 0) - 53) < 1e-9);
   CHECK(std::abs(s["settings"].num("sun_azimuth", 0) - 59) < 1e-9);
 }
+
+TEST_CASE("애니메이션 패널 (327–329·488): 애니메이션 배치에 있고, 재생하면 시각이 가고, 클립을 끌어 트랙에 놓으면 붙는다") {
+  prism::test::UiFixture f;
+  CHECK(f.ui->panel("anim") != nullptr);
+  bool listed = false;
+  for (const auto& n : f.ui->layout_names()) listed = listed || n == "애니메이션";
+  CHECK(listed);
+  CHECK(f.ui->load_layout("애니메이션"));
+  CHECK(f.ui->panel_region("anim") == "bottom");
+  const NodeId body = f.make(R"({"name":"몸","shape":"empty"})");
+  f.make((R"({"name":"팔","shape":"empty","parent":)" + std::to_string(body) + "}").c_str());
+  f.frame();
+  CHECK(f.ui->anim_root() == 0);
+  f.run("anim.setup", ("{\"id\":" + std::to_string(body) + ",\"length\":1}").c_str());
+  f.run("selection.set", ("{\"ids\":[" + std::to_string(body) + "]}").c_str());
+  f.run("anim.clip.add", R"({"name":"걷기","length":1.5})");
+  f.frame();
+  CHECK(f.ui->anim_root() == body);
+  // 재생: 시각이 가고, 멈추면 선다
+  f.ui->set_anim_playing(true);
+  for (int i = 0; i < 12; ++i) f.frame();
+  const double t1 = f.run("anim.info")["time"].as_num();
+  CHECK(t1 > 0.1);
+  f.ui->set_anim_playing(false);
+  f.frame();
+  CHECK(std::abs(f.run("anim.info")["time"].as_num() - t1) < 1e-9);
+  // 타임라인 보기에서 왼쪽 클립 둘을 끌어 첫 트랙에 놓는다: 둘째는 첫째 끝에 붙는다
+  f.run("anim.set", R"({"view":"timeline"})");
+  f.frame();
+  f.frame();
+  ImGuiIO& io = ImGui::GetIO();
+  auto drop = [&](int clip, double t) {
+    const auto from = f.ui->anim_clip_screen(clip);
+    const auto to = f.ui->anim_track_screen(0, t);
+    CHECK(from.has_value());
+    CHECK(to.has_value());
+    if (!from || !to) return;
+    io.AddMousePosEvent(from->x, from->y);
+    f.frame();
+    io.AddMouseButtonEvent(0, true);
+    f.frame();
+    for (int i = 1; i <= 6; ++i) {
+      io.AddMousePosEvent(from->x + (to->x - from->x) * float(i) / 6.0f, from->y + (to->y - from->y) * float(i) / 6.0f);
+      f.frame();
+    }
+    io.AddMouseButtonEvent(0, false);
+    f.frame();
+    f.frame();
+  };
+  drop(0, 0.05);  // 0초 가까이: 0에 붙는다
+  drop(1, 1.05);  // 첫 클립 끝(1초) 가까이: 자석으로 붙는다
+  const Json info = f.run("anim.info");
+  CHECK_EQ(info["tracks"].size(), size_t(1));
+  if (info["tracks"].size() == 1) {
+    const Json& its = info["tracks"][0]["items"];
+    CHECK_EQ(its.size(), size_t(2));
+    if (its.size() == 2) {
+      CHECK(std::abs(its[1]["start"].as_num() - its[0]["end"].as_num()) < 1e-6);
+      CHECK(its[1].str("name") == "걷기");
+    }
+  }
+  // 영어 화면에서도 그려진다
+  f.run("settings.set", R"({"language":"en"})");
+  f.frame();
+  CHECK(std::string(f.ui->tr("애니메이션")) == "Animation");
+}

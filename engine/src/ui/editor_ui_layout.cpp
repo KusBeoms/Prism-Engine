@@ -59,6 +59,44 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"프로브 볼륨 만들기", "Add probe volume"},
       {"먹는 구역", "Active volume"},
       {"물리", "Physics"},
+      {"애니메이션", "Animation"},
+      {"노드를 고르면 애니메이터를 만든다 (그 노드와 아래 노드가 관절이 된다)", "Select a node to make an animator (it and its children become joints)"},
+      {"고른 노드에 애니메이터가 없다", "The selected node has no animator"},
+      {"애니메이터 만들기", "Make animator"},
+      {"지금 변형을 기본자세로 잡고 빈 클립 하나를 둔다. glTF로 가져온 뼈대·동작은 저절로 애니메이터가 된다", "Takes the current transforms as the rest pose and adds one empty clip. Skeletons and motions imported from glTF become animators on their own"},
+      {"재생", "Play"},
+      {"처음", "Start"},
+      {"되풀이", "Loop"},
+      {"클립", "Clip"},
+      {"타임라인", "Timeline"},
+      {"자동 키", "Auto key"},
+      {"켜면 관절을 옮기거나 돌릴 때마다 재생 헤드 자리에 키가 찍힌다", "When on, moving or rotating a joint sets a key at the playhead"},
+      {"켜면 3D 뷰에서 손발 끝 관절 점을 끌어 팔꿈치·무릎까지 함께 굽힌다", "When on, dragging an end joint dot in the 3D view bends the elbow or knee with it"},
+      {"◆ 키", "◆ Key"},
+      {"고른 관절의 지금 위치·회전·크기로 재생 헤드 자리에 키를 찍는다", "Sets a key at the playhead from the selected joints' current position, rotation and scale"},
+      {"기본자세 다시 잡기", "Reset rest pose"},
+      {"내보내기…", "Export…"},
+      {"클립 (끌어서 타임라인에)", "Clips (drag onto the timeline)"},
+      {"타임라인 끝에 놓기", "Place at timeline end"},
+      {"복사", "Duplicate"},
+      {"+ 클립", "+ Clip"},
+      {"여기서 재생 범위 시작", "Start play range here"},
+      {"여기서 재생 범위 끝", "End play range here"},
+      {"재생 범위 없애기", "Clear play range"},
+      {"일정하게", "Linear"},
+      {"완만-급격-완만", "Ease in-out"},
+      {"키 지우기", "Delete key"},
+      {"모든 관절", "All joints"},
+      {"(뿌리)", "(root)"},
+      {"재생 헤드 자리에 이 속성 키를 찍는다", "Set a key for this property at the playhead"},
+      {"관절을 고르면 그 관절 키가 따로 보인다", "Select a joint to see its own keys"},
+      {"+ 트랙 (놓기)", "+ Track (drop)"},
+      {"섞기", "Mix"},
+      {"덮기", "Override"},
+      {"끄기", "Mute"},
+      {"섞기: 기본자세가 아닌 트랙끼리 평균. 덮기: 이 트랙이 쓰는 관절은 이 트랙으로. 끄기: 빼기", "Mix: average tracks that move a joint away from rest. Override: this track wins on joints it moves. Mute: left out"},
+      {"타임라인에서 빼기", "Remove from timeline"},
+      {"왼쪽 클립을 끌어 줄에 놓는다. 끝끼리 가까우면 붙고, 두 줄에 쌓으면 관절마다 합친다", "Drag a clip from the left onto a row. Ends close together snap, and two stacked rows combine per joint"},
       {"충돌체 선 보이기", "Show colliders"},
       {"static 파랑, dynamic 초록, kinematic 주황. 켠 채 몸체 하나를 고르면 3D 뷰에서 면 손잡이로 충돌체 크기를 끈다", "static blue, dynamic green, kinematic orange. With this on, select one body and drag the face handles in the 3D view to size its collider"},
       {"움직임", "Dynamic"},
@@ -397,6 +435,7 @@ void EditorUi::register_panels() {
   add_panel({"material", "재질", {"material"}, "", "", [this] { draw_material(); }});
   add_panel({"light", "광원", {"light"}, "", "", [this] { draw_light(); }});
   add_panel({"physics", "물리", {"physics"}, "", "", [this] { draw_physics(); }});
+  add_panel({"anim", "애니메이션", {"anim"}, "prism.anim", "", [this] { draw_anim(); }});
   add_panel({"perf", "성능", {"view"}, "", "", [this] { draw_perf(); }});
   add_panel({"render", "그리기 설정", {"render"}, "", "", [this] { draw_render(); }});
   add_panel({"city", "도시 편집", {"city"}, "", "", [this] { draw_city(); }});
@@ -468,7 +507,7 @@ void EditorUi::show_panel(std::string_view name, bool shown) {
   for (auto& [r, list] : regions_) placed = placed || std::find(list.begin(), list.end(), id) != list.end();
   if (shown && !placed) {
     // 처음 보이는 패널: 기본 배치의 자리, 없으면(플러그인 패널) 오른쪽
-    std::string where = "right";
+    std::string where = id == "anim" ? "bottom" : "right";  // 타임라인은 넓은 아래 자리
     Json def = builtin_layout("편집");
     for (auto* r : kRegions)
       for (auto& x : items(def[r]))
@@ -579,6 +618,13 @@ Json EditorUi::builtin_layout(std::string_view name) {
     l.set("left_w", 240.0);
     l.set("right_w", 380.0);
     l.set("bottom_h", 180.0);
+  } else if (name == "애니메이션") {
+    l.set("left", str_list({"outliner"}));
+    l.set("right", str_list({"inspector", "plugins"}));
+    l.set("bottom", str_list({"anim", "history", "log", "assets", "mcp", "help", "settings"}));
+    l.set("left_w", 240.0);
+    l.set("right_w", 330.0);
+    l.set("bottom_h", 300.0);
   } else if (name == "편집") {
     l.set("left", str_list({"outliner"}));
     l.set("right", str_list({"inspector"}));
@@ -647,7 +693,7 @@ bool EditorUi::apply_layout(const Json& l, std::string* error) {
 }
 
 std::vector<std::string> EditorUi::layout_names() const {
-  std::vector<std::string> out = {"편집", "도시", "조명"};
+  std::vector<std::string> out = {"편집", "도시", "조명", "애니메이션"};
   for (auto& [k, v] : members(ed_.settings()["layouts"]))
     if (std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k);
   return out;

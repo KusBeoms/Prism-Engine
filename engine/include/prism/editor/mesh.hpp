@@ -28,6 +28,10 @@ struct MeshData {
   std::vector<std::array<float, 2>> uvs;      // 비어도 된다
   std::vector<std::array<float, 3>> colors;   // 정점색(선형 RGB), 비어도 된다. 있으면 재질 색에 곱한다
   std::vector<uint32_t> indices;              // 삼각형 3개씩
+  // 뼈대 메시(스키닝): 정점마다 뼈 번호 넷과 무게 넷. 둘 다 비거나 둘 다 정점 수만큼. 뼈 번호는 노드 skin 컴포넌트의 joints 순서
+  std::vector<std::array<uint16_t, 4>> joints;
+  std::vector<std::array<float, 4>> weights;
+  bool skinned() const { return !joints.empty() && joints.size() == positions.size() && weights.size() == positions.size(); }
   struct Sub {
     uint32_t first = 0, count = 0;  // indices 안 범위
     uint32_t material = 0;

@@ -92,6 +92,7 @@ Editor::Editor(Kernel& kernel) : kernel_(kernel), impl_(std::make_unique<Impl>(*
 Editor::~Editor() {
   impl_->on_exit();
   kernel_.set_router(nullptr);
+  kernel_.commands().remove_plugin("prism.anim");
   kernel_.commands().remove_plugin("prism.editor");
 }
 

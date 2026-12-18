@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <functional>
 #include <string>
@@ -36,7 +38,9 @@ inline int run_all() {
   int failed_cases = 0;
   // 출력을 바로 내보낸다: 테스트가 죽어도 어디까지 왔는지 로그에 남는다(CI는 파이프라 버퍼가 쌓인다).
   std::setvbuf(stdout, nullptr, _IONBF, 0);
+  const char* only = std::getenv("PRISM_TEST");  // 이름에 이 글이 든 것만 (빠른 되풀이용)
   for (auto& c : cases()) {
+    if (only && *only && !std::strstr(c.name, only)) continue;
     int before = failures();
     std::fprintf(stderr, "---- %s\n", c.name);
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)

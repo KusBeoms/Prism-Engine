@@ -462,6 +462,8 @@ std::string encode_pmesh(const MeshAsset& a) {
   h.set("indices", double(m.indices.size()));
   h.set("uvs", !m.uvs.empty());
   h.set("colors", !m.colors.empty());
+  const bool skin = m.skinned();
+  if (skin) h.set("skin", true);
   Json mats = Json::array();
   for (auto& mt : m.materials) {
     Json j = Json::object();
@@ -491,6 +493,10 @@ std::string encode_pmesh(const MeshAsset& a) {
   put_raw(out, m.uvs);
   put_raw(out, m.colors);
   put_raw(out, m.indices);
+  if (skin) {
+    put_raw(out, m.joints);
+    put_raw(out, m.weights);
+  }
   return out;
 }
 
@@ -533,6 +539,8 @@ bool decode_pmesh(std::string_view in, MeshAsset* a, std::string* error) {
       (h.flag("uvs", false) && !get_raw(in, out.data.uvs, nv)) ||
       (h.flag("colors", false) && !get_raw(in, out.data.colors, nv)) || !get_raw(in, out.data.indices, ni))
     return fail("pmesh 배열이 잘림");
+  if (h.flag("skin", false) && (!get_raw(in, out.data.joints, nv) || !get_raw(in, out.data.weights, nv)))
+    return fail("pmesh 뼈 무게가 잘림");
   for (uint32_t i : out.data.indices)
     if (i >= nv) return fail("pmesh 인덱스가 범위 밖");
   for (auto& s : out.data.subs)
