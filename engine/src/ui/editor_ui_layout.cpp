@@ -60,6 +60,26 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"먹는 구역", "Active volume"},
       {"물리", "Physics"},
       {"애니메이션", "Animation"},
+      {"소리", "Sound"},
+      {"소리 장치", "Audio device"},
+      {"소리 장치 없음 (웹은 화면을 한 번 누르면 켜진다)", "No audio device (on the web it turns on after your first click)"},
+      {"전체 크기", "Master volume"},
+      {"소리 놓기", "Place sound"},
+      {"3D 커서 자리에 소리를 놓는다. 3D 뷰의 원 손잡이로 들리는 거리를 끈다", "Places a sound at the 3D cursor. Drag the circle handles in the 3D view to set how far it carries"},
+      {"모두 재생", "Play all"},
+      {"모두 멈춤", "Stop all"},
+      {"모든 소리 범위 보이기", "Show all sound ranges"},
+      {"씬 소리", "Scene sounds"},
+      {"소리가 없음. '소리 놓기'로 만든다", "No sounds. Use 'Place sound'"},
+      {"소리를 고르면 값을 고친다", "Select a sound to edit it"},
+      {"내장", "Built-in"},
+      {"소리 (.wav 또는 내장)", "Sound (.wav or built-in)"},
+      {"크기", "Volume"},
+      {"다 들리는 거리(m)", "Full volume within (m)"},
+      {"안 들리는 거리(m)", "Silent beyond (m)"},
+      {"플레이할 때 저절로 재생", "Play automatically on Play"},
+      {"채널", " ch"},
+      {"소리 파일을 읽지 못함 (.wav 또는 내장 이름)", "Couldn't read the sound (.wav or a built-in name)"},
       {"노드를 고르면 애니메이터를 만든다 (그 노드와 아래 노드가 관절이 된다)", "Select a node to make an animator (it and its children become joints)"},
       {"고른 노드에 애니메이터가 없다", "The selected node has no animator"},
       {"애니메이터 만들기", "Make animator"},
@@ -436,6 +456,7 @@ void EditorUi::register_panels() {
   add_panel({"light", "광원", {"light"}, "", "", [this] { draw_light(); }});
   add_panel({"physics", "물리", {"physics"}, "", "", [this] { draw_physics(); }});
   add_panel({"anim", "애니메이션", {"anim"}, "prism.anim", "", [this] { draw_anim(); }});
+  add_panel({"audio", "소리", {"audio"}, "prism.audio", "", [this] { draw_audio(); }});
   add_panel({"perf", "성능", {"view"}, "", "", [this] { draw_perf(); }});
   add_panel({"render", "그리기 설정", {"render"}, "", "", [this] { draw_render(); }});
   add_panel({"city", "도시 편집", {"city"}, "", "", [this] { draw_city(); }});

@@ -1,0 +1,339 @@
+// 소리 섞기 (C5-1 343·344). audio.hpp 설명 참고.
+#include "prism/editor/audio.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+
+#include "prism/editor/geometry.hpp"
+
+namespace prism::editor::audio {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr int kRate = 48000;
+
+uint32_t le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+uint16_t le16(const uint8_t* p) { return uint16_t(uint16_t(p[0]) | uint16_t(p[1]) << 8); }
+
+std::shared_ptr<Pcm> builtin(const std::string& clip, std::string* error) {
+  auto pcm = std::make_shared<Pcm>();
+  pcm->rate = kRate;
+  pcm->channels = 1;
+  auto& d = pcm->data;
+  if (clip.rfind("tone:", 0) == 0) {
+    char* end = nullptr;
+    const double hz = std::strtod(clip.c_str() + 5, &end);
+    if (!(hz >= 20 && hz <= 20000)) {
+      if (error) *error = "tone 높이는 20~20000 Hz: " + clip;
+      return nullptr;
+    }
+    // 1초에 정수 번 돌게 맞춰 되풀이 이음매가 없다
+    const double f = std::max(1.0, std::round(hz));
+    d.resize(kRate);
+    for (size_t i = 0; i < d.size(); ++i) d[i] = float(0.5 * std::sin(2.0 * kPi * f * double(i) / kRate));
+    return pcm;
+  }
+  if (clip == "noise") {
+    d.resize(size_t(kRate) * 2);
+    uint32_t s = 0x2545F491u;
+    for (float& x : d) {
+      s = s * 1664525u + 1013904223u;
+      x = float((double(s >> 8) / double(1u << 24)) * 2.0 - 1.0) * 0.35f;
+    }
+    return pcm;
+  }
+  if (clip == "hum") {
+    d.resize(kRate);
+    for (size_t i = 0; i < d.size(); ++i) {
+      const double t = double(i) / kRate;
+      d[i] = float(0.3 * std::sin(2 * kPi * 110 * t) + 0.15 * std::sin(2 * kPi * 220 * t) + 0.08 * std::sin(2 * kPi * 330 * t));
+    }
+    return pcm;
+  }
+  if (clip == "chime") {
+    d.resize(size_t(kRate) * 3 / 2);
+    for (size_t i = 0; i < d.size(); ++i) {
+      const double t = double(i) / kRate;
+      const double env = std::exp(-3.0 * t) * std::min(1.0, t * 200.0);
+      d[i] = float(env * (0.35 * std::sin(2 * kPi * 880 * t) + 0.2 * std::sin(2 * kPi * 1320 * t) + 0.1 * std::sin(2 * kPi * 1760 * t)));
+    }
+    return pcm;
+  }
+  if (error) *error = "모르는 내장 소리: " + clip + " (tone:440·noise·hum·chime 또는 .wav 경로)";
+  return nullptr;
+}
+
+}  // namespace
+
+bool decode_wav(const uint8_t* b, size_t n, Pcm* out, std::string* error) {
+  auto fail = [&](const char* why) {
+    if (error) *error = why;
+    return false;
+  };
+  if (n < 12 || std::memcmp(b, "RIFF", 4) != 0 || std::memcmp(b + 8, "WAVE", 4) != 0) return fail("WAV(RIFF/WAVE) 파일이 아님");
+  int fmt_tag = 0, channels = 0, bits = 0;
+  uint32_t rate = 0;
+  const uint8_t* data = nullptr;
+  size_t data_size = 0;
+  for (size_t p = 12; p + 8 <= n;) {
+    const uint32_t len = le32(b + p + 4);
+    const uint8_t* body = b + p + 8;
+    const size_t avail = n - (p + 8);
+    if (std::memcmp(b + p, "fmt ", 4) == 0) {
+      if (len < 16 || avail < 16) return fail("fmt 조각이 짧음");
+      fmt_tag = le16(body);
+      channels = le16(body + 2);
+      rate = le32(body + 4);
+      bits = le16(body + 14);
+      if (fmt_tag == 0xFFFE && len >= 26 && avail >= 26) fmt_tag = le16(body + 24);  // WAVE_FORMAT_EXTENSIBLE
+    } else if (std::memcmp(b + p, "data", 4) == 0) {
+      data = body;
+      data_size = std::min<size_t>(len, avail);
+    }
+    p += 8 + size_t(len) + (len & 1u);
+  }
+  if (!data) return fail("data 조각이 없음");
+  if (channels < 1 || channels > 16 || rate < 1000 || rate > 384000) return fail("채널 수나 표본율이 이상함");
+  const bool flt = fmt_tag == 3;
+  if (!(fmt_tag == 1 || flt)) return fail("PCM이나 32비트 실수 WAV만 읽는다 (압축 WAV는 못 읽음)");
+  if (flt ? bits != 32 : (bits != 8 && bits != 16 && bits != 24 && bits != 32)) return fail("표본 비트 수를 읽지 못함");
+  const size_t bytes = size_t(bits / 8);
+  const size_t count = data_size / bytes;
+  out->rate = int(rate);
+  out->channels = channels;
+  out->data.resize(count - count % size_t(channels));
+  for (size_t i = 0; i < out->data.size(); ++i) {
+    const uint8_t* s = data + i * bytes;
+    float v = 0;
+    if (flt) {
+      std::memcpy(&v, s, 4);
+    } else if (bits == 8) {
+      v = float(int(s[0]) - 128) / 128.0f;
+    } else if (bits == 16) {
+      v = float(int16_t(le16(s))) / 32768.0f;
+    } else if (bits == 24) {
+      const int32_t x = int32_t(uint32_t(s[0]) << 8 | uint32_t(s[1]) << 16 | uint32_t(s[2]) << 24) >> 8;
+      v = float(x) / 8388608.0f;
+    } else {
+      v = float(double(int32_t(le32(s))) / 2147483648.0);
+    }
+    out->data[i] = std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
+  }
+  return true;
+}
+
+std::shared_ptr<const Pcm> load_clip(const std::string& clip, std::string* error) {
+  if (clip.empty()) {
+    if (error) *error = "소리(clip)가 비었음";
+    return nullptr;
+  }
+  std::string low = clip;
+  for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+  if (low.size() < 4 || low.compare(low.size() - 4, 4, ".wav") != 0) return builtin(clip, error);
+  std::ifstream f(clip, std::ios::binary);
+  if (!f) {
+    if (error) *error = "소리 파일을 열지 못함: " + clip;
+    return nullptr;
+  }
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  auto pcm = std::make_shared<Pcm>();
+  std::string why;
+  if (!decode_wav(bytes.data(), bytes.size(), pcm.get(), &why)) {
+    if (error) *error = clip + ": " + why;
+    return nullptr;
+  }
+  return pcm;
+}
+
+Spec spec_of(const Json& s) {
+  Spec r;
+  if (!s.is_obj()) return r;
+  r.clip = s.str("clip", r.clip);
+  r.volume = std::clamp(s.num("volume", r.volume), 0.0, 4.0);
+  r.loop = s.flag("loop", r.loop);
+  r.min_distance = std::max(0.0, s.num("min_distance", r.min_distance));
+  r.max_distance = std::max(r.min_distance + 1e-3, s.num("max_distance", r.max_distance));
+  r.autoplay = s.flag("autoplay", r.autoplay);
+  r.enabled = s.flag("enabled", r.enabled);
+  return r;
+}
+
+double attenuation(const Spec& s, double d) {
+  if (d <= s.min_distance) return 1.0;
+  if (d >= s.max_distance) return 0.0;
+  const double u = (d - s.min_distance) / (s.max_distance - s.min_distance);
+  return (1.0 - u) * (1.0 - u);
+}
+
+bool Mixer::play(NodeId id, const Spec& spec, std::string* error) {
+  std::shared_ptr<const Pcm> pcm;
+  {
+    std::lock_guard lock(m_);
+    if (auto it = cache_.find(spec.clip); it != cache_.end()) pcm = it->second;
+  }
+  if (!pcm) {
+    pcm = load_clip(spec.clip, error);
+    if (!pcm) return false;
+    std::lock_guard lock(m_);
+    cache_[spec.clip] = pcm;
+  }
+  std::lock_guard lock(m_);
+  Voice v;
+  v.pcm = std::move(pcm);
+  v.spec = spec;
+  voices_[id] = std::move(v);
+  return true;
+}
+
+void Mixer::stop(NodeId id) {
+  std::lock_guard lock(m_);
+  voices_.erase(id);
+}
+
+void Mixer::stop_all() {
+  std::lock_guard lock(m_);
+  voices_.clear();
+}
+
+bool Mixer::playing(NodeId id) const {
+  std::lock_guard lock(m_);
+  auto it = voices_.find(id);
+  return it != voices_.end() && !it->second.done;
+}
+
+void Mixer::update(const Scene& sc, const Listener& l) {
+  std::vector<std::pair<NodeId, Spec>> reload;
+  {
+    std::lock_guard lock(m_);
+    listener_ = l;
+    for (auto it = voices_.begin(); it != voices_.end();) {
+      const Node* n = sc.get(it->first);
+      const Json& comp = n ? n->components["sound"] : Json();
+      if (!n || !comp.is_obj() || it->second.done) {
+        it = voices_.erase(it);
+        continue;
+      }
+      const Spec s = spec_of(comp);
+      if (!s.enabled) {
+        it = voices_.erase(it);
+        continue;
+      }
+      if (s.clip != it->second.spec.clip) reload.push_back({it->first, s});
+      Voice& v = it->second;
+      v.spec = s;
+      const DVec3 p = node_world(sc, it->first).t;
+      const DVec3 to = p - l.pos;
+      v.distance = xf::length(to);
+      v.gain = s.volume * attenuation(s, v.distance);
+      v.pan = v.distance > 1e-6 ? std::clamp(xf::dot(to * (1.0 / v.distance), l.right), -1.0, 1.0) : 0.0;
+      ++it;
+    }
+  }
+  for (auto& [id, s] : reload) {
+    std::string why;
+    if (!play(id, s, &why)) stop(id);
+  }
+}
+
+void Mixer::mix(float* out, int frames, int rate) {
+  std::fill(out, out + size_t(std::max(frames, 0)) * 2, 0.0f);
+  if (frames <= 0 || rate <= 0) return;
+  std::lock_guard lock(m_);
+  for (auto& [id, v] : voices_) {
+    if (v.done || !v.pcm || v.pcm->data.empty()) continue;
+    const Pcm& p = *v.pcm;
+    const size_t nf = p.data.size() / size_t(p.channels);
+    // 같은 힘 좌우 나누기
+    const double ang = (v.pan + 1.0) * kPi * 0.25;
+    const float tl = float(master_ * v.gain * std::cos(ang));
+    const float tr = float(master_ * v.gain * std::sin(ang));
+    if (!v.started) {
+      v.last_l = tl;
+      v.last_r = tr;
+      v.started = true;
+    }
+    const double step = double(p.rate) / double(rate);
+    for (int i = 0; i < frames; ++i) {
+      if (v.cursor >= double(nf)) {
+        if (v.spec.loop) v.cursor = std::fmod(v.cursor, double(nf));
+        else {
+          v.done = true;
+          break;
+        }
+      }
+      const size_t a = size_t(v.cursor);
+      const size_t b = a + 1 < nf ? a + 1 : (v.spec.loop ? 0 : a);
+      const float fr = float(v.cursor - double(a));
+      float s = 0;
+      for (int c = 0; c < p.channels; ++c) {
+        const float x0 = p.data[a * size_t(p.channels) + size_t(c)], x1 = p.data[b * size_t(p.channels) + size_t(c)];
+        s += x0 + (x1 - x0) * fr;
+      }
+      s /= float(p.channels);
+      const float k = float(i + 1) / float(frames);
+      out[2 * i] += s * (v.last_l + (tl - v.last_l) * k);
+      out[2 * i + 1] += s * (v.last_r + (tr - v.last_r) * k);
+      v.cursor += step;
+    }
+    v.last_l = tl;
+    v.last_r = tr;
+  }
+  for (int i = 0; i < frames * 2; ++i) out[i] = std::clamp(out[i], -1.0f, 1.0f);
+}
+
+std::vector<VoiceInfo> Mixer::voices() const {
+  std::lock_guard lock(m_);
+  std::vector<VoiceInfo> r;
+  for (auto& [id, v] : voices_) {
+    VoiceInfo vi;
+    vi.id = id;
+    vi.clip = v.spec.clip;
+    vi.playing = !v.done;
+    vi.gain = v.gain;
+    vi.pan = v.pan;
+    vi.distance = v.distance;
+    if (v.pcm && v.pcm->rate > 0) {
+      vi.time = v.cursor / double(v.pcm->rate);
+      vi.length = v.pcm->seconds();
+    }
+    r.push_back(vi);
+  }
+  return r;
+}
+
+void Mixer::set_listener(const Listener& l) {
+  std::lock_guard lock(m_);
+  listener_ = l;
+}
+Listener Mixer::listener() const {
+  std::lock_guard lock(m_);
+  return listener_;
+}
+void Mixer::set_device(bool open, int rate) {
+  std::lock_guard lock(m_);
+  device_ = open;
+  rate_ = rate;
+}
+bool Mixer::device_open() const {
+  std::lock_guard lock(m_);
+  return device_;
+}
+int Mixer::device_rate() const {
+  std::lock_guard lock(m_);
+  return rate_;
+}
+void Mixer::set_master(double g) {
+  std::lock_guard lock(m_);
+  master_ = std::clamp(g, 0.0, 4.0);
+}
+double Mixer::master() const {
+  std::lock_guard lock(m_);
+  return master_;
+}
+
+}  // namespace prism::editor::audio

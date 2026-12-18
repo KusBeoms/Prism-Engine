@@ -241,6 +241,7 @@ private:
   void draw_material();  // editor_ui_material.cpp
   void draw_light();     // editor_ui_light.cpp
   void draw_physics();   // editor_ui_physics.cpp
+  void draw_audio();     // editor_ui_audio.cpp
   void draw_anim();      // editor_ui_anim.cpp
   void draw_key_button(const Json& info, const std::string& key);
   void anim_tick(float dt);
@@ -332,6 +333,7 @@ private:
   void sun_dial(double elevation, double azimuth);
   ImVec2 dial_center_{0, 0};
   float dial_radius_ = 0;
+  bool audio_editing_ = false;    // 소리 패널에서 값을 끄는 중 (기록 하나)
   bool physics_editing_ = false;  // 물리 패널에서 값을 끄는 중 (기록 하나)
   // 애니메이션 패널
   bool anim_playing_ = false;

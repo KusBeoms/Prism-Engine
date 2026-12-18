@@ -113,6 +113,32 @@ void check_last_frame() {
 }
 
 // 설정·자동 저장·복구 파일은 /prism에 둔다. 브라우저를 닫아도 남도록 IndexedDB(IDBFS)에 이어 붙인다.
+// 소리 (343·344): 첫 클릭·키에 AudioContext를 열고(브라우저는 사용자 동작 없이 소리를 막는다),
+// ScriptProcessor가 에디터 섞개에서 두 채널을 당겨 간다.
+EM_JS(void, install_audio, (), {
+  const start = () => {
+    if (Module.prismAudio) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const frames = 2048;
+    const node = ctx.createScriptProcessor(frames, 0, 2);
+    const ptr = Module._malloc(frames * 2 * 4);
+    node.onaudioprocess = (ev) => {
+      const n = ev.outputBuffer.length;
+      Module._prism_audio_mix(ptr, n, ctx.sampleRate);
+      const src = HEAPF32.subarray(ptr >> 2, (ptr >> 2) + n * 2);
+      const l = ev.outputBuffer.getChannelData(0), r = ev.outputBuffer.getChannelData(1);
+      for (let i = 0; i < n; ++i) { l[i] = src[2 * i]; r[i] = src[2 * i + 1]; }
+    };
+    node.connect(ctx.destination);
+    Module.prismAudio = { ctx, node };
+    ctx.resume().then(() => Module._prism_audio_ready(ctx.sampleRate));
+  };
+  window.addEventListener('pointerdown', start, { once: false, capture: true });
+  window.addEventListener('keydown', start, { once: false, capture: true });
+});
+
 EM_JS(void, mount_storage, (), {
   try {
     FS.mkdir('/prism');
@@ -402,6 +428,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void prism_file_picked(int token, const char* pa
   done(path ? path : "");
 }
 
+// 소리: Web Audio가 블록마다 부른다 (두 채널 늘어놓은 float)
+extern "C" EMSCRIPTEN_KEEPALIVE void prism_audio_mix(float* out, int frames, int rate) {
+  if (!g_app || !out || frames <= 0) return;
+  g_app->editor.audio().mix(out, frames, rate);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void prism_audio_ready(int rate) {
+  if (g_app) g_app->editor.audio().set_device(true, rate);
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_app ? g_app->result.c_str() : ""; }
 
 int main(int argc, char** argv) {
@@ -449,6 +484,7 @@ int main(int argc, char** argv) {
           pick_file_js(token, save ? 1 : 0, current.c_str());
         });
         install_file_input();
+        install_audio();
         std::printf("UI 글꼴: %s\n", a.view->font().empty() ? "(기본 글꼴, 한글 없음)" : a.view->font().c_str());
         emscripten_set_mousemove_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, on_mouse_move);
         emscripten_set_mousedown_callback(kCanvas, nullptr, EM_TRUE, on_mouse_button);

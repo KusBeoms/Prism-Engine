@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <functional>
 #include <memory>
 #include <string>
@@ -136,6 +137,28 @@ int main(int argc, char** argv) {
   std::string plugin_error;
   if (!kernel.plugins().add_builtin(&plugin_error) || !kernel.plugins().start(&plugin_error))
     std::fprintf(stderr, "플러그인: %s\n", plugin_error.c_str());
+  // 소리 장치 (343·344): 오디오 스레드가 에디터 섞개에서 두 채널 float를 당겨 간다. 없으면 소리 없이 돈다.
+  SDL_AudioStream* audio_stream = nullptr;
+  if (!std::getenv("PRISM_NO_AUDIO") && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
+    auto pull = [](void* user, SDL_AudioStream* stream, int additional, int) {
+      static thread_local std::vector<float> buf;
+      const int frames = additional / int(2 * sizeof(float));
+      if (frames <= 0) return;
+      buf.resize(size_t(frames) * 2);
+      static_cast<editor::Editor*>(user)->audio().mix(buf.data(), frames, 48000);
+      SDL_PutAudioStreamData(stream, buf.data(), frames * int(2 * sizeof(float)));
+    };
+    audio_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, pull, &editor);
+    if (audio_stream && SDL_ResumeAudioStreamDevice(audio_stream)) {
+      editor.audio().set_device(true, 48000);
+      std::printf("소리 장치: %s\n", SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?");
+    } else {
+      std::printf("소리 장치 없음: %s\n", SDL_GetError());
+    }
+  } else {
+    std::printf("소리 장치 없음\n");
+  }
   ui::ViewCamera& orbit = state.orbit;
   scene::RenderTargets targets;
   bool running = true, ok = true;
@@ -255,6 +278,10 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "viewer.stats 결과가 맞지 않음\n");
       ok = false;
     }
+  }
+  if (audio_stream) {
+    editor.audio().set_device(false, 0);
+    SDL_DestroyAudioStream(audio_stream);
   }
   device.reset();
   SDL_DestroyWindow(window);

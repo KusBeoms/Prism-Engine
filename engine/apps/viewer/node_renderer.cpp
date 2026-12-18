@@ -383,6 +383,9 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     } else if (node.components["light"].is_obj()) {
       color = &node.components["light"]["color"];
       mode = mode == 2 || mode == 3 ? mode : 1;
+    } else if (node.components["sound"].is_obj()) {
+      tint = {0.35f, 0.82f, 0.78f, 0.6f};  // 소리: 청록
+      mode = mode == 2 || mode == 3 ? mode : 1;
     } else {
       tint = {0.55f, 0.6f, 0.7f, 0.6f};
       mode = mode == 2 || mode == 3 ? mode : 1;

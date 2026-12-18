@@ -78,13 +78,14 @@ add_library(prism_editor STATIC
   src/editor/lights.cpp
   src/editor/post_volumes.cpp
   src/editor/probe_volumes.cpp src/editor/physics.cpp
-  src/editor/colliders.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp
+  src/editor/colliders.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
   src/editor/editor_light_commands.cpp
   src/editor/mesh.cpp
   src/editor/prefab.cpp
   src/editor/material.cpp
   src/editor/mesh_io.cpp
   src/editor/anim.cpp
+  src/editor/audio.cpp
   src/editor/anim_io.cpp
   src/editor/mesh_io_3ds.cpp
   src/editor/mesh_io_dae.cpp
@@ -168,7 +169,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_material.cpp
   src/ui/editor_ui_light.cpp
   src/ui/editor_ui_physics.cpp
-  src/ui/editor_ui_anim.cpp
+  src/ui/editor_ui_anim.cpp src/ui/editor_ui_audio.cpp
   src/ui/editor_ui_perf.cpp
   src/ui/editor_ui_world.cpp
   src/ui/editor_ui_render.cpp
@@ -178,7 +179,7 @@ add_library(prism_ui STATIC
   src/ui/viewport_lights.cpp
   src/ui/viewport_volumes.cpp
   src/ui/viewport_physics.cpp
-  src/ui/viewport_anim.cpp
+  src/ui/viewport_anim.cpp src/ui/viewport_audio.cpp
   src/ui/viewport_fly.cpp
   src/ui/viewport_play.cpp
   src/ui/viewport_city.cpp)

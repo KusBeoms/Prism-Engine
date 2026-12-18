@@ -138,6 +138,8 @@ public:
   std::optional<ImVec2> light_handle_screen(int handle) const;
   // 충돌체 손잡이 (1..6 상자 면, 7 구 반지름)의 화면 자리; 없으면 비어 있다
   std::optional<ImVec2> collider_handle_screen(int handle) const;
+  // 고른 소리 하나의 거리 손잡이 (1 가까운 거리, 2 먼 거리)의 화면 자리; 없으면 비어 있다
+  std::optional<ImVec2> sound_handle_screen(int handle) const;
 
 private:
   struct Start {
@@ -146,7 +148,7 @@ private:
     xf::Affine parent;  // 부모 월드 변형
     xf::Trs trs;        // 처음 지역 값
   };
-  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider, Bone };
+  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider, Bone, Sound };
   enum Handle { kNone = 0, kAxisX, kAxisY, kAxisZ, kPlaneX, kPlaneY, kPlaneZ, kCenter, kViewRing };
 
   void register_commands();
@@ -229,6 +231,16 @@ private:
   void collider_drag(ImVec2 m);
   void collider_end(bool cancel);
   void collider_draw(ImDrawList* dl);
+  // 소리 범위 (viewport_audio.cpp)
+  bool sound_handles_on() const;
+  NodeId sound_selected() const;
+  int sound_hit(ImVec2 m) const;
+  void sound_begin(int handle);
+  void sound_drag(ImVec2 m);
+  void sound_end(bool cancel);
+  void sound_draw(ImDrawList* dl);
+  NodeId sound_node_ = 0;
+  int sound_handle_ = 0, sound_hover_ = 0;
   NodeId collider_node_ = 0;
   int collider_handle_ = 0, collider_hover_ = 0;
   DVec3 collider_center0_, collider_size0_;

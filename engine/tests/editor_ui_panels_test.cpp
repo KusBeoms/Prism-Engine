@@ -481,3 +481,23 @@ TEST_CASE("애니메이션 패널 (327–329·488): 애니메이션 배치에 �
   f.frame();
   CHECK(std::string(f.ui->tr("애니메이션")) == "Animation");
 }
+
+TEST_CASE("소리 패널 (343·344): 보기 메뉴에 있고, 소리를 놓고 재생하는 동안 그려지며, 영어로도 나온다") {
+  prism::test::UiFixture f;
+  CHECK(f.ui->panel("audio") != nullptr);
+  f.ui->show_panel("audio", true);
+  f.frame();
+  const NodeId s = NodeId(f.run("scene.create", R"({"shape":"sound","position":[2,1,0]})")["id"].as_num());
+  CHECK(s != 0);
+  f.run("selection.set", ("{\"ids\":[" + std::to_string(s) + "]}").c_str());
+  f.run("audio.play", ("{\"ids\":[" + std::to_string(s) + "]}").c_str());
+  for (int i = 0; i < 4; ++i) f.frame();
+  CHECK(f.ed.audio().playing(s));
+  const Json info = f.run("audio.info");
+  CHECK_EQ(info["sources"].size(), size_t(1));
+  f.run("audio.stop", R"({"all":true})");
+  f.run("settings.set", R"({"language":"en"})");
+  f.frame();
+  CHECK(std::string(f.ui->tr("소리 놓기")) == "Place sound");
+  CHECK(std::string(f.ui->tr("소리")) == "Sound");
+}

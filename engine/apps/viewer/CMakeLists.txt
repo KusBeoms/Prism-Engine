@@ -12,7 +12,7 @@ if(EMSCRIPTEN)
   prism_link_plugins(prism_viewer)
   prism_web_check_app(prism_viewer createPrismViewer
     PAGE ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html.in
-    EXPORTS _prism_command_call _prism_command_call_as _prism_command_list _prism_string_free _prism_storage_ready _prism_drop_file _prism_file_picked _malloc _free
+    EXPORTS _prism_command_call _prism_command_call_as _prism_command_list _prism_string_free _prism_storage_ready _prism_drop_file _prism_file_picked _prism_audio_mix _prism_audio_ready _malloc _free
     RUNTIME stringToNewUTF8)
   target_link_options(prism_viewer PRIVATE -lidbfs.js)  # 설정·자동 저장을 IndexedDB에 남긴다
   # 에디터 화면의 한글 글꼴을 wasm 옆 데이터로 넣는다(/fonts/ui.ttf). 브라우저에서는 운영체제 글꼴을 못 읽는다.
@@ -88,7 +88,7 @@ if(NOT SDL3_FOUND AND PRISM_FETCH_SDL3)
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
-  set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+  set(SDL_AUDIO ON CACHE BOOL "" FORCE)  # 소리 (343·344)
   FetchContent_Declare(SDL3
     URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.26/SDL3-3.2.26.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP ON)
