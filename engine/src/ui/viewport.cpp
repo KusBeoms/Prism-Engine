@@ -1261,7 +1261,8 @@ void Viewport::handle_mouse(bool hovered) {
   if (drag_ == Drag::None) {
     hovered_ = hovered ? pick_at(m.x, m.y) : 0;
     light_hover_ = hovered ? light_hit(m) : 0;
-    gizmo_hover_ = hovered && !light_hover_ ? gizmo_hit(m) : kNone;
+    collider_hover_ = hovered && !light_hover_ ? collider_hit(m) : 0;
+    gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ ? gizmo_hit(m) : kNone;
   }
 
   // Shift+오른쪽 클릭: 3D 커서를 표면에 놓는다
@@ -1303,6 +1304,10 @@ void Viewport::handle_mouse(bool hovered) {
     }
     if (light_hover_) {
       light_begin(light_hover_, m);
+      return;
+    }
+    if (collider_hover_) {
+      collider_begin(collider_hover_);
       return;
     }
     if (gizmo_hover_ != kNone) {
@@ -1371,6 +1376,14 @@ void Viewport::handle_mouse(bool hovered) {
     else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) light_drag(m);
     if (drag_ == Drag::Light && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
       light_end(true);
+      rmb_used_ = true;
+    }
+  }
+  if (drag_ == Drag::Collider) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) collider_end(false);
+    else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) collider_drag(m);
+    if (drag_ == Drag::Collider && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      collider_end(true);
       rmb_used_ = true;
     }
   }
@@ -1633,6 +1646,7 @@ void Viewport::draw_overlays() {
   if (elem_mode_ == ElemMode::Off && city_tool_ == CityTool::Off) {
     light_draw(dl);
     volume_draw(dl);
+    collider_draw(dl);
   }
 
   // 기즈모
@@ -1778,6 +1792,9 @@ void Viewport::draw_toolbar() {
   if (toggle_button("표면에 세우기", surface, "끌어 옮길 때 아래 표면의 기울기대로 세운다")) set("snap_surface", !surface);
   const bool points = st.flag("snap_points", false);
   if (toggle_button("점에 붙이기", points, "다른 물체의 꼭짓점·모서리·면 가운데에 붙인다")) set("snap_points", !points);
+  const bool colliders = st.flag("show_colliders", false);
+  if (toggle_button("충돌체", colliders, "물리 충돌체 선을 보이고, 고른 몸체의 충돌체 크기 손잡이를 준다"))
+    set("show_colliders", !colliders);
   const bool road_snap = st.flag("snap_city", false);
   if (toggle_button("도로에 붙이기", road_snap, "끌어 옮길 때 도로 가운데·차로·가장자리·보도에 붙인다 (방식은 도시 패널)"))
     set("snap_city", !road_snap);

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <map>
 #include <set>
 
 #include "editor_impl.hpp"
@@ -27,9 +28,10 @@ Json vec_json(DVec3 v) {
   return a;
 }
 
+// 스스로 움직이는 몸체 (dynamic·kinematic): 플레이어 장애물이 아니고, 시뮬레이션이 옮긴다
 bool dynamic_body(const Node& n) {
-  const Json& b = n.components["body"];
-  return b.is_obj() && b.str("type", "dynamic") == "dynamic";
+  const BodyKind k = body_kind(n);
+  return k == BodyKind::Dynamic || k == BodyKind::Kinematic;
 }
 
 // 원(중심 p, 반지름 r)이 축 정렬 사각형(xz)과 겹치면 밀어낼 벡터
@@ -183,54 +185,74 @@ void Editor::play_bodies(double dt) {
   PlayData& pd = *play_data_;
   Scene* sc = scene(play_info_.scene);
   if (!sc) return;
-  std::vector<NodeId> ids;
-  for (const auto& [id, n] : sc->nodes())
-    if (dynamic_body(n)) ids.push_back(id);
-  play_info_.bodies = ids.size();
-  for (NodeId id : ids) {
-    const Node* n = sc->get(id);
-    const Json& body = n->components["body"];
-    auto vit = pd.velocity.find(id);
-    if (vit == pd.velocity.end()) {
-      DVec3 v0{0, 0, 0};
-      if (const Json& v = body["velocity"]; v.is_arr() && v.size() == 3)
-        v0 = {v[0].as_num(), v[1].as_num(), v[2].as_num()};
-      vit = pd.velocity.emplace(id, v0).first;
+  phys::World& w = pd.world;
+  if (!pd.world_built || pd.world_rev != sc->revision() || pd.world_buildings_rev != pd.buildings_rev) {
+    // 다시 만든다: 움직이던 몸체의 속도·잠은 이어 받는다
+    std::map<NodeId, phys::Body> old;
+    for (size_t i = 0; i < w.bodies.size() && i < pd.world_nodes.size(); ++i)
+      if (pd.world_nodes[i].id) old[pd.world_nodes[i].id] = w.bodies[i];
+    w.bodies.clear();
+    pd.world_nodes.clear();
+    for (NodeBody& nb : scene_bodies(*sc)) {
+      if (auto it = old.find(nb.id); it != old.end() && it->second.dynamic == nb.body.dynamic) {
+        nb.body.vel = it->second.vel;
+        nb.body.ang = it->second.ang;
+        nb.body.sleeping = it->second.sleeping;
+        nb.body.still = it->second.still;
+      }
+      w.bodies.push_back(nb.body);
+      pd.world_nodes.push_back(std::move(nb));
     }
-    DVec3& v = vit->second;
-    v.y -= kGravity * body.num("gravity", 1.0) * dt;
-    const xf::Box b = node_world_bounds(*sc, id);
-    if (b.empty()) continue;
-    DVec3 d = v * dt;
-    const DVec3 c{(b.lo.x + b.hi.x) * 0.5 + d.x, b.lo.y, (b.lo.z + b.hi.z) * 0.5 + d.z};
-    const double r = std::max(0.01, std::min(b.hi.x - b.lo.x, b.hi.z - b.lo.z) * 0.45);
-    const double sup = play_support(c, r, b.lo.y + 1e-3, id);
-    if (sup != kNone && b.lo.y + d.y <= sup) {
-      d.y = sup - b.lo.y;
-      v.y = -v.y * std::clamp(body.num("bounce", 0.0), 0.0, 1.0);
-      if (std::abs(v.y) < 0.4) v.y = 0;
-      const double f = std::max(0.0, 1.0 - 5.0 * dt);  // 바닥 마찰
-      v.x *= f;
-      v.z *= f;
-      if (std::abs(v.x) < 1e-3) v.x = 0;
-      if (std::abs(v.z) < 1e-3) v.z = 0;
+    for (const city::BuildingBox& bb : pd.buildings) {
+      NodeBody nb;
+      nb.kind = BodyKind::Static;
+      phys::Body& b = nb.body;
+      b.dynamic = false;
+      b.pos = {bb.cx, (bb.y0 + bb.y1) * 0.5, bb.cz};
+      b.rot = xf::rot_y(bb.rot_deg * xf::kDeg);
+      b.col.shape = phys::Shape::Box;
+      b.col.half = {std::max(0.01, bb.hw), std::max(0.01, (bb.y1 - bb.y0) * 0.5), std::max(0.01, bb.hd)};
+      w.bodies.push_back(b);
+      pd.world_nodes.push_back(std::move(nb));
     }
-    if (std::abs(d.x) + std::abs(d.y) + std::abs(d.z) < 1e-7) continue;  // 쉬는 중: 씬을 건드리지 않는다
-    xf::Trs trs = node_trs(*n);
-    DVec3 local = d;
-    if (n->parent) local = xf::inverse(node_world(*sc, n->parent).l) * d;
-    trs.position = trs.position + local;
-    Json j = sc->node_json(id);
+    if (ground_height) {
+      w.ground = [this](double x, double z) { return ground_height(x, z, 1e9); };
+    } else {
+      w.ground = nullptr;  // y = 0 평면
+    }
+    w.has_ground = true;
+    w.prepare();
+    pd.world_built = true;
+    pd.world_buildings_rev = pd.buildings_rev;
+  }
+  size_t moving = 0;
+  for (const NodeBody& nb : pd.world_nodes)
+    if (nb.kind == BodyKind::Dynamic || nb.kind == BodyKind::Kinematic) ++moving;
+  play_info_.bodies = moving;
+  w.step(dt);
+  for (size_t i = 0; i < pd.world_nodes.size(); ++i) {
+    const NodeBody& nb = pd.world_nodes[i];
+    if (!nb.id || (nb.kind != BodyKind::Dynamic && nb.kind != BodyKind::Kinematic)) continue;
+    const phys::Body& b = w.bodies[i];
+    if (b.sleeping && pd.sim_nodes.count(nb.id)) continue;  // 쉬는 중: 씬을 건드리지 않는다
+    const Node* n = sc->get(nb.id);
+    if (!n) continue;
+    const xf::Trs now = node_trs(*n);
+    const xf::Trs next = body_trs(*sc, nb, b);
+    const DVec3 dp = next.position - now.position;
+    if (xf::length(dp) < 1e-7 && xf::length(next.rotation - now.rotation) < 1e-6) continue;
+    Json j = sc->node_json(nb.id);
     Json comps = j["components"];
     Json t = comps["transform"];
-    set_trs(t, trs);
+    set_trs(t, next);
     comps.set("transform", std::move(t));
     j.set("components", std::move(comps));
     sc->raw_put(j);
-    pd.sim_nodes.insert(id);
+    pd.sim_nodes.insert(nb.id);
   }
-  // 시뮬레이션이 옮긴 것은 장애물 표를 다시 만들 일이 아니다 (dynamic은 장애물이 아님)
+  // 시뮬레이션이 옮긴 것은 다시 만들 일이 아니다 (dynamic은 장애물이 아님)
   pd.obstacles_rev = sc->revision();
+  pd.world_rev = sc->revision();
 }
 
 void Editor::play_step_once(const PlayInput* input) {
@@ -518,14 +540,10 @@ void Editor::Impl::register_play_commands() {
       });
 
   ed.add_component_type({"body", "물리 몸체",
-                         "플레이에서 움직이는 몸체: dynamic은 중력으로 떨어져 땅·지붕·메시 위에 멈춘다 (돌지 않고, 옆으로 부딪치지 않는다). "
-                         "static은 플레이어와 몸체를 받치는 바닥·벽",
-                         Json::parse(R"J({"type":"object","additionalProperties":false,"properties":{
-                           "type":{"type":"string","enum":["dynamic","static"],"default":"dynamic","title":"종류"},
-                           "gravity":{"type":"number","minimum":-10,"maximum":10,"default":1,"title":"중력 배율"},
-                           "bounce":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"튀기"},
-                           "velocity":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"처음 속도 (m/s)","x-unit":"length"}}})J"),
-                         "prism.editor"});
+                         "플레이에서 움직이는 몸체 (C5-1 319): dynamic은 중력으로 떨어지고 부딪혀 돌고 튀고 미끄러진다, "
+                         "kinematic은 처음 속도로 스스로 움직이며 밀리지 않는다, static은 움직이지 않는 바닥·벽. "
+                         "모양은 collider 컴포넌트 (없으면 메시를 감싸는 상자)",
+                         Json::parse(body_schema()), "prism.editor"});
   ed.set_default_keys("play.start", {"Alt+P"});
   ed.set_default_keys("play.pause", {"Alt+Shift+P"});
 }

@@ -136,6 +136,8 @@ public:
 
   // 고른 광원 하나의 손잡이 화면 자리 (1 범위, 2 원뿔, 3 방향). 그 광원에 없는 손잡이면 없음
   std::optional<ImVec2> light_handle_screen(int handle) const;
+  // 충돌체 손잡이 (1..6 상자 면, 7 구 반지름)의 화면 자리; 없으면 비어 있다
+  std::optional<ImVec2> collider_handle_screen(int handle) const;
 
 private:
   struct Start {
@@ -144,7 +146,7 @@ private:
     xf::Affine parent;  // 부모 월드 변형
     xf::Trs trs;        // 처음 지역 값
   };
-  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light };
+  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider };
   enum Handle { kNone = 0, kAxisX, kAxisY, kAxisZ, kPlaneX, kPlaneY, kPlaneZ, kCenter, kViewRing };
 
   void register_commands();
@@ -220,6 +222,18 @@ private:
   void draw_box_lines(ImDrawList* dl, const xf::Affine& world, DVec3 half, ImU32 color, float thickness) const;
   NodeId light_drag_node_ = 0;
   int light_handle_ = 0, light_hover_ = 0;
+  // 충돌체 선과 손잡이 (viewport_physics.cpp, C5-1 315·317): 1..6 상자 면(축·쪽), 7 구 반지름
+  bool collider_handles_on() const;
+  int collider_hit(ImVec2 m) const;
+  void collider_begin(int handle);
+  void collider_drag(ImVec2 m);
+  void collider_end(bool cancel);
+  void collider_draw(ImDrawList* dl);
+  NodeId collider_node_ = 0;
+  int collider_handle_ = 0, collider_hover_ = 0;
+  DVec3 collider_center0_, collider_size0_;
+  double collider_radius0_ = 0.5;
+  std::string collider_shape0_;
   // 도시 편집 (viewport_city.cpp)
   void city_mouse(bool hovered);
   bool city_key(const std::string& key);

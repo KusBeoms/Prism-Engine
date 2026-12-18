@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "editor_impl.hpp"
+#include "prism/editor/colliders.hpp"
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/probe_volumes.hpp"
 #include "prism/editor/state.hpp"
@@ -248,6 +249,8 @@ void Editor::Impl::register_builtin_components() {
   add("probe_volume", "프로브 볼륨", "상자(노드 위치 가운데, 축에 맞춤) 안에 축마다 counts개씩 프로브를 놓고, 프로브마다 둘레를 그려 "
       "조도를 굽는다. 상자 안 표면은 하늘 환경광 대신 이 조도를 쓴다 (가림·튕긴 빛). 켜진 것 중 첫째만 쓴다. 다시 굽기는 probe.bake",
       probe_volume_schema());
+  add("collider", "충돌체", "물리가 쓰는 모양: box·sphere·convex(볼록 껍질)·mesh(삼각형 그대로, 움직이는 몸체에서는 볼록). "
+      "값은 노드 안 좌표. 없으면 메시를 감싸는 상자(구 도형은 구). physics.collider.fit이 메시에 맞춰 채운다", collider_schema());
   add("lod", "LOD 단계", "카메라가 멀어지면 줄인 메시로 바꿔 그린다. 단계마다 남길 삼각형 비율과 바꾸기 시작할 거리", R"J({
     "type":"object","additionalProperties":false,
     "properties":{
@@ -1443,6 +1446,7 @@ void Editor::Impl::register_commands() {
   register_paint_commands();
   register_world_commands();
   register_play_commands();
+  register_physics_commands();
   register_render_commands();
   register_material_commands();
   register_light_commands();
