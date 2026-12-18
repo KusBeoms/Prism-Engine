@@ -276,6 +276,18 @@ void Editor::Impl::register_builtin_components() {
       "joints":{"type":"array","items":{"type":"string"},"default":[],"title":"뼈 경로","x-hidden":true},
       "inverse_bind":{"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":12,"maxItems":12},"default":[],"title":"역바인드","x-hidden":true}
     }})J");
+  add("sound", "소리", "공간 소리 (343·344): 가까운 거리 안은 다 들리고, 먼 거리까지 줄어 그 밖은 안 들린다. 듣는 자리는 카메라. "
+      "clip은 .wav 경로 또는 내장 tone:440·noise·hum·chime. 재생·멈춤은 audio.play·audio.stop", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "clip":{"type":"string","maxLength":1024,"default":"tone:440","title":"소리 (.wav 또는 내장)"},
+      "volume":{"type":"number","minimum":0,"maximum":4,"default":0.8,"title":"크기"},
+      "loop":{"type":"boolean","default":true,"title":"되풀이"},
+      "min_distance":{"type":"number","minimum":0,"maximum":100000,"default":2,"title":"다 들리는 거리(m)","x-unit":"length"},
+      "max_distance":{"type":"number","minimum":0.01,"maximum":100000,"default":25,"title":"안 들리는 거리(m)","x-unit":"length"},
+      "autoplay":{"type":"boolean","default":false,"title":"플레이할 때 저절로 재생"},
+      "enabled":{"type":"boolean","default":true,"title":"켬"}
+    }})J");
   add("lod", "LOD 단계", "카메라가 멀어지면 줄인 메시로 바꿔 그린다. 단계마다 남길 삼각형 비율과 바꾸기 시작할 거리", R"J({
     "type":"object","additionalProperties":false,
     "properties":{
@@ -414,7 +426,7 @@ void Editor::Impl::register_commands() {
       R"J({"type":"object","title":"노드 만들기","x-context":["scene"],"additionalProperties":false,
           "properties":{
             "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
-            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","curve","decal","post_volume","probe_volume"],"default":"box","title":"종류"},
+            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume"],"default":"box","title":"종류"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"위치"},
             "components":{"type":"object","title":"더 넣을 컴포넌트"},
@@ -424,7 +436,7 @@ void Editor::Impl::register_commands() {
         static const std::map<std::string, std::string> kNames = {
             {"empty", "빈 노드"}, {"box", "상자"},   {"sphere", "구"},     {"plane", "판"},
             {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"stairs", "계단"}, {"ramp", "경사로"},
-            {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"}, {"curve", "곡선"}, {"decal", "데칼"},
+            {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"}, {"sound", "소리"}, {"curve", "곡선"}, {"decal", "데칼"},
             {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}};
         Json comps = Json::object();
         Json tr = schema_defaults(E.component_types_.at("transform").schema);
@@ -432,6 +444,7 @@ void Editor::Impl::register_commands() {
         comps.set("transform", std::move(tr));
         if (shape == "light") comps.set("light", schema_defaults(E.component_types_.at("light").schema));
         else if (shape == "camera") comps.set("camera", schema_defaults(E.component_types_.at("camera").schema));
+        else if (shape == "sound") comps.set("sound", schema_defaults(E.component_types_.at("sound").schema));
         else if (shape == "curve") comps.set("curve", schema_defaults(E.component_types_.at("curve").schema));
         else if (shape == "decal") comps.set("decal", schema_defaults(E.component_types_.at("decal").schema));
         else if (shape == "post_volume") comps.set("post_volume", schema_defaults(E.component_types_.at("post_volume").schema));
@@ -1473,6 +1486,7 @@ void Editor::Impl::register_commands() {
   register_play_commands();
   register_physics_commands();
   register_anim_commands();
+  register_audio_commands();
   register_render_commands();
   register_material_commands();
   register_light_commands();

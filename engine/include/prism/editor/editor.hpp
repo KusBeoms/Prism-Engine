@@ -30,6 +30,7 @@
 #include <string_view>
 #include <vector>
 
+#include "prism/editor/audio.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
 #include "prism/gfx/render_settings.hpp"
@@ -180,6 +181,7 @@ public:
   DVec3 world_origin{0, 0, 0};
   // 3D 뷰 카메라 눈 자리 (에디터 좌표). 뷰포트가 매 프레임 넣는다 (플레이를 여기서 시작)
   DVec3 view_eye{0, 10, 10};
+  DVec3 view_right{1, 0, 0};  // 소리 좌우 (듣는 자리의 오른쪽)
   // 프로브 다시 굽기 요청 (C4c 186): probe.bake가 올리고, 그리기가 바뀐 것을 보면 다시 굽는다
   uint64_t probe_bake_request = 0;
 
@@ -312,6 +314,12 @@ public:
   // --- 셰이더 고쳐 보기 (shader_live.hpp). 앱이 빌드 셰이더를 넣고, 작업 폴더/shaders의 파일을 본다 ---
   ShaderLive& shaders() { return *shaders_; }
 
+  // --- 소리 (audio.hpp, 명령 audio.*). 앱이 장치에서 mix()로 당겨 가고, 3D 뷰가 매 프레임 듣는 자리를 넣는다 ---
+  audio::Mixer& audio() { return *audio_; }
+  const audio::Mixer& audio() const { return *audio_; }
+  // 듣는 자리(view_eye·view_right)로 소리 크기·좌우를 맞춘다
+  void audio_tick();
+
   // --- 설정 ---
   const Json& settings() const { return settings_; }
   static const Json& settings_schema();
@@ -391,6 +399,7 @@ private:
   std::vector<GpuPass> gpu_passes_;
   bool gpu_timing_ = false;
   std::unique_ptr<ShaderLive> shaders_;
+  std::unique_ptr<audio::Mixer> audio_ = std::make_unique<audio::Mixer>();
   Json settings_;
   std::string settings_path_;
   std::string template_dir_;

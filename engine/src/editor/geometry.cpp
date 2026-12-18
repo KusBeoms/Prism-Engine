@@ -268,6 +268,7 @@ const Primitive& primitive(std::string_view shape) {
     m.emplace("ramp", make_ramp());
     m.emplace("light", make_octa());
     m.emplace("camera", make_camera());
+    m.emplace("sound", make_octa());
     return m;
   }();
   auto it = kAll.find(shape);
@@ -307,6 +308,7 @@ std::string node_shape(const Node& node) {
   }
   if (node.components.has("light")) return "light";
   if (node.components.has("camera")) return "camera";
+  if (node.components.has("sound")) return "sound";
   return {};
 }
 

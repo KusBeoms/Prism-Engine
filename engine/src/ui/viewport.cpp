@@ -463,6 +463,7 @@ bool Viewport::accept(const Node& n) const {
   if (f == "light") return c["light"].is_obj();
   if (f == "camera") return c["camera"].is_obj();
   if (f == "collider") return c["collider"].is_obj();
+  if (f == "sound") return c["sound"].is_obj();
   if (f == "empty") return editor::node_shape(n).empty();
   return true;
 }
@@ -1262,8 +1263,9 @@ void Viewport::handle_mouse(bool hovered) {
     hovered_ = hovered ? pick_at(m.x, m.y) : 0;
     light_hover_ = hovered ? light_hit(m) : 0;
     collider_hover_ = hovered && !light_hover_ ? collider_hit(m) : 0;
-    bone_hover_ = hovered && !light_hover_ && !collider_hover_ ? bone_hit(m) : 0;
-    gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ && !bone_hover_ ? gizmo_hit(m) : kNone;
+    sound_hover_ = hovered && !light_hover_ && !collider_hover_ ? sound_hit(m) : 0;
+    bone_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ ? bone_hit(m) : 0;
+    gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ ? gizmo_hit(m) : kNone;
   }
 
   // Shift+오른쪽 클릭: 3D 커서를 표면에 놓는다
@@ -1309,6 +1311,10 @@ void Viewport::handle_mouse(bool hovered) {
     }
     if (collider_hover_) {
       collider_begin(collider_hover_);
+      return;
+    }
+    if (sound_hover_) {
+      sound_begin(sound_hover_);
       return;
     }
     if (bone_hover_) {
@@ -1389,6 +1395,14 @@ void Viewport::handle_mouse(bool hovered) {
     else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) bone_drag(m);
     if (drag_ == Drag::Bone && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
       bone_end(true);
+      rmb_used_ = true;
+    }
+  }
+  if (drag_ == Drag::Sound) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) sound_end(false);
+    else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) sound_drag(m);
+    if (drag_ == Drag::Sound && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      sound_end(true);
       rmb_used_ = true;
     }
   }
@@ -1474,6 +1488,8 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
     camera_input(hovered);
   }
   ed_.view_eye = camera_.eye();
+  ed_.view_right = camera_.right();
+  ed_.audio_tick();  // 듣는 자리 = 카메라
   if (!person_driving) handle_mouse(hovered);
   draw_overlays();
   draw_play_bar();
@@ -1660,6 +1676,7 @@ void Viewport::draw_overlays() {
     light_draw(dl);
     volume_draw(dl);
     collider_draw(dl);
+    sound_draw(dl);
     bone_draw(dl);
   }
 
@@ -1817,16 +1834,16 @@ void Viewport::draw_toolbar() {
   if (toggle_button(group ? "고르기: 그룹" : "고르기: 물체", group, "클릭하면 맨 위 그룹을 고를지, 안쪽 물체를 고를지"))
     set("select_mode", group ? "object" : "group");
   {
-    static const char* kFilters[] = {"all", "mesh", "light", "camera", "collider", "empty"};
-    static const char* kFilterNames[] = {"모두", "메시만", "광원만", "카메라만", "충돌체만", "빈 노드만"};
+    static const char* kFilters[] = {"all", "mesh", "light", "camera", "collider", "sound", "empty"};
+    static const char* kFilterNames[] = {"모두", "메시만", "광원만", "카메라만", "충돌체만", "소리만", "빈 노드만"};
     const std::string cur = st.str("pick_filter", "all");
     int idx = 0;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
       if (cur == kFilters[i]) idx = i;
     flow(96);
     ImGui::SetNextItemWidth(96);
     if (ImGui::BeginCombo("##pick", kFilterNames[idx])) {
-      for (int i = 0; i < 6; ++i)
+      for (int i = 0; i < 7; ++i)
         if (ImGui::Selectable(kFilterNames[i], i == idx)) set("pick_filter", kFilters[i]);
       ImGui::EndCombo();
     }

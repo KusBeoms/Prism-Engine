@@ -1029,3 +1029,39 @@ TEST_CASE("3D 뷰 뼈대: 관절 점을 누르면 고르고, IK를 켜고 손 �
   f.drag(hs2.x, hs2.y, hs2.x - 40.0f, hs2.y - 30.0f);
   CHECK(prism::xf::length(f.rot(arm) - arm_rot0) < 1e-6);
 }
+
+TEST_CASE("3D 뷰 소리 범위 (343): 고른 소리의 원 손잡이를 끌면 들리는 거리가 바뀌고, 한 번 되돌리면 돌아온다") {
+  Fixture f;
+  const NodeId s = NodeId(f.run("scene.create", R"({"shape":"sound","position":[0,1,0]})")["id"].as_num());
+  f.run("scene.set", "{\"ids\":[" + std::to_string(s) + R"(],"component":"sound","value":{"clip":"tone:440","min_distance":1,"max_distance":2}})");
+  f.run("selection.clear");
+  f.frame();
+  CHECK(!f.vp->sound_handle_screen(1).has_value());  // 고르지 않으면 손잡이가 없다
+  f.select(s);
+  f.frame();
+  f.idle(3);
+  CHECK(f.vp->sound_handle_screen(1).has_value());
+  CHECK(f.vp->sound_handle_screen(2).has_value());
+  // 먼 거리 손잡이를 바깥으로 끌면 먼 거리가 늘고, 가까운 거리는 그대로
+  const ImVec2 c = f.screen({0, 1, 0});
+  const ImVec2 h2 = *f.vp->sound_handle_screen(2);
+  f.drag(h2.x, h2.y, h2.x + (h2.x - c.x) * 0.5f, h2.y);
+  const Json snd = f.ed.scene().get(s)->components["sound"];
+  CHECK(snd.num("max_distance", 0) > 2.6);
+  CHECK(std::abs(snd.num("min_distance", 0) - 1) < 1e-9);
+  CHECK(f.ed.undo());
+  CHECK(std::abs(f.ed.scene().get(s)->components["sound"].num("max_distance", 0) - 2) < 1e-9);
+  f.idle();
+  // 가까운 거리 손잡이를 먼 거리 너머로 끌어도 먼 거리를 넘지 않는다
+  const ImVec2 h1 = *f.vp->sound_handle_screen(1);
+  f.drag(h1.x, h1.y, h1.x + (h1.x - c.x) * 4.0f, h1.y);
+  CHECK(f.ed.scene().get(s)->components["sound"].num("min_distance", 0) <= 2.0 + 1e-9);
+  CHECK(f.ed.scene().get(s)->components["sound"].num("min_distance", 0) > 1.5);
+  CHECK(f.ed.undo());
+  f.idle();
+  // 플레이 중에는 손잡이가 없다
+  f.run("play.start", R"({"mode":"none"})");
+  f.frame();
+  CHECK(!f.vp->sound_handle_screen(1).has_value());
+  f.run("play.stop", R"({"keep":"none"})");
+}

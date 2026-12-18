@@ -26,6 +26,7 @@ ImU32 kind_color(const std::string& kind) {
   if (kind == "light") return IM_COL32(255, 210, 90, 255);
   if (kind == "camera") return IM_COL32(150, 230, 150, 255);
   if (kind == "folder") return IM_COL32(200, 200, 205, 255);
+  if (kind == "sound") return IM_COL32(90, 210, 200, 255);
   return IM_COL32(220, 150, 220, 255);
 }
 
@@ -42,6 +43,12 @@ void draw_kind(ImDrawList* dl, ImVec2 c, float r, const std::string& kind, bool 
     }
   } else if (kind == "camera") {
     dl->AddTriangleFilled({c.x - r, c.y - r}, {c.x - r, c.y + r}, {c.x + r, c.y}, col);
+  } else if (kind == "sound") {
+    // 스피커: 작은 네모와 나팔, 소리 결 두 줄
+    dl->AddRectFilled({c.x - r, c.y - r * 0.35f}, {c.x - r * 0.45f, c.y + r * 0.35f}, col);
+    dl->AddTriangleFilled({c.x - r * 0.5f, c.y}, {c.x + r * 0.1f, c.y - r * 0.8f}, {c.x + r * 0.1f, c.y + r * 0.8f}, col);
+    dl->AddBezierQuadratic({c.x + r * 0.45f, c.y - r * 0.45f}, {c.x + r * 0.75f, c.y}, {c.x + r * 0.45f, c.y + r * 0.45f}, col, 1.2f);
+    dl->AddBezierQuadratic({c.x + r * 0.7f, c.y - r * 0.8f}, {c.x + r * 1.15f, c.y}, {c.x + r * 0.7f, c.y + r * 0.8f}, col, 1.2f);
   } else if (kind == "folder") {
     outline(dl, {c.x - r, c.y - r * 0.7f}, {c.x + r, c.y + r * 0.8f}, col, 1.2f);
     if (group) dl->AddLine({c.x - r, c.y - r * 0.2f}, {c.x + r, c.y - r * 0.2f}, col);

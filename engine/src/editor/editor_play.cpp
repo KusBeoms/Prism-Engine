@@ -322,6 +322,7 @@ std::vector<PlayChange> Editor::play_changes() const {
 
 Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) {
   PlayData& pd = *play_data_;
+  audio_->stop_all();
   const std::vector<PlayChange> changes = play_changes();
   Json result = Json::object();
   Json list = Json::array();
@@ -457,6 +458,13 @@ void Editor::Impl::register_play_commands() {
         p.scene = sc.name();
         p.mode = a.str("mode", "walk");
         E.play_refresh_obstacles();
+        // 저절로 재생하는 소리
+        for (const auto& [id, n] : sc.nodes())
+          if (n.components["sound"].is_obj()) {
+            const audio::Spec sp = audio::spec_of(n.components["sound"]);
+            std::string why;
+            if (sp.enabled && sp.autoplay && !E.audio().play(id, sp, &why)) E.notify("warn", why, "audio", id);
+          }
         DVec3 feet;
         if (from == "point") {
           const Json& q = a["point"];
