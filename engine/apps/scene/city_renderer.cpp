@@ -23,7 +23,7 @@ gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget t
   pd.shader = shader ? shader : target == DrawTarget::HdrPbr ? &shaders::pbr : &shaders::mesh;
   if (target != DrawTarget::Ldr) pd.color_format = gpu::Format::RGBA16Float;
   if (target == DrawTarget::HdrPbr) {
-    pd.textures = 3;  // binding 1 환경, binding 3 DFG LUT, binding 4 그림자 아틀라스
+    pd.textures = 4;  // binding 1 환경, binding 3 DFG LUT, binding 4 그림자 아틀라스, binding 5 프로브
     pd.frame_uniform_size = sizeof(FrameLightBlock);  // binding 8 광원·그림자 단계
   }
   pd.vertex.stride = sizeof(CityVertex);
@@ -176,6 +176,7 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
       d.texture = options.light.env;
       d.more[0] = options.light.dfg;
       d.more[1] = options.light.shadow;
+      d.more[2] = options.light.probes;
       d.frame_uniforms = options.light.frame;
     }
   };

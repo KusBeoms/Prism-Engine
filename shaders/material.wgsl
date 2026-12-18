@@ -194,9 +194,18 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
   // 점·스포트·방향·면광 (C3a)
   color += local_lights(in.rel, n, v, r, NoV, a, f0, diffuse_color, comp);
   // 하늘 환경광 (하늘 광원이 있으면 그 색을 곱한다)
-  let spec_env = env_radiance(r, roughness) * mix(vec3<f32>(dfg.x), vec3<f32>(dfg.y), f0) * comp;
-  let diff_env = diffuse_color * max(sh_irradiance(n), vec3<f32>(0.0)) / PI;
-  color += (spec_env + diff_env) * u.sun_color.w * frame.sky.rgb;
+  // 프로브 볼륨 안이면 하늘 조도 대신 프로브 조도(가림·튕긴 빛)를 쓰고, 하늘 대비 비율로 주변 반사도 줄인다 (C4 186)
+  let env_k = u.sun_color.w * frame.sky.rgb;
+  var irr = max(sh_irradiance(n), vec3<f32>(0.0)) * env_k;
+  var spec_env = env_radiance(r, roughness) * mix(vec3<f32>(dfg.x), vec3<f32>(dfg.y), f0) * comp * env_k;
+  let gi = probe_irradiance(in.rel, n);
+  if (gi.w > 0.5) {
+    let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let occ = clamp(dot(gi.rgb, lw) / max(dot(irr, lw), 1e-4), 0.0, 1.0);
+    spec_env = spec_env * mix(1.0, occ, 0.8);
+    irr = gi.rgb;
+  }
+  color += spec_env + diffuse_color * irr / PI;
   color += u.emissive.rgb;
   return vec4<f32>(color, dist);
 }
@@ -215,11 +224,53 @@ struct Frame {
   splits: vec4<f32>,  // 단계마다 끝 거리(m)
   texel: vec4<f32>,   // 단계마다 그림자 텍셀의 월드 크기(m)
   sky: vec4<f32>,     // rgb 하늘 환경광에 곱하는 색, w 1이면 해가 그림자 단계를 쓴다
+  probe0: vec4<f32>,  // 프로브 GI (C4 186): xyz 첫 프로브(카메라 상대), w 1이면 켬
+  probe1: vec4<f32>,  // xyz 축마다 프로브 수, w 세기
+  probe2: vec4<f32>,  // xyz 프로브 간격(m), w 법선 쪽으로 미는 거리(m)
   cascades: array<mat4x4<f32>, 4>,
   lights: array<Light, 128>,
 }
 
 @group(0) @binding(8) var<uniform> frame: Frame;
+@group(0) @binding(7) var probe_map: texture_2d<f32>;  // 프로브 조도 SH (가로 9·nx, 세로 ny·nz)
+
+// ── SH 프로브 GI (C4 186): 볼륨 안이면 둘레 프로브 8개의 조도를 섞는다 (gfx::sample_probes와 같은 식) ──
+fn probe_coef(idx: vec3<i32>, k: i32) -> vec3<f32> {
+  let ny = i32(frame.probe1.y + 0.5);
+  return textureLoad(probe_map, vec2<i32>(idx.x * 9 + k, idx.z * ny + idx.y), 0).rgb;
+}
+
+// 볼륨 밖이면 w = 0. 안이면 rgb 조도(세기 곱함), w = 1
+fn probe_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+  if (frame.probe0.w < 0.5) { return vec4<f32>(0.0); }
+  let q = p + n * frame.probe2.w;
+  let g = (q - frame.probe0.xyz) / frame.probe2.xyz;
+  let cmax = frame.probe1.xyz - 1.0;
+  if (any(g < vec3<f32>(0.0)) || any(g > cmax)) { return vec4<f32>(0.0); }
+  let base = min(floor(g), max(cmax - 1.0, vec3<f32>(0.0)));
+  var b: array<f32, 9>;
+  b[0] = 0.282095; b[1] = 0.488603 * n.y; b[2] = 0.488603 * n.z; b[3] = 0.488603 * n.x;
+  b[4] = 1.092548 * n.x * n.y; b[5] = 1.092548 * n.y * n.z; b[6] = 0.315392 * (3.0 * n.z * n.z - 1.0);
+  b[7] = 1.092548 * n.x * n.z; b[8] = 0.546274 * (n.x * n.x - n.y * n.y);
+  var irr = vec3<f32>(0.0);
+  var sum = 0.0;
+  for (var c = 0; c < 8; c = c + 1) {
+    let o = vec3<f32>(f32(c & 1), f32((c >> 1u) & 1), f32((c >> 2u) & 1));
+    let idx = min(base + o, cmax);
+    let t = g - base;
+    let tw = mix(1.0 - t, t, o);
+    var w = tw.x * tw.y * tw.z;
+    let dv = frame.probe0.xyz + idx * frame.probe2.xyz - q;
+    let facing = dot(dv, n) / max(length(dv), 1e-4);
+    w = w * ((facing + 1.0) * (facing + 1.0) * 0.25 + 0.2);
+    let ii = vec3<i32>(idx + 0.5);
+    var e = vec3<f32>(0.0);
+    for (var k = 0; k < 9; k = k + 1) { e += probe_coef(ii, k) * b[k]; }
+    irr += w * e;
+    sum += w;
+  }
+  return vec4<f32>(max(irr / max(sum, 1e-5), vec3<f32>(0.0)) * frame.probe1.w, 1.0);
+}
 
 fn spec_term(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, NoV: f32, a: f32, f0: vec3<f32>, comp: vec3<f32>) -> vec3<f32> {
   let NoL = clamp(dot(n, l), 0.0, 1.0);

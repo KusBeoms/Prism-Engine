@@ -1,10 +1,12 @@
 // 3D 뷰의 구역 표시 (C4b 221·C4c 186): 후처리 구역은 상자 선으로 그린다 (고르면 밝게, 섞이는 거리는 바깥 옅은 상자).
-// 카메라가 들어간 구역은 노랗게. 값 고치기는 인스펙터(scene.set post_volume)와 MCP가 같은 길이다.
+// 카메라가 들어간 구역은 노랗게. 프로브 볼륨은 청록 상자, 고르면 프로브 자리마다 작은 십자.
+// 값 고치기는 인스펙터(scene.set post_volume·probe_volume)와 MCP가 같은 길이다.
 #include <algorithm>
 #include <array>
 
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/post_volumes.hpp"
+#include "prism/editor/probe_volumes.hpp"
 #include "prism/ui/viewport.hpp"
 
 namespace prism::ui {
@@ -13,6 +15,9 @@ namespace {
 constexpr ImU32 kVolume = IM_COL32(150, 120, 255, 120);
 constexpr ImU32 kVolumeSel = IM_COL32(190, 160, 255, 255);
 constexpr ImU32 kVolumeIn = IM_COL32(255, 210, 90, 220);
+constexpr ImU32 kProbe = IM_COL32(80, 210, 200, 140);
+constexpr ImU32 kProbeSel = IM_COL32(120, 240, 230, 255);
+constexpr int kProbeMarksMax = 1024;  // 이보다 많으면 프로브 자리 십자는 안 그린다
 
 }  // namespace
 
@@ -46,6 +51,30 @@ void Viewport::volume_draw(ImDrawList* dl) {
       const double sz = std::max(1e-6, xf::length(w.vector({0, 0, 1})));
       draw_box_lines(dl, w, {v.half.x + v.blend / sx, v.half.y + v.blend / sy, v.half.z + v.blend / sz},
                      (kVolumeSel & 0x00FFFFFF) | 0x50000000, 1.0f);
+    }
+  }
+  // 프로브 볼륨 (186): 범위 상자, 고르면 프로브 자리
+  const std::vector<editor::ProbeVolume> probes = editor::probe_volumes(ed_.scene());
+  for (size_t i = 0; i < probes.size(); ++i) {
+    const editor::ProbeVolume& v = probes[i];
+    if (!node_visible(v.id)) continue;
+    const bool on = std::find(sel.begin(), sel.end(), v.id) != sel.end();
+    xf::Affine box;
+    box.t = v.center;
+    // 쓰는 것은 첫째뿐: 나머지는 옅게
+    const ImU32 col = on ? kProbeSel : i == 0 ? kProbe : (kProbe & 0x00FFFFFF) | 0x40000000;
+    draw_box_lines(dl, box, {v.size.x * 0.5, v.size.y * 0.5, v.size.z * 0.5}, col, on ? 2.0f : 1.2f);
+    if (!on) continue;
+    const gfx::ProbeGrid g = editor::probe_grid(v);
+    const int total = gfx::probe_total(g);
+    if (total > kProbeMarksMax) continue;
+    const double r = std::clamp(std::min({g.spacing[0], g.spacing[1], g.spacing[2]}) * 0.12, 0.05, 0.5);
+    for (int k = 0; k < total; ++k) {
+      const gfx::V3 p = gfx::probe_position(g, k);
+      const DVec3 c{p[0], p[1], p[2]};
+      draw_line(dl, c - DVec3{r, 0, 0}, c + DVec3{r, 0, 0}, kProbeSel, 1.0f);
+      draw_line(dl, c - DVec3{0, r, 0}, c + DVec3{0, r, 0}, kProbeSel, 1.0f);
+      draw_line(dl, c - DVec3{0, 0, r}, c + DVec3{0, 0, r}, kProbeSel, 1.0f);
     }
   }
 }

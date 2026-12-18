@@ -402,3 +402,9 @@ fn fs_taa(in: VsOut) -> @location(0) vec4<f32> {
   let fb = mix(u.a.x, u.a.x * 0.75, clamp(motion / 8.0, 0.0, 1.0));
   return vec4<f32>(expand(from_ycocg(mix(center, h, fb))), alpha_out);
 }
+
+// 그대로 옮기기 (프로브 굽기 C4 186: 큐브 면 한 장을 아틀라스 칸에)
+@fragment
+fn fs_copy(in: VsOut) -> @location(0) vec4<f32> {
+  return textureLoad(src, vec2<i32>(in.position.xy - u.rect.xy), 0);
+}

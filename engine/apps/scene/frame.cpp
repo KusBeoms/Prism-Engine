@@ -115,6 +115,7 @@ bool FrameRenderer::make_post_pipelines(gpu::Device& device, const gpu::ShaderBl
       device.create_pipeline(full_screen(&post, "fs_adapt", hdr, 2, us)),
       device.create_pipeline(full_screen(&post, "fs_composite", ldr, 3, us)),
       device.create_pipeline(full_screen(&post, "fs_fxaa", ldr, 1, us)),
+      device.create_pipeline(full_screen(&post, "fs_copy", hdr, 1, us)),
   };
   for (const auto& h : p)
     if (!h.id) {
@@ -130,6 +131,7 @@ bool FrameRenderer::make_post_pipelines(gpu::Device& device, const gpu::ShaderBl
   adapt_ = p[6];
   composite_ = p[7];
   fxaa_ = p[8];
+  copy_ = p[9];
   return true;
 }
 
@@ -251,6 +253,7 @@ void FrameRenderer::release(gpu::Device& device) {
 
 void FrameRenderer::shutdown(gpu::Device& device) {
   release(device);
+  release_probes(device);
   for (auto& e : expo_)
     if (e.id) device.destroy_texture(e);
   expo_ = {};
@@ -397,6 +400,41 @@ void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, 
   }
 }
 
+std::vector<uint8_t> FrameRenderer::sky_uniform_bytes(const gfx::RenderSettings& s, const Mat4& inv_view_proj,
+                                                      Vec4 rect, const DVec3& eye, bool sun_disc) const {
+  SkyUniforms su{};
+  su.inv_view_proj = inv_view_proj;
+  su.sun_dir = v4(sky_params_.sun_dir, s.env_intensity);
+  su.zenith = v4(sky_params_.zenith, sky_params_.halo_power);
+  su.horizon = v4(sky_params_.horizon, sky_params_.horizon_sharpness);
+  su.ground = v4(sky_params_.ground, 0);
+  su.halo = v4(sky_params_.halo, 0);
+  su.rect = rect;
+  su.mode = {float(sky_mode_), float(s.sky_image_rotation / 360.0), float(s.sky_image_intensity), 0};
+  if (sky_mode_ == 1) {
+    su.sun_dir = v4(atmo_.sun, s.env_intensity);
+    su.zenith = v4(atmo_.E, 0);
+    su.ground = v4(ground_, 0);
+    // 프로브 굽기는 해 원반을 빼고 하늘만 본다 (해는 직사광으로 따로 들어온다)
+    if (sun_disc) su.disc = v4({direct_[0] * kSunDiscGain, direct_[1] * kSunDiscGain, direct_[2] * kSunDiscGain}, kSunDiscCos);
+  } else if (sky_mode_ == 2) {
+    su.sun_dir = v4(light_dir_, s.env_intensity);
+  }
+  if (s.clouds) {
+    const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
+    su.cloud = {float(s.cloud_cover), float(s.cloud_height), float(s.cloud_density),
+                float(1.0 / std::max(100.0, s.cloud_scale * 1000))};
+    su.cloud2 = {float(std::fmod(eye.x + wind_off_[0], period)), float(std::fmod(eye.z + wind_off_[1], period)),
+                 float(eye.y), 1};
+    su.cloud_sun = v4(direct_, 0);
+    const double amb = 0.282095 / gfx::kPiD;  // 조도 SH 0차 → 평균 휘도
+    su.cloud_amb = v4({env_sh_[0] * amb, env_sh_[1] * amb, env_sh_[2] * amb}, 0);
+  }
+  std::vector<uint8_t> out(sizeof su);
+  std::memcpy(out.data(), &su, sizeof su);
+  return out;
+}
+
 SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   SceneLighting l;
   if (s.path == gfx::RenderPath::Pbr) {
@@ -408,6 +446,7 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   l.dfg = dfg_;
   l.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
   l.frame = frame_block_;
+  l.probes = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
   return l;
 }
 
@@ -642,37 +681,35 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     info_.shadow_cascades = info_.shadow_tile = info_.shadow_draws = 0;
     info_.shadow_from_light = false;
   }
+  // 프로브 GI (C4 186): 굽는 중이면 이번 프레임 몫을 그리고, 다 구운 격자를 본 화면 블록에 적는다
+  if (pbr) {
+    update_probes(device, city, in, s, lighting(s));
+    if (probe_ready_) {
+      const gfx::ProbeGrid& g = probe_tex_grid_;
+      const DVec3 o{g.origin[0], g.origin[1], g.origin[2]};
+      const Vec3 rel = to_float(o - in.camera.eye);
+      block_.probe0[0] = rel.x;
+      block_.probe0[1] = rel.y;
+      block_.probe0[2] = rel.z;
+      block_.probe0[3] = 1;
+      for (size_t i = 0; i < 3; ++i) {
+        block_.probe1[i] = float(g.counts[i]);
+        block_.probe2[i] = float(g.spacing[i]);
+      }
+      block_.probe1[3] = float(in.probes.intensity);
+      block_.probe2[3] = float(in.probes.normal_bias);
+    }
+  } else {
+    info_.probes_total = info_.probes_baked = 0;
+    info_.probes_active = false;
+  }
   const SceneLighting light = lighting(s);
   if (pbr) device.write_buffer(frame_block_, 0, gpu::as_bytes(block_));
   uint32_t sky_slot = 0;
   if (pbr) {
     SkyUniforms su{};
-    su.inv_view_proj = inv_view_proj;
-    su.sun_dir = v4(sky_params_.sun_dir, s.env_intensity);
-    su.zenith = v4(sky_params_.zenith, sky_params_.halo_power);
-    su.horizon = v4(sky_params_.horizon, sky_params_.horizon_sharpness);
-    su.ground = v4(sky_params_.ground, 0);
-    su.halo = v4(sky_params_.halo, 0);
-    su.rect = rect_full(w, h);
-    su.mode = {float(sky_mode_), float(s.sky_image_rotation / 360.0), float(s.sky_image_intensity), 0};
-    if (sky_mode_ == 1) {
-      su.sun_dir = v4(atmo_.sun, s.env_intensity);
-      su.zenith = v4(atmo_.E, 0);
-      su.ground = v4(ground_, 0);
-      su.disc = v4({direct_[0] * kSunDiscGain, direct_[1] * kSunDiscGain, direct_[2] * kSunDiscGain}, kSunDiscCos);
-    } else if (sky_mode_ == 2) {
-      su.sun_dir = v4(light_dir_, s.env_intensity);
-    }
-    if (s.clouds) {
-      const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
-      su.cloud = {float(s.cloud_cover), float(s.cloud_height), float(s.cloud_density),
-                  float(1.0 / std::max(100.0, s.cloud_scale * 1000))};
-      su.cloud2 = {float(std::fmod(in.camera.eye.x + wind_off_[0], period)),
-                   float(std::fmod(in.camera.eye.z + wind_off_[1], period)), float(in.camera.eye.y), 1};
-      su.cloud_sun = v4(direct_, 0);
-      const double amb = 0.282095 / gfx::kPiD;  // 조도 SH 0차 → 평균 휘도
-      su.cloud_amb = v4({env_sh_[0] * amb, env_sh_[1] * amb, env_sh_[2] * amb}, 0);
-    }
+    const std::vector<uint8_t> sb = sky_uniform_bytes(s, inv_view_proj, rect_full(w, h), in.camera.eye);
+    std::memcpy(&su, sb.data(), sizeof su);
     sky_slot = slot(su);
   }
 
@@ -883,6 +920,231 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     full(in.output, composite_, composite_slot, scene, bloom0, expo, "prism.post/composite", !in.clear_output, &in.view,
          clear);
   }
+}
+
+// ── 프로브 GI 굽기 (C4 186) ──
+namespace {
+constexpr int kProbeBatch = 8;  // 한 프레임에 굽는 프로브 상한 (아틀라스 세로 칸 수)
+
+std::string probe_key(const gfx::ProbeGrid& g, uint64_t request) {
+  char buf[256];
+  std::snprintf(buf, sizeof(buf), "%.17g,%.17g,%.17g|%d,%d,%d|%.17g,%.17g,%.17g|%llu", g.origin[0], g.origin[1],
+                g.origin[2], g.counts[0], g.counts[1], g.counts[2], g.spacing[0], g.spacing[1], g.spacing[2],
+                static_cast<unsigned long long>(request));
+  return buf;
+}
+}  // namespace
+
+void FrameRenderer::release_probes(gpu::Device& device) {
+  for (gpu::TextureHandle* t : {&probe_tex_, &probe_face_, &probe_face_depth_, &probe_atlas_}) {
+    if (t->id) device.destroy_texture(*t);
+    *t = {};
+  }
+  for (gpu::BufferHandle* b : {&probe_uniforms_, &probe_frame_}) {
+    if (b->id) device.destroy_buffer(*b);
+    *b = {};
+  }
+  probe_bake_ = std::make_shared<ProbeBake>();
+  probe_key_.clear();
+  probe_next_ = 0;
+  probe_ready_ = false;
+  probe_tex_w_ = probe_tex_h_ = 0;
+}
+
+void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const FrameInput& in,
+                                  const gfx::RenderSettings& s, const SceneLighting& light) {
+  const ProbeVolumeInput& p = in.probes;
+  info_.probes_total = info_.probes_baked = 0;
+  info_.probes_active = false;
+  if (!p.on) {
+    probe_key_.clear();
+    probe_ready_ = false;
+    return;
+  }
+  gfx::ProbeGrid g;
+  g.origin = {p.origin.x, p.origin.y, p.origin.z};
+  g.counts = gfx::clamp_probe_counts(p.counts);
+  for (size_t i = 0; i < 3; ++i) g.spacing[i] = std::max(p.spacing[i], 0.01);
+  const std::string key = probe_key(g, p.request);
+  if (key != probe_key_) {
+    probe_key_ = key;
+    probe_grid_ = g;
+    probe_next_ = 0;
+    auto b = std::make_shared<ProbeBake>();
+    b->gen = probe_bake_->gen + 1;
+    b->sh.assign(size_t(gfx::probe_total(g)), gfx::SH9{});
+    probe_bake_ = std::move(b);  // 앞 굽기의 읽기 콜백은 이제 아무것도 안 한다
+    probe_start_ = std::chrono::steady_clock::now();
+  }
+  const int total = gfx::probe_total(probe_grid_);
+  ProbeBake& bake = *probe_bake_;
+  info_.probes_total = total;
+  info_.probes_baked = std::min(bake.received, total);
+  // 다 받았으면 프로브 텍스처를 (다시) 올린다
+  if (probe_next_ >= total && bake.received >= total && !bake.uploaded) {
+    bake.uploaded = true;
+    const uint32_t tw = uint32_t(9 * probe_grid_.counts[0]), th = uint32_t(probe_grid_.counts[1] * probe_grid_.counts[2]);
+    if (probe_tex_.id && (tw != probe_tex_w_ || th != probe_tex_h_)) {
+      device.destroy_texture(probe_tex_);
+      probe_tex_ = {};
+    }
+    if (!probe_tex_.id) {
+      probe_tex_ = device.create_texture({tw, th, gpu::Format::RGBA16Float});
+      probe_tex_w_ = tw;
+      probe_tex_h_ = th;
+    }
+    const std::vector<uint16_t> half = gfx::pack_probe_texture(probe_grid_, bake.sh);
+    if (probe_tex_.id && device.write_texture(probe_tex_, gpu::as_bytes(std::span<const uint16_t>(half)))) {
+      probe_tex_grid_ = probe_grid_;
+      probe_ready_ = true;
+      ++info_.probe_bakes;
+      info_.probe_bake_ms =
+          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - probe_start_).count();
+    }
+  }
+  info_.probes_active = probe_ready_;
+  if (probe_next_ >= total) return;
+
+  // 굽기 자원 (처음 한 번)
+  const uint32_t F = uint32_t(gfx::kProbeFaceSize);
+  if (!probe_face_.id) {
+    probe_face_ = device.create_texture({F, F, gpu::Format::RGBA16Float});
+    probe_face_depth_ = device.create_texture({F, F, gpu::Format::Depth32Float});
+    probe_atlas_ = device.create_texture({6 * F, kProbeBatch * F, gpu::Format::RGBA16Float});
+    probe_uniforms_ = device.create_buffer({uint64_t(kProbeBatch) * 12 * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+    probe_frame_ = device.create_buffer({sizeof(FrameLightBlock), gpu::BufferUsage::Uniform});
+  }
+  if (!probe_face_.id || !probe_face_depth_.id || !probe_atlas_.id || !probe_uniforms_.id || !probe_frame_.id) return;
+
+  const int k = std::min({std::clamp(p.per_frame, 1, kProbeBatch), total - probe_next_});
+  const auto& faces = gfx::cube_faces();
+  auto face_camera = [&](const DVec3& eye, size_t f) {
+    Camera c;
+    c.eye = eye;
+    c.target = eye + DVec3{faces[f].dir[0], faces[f].dir[1], faces[f].dir[2]};
+    c.up = {float(faces[f].up[0]), float(faces[f].up[1]), float(faces[f].up[2])};
+    c.fov_y = kPi / 2;
+    c.near_plane = 0.05f;
+    c.view_aspect = 1;
+    return c;
+  };
+  // 유니폼: 프로브 j, 면 f마다 하늘 칸 하나 + 옮기기 칸 하나
+  std::vector<uint8_t> staging(size_t(k) * 12 * gpu::kUniformAlign, 0);
+  for (int j = 0; j < k; ++j) {
+    const gfx::V3 pp = gfx::probe_position(probe_grid_, probe_next_ + j);
+    const DVec3 eye{pp[0], pp[1], pp[2]};
+    for (size_t f = 0; f < 6; ++f) {
+      const Camera c = face_camera(eye, f);
+      const std::vector<uint8_t> sb = sky_uniform_bytes(s, inverse(c.view_proj(1)), {0, 0, float(F), float(F)}, eye, false);
+      const size_t at = (size_t(j) * 6 + f) * 2 * gpu::kUniformAlign;
+      std::memcpy(staging.data() + at, sb.data(), sb.size());
+      PostUniforms pu;
+      pu.rect = {float(f * F), float(uint32_t(j) * F), float(F), float(F)};
+      std::memcpy(staging.data() + at + gpu::kUniformAlign, &pu, sizeof pu);
+    }
+  }
+  device.write_buffer(probe_uniforms_, 0, staging);
+
+  auto pass1 = [&](gpu::TextureHandle target, gpu::PipelineHandle pipe, uint32_t off, gpu::TextureHandle t1,
+                   gpu::TextureHandle t3, bool load, const gpu::Rect* clip, const char* label) {
+    gpu::Draw d;
+    d.pipeline = pipe;
+    d.count = 3;
+    d.uniforms = probe_uniforms_;
+    d.uniform_offset = off;
+    d.texture = t1;
+    d.more[0] = t3;
+    if (clip) {
+      d.clip = true;
+      d.clip_rect = *clip;
+    }
+    gpu::PassDesc pass;
+    pass.color = target;
+    pass.load = load;
+    pass.label = label;
+    device.render(pass, std::span<const gpu::Draw>(&d, 1));
+  };
+  const ExtraDraws& extra = in.probe_extra ? in.probe_extra : in.extra;
+  for (int j = 0; j < k; ++j) {
+    const gfx::V3 pp = gfx::probe_position(probe_grid_, probe_next_ + j);
+    const DVec3 eye{pp[0], pp[1], pp[2]};
+    // 이 프로브에서 본 광원·그림자 블록: 광원은 프로브 상대로, 그림자는 본 카메라의 가장 넓은 단계만 쓴다
+    FrameLightBlock pb = block_;
+    const std::array<double, 3> e3{eye.x, eye.y, eye.z};
+    for (size_t i = 0; i < pick_.size(); ++i) pb.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
+    pb.probe0[3] = 0;  // 굽는 동안에는 프로브를 읽지 않는다 (한 번 튕긴 빛)
+    const int cc = std::clamp(int(pb.info[1] + 0.5f), 0, 4);
+    if (cc > 0) {
+      const Mat4 shift = Mat4::translation(to_float(eye - in.camera.eye));
+      for (int c = 0; c < cc; ++c) pb.cascades[c] = pb.cascades[c] * shift;
+      for (int c = 0; c + 1 < cc; ++c) pb.splits[c] = -1;
+      pb.splits[cc - 1] = 1e9f;
+    }
+    device.write_buffer(probe_frame_, 0, gpu::as_bytes(pb));
+    SceneLighting pl = light;
+    pl.frame = probe_frame_;
+    pl.probes = no_shadow_;
+    for (size_t f = 0; f < 6; ++f) {
+      const Camera c = face_camera(eye, f);
+      const uint32_t off = uint32_t((size_t(j) * 6 + f) * 2) * gpu::kUniformAlign;
+      pass1(probe_face_, sky_, off, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, false, nullptr,
+            "prism.render/probes");
+      CityDrawOptions co;
+      co.mode = 0;
+      co.city = in.city;
+      co.lod = in.city_lod;
+      co.target = DrawTarget::HdrPbr;
+      co.light = pl;
+      co.load = true;
+      city.draw(device, probe_face_, probe_face_depth_, F, F, c, co);
+      if (extra) {
+        const std::vector<gpu::Draw> nodes = extra(c, 1.0f, DrawTarget::HdrPbr, pl);
+        if (!nodes.empty()) {
+          gpu::PassDesc pass;
+          pass.color = probe_face_;
+          pass.depth = probe_face_depth_;
+          pass.load = true;
+          pass.load_depth = true;
+          pass.label = "prism.render/probes";
+          device.render(pass, nodes);
+        }
+      }
+      const gpu::Rect clip{int32_t(f * F), int32_t(uint32_t(j) * F), F, F};
+      pass1(probe_atlas_, copy_, off + gpu::kUniformAlign, probe_face_, {}, true, &clip, "prism.render/probes");
+    }
+  }
+  // 아틀라스를 읽어 SH로 줄인다 (웹은 나중에 부른다: 앞 굽기가 바뀌었으면 버린다)
+  const std::weak_ptr<ProbeBake> weak = probe_bake_;
+  const int first = probe_next_;
+  device.read_texture(probe_atlas_, [weak, first, k](bool ok, std::span<const uint8_t> px) {
+    const std::shared_ptr<ProbeBake> b = weak.lock();
+    if (!b) return;
+    const size_t fs = size_t(gfx::kProbeFaceSize), aw = 6 * fs;
+    if (!ok || px.size() < aw * size_t(kProbeBatch) * fs * 8) {
+      b->failed = true;
+      b->received += k;
+      return;
+    }
+    std::vector<float> rgb(6 * fs * fs * 3);
+    for (int j = 0; j < k; ++j) {
+      for (size_t f = 0; f < 6; ++f)
+        for (size_t y = 0; y < fs; ++y)
+          for (size_t x = 0; x < fs; ++x) {
+            const size_t src = ((size_t(j) * fs + y) * aw + f * fs + x) * 8;
+            for (size_t ch = 0; ch < 3; ++ch) {
+              uint16_t h;
+              std::memcpy(&h, px.data() + src + ch * 2, 2);
+              const float v = gpu::from_half(h);
+              rgb[((f * fs + y) * fs + x) * 3 + ch] = std::isfinite(v) ? std::max(v, 0.0f) : 0.0f;
+            }
+          }
+      const size_t at = size_t(first + j);
+      if (at < b->sh.size()) b->sh[at] = gfx::cube_irradiance_sh(rgb, int(fs));
+    }
+    b->received += k;
+  });
+  probe_next_ += k;
+  info_.probes_baked = std::min(probe_bake_->received, total);
 }
 
 }  // namespace prism::scene

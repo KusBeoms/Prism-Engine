@@ -11,6 +11,7 @@
 
 #include "editor_impl.hpp"
 #include "prism/editor/post_volumes.hpp"
+#include "prism/editor/probe_volumes.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/sky.hpp"
 
@@ -236,6 +237,36 @@ constexpr const char* kSettingsProps = R"J(
 }  // namespace
 
 // 한 점에서 먹는 후처리 구역과 섞은 값
+// 프로브 GI (186): 켜진 볼륨, 그리기가 굽는 상태
+static Json probe_json(Editor& E) {
+  const auto& v = E.view();
+  Json r = Json::object();
+  const std::vector<ProbeVolume> all = probe_volumes(E.scene());
+  r.set("volumes", double(all.size()));
+  if (all.empty()) {
+    r.set("active", Json());
+  } else {
+    const ProbeVolume& pv = all.front();
+    const gfx::ProbeGrid g = probe_grid(pv);
+    Json a = Json::object();
+    a.set("id", double(pv.id));
+    const Node* pn = E.scene().get(pv.id);
+    a.set("name", pn ? pn->name : std::string());
+    a.set("counts", Json::numbers(g.counts.begin(), g.counts.end()));
+    a.set("origin", Json::numbers(g.origin.begin(), g.origin.end()));
+    a.set("spacing", Json::numbers(g.spacing.begin(), g.spacing.end()));
+    a.set("probes", double(gfx::probe_total(g)));
+    r.set("active", std::move(a));
+  }
+  r.set("total", double(v.probes_total));
+  r.set("baked", double(v.probes_baked));
+  r.set("ready", v.probes_active);
+  r.set("bakes", double(v.probe_bakes));
+  r.set("bake_ms", r3(v.probe_bake_ms));
+  r.set("request", double(E.probe_bake_request));
+  return r;
+}
+
 static Json post_json(Editor& E, DVec3 p) {
   const auto vols = post_volumes(E.scene());
   const PostBlend b = blend_post_volumes(E.render_settings(), vols, p);
@@ -420,6 +451,8 @@ void Editor::Impl::register_render_commands() {
         r.set("sky", std::move(sky));
         // 후처리 구역 (221): 지금 카메라 자리에서 먹는 구역과 섞인 색 보정 값
         r.set("post", post_json(E, E.view_eye));
+        // 프로브 GI (186)
+        r.set("probes", probe_json(E));
         r.set("quality", E.render_quality().name);
         r.set("settings", settings_json(E.render_settings()));
         r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));
@@ -437,6 +470,18 @@ void Editor::Impl::register_render_commands() {
         r.set("point", Json::numbers(std::begin(pt), std::end(pt)));
         return ok(std::move(r));
       });
+
+  def("probe.bake", "프로브 볼륨을 다시 굽는다 (장면을 고친 뒤 튕긴 빛·가림을 맞출 때). 그리기가 프레임마다 몇 개씩 굽고, "
+      "다 구우면 probe.info의 ready가 참, bakes가 하나 는다",
+      R"J({"type":"object","title":"프로브 다시 굽기","x-group":"render","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        ++E.probe_bake_request;
+        return ok(probe_json(E));
+      });
+
+  def("probe.info", "프로브 볼륨 상태: 켜진 볼륨 수, 쓰는 볼륨(격자 첫 점·수·간격), 굽는 프로브 수와 받은 수, 셰이더가 쓰는지(ready), 다 구운 횟수·시간",
+      R"J({"type":"object","title":"프로브 상태","x-readonly":true,"x-group":"render","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) { return ok(probe_json(E)); });
 
   def("perf.gpu", "패스 이름마다 GPU 시간(ms, 부드럽게 한 값). 장치가 못 재면 supported가 거짓",
       R"J({"type":"object","title":"GPU 패스 시간","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
