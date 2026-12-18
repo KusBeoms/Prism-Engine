@@ -94,6 +94,7 @@ Editor::~Editor() {
   kernel_.set_router(nullptr);
   kernel_.commands().remove_plugin("prism.anim");
   kernel_.commands().remove_plugin("prism.audio");
+  kernel_.commands().remove_plugin("prism.nav");
   kernel_.commands().remove_plugin("prism.editor");
 }
 
@@ -605,6 +606,9 @@ const Json& Editor::settings_schema() {
       "snap_points": {"type": "boolean", "default": false, "title": "다른 물체의 점·모서리·면에 붙이기"},
       "show_colliders": {"type": "boolean", "default": false, "title": "충돌체 선 보이기 (몸체 종류마다 색)"},
       "show_sounds": {"type": "boolean", "default": false, "title": "모든 소리의 범위 보이기 (끄면 고른 소리만)"},
+      "show_nav": {"type": "boolean", "default": false, "title": "걸을 수 있는 곳 색으로 보이기"},
+      "show_lanes": {"type": "boolean", "default": false, "title": "차로 연결 보이기"},
+      "nav_lane_edit": {"type": "boolean", "default": false, "title": "3D 뷰에서 차로 고치기 (누르면 끄고 켜기, 노드에서 노드로 끌면 더하기)"},
       "snap_city": {"type": "boolean", "default": false, "title": "끌어 옮길 때 도로에 붙이기"},
       "city_snap_mode": {"type": "string", "enum": ["any", "center", "lane", "edge", "walk"], "default": "any", "title": "도로 붙이기 방식"},
       "city_road_profile": {"type": "string", "enum": ["2lane", "4lane", "oneway", "alley"], "default": "2lane", "title": "새 도로 단면"},

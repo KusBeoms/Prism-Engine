@@ -288,6 +288,25 @@ void Editor::Impl::register_builtin_components() {
       "autoplay":{"type":"boolean","default":false,"title":"플레이할 때 저절로 재생"},
       "enabled":{"type":"boolean","default":true,"title":"켬"}
     }})J");
+  add("navigation", "길 찾기", "걸을 수 있는 곳(300·301)·차로(302)·군중(303) 설정. nav.set·nav.lanes.*로 고친다. "
+      "칸 크기·에이전트 반지름·높이·오를 수 있는 기울기·계단 높이, 만들 범위(가운데·한 변), 끈 차로와 더한 차로", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "use_city":{"type":"boolean","default":true,"title":"도시 땅·도로·건물 쓰기"},
+      "center":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2,"default":[0,0],"title":"범위 가운데 (x, z)"},
+      "size":{"type":"number","minimum":8,"maximum":2048,"default":128,"title":"범위 한 변(m)","x-unit":"length"},
+      "cell":{"type":"number","minimum":0.1,"maximum":4,"default":0.5,"title":"칸 크기(m)","x-unit":"length"},
+      "agent_radius":{"type":"number","minimum":0,"maximum":5,"default":0.35,"title":"사람 반지름(m)","x-unit":"length"},
+      "agent_height":{"type":"number","minimum":0.2,"maximum":10,"default":1.8,"title":"사람 키(m)","x-unit":"length"},
+      "max_slope":{"type":"number","minimum":0,"maximum":10,"default":0.6,"title":"오를 수 있는 기울기(높이/거리)"},
+      "max_step":{"type":"number","minimum":0,"maximum":5,"default":0.35,"title":"넘는 턱 높이(m)","x-unit":"length"},
+      "lanes_off":{"type":"array","maxItems":20000,"items":{"type":"string","maxLength":64},"default":[],"title":"끈 차로","x-hidden":true},
+      "lanes_add":{"type":"array","maxItems":5000,"default":[],"title":"더한 차로","x-hidden":true,
+        "items":{"type":"object","additionalProperties":false,"required":["a","b"],
+          "properties":{"a":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
+                        "b":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
+                        "two_way":{"type":"boolean","default":false}}}}
+    }})J");
   add("lod", "LOD 단계", "카메라가 멀어지면 줄인 메시로 바꿔 그린다. 단계마다 남길 삼각형 비율과 바꾸기 시작할 거리", R"J({
     "type":"object","additionalProperties":false,
     "properties":{
@@ -1487,6 +1506,7 @@ void Editor::Impl::register_commands() {
   register_physics_commands();
   register_anim_commands();
   register_audio_commands();
+  register_nav_commands();
   register_render_commands();
   register_material_commands();
   register_light_commands();

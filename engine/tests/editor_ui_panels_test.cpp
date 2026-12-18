@@ -501,3 +501,23 @@ TEST_CASE("소리 패널 (343·344): 보기 메뉴에 있고, 소리를 놓고 �
   CHECK(std::string(f.ui->tr("소리 놓기")) == "Place sound");
   CHECK(std::string(f.ui->tr("소리")) == "Sound");
 }
+
+TEST_CASE("길 찾기·군중 패널 (300–303): 보기 메뉴에 있고, 범위를 만들고 돌려 보는 동안 그려지며, 영어로도 나온다") {
+  prism::test::UiFixture f;
+  CHECK(f.ui->panel("nav") != nullptr);
+  f.ui->show_panel("nav", true);
+  f.run("city.new", R"({"from":"empty","size":200})");
+  f.run("city.road.add", R"({"pts":[[-90,0],[90,0]],"profile":"2lane"})");
+  f.frame();
+  f.run("nav.set", R"({"center":[0,0],"size":64})");
+  f.run("settings.set", R"({"show_nav":true,"show_lanes":true})");
+  f.run("nav.sim.start", R"({"people":5,"cars":2})");
+  for (int i = 0; i < 4; ++i) f.frame();
+  CHECK(f.run("nav.info")["sim"].flag("running", false));
+  CHECK(f.run("nav.info")["lanes"].num("edges", 0) > 0);
+  f.run("nav.sim.stop");
+  f.run("settings.set", R"({"language":"en"})");
+  f.frame();
+  CHECK(std::string(f.ui->tr("걸을 수 있는 곳 보이기")) == "Show walkable area");
+  CHECK(std::string(f.ui->tr("길 찾기·군중")) == "Navigation & crowds");
+}

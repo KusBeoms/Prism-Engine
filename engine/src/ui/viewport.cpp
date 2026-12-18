@@ -1266,6 +1266,8 @@ void Viewport::handle_mouse(bool hovered) {
     sound_hover_ = hovered && !light_hover_ && !collider_hover_ ? sound_hit(m) : 0;
     bone_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ ? bone_hit(m) : 0;
     gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ ? gizmo_hit(m) : kNone;
+    if (hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ && gizmo_hover_ == kNone) lane_hit(m);
+    else lane_node_hover_ = lane_edge_hover_ = -1;
   }
 
   // Shift+오른쪽 클릭: 3D 커서를 표면에 놓는다
@@ -1319,6 +1321,10 @@ void Viewport::handle_mouse(bool hovered) {
     }
     if (bone_hover_) {
       bone_begin(bone_hover_);
+      return;
+    }
+    if (lane_node_hover_ >= 0 || lane_edge_hover_ >= 0) {
+      lane_begin(m);
       return;
     }
     if (gizmo_hover_ != kNone) {
@@ -1396,6 +1402,14 @@ void Viewport::handle_mouse(bool hovered) {
     if (drag_ == Drag::Bone && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
       bone_end(true);
       rmb_used_ = true;
+    }
+  }
+  if (drag_ == Drag::Lane) {
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      lane_end(m, true);
+      rmb_used_ = true;
+    } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      lane_end(m, false);
     }
   }
   if (drag_ == Drag::Sound) {
@@ -1490,6 +1504,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   ed_.view_eye = camera_.eye();
   ed_.view_right = camera_.right();
   ed_.audio_tick();  // 듣는 자리 = 카메라
+  ed_.nav_tick(double(ImGui::GetIO().DeltaTime));  // 길 찾기 칸·군중 미리보기
   if (!person_driving) handle_mouse(hovered);
   draw_overlays();
   draw_play_bar();
@@ -1677,6 +1692,7 @@ void Viewport::draw_overlays() {
     volume_draw(dl);
     collider_draw(dl);
     sound_draw(dl);
+    nav_draw(dl);
     bone_draw(dl);
   }
 
