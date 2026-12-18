@@ -231,6 +231,7 @@ private:
   void draw_assets();
   void draw_material();  // editor_ui_material.cpp
   void draw_light();     // editor_ui_light.cpp
+  void draw_physics();   // editor_ui_physics.cpp
   void draw_perf();
   void draw_perf_memory();
   void draw_perf_flythrough();
@@ -319,6 +320,7 @@ private:
   void sun_dial(double elevation, double azimuth);
   ImVec2 dial_center_{0, 0};
   float dial_radius_ = 0;
+  bool physics_editing_ = false;  // 물리 패널에서 값을 끄는 중 (기록 하나)
   bool light_editing_ = false;  // 광원 패널에서 값을 끄는 중 (기록 하나)
   // 성능·셰이더
   std::vector<std::string> overlay_lines_;

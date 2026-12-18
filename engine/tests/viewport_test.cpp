@@ -749,6 +749,36 @@ TEST_CASE("3D 뷰 광원 손잡이: 범위 점·원뿔 점·방향 화살표를 
   CHECK(!f.vp->light_handle_screen(2).has_value());
 }
 
+TEST_CASE("3D 뷰 충돌체 손잡이: 충돌체 보기를 켜면 상자 면 손잡이가 생기고, 끌면 크기가 바뀌고, 한 번 되돌리면 돌아온다") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0);
+  f.select(a);
+  f.frame();
+  // 충돌체 보기를 끄면 손잡이가 없다
+  CHECK(!f.vp->collider_handle_screen(1).has_value());
+  f.run("settings.set", R"({"show_colliders":true})");
+  f.frame();
+  for (int h = 1; h <= 6; ++h) CHECK(f.vp->collider_handle_screen(h).has_value());
+  CHECK(!f.vp->collider_handle_screen(7).has_value());  // 상자에는 반지름 손잡이가 없다
+  // +X 면을 바깥으로 끌면 X 크기가 커지고 반대 면은 그대로
+  const ImVec2 h = *f.vp->collider_handle_screen(1);
+  const ImVec2 c = f.screen({0, 0.5, 0});
+  f.drag(h.x, h.y, h.x + (h.x - c.x) * 1.0f, h.y);
+  const auto col = f.ed.scene().get(a)->components["collider"];
+  CHECK(col.is_obj());
+  const double sx = col["size"][0].as_num();
+  CHECK(sx > 1.3);
+  CHECK(near(col["center"][0].as_num() - sx / 2, -0.5, 0.06));
+  CHECK(f.ed.undo());
+  CHECK(!f.ed.scene().get(a)->components.has("collider"));
+  f.idle();
+  // 물리를 돌리는 중에는 손잡이가 없다
+  f.run("play.start", R"({"mode":"none"})");
+  f.frame();
+  CHECK(!f.vp->collider_handle_screen(1).has_value());
+  f.run("play.stop", R"({"keep":"none"})");
+}
+
 TEST_CASE("3D 뷰 월드 셀: 내린 셀의 노드는 고를 수 없고, 원점이 옮겨지면 알리고, 월드 패널이 그려진다") {
   Fixture f;
   const NodeId a = f.box(-1.5, 0.5, 0);

@@ -601,6 +601,7 @@ const Json& Editor::settings_schema() {
       "snap_scale": {"type": "number", "minimum": 0, "maximum": 10, "default": 0.1, "title": "크기 스냅"},
       "snap_surface": {"type": "boolean", "default": false, "title": "끌 때 표면에 놓고 법선으로 세우기"},
       "snap_points": {"type": "boolean", "default": false, "title": "다른 물체의 점·모서리·면에 붙이기"},
+      "show_colliders": {"type": "boolean", "default": false, "title": "충돌체 선 보이기 (몸체 종류마다 색)"},
       "snap_city": {"type": "boolean", "default": false, "title": "끌어 옮길 때 도로에 붙이기"},
       "city_snap_mode": {"type": "string", "enum": ["any", "center", "lane", "edge", "walk"], "default": "any", "title": "도로 붙이기 방식"},
       "city_road_profile": {"type": "string", "enum": ["2lane", "4lane", "oneway", "alley"], "default": "2lane", "title": "새 도로 단면"},

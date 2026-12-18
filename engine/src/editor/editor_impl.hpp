@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "prism/editor/editor.hpp"
+#include "prism/editor/colliders.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/xform.hpp"
@@ -68,6 +69,7 @@ struct Editor::Impl {
   void register_terrain_commands();    // editor_terrain_commands.cpp: 지형 붓·길 깎기·높이 지도 (C3b)
   void register_paint_commands();      // editor_paint_commands.cpp: 칠해 놓기 (C3b 144)
   void register_world_commands();      // editor_world_commands.cpp: 월드 셀·원점·일하는 셀 (C3c)
+  void register_physics_commands();    // editor_physics.cpp: 충돌체 맞추기·물리 상태 (C5-1 315–319)
   void register_play_commands();       // editor_play.cpp: 플레이·멈춤·한 단계·남길 값 (C3d)
   void register_city_commands();       // editor_city_commands.cpp: 도시 편집 (도로·구역·필지·소품·가져오기·손으로 고친 것)
   struct CitySlot {
@@ -147,6 +149,11 @@ struct Editor::PlayData {
   std::vector<city::BuildingBox> buildings;
   uint64_t buildings_rev = ~0ull;
   const void* buildings_model = nullptr;
+  // 물리 (C5-1 318): 씬 몸체·건물 상자로 만든 월드. 씬을 고치면 다시 만들고 속도는 이어 받는다
+  phys::World world;
+  std::vector<NodeBody> world_nodes;  // world.bodies와 같은 순서 (건물은 id 0)
+  bool world_built = false;
+  uint64_t world_rev = ~0ull, world_buildings_rev = ~0ull;
 };
 
 }  // namespace prism::editor
