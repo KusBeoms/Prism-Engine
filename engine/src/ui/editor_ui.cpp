@@ -1,6 +1,7 @@
 // 에디터 화면 (Dear ImGui). editor_ui.hpp 머리말 참고.
 #include "prism/ui/editor_ui.hpp"
 
+#include "prism/editor/anim.hpp"
 #include "prism/editor/expr.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/mesh_io.hpp"
@@ -874,6 +875,7 @@ void EditorUi::draw() {
   pump_log();
   handle_shortcuts();
   ed_.autosave_tick();
+  anim_tick(io.DeltaTime);  // 애니메이션 재생 (패널이 닫혀도 돈다)
 
   draw_menu();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1206,6 +1208,7 @@ void EditorUi::draw_inspector() {
         }
         if (over) help_marker(tr("프리팹 원본과 다르게 바꾼 칸. 오른쪽 클릭으로 원본 값으로 되돌린다"));
         help_marker(f["schema"].str("description"));
+        if (cname == "transform") draw_key_button(info, key);
         ImGui::TableNextColumn();
         const bool mixed = f.flag("mixed", false);
         Json value = mixed ? f["values"][0] : f["value"];
@@ -1835,6 +1838,42 @@ void EditorUi::draw_ai_overlay() {
   const ImVec2 size = ImGui::CalcTextSize(text.c_str());
   dl->AddRectFilled({pos.x - 6, pos.y - 4}, {pos.x + size.x + 6, pos.y + size.y + 4}, IM_COL32(30, 20, 50, 200), 4.0f);
   dl->AddText(pos, col, text.c_str());
+}
+
+// 인스펙터 변형 칸 옆 ◆ (328): 애니메이터 아래 관절이면 그 속성 키를 재생 헤드에 찍는다.
+// 그 시각에 키가 있으면 빨간 ◆, 없으면 흐린 ◇.
+void EditorUi::draw_key_button(const Json& info, const std::string& key) {
+  if (key != "position" && key != "rotation" && key != "scale") return;
+  const auto& ids = items(info["ids"]);
+  if (ids.empty()) return;
+  const editor::Scene& sc = ed_.scene();
+  const NodeId id = NodeId(ids[0].as_num());
+  const NodeId root = editor::anim::animator_of(sc, id);
+  if (!root) return;
+  const editor::anim::Animator an = editor::anim::parse(sc.get(root)->components["animator"]);
+  const editor::anim::KeyTarget kt = editor::anim::key_target(an);
+  bool has = false;
+  if (kt.clip >= 0 && size_t(kt.clip) < an.clips.size())
+    if (auto prop = editor::anim::prop_of(key))
+      if (const auto* ch = an.clips[size_t(kt.clip)].find(editor::anim::path_of(sc, root, id), *prop))
+        for (const auto& k : ch->keys) has = has || std::abs(k.t - kt.t) < 1e-4;
+  ImGui::SameLine();
+  ImGui::PushID(("key_" + key).c_str());
+  ImGui::PushStyleColor(ImGuiCol_Text, has ? kRed : kDim);
+  const bool press = ImGui::SmallButton(has ? "\xE2\x97\x86" : "\xE2\x97\x87");
+  ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+    ImGui::SetTooltip("%s", tr("재생 헤드 자리에 이 속성 키를 찍는다"));
+  if (press) {
+    Json a = Json::object();
+    a.set("id", double(root));
+    a.set("nodes", info["ids"]);
+    Json props = Json::array();
+    props.push(key);
+    a.set("props", std::move(props));
+    run("anim.key.set", a);
+  }
+  ImGui::PopID();
 }
 
 }  // namespace prism::ui

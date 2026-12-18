@@ -146,7 +146,7 @@ private:
     xf::Affine parent;  // 부모 월드 변형
     xf::Trs trs;        // 처음 지역 값
   };
-  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider };
+  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider, Bone };
   enum Handle { kNone = 0, kAxisX, kAxisY, kAxisZ, kPlaneX, kPlaneY, kPlaneZ, kCenter, kViewRing };
 
   void register_commands();
@@ -234,6 +234,16 @@ private:
   DVec3 collider_center0_, collider_size0_;
   double collider_radius0_ = 0.5;
   std::string collider_shape0_;
+  // 뼈대 (viewport_anim.cpp)
+  NodeId bone_root() const;
+  bool bone_ik_on(NodeId root) const;
+  NodeId bone_hit(ImVec2 m) const;
+  void bone_begin(NodeId id);
+  void bone_drag(ImVec2 m);
+  void bone_end(bool cancel);
+  void bone_draw(ImDrawList* dl);
+  NodeId bone_node_ = 0, bone_root_ = 0, bone_hover_ = 0;
+  DVec3 bone_plane_{0, 0, 0};
   // 도시 편집 (viewport_city.cpp)
   void city_mouse(bool hovered);
   bool city_key(const std::string& key);

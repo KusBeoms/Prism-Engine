@@ -15,6 +15,7 @@
 #include "texture_cache.hpp"
 #include "prism/editor/decal.hpp"
 #include "prism/editor/editor.hpp"
+#include "prism/editor/geometry.hpp"
 #include "prism/gpu/device.hpp"
 
 namespace prism::viewer {
@@ -82,6 +83,14 @@ private:
     double radius = 0;
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
+  Shape build_shape(gpu::Device& device, const editor::Primitive& p);
+  const Shape* skin_shape(gpu::Device& device, const editor::Scene& scene, editor::NodeId id);
+  struct SkinSlot {
+    Shape shape;
+    uint64_t revision = ~0ull;
+    uintptr_t scene = 0;
+  };
+  std::map<editor::NodeId, SkinSlot> skins_;
   struct Decal {
     gpu::BufferHandle vertices;
     uint32_t count = 0;

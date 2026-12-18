@@ -986,3 +986,46 @@ TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 �
   f.key(ImGuiKey_Escape);
   CHECK(!f.ed.playing());
 }
+
+TEST_CASE("3D 뷰 뼈대: 관절 점을 누르면 고르고, IK를 켜고 손 끝 점을 끌면 팔꿈치까지 굽고, 한 번 되돌리면 돌아온다 (486)") {
+  Fixture f;
+  auto make = [&](const std::string& args) { return NodeId(f.run("scene.create", args)["id"].as_num()); };
+  auto idj = [](NodeId id) { return std::to_string(id); };
+  const NodeId body = make(R"({"name":"몸","shape":"empty"})");
+  const NodeId arm = make(R"({"name":"팔","shape":"empty","position":[0,2,0],"parent":)" + idj(body) + "}");
+  const NodeId fore = make(R"({"name":"아래팔","shape":"empty","position":[1.2,0,0],"parent":)" + idj(arm) + "}");
+  const NodeId hand = make(R"({"name":"손","shape":"empty","position":[0,-1.2,0],"parent":)" + idj(fore) + "}");
+  f.run("anim.setup", "{\"id\":" + idj(body) + "}");
+  f.select(body);
+  f.frame();
+  f.idle(3);
+  // 고르지 않은 관절 점을 누르면 그 관절을 고른다
+  const DVec3 hw0 = prism::editor::node_world(f.ed.scene(), hand).t;
+  const ImVec2 hs = f.screen(hw0);
+  f.click(hs.x, hs.y);
+  CHECK_EQ(f.ed.selection().size(), size_t(1));
+  CHECK(f.ed.selection().front() == hand);
+  f.idle();
+  // IK 켜고 손 끝을 끌면 손이 따라가고 팔·아래팔이 돈다
+  f.run("anim.set", "{\"id\":" + idj(body) + ",\"ik\":true}");
+  f.frame();
+  const DVec3 arm_rot0 = f.rot(arm);
+  const ImVec2 hs2 = f.screen(hw0);
+  f.drag(hs2.x, hs2.y, hs2.x - 40.0f, hs2.y - 30.0f);
+  const DVec3 hw1 = prism::editor::node_world(f.ed.scene(), hand).t;
+  CHECK(prism::xf::length(hw1 - hw0) > 0.2);
+  CHECK(prism::xf::length(f.rot(arm) - arm_rot0) > 1.0);
+  // 손 끝이 끌어 놓은 자리 근처 (화면에서)
+  const ImVec2 now = f.screen(hw1);
+  CHECK(std::abs(now.x - (hs2.x - 40.0f)) < 6.0f);
+  CHECK(std::abs(now.y - (hs2.y - 30.0f)) < 6.0f);
+  CHECK(f.ed.undo());
+  CHECK(prism::xf::length(prism::editor::node_world(f.ed.scene(), hand).t - hw0) < 1e-6);
+  CHECK(prism::xf::length(f.rot(arm) - arm_rot0) < 1e-6);
+  // IK가 꺼져 있으면 고른 손 끝은 기즈모가 잡는다 (점이 이기지 않는다)
+  f.idle();
+  f.run("anim.set", "{\"id\":" + idj(body) + ",\"ik\":false}");
+  f.frame();
+  f.drag(hs2.x, hs2.y, hs2.x - 40.0f, hs2.y - 30.0f);
+  CHECK(prism::xf::length(f.rot(arm) - arm_rot0) < 1e-6);
+}

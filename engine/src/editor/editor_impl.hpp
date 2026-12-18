@@ -52,7 +52,7 @@ struct Editor::Impl {
   bool create_scene(const std::string& name);
   bool remove_scene(const std::string& name);
 
-  void def(const char* name, const char* description, const char* schema, Fn fn);
+  void def(const char* name, const char* description, const char* schema, Fn fn, const char* plugin = "prism.editor");
   void register_builtin_components();
   void register_commands();
   void register_transform_commands();  // editor_transform_commands.cpp: 고르기 넓히기, 변형, 피벗, 바닥
@@ -69,6 +69,7 @@ struct Editor::Impl {
   void register_terrain_commands();    // editor_terrain_commands.cpp: 지형 붓·길 깎기·높이 지도 (C3b)
   void register_paint_commands();      // editor_paint_commands.cpp: 칠해 놓기 (C3b 144)
   void register_world_commands();      // editor_world_commands.cpp: 월드 셀·원점·일하는 셀 (C3c)
+  void register_anim_commands();       // editor_anim.cpp: prism.anim 플러그인 — 키·클립·타임라인·포즈·IK·내보내기 (C5-1 327–329, 486–491)
   void register_physics_commands();    // editor_physics.cpp: 충돌체 맞추기·물리 상태 (C5-1 315–319)
   void register_play_commands();       // editor_play.cpp: 플레이·멈춤·한 단계·남길 값 (C3d)
   void register_city_commands();       // editor_city_commands.cpp: 도시 편집 (도로·구역·필지·소품·가져오기·손으로 고친 것)
@@ -83,6 +84,7 @@ struct Editor::Impl {
 
   // 배치 규칙 (editor_layout_commands.cpp). 명령이 씬을 바꾼 뒤 같은 기록 칸 안에서 부른다.
   void run_rules();
+  void anim_auto_key();  // editor_anim.cpp: 자동 키가 켜진 애니메이터 아래 노드가 움직이면 키를 찍는다
   bool run_layout(Scene& sc, NodeId id);              // 바꿨으면 참
   bool run_array(Scene& sc, NodeId id, bool force);   // 바꿨으면 참
   bool rules_running = false;

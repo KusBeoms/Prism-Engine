@@ -1262,7 +1262,8 @@ void Viewport::handle_mouse(bool hovered) {
     hovered_ = hovered ? pick_at(m.x, m.y) : 0;
     light_hover_ = hovered ? light_hit(m) : 0;
     collider_hover_ = hovered && !light_hover_ ? collider_hit(m) : 0;
-    gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ ? gizmo_hit(m) : kNone;
+    bone_hover_ = hovered && !light_hover_ && !collider_hover_ ? bone_hit(m) : 0;
+    gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ && !bone_hover_ ? gizmo_hit(m) : kNone;
   }
 
   // Shift+오른쪽 클릭: 3D 커서를 표면에 놓는다
@@ -1308,6 +1309,10 @@ void Viewport::handle_mouse(bool hovered) {
     }
     if (collider_hover_) {
       collider_begin(collider_hover_);
+      return;
+    }
+    if (bone_hover_) {
+      bone_begin(bone_hover_);
       return;
     }
     if (gizmo_hover_ != kNone) {
@@ -1376,6 +1381,14 @@ void Viewport::handle_mouse(bool hovered) {
     else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) light_drag(m);
     if (drag_ == Drag::Light && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
       light_end(true);
+      rmb_used_ = true;
+    }
+  }
+  if (drag_ == Drag::Bone) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) bone_end(false);
+    else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) bone_drag(m);
+    if (drag_ == Drag::Bone && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      bone_end(true);
       rmb_used_ = true;
     }
   }
@@ -1647,6 +1660,7 @@ void Viewport::draw_overlays() {
     light_draw(dl);
     volume_draw(dl);
     collider_draw(dl);
+    bone_draw(dl);
   }
 
   // 기즈모

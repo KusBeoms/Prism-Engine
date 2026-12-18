@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstring>
 
+#include "prism/editor/anim.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
@@ -124,6 +125,11 @@ void NodeRenderer::shutdown(gpu::Device& device) {
     if (s.indices.id) device.destroy_buffer(s.indices);
   }
   shapes_.clear();
+  for (auto& [id, sk] : skins_) {
+    if (sk.shape.vertices.id) device.destroy_buffer(sk.shape.vertices);
+    if (sk.shape.indices.id) device.destroy_buffer(sk.shape.indices);
+  }
+  skins_.clear();
   clear_decals(device);
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
@@ -177,7 +183,27 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
     return shape(device, "box");
   auto it = shapes_.find(name);
   if (it != shapes_.end()) return it->second.vertices.id ? &it->second : nullptr;
-  const editor::Primitive& p = lod ? editor::lod_primitive(base, ratio) : editor::primitive(name);
+  auto& slot = shapes_[name] = build_shape(device, lod ? editor::lod_primitive(base, ratio) : editor::primitive(name));
+  return slot.vertices.id ? &slot : nullptr;
+}
+
+// 뼈대 메시(486): 씬이 바뀔 때마다 지금 포즈로 CPU에서 굽는다 (노드마다 하나)
+const NodeRenderer::Shape* NodeRenderer::skin_shape(gpu::Device& device, const editor::Scene& scene, editor::NodeId id) {
+  SkinSlot& slot = skins_[id];
+  const uintptr_t who = reinterpret_cast<uintptr_t>(&scene);
+  if (slot.revision != scene.revision() || slot.scene != who) {
+    if (slot.shape.vertices.id) device.destroy_buffer(slot.shape.vertices);
+    if (slot.shape.indices.id) device.destroy_buffer(slot.shape.indices);
+    slot.shape = {};
+    slot.revision = scene.revision();
+    slot.scene = who;
+    editor::MeshData m;
+    if (editor::anim::skinned_mesh(scene, id, &m)) slot.shape = build_shape(device, editor::mesh_primitive(m));
+  }
+  return slot.shape.vertices.id ? &slot.shape : nullptr;
+}
+
+NodeRenderer::Shape NodeRenderer::build_shape(gpu::Device& device, const editor::Primitive& p) {
   std::vector<NodeVertex> v;
   v.reserve(p.positions.size());
   for (size_t i = 0; i < p.positions.size(); ++i) {
@@ -212,8 +238,7 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
       s.indices = device.create_buffer({idx.size() * 4, gpu::BufferUsage::Index}, gpu::as_bytes(std::span<const uint32_t>(idx)));
     }
   }
-  auto& slot = shapes_[name] = s;
-  return slot.vertices.id ? &slot : nullptr;
+  return s;
 }
 
 size_t NodeRenderer::mesh_count() const {
@@ -250,7 +275,9 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
       level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
       if (level > 0) name = editor::lod_shape_name(name, ratio);
     }
-    const Shape* s = shape(device, name);
+    const bool skinned = level == 0 && node.components["skin"].is_obj();
+    const Shape* s = skinned ? skin_shape(device, scene, id) : nullptr;
+    if (!s) s = shape(device, name);
     if (!s) continue;
     if (node.components["mesh"].is_obj()) ++lod_draws_[size_t(std::min(level, 4))];
     Mat4 local = Mat4::identity();
@@ -307,7 +334,9 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
       if (level > 0) name = editor::lod_shape_name(name, ratio);
     }
-    const Shape* s = shape(device, name);
+    const bool skinned = level == 0 && node.components["skin"].is_obj();
+    const Shape* s = skinned ? skin_shape(device, scene, id) : nullptr;
+    if (!s) s = shape(device, name);
     if (!s) continue;
     // 컬링 (429): 메시 노드만 (광원·카메라 표시는 늘 그린다)
     Vec4 cull_tint{0, 0, 0, 0};

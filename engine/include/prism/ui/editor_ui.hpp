@@ -123,6 +123,15 @@ public:
   // 화면 말: 설정 language가 en이면 영어 (명령 이름은 그대로)
   const char* tr(const char* ko) const;
 
+  // --- 애니메이션 패널 (editor_ui_anim.cpp) ---
+  // 패널이 다루는 애니메이터: 고른 노드를 품은 것, 없으면 마지막에 다룬 것
+  NodeId anim_root() const;
+  bool anim_playing() const { return anim_playing_; }
+  void set_anim_playing(bool on) { anim_playing_ = on; }
+  // 지난 프레임에 그린 클립 목록 줄 가운데, 타임라인 보기의 트랙 줄에서 시각 t 자리 (시험·끌어 놓기용)
+  std::optional<ImVec2> anim_clip_screen(int clip) const;
+  std::optional<ImVec2> anim_track_screen(int track, double t) const;
+
   // --- 아웃라이너 (editor_ui_outliner.cpp) ---
   // 찾기: 이름, t:종류, tag:태그, mat:재질 (scene.find와 같은 말)
   void set_outliner_query(std::string query);
@@ -232,6 +241,9 @@ private:
   void draw_material();  // editor_ui_material.cpp
   void draw_light();     // editor_ui_light.cpp
   void draw_physics();   // editor_ui_physics.cpp
+  void draw_anim();      // editor_ui_anim.cpp
+  void draw_key_button(const Json& info, const std::string& key);
+  void anim_tick(float dt);
   void draw_perf();
   void draw_perf_memory();
   void draw_perf_flythrough();
@@ -321,6 +333,17 @@ private:
   ImVec2 dial_center_{0, 0};
   float dial_radius_ = 0;
   bool physics_editing_ = false;  // 물리 패널에서 값을 끄는 중 (기록 하나)
+  // 애니메이션 패널
+  bool anim_playing_ = false;
+  NodeId anim_last_root_ = 0;
+  float anim_px_per_s_ = 80.0f;
+  int anim_drag_track_ = -1, anim_drag_index_ = -1;
+  float anim_drag_x0_ = 0;
+  double anim_drag_start0_ = 0;
+  int anim_rename_clip_ = -1;
+  std::string anim_rename_;
+  std::vector<ImVec2> anim_clip_pos_;
+  float anim_x0_ = 0, anim_rows_y_ = -1;
   bool light_editing_ = false;  // 광원 패널에서 값을 끄는 중 (기록 하나)
   // 성능·셰이더
   std::vector<std::string> overlay_lines_;

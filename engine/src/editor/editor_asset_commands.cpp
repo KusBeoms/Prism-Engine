@@ -7,6 +7,7 @@
 #include <set>
 
 #include "editor_impl.hpp"
+#include "prism/editor/anim.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/mesh_io.hpp"
@@ -175,6 +176,17 @@ void Editor::Impl::register_asset_commands() {
           comps.set("transform", schema_defaults(E.component_types_.at("transform").schema));
           top = under = sc.create(stem.empty() ? "가져온 모델" : stem, parent, std::move(comps));
         }
+        // 뼈대·동작은 이름 경로로 노드를 가리키므로 형제끼리 같은 이름이면 뒤에 번호를 붙인다
+        if (!res.skins.empty() || !res.clips.empty()) {
+          std::map<std::pair<int, std::string>, int> seen;
+          for (ImportedNode& in : res.nodes) {
+            if (in.name.empty()) in.name = stem.empty() ? "노드" : stem;
+            for (char& ch : in.name)
+              if (ch == '/') ch = '_';
+            const int k = ++seen[{in.parent, in.name}];
+            if (k > 1) in.name += " " + std::to_string(k);
+          }
+        }
         std::vector<NodeId> made(res.nodes.size(), 0);
         for (size_t i = 0; i < res.nodes.size(); ++i) {
           const ImportedNode& in = res.nodes[i];
@@ -194,6 +206,56 @@ void Editor::Impl::register_asset_commands() {
           if (!top) top = made[i];
         }
         if (!top) return err("만든 노드가 없음");
+        // 뼈대 메시: 뼈 경로·역바인드 행렬 (정점의 뼈 번호·무게는 메시 에셋에)
+        size_t skinned = 0;
+        for (size_t i = 0; i < res.nodes.size(); ++i) {
+          const int si = res.nodes[i].skin;
+          if (si < 0 || size_t(si) >= res.skins.size() || !made[i]) continue;
+          const ImportedSkin& sk = res.skins[size_t(si)];
+          Json skin = Json::object(), joints = Json::array(), ibm = Json::array();
+          int up = 0;
+          for (NodeId x = made[i]; x && x != top; x = sc.get(x)->parent) ++up;
+          for (size_t j = 0; j < sk.joints.size(); ++j) {
+            joints.push(anim::path_of(sc, top, made[size_t(sk.joints[j])]));
+            ibm.push(Json::numbers(sk.inverse_bind[j].begin(), sk.inverse_bind[j].end()));
+          }
+          skin.set("root_up", double(up));
+          skin.set("joints", std::move(joints));
+          skin.set("inverse_bind", std::move(ibm));
+          sc.set_component(made[i], "skin", std::move(skin));
+          ++skinned;
+        }
+        // 동작 클립: 맨 위 노드를 애니메이터로 (지금 자세가 기본자세)
+        if (!res.clips.empty() || skinned) {
+          anim::Animator an;
+          an.rest = anim::capture(sc, top);
+          for (const ImportedClip& ic : res.clips) {
+            anim::Clip c;
+            c.name = ic.name;
+            c.length = ic.length;
+            for (const ImportedChannel& ich : ic.channels) {
+              if (ich.node < 0 || size_t(ich.node) >= made.size() || !made[size_t(ich.node)]) continue;
+              const auto prop = anim::prop_of(ich.prop);
+              if (!prop) continue;
+              anim::Channel ch;
+              ch.path = anim::path_of(sc, top, made[size_t(ich.node)]);
+              ch.prop = *prop;
+              for (size_t k = 0; k < ich.times.size(); ++k) {
+                const auto& v = ich.values[k];
+                anim::Key key;
+                key.t = ich.times[k];
+                key.linear = ich.linear;
+                key.v = *prop == anim::Prop::Rotation ? anim::euler_of(anim::normalize({v[0], v[1], v[2], v[3]})) : DVec3{v[0], v[1], v[2]};
+                if (!ch.keys.empty() && std::abs(ch.keys.back().t - key.t) < 1e-6) ch.keys.back() = key;
+                else ch.keys.push_back(key);
+              }
+              c.channels.push_back(std::move(ch));
+            }
+            an.clips.push_back(std::move(c));
+          }
+          if (an.clips.empty()) an.clips.push_back({"동작 1", 2.0, {}});
+          sc.set_component(top, "animator", anim::to_json(an));
+        }
         if (a["position"].is_arr()) {
           const Node* t = sc.get(top);
           xf::Trs trs = node_trs(*t);
@@ -223,6 +285,8 @@ void Editor::Impl::register_asset_commands() {
         for (NodeId id : made) nodes.push(double(id));
         r.set("nodes", nodes);
         r.set("assets", strings(ids));
+        r.set("skins", double(skinned));
+        r.set("clips", double(res.clips.size()));
         r.set("report", report_json(rp));
         return ok(std::move(r));
       });

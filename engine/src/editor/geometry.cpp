@@ -144,14 +144,8 @@ Primitive make_ramp() {
   return b.done();
 }
 
-// 메시 에셋을 삼각형 목록으로 (재질 색을 정점색으로)
-const Primitive* asset_primitive(std::string_view id) {
-  static std::map<std::string, Primitive, std::less<>> cache;
-  if (auto it = cache.find(id); it != cache.end()) return &it->second;
-  const MeshAsset* a = mesh_store().resolve(id);
-  if (!a) return nullptr;
+Primitive build_mesh_primitive(const MeshData& m) {
   Builder bld;
-  const MeshData& m = a->data;
   for (const MeshData::Sub& s : m.subs) {
     const uint32_t first = uint32_t(bld.p.positions.size());
     const auto col = s.material < m.materials.size() ? m.materials[s.material].color : std::array<float, 3>{0.8f, 0.8f, 0.8f};
@@ -177,7 +171,16 @@ const Primitive* asset_primitive(std::string_view id) {
   }
   Primitive prim = bld.done();
   if (prim.positions.empty()) prim.bounds.add({0, 0, 0});
-  return &cache.emplace(std::string(id), std::move(prim)).first->second;
+  return prim;
+}
+
+// 메시 에셋을 삼각형 목록으로 (재질 색을 정점색으로)
+const Primitive* asset_primitive(std::string_view id) {
+  static std::map<std::string, Primitive, std::less<>> cache;
+  if (auto it = cache.find(id); it != cache.end()) return &it->second;
+  const MeshAsset* a = mesh_store().resolve(id);
+  if (!a) return nullptr;
+  return &cache.emplace(std::string(id), build_mesh_primitive(a->data)).first->second;
 }
 
 // 광원 아이콘: 팔면체
@@ -226,6 +229,8 @@ Json json_of(DVec3 v) {
 }
 
 }  // namespace
+
+Primitive mesh_primitive(const MeshData& m) { return build_mesh_primitive(m); }
 
 uint32_t Primitive::slot_of(size_t vertex) const {
   for (const Slot& s : slots)

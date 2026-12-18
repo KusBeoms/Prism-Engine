@@ -823,6 +823,16 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
           if (!g.accessor(size_t(at.num("COLOR_0", 0)), 3, &c, &tmp) || tmp != np) return fail("glTF 색: " + g.error);
           any_color = true;
         }
+        std::vector<float> jo, we;
+        if (at.has("JOINTS_0") && at.has("WEIGHTS_0")) {
+          if (!g.accessor(size_t(at.num("JOINTS_0", 0)), 4, &jo, &tmp) || tmp != np) return fail("glTF 뼈 번호: " + g.error);
+          if (!g.accessor(size_t(at.num("WEIGHTS_0", 0)), 4, &we, &tmp) || tmp != np) return fail("glTF 뼈 무게: " + g.error);
+        }
+        const bool skin_prim = !jo.empty() || !m.joints.empty();
+        if (skin_prim) {  // 한 메시 안에서 뼈 있는 것과 없는 것이 섞이면 없는 쪽은 무게 0
+          m.joints.resize(m.positions.size());
+          m.weights.resize(m.positions.size());
+        }
         std::vector<uint32_t> tri;
         size_t ni = np;
         if (pr.has("indices")) {
@@ -845,6 +855,17 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
           m.normals.push_back(n.empty() ? V3{0, 0, 0} : V3{n[i * 3], n[i * 3 + 1], n[i * 3 + 2]});
           m.uvs.push_back(uv.empty() ? V2{0, 0} : V2{uv[i * 2], uv[i * 2 + 1]});
           m.colors.push_back(c.empty() ? V3{1, 1, 1} : V3{c[i * 3], c[i * 3 + 1], c[i * 3 + 2]});
+          if (skin_prim) {
+            std::array<uint16_t, 4> jv{0, 0, 0, 0};
+            std::array<float, 4> wv{0, 0, 0, 0};
+            if (!jo.empty())
+              for (size_t k = 0; k < 4; ++k) {
+                jv[k] = uint16_t(std::clamp(jo[i * 4 + k], 0.0f, 65535.0f));
+                wv[k] = we[i * 4 + k];
+              }
+            m.joints.push_back(jv);
+            m.weights.push_back(wv);
+          }
         }
         const int mat = pr.has("material") ? int(pr.num("material", 0)) : -1;
         auto [it, fresh] = mat_slot.emplace(mat, uint32_t(m.materials.size()));
@@ -886,13 +907,14 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
     for (size_t i = 0; i < nodes.size(); ++i)
       if (!children.count(i)) roots.push_back(i);
   }
+  std::vector<int> node_map(nodes.is_arr() ? nodes.size() : 0, -1);  // glTF 노드 → out 노드
   std::vector<std::pair<size_t, int>> stack;
   for (auto it = roots.rbegin(); it != roots.rend(); ++it) stack.push_back({*it, -1});
   size_t guard = 0;
   while (!stack.empty() && guard++ < 1000000) {
     auto [ni, parent] = stack.back();
     stack.pop_back();
-    if (!nodes.is_arr() || ni >= nodes.size()) continue;
+    if (!nodes.is_arr() || ni >= nodes.size() || node_map[ni] >= 0) continue;
     const Json& nj = nodes[ni];
     ImportedNode n;
     n.name = nj.str("name", "노드 " + std::to_string(ni));
@@ -902,12 +924,112 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
       const size_t m = size_t(nj.num("mesh", 0));
       if (m < mesh_map.size()) n.mesh = mesh_map[m];
     }
+    if (nj.has("skin") && n.mesh >= 0) n.skin = int(nj.num("skin", 0));  // glTF 번호, 아래에서 바꾼다
     const int me = int(out->nodes.size());
+    node_map[ni] = me;
     out->nodes.push_back(n);
     if (nj["children"].is_arr())
       for (auto c = nj["children"].arr().rbegin(); c != nj["children"].arr().rend(); ++c)
         if (c->is_num()) stack.push_back({size_t(c->as_num()), me});
   }
+  // 뼈대: 뼈가 모두 가져온 노드 안에 있어야 쓴다
+  std::vector<int> skin_map;
+  if (g.doc["skins"].is_arr())
+    for (size_t si = 0; si < g.doc["skins"].size(); ++si) {
+      const Json& sj = g.doc["skins"][si];
+      ImportedSkin sk;
+      bool all = sj["joints"].is_arr() && sj["joints"].size() > 0;
+      for (const Json& j : sj["joints"].is_arr() ? sj["joints"].arr() : Json::Array{}) {
+        const size_t gi = size_t(j.as_num());
+        if (gi >= node_map.size() || node_map[gi] < 0) {
+          all = false;
+          break;
+        }
+        sk.joints.push_back(node_map[gi]);
+      }
+      std::vector<float> ibm;
+      size_t cnt = 0;
+      if (all && sj.has("inverseBindMatrices") &&
+          (!g.accessor(size_t(sj.num("inverseBindMatrices", 0)), 16, &ibm, &cnt) || cnt < sk.joints.size()))
+        return fail("glTF 역바인드 행렬: " + g.error);
+      for (size_t j = 0; all && j < sk.joints.size(); ++j) {
+        std::array<double, 12> m{1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+        if (!ibm.empty()) {
+          const float* c = ibm.data() + j * 16;  // 열 우선
+          for (int r = 0; r < 3; ++r)
+            for (int k = 0; k < 3; ++k) m[size_t(r * 3 + k)] = double(c[k * 4 + r]);
+          m[9] = c[12];
+          m[10] = c[13];
+          m[11] = c[14];
+        }
+        sk.inverse_bind.push_back(m);
+      }
+      if (!all) {
+        out->report.warnings.push_back(sj.str("name", "뼈대") + ": 장면 밖 뼈가 있어 뼈대를 건너뜀");
+        skin_map.push_back(-1);
+        continue;
+      }
+      skin_map.push_back(int(out->skins.size()));
+      out->skins.push_back(std::move(sk));
+    }
+  for (ImportedNode& n : out->nodes)
+    if (n.skin >= 0) {
+      n.skin = size_t(n.skin) < skin_map.size() ? skin_map[size_t(n.skin)] : -1;
+      if (n.skin >= 0 && n.mesh >= 0 && !out->meshes[size_t(n.mesh)].data.skinned()) n.skin = -1;
+    }
+  // 동작: 위치·회전·크기 채널 (무게(morph) 채널은 건너뜀)
+  if (g.doc["animations"].is_arr())
+    for (size_t ai = 0; ai < g.doc["animations"].size(); ++ai) {
+      const Json& aj = g.doc["animations"][ai];
+      ImportedClip clip;
+      clip.name = aj.str("name", "동작 " + std::to_string(ai + 1));
+      const Json& samplers = aj["samplers"];
+      bool approx = false, morph = false;
+      for (const Json& ch : aj["channels"].is_arr() ? aj["channels"].arr() : Json::Array{}) {
+        const Json& tg = ch["target"];
+        const std::string path = tg.str("path");
+        if (path == "weights") {
+          morph = true;
+          continue;
+        }
+        const size_t gn = size_t(tg.num("node", -1));
+        const size_t sm = size_t(ch.num("sampler", -1));
+        if (gn >= node_map.size() || node_map[gn] < 0 || !samplers.is_arr() || sm >= samplers.size()) continue;
+        ImportedChannel c;
+        c.node = node_map[gn];
+        c.prop = path == "translation" ? "position" : path == "rotation" ? "rotation" : path == "scale" ? "scale" : "";
+        if (c.prop.empty()) continue;
+        const Json& sp = samplers[sm];
+        const std::string interp = sp.str("interpolation", "LINEAR");
+        std::vector<float> in, val;
+        size_t nin = 0, nval = 0;
+        const int comps = c.prop == "rotation" ? 4 : 3;
+        if (!g.accessor(size_t(sp.num("input", 0)), 1, &in, &nin) || !g.accessor(size_t(sp.num("output", 0)), comps, &val, &nval))
+          return fail("glTF 동작: " + g.error);
+        const size_t per = interp == "CUBICSPLINE" ? 3 : 1;  // 3개씩: 들어오는 기울기, 값, 나가는 기울기
+        if (nval < nin * per) continue;
+        if (interp != "LINEAR") approx = true;
+        for (size_t i = 0; i < nin; ++i) {
+          const size_t vi = i * per + (per == 3 ? 1 : 0);
+          std::array<double, 4> v{0, 0, 0, 1};
+          for (int k = 0; k < comps; ++k) v[size_t(k)] = val[vi * size_t(comps) + size_t(k)];
+          if (interp == "STEP" && i > 0) {  // 계단: 바로 앞 값을 바뀌기 직전까지 유지
+            c.times.push_back(std::max(double(in[i]) - 1e-3, c.times.back()));
+            c.values.push_back(c.values.back());
+          }
+          c.times.push_back(in[i]);
+          c.values.push_back(v);
+          clip.length = std::max(clip.length, double(in[i]));
+        }
+        if (!c.times.empty()) clip.channels.push_back(std::move(c));
+      }
+      if (approx) out->report.warnings.push_back(clip.name + ": STEP·CUBICSPLINE 보간을 직선 키로 가깝게 바꿈");
+      if (morph) out->report.warnings.push_back(clip.name + ": 모양 바꾸기(morph) 채널은 건너뜀");
+      if (!clip.channels.empty()) {
+        if (clip.length <= 0) clip.length = 1;
+        out->clips.push_back(std::move(clip));
+      }
+    }
   if (out->nodes.empty())  // 노드가 없으면 메시마다 하나
     for (size_t i = 0; i < out->meshes.size(); ++i) out->nodes.push_back({out->meshes[i].name, -1, {}, int(i)});
   return true;

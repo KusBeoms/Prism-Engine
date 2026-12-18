@@ -34,6 +34,9 @@ std::array<float, 2> box_uv(const DVec3& position, const DVec3& normal);
 // box, sphere, plane, cylinder, cone, stairs, ramp, 그리고 아이콘용 light(팔면체), camera(사각뿔). 없는 이름은 box.
 // "asset:<id>"는 메시 창고의 메시 (아직 없으면 box).
 const Primitive& primitive(std::string_view shape);
+// 메시 데이터를 삼각형 목록으로 (재질 색을 정점색으로). 뼈대 메시를 포즈대로 굽은 뒤 그릴 때 쓴다
+struct MeshData;
+Primitive mesh_primitive(const MeshData& m);
 
 xf::Trs node_trs(const Node& node);
 void set_trs(Json& transform, const xf::Trs& t);
