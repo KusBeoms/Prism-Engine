@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "prism/editor/audio.hpp"
+#include "prism/editor/nav.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
 #include "prism/gfx/render_settings.hpp"
@@ -320,6 +321,16 @@ public:
   // 듣는 자리(view_eye·view_right)로 소리 크기·좌우를 맞춘다
   void audio_tick();
 
+  // --- 길 찾기·차로·군중 (nav.hpp, 명령 nav.*). 3D 뷰가 매 프레임 nav_tick으로 미리보기를 돌린다 ---
+  nav::Runtime& nav() { return *nav_; }
+  const nav::Runtime& nav() const { return *nav_; }
+  // 씬·도시가 바뀌었으면 고친 타일만 다시 만들고(표시를 켰거나 돌려 보는 중일 때) 군중을 dt만큼 움직인다
+  void nav_tick(double dt);
+  // 지금 씬의 길 찾기 설정 노드 (없으면 0)
+  NodeId nav_node();
+  // 칸·차로를 지금 씬·도시에 맞춘다 (force면 모든 타일을 다시 잰다)
+  const nav::BuildStats& nav_refresh(bool force = false);
+
   // --- 설정 ---
   const Json& settings() const { return settings_; }
   static const Json& settings_schema();
@@ -400,6 +411,7 @@ private:
   bool gpu_timing_ = false;
   std::unique_ptr<ShaderLive> shaders_;
   std::unique_ptr<audio::Mixer> audio_ = std::make_unique<audio::Mixer>();
+  std::unique_ptr<nav::Runtime> nav_ = std::make_unique<nav::Runtime>();
   Json settings_;
   std::string settings_path_;
   std::string template_dir_;

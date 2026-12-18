@@ -1065,3 +1065,80 @@ TEST_CASE("3D 뷰 소리 범위 (343): 고른 소리의 원 손잡이를 끌면 
   CHECK(!f.vp->sound_handle_screen(1).has_value());
   f.run("play.stop", R"({"keep":"none"})");
 }
+
+TEST_CASE("3D 뷰 차로 고치기 (302): 연결을 누르면 꺼지고, 노드에서 노드로 끌면 새 연결, 되돌리면 돌아온다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":200})");
+  f.run("city.road.add", R"({"pts":[[-90,0],[90,0]],"profile":"2lane"})");
+  f.run("city.road.add", R"({"pts":[[0,-90],[0,90]],"profile":"2lane"})");
+  f.run("nav.set", R"({"center":[0,0],"size":64})");
+  f.camera.distance = 70;
+  f.camera.pitch = 70;
+  f.frame();
+  f.run("settings.set", R"({"nav_lane_edit":true,"show_nav":true})");
+  f.frame();
+  f.idle(3);
+  const auto& g = f.ed.nav().lanes;
+  CHECK(g.edges.size() >= 4);
+  // 화면 안 연결 하나를 누른다
+  int pick = -1;
+  for (size_t i = 0; i < g.edges.size() && pick < 0; ++i) {
+    const auto s = f.vp->lane_edge_screen(int(i));
+    if (s && s->x > 20 && s->y > 20 && s->x < 780 && s->y < 580 && g.edges[i].len > 6) pick = int(i);
+  }
+  CHECK(pick >= 0);
+  if (pick < 0) return;
+  const ImVec2 m = *f.vp->lane_edge_screen(pick);
+  f.click(m.x, m.y);
+  f.idle(2);
+  CHECK(f.run("nav.lanes").num("off", 0) == 1);
+  CHECK(f.ed.undo());
+  f.idle(2);
+  CHECK(f.run("nav.lanes").num("off", -1) == 0);
+  // 노드에서 노드로 끌기: 서로 이어지지 않은 두 노드
+  int a = -1, b = -1;
+  const auto& g2 = f.ed.nav().lanes;
+  for (size_t i = 0; i < g2.nodes.size() && b < 0; ++i) {
+    const auto si = f.vp->lane_node_screen(int(i));
+    if (!si) continue;
+    for (size_t j = 0; j < g2.nodes.size(); ++j) {
+      if (j == i) continue;
+      const auto sj = f.vp->lane_node_screen(int(j));
+      if (!sj) continue;
+      const float d = std::hypot(si->x - sj->x, si->y - sj->y);
+      if (d < 60 || d > 300) continue;
+      if (si->x < 20 || sj->x < 20 || si->x > 780 || sj->x > 780 || si->y < 20 || sj->y < 20 || si->y > 580 || sj->y > 580) continue;
+      a = int(i), b = int(j);
+      break;
+    }
+  }
+  CHECK(b >= 0);
+  if (b < 0) return;
+  const ImVec2 sa = *f.vp->lane_node_screen(a), sb = *f.vp->lane_node_screen(b);
+  f.drag(sa.x, sa.y, sb.x, sb.y, 8);
+  f.idle(2);
+  CHECK(f.run("nav.lanes").num("added", 0) == 1);
+  CHECK(f.ed.undo());
+  f.idle(2);
+  CHECK(f.run("nav.lanes").num("added", -1) == 0);
+  // 고치기를 끄면 누르기가 차로를 바꾸지 않는다
+  f.run("settings.set", R"({"nav_lane_edit":false})");
+  f.idle(2);
+  f.click(m.x, m.y);
+  f.idle(2);
+  CHECK(f.run("nav.lanes").num("off", -1) == 0);
+}
+
+TEST_CASE("3D 뷰 군중 (303): 돌려 보는 동안 프레임마다 움직이고, 멈추면 치운다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":200})");
+  f.run("city.road.add", R"({"pts":[[-90,0],[90,0]],"profile":"2lane"})");
+  f.run("nav.set", R"({"center":[0,0],"size":64})");
+  f.run("nav.sim.start", R"({"people":10,"cars":3,"seed":3})");
+  const double t0 = f.run("nav.sim.info").num("time", 0);
+  f.idle(10);
+  CHECK(f.run("nav.sim.info").num("time", 0) > t0);
+  f.run("nav.sim.stop");
+  f.idle(2);
+  CHECK(f.ed.nav().crowd.agents().empty());
+}

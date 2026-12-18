@@ -140,6 +140,9 @@ public:
   std::optional<ImVec2> collider_handle_screen(int handle) const;
   // 고른 소리 하나의 거리 손잡이 (1 가까운 거리, 2 먼 거리)의 화면 자리; 없으면 비어 있다
   std::optional<ImVec2> sound_handle_screen(int handle) const;
+  // 차로 노드·연결 가운데의 화면 자리 (차로 고치기, viewport_nav.cpp); 없으면 비어 있다
+  std::optional<ImVec2> lane_node_screen(int node) const;
+  std::optional<ImVec2> lane_edge_screen(int edge) const;
 
 private:
   struct Start {
@@ -148,7 +151,7 @@ private:
     xf::Affine parent;  // 부모 월드 변형
     xf::Trs trs;        // 처음 지역 값
   };
-  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider, Bone, Sound };
+  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider, Bone, Sound, Lane };
   enum Handle { kNone = 0, kAxisX, kAxisY, kAxisZ, kPlaneX, kPlaneY, kPlaneZ, kCenter, kViewRing };
 
   void register_commands();
@@ -240,6 +243,13 @@ private:
   void sound_end(bool cancel);
   void sound_draw(ImDrawList* dl);
   NodeId sound_node_ = 0;
+  bool lane_edit_on() const;
+  void lane_hit(ImVec2 m);
+  void lane_begin(ImVec2 m);
+  void lane_end(ImVec2 m, bool cancel);
+  void nav_draw(ImDrawList* dl);
+  int lane_node_hover_ = -1, lane_edge_hover_ = -1, lane_from_node_ = -1, lane_from_edge_ = -1;
+  ImVec2 lane_press_{0, 0};
   int sound_handle_ = 0, sound_hover_ = 0;
   NodeId collider_node_ = 0;
   int collider_handle_ = 0, collider_hover_ = 0;

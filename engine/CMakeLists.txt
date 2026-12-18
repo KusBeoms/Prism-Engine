@@ -85,7 +85,7 @@ add_library(prism_editor STATIC
   src/editor/material.cpp
   src/editor/mesh_io.cpp
   src/editor/anim.cpp
-  src/editor/audio.cpp
+  src/editor/audio.cpp src/editor/nav.cpp src/editor/editor_nav.cpp
   src/editor/anim_io.cpp
   src/editor/mesh_io_3ds.cpp
   src/editor/mesh_io_dae.cpp
@@ -179,7 +179,7 @@ add_library(prism_ui STATIC
   src/ui/viewport_lights.cpp
   src/ui/viewport_volumes.cpp
   src/ui/viewport_physics.cpp
-  src/ui/viewport_anim.cpp src/ui/viewport_audio.cpp
+  src/ui/viewport_anim.cpp src/ui/viewport_audio.cpp src/ui/viewport_nav.cpp src/ui/editor_ui_nav.cpp
   src/ui/viewport_fly.cpp
   src/ui/viewport_play.cpp
   src/ui/viewport_city.cpp)
