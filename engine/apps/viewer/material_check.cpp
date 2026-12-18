@@ -518,7 +518,7 @@ int main(int argc, char** argv) {
           auto top_rgb = [&] {
             std::array<double, 3> acc{0, 0, 0};
             const auto rect = view.ui().view();
-            const int sx = int(rect.x + rect.w * 0.06f), sy = int(rect.y + rect.h * 0.08f);
+            const int sx = int(rect.x + rect.w * 0.5f), sy = int(rect.y + rect.h * 0.25f);  // 도구 막대 아래
             device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
               if (!ok) return;
               const size_t i = (size_t(sy) * kW + size_t(sx)) * 4;
