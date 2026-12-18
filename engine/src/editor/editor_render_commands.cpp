@@ -10,6 +10,8 @@
 #include <map>
 
 #include "editor_impl.hpp"
+#include "prism/editor/post_volumes.hpp"
+#include "prism/editor/probe_volumes.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/sky.hpp"
 
@@ -83,6 +85,11 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("fog_color", Json::numbers(s.fog_color.begin(), s.fog_color.end()));
   j.set("fog_sun_scatter", s.fog_sun_scatter);
   j.set("fog_max", s.fog_max);
+  j.set("grade_saturation", s.grade_saturation);
+  j.set("grade_contrast", s.grade_contrast);
+  j.set("grade_temperature", s.grade_temperature);
+  j.set("grade_tint", Json::numbers(s.grade_tint.begin(), s.grade_tint.end()));
+  j.set("vignette", s.vignette);
   return j;
 }
 
@@ -141,6 +148,12 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
     for (size_t i = 0; i < 3; ++i) s.fog_color[i] = std::clamp(c[i].as_num(), 0.0, 1.0);
   s.fog_sun_scatter = std::clamp(j.num("fog_sun_scatter", s.fog_sun_scatter), 0.0, 0.95);
   s.fog_max = std::clamp(j.num("fog_max", s.fog_max), 0.0, 1.0);
+  s.grade_saturation = std::clamp(j.num("grade_saturation", s.grade_saturation), 0.0, 2.0);
+  s.grade_contrast = std::clamp(j.num("grade_contrast", s.grade_contrast), 0.5, 2.0);
+  s.grade_temperature = std::clamp(j.num("grade_temperature", s.grade_temperature), -1.0, 1.0);
+  if (const Json& c = j["grade_tint"]; c.is_arr() && c.size() == 3)
+    for (size_t i = 0; i < 3; ++i) s.grade_tint[i] = std::clamp(c[i].as_num(), 0.0, 2.0);
+  s.vignette = std::clamp(j.num("vignette", s.vignette), 0.0, 1.0);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
 }
 
@@ -214,9 +227,73 @@ constexpr const char* kSettingsProps = R"J(
   "fog_height_falloff":{"type":"number","minimum":0.5,"maximum":10000,"title":"높이 안개가 옅어지는 높이(m)","x-unit":"length"},
   "fog_color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"x-widget":"color","title":"안개 색"},
   "fog_sun_scatter":{"type":"number","minimum":0,"maximum":0.95,"title":"안개 해 쪽 빛무리 (0 고르게)"},
-  "fog_max":{"type":"number","minimum":0,"maximum":1,"title":"안개가 가장 짙어도 가리는 정도"})J";
+  "fog_max":{"type":"number","minimum":0,"maximum":1,"title":"안개가 가장 짙어도 가리는 정도"},
+  "grade_saturation":{"type":"number","minimum":0,"maximum":2,"title":"채도 (0 흑백, 1 그대로)"},
+  "grade_contrast":{"type":"number","minimum":0.5,"maximum":2,"title":"대비 (1 그대로)"},
+  "grade_temperature":{"type":"number","minimum":-1,"maximum":1,"title":"색온도 (−1 차갑게, 1 따뜻하게)"},
+  "grade_tint":{"type":"array","items":{"type":"number","minimum":0,"maximum":2},"minItems":3,"maxItems":3,"x-widget":"color","title":"색 곱하기"},
+  "vignette":{"type":"number","minimum":0,"maximum":1,"title":"비네트 (가장자리 어둡게)"})J";
 
 }  // namespace
+
+// 한 점에서 먹는 후처리 구역과 섞은 값
+// 프로브 GI (186): 켜진 볼륨, 그리기가 굽는 상태
+static Json probe_json(Editor& E) {
+  const auto& v = E.view();
+  Json r = Json::object();
+  const std::vector<ProbeVolume> all = probe_volumes(E.scene());
+  r.set("volumes", double(all.size()));
+  if (all.empty()) {
+    r.set("active", Json());
+  } else {
+    const ProbeVolume& pv = all.front();
+    const gfx::ProbeGrid g = probe_grid(pv);
+    Json a = Json::object();
+    a.set("id", double(pv.id));
+    const Node* pn = E.scene().get(pv.id);
+    a.set("name", pn ? pn->name : std::string());
+    a.set("counts", Json::numbers(g.counts.begin(), g.counts.end()));
+    a.set("origin", Json::numbers(g.origin.begin(), g.origin.end()));
+    a.set("spacing", Json::numbers(g.spacing.begin(), g.spacing.end()));
+    a.set("probes", double(gfx::probe_total(g)));
+    r.set("active", std::move(a));
+  }
+  r.set("total", double(v.probes_total));
+  r.set("baked", double(v.probes_baked));
+  r.set("ready", v.probes_active);
+  r.set("bakes", double(v.probe_bakes));
+  r.set("bake_ms", r3(v.probe_bake_ms));
+  r.set("request", double(E.probe_bake_request));
+  return r;
+}
+
+static Json post_json(Editor& E, DVec3 p) {
+  const auto vols = post_volumes(E.scene());
+  const PostBlend b = blend_post_volumes(E.render_settings(), vols, p);
+  Json active = Json::array();
+  for (const auto& [id, w] : b.active) {
+    Json j = Json::object();
+    j.set("id", double(id));
+    const Node* n = E.scene().get(id);
+    j.set("name", n ? n->name : std::string());
+    j.set("weight", std::round(w * 1000) / 1000);
+    active.push(std::move(j));
+  }
+  const gfx::RenderSettings& s = b.settings;
+  Json g = Json::object();
+  g.set("bloom", s.bloom);
+  g.set("exposure_ev", s.exposure_ev);
+  g.set("saturation", s.grade_saturation);
+  g.set("contrast", s.grade_contrast);
+  g.set("temperature", s.grade_temperature);
+  g.set("tint", Json::numbers(s.grade_tint.begin(), s.grade_tint.end()));
+  g.set("vignette", s.vignette);
+  Json r = Json::object();
+  r.set("volumes", double(vols.size()));
+  r.set("active", std::move(active));
+  r.set("grade", std::move(g));
+  return r;
+}
 
 gfx::RenderSettings Editor::render_settings() const {
   gfx::RenderSettings s;
@@ -372,11 +449,39 @@ void Editor::Impl::register_render_commands() {
         sky.set("direct_color", Json::numbers(dc.begin(), dc.end()));
         if (!v.sky_image_error.empty()) sky.set("image_error", v.sky_image_error);
         r.set("sky", std::move(sky));
+        // 후처리 구역 (221): 지금 카메라 자리에서 먹는 구역과 섞인 색 보정 값
+        r.set("post", post_json(E, E.view_eye));
+        // 프로브 GI (186)
+        r.set("probes", probe_json(E));
         r.set("quality", E.render_quality().name);
         r.set("settings", settings_json(E.render_settings()));
         r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));
         return ok(std::move(r));
       });
+
+  def("post.at", "한 점(없으면 지금 카메라 눈)에서 어느 후처리 구역이 얼마나 먹는지와, 장면 설정에 차례로 섞은 블룸·노출·채도·대비·색온도·색 곱하기·비네트",
+      R"J({"type":"object","title":"후처리 구역 보기","x-readonly":true,"x-group":"render","additionalProperties":false,
+          "properties":{"point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"점 (m)"}}})J",
+      [&E](const Json& a) {
+        DVec3 p = E.view_eye;
+        if (const Json& q = a["point"]; q.is_arr() && q.size() == 3) p = {q[0].as_num(), q[1].as_num(), q[2].as_num()};
+        Json r = post_json(E, p);
+        const double pt[3] = {p.x, p.y, p.z};
+        r.set("point", Json::numbers(std::begin(pt), std::end(pt)));
+        return ok(std::move(r));
+      });
+
+  def("probe.bake", "프로브 볼륨을 다시 굽는다 (장면을 고친 뒤 튕긴 빛·가림을 맞출 때). 그리기가 프레임마다 몇 개씩 굽고, "
+      "다 구우면 probe.info의 ready가 참, bakes가 하나 는다",
+      R"J({"type":"object","title":"프로브 다시 굽기","x-group":"render","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        ++E.probe_bake_request;
+        return ok(probe_json(E));
+      });
+
+  def("probe.info", "프로브 볼륨 상태: 켜진 볼륨 수, 쓰는 볼륨(격자 첫 점·수·간격), 굽는 프로브 수와 받은 수, 셰이더가 쓰는지(ready), 다 구운 횟수·시간",
+      R"J({"type":"object","title":"프로브 상태","x-readonly":true,"x-group":"render","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) { return ok(probe_json(E)); });
 
   def("perf.gpu", "패스 이름마다 GPU 시간(ms, 부드럽게 한 값). 장치가 못 재면 supported가 거짓",
       R"J({"type":"object","title":"GPU 패스 시간","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",

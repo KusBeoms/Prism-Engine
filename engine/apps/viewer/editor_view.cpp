@@ -9,6 +9,8 @@
 
 #include "image.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/editor/post_volumes.hpp"
+#include "prism/editor/probe_volumes.hpp"
 #include "prism/image/image.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
@@ -320,7 +322,8 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.output_height = height;
   in.view = view;
   in.dt = dt;
-  in.look = editor_->render_settings();
+  // 후처리 구역 (221): 카메라 눈이 들어간 구역의 색 보정·블룸·노출·비네트를 섞는다
+  in.look = editor::blend_post_volumes(editor_->render_settings(), editor_->scene(), camera.eye - viewport_->world_origin).settings;
   in.quality = editor_->render_quality();
   in.mode = viewport_->render_mode();
   in.city = viewport_->city_visible();
@@ -348,6 +351,30 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     last_nodes_ = draws.size();
     return draws;
   };
+  // 프로브 GI (186): 켜진 볼륨 중 첫째. 굽기는 보기 컬링 없이 노드를 그린다
+  if (const auto pv = editor::active_probe_volume(editor_->scene())) {
+    const gfx::ProbeGrid g = editor::probe_grid(*pv);
+    in.probes.on = true;
+    in.probes.origin = DVec3{g.origin[0], g.origin[1], g.origin[2]} + viewport_->world_origin;
+    in.probes.counts = g.counts;
+    in.probes.spacing = g.spacing;
+    in.probes.intensity = pv->intensity;
+    in.probes.normal_bias = pv->normal_bias;
+    in.probes.per_frame = pv->per_frame;
+    in.probes.request = editor_->probe_bake_request;
+    in.probe_extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
+      NodeDrawOptions no;
+      no.origin = viewport_->world_origin;
+      no.mode = 0;
+      no.visible = [this](editor::NodeId id) { return node_drawn(id); };
+      no.target = target;
+      no.light = light;
+      const bool city = viewport_->city_visible();
+      no.decal_world = editor::editor_decal_world(*editor_, city);
+      no.decal_world_revision = editor_->city_model().revision() * 2 + (city ? 1 : 0);
+      return nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
+    };
+  }
   in.casters = [this](const Camera& c, std::vector<scene::ShadowCaster>& out) {
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;
@@ -396,6 +423,11 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.taa = fi.taa;
   st.bloom_levels = fi.bloom_levels;
   st.env_bakes = fi.env_bakes;
+  st.probes_total = fi.probes_total;
+  st.probes_baked = fi.probes_baked;
+  st.probes_active = fi.probes_active;
+  st.probe_bakes = fi.probe_bakes;
+  st.probe_bake_ms = fi.probe_bake_ms;
   st.env_bake_ms = fi.env_bake_ms;
   st.lights = fi.lights;
   st.lights_total = fi.lights_total;
@@ -468,6 +500,7 @@ void EditorView::draw_material_preview() {
   in.shadows = false;
   in.look.fog = false;  // 미리보기 공은 안개 없이
   in.look.clouds = false;
+  in.look.vignette = 0;  // 작은 공에 가장자리 어둡게는 안 맞는다
   in.sky_image = sky_image();
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;

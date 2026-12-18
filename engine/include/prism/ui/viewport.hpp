@@ -215,6 +215,9 @@ private:
   void light_drag(ImVec2 m);
   void light_end(bool cancel);
   void light_draw(ImDrawList* dl);
+  // 구역 표시 (viewport_volumes.cpp, C4b 221·C4c 186)
+  void volume_draw(ImDrawList* dl);
+  void draw_box_lines(ImDrawList* dl, const xf::Affine& world, DVec3 half, ImU32 color, float thickness) const;
   NodeId light_drag_node_ = 0;
   int light_handle_ = 0, light_hover_ = 0;
   // 도시 편집 (viewport_city.cpp)

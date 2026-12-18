@@ -33,7 +33,8 @@ add_library(prism_gfx STATIC
   src/gfx/shadows.cpp
   src/gfx/tonemap.cpp
   src/gfx/render_settings.cpp
-  src/gfx/culling.cpp)
+  src/gfx/culling.cpp
+  src/gfx/probes.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_gfx PRIVATE prism_warnings)
 
@@ -75,6 +76,8 @@ add_library(prism_editor STATIC
   src/editor/geometry.cpp
   src/editor/decal.cpp
   src/editor/lights.cpp
+  src/editor/post_volumes.cpp
+  src/editor/probe_volumes.cpp
   src/editor/editor_light_commands.cpp
   src/editor/mesh.cpp
   src/editor/prefab.cpp
@@ -168,6 +171,7 @@ add_library(prism_ui STATIC
   src/ui/viewport.cpp
   src/ui/viewport_elements.cpp
   src/ui/viewport_lights.cpp
+  src/ui/viewport_volumes.cpp
   src/ui/viewport_fly.cpp
   src/ui/viewport_play.cpp
   src/ui/viewport_city.cpp)

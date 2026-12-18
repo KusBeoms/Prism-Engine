@@ -50,7 +50,7 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
   if (pbr) {
     pd.vertex.attribute_count = 4;
     pd.vertex.attributes[3] = {3, gpu::VertexFormat::Float32x2, offsetof(NodeVertex, u)};
-    pd.textures = 5;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스
+    pd.textures = 6;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브
     pd.frame_uniform_size = sizeof(scene::FrameLightBlock);  // 8 광원·그림자 단계
     pd.repeat = true;
     pd.uniform_size = sizeof(NodeUniforms);
@@ -476,6 +476,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.more[1] = it.base.id ? it.base : white;
       d.more[2] = it.normal.id ? it.normal : flat;
       d.more[3] = options.light.shadow;
+      d.more[4] = options.light.probes;
       d.frame_uniforms = options.light.frame;
     }
     if (it.decal) {

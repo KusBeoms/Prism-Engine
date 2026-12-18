@@ -1630,7 +1630,10 @@ void Viewport::draw_overlays() {
   }
 
   // 광원 표시·범위·원뿔·방향 손잡이
-  if (elem_mode_ == ElemMode::Off && city_tool_ == CityTool::Off) light_draw(dl);
+  if (elem_mode_ == ElemMode::Off && city_tool_ == CityTool::Off) {
+    light_draw(dl);
+    volume_draw(dl);
+  }
 
   // 기즈모
   if (!sel.empty() && tool_ == Tool::Select && modal_ == Modal::None && drag_ != Drag::Surface && !selection_locked()) {

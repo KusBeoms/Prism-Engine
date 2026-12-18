@@ -6,6 +6,7 @@
 #include "check.hpp"
 #include "prism/gfx/brdf.hpp"
 #include "prism/gfx/culling.hpp"
+#include "prism/gfx/probes.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/gfx/sky.hpp"
 #include "prism/gfx/tonemap.hpp"
@@ -476,4 +477,64 @@ TEST_CASE("gfx: 함수로 굽는 환경은 하늘 값 굽기와 같다") {
   for (size_t i = 0; i < a.half.size(); ++i) diff += a.half[i] != b.half[i] ? 1 : 0;
   CHECK(diff == 0);
   for (size_t k = 0; k < a.sh.size(); ++k) CHECK(std::abs(a.sh[k] - b.sh[k]) < 1e-9);
+}
+
+// ── SH 프로브 GI (C4 186) ──
+TEST_CASE("gfx: 고른 큐브의 프로브 조도는 π·휘도") {
+  const int n = kProbeFaceSize;
+  std::vector<float> faces(size_t(6 * n * n * 3), 2.0f);
+  const SH9 sh = cube_irradiance_sh(faces, n);
+  for (const V3 d : {V3{0, 1, 0}, V3{1, 0, 0}, V3{0, -0.6, 0.8}}) {
+    const V3 e = eval_sh(sh, d);
+    for (int c = 0; c < 3; ++c) CHECK(std::fabs(e[size_t(c)] - 2 * kPiD) < 0.02 * 2 * kPiD);
+  }
+}
+
+TEST_CASE("gfx: 하늘을 큐브로 그린 프로브 조도는 무차별 적분과 가깝다") {
+  const SkyParams p = sky_for_sun(35, 120);
+  const int n = kProbeFaceSize;
+  std::vector<float> faces(size_t(6 * n * n * 3));
+  for (int f = 0; f < 6; ++f)
+    for (int y = 0; y < n; ++y)
+      for (int x = 0; x < n; ++x) {
+        const V3 L = sky_radiance(p, cube_texel_dir(f, x, y, n));
+        for (size_t c = 0; c < 3; ++c) faces[((size_t(f) * size_t(n) + size_t(y)) * size_t(n) + size_t(x)) * 3 + c] = float(L[c]);
+      }
+  const SH9 sh = cube_irradiance_sh(faces, n);
+  for (const V3 d : {V3{0, 1, 0}, V3{0.6, 0.8, 0}, V3{0, 0, -1}}) {
+    const V3 a = eval_sh(sh, d), b = brute_irradiance(p, d, 40000);
+    for (size_t c = 0; c < 3; ++c) CHECK(std::fabs(a[c] - b[c]) < 0.06 * std::max(b[c], 0.1));
+  }
+}
+
+TEST_CASE("gfx: 큐브 면 방향은 화면 오른쪽·위를 따른다") {
+  const auto& f = cube_faces();
+  CHECK(std::fabs(f[0].right[2] - (1)) < 1e-9);   // +x를 보면 오른쪽이 +z
+  CHECK(std::fabs(f[5].right[0] - 1) < 1e-9);  // -z를 보면 오른쪽이 +x
+  const V3 top = cube_texel_dir(4, 8, 0, 16);  // +z 면 맨 위 줄은 위쪽으로 기운다
+  CHECK(top[1] > 0.5);
+}
+
+TEST_CASE("gfx: 프로브 격자는 상자 모서리에서 모서리까지, 섞기는 볼륨 안에서만") {
+  const ProbeGrid g = grid_in_box({10, 2, -4}, {8, 4, 8}, {3, 2, 5});
+  CHECK(probe_total(g) == 30);
+  const V3 first = probe_position(g, 0), last = probe_position(g, 29);
+  CHECK(std::fabs(first[0] - (6)) < 1e-9);
+  CHECK(std::fabs(first[1] - (0)) < 1e-9);
+  CHECK(std::fabs(last[2] - (0)) < 1e-9);
+  // 아래쪽 프로브는 어둡고 위쪽은 밝다: 가운데 높이에서는 그 사이
+  std::vector<SH9> sh(30);
+  for (int i = 0; i < 30; ++i) {
+    const double L = probe_position(g, i)[1] > 1 ? 4.0 : 1.0;
+    for (size_t c = 0; c < 3; ++c) sh[size_t(i)][c] = L / 0.282095;
+  }
+  V3 e{};
+  CHECK(sample_probes(g, sh, {10, 2, -4}, {1, 0, 0}, 0, &e));
+  CHECK(e[0] > 1.5);
+  CHECK(e[0] < 3.5);
+  CHECK(!sample_probes(g, sh, {10, 9, -4}, {0, 1, 0}, 0, &e));
+  CHECK(grid_in_box({0, 0, 0}, {1, 1, 1}, {64, 64, 64}).counts[0] <= kProbeAxisMax);
+  const ProbeGrid big = grid_in_box({0, 0, 0}, {1, 1, 1}, {32, 32, 32});
+  CHECK(probe_total(big) <= kProbeMax);
+  CHECK(pack_probe_texture(g, sh).size() == size_t(9 * 3 * 2 * 5 * 4));
 }

@@ -13,6 +13,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <span>
@@ -21,6 +22,7 @@
 
 #include "city_renderer.hpp"
 #include "prism/gfx/atmosphere.hpp"
+#include "prism/gfx/probes.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/gfx/sky.hpp"
 #include "prism/gpu/device.hpp"
@@ -31,6 +33,19 @@ namespace prism::scene {
 // 에디터 노드 같은 덧그림: 카메라·비율·타깃·빛을 받아 그리기 목록을 만든다(유니폼도 올린다).
 using ExtraDraws = std::function<std::vector<gpu::Draw>(const Camera& camera, float aspect, DrawTarget target,
                                                          const SceneLighting& light)>;
+
+// 프로브 GI 볼륨 (C4 186): 켜면 격자 점마다 큐브 면 6장을 그려 조도 SH로 굽는다 (프레임마다 몇 개씩).
+// 다 구우면 셰이더가 볼륨 안에서 하늘 조도 대신 쓴다. 굽는 동안에는 앞에 구운 것을 그대로 쓴다.
+struct ProbeVolumeInput {
+  bool on = false;
+  DVec3 origin;                            // 첫 프로브 (월드, camera.eye와 같은 공간)
+  std::array<int, 3> counts{2, 2, 2};      // 축마다 프로브 수 (2..32)
+  std::array<double, 3> spacing{1, 1, 1};  // 간격 (m)
+  double intensity = 1;                    // 조도에 곱한다
+  double normal_bias = 0.5;                // 법선 쪽으로 밀어 읽는 거리 (m, 벽 뒤 프로브가 새는 것을 줄인다)
+  int per_frame = 4;                       // 한 프레임에 굽는 프로브 수 (1..8)
+  uint64_t request = 0;                    // 바뀌면 다시 굽는다 (다시 굽기 명령)
+};
 
 struct FrameInput {
   // 3D 뷰 카메라. NDC 옮기기(ndc_*)는 무시한다: 뷰 크기 내부 타깃에 그린 뒤 뷰 자리에 낸다.
@@ -56,6 +71,9 @@ struct FrameInput {
   bool shadows = true;  // 거짓이면 그림자 패스를 건너뛴다 (재질 미리보기)
   // HDR 그림 하늘 (look.sky_mode가 그림일 때). 포인터가 바뀌면 다시 올리고 환경광을 다시 굽는다.
   std::shared_ptr<const gfx::SkyImage> sky_image;
+  // 프로브 GI (C4 186). probe_extra는 굽기에서 그릴 노드 (보기 컬링 없이). 비면 extra를 쓴다.
+  ProbeVolumeInput probes;
+  ExtraDraws probe_extra;
 };
 
 struct FrameInfo {
@@ -76,6 +94,12 @@ struct FrameInfo {
   uint64_t atmo_builds = 0;        // 물리 하늘 LUT를 만든 횟수
   bool clouds = false, fog = false, aerial = false;
   std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기 (구름 가림 포함)
+  // 프로브 GI (C4 186)
+  int probes_total = 0;            // 굽는(구운) 격자의 프로브 수 (끄면 0)
+  int probes_baked = 0;            // 이번 굽기에서 받은 프로브 수
+  bool probes_active = false;      // 셰이더가 프로브 조도를 쓰는가 (한 번 다 구운 뒤)
+  uint64_t probe_bakes = 0;        // 다 구운 횟수
+  double probe_bake_ms = 0;        // 마지막으로 다 구울 때까지 걸린 시간 (첫 프로브부터 마지막 것을 받을 때까지)
 };
 
 class FrameRenderer {
@@ -106,6 +130,13 @@ private:
   void bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky);
   bool make_post_pipelines(gpu::Device& device, const gpu::ShaderBlob& post, std::string* error);
   void upload_sky_image(gpu::Device& device, const std::shared_ptr<const gfx::SkyImage>& img);
+  // 하늘 패스 유니폼 (본 화면과 프로브 굽기가 같이 쓴다). 반환은 SkyUniforms 바이트.
+  std::vector<uint8_t> sky_uniform_bytes(const gfx::RenderSettings& s, const Mat4& inv_view_proj, Vec4 rect,
+                                         const DVec3& eye, bool sun_disc = true) const;
+  // 프로브 굽기 (C4 186): 상태를 맞추고, 굽는 중이면 이번 프레임 몫을 그려 읽기를 건다
+  void update_probes(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s,
+                     const SceneLighting& light);
+  void release_probes(gpu::Device& device);
 
   // 파이프라인
   gpu::PipelineHandle sky_, fog_, taa_, down_karis_, down_, up_, lum_first_, lum_pass_, adapt_, composite_, fxaa_;
@@ -160,6 +191,25 @@ private:
   gfx::V3 ground_{0, 0, 0};      // 물리 하늘의 땅 휘도
   double cloud_dim_ = 1;         // 구름이 해를 가리는 정도 (직사광에 곱한다)
   double wind_off_[2] = {0, 0};  // 바람에 흘러간 구름 (m)
+  // 프로브 GI (C4 186)
+  struct ProbeBake {  // 읽기 콜백(웹은 나중에 부른다)과 나눠 쓴다
+    uint64_t gen = 0;
+    std::vector<gfx::SH9> sh;
+    int received = 0;
+    bool failed = false;
+    bool uploaded = false;
+  };
+  std::shared_ptr<ProbeBake> probe_bake_ = std::make_shared<ProbeBake>();
+  std::string probe_key_;           // 지금 굽는 격자·요청
+  gfx::ProbeGrid probe_grid_;       // 지금 굽는 격자 (월드)
+  int probe_next_ = 0;              // 다음에 그릴 프로브
+  std::chrono::steady_clock::time_point probe_start_;
+  gfx::ProbeGrid probe_tex_grid_;   // probe_tex_에 든 격자 (월드)
+  bool probe_ready_ = false;        // probe_tex_를 쓸 수 있다
+  gpu::TextureHandle probe_tex_, probe_face_, probe_face_depth_, probe_atlas_;
+  gpu::BufferHandle probe_uniforms_, probe_frame_;
+  gpu::PipelineHandle copy_;
+  uint32_t probe_tex_w_ = 0, probe_tex_h_ = 0;
   FrameInfo info_;
 };
 

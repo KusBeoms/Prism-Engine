@@ -180,6 +180,8 @@ public:
   DVec3 world_origin{0, 0, 0};
   // 3D 뷰 카메라 눈 자리 (에디터 좌표). 뷰포트가 매 프레임 넣는다 (플레이를 여기서 시작)
   DVec3 view_eye{0, 10, 10};
+  // 프로브 다시 굽기 요청 (C4c 186): probe.bake가 올리고, 그리기가 바뀐 것을 보면 다시 굽는다
+  uint64_t probe_bake_request = 0;
 
   // --- 파일 (editor_file_commands.cpp) ---
   // 사용자 자료 폴더: 자동 저장·복구 파일을 둔다. 비면 자동 저장을 하지 않는다. 지난번 복구 파일이 있으면 알린다.
@@ -252,6 +254,11 @@ public:
     uint64_t geometry_bytes() const { return mesh_bytes + city_bytes + hlod_bytes; }
     // 컬링 (429): 시험한 것(메시 노드·도시 칸·합친 메시), 시야 밖으로 뺀 것, 가려서 뺀 것, 가리개 수
     uint64_t cull_tested = 0, cull_frustum = 0, cull_occluded = 0, cull_occluders = 0;
+    // 프로브 GI (C4c 186): 굽는 격자의 프로브 수, 이번 굽기에서 받은 수, 셰이더가 쓰는지, 다 구운 횟수·시간
+    int probes_total = 0, probes_baked = 0;
+    bool probes_active = false;
+    uint64_t probe_bakes = 0;
+    double probe_bake_ms = 0;
   };
   ViewStats& view() { return view_; }
   const ViewStats& view() const { return view_; }

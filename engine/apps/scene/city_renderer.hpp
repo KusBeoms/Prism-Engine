@@ -67,7 +67,11 @@ struct FrameLightBlock {
   float info[4]{0, 0, 0, 0};    // x 광원 수, y 그림자 단계 수(0 끔), z 그림자 세기(0..1), w 아틀라스 한 칸 크기(px)
   float splits[4]{0, 0, 0, 0};  // 단계마다 끝 거리(m, 카메라에서)
   float texel[4]{0, 0, 0, 0};   // 단계마다 그림자 텍셀 하나의 월드 크기(m) (법선 쪽으로 밀어 여드름을 막는다)
-  float sky[4]{1, 1, 1, 0};     // rgb 하늘 환경광에 곱하는 색 (하늘 광원), w 쓰지 않음
+  float sky[4]{1, 1, 1, 0};     // rgb 하늘 환경광에 곱하는 색 (하늘 광원), w 1이면 해가 그림자 단계를 쓴다
+  // 프로브 GI (C4 186): 0 xyz 첫 프로브(카메라 상대), w 켬 / 1 xyz 축마다 수, w 세기 / 2 xyz 간격(m), w 법선 밀기(m)
+  float probe0[4]{0, 0, 0, 0};
+  float probe1[4]{2, 2, 2, 1};
+  float probe2[4]{1, 1, 1, 0};
   Mat4 cascades[4];             // 카메라 상대 위치 → (아틀라스 x·y 픽셀, 깊이 0..1 해에 가까울수록 큼)
   gfx::PackedLight lights[gfx::kMaxFrameLights];
 };
@@ -81,6 +85,7 @@ struct SceneLighting {
   gpu::TextureHandle dfg;            // DFG LUT (RGBA16F)
   gpu::TextureHandle shadow;         // 해 그림자 아틀라스 (RGBA16F, r+g/1024 = 깊이). 그림자를 끄면 1×1
   gpu::BufferHandle frame;           // FrameLightBlock
+  gpu::TextureHandle probes;         // 프로브 조도 SH (RGBA16F, 가로 9·nx, 세로 ny·nz). 끄면 1×1 (C4 186)
 };
 
 // 그림자를 드리우는 것 하나 (C3a 183): 정점 버퍼의 위치(location 0, 앞 12바이트)만 쓴다.
