@@ -5,10 +5,12 @@
 // perf.gpu         패스 이름마다 GPU 시간(ms)
 // perf.plugins     플러그인마다 CPU 시간(명령·메시지)과 GPU 시간(패스 이름의 '/' 앞)
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 
 #include "editor_impl.hpp"
+#include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/sky.hpp"
 
 namespace prism::editor {
@@ -58,6 +60,29 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("shadow_cascades", double(s.shadow_cascades));
   j.set("shadow_split", s.shadow_split);
   j.set("shadow_strength", s.shadow_strength);
+  j.set("sky_mode", std::string(gfx::kSkyModeNames[size_t(std::clamp(s.sky_mode, 0, 2))]));
+  j.set("atmo_rayleigh", s.atmo_rayleigh);
+  j.set("atmo_mie", s.atmo_mie);
+  j.set("atmo_aerial", s.atmo_aerial);
+  j.set("sky_image", s.sky_image);
+  j.set("sky_image_rotation", s.sky_image_rotation);
+  j.set("sky_image_intensity", s.sky_image_intensity);
+  j.set("clouds", s.clouds);
+  j.set("cloud_cover", s.cloud_cover);
+  j.set("cloud_height", s.cloud_height);
+  j.set("cloud_density", s.cloud_density);
+  j.set("cloud_scale", s.cloud_scale);
+  j.set("cloud_speed", s.cloud_speed);
+  j.set("cloud_wind", s.cloud_wind);
+  j.set("fog", s.fog);
+  j.set("fog_distance_density", s.fog_distance_density);
+  j.set("fog_start", s.fog_start);
+  j.set("fog_height_density", s.fog_height_density);
+  j.set("fog_height", s.fog_height);
+  j.set("fog_height_falloff", s.fog_height_falloff);
+  j.set("fog_color", Json::numbers(s.fog_color.begin(), s.fog_color.end()));
+  j.set("fog_sun_scatter", s.fog_sun_scatter);
+  j.set("fog_max", s.fog_max);
   return j;
 }
 
@@ -92,6 +117,30 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.shadow_cascades = std::clamp(int(j.num("shadow_cascades", s.shadow_cascades)), 1, 4);
   s.shadow_split = std::clamp(j.num("shadow_split", s.shadow_split), 0.0, 1.0);
   s.shadow_strength = std::clamp(j.num("shadow_strength", s.shadow_strength), 0.0, 1.0);
+  if (j["sky_mode"].is_str()) s.sky_mode = name_index(gfx::kSkyModeNames, j.str("sky_mode"), s.sky_mode);
+  s.atmo_rayleigh = std::clamp(j.num("atmo_rayleigh", s.atmo_rayleigh), 0.0, 10.0);
+  s.atmo_mie = std::clamp(j.num("atmo_mie", s.atmo_mie), 0.0, 50.0);
+  s.atmo_aerial = std::clamp(j.num("atmo_aerial", s.atmo_aerial), 0.0, 1000.0);
+  if (j["sky_image"].is_str()) s.sky_image = j.str("sky_image");
+  s.sky_image_rotation = j.num("sky_image_rotation", s.sky_image_rotation);
+  s.sky_image_intensity = std::clamp(j.num("sky_image_intensity", s.sky_image_intensity), 0.0, 1000.0);
+  s.clouds = j.flag("clouds", s.clouds);
+  s.cloud_cover = std::clamp(j.num("cloud_cover", s.cloud_cover), 0.0, 1.0);
+  s.cloud_height = std::clamp(j.num("cloud_height", s.cloud_height), 100.0, 20000.0);
+  s.cloud_density = std::clamp(j.num("cloud_density", s.cloud_density), 0.0, 1.0);
+  s.cloud_scale = std::clamp(j.num("cloud_scale", s.cloud_scale), 0.1, 50.0);
+  s.cloud_speed = std::clamp(j.num("cloud_speed", s.cloud_speed), 0.0, 200.0);
+  s.cloud_wind = j.num("cloud_wind", s.cloud_wind);
+  s.fog = j.flag("fog", s.fog);
+  s.fog_distance_density = std::clamp(j.num("fog_distance_density", s.fog_distance_density), 0.0, 1000.0);
+  s.fog_start = std::clamp(j.num("fog_start", s.fog_start), 0.0, 100000.0);
+  s.fog_height_density = std::clamp(j.num("fog_height_density", s.fog_height_density), 0.0, 1000.0);
+  s.fog_height = std::clamp(j.num("fog_height", s.fog_height), -10000.0, 10000.0);
+  s.fog_height_falloff = std::clamp(j.num("fog_height_falloff", s.fog_height_falloff), 0.5, 10000.0);
+  if (const Json& c = j["fog_color"]; c.is_arr() && c.size() == 3)
+    for (size_t i = 0; i < 3; ++i) s.fog_color[i] = std::clamp(c[i].as_num(), 0.0, 1.0);
+  s.fog_sun_scatter = std::clamp(j.num("fog_sun_scatter", s.fog_sun_scatter), 0.0, 0.95);
+  s.fog_max = std::clamp(j.num("fog_max", s.fog_max), 0.0, 1.0);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
 }
 
@@ -142,7 +191,30 @@ constexpr const char* kSettingsProps = R"J(
   "shadow_distance":{"type":"number","minimum":5,"maximum":5000,"title":"그림자 거리(m)","x-unit":"length"},
   "shadow_cascades":{"type":"integer","minimum":1,"maximum":4,"title":"그림자 단계 수"},
   "shadow_split":{"type":"number","minimum":0,"maximum":1,"title":"단계 나누기 (0 고르게, 1 가까이 촘촘)"},
-  "shadow_strength":{"type":"number","minimum":0,"maximum":1,"title":"그림자 진하기"})J";
+  "shadow_strength":{"type":"number","minimum":0,"maximum":1,"title":"그림자 진하기"},
+  "sky_mode":{"type":"string","enum":["simple","physical","image"],"title":"하늘 (간단, 물리 대기 산란, HDR 그림)"},
+  "atmo_rayleigh":{"type":"number","minimum":0,"maximum":10,"title":"물리 하늘: 파란 정도 (레일리 배율)"},
+  "atmo_mie":{"type":"number","minimum":0,"maximum":50,"title":"물리 하늘: 뿌연 정도 (미 배율)"},
+  "atmo_aerial":{"type":"number","minimum":0,"maximum":1000,"title":"물리 하늘: 먼 곳이 하늘빛으로 바래는 정도 (실제 공기의 배수, 0 끔)"},
+  "sky_image":{"type":"string","x-widget":"file","title":"HDR 하늘 그림 파일 (.hdr·.exr, 등장방형)"},
+  "sky_image_rotation":{"type":"number","minimum":-360,"maximum":360,"title":"HDR 하늘 돌리기(도)"},
+  "sky_image_intensity":{"type":"number","minimum":0,"maximum":1000,"title":"HDR 하늘 밝기 배율"},
+  "clouds":{"type":"boolean","title":"구름"},
+  "cloud_cover":{"type":"number","minimum":0,"maximum":1,"title":"구름 양 (0 맑음, 1 흐림)"},
+  "cloud_height":{"type":"number","minimum":100,"maximum":20000,"title":"구름 높이(m)","x-unit":"length"},
+  "cloud_density":{"type":"number","minimum":0,"maximum":1,"title":"구름 짙기"},
+  "cloud_scale":{"type":"number","minimum":0.1,"maximum":50,"title":"구름 덩어리 크기(km)"},
+  "cloud_speed":{"type":"number","minimum":0,"maximum":200,"title":"바람 빠르기(m/s)"},
+  "cloud_wind":{"type":"number","minimum":-360,"maximum":360,"title":"바람 방향(도)"},
+  "fog":{"type":"boolean","title":"안개"},
+  "fog_distance_density":{"type":"number","minimum":0,"maximum":1000,"title":"거리 안개 짙기 (1 km당 소광)"},
+  "fog_start":{"type":"number","minimum":0,"maximum":100000,"title":"거리 안개 시작 거리(m)","x-unit":"length"},
+  "fog_height_density":{"type":"number","minimum":0,"maximum":1000,"title":"높이 안개 짙기 (기준 높이에서 1 km당 소광)"},
+  "fog_height":{"type":"number","minimum":-10000,"maximum":10000,"title":"높이 안개 기준 높이(m)","x-unit":"length"},
+  "fog_height_falloff":{"type":"number","minimum":0.5,"maximum":10000,"title":"높이 안개가 옅어지는 높이(m)","x-unit":"length"},
+  "fog_color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"x-widget":"color","title":"안개 색"},
+  "fog_sun_scatter":{"type":"number","minimum":0,"maximum":0.95,"title":"안개 해 쪽 빛무리 (0 고르게)"},
+  "fog_max":{"type":"number","minimum":0,"maximum":1,"title":"안개가 가장 짙어도 가리는 정도"})J";
 
 }  // namespace
 
@@ -213,7 +285,7 @@ void Editor::Impl::register_render_commands() {
       kSettingsProps + R"J(,"reset":{"type":"boolean","title":"모두 기본값으로"}}})J";
   def("render.settings",
       "씬의 그리기 설정을 바꾼다 (준 칸만): 경로, 톤매핑, 노출, 자동 노출 범위·속도, 블룸, TAA, FXAA, 후처리 보기, 해, 환경광, "
-      "도시 가로등(한꺼번에 켜기·밝기·색온도). "
+      "도시 가로등(한꺼번에 켜기·밝기·색온도), 하늘(간단·물리·HDR 그림), 구름, 안개(거리·높이·색). "
       "아무 칸도 안 주면 지금 값과 품질 단계를 합친 실제 값을 돌려준다",
       settings_schema.c_str(), [&E](const Json& a) {
         gfx::RenderSettings s = E.render_settings();
@@ -275,13 +347,30 @@ void Editor::Impl::register_render_commands() {
         r.set("lights_total", double(v.lights_total));
         r.set("shadow_cascades", double(v.shadow_cascades));
         r.set("shadow_draws", double(v.shadow_draws));
-        const gfx::DirectLight dl = gfx::direct_light(E.render_settings().sun_elevation, E.render_settings().sun_azimuth);
+        const gfx::RenderSettings& rs = E.render_settings();
+        gfx::DirectLight dl = gfx::direct_light(rs.sun_elevation, rs.sun_azimuth);
+        if (v.sky_mode == 1) {  // 물리 하늘은 해가 −4도 아래로 가야 달로 바뀐다
+          const gfx::PhysicalLight pl = gfx::physical_light(rs.sun_elevation, rs.sun_azimuth, rs.sun_intensity);
+          dl.moon = pl.moon;
+          dl.dir = pl.dir;
+        }
         r.set("shadow_from", v.shadow_cascades ? (v.shadow_from_light ? "light" : (dl.moon ? "moon" : "sun")) : "none");
         // 해·달 (184): 지금 직사광이 해인지 달인지, 하늘 때(day·dusk·night), 빛이 오는 쪽
+        // 하늘·안개 (218·219): 실제로 그린 하늘 방식, 물리 하늘 LUT 만들기, 구름·안개·공기 원근, 직사광 색
         Json sky = Json::object();
         sky.set("phase", dl.phase);
         sky.set("direct", dl.moon ? "moon" : "sun");
         sky.set("direction", Json::numbers(dl.dir.begin(), dl.dir.end()));
+        sky.set("mode", std::string(gfx::kSkyModeNames[size_t(std::clamp(v.sky_mode, 0, 2))]));
+        sky.set("atmosphere_ms", r3(v.atmo_ms));
+        sky.set("atmosphere_builds", double(v.atmo_builds));
+        sky.set("clouds", v.clouds);
+        sky.set("fog", v.fog);
+        sky.set("aerial", v.aerial);
+        std::array<double, 3> dc{};
+        for (size_t i = 0; i < 3; ++i) dc[i] = r3(v.direct[i]);
+        sky.set("direct_color", Json::numbers(dc.begin(), dc.end()));
+        if (!v.sky_image_error.empty()) sky.set("image_error", v.sky_image_error);
         r.set("sky", std::move(sky));
         r.set("quality", E.render_quality().name);
         r.set("settings", settings_json(E.render_settings()));

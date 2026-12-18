@@ -379,3 +379,101 @@ TEST_CASE("gfx: 컬링은 화면 밖과 가리개 뒤만 빼고, 애매하면 �
   c.begin(cam, 1.0f, true);
   CHECK(!c.occlusion());
 }
+
+#include "prism/gfx/atmosphere.hpp"
+
+TEST_CASE("gfx: 물리 하늘은 천정이 파랗고, 해가 낮으면 지평선 쪽 직사광이 붉어진다 (218)") {
+  using namespace prism::gfx;
+  const AtmoParams p;
+  const auto tr = transmittance_lut(p);
+  CHECK(tr.size() == size_t(kTransW * kTransH * 3));
+  for (float v : tr) CHECK((v >= 0.0f && v <= 1.0f + 1e-5f));
+  // 한낮: 천정은 파랑이 빨강보다 세다
+  const Atmosphere noon = build_atmosphere(sun_direction(53, 0), {1, 1, 1}, p);
+  CHECK(noon.lut.size() == size_t(kSkyViewW * kSkyViewH * 3));
+  const V3 z = noon.radiance({0, 1, 0});
+  CHECK(z[2] > z[0] * 1.5);
+  // 해질녘: 해 빛이 붉고 약해진다
+  const Atmosphere dusk = build_atmosphere(sun_direction(2, 0), {1, 1, 1}, p);
+  const V3 dn = noon.direct(), dd = dusk.direct();
+  CHECK(dd[0] > dd[2] * 2);
+  CHECK(dd[2] < dn[2]);
+  // 해 쪽 지평선은 반대쪽 지평선보다 밝다 (빛무리)
+  const V3 sun = sun_direction(2, 0);
+  const V3 toward = normalize3({sun[0], 0.02, sun[2]}), away = normalize3({-sun[0], 0.02, -sun[2]});
+  CHECK(dusk.radiance(toward)[0] > dusk.radiance(away)[0]);
+  // 땅 아래는 하늘보다 어둡고 음수가 아니다
+  const V3 g = noon.radiance({0, -1, 0});
+  for (int c = 0; c < 3; ++c) CHECK(g[c] >= 0);
+  // LUT 좌표: 해 방향은 u=0, 반대는 u=1
+  const auto u0 = sky_view_uv(normalize3({sun[0], 0.3, sun[2]}), sun);
+  const auto u1 = sky_view_uv(normalize3({-sun[0], 0.3, -sun[2]}), sun);
+  CHECK(u0[0] < 0.05);
+  CHECK(u1[0] > 0.95);
+  // 공기 원근의 소광은 파랑이 빨강보다 크다
+  const V3 ext = ground_extinction(p);
+  CHECK(ext[2] > ext[0]);
+}
+
+TEST_CASE("gfx: 물리 하늘 빛은 −4도 아래에서 달로 바뀐다") {
+  using namespace prism::gfx;
+  const PhysicalLight day = physical_light(30, 10, 3);
+  CHECK(!day.moon);
+  CHECK(std::abs(day.E[0] - 3) < 1e-9);
+  const PhysicalLight dusk = physical_light(-3, 10, 3);
+  CHECK(!dusk.moon);
+  const PhysicalLight night = physical_light(-30, 10, 3);
+  CHECK(night.moon);
+  CHECK(night.dir[1] > 0.4);
+  CHECK(night.E[2] > night.E[0]);
+  CHECK(night.E[2] < 0.1);
+  // 어스름: 막 −4도 아래로 가면 달빛은 거의 0에서 시작한다
+  CHECK(physical_light(-4.1, 10, 3).E[2] < 0.01);
+}
+
+TEST_CASE("gfx: 등장방형 그림 하늘은 방향을 제자리에서 읽고, 줄이면 평균이 같다 (218)") {
+  using namespace prism::gfx;
+  SkyImage img;
+  img.width = 64;
+  img.height = 32;
+  img.rgb.assign(size_t(64 * 32 * 3), 0.0f);
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 64; ++x) {
+      float* px = &img.rgb[size_t((y * 64 + x) * 3)];
+      px[0] = y < 16 ? 2.0f : 0.0f;  // 위쪽 절반은 빨강
+      px[1] = y < 16 ? 0.0f : 1.0f;  // 아래쪽 절반은 초록
+      px[2] = float(x) / 63.0f;       // 가로로 파랑이 늘어난다
+    }
+  const V3 up = sample_equirect(img, normalize3({0.1, 0.9, 0.1}), 0);
+  CHECK(up[0] > 1.9);
+  CHECK(up[1] < 0.1);
+  const V3 down = sample_equirect(img, normalize3({0.1, -0.9, 0.1}), 0);
+  CHECK(down[1] > 0.9);
+  // +z 쪽은 u = 0.5, 돌림 90도면 0.75
+  CHECK(std::abs(equirect_uv({0, 0, 1}, 0)[0] - 0.5) < 1e-9);
+  CHECK(std::abs(equirect_uv({0, 0, 1}, 90)[0] - 0.75) < 1e-9);
+  CHECK(std::abs(equirect_uv({0, 1, 0}, 0)[1]) < 1e-9);
+  // 줄이기: 가로 16으로, 전체 평균은 그대로
+  const SkyImage small = downsample_equirect(img, 16);
+  CHECK(small.width == 16);
+  CHECK(small.height == 8);
+  double a = 0, b = 0;
+  for (float v : img.rgb) a += v;
+  for (float v : small.rgb) b += v;
+  CHECK(std::abs(a / double(img.rgb.size()) - b / double(small.rgb.size())) < 1e-4);
+  // 더 작으면 건드리지 않는다
+  CHECK(downsample_equirect(img, 4096).width == 64);
+}
+
+TEST_CASE("gfx: 함수로 굽는 환경은 하늘 값 굽기와 같다") {
+  using namespace prism::gfx;
+  SkyParams p;
+  p.sun_dir = sun_direction(40, 30);
+  const EnvBake a = bake_environment(p);
+  const EnvBake b = bake_environment([&](V3 d) { return sky_radiance(p, d); });
+  CHECK(a.half.size() == b.half.size());
+  size_t diff = 0;
+  for (size_t i = 0; i < a.half.size(); ++i) diff += a.half[i] != b.half[i] ? 1 : 0;
+  CHECK(diff == 0);
+  for (size_t k = 0; k < a.sh.size(); ++k) CHECK(std::abs(a.sh[k] - b.sh[k]) < 1e-9);
+}

@@ -9,6 +9,7 @@
 
 #include "image.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/image/image.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/lights.hpp"
@@ -58,13 +59,13 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   }
   // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
   // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기
-  for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::post})
+  for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "material", "sky", "post"}) shader_revs_[n] = editor.shaders().revision(n);
+  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -282,6 +283,34 @@ void EditorView::build_culler(const Camera& camera, float aspect) {
   }
 }
 
+std::shared_ptr<const gfx::SkyImage> EditorView::sky_image() {
+  const gfx::RenderSettings& s = editor_->render_settings();
+  if (s.sky_mode != 2 || s.sky_image.empty()) return nullptr;
+  if (s.sky_image == sky_image_path_) return sky_image_;
+  sky_image_path_ = s.sky_image;
+  sky_image_.reset();
+  sky_image_error_.clear();
+  image::Image img;
+  std::string error;
+  if (!image::load(s.sky_image, &img, &error)) {
+    sky_image_error_ = error;
+    return nullptr;
+  }
+  if (img.block != image::Block::None && !image::decompress_blocks(img, &error)) {
+    sky_image_error_ = error;
+    return nullptr;
+  }
+  if (!img.hdr()) image::to_rgbaf(img);
+  auto out = std::make_shared<gfx::SkyImage>();
+  out->width = int(img.width);
+  out->height = int(img.height);
+  out->rgb.resize(size_t(img.width) * img.height * 3);
+  for (size_t i = 0; i < size_t(img.width) * img.height; ++i)
+    for (size_t c = 0; c < 3; ++c) out->rgb[i * 3 + c] = img.rgbaf[i * 4 + c];
+  sky_image_ = std::move(out);
+  return sky_image_;
+}
+
 scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
                                           uint32_t height, gpu::Rect view, float dt) {
   scene::FrameInput in;
@@ -297,6 +326,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.city = viewport_->city_visible();
   in.city_lod = city_lod();
   in.lights = scene_lights();
+  in.sky_image = sky_image();
   build_culler(camera, height > 0 ? float(width) / float(height) : 1.0f);
   if (culler_.active()) in.city_cull = {&culler_, cull_show_};
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
@@ -372,6 +402,14 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.shadow_cascades = fi.shadow_cascades;
   st.shadow_draws = fi.shadow_draws;
   st.shadow_from_light = fi.shadow_from_light;
+  st.sky_mode = fi.sky_mode;
+  st.atmo_ms = fi.atmo_ms;
+  st.atmo_builds = fi.atmo_builds;
+  st.clouds = fi.clouds;
+  st.fog = fi.fog;
+  st.aerial = fi.aerial;
+  st.direct = fi.direct;
+  st.sky_image_error = sky_image_error_;
   st.texture_count = nodes_.textures().size();
   st.texture_bytes = nodes_.textures().bytes();
   st.mesh_count = nodes_.mesh_count();
@@ -428,6 +466,9 @@ void EditorView::draw_material_preview() {
   in.quality.resolution_scale = 1.0;
   in.city = false;
   in.shadows = false;
+  in.look.fog = false;  // 미리보기 공은 안개 없이
+  in.look.clouds = false;
+  in.sky_image = sky_image();
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;
     no.target = target;

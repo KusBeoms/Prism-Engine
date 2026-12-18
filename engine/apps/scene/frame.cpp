@@ -1,7 +1,9 @@
 #include "frame.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include "prism/gfx/brdf.hpp"
@@ -27,8 +29,39 @@ static_assert(sizeof(PostUniforms) == 192 && sizeof(PostUniforms) <= gpu::kUnifo
 struct SkyUniforms {
   Mat4 inv_view_proj;
   Vec4 sun_dir, zenith, horizon, ground, halo, rect;
+  Vec4 mode, disc, cloud, cloud2, cloud_sun, cloud_amb;
 };
-static_assert(sizeof(SkyUniforms) == 160 && sizeof(SkyUniforms) <= gpu::kUniformAlign);
+static_assert(sizeof(SkyUniforms) == 256 && sizeof(SkyUniforms) <= gpu::kUniformAlign);
+
+// shaders/fog.wgsl의 Fog와 같은 배치
+struct FogUniforms {
+  Mat4 inv_view_proj;
+  Vec4 rect, sun_dir, sun_color, ambient, albedo, dens, aerial, atmo_e;
+};
+static_assert(sizeof(FogUniforms) == 192 && sizeof(FogUniforms) <= gpu::kUniformAlign);
+
+constexpr double kSunDiscCos = 0.99995487;  // cos(0.0095): 해 원반 반지름
+constexpr double kSunDiscGain = 30;         // 해 원반 휘도 = 직사광 × 이것
+constexpr float kFogSkyDistance = 20000;    // 안개에서 하늘 화소를 이만큼 먼 것으로 친다 (m)
+
+std::vector<uint16_t> to_half_rgba(const std::vector<float>& rgb, size_t n) {
+  std::vector<uint16_t> h(n * 4);
+  for (size_t i = 0; i < n; ++i) {
+    for (size_t c = 0; c < 3; ++c) h[i * 4 + c] = gpu::to_half(std::min(rgb[i * 3 + c], 65000.0f));
+    h[i * 4 + 3] = gpu::to_half(1.0f);
+  }
+  return h;
+}
+
+std::string key_of(std::initializer_list<double> v) {
+  std::string k;
+  char buf[32];
+  for (double x : v) {
+    std::snprintf(buf, sizeof(buf), "%.6g,", x);
+    k += buf;
+  }
+  return k;
+}
 
 constexpr uint32_t kSlots = 40;     // 유니폼 칸 수 (한 프레임 패스 수보다 넉넉히)
 constexpr int kLumSize = 64;        // 자동 노출: log 휘도를 먼저 줄이는 크기
@@ -101,6 +134,16 @@ bool FrameRenderer::make_post_pipelines(gpu::Device& device, const gpu::ShaderBl
 bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader,
                                std::string* error) {
   if (name == "post") return make_post_pipelines(device, shader, error);
+  if (name == "fog") {
+    gpu::PipelineDesc pd = full_screen(&shader, "fs_fog", gpu::Format::RGBA16Float, 2, sizeof(FogUniforms));
+    const gpu::PipelineHandle h = device.create_pipeline(pd);
+    if (!h.id) {
+      if (error) *error = "안개 파이프라인: " + device.last_error();
+      return false;
+    }
+    fog_ = h;
+    return true;
+  }
   if (name != "sky") {
     if (error) *error = "모르는 셰이더: " + name;
     return false;
@@ -109,6 +152,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   pd.shader = &shader;
   pd.color_format = gpu::Format::RGBA16Float;
   pd.uniform_size = sizeof(SkyUniforms);
+  pd.textures = 2;  // 하늘 보기 LUT, HDR 하늘 그림
   pd.depth_write = false;
   const gpu::PipelineHandle h = device.create_pipeline(pd);
   if (!h.id) {
@@ -120,7 +164,18 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 }
 
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
-  if (!set_shader(device, "sky", shaders::sky, error) || !make_post_pipelines(device, shaders::post, error)) return false;
+  if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
+      !make_post_pipelines(device, shaders::post, error))
+    return false;
+  atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
+  if (!atmo_lut_.id) {
+    if (error) *error = "하늘 LUT: " + device.last_error();
+    return false;
+  }
+  {
+    const std::vector<uint16_t> zero(size_t(gfx::kSkyViewW) * gfx::kSkyViewH * 4, 0);
+    device.write_texture(atmo_lut_, gpu::as_bytes(std::span<const uint16_t>(zero)));
+  }
   uniforms_ = device.create_buffer({uint64_t(kSlots) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
   // DFG LUT (x, y) → half RGBA
   const int n = 32;
@@ -180,6 +235,7 @@ void FrameRenderer::release(gpu::Device& device) {
   };
   drop(hdr_);
   drop(depth_);
+  drop(fog_tex_);
   drop(ldr_.tex);
   for (auto& h : history_) drop(h.tex);
   for (auto& b : bloom_) drop(b.tex);
@@ -198,6 +254,13 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   expo_ = {};
   if (env_.id) device.destroy_texture(env_);
   if (dfg_.id) device.destroy_texture(dfg_);
+  if (atmo_lut_.id) device.destroy_texture(atmo_lut_);
+  if (sky_tex_.id) device.destroy_texture(sky_tex_);
+  atmo_lut_ = sky_tex_ = {};
+  sky_src_.reset();
+  sky_bake_ = {};
+  atmo_key_.clear();
+  env_key_.clear();
   env_ = dfg_ = {};
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
@@ -220,13 +283,14 @@ bool FrameRenderer::ensure(gpu::Device& device, uint32_t w, uint32_t h, int bloo
     release(device);
     hdr_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
     depth_ = device.create_texture({w, h, gpu::Format::Depth32Float});
+    fog_tex_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
     ldr_ = {device.create_texture({w, h, gpu::Format::RGBA8Unorm}), w, h};
     for (int s = kLumSize; s >= 1; s >>= 1)
       lum_.push_back({device.create_texture({uint32_t(s), uint32_t(s), gpu::Format::RGBA16Float}), uint32_t(s), uint32_t(s)});
     width_ = w;
     height_ = h;
     history_valid_ = false;
-    if (!hdr_.id || !depth_.id || !ldr_.tex.id) return false;
+    if (!hdr_.id || !depth_.id || !ldr_.tex.id || !fog_tex_.id) return false;
   }
   if (bloom_levels != bloom_levels_) {
     for (auto& b : bloom_)
@@ -248,16 +312,83 @@ bool FrameRenderer::ensure(gpu::Device& device, uint32_t w, uint32_t h, int bloo
   return true;
 }
 
-void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky) {
-  gfx::SkyParams p = gfx::sky_for_sun(s.sun_elevation, s.sun_azimuth);
-  if (uniform_sky >= 0) {
-    p.zenith = p.horizon = p.ground = {uniform_sky, uniform_sky, uniform_sky};
-    p.halo = {0, 0, 0};
+void FrameRenderer::upload_sky_image(gpu::Device& device, const std::shared_ptr<const gfx::SkyImage>& img) {
+  if (img == sky_src_) return;
+  sky_src_ = img;
+  if (sky_tex_.id) device.destroy_texture(sky_tex_);
+  sky_tex_ = {};
+  sky_bake_ = {};
+  env_key_.clear();
+  if (!img || img->width <= 0 || img->height <= 0) return;
+  const gfx::SkyImage gpu_img = gfx::downsample_equirect(*img, 4096);
+  sky_tex_ = device.create_texture({uint32_t(gpu_img.width), uint32_t(gpu_img.height), gpu::Format::RGBA16Float});
+  const std::vector<uint16_t> half = to_half_rgba(gpu_img.rgb, size_t(gpu_img.width) * size_t(gpu_img.height));
+  if (!sky_tex_.id || !device.write_texture(sky_tex_, gpu::as_bytes(std::span<const uint16_t>(half)))) {
+    if (sky_tex_.id) device.destroy_texture(sky_tex_);
+    sky_tex_ = {};
+    return;
   }
-  if (env_baked_ && p == sky_params_) return;
-  const gfx::EnvBake bake = uniform_sky >= 0 ? gfx::bake_uniform_environment(uniform_sky) : gfx::bake_environment(p);
+  sky_bake_ = gfx::downsample_equirect(gpu_img, 256);
+}
+
+void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky) {
+  const gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
+  light_dir_ = dl.dir;
+  direct_ = {dl.color[0] * s.sun_intensity, dl.color[1] * s.sun_intensity, dl.color[2] * s.sun_intensity};
+  int mode = std::clamp(s.sky_mode, 0, 2);
+  if (mode == 2 && !sky_tex_.id) mode = 0;  // 그림이 없으면 간단 하늘
+  if (uniform_sky >= 0) mode = 0;
+  sky_mode_ = mode;
+  // 구름이 해를 가린다 (직사광만; 환경광은 그대로)
+  cloud_dim_ = s.clouds ? 1 - 0.6 * std::clamp(s.cloud_cover, 0.0, 1.0) * std::clamp(s.cloud_density, 0.0, 1.0) : 1;
+
+  std::string key;
+  gfx::RadianceFn radiance;
+  gfx::SkyParams p = gfx::sky_for_sun(s.sun_elevation, s.sun_azimuth);
+  if (mode == 1) {
+    const gfx::PhysicalLight pl = gfx::physical_light(s.sun_elevation, s.sun_azimuth, s.sun_intensity);
+    const gfx::AtmoParams ap{s.atmo_rayleigh, s.atmo_mie, 0.2};
+    const std::string ak = key_of({pl.dir[0], pl.dir[1], pl.dir[2], pl.E[0], pl.E[1], pl.E[2], ap.rayleigh, ap.mie});
+    if (ak != atmo_key_ || atmo_.lut.empty()) {
+      const auto t0 = std::chrono::steady_clock::now();
+      atmo_ = gfx::build_atmosphere(pl.dir, pl.E, ap);
+      info_.atmo_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      ++info_.atmo_builds;
+      const std::vector<uint16_t> half = to_half_rgba(atmo_.lut, size_t(gfx::kSkyViewW) * gfx::kSkyViewH);
+      device.write_texture(atmo_lut_, gpu::as_bytes(std::span<const uint16_t>(half)));
+      atmo_key_ = ak;
+    }
+    light_dir_ = atmo_.sun;
+    direct_ = atmo_.direct();
+    ground_ = atmo_.radiance({0, -1, 0});
+    key = "p" + ak;
+    radiance = [this](gfx::V3 d) { return atmo_.radiance(d); };
+  } else if (mode == 2) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "i%p,", static_cast<const void*>(sky_src_.get()));
+    key = buf + key_of({s.sky_image_rotation, s.sky_image_intensity});
+    const double rot = s.sky_image_rotation, k = s.sky_image_intensity;
+    radiance = [this, rot, k](gfx::V3 d) {
+      const gfx::V3 c = gfx::sample_equirect(sky_bake_, d, rot);
+      return gfx::V3{c[0] * k, c[1] * k, c[2] * k};
+    };
+  } else {
+    if (uniform_sky >= 0) {
+      p.zenith = p.horizon = p.ground = {uniform_sky, uniform_sky, uniform_sky};
+      p.halo = {0, 0, 0};
+    }
+    key = "s" + key_of({p.sun_dir[0], p.sun_dir[1], p.sun_dir[2], p.zenith[0], p.zenith[1], p.zenith[2], p.horizon[0],
+                        p.horizon[1], p.horizon[2], p.ground[0], p.ground[1], p.ground[2], p.halo[0], p.halo[1],
+                        p.halo[2], p.halo_power, p.horizon_sharpness, uniform_sky});
+  }
+  if (env_baked_ && key == env_key_) return;
+  const gfx::EnvBake bake = uniform_sky >= 0 ? gfx::bake_uniform_environment(uniform_sky)
+                            : radiance       ? gfx::bake_environment(radiance)
+                                             : gfx::bake_environment(p);
   if (device.write_texture(env_, gpu::as_bytes(std::span<const uint16_t>(bake.half)))) {
     sky_params_ = p;
+    env_sh_ = bake.sh;
+    env_key_ = key;
     env_baked_ = true;
     info_.env_bake_ms = bake.ms;
     ++info_.env_bakes;
@@ -267,10 +398,9 @@ void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, 
 SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   SceneLighting l;
   if (s.path == gfx::RenderPath::Pbr) {
-    const gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
-    l.sun_dir = {float(dl.dir[0]), float(dl.dir[1]), float(dl.dir[2]), kCitySun.w};
-    const double k = s.sun_intensity;
-    l.sun_color = {float(dl.color[0] * k), float(dl.color[1] * k), float(dl.color[2] * k), float(s.env_intensity)};
+    l.sun_dir = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2]), kCitySun.w};
+    l.sun_color = {float(direct_[0] * cloud_dim_), float(direct_[1] * cloud_dim_), float(direct_[2] * cloud_dim_),
+                   float(s.env_intensity)};
   }
   l.env = env_;
   l.dfg = dfg_;
@@ -326,9 +456,8 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
     distance = l.shadow_distance;
   } else if (s.sun_shadows && s.sun_intensity > 0) {
     // 해, 밤에는 달이 그림자를 드리운다
-    const gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
-    if (dl.color[0] + dl.color[1] + dl.color[2] <= 0) return;
-    to_light = {float(dl.dir[0]), float(dl.dir[1]), float(dl.dir[2])};
+    if (direct_[0] + direct_[1] + direct_[2] <= 0) return;
+    to_light = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2])};
   } else {
     return;
   }
@@ -449,7 +578,23 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   const bool taa = s.taa && !in.camera.ortho;
   const int levels = pbr && (s.bloom > 0 || s.view == 2) ? std::clamp(in.quality.bloom_levels, 0, 8) : 0;
   if (!ensure(device, w, h, levels, taa)) return;
-  if (pbr) bake_env(device, s, in.uniform_sky);
+  if (pbr) {
+    upload_sky_image(device, s.sky_mode == 2 ? in.sky_image : nullptr);
+    bake_env(device, s, in.uniform_sky);
+    // 구름은 바람을 따라 흐른다 (덩어리 256개마다 되풀이되니 그 길이로 접는다)
+    const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
+    const double wa = s.cloud_wind * gfx::kPiD / 180, step = s.cloud_speed * std::clamp(double(in.dt), 0.0, 0.25);
+    wind_off_[0] = std::fmod(wind_off_[0] + std::sin(wa) * step, period);
+    wind_off_[1] = std::fmod(wind_off_[1] + std::cos(wa) * step, period);
+  }
+  const bool fog = pbr && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 &&
+                   (s.fog || (sky_mode_ == 1 && s.atmo_aerial > 0));
+  info_.sky_mode = pbr ? sky_mode_ : 0;
+  info_.clouds = pbr && s.clouds;
+  info_.fog = fog && s.fog;
+  info_.aerial = fog && sky_mode_ == 1 && s.atmo_aerial > 0;
+  info_.direct = pbr ? std::array<double, 3>{direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}
+                     : std::array<double, 3>{0, 0, 0};
   info_.width = w;
   info_.height = h;
   info_.bloom_levels = int(bloom_.size());
@@ -507,7 +652,49 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     su.ground = v4(sky_params_.ground, 0);
     su.halo = v4(sky_params_.halo, 0);
     su.rect = rect_full(w, h);
+    su.mode = {float(sky_mode_), float(s.sky_image_rotation / 360.0), float(s.sky_image_intensity), 0};
+    if (sky_mode_ == 1) {
+      su.sun_dir = v4(atmo_.sun, s.env_intensity);
+      su.zenith = v4(atmo_.E, 0);
+      su.ground = v4(ground_, 0);
+      su.disc = v4({direct_[0] * kSunDiscGain, direct_[1] * kSunDiscGain, direct_[2] * kSunDiscGain}, kSunDiscCos);
+    } else if (sky_mode_ == 2) {
+      su.sun_dir = v4(light_dir_, s.env_intensity);
+    }
+    if (s.clouds) {
+      const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
+      su.cloud = {float(s.cloud_cover), float(s.cloud_height), float(s.cloud_density),
+                  float(1.0 / std::max(100.0, s.cloud_scale * 1000))};
+      su.cloud2 = {float(std::fmod(in.camera.eye.x + wind_off_[0], period)),
+                   float(std::fmod(in.camera.eye.z + wind_off_[1], period)), float(in.camera.eye.y), 1};
+      su.cloud_sun = v4(direct_, 0);
+      const double amb = 0.282095 / gfx::kPiD;  // 조도 SH 0차 → 평균 휘도
+      su.cloud_amb = v4({env_sh_[0] * amb, env_sh_[1] * amb, env_sh_[2] * amb}, 0);
+    }
     sky_slot = slot(su);
+  }
+
+  // 안개·공기 원근
+  uint32_t fog_slot = 0;
+  if (fog) {
+    FogUniforms fu{};
+    fu.inv_view_proj = inv_view_proj;
+    fu.rect = rect_full(w, h);
+    fu.sun_dir = v4(light_dir_, s.fog_sun_scatter);
+    fu.sun_color = v4({direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}, s.fog_max);
+    const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
+    fu.ambient = v4({env_sh_[0] * amb, env_sh_[1] * amb, env_sh_[2] * amb}, s.fog_start);
+    fu.albedo = v4({s.fog_color[0], s.fog_color[1], s.fog_color[2]}, s.fog ? 1 : 0);
+    fu.dens = {float(s.fog_distance_density / 1000), float(s.fog_height_density / 1000),
+               float(in.camera.eye.y - s.fog_height), float(s.fog_height_falloff)};
+    if (info_.aerial) {
+      const gfx::V3 ext = gfx::ground_extinction(atmo_.params);
+      const double k = s.atmo_aerial / 1000;
+      fu.aerial = v4({ext[0] * k, ext[1] * k, ext[2] * k}, 1);
+    }
+    fu.atmo_e = v4({atmo_.E[0] * s.env_intensity, atmo_.E[1] * s.env_intensity, atmo_.E[2] * s.env_intensity},
+                   kFogSkyDistance);
+    fog_slot = slot(fu);
   }
 
   // TAA
@@ -608,7 +795,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
 
   // 1. 하늘 (classic은 예전 하늘색으로 지운다)
   if (pbr) {
-    full(hdr_, sky_, sky_slot, {}, {}, {}, "prism.render/sky");
+    full(hdr_, sky_, sky_slot, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, {}, "prism.render/sky");
   } else {
     gpu::PassDesc pass;
     pass.color = hdr_;
@@ -640,11 +827,16 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       device.render(pass, nodes);
     }
   }
-  // 4. TAA
+  // 3½. 안개·공기 원근
   gpu::TextureHandle scene = hdr_;
+  if (fog) {
+    full(fog_tex_, fog_, fog_slot, hdr_, atmo_lut_, {}, "prism.render/fog");
+    scene = fog_tex_;
+  }
+  // 4. TAA
   if (taa) {
     const int next = 1 - history_ping_;
-    full(history_[next].tex, taa_, taa_slot, hdr_, history_[history_ping_].tex, {}, "prism.post/taa");
+    full(history_[next].tex, taa_, taa_slot, scene, history_[history_ping_].tex, {}, "prism.post/taa");
     history_ping_ = next;
     history_valid_ = true;
     scene = history_[next].tex;

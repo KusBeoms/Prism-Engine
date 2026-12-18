@@ -69,6 +69,11 @@ private:
   void draw_material_preview();
   // 컬링 (429): 이번 프레임 컬링 카메라로 가리개(건물·큰 상자 노드)를 그린다. 꺼져 있으면 culler_가 쉰다.
   void build_culler(const Camera& camera, float aspect);
+  // HDR 그림 하늘 (C4a 218): 설정의 파일을 읽어 둔다 (바뀔 때만). 못 읽으면 nullptr과 까닭.
+  std::shared_ptr<const gfx::SkyImage> sky_image();
+  std::string sky_image_path_;
+  std::shared_ptr<const gfx::SkyImage> sky_image_;
+  std::string sky_image_error_;
 
   gpu::Device* device_ = nullptr;
   editor::Editor* editor_ = nullptr;

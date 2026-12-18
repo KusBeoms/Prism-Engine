@@ -470,6 +470,112 @@ int main(int argc, char** argv) {
         if (!(night_floor < day_floor * 0.5)) fail("밤에 바닥이 어두워지지 않음");
         if (!(night_sky < day_sky * 0.5)) fail("밤에 하늘이 어두워지지 않음");
         ed.run("render.settings", editor::Json::parse(R"({"sun_elevation":53,"auto_exposure":true})"), "editor", &err);
+        // 하늘·안개 (C4a 218·219): 물리 하늘의 하루 (한낮 파랑 → 노을 붉음 → 밤 어둠), 구름, HDR 그림 하늘, 안개
+        {
+          ed.run("render.settings", editor::Json::parse(R"({"auto_exposure":false,"sky_mode":"physical","atmo_aerial":0})"),
+                 "editor", &err);
+          // 하늘을 보도록 카메라를 들어 올린다 (지평선 위 10도)
+          const ui::ViewCamera saved_cam = vp.camera();
+          vp.camera().target = {0, 5, 0};
+          vp.camera().pitch = -10;
+          vp.camera().distance = 5;
+          auto sky_rgb = [&] {
+            const auto rect = view.ui().view();
+            const int sx = int(rect.x + rect.w * 0.06f), sy = int(rect.y + rect.h * 0.4f);
+            std::array<double, 3> acc{0, 0, 0};
+            device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+              if (!ok) return;
+              for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx) {
+                  const size_t i = (size_t(sy + dy) * kW + size_t(sx + dx)) * 4;
+                  for (size_t k = 0; k < 3; ++k) acc[k] += rgba[i + k] / 25.0;
+                }
+            });
+            return acc;
+          };
+          auto at_sun = [&](double elevation, const char* name) {
+            editor::Json a = editor::Json::object();
+            a.set("sun_elevation", elevation);
+            ed.run("render.settings", a, "editor", &err);
+            if (!frames(4)) return std::array<double, 3>{-1, -1, -1};
+            read(name, argc > 1 ? std::string(argv[1]) + "." + name + ".png" : "");
+            return sky_rgb();
+          };
+          const auto noon = at_sun(53, "sky_noon");
+          const editor::Json pi = ed.run("render.info", editor::Json::object(), "editor", &err);
+          const auto dusk = at_sun(3, "sky_dusk");
+          const auto night = at_sun(-30, "sky_night");
+          const double noon_l = (noon[0] + noon[1] + noon[2]) / 3, night_l = (night[0] + night[1] + night[2]) / 3;
+          std::printf("물리 하늘: 한낮 (%.0f,%.0f,%.0f) 노을 (%.0f,%.0f,%.0f) 밤 (%.0f,%.0f,%.0f), 방식 %s, LUT %.2f ms\n", noon[0],
+                      noon[1], noon[2], dusk[0], dusk[1], dusk[2], night[0], night[1], night[2],
+                      pi["sky"].str("mode").c_str(), pi["sky"].num("atmosphere_ms", -1));
+          if (pi["sky"].str("mode") != "physical") fail("render.info의 하늘 방식이 physical이 아님");
+          if (!(noon[2] > noon[0] + 10)) fail("물리 하늘 한낮이 파랗지 않음");
+          if (!(dusk[0] / std::max(1.0, dusk[2]) > noon[0] / std::max(1.0, noon[2]) + 0.15)) fail("노을에 하늘이 붉어지지 않음");
+          if (!(night_l < noon_l * 0.4)) fail("물리 하늘 밤이 어둡지 않음");
+          // 구름: 한낮 하늘을 다 덮으면 위쪽 하늘이 하얘진다 (파랑이 줄고 빨강이 는다)
+          at_sun(53, "sky_noon");
+          auto top_rgb = [&] {
+            std::array<double, 3> acc{0, 0, 0};
+            const auto rect = view.ui().view();
+            const int sx = int(rect.x + rect.w * 0.5f), sy = int(rect.y + rect.h * 0.25f);  // 도구 막대 아래
+            device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+              if (!ok) return;
+              const size_t i = (size_t(sy) * kW + size_t(sx)) * 4;
+              for (size_t k = 0; k < 3; ++k) acc[k] = rgba[i + k];
+            });
+            return acc;
+          };
+          const auto clear = top_rgb();
+          ed.run("render.settings", editor::Json::parse(R"({"clouds":true,"cloud_cover":1,"cloud_density":1,"cloud_height":300})"),
+                 "editor", &err);
+          if (!frames(4)) return 1;
+          const auto cloudy = top_rgb();
+          read("구름", argc > 1 ? std::string(argv[1]) + ".clouds.png" : "");
+          std::printf("구름: 맑음 (%.0f,%.0f,%.0f) → 흐림 (%.0f,%.0f,%.0f)\n", clear[0], clear[1], clear[2], cloudy[0], cloudy[1], cloudy[2]);
+          if (!(cloudy[0] > clear[0] + 15)) fail("구름이 하늘을 덮지 않음");
+          ed.run("render.settings", editor::Json::parse(R"({"clouds":false})"), "editor", &err);
+          // HDR 그림 하늘: 위는 빨강, 아래는 초록인 등장방형 그림 → 하늘 배경이 빨갛다
+          const std::string sky_png = (dir / "sky_image.png").string();
+          std::vector<uint8_t> sky_px(64 * 32 * 4);
+          for (size_t y = 0; y < 32; ++y)
+            for (size_t x = 0; x < 64; ++x) {
+              uint8_t* q = &sky_px[(y * 64 + x) * 4];
+              q[0] = y < 16 ? 230 : 20;
+              q[1] = y < 16 ? 20 : 200;
+              q[2] = 20;
+              q[3] = 255;
+            }
+          if (!image::write_png(sky_png, sky_px, 64, 32)) return 1;
+          editor::Json im = editor::Json::object();
+          im.set("sky_mode", std::string("image"));
+          im.set("sky_image", sky_png);
+          ed.run("render.settings", im, "editor", &err);
+          if (!frames(4)) return 1;
+          const auto img = sky_rgb();
+          const editor::Json ii = ed.run("render.info", editor::Json::object(), "editor", &err);
+          read("그림 하늘", argc > 1 ? std::string(argv[1]) + ".sky_image.png" : "");
+          std::printf("그림 하늘: (%.0f,%.0f,%.0f), 방식 %s\n", img[0], img[1], img[2], ii["sky"].str("mode").c_str());
+          if (ii["sky"].str("mode") != "image") fail("그림 하늘이 그려지지 않음");
+          if (!(img[0] > img[1] + 40 && img[0] > img[2] + 40)) fail("그림 하늘이 그림 색(빨강)이 아님");
+          // 안개는 바닥을 보는 처음 카메라로
+          vp.camera() = saved_cam;
+          ed.run("render.settings", editor::Json::parse(R"({"sky_mode":"physical"})"), "editor", &err);
+          // 안개: 짙은 높이 안개를 깔면 바닥 밝기가 안개 빛으로 바뀌고 render.info가 안다
+          if (!frames(3)) return 1;
+          const double fog_before = luma_at(spot_pt);
+          ed.run("render.settings", editor::Json::parse(R"({"fog":true,"fog_height_density":400,"fog_height":0,"fog_height_falloff":50})"),
+                 "editor", &err);
+          if (!frames(4)) return 1;
+          const double fog_after = luma_at(spot_pt);
+          const editor::Json fi = ed.run("render.info", editor::Json::object(), "editor", &err);
+          read("안개", argc > 1 ? std::string(argv[1]) + ".fog.png" : "");
+          std::printf("안개: 바닥 밝기 %.1f → %.1f, 안개 %s\n", fog_before, fog_after, fi["sky"].flag("fog", false) ? "켬" : "끔");
+          if (!fi["sky"].flag("fog", false)) fail("render.info가 안개를 모름");
+          if (!(std::abs(fog_after - fog_before) > 15)) fail("안개가 바닥을 가리지 않음");
+          ed.run("render.settings", editor::Json::parse(R"({"fog":false})"), "editor", &err);
+          ed.run("render.settings", editor::Json::parse(R"({"sky_mode":"simple","auto_exposure":true})"), "editor", &err);
+        }
         ed.run("view.isolate", editor::Json::parse(R"({"on":false})"), "editor", &err);
       }
       // LOD 보기 (427·428): 상자에 거리 0부터 쓰는 LOD 단계를 주면 단계 1(노랑)로 그린다

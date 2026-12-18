@@ -16,6 +16,7 @@ inline constexpr std::array<std::string_view, 2> kRenderPathNames{"classic", "pb
 // 후처리 보기: 최종, HDR 그대로, 블룸만, 휘도 열지도 (TS POST_VIEWS)
 inline constexpr std::array<std::string_view, 4> kPostViewNames{"final", "hdr", "bloom", "luminance"};
 inline constexpr std::array<std::string_view, 4> kQualityNames{"low", "medium", "high", "web"};
+inline constexpr std::array<std::string_view, 3> kSkyModeNames{"simple", "physical", "image"};
 
 struct RenderSettings {
   RenderPath path = RenderPath::Pbr;
@@ -48,6 +49,32 @@ struct RenderSettings {
   int shadow_cascades = 4;       // 1..4
   double shadow_split = 0.75;    // 0 고르게 .. 1 로그 (가까이 촘촘)
   double shadow_strength = 1;    // 0..1
+  // 하늘 (C4a 218): 0 간단(해석적 색 섞기), 1 물리(대기 산란 LUT, 해 원반), 2 HDR 그림(등장방형 HDR·EXR 파일)
+  int sky_mode = 0;
+  double atmo_rayleigh = 1;  // 물리 하늘: 레일리 배율 (파란 정도)
+  double atmo_mie = 1;       // 물리 하늘: 미 배율 (뿌연 정도·해 둘레 빛무리)
+  double atmo_aerial = 10;   // 물리 하늘: 공기 원근 (실제 공기의 몇 배, 0 끔)
+  std::string sky_image;     // HDR 그림 하늘 파일 (.hdr·.exr, 등장방형)
+  double sky_image_rotation = 0;   // 도
+  double sky_image_intensity = 1;  // 휘도 배율
+  // 구름 (218): 정한 높이의 구름 층. 하늘 배경에만 그린다 (환경광·그림자에는 넣지 않는다)
+  bool clouds = false;
+  double cloud_cover = 0.5;     // 0 맑음 .. 1 흐림
+  double cloud_height = 1500;   // m
+  double cloud_density = 0.8;   // 0..1 짙기
+  double cloud_scale = 2;       // 구름 덩어리 크기 (km)
+  double cloud_speed = 10;      // 바람 (m/s)
+  double cloud_wind = 45;       // 바람 방향 (도, +z에서 +x 쪽으로)
+  // 안개 (C4a 219): 거리 안개(시작 거리부터 고르게)와 높이 안개(기준 높이에서 위로 옅어짐)
+  bool fog = false;
+  double fog_distance_density = 0.05; // 거리 안개 소광 (1/km)
+  double fog_start = 0;               // m
+  double fog_height_density = 1;      // 높이 안개 소광 (기준 높이에서, 1/km)
+  double fog_height = 0;              // 기준 높이 (m)
+  double fog_height_falloff = 100;    // 높이 안개가 1/e로 옅어지는 높이 (m)
+  std::array<double, 3> fog_color{0.75, 0.8, 0.85};  // 안개 알베도 (하늘·해빛을 받아 내는 색)
+  double fog_sun_scatter = 0.6;       // 해 쪽으로 몰리는 정도 (HG g, 0 고르게)
+  double fog_max = 1;                 // 가장 짙어도 이만큼만 가린다 (0..1)
   bool operator==(const RenderSettings&) const = default;
 };
 

@@ -215,3 +215,56 @@ TEST_CASE("해와 달 (184): 해를 지평선 아래로 끌면 달빛·밤, rend
   s = f.run("render.settings");
   CHECK(near(s["settings"].num("sun_elevation", 0), 53));
 }
+
+TEST_CASE("하늘·구름·안개 (218·219): render.settings로 고치고, 틀린 값은 막고, 되돌리기 된다") {
+  Fx f;
+  Json s = f.run("render.settings");
+  CHECK(s["settings"].str("sky_mode") == "simple");
+  CHECK(!s["settings"].flag("fog", true));
+  CHECK(!s["settings"].flag("clouds", true));
+  f.run("render.settings",
+        R"({"sky_mode":"physical","atmo_rayleigh":2,"atmo_mie":0.5,"clouds":true,"cloud_cover":0.8,"cloud_height":2000,
+            "fog":true,"fog_distance_density":0.3,"fog_height_density":5,"fog_height":10,"fog_height_falloff":50,
+            "fog_color":[0.9,0.7,0.5],"fog_sun_scatter":0.3,"fog_max":0.8})");
+  CHECK(f.last_error.empty());
+  const gfx::RenderSettings& rs = f.ed.render_settings();
+  CHECK(rs.sky_mode == 1);
+  CHECK(near(rs.atmo_rayleigh, 2));
+  CHECK(rs.clouds);
+  CHECK(near(rs.cloud_cover, 0.8));
+  CHECK(rs.fog);
+  CHECK(near(rs.fog_height_density, 5));
+  CHECK(near(rs.fog_color[2], 0.5));
+  s = f.run("render.settings");
+  CHECK(s["settings"].str("sky_mode") == "physical");
+  CHECK(s["settings"]["fog_color"].size() == 3);
+  // 틀린 값: 모르는 하늘, 범위 밖, 색 칸 수
+  f.last_error.clear();
+  f.run("render.settings", R"({"sky_mode":"cube"})");
+  CHECK(!f.last_error.empty());
+  f.last_error.clear();
+  f.run("render.settings", R"({"cloud_cover":2})");
+  CHECK(!f.last_error.empty());
+  f.last_error.clear();
+  f.run("render.settings", R"({"fog_color":[1,1]})");
+  CHECK(!f.last_error.empty());
+  CHECK(rs.sky_mode == 1);
+  // 그림 하늘: 경로와 돌림
+  f.last_error.clear();
+  f.run("render.settings", R"({"sky_mode":"image","sky_image":"sky/studio.hdr","sky_image_rotation":90,"sky_image_intensity":2})");
+  CHECK(f.last_error.empty());
+  CHECK(f.ed.render_settings().sky_mode == 2);
+  CHECK(f.ed.render_settings().sky_image == "sky/studio.hdr");
+  // render.info는 하늘 칸을 알린다
+  const Json info = f.run("render.info");
+  CHECK(info["sky"].has("mode"));
+  CHECK(info["sky"].has("fog"));
+  CHECK(info["sky"].has("clouds"));
+  CHECK(info["sky"]["direct_color"].size() == 3);
+  // 되돌리면 하나씩 돌아간다
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().sky_mode == 1);
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().sky_mode == 0);
+  CHECK(!f.ed.render_settings().fog);
+}

@@ -18,6 +18,7 @@
 //   x-group         팔레트·도움말의 묶음 이름
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -237,6 +238,13 @@ public:
     int shadow_cascades = 0;  // 그림자 단계 수 (0 없음)
     int shadow_draws = 0;     // 그림자 지도에 그린 수
     bool shadow_from_light = false;  // 방향 광원 노드가 그림자를 드리움 (아니면 해)
+    // 하늘·안개 (C4a 218·219)
+    int sky_mode = 0;              // 실제로 그린 하늘 (0 간단, 1 물리, 2 그림)
+    double atmo_ms = 0;            // 마지막 물리 하늘 LUT 만들기 시간
+    uint64_t atmo_builds = 0;
+    bool clouds = false, fog = false, aerial = false;
+    std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기
+    std::string sky_image_error;   // HDR 하늘 그림을 못 읽은 까닭
     // GPU 메모리 (424): 재질 그림, 노드 메시(모양·데칼), 도시 칸, 합친 메시 (바이트)
     uint64_t texture_count = 0, texture_bytes = 0;
     uint64_t mesh_count = 0, mesh_bytes = 0;

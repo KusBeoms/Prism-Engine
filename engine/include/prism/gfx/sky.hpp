@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace prism::gfx {
@@ -75,5 +76,22 @@ struct EnvBake {
 EnvBake bake_environment(const SkyParams& p);
 // 고른 흰 환경(세기 1): 백색로 검사용
 EnvBake bake_uniform_environment(double radiance);
+
+// 아무 하늘이나 굽기 (C4a 218: 물리 하늘, HDR 그림 하늘): 방향 → 휘도 함수를 받는다
+using RadianceFn = std::function<V3(V3)>;
+SH9 project_sh(const RadianceFn& radiance, int samples = 2048);
+EnvBake bake_environment(const RadianceFn& radiance);
+
+// HDR 그림 하늘 (등장방형, 선형 rgb). 가로 u = atan2(x, z)/2π + 0.5 (+ 돌림), 세로 v = acos(y)/π (위가 0)
+struct SkyImage {
+  int width = 0, height = 0;
+  std::vector<float> rgb;  // width*height*3
+};
+// 방향 d의 그림 좌표 (0..1). rotation_deg만큼 하늘을 +y 둘레로 돌린다 (셰이더와 같은 식)
+std::array<double, 2> equirect_uv(V3 d, double rotation_deg);
+// 쌍선형으로 읽는다 (가로는 이어 붙이고 세로는 끝에서 멈춘다)
+V3 sample_equirect(const SkyImage& img, V3 d, double rotation_deg);
+// 가로가 max_width보다 크면 상자 평균으로 줄인다 (굽기·올리기용)
+SkyImage downsample_equirect(const SkyImage& img, int max_width);
 
 }  // namespace prism::gfx
