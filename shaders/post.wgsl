@@ -17,6 +17,8 @@ struct Post {
   a: vec4<f32>,
   b: vec4<f32>,
   rect: vec4<f32>,              // 쓰는 자리(픽셀): x, y, 너비, 높이
+  grade: vec4<f32>,             // 합치기: 채도, 대비, 색온도(−1..1), 비네트
+  tint: vec4<f32>,              // 합치기: 색 곱하기 rgb
 }
 
 @group(0) @binding(0) var<uniform> u: Post;
@@ -199,6 +201,31 @@ fn heat(t: f32) -> vec3<f32> {
   return clamp(vec3<f32>(1.5 - abs(4.0 * t - 3.0), 1.5 - abs(4.0 * t - 2.0), 1.5 - abs(4.0 * t - 1.0)), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// 색 보정 (C4b 221): 노출 뒤 톤매핑 앞 선형 값에서. 색온도는 빨강·파랑을 밀고 당긴 뒤 밝기를 맞추고,
+// 채도는 휘도 둘레로, 대비는 중간 회색 0.18 둘레로 로그 공간에서 늘인다.
+fn color_grade(c0: vec3<f32>) -> vec3<f32> {
+  var c = c0 * u.tint.rgb;
+  let t = u.grade.z;
+  let wb = vec3<f32>(1.0 + 0.25 * t, 1.0 + 0.03 * t, 1.0 - 0.25 * t);
+  c = c * wb / dot(wb, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  c = max(mix(vec3<f32>(l), c, u.grade.x), vec3<f32>(0.0));
+  c = 0.18 * pow(max(c, vec3<f32>(1e-6)) / 0.18, vec3<f32>(u.grade.y));
+  return c;
+}
+
+// 비네트: 가장자리로 갈수록 어둡게 (화면 비율을 따라 둥글게)
+fn vignette(uv: vec2<f32>) -> f32 {
+  let k = u.grade.w;
+  if (k <= 0.0) { return 1.0; }
+  let asp = u.rect.z / max(u.rect.w, 1.0);
+  var q = (uv - vec2<f32>(0.5)) * 2.0;
+  q.x = q.x * sqrt(asp);
+  q.y = q.y / sqrt(asp);
+  let r2 = dot(q, q) * 0.5;
+  return 1.0 - k * smoothstep(0.2, 1.2, r2);
+}
+
 // src: HDR 장면, src2: 블룸 0단계, src3: 자동 노출(1×1)
 // a: (블룸 세기, 노출 EV, 1이면 자동 노출, 톤매핑 번호), b: (보기 번호, 1이면 알파에 휘도, 1이면 classic(그대로 내기), -)
 // texel.xy: 장면 1/크기. 출력 자리가 장면과 크기가 달라도 uv로 늘여 읽는다.
@@ -225,7 +252,8 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     } else if (view == 3) {
       outc = heat(clamp((log2(max(lum(c), 1e-4)) + ev + 6.0) / 12.0, 0.0, 1.0));
     } else {
-      outc = linear_to_srgb(tone_map(i32(u.a.w + 0.5), c * exp2(ev)));
+      outc = linear_to_srgb(tone_map(i32(u.a.w + 0.5), color_grade(c * exp2(ev))));
+      outc = outc * vignette(uv);
     }
   }
   var a = 1.0;

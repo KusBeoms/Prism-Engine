@@ -22,8 +22,10 @@ struct PostUniforms {
   Vec4 a{0, 0, 0, 0};
   Vec4 b{0, 0, 0, 0};
   Vec4 rect{0, 0, 1, 1};
+  Vec4 grade{1, 1, 0, 0};  // 채도, 대비, 색온도, 비네트
+  Vec4 tint{1, 1, 1, 0};
 };
-static_assert(sizeof(PostUniforms) == 192 && sizeof(PostUniforms) <= gpu::kUniformAlign);
+static_assert(sizeof(PostUniforms) == 224 && sizeof(PostUniforms) <= gpu::kUniformAlign);
 
 // shaders/sky.wgsl의 Sky와 같은 배치
 struct SkyUniforms {
@@ -759,6 +761,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pu.a = {bloom_.empty() ? 0.0f : float(s.bloom), float(s.exposure_ev), auto_exposure ? 1.0f : 0.0f, float(int(s.tonemap))};
     pu.b = {float(s.view), fxaa ? 1.0f : 0.0f, pbr ? 0.0f : 1.0f, 0};
     pu.rect = fxaa ? rect_full(w, h) : out_rect;
+    pu.grade = {float(s.grade_saturation), float(s.grade_contrast), float(s.grade_temperature), float(s.vignette)};
+    pu.tint = {float(s.grade_tint[0]), float(s.grade_tint[1]), float(s.grade_tint[2]), 0};
     composite_slot = slot(pu);
     if (fxaa) {
       PostUniforms fu;

@@ -9,6 +9,7 @@
 
 #include "image.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/editor/post_volumes.hpp"
 #include "prism/image/image.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
@@ -320,7 +321,8 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.output_height = height;
   in.view = view;
   in.dt = dt;
-  in.look = editor_->render_settings();
+  // 후처리 구역 (221): 카메라 눈이 들어간 구역의 색 보정·블룸·노출·비네트를 섞는다
+  in.look = editor::blend_post_volumes(editor_->render_settings(), editor_->scene(), camera.eye - viewport_->world_origin).settings;
   in.quality = editor_->render_quality();
   in.mode = viewport_->render_mode();
   in.city = viewport_->city_visible();
@@ -468,6 +470,7 @@ void EditorView::draw_material_preview() {
   in.shadows = false;
   in.look.fog = false;  // 미리보기 공은 안개 없이
   in.look.clouds = false;
+  in.look.vignette = 0;  // 작은 공에 가장자리 어둡게는 안 맞는다
   in.sky_image = sky_image();
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;

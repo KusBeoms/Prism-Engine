@@ -6,6 +6,7 @@
 // 6) 광원(C3a): 빨간 점광원이 바닥을 빨갛게 하고 끄면 돌아오는지, render.info 광원 수.
 // 5) 데칼(204): 알파가 둥근 초록 그림 재질을 상자 윗면과 그 옆 땅에 붙이면 그 자리가 초록이 되는지.
 // 종료 코드: 0 통과, 1 실패, 2 장치 없음.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -577,6 +578,79 @@ int main(int argc, char** argv) {
           ed.run("render.settings", editor::Json::parse(R"({"sky_mode":"simple","auto_exposure":true})"), "editor", &err);
         }
         ed.run("view.isolate", editor::Json::parse(R"({"on":false})"), "editor", &err);
+        // 색 보정·비네트·후처리 구역 (C4b 221): 채도 0이면 하늘이 회색, 비네트는 가장자리만 어둡게,
+        // 카메라를 둘러싼 후처리 구역이 장면 값을 덮고 render.info가 먹는 구역을 안다
+        {
+          ed.run("render.settings", editor::Json::parse(R"({"auto_exposure":false,"sky_mode":"physical","sun_elevation":53,"fog":false})"),
+                 "editor", &err);
+          const ui::ViewCamera saved_cam = vp.camera();
+          vp.camera().target = {0, 5, 0};
+          vp.camera().pitch = -10;
+          vp.camera().distance = 5;
+          auto px_rgb = [&](float ux, float uy) {
+            const auto rect = view.ui().view();
+            const int sx = int(rect.x + rect.w * ux), sy = int(rect.y + rect.h * uy);
+            std::array<double, 3> acc{0, 0, 0};
+            device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+              if (!ok) return;
+              for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx) {
+                  const size_t i = (size_t(sy + dy) * kW + size_t(sx + dx)) * 4;
+                  for (size_t k = 0; k < 3; ++k) acc[k] += rgba[i + k] / 25.0;
+                }
+            });
+            return acc;
+          };
+          auto lum = [](const std::array<double, 3>& col) { return (col[0] + col[1] + col[2]) / 3; };
+          auto spread = [](const std::array<double, 3>& col) {
+            return std::max({col[0], col[1], col[2]}) - std::min({col[0], col[1], col[2]});
+          };
+          if (!frames(4)) return 1;
+          const auto sky0 = px_rgb(0.06f, 0.4f), mid0 = px_rgb(0.5f, 0.5f);
+          ed.run("render.settings", editor::Json::parse(R"({"grade_saturation":0})"), "editor", &err);
+          if (!frames(3)) return 1;
+          const auto grey = px_rgb(0.06f, 0.4f);
+          read("grade_grey", argc > 1 ? std::string(argv[1]) + ".grade_grey.png" : "");
+          ed.run("render.settings", editor::Json::parse(R"({"grade_saturation":1,"vignette":1})"), "editor", &err);
+          if (!frames(3)) return 1;
+          const auto sky_v = px_rgb(0.06f, 0.4f), mid_v = px_rgb(0.5f, 0.5f);
+          read("vignette", argc > 1 ? std::string(argv[1]) + ".vignette.png" : "");
+          ed.run("render.settings", editor::Json::parse(R"({"vignette":0})"), "editor", &err);
+          std::printf("색 보정: 하늘 (%.0f,%.0f,%.0f) → 채도 0 (%.0f,%.0f,%.0f); 비네트 가장자리 %.1f → %.1f, 가운데 %.1f → %.1f\n",
+                      sky0[0], sky0[1], sky0[2], grey[0], grey[1], grey[2], lum(sky0), lum(sky_v), lum(mid0), lum(mid_v));
+          if (!(spread(sky0) > 20 && spread(grey) < 6)) fail("채도 0인데 하늘이 회색이 아님");
+          if (!(lum(sky_v) < lum(sky0) * 0.8)) fail("비네트가 가장자리를 어둡게 하지 않음");
+          if (!(std::abs(lum(mid_v) - lum(mid0)) < std::max(4.0, lum(mid0) * 0.05))) fail("비네트가 가운데까지 어둡게 함");
+          // 후처리 구역: 카메라 눈 자리에 채도 0 구역을 놓는다
+          if (!frames(1)) return 1;
+          const editor::Json here = ed.run("post.at", editor::Json::object(), "editor", &err);
+          editor::Json pv = editor::Json::object();
+          pv.set("shape", std::string("post_volume"));
+          pv.set("position", here["point"]);
+          const editor::Json made_pv = ed.run("scene.create", pv, "editor", &err);
+          const double pv_id = made_pv["id"].is_num() ? made_pv["id"].as_num() : 0;
+          editor::Json ps = editor::Json::object();
+          editor::Json ids = editor::Json::array();
+          ids.push(pv_id);
+          ps.set("ids", ids);
+          ps.set("component", std::string("post_volume"));
+          ps.set("value", editor::Json::parse(R"({"size":[20,20,20],"set_saturation":true,"saturation":0})"));
+          ed.run("scene.set", ps, "editor", &err);
+          if (!frames(4)) return 1;
+          const auto in_vol = px_rgb(0.06f, 0.4f);
+          const editor::Json vi = ed.run("render.info", editor::Json::object(), "editor", &err);
+          read("post_volume", argc > 1 ? std::string(argv[1]) + ".post_volume.png" : "");
+          const editor::Json& act = vi["post"]["active"];
+          std::printf("후처리 구역: 하늘 (%.0f,%.0f,%.0f), 먹는 구역 %d개, 채도 %.2f\n", in_vol[0], in_vol[1], in_vol[2],
+                      act.is_arr() ? int(act.size()) : -1, vi["post"]["grade"].num("saturation", -1));
+          if (!(act.is_arr() && act.size() == 1)) fail("render.info가 카메라를 둘러싼 후처리 구역을 모름");
+          if (!(spread(in_vol) < 6)) fail("후처리 구역 안인데 채도 0이 먹지 않음");
+          editor::Json del = editor::Json::object();
+          del.set("ids", ids);
+          ed.run("scene.delete", del, "editor", &err);
+          vp.camera() = saved_cam;
+          ed.run("render.settings", editor::Json::parse(R"({"sky_mode":"simple","auto_exposure":true})"), "editor", &err);
+        }
       }
       // LOD 보기 (427·428): 상자에 거리 0부터 쓰는 LOD 단계를 주면 단계 1(노랑)로 그린다
       {

@@ -46,11 +46,12 @@ void EditorUi::draw_render() {
     if (k == "sky_mode" || k.rfind("atmo_", 0) == 0 || k.rfind("sky_image", 0) == 0) return 1;
     if (k == "clouds" || k.rfind("cloud_", 0) == 0) return 2;
     if (k == "fog" || k.rfind("fog_", 0) == 0) return 3;
+    if (k == "vignette" || k.rfind("grade_", 0) == 0) return 4;
     return 0;
   };
-  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개"};
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정"};
   const Json& sky = info["sky"];
-  for (int sec = 0; sec < 4; ++sec) {
+  for (int sec = 0; sec < 5; ++sec) {
     const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;
     if (!ImGui::CollapsingHeader(tr(kSections[sec]), open)) continue;
     if (sec == 1) {
@@ -60,6 +61,26 @@ void EditorUi::draw_render() {
       if (sky.has("image_error")) ImGui::TextColored(kRed, "%s: %s", tr("하늘 그림"), sky.str("image_error").c_str());
     }
     if (sec == 3 && sky.flag("aerial", false)) ImGui::TextColored(kDim, "%s", tr("공기 원근이 먼 곳을 하늘빛으로 바래게 한다"));
+    if (sec == 4) {
+      // 후처리 구역 (221): 카메라가 들어간 구역이 장면 값을 바꾼다
+      const Json& post = info["post"];
+      const Json& active = post["active"];
+      if (active.is_arr() && active.size() > 0) {
+        for (const Json& a : active.arr()) {
+          std::snprintf(line, sizeof(line), "%s: %s (%.0f%%)", tr("먹는 구역"), a.str("name").c_str(), a.num("weight", 0) * 100);
+          ImGui::TextColored(kAmber, "%s", line);
+        }
+      } else {
+        std::snprintf(line, sizeof(line), "%s %d · %s", tr("후처리 구역"), int(post.num("volumes", 0)),
+                      tr("카메라가 들어간 구역이 없어 아래 장면 값을 쓴다"));
+        ImGui::TextColored(kDim, "%s", line);
+      }
+      if (ImGui::SmallButton(tr("후처리 구역 만들기"))) {
+        Json a = Json::object();
+        a.set("shape", "post_volume");
+        run("scene.create", a);
+      }
+    }
     const std::string table = std::string("##render") + std::to_string(sec);
     if (!ImGui::BeginTable(table.c_str(), 2, ImGuiTableFlags_SizingStretchProp)) continue;
     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 170.0f);

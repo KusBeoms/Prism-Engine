@@ -75,6 +75,12 @@ struct RenderSettings {
   std::array<double, 3> fog_color{0.75, 0.8, 0.85};  // 안개 알베도 (하늘·해빛을 받아 내는 색)
   double fog_sun_scatter = 0.6;       // 해 쪽으로 몰리는 정도 (HG g, 0 고르게)
   double fog_max = 1;                 // 가장 짙어도 이만큼만 가린다 (0..1)
+  // 색 보정·비네트 (C4b 221): 장면 전체 기본값. 후처리 구역(post_volume 노드) 안에서는 구역 값으로 바뀐다
+  double grade_saturation = 1;   // 채도 (0 흑백, 1 그대로, 2 두 배)
+  double grade_contrast = 1;     // 대비 (중간 회색 0.18 둘레로, 1 그대로)
+  double grade_temperature = 0;  // 색온도 (−1 차갑게 .. 1 따뜻하게)
+  std::array<double, 3> grade_tint{1, 1, 1};  // 색 곱하기
+  double vignette = 0;           // 비네트 (가장자리 어둡게, 0 끔 .. 1)
   bool operator==(const RenderSettings&) const = default;
 };
 
