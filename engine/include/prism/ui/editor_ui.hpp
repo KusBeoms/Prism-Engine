@@ -25,6 +25,10 @@
 
 namespace prism::ui {
 
+// 서 있는 판 거울 만들기 (scene.create 입력): 노드 +Y가 비추는 쪽이라 X로 90도 세운다 (자연현상 4R)
+inline constexpr const char* kMirrorCreate =
+    R"({"name":"거울","shape":"plane","components":{"transform":{"rotation":[90,0,0],"scale":[2,1,3]},"mesh":{"shape":"plane","mirror":true}}})";
+
 using editor::Json;
 using editor::NodeId;
 

@@ -93,14 +93,15 @@ struct Pipeline {
 struct TextureSetKey {
   uint32_t buffer = 0;
   uint32_t range = 0;
-  uint32_t textures[kMaxTextures] = {0, 0, 0, 0, 0, 0};
+  uint32_t textures[kMaxTextures] = {};
   uint32_t count = 0;
   uint32_t frame = 0, frame_range = 0;  // 프레임 유니폼 버퍼와 범위
   uint32_t storage[kStorageBuffers] = {0, 0, 0};  // 저장 버퍼 (binding 9~11)
   bool repeat = false;
   auto tie() const {
-    return std::tie(buffer, range, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5], count,
-                    frame, frame_range, storage[0], storage[1], storage[2], repeat);
+    static_assert(kMaxTextures == 8, "열쇠에 텍스처를 모두 넣는다");
+    return std::tie(buffer, range, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5],
+                    textures[6], textures[7], count, frame, frame_range, storage[0], storage[1], storage[2], repeat);
   }
   bool uses_buffer(uint32_t b) const {
     return buffer == b || frame == b || storage[0] == b || storage[1] == b || storage[2] == b;
@@ -172,8 +173,8 @@ public:
     layout.setLayoutCount = 1;
     layout.pSetLayouts = &uniform_set_layout_;
     if (vkCreatePipelineLayout(device_, &layout, nullptr, &uniform_layout_) != VK_SUCCESS) return fail("layout");
-    // 유니폼 + 텍스처(binding 1) + 샘플러(binding 2) + 텍스처(binding 3~7) [+ 프레임 유니폼(binding 8)]
-    // [+ 저장 버퍼(binding 9~11)]: 텍스처 수(1~6)와 (없음, 프레임 유니폼, 프레임 유니폼 + 저장 버퍼)마다 배치 하나
+    // 유니폼 + 텍스처(binding 1) + 샘플러(binding 2) + 텍스처(binding 3~7, 12, 13) [+ 프레임 유니폼(binding 8)]
+    // [+ 저장 버퍼(binding 9~11)]: 텍스처 수(1~8)와 (없음, 프레임 유니폼, 프레임 유니폼 + 저장 버퍼)마다 배치 하나
     for (uint32_t f = 0; f < 3; ++f)
       for (uint32_t n = 1; n <= kMaxTextures; ++n) {
         VkDescriptorSetLayoutBinding tex_bindings[kMaxTextures + 3 + kStorageBuffers]{};
@@ -181,7 +182,7 @@ public:
         uint32_t k = 1;
         for (uint32_t i = 0; i < n; ++i) {
           VkDescriptorSetLayoutBinding& b = tex_bindings[k++];
-          b.binding = i == 0 ? 1 : 2 + i;
+          b.binding = texture_binding(i);
           b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
           b.descriptorCount = 1;
           b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -587,7 +588,7 @@ public:
     if ((ntex && !desc.uniform_size) || ntex > kMaxTextures || (desc.frame_uniform_size && !ntex) ||
         desc.frame_uniform_size > kMaxFrameUniform || (desc.storage && !desc.frame_uniform_size)) {
       vkDestroyShaderModule(device_, module, nullptr);
-      fail("pipeline: texture needs a uniform block (at most 6 textures; frame block needs textures, <= 16 KiB; "
+      fail("pipeline: texture needs a uniform block (at most 8 textures; frame block needs textures, <= 16 KiB; "
            "storage needs a frame block)");
       return {};
     }
@@ -1553,7 +1554,7 @@ private:
     w[1].pImageInfo = &sinfo;
     for (uint32_t i = 0; i < p.textures; ++i) {
       iinfo[i] = {VK_NULL_HANDLE, texture({key.textures[i]})->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-      w[2 + i].dstBinding = i == 0 ? 1 : 2 + i;
+      w[2 + i].dstBinding = texture_binding(i);
       w[2 + i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
       w[2 + i].pImageInfo = &iinfo[i];
     }

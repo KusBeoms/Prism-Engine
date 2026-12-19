@@ -9,6 +9,7 @@
 
 #include "image.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/editor/mirrors.hpp"
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/probe_volumes.hpp"
 #include "prism/image/image.hpp"
@@ -414,6 +415,31 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
       return nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
     };
   }
+  // 반사 (자연현상 4R): 판 거울들. 반사 카메라로 그릴 때는 보기 컬링 없이 노드를 그린다
+  for (const editor::MirrorPlane& m : editor::scene_mirrors(editor_->scene(), viewport_->world_origin,
+                                                            [this](editor::NodeId id) { return node_drawn(id); })) {
+    scene::PlanarMirror pm;
+    pm.point = m.point;
+    pm.normal = {float(m.normal.x), float(m.normal.y), float(m.normal.z)};
+    pm.radius = float(m.radius);
+    pm.half_u = to_float(m.half_u);
+    pm.half_v = to_float(m.half_v);
+    pm.id = int(m.id);
+    in.mirrors.push_back(pm);
+  }
+  if (!in.mirrors.empty())
+    in.reflect_extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
+      NodeDrawOptions no;
+      no.origin = viewport_->world_origin;
+      no.mode = 0;
+      no.visible = [this](editor::NodeId id) { return node_drawn(id); };
+      no.target = target;
+      no.light = light;
+      const bool city = viewport_->city_visible();
+      no.decal_world = editor::editor_decal_world(*editor_, city);
+      no.decal_world_revision = editor_->city_model().revision() * 2 + (city ? 1 : 0);
+      return nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
+    };
   in.casters = [this](const Camera& c, std::vector<scene::ShadowCaster>& out) {
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;
@@ -504,6 +530,10 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.atmo_builds = fi.atmo_builds;
   st.clouds = fi.clouds;
   st.clouds_volumetric = fi.clouds_volumetric;
+  st.reflect_ssr = fi.ssr;
+  st.planar_mirror = fi.planar_mirror;
+  st.planar_width = fi.planar_width;
+  st.planar_height = fi.planar_height;
   st.fog = fi.fog;
   st.aerial = fi.aerial;
   st.direct = fi.direct;

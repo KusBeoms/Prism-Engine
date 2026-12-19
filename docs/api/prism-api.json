@@ -8572,6 +8572,22 @@
             "title": "경로 추적 튕김 수",
             "type": "integer"
           },
+          "path_mirror_bounces": {
+            "maximum": 32,
+            "minimum": 0,
+            "title": "경로 추적: 거울 튕김 수 (보통 튕김과 따로)",
+            "type": "integer"
+          },
+          "planar_reflections": {
+            "title": "평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다)",
+            "type": "boolean"
+          },
+          "planar_resolution": {
+            "maximum": 1,
+            "minimum": 0.25,
+            "title": "평면 반사 해상도 (장면 대비)",
+            "type": "number"
+          },
           "reset": {
             "title": "모두 기본값으로",
             "type": "boolean"
@@ -8608,6 +8624,12 @@
             "minimum": 0.25,
             "title": "픽셀 GI 해상도 (장면 대비)",
             "type": "number"
+          },
+          "rt_reflection_bounces": {
+            "maximum": 16,
+            "minimum": 1,
+            "title": "레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수)",
+            "type": "integer"
           },
           "rt_reflection_distance": {
             "maximum": 100000,
@@ -8692,6 +8714,22 @@
             ],
             "title": "하늘 (간단, 물리 대기 산란, HDR 그림)",
             "type": "string"
+          },
+          "ssr": {
+            "title": "화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)",
+            "type": "boolean"
+          },
+          "ssr_roughness": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "화면 반사를 하는 거칠기 한계",
+            "type": "number"
+          },
+          "ssr_steps": {
+            "maximum": 64,
+            "minimum": 8,
+            "title": "화면 반사 걸음 수 (품질 단계 최대까지)",
+            "type": "integer"
           },
           "street_light_kelvin": {
             "maximum": 20000,

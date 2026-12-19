@@ -115,6 +115,7 @@ FurnaceTargets draw_furnace(gpu::Device& device, CityRenderer& none) {
       d.more[0] = light.dfg;
       d.more[1] = light.shadow;
       d.more[2] = light.probes;
+      d.more[3] = d.more[4] = light.probes;  // 화면·평면 반사는 이 검사에서 끔 (빈 칸만 채운다)
       light.bind(d);
       draws.push_back(d);
     }

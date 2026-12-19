@@ -75,6 +75,8 @@ int main(int argc, char** argv) {
     ed.run("particles.burst", editor::Json::parse("{\"count\":200,\"ids\":[" + std::to_string(int(sparks["id"].as_num())) + "]}"));
     // 볼륨 구름 (자연현상 3단계): 잡음 부피 만들기·진행·합치기가 검증 오류 없이 돌아야 한다
     ed.run("render.settings", editor::Json::parse(R"({"clouds":true,"cloud_cover":0.5})"));
+    // 반사 (자연현상 4R): 위를 보는 큰 판 거울 하나 (카메라가 내려다보니 평면 반사가 그려진다) + 화면 반사
+    ed.run("scene.create", editor::Json::parse(R"({"name":"거울 바닥","shape":"plane","components":{"transform":{"position":[0,0.2,0],"scale":[60,1,60]},"mesh":{"shape":"plane","mirror":true}}})"));
     ed.run("mcp.set", editor::Json::parse(R"({"approval":true})"));
     ed.call("scene.create", R"({"name":"AI 나무"})", "mcp");
     ed.notify("warn", "시험 경고", "editor_check");
@@ -138,6 +140,12 @@ int main(int argc, char** argv) {
     }
     if (!ed.view().clouds_volumetric) {
       std::fprintf(stderr, "볼륨 구름이 그려지지 않음\n");
+      code = 1;
+    }
+    std::printf("반사: 화면 반사 %s, 평면 반사 거울 %lld (%ux%u)\n", ed.view().reflect_ssr ? "켬" : "끔",
+                static_cast<long long>(ed.view().planar_mirror), ed.view().planar_width, ed.view().planar_height);
+    if (!ed.view().reflect_ssr || ed.view().planar_mirror < 0) {
+      std::fprintf(stderr, "반사가 그려지지 않음\n");
       code = 1;
     }
     if (ed.view().particle_emitters != 2 || ed.view().particle_capacity == 0) {

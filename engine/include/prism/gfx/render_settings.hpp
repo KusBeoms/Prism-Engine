@@ -127,6 +127,16 @@ struct RenderSettings {
   double rt_gi_resolution = 0.5;        // 장면 해상도 대비 (0.25..1)
   int rt_gi_history = 32;               // 시간으로 쌓는 프레임 수 상한 (1..128)
   int path_bounces = 3;                 // 경로 추적 튕김 수 (1..8)
+  // 반사 (자연현상 4R). 래스터: 화면 반사(매끈한 면이 화면에 보이는 것을 비춘다)와 평면 반사(거울 노드 하나를 장면 다시 그려서).
+  // 레이트레이싱: 매끈한 금속(거울)에 닿으면 반사를 이어서 따라간다 (마주 보는 거울은 겹겹이 비친다).
+  // 경로 추적: 거울 튕김은 path_bounces와 따로 센다
+  bool ssr = true;                      // 화면 반사
+  int ssr_steps = 24;                   // 걸음 수 (8..64)
+  double ssr_roughness = 0.35;          // 화면 반사를 하는 거칠기 한계 (0..1)
+  bool planar_reflections = true;       // 거울 노드(mesh.mirror) 하나를 평면 반사로
+  double planar_resolution = 0.5;       // 평면 반사 그림 해상도 (장면 대비 0.25..1)
+  int rt_reflection_bounces = 4;        // 레이트레이싱 반사를 이어 가는 수 (1..16)
+  int path_mirror_bounces = 16;         // 경로 추적 거울 튕김 수 (0..32)
   bool operator==(const RenderSettings&) const = default;
 };
 
@@ -141,6 +151,8 @@ struct QualityProfile {
   int shadow_max = 2048;          // 그림자 아틀라스 한 칸의 최대 (px)
   bool raytracing = true;         // 거짓이면 그리기 방식을 Raster로 내린다 (레이트레이싱·경로 추적 끔)
   int cloud_steps_max = 96;       // 볼륨 구름 시선 걸음 최대 (0이면 판 구름만)
+  int ssr_steps_max = 48;         // 화면 반사 걸음 최대 (0이면 화면 반사 끔)
+  bool planar = true;             // 거짓이면 평면 반사를 끈다
 };
 
 /// 레이트레이싱 광선을 쓰는가 (RayTraced와 PathTraced)
