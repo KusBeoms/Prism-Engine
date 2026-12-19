@@ -300,6 +300,11 @@ void Mixer::mix(float* out, int frames, int rate) {
     std::fill(S.send.begin(), S.send.begin() + n, 0.0f);
     mix_voices(o, n, rate);
     mix_contacts(o, n, rate, S.send.data());
+    if (!S.bed.idle() || S.amb.w.rain > 0 || S.amb.w.wind > 0 || S.amb.w.thunder > 0) {
+      Ambience a = S.amb;
+      a.gain *= float(master_);
+      S.bed.run(a, o, S.send.data(), n, rate);
+    }
     if (S.settings.reverb && S.env.wet > 1e-4f) {
       const float g = float(S.settings.reverb_gain * master_);
       for (int i = 0; i < n; ++i) {
@@ -463,6 +468,15 @@ void Mixer::set_occlusion(NodeId id, const Bands3& g) {
   std::lock_guard lock(m_);
   space_->occlusion[id] = g;
   if (auto it = voices_.find(id); it != voices_.end() && space_->settings.occlusion) it->second.occ_target = g;
+}
+
+void Mixer::set_ambience(const Ambience& a) {
+  std::lock_guard lock(m_);
+  space_->amb = a;
+}
+Ambience Mixer::ambience() const {
+  std::lock_guard lock(m_);
+  return space_->amb;
 }
 
 void Mixer::set_listener(const Listener& l) {

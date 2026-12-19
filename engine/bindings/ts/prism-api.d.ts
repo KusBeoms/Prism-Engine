@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 256개.
+// 엔진 API 2, 명령 258개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -600,6 +600,62 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: true;
     readonly: true;
+  };
+  /**
+   * 지금 바탕 소리
+   *
+   * 지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 설정
+   *
+   * MCP 도구 `audio_ambience_info` · 묶음 audio · 읽기만
+   */
+  "audio.ambience.info": {
+    args: Record<string, never>;
+    result: {
+      gust?: number;
+      hardness?: number;
+      rain?: number;
+      roof?: number[];
+      settings?: Record<string, unknown>;
+      sky?: number;
+      snow?: number;
+      source?: "weather" | "manual";
+      thunder?: number;
+      wet?: number;
+      wind?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 비·바람 소리 설정
+   *
+   * 비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다
+   *
+   * MCP 도구 `audio_ambience_set` · 묶음 audio
+   */
+  "audio.ambience.set": {
+    args: {
+      /** 날씨 따르기 — 기본 true */
+      follow_weather?: boolean;
+      /** 바탕 소리 크기 — 0~4, 기본 1 */
+      gain?: number;
+      /** 돌풍 (0..1) — 0~1, 기본 0.3 */
+      gust?: number;
+      /** 비 (0..1) — 0~1, 기본 0 */
+      rain?: number;
+      /** 눈 (0..1) — 0~1, 기본 0 */
+      snow?: number;
+      /** 천둥 (1분 번개 수) — 0~60, 기본 0 */
+      thunder?: number;
+      /** 땅 젖음 (0..1) — 0~1, 기본 0 */
+      wet?: number;
+      /** 바람 (m/s) — 0~60, 기본 0 */
+      wind?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
   };
   /**
    * 소리 파일 확인

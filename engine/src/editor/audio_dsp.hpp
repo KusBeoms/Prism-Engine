@@ -195,6 +195,171 @@ inline DVec3 head_dir(const DVec3& to, const Listener& l) {
   return {xf::dot(u, right), xf::dot(u, up), xf::dot(u, fwd)};
 }
 
+
+// 비·바람·천둥 바탕 소리 (소리 개편 4단계). 녹음 없이 잡음과 짧은 울림으로 만든다.
+//  - 비: 두 귀에 따로 거른 잡음(쏴아)과 빗방울 하나하나. 빗방울은 단단한 땅에서 짧고 밝은 "톡",
+//    젖은 땅·물에서는 민나르트 거품 울림(1~4 kHz, 수 ms)이다. 초당 수는 비 세기에 비례한다.
+//    지붕 밑이면 하늘이 열린 몫만 그대로, 나머지는 지붕 투과 몫(3대역)을 거친 둔한 소리가 된다.
+//  - 바람: 잡음을 띠 통과 필터로 거르고, 돌풍이 크기와 높이를 천천히 흔든다. 지붕·벽 안이면 줄인다.
+//  - 천둥: 1분 번개 수로 무작위로 치고, 0.5~6초 뒤(거리) 낮은 우르릉이 몇 초 간다. 가까우면 "콰직"을 더한다.
+// 메모리는 만들 때만 잡는다 (빗방울 칸 96개).
+struct AmbienceBed {
+  struct Drop {
+    float re = 0, im = 0, cr = 1, ci = 0;  // 감쇠 회전 (울림)
+    float gl = 0, gr = 0;
+    int left = 0;
+  };
+  std::array<Drop, 96> drops{};
+  uint32_t rng = 0x12345678u;
+  // 고르게 바뀌는 값
+  float rain = 0, wind = 0, sky = 1, gain = 0;
+  Bands3 roof{1, 1, 1};
+  // 필터 상태
+  float wl_l = 0, wl_r = 0, wh_l = 0, wh_r = 0;  // 비 쏴아 (낮은·높은 1극)
+  float wind_lp_l = 0, wind_bp_l = 0, wind_lp_r = 0, wind_bp_r = 0;
+  float gust_lfo = 0, gust_target = 0;
+  int gust_left = 0;
+  ThreeBand roof_l, roof_r;
+  float roof_lp_l = 0, roof_lp_r = 0;
+  // 천둥
+  int thunder_wait = -1, thunder_left = 0, thunder_len = 1;
+  float thunder_amp = 0, thunder_crack = 0, th_lp_l = 0, th_lp_r = 0, th_lp2_l = 0, th_lp2_r = 0;
+
+  float uni() {  // 0..1
+    rng ^= rng << 13, rng ^= rng >> 17, rng ^= rng << 5;
+    return float(rng >> 8) * (1.0f / 16777216.0f);
+  }
+  float noise() { return uni() * 2.0f - 1.0f; }
+  void seed(uint32_t s) {
+    if (s) rng = s * 2654435761u | 1u;
+  }
+  bool idle() const {
+    if (rain > 1e-4f || wind > 1e-3f || thunder_wait >= 0 || thunder_left > 0) return false;
+    for (const Drop& d : drops)
+      if (d.left > 0) return false;
+    return true;
+  }
+  void start_drop(const Ambience& a, int rate) {
+    for (Drop& d : drops) {
+      if (d.left > 0) continue;
+      const float wet = std::clamp(a.w.wet + (a.water ? 1.0f : 0.0f), 0.0f, 1.0f);
+      const bool bubble = uni() < 0.15f + 0.6f * wet;
+      float f, tau;
+      if (bubble) {  // 민나르트 거품: 작은 방울일수록 높다
+        f = 1000.0f + 3000.0f * uni() * uni();
+        tau = 0.004f + 0.01f * uni();
+      } else {  // 땅을 치는 소리: 단단할수록 밝고 짧다
+        f = 400.0f + (500.0f + 5000.0f * a.hardness) * uni();
+        tau = 0.0008f + 0.003f * (1.0f - a.hardness) * uni() + 0.0006f;
+      }
+      f = std::min(f, 0.45f * float(rate));
+      const float w = float(2.0 * kPi) * f / float(rate);
+      const float r = std::exp(-1.0f / (tau * float(rate)));
+      d.cr = r * std::cos(w);
+      d.ci = r * std::sin(w);
+      const float amp = (bubble ? 0.14f : 0.2f) * (0.2f + uni() * uni());
+      d.re = 0;
+      d.im = amp;
+      const float pan = uni();
+      d.gl = std::sqrt(1.0f - pan);
+      d.gr = std::sqrt(pan);
+      d.left = int(tau * 6.0f * float(rate)) + 1;
+      return;
+    }
+  }
+  // out: 두 채널에 더한다. send: 잔향 보내기(모노)에 더한다
+  void run(const Ambience& a, float* out, float* send, int n, int rate) {
+    const float k = one_pole(2.0, rate);  // 값이 바뀌면 0.1초쯤에 걸쳐 따라간다
+    const float k_sky = one_pole(8.0, rate);  // 지붕 밑으로 들어가면 더 빨리
+    const float target_rain = std::clamp(a.w.rain, 0.0f, 1.0f) * a.gain;
+    const float target_wind = std::clamp(a.w.wind / 25.0f, 0.0f, 1.6f);
+    const float a_low = one_pole(300, rate), a_high = one_pole(3000, rate);
+    const float rain_lp = one_pole(5000, rate), rain_hp = one_pole(400, rate), roof_lp = one_pole(900, rate);
+    const float drop_rate = 2500.0f;  // 비 세기 1에서 초당 빗방울 (들리는 것만)
+    const float snow_damp = 1.0f - 0.5f * std::clamp(a.w.snow, 0.0f, 1.0f);
+    for (int i = 0; i < n; ++i) {
+      rain += k * (target_rain - rain);
+      wind += k * (target_wind * a.gain - wind);
+      sky += k_sky * (a.sky - sky);
+      for (int b = 0; b < 3; ++b) roof[size_t(b)] += k * (a.roof[size_t(b)] - roof[size_t(b)]);
+      float l = 0, r = 0;
+      // 비
+      if (rain > 1e-4f) {
+        if (uni() < rain * sky * drop_rate / float(rate)) start_drop(a, rate);
+        const float nl = noise(), nr = noise();
+        wl_l += rain_lp * (nl - wl_l), wl_r += rain_lp * (nr - wl_r);
+        wh_l += rain_hp * (wl_l - wh_l), wh_r += rain_hp * (wl_r - wh_r);
+        const float hiss_l = (wl_l - wh_l) * 0.15f * rain, hiss_r = (wl_r - wh_r) * 0.15f * rain;
+        l += hiss_l * sky;
+        r += hiss_r * sky;
+        // 지붕을 두드리는 소리: 지붕 너머 몫으로 거르고 더 둔하게
+        const float cov = 1.0f - sky;
+        if (cov > 1e-3f) {
+          const float drum = uni() < rain * cov * 600.0f / float(rate) ? noise() * 3.0f : 0.0f;
+          roof_lp_l += roof_lp * (hiss_l * 3.0f + drum - roof_lp_l);
+          roof_lp_r += roof_lp * (hiss_r * 3.0f + drum - roof_lp_r);
+          l += roof_l.run(roof_lp_l, roof, a_low, a_high) * cov * 4.0f;
+          r += roof_r.run(roof_lp_r, roof, a_low, a_high) * cov * 4.0f;
+        }
+      }
+      float dl = 0, dr = 0;
+      for (Drop& d : drops) {
+        if (d.left <= 0) continue;
+        const float re = d.re * d.cr - d.im * d.ci;
+        d.im = d.re * d.ci + d.im * d.cr;
+        d.re = re;
+        dl += d.im * d.gl;
+        dr += d.im * d.gr;
+        --d.left;
+      }
+      l += dl * rain;
+      r += dr * rain;
+      // 바람: 돌풍이 천천히 흔든다
+      if (wind > 1e-3f) {
+        if (--gust_left <= 0) {
+          gust_target = noise() * std::clamp(a.w.gust, 0.0f, 1.0f);
+          gust_left = int((0.3f + 1.2f * uni()) * float(rate));
+        }
+        gust_lfo += one_pole(0.7, rate) * (gust_target - gust_lfo);
+        const float g = std::max(0.0f, wind * (1.0f + gust_lfo));
+        const float fc = std::min(0.45f, float(2.0 * kPi) * (150.0f + 500.0f * g * snow_damp) / float(rate));
+        const float q = 0.5f;
+        float hp = noise() - wind_lp_l - q * wind_bp_l;
+        wind_bp_l += fc * hp, wind_lp_l += fc * wind_bp_l;
+        hp = noise() - wind_lp_r - q * wind_bp_r;
+        wind_bp_r += fc * hp, wind_lp_r += fc * wind_bp_r;
+        const float wg = 0.35f * std::pow(g, 1.5f) * (0.2f + 0.8f * sky);
+        l += wind_bp_l * wg;
+        r += wind_bp_r * wg;
+      }
+      // 천둥
+      if (thunder_wait < 0 && thunder_left <= 0 && a.w.thunder > 0 && uni() < a.w.thunder / (60.0f * float(rate))) {
+        const float dist = uni();  // 0 가까움 .. 1 멂
+        thunder_wait = int((0.5f + 5.5f * dist) * float(rate));
+        thunder_len = int((3.0f + 3.0f * uni()) * float(rate));
+        thunder_amp = 0.9f * (1.0f - 0.7f * dist) * a.gain;
+        thunder_crack = dist < 0.25f ? 0.6f * a.gain : 0.0f;
+      }
+      if (thunder_wait >= 0 && --thunder_wait < 0) thunder_left = thunder_len;
+      if (thunder_left > 0) {
+        const float t = 1.0f - float(thunder_left) / float(thunder_len);
+        const float env = std::min(1.0f, t * 40.0f) * std::exp(-4.0f * t) * (0.6f + 0.4f * std::sin(t * 37.0f) * std::sin(t * 11.0f));
+        const float lp = one_pole(110, rate);
+        th_lp_l += lp * (noise() - th_lp_l), th_lp_r += lp * (noise() - th_lp_r);
+        th_lp2_l += lp * (th_lp_l - th_lp2_l), th_lp2_r += lp * (th_lp_r - th_lp2_r);
+        const float crack = t < 0.03f ? thunder_crack * noise() * (1.0f - t / 0.03f) : 0.0f;
+        const float indoor = 0.4f + 0.6f * sky;
+        l += (th_lp2_l * 12.0f * thunder_amp * env + crack) * indoor;
+        r += (th_lp2_r * 12.0f * thunder_amp * env + crack) * indoor;
+        --thunder_left;
+      }
+      out[2 * i] += l;
+      out[2 * i + 1] += r;
+      if (send) send[i] += (l + r) * 0.15f;
+    }
+  }
+};
+
 }  // namespace prism::editor::audio::dsp
 
 namespace prism::editor::audio {
@@ -218,6 +383,9 @@ struct Mixer::SpaceState {
   DVec3 listener_prev{0, 0, 0}, listener_vel{0, 0, 0};
   bool listener_has_prev = false;
   double clock_prev = -1;
+  // 비·바람 바탕 소리 (4단계)
+  Ambience amb;
+  dsp::AmbienceBed bed;
   SpaceState() : send(16384, 0.0f) {}
 };
 
