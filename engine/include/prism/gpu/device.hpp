@@ -22,11 +22,29 @@ namespace prism::gpu {
 enum class Backend { Vulkan, WebGPU };
 // BC1·BC3·BC5·BC7은 블록 압축(4×4 화소 묶음) 그림 꼴이다: 셰이더에서 읽기만 하고 그리기 대상은 안 된다.
 // 장치가 받는지는 Device::supports로 묻는다 (Apple Silicon·데스크톱 GPU·데스크톱 크롬은 받는다).
-enum class Format { Undefined, RGBA8Unorm, Depth32Float, RGBA16Float, BC1, BC3, BC5, BC7 };
+// R16Float·RG16Float·R32Float·RGBA32Float는 날씨·물·입자 계산용이다 (C7 0단계).
+// R32Float·RGBA32Float는 거르지 않는(unfilterable) 꼴이라 샘플러로 읽지 않는다: 계산 셰이더의 저장 텍스처나 읽어 오기용.
+enum class Format { Undefined, RGBA8Unorm, Depth32Float, RGBA16Float, BC1, BC3, BC5, BC7, R16Float, RG16Float, R32Float,
+                    RGBA32Float };
 
 // 화소 하나의 바이트 수 (깊이는 4). 블록 압축 꼴은 0 (block_bytes를 쓴다).
 inline constexpr uint32_t bytes_per_pixel(Format f) {
-  return f == Format::RGBA16Float ? 8 : f == Format::RGBA8Unorm || f == Format::Depth32Float ? 4 : 0;
+  switch (f) {
+    case Format::RGBA8Unorm:
+    case Format::Depth32Float:
+    case Format::RG16Float:
+    case Format::R32Float: return 4;
+    case Format::RGBA16Float: return 8;
+    case Format::R16Float: return 2;
+    case Format::RGBA32Float: return 16;
+    default: return 0;
+  }
+}
+// 샘플러로 걸러 읽을 수 있는 꼴인가 (R32Float·RGBA32Float는 아니다)
+inline constexpr bool is_filterable(Format f) { return f != Format::R32Float && f != Format::RGBA32Float; }
+// 계산 셰이더가 저장 텍스처로 쓸 수 있는 꼴 (WebGPU 기본 저장 꼴과 같다)
+inline constexpr bool is_storage_format(Format f) {
+  return f == Format::RGBA8Unorm || f == Format::RGBA16Float || f == Format::R32Float || f == Format::RGBA32Float;
 }
 inline constexpr bool is_block_compressed(Format f) {
   return f == Format::BC1 || f == Format::BC3 || f == Format::BC5 || f == Format::BC7;
@@ -52,6 +70,10 @@ inline constexpr uint32_t kMaxTextures = 6;
 inline constexpr uint32_t kMaxFrameUniform = 16384;
 // 파이프라인 하나가 읽는 저장 버퍼 수 (binding 9, 10, 11)
 inline constexpr uint32_t kStorageBuffers = 3;
+// 계산 파이프라인 하나가 쓰는 것의 상한: 샘플러로 읽는 텍스처, 읽고 쓰는 저장 버퍼, 쓰는 저장 텍스처
+inline constexpr uint32_t kComputeTextures = 4;
+inline constexpr uint32_t kComputeBuffers = 4;
+inline constexpr uint32_t kComputeImages = 2;
 
 // 창(또는 캔버스)에 보여 줄 때 쓴다. 비워 두면 오프스크린 장치다.
 struct SurfaceDesc {
@@ -87,13 +109,21 @@ struct TextureDesc {
   // RGBA16Float는 HDR 장면·후처리용이다(half float, 선형 필터 가능).
   // 블록 압축 꼴(BC*)은 읽기 전용이고 upload_texture로만 채운다. 웹(WebGPU)에서는 가로·세로가 4의 배수여야 한다.
   uint32_t mips = 1;  // 밉 단계 수 (1이면 밉 없음). 샘플러는 단계 사이를 선형으로 섞는다.
+  // 1보다 크면 3D 텍스처(가로 × 세로 × 깊이). 3D 텍스처는 그리기 대상이 될 수 없고, 계산 셰이더만 읽고 쓴다
+  // (구름 잡음, 볼륨 안개, 바람 격자). write_texture로 채울 때는 깊이 순서로 판을 이어 준다. 밉은 하나만.
+  uint32_t depth = 1;
+  // 참이면 계산 셰이더의 저장 텍스처(texture_storage_2d/3d, 쓰기 전용)로도 쓸 수 있다. is_storage_format인 꼴만.
+  bool storage = false;
 };
 
 namespace BufferUsage {
 inline constexpr uint32_t Vertex = 1;
 inline constexpr uint32_t Index = 2;  // 인덱스는 uint32
 inline constexpr uint32_t Uniform = 4;
-inline constexpr uint32_t Storage = 8;  // 셰이더가 읽기만 하는 저장 버퍼 (레이트레이싱 BVH, binding 9~11)
+// 저장 버퍼: 그리기 파이프라인은 읽기만 하고(정점·조각 셰이더, binding 9~11), 계산 파이프라인은 읽고 쓴다.
+inline constexpr uint32_t Storage = 8;
+// 간접 그리기·디스패치의 인자 버퍼 (Draw::indirect, Dispatch::indirect)
+inline constexpr uint32_t Indirect = 16;
 }  // namespace BufferUsage
 
 struct BufferDesc {
@@ -143,8 +173,8 @@ struct PipelineDesc {
   // group(0) binding(8) 프레임 유니폼 블록(바이트, 동적 오프셋 없음): 그리기마다 같은 큰 자료(광원 목록·그림자 행렬).
   // 텍스처를 쓰는 파이프라인에서만 (0이면 없음). 16 KiB 이하.
   uint32_t frame_uniform_size = 0;
-  // 참이면 group(0) binding(9)·(10)·(11)에 읽기 전용 저장 버퍼 셋(var<storage, read>, 조각 셰이더)을 둔다.
-  // 레이트레이싱 BVH(마디·삼각형·위층)를 읽는 데 쓴다. frame_uniform_size도 있어야 한다.
+  // 참이면 group(0) binding(9)·(10)·(11)에 읽기 전용 저장 버퍼 셋(var<storage, read>, 정점·조각 셰이더)을 둔다.
+  // 레이트레이싱 BVH(마디·삼각형·위층)나 계산 셰이더가 만든 입자 목록을 읽는 데 쓴다. frame_uniform_size도 있어야 한다.
   bool storage = false;
   // 샘플러가 가장자리에서 되풀이한다(재질 그림). 거짓이면 가장자리 고정(후처리).
   bool repeat = false;
@@ -178,8 +208,46 @@ struct Draw {
   BufferHandle storage[kStorageBuffers];  // 파이프라인이 storage를 쓰면 필요 (binding 9~11, BufferUsage::Storage, 통째로)
   uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스
   int32_t base_vertex = 0;     // indices가 있을 때 인덱스에 더하는 값
+  // 있으면 간접 그리기: 그릴 수를 GPU가 버퍼에 적어 둔다 (BufferUsage::Indirect).
+  // indices가 없으면 indirect_offset에서 u32 넷 (정점 수, 인스턴스 수, 첫 정점, 첫 인스턴스),
+  // 있으면 다섯 (인덱스 수, 인스턴스 수, 첫 인덱스, 정점 더하기, 첫 인스턴스). count와 instances는 무시한다.
+  BufferHandle indirect;
+  uint64_t indirect_offset = 0;  // 4의 배수
   bool clip = false;           // 참이면 clip_rect 밖은 그리지 않는다(타깃 밖은 잘라 낸다)
   Rect clip_rect;
+};
+
+// 계산 파이프라인 (C7 0단계). 바인딩은 group(0) 하나에 이 순서로 둔다 (두 백엔드 같은 규칙):
+//   binding(0)  유니폼 블록 (uniform_size > 0일 때, 동적 오프셋)
+//   binding(1)  샘플러 (선형, 가장자리 되풀이 repeat 또는 고정)
+//   binding(2)~(5)   샘플러로 읽는 텍스처 (textures개, texture_3d[i]면 texture_3d<f32>, 아니면 texture_2d<f32>)
+//   binding(6)~(9)   읽고 쓰는 저장 버퍼 (buffers개, var<storage, read_write>)
+//   binding(10)~(11) 쓰기 전용 저장 텍스처 (images개, texture_storage_2d/3d<image_format[i], write>)
+// 셰이더의 진입점은 cs_main이 기본이다.
+struct ComputePipelineDesc {
+  const ShaderBlob* shader = nullptr;
+  const char* entry = "cs_main";
+  uint32_t uniform_size = 0;
+  uint32_t textures = 0;                        // 0..kComputeTextures
+  bool texture_3d[kComputeTextures] = {};       // 그 칸이 3D 텍스처인가
+  bool repeat = false;                          // 샘플러가 가장자리에서 되풀이 (잡음 볼륨)
+  uint32_t buffers = 0;                         // 0..kComputeBuffers
+  uint32_t images = 0;                          // 0..kComputeImages
+  Format image_format[kComputeImages] = {Format::RGBA16Float, Format::RGBA16Float};
+  bool image_3d[kComputeImages] = {};
+};
+
+// 계산 셰이더 한 번 부르기: 일 묶음 x × y × z개 (indirect가 있으면 GPU가 그 버퍼에 적은 u32 셋)
+struct Dispatch {
+  PipelineHandle pipeline;
+  uint32_t x = 1, y = 1, z = 1;
+  BufferHandle uniforms;
+  uint32_t uniform_offset = 0;  // kUniformAlign의 배수
+  TextureHandle textures[kComputeTextures];
+  BufferHandle buffers[kComputeBuffers];   // BufferUsage::Storage
+  TextureHandle images[kComputeImages];    // TextureDesc::storage
+  BufferHandle indirect;                   // BufferUsage::Indirect
+  uint64_t indirect_offset = 0;
 };
 
 struct PassDesc {
@@ -207,7 +275,8 @@ using ShaderCheckCallback = std::function<void(bool ok, std::string message, uin
 struct RenderStats {
   uint64_t passes = 0;
   uint64_t draws = 0;
-  uint64_t vertices = 0;  // 그린 정점(인덱스) 수 × 인스턴스
+  uint64_t vertices = 0;  // 그린 정점(인덱스) 수 × 인스턴스 (간접 그리기는 세지 않는다)
+  uint64_t dispatches = 0;  // 계산 셰이더 부르기 수
 };
 
 class Device {
@@ -235,6 +304,14 @@ public:
 
   // 패스 하나를 기록해 바로 제출한다. 프레임 그래프는 뒤 단계에서 이 위에 얹는다.
   virtual void render(const PassDesc& pass, std::span<const Draw> draws) = 0;
+
+  // 계산 파이프라인을 만든다. 실패하면 id 0 (last_error에 이유).
+  virtual PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc) = 0;
+  // 계산 셰이더들을 차례로 부르고 바로 제출한다. 앞 디스패치가 쓴 것을 뒤 디스패치가 읽을 수 있다(사이에 장벽).
+  // 다음 render·compute는 여기서 쓴 버퍼·텍스처를 읽을 수 있다. label은 GPU 타이머에 보이는 이름.
+  virtual void compute(std::span<const Dispatch> dispatches, const char* label = nullptr) = 0;
+  // 버퍼 내용을 읽는다 (시험·입자 부딪힘 사건). Vulkan은 이 안에서, WebGPU는 나중에 콜백을 부른다.
+  virtual void read_buffer(BufferHandle buffer, uint64_t offset, uint64_t size, ReadCallback done) = 0;
 
   // 색 텍스처를 읽는다. Vulkan은 이 안에서 콜백을 부르고, WebGPU는 나중에(다음 이벤트 루프) 부른다.
   // RGBA16Float는 화소마다 half 넷(8바이트)이 그대로 온다.
@@ -270,9 +347,10 @@ protected:
     ++stats_.passes;
     for (const Draw& d : draws) {
       ++stats_.draws;
-      stats_.vertices += uint64_t(d.count) * (d.instances ? d.instances : 1);
+      if (!d.indirect.id) stats_.vertices += uint64_t(d.count) * (d.instances ? d.instances : 1);
     }
   }
+  void count(std::span<const Dispatch> dispatches) { stats_.dispatches += dispatches.size(); }
 
 private:
   RenderStats stats_;

@@ -40,6 +40,10 @@ VkFormat to_vk(Format f) {
     case Format::BC3: return VK_FORMAT_BC3_UNORM_BLOCK;
     case Format::BC5: return VK_FORMAT_BC5_UNORM_BLOCK;
     case Format::BC7: return VK_FORMAT_BC7_UNORM_BLOCK;
+    case Format::R16Float: return VK_FORMAT_R16_SFLOAT;
+    case Format::RG16Float: return VK_FORMAT_R16G16_SFLOAT;
+    case Format::R32Float: return VK_FORMAT_R32_SFLOAT;
+    case Format::RGBA32Float: return VK_FORMAT_R32G32B32A32_SFLOAT;
   }
   return VK_FORMAT_UNDEFINED;
 }
@@ -108,6 +112,16 @@ struct TextureSetKey {
     return false;
   }
 };
+
+// 계산 파이프라인: 배치(디스크립터 세트 배치와 파이프라인 배치)를 파이프라인마다 따로 만든다
+struct ComputePipeline {
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  ComputePipelineDesc desc;
+};
+// 계산 파이프라인 핸들은 위 비트를 켜서 그리기 파이프라인과 나눈다
+constexpr uint32_t kComputeBit = 0x80000000u;
 
 struct Buffer {
   VkBuffer buffer = VK_NULL_HANDLE;
@@ -190,7 +204,7 @@ public:
             stb.binding = 9 + i;
             stb.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             stb.descriptorCount = 1;
-            stb.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            stb.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
           }
         dsl.bindingCount = k;
         dsl.pBindings = tex_bindings;
@@ -214,15 +228,16 @@ public:
       sci.maxAnisotropy = anisotropy_;
     }
     if (vkCreateSampler(device_, &sci, nullptr, &repeat_sampler_) != VK_SUCCESS) return fail("sampler");
-    VkDescriptorPoolSize pool_sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kMaxUniformSets},
+    VkDescriptorPoolSize pool_sizes[6] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kMaxUniformSets},
                                           {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, kMaxUniformSets * kMaxTextures},
                                           {VK_DESCRIPTOR_TYPE_SAMPLER, kMaxUniformSets},
                                           {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxUniformSets},
-                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kMaxUniformSets * kStorageBuffers}};
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kMaxUniformSets * kComputeBuffers},
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kMaxUniformSets * kComputeImages}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;  // 텍스처를 지우면 그 세트도 돌려준다
     dp.maxSets = kMaxUniformSets;
-    dp.poolSizeCount = 5;
+    dp.poolSizeCount = 6;
     dp.pPoolSizes = pool_sizes;
     if (vkCreateDescriptorPool(device_, &dp, nullptr, &descriptor_pool_) != VK_SUCCESS) return fail("descriptor pool");
     if (timestamp_period_ > 0) {
@@ -244,10 +259,19 @@ public:
   TextureHandle create_texture(const TextureDesc& desc) override {
     Texture t;
     t.desc = desc;
+    const bool volume = desc.depth > 1;
+    if (volume && (is_depth(desc.format) || is_block_compressed(desc.format) || desc.mips > 1)) {
+      fail("create_texture: 3D textures take a color format and one mip");
+      return {};
+    }
+    if (desc.storage && !is_storage_format(desc.format)) {
+      fail("create_texture: storage textures take RGBA8, RGBA16F, R32F or RGBA32F");
+      return {};
+    }
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.imageType = volume ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     ici.format = to_vk(desc.format);
-    ici.extent = {desc.width, desc.height, 1};
+    ici.extent = {desc.width, desc.height, volume ? desc.depth : 1};
     ici.mipLevels = std::max(1u, desc.mips);
     ici.arrayLayers = 1;
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -260,6 +284,8 @@ public:
                 : is_block_compressed(desc.format) ? VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                                                    : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (volume) ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (desc.storage) ici.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VK_TRY(vkCreateImage(device_, &ici, nullptr, &t.image));
     VkMemoryRequirements req;
@@ -272,7 +298,7 @@ public:
     VK_TRY(vkBindImageMemory(device_, t.image, t.memory, 0));
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vci.image = t.image;
-    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.viewType = volume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
     vci.format = ici.format;
     vci.subresourceRange = {aspect(desc.format), 0, ici.mipLevels, 0, 1};
     VK_TRY(vkCreateImageView(device_, &vci, nullptr, &t.view));
@@ -312,6 +338,7 @@ public:
     if (desc.usage & BufferUsage::Index) bci.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
     if (desc.usage & BufferUsage::Uniform) bci.usage |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
     if (desc.usage & BufferUsage::Storage) bci.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (desc.usage & BufferUsage::Indirect) bci.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
     VK_TRY(vkCreateBuffer(device_, &bci, nullptr, &b.buffer));
     VkMemoryRequirements req;
     vkGetBufferMemoryRequirements(device_, b.buffer, &req);
@@ -370,8 +397,9 @@ public:
       const std::span<const uint8_t> one[1] = {rgba};
       return upload_texture(handle, one);
     }
-    VkDeviceSize size = VkDeviceSize(t->desc.width) * t->desc.height * bytes_per_pixel(t->desc.format);
-    if (rgba.size() != size) return fail("write_texture: size must be width*height*bytes_per_pixel");
+    const uint32_t layers = std::max(1u, t->desc.depth);
+    VkDeviceSize size = VkDeviceSize(t->desc.width) * t->desc.height * layers * bytes_per_pixel(t->desc.format);
+    if (rgba.size() != size) return fail("write_texture: size must be width*height*depth*bytes_per_pixel");
     VkBuffer staging = VK_NULL_HANDLE;
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = size;
@@ -393,9 +421,10 @@ public:
                  VK_ACCESS_2_TRANSFER_WRITE_BIT, /*discard=*/true);
       VkBufferImageCopy region{};
       region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-      region.imageExtent = {t->desc.width, t->desc.height, 1};
+      region.imageExtent = {t->desc.width, t->desc.height, layers};
       vkCmdCopyBufferToImage(cmd_, staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-      transition(*t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+      transition(*t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
       ok = submit_and_wait();
     }
@@ -408,7 +437,7 @@ public:
 
   bool upload_texture(TextureHandle handle, std::span<const std::span<const uint8_t>> levels) override {
     Texture* t = texture(handle);
-    if (!t || is_depth(t->desc.format)) return fail("upload_texture: bad texture");
+    if (!t || is_depth(t->desc.format) || t->desc.depth > 1) return fail("upload_texture: bad texture");
     const uint32_t mips = std::max(1u, t->desc.mips);
     if (levels.empty() || levels.size() > mips) return fail("upload_texture: level count");
     VkDeviceSize total = 0;
@@ -583,7 +612,7 @@ public:
 
   void render(const PassDesc& pass, std::span<const Draw> draws) override {
     Texture* t = texture(pass.color);
-    if (!t || is_depth(t->desc.format)) {
+    if (!t || is_depth(t->desc.format) || t->desc.depth > 1) {
       fail("render: bad color texture");
       return;
     }
@@ -604,8 +633,8 @@ public:
       if (p->textures) {
         for (uint32_t k = 0; k < p->textures; ++k) {
           Texture* st = texture(k == 0 ? d.texture : d.more[k - 1]);
-          if (!st || is_depth(st->desc.format) || st == t) {
-            fail("render: draw needs color textures that are not the pass target");
+          if (!st || is_depth(st->desc.format) || st == t || st->desc.depth > 1) {
+            fail("render: draw needs 2D color textures that are not the pass target");
             return;
           }
           if (std::find(sampled.begin(), sampled.end(), st) == sampled.end()) sampled.push_back(st);
@@ -686,9 +715,16 @@ public:
         VkDeviceSize zero = 0;
         vkCmdBindVertexBuffers(cmd_, 0, 1, &vb->buffer, &zero);
       }
+      Buffer* args = d.indirect.id ? buffer(d.indirect) : nullptr;
+      if (d.indirect.id && (!args || !(args->desc.usage & BufferUsage::Indirect) || d.indirect_offset % 4)) continue;
       if (Buffer* ib = d.indices.id ? buffer(d.indices) : nullptr) {
         vkCmdBindIndexBuffer(cmd_, ib->buffer, 0, VK_INDEX_TYPE_UINT32);
-        vkCmdDrawIndexed(cmd_, d.count, d.instances, d.first_index, d.base_vertex, 0);
+        if (args)
+          vkCmdDrawIndexedIndirect(cmd_, args->buffer, d.indirect_offset, 1, 0);
+        else
+          vkCmdDrawIndexed(cmd_, d.count, d.instances, d.first_index, d.base_vertex, 0);
+      } else if (args) {
+        vkCmdDrawIndirect(cmd_, args->buffer, d.indirect_offset, 1, 0);
       } else {
         vkCmdDraw(cmd_, d.count, d.instances, 0, 0);
       }
@@ -793,7 +829,7 @@ public:
 
   void read_texture(TextureHandle handle, ReadCallback done) override {
     Texture* t = texture(handle);
-    if (!t || is_depth(t->desc.format)) {
+    if (!t || is_depth(t->desc.format) || t->desc.depth > 1) {
       done(false, {});
       return;
     }
@@ -842,6 +878,159 @@ public:
     }
     vkDestroyBuffer(device_, buffer, nullptr);
     if (memory) vkFreeMemory(device_, memory, nullptr);
+  }
+
+
+  PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc) override {
+    if (!desc.shader || !desc.shader->spirv || desc.shader->spirv_words == 0) {
+      fail("compute pipeline: shader has no SPIR-V");
+      return {};
+    }
+    if (desc.textures > kComputeTextures || desc.buffers > kComputeBuffers || desc.images > kComputeImages) {
+      fail("compute pipeline: too many textures, buffers or images");
+      return {};
+    }
+    for (uint32_t i = 0; i < desc.images; ++i)
+      if (!is_storage_format(desc.image_format[i])) {
+        fail("compute pipeline: image format must be RGBA8, RGBA16F, R32F or RGBA32F");
+        return {};
+      }
+    ComputePipeline cp;
+    cp.desc = desc;
+    VkDescriptorSetLayoutBinding b[2 + kComputeTextures + kComputeBuffers + kComputeImages]{};
+    uint32_t n = 0;
+    auto add = [&](uint32_t binding, VkDescriptorType type) {
+      b[n].binding = binding;
+      b[n].descriptorType = type;
+      b[n].descriptorCount = 1;
+      b[n].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+      ++n;
+    };
+    if (desc.uniform_size) add(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC);
+    if (desc.textures) add(1, VK_DESCRIPTOR_TYPE_SAMPLER);
+    for (uint32_t i = 0; i < desc.textures; ++i) add(2 + i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+    for (uint32_t i = 0; i < desc.buffers; ++i) add(6 + i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+    for (uint32_t i = 0; i < desc.images; ++i) add(10 + i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+    VkDescriptorSetLayoutCreateInfo dsl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    dsl.bindingCount = n;
+    dsl.pBindings = b;
+    VK_TRY(vkCreateDescriptorSetLayout(device_, &dsl, nullptr, &cp.set_layout));
+    VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pl.setLayoutCount = 1;
+    pl.pSetLayouts = &cp.set_layout;
+    if (vkCreatePipelineLayout(device_, &pl, nullptr, &cp.layout) != VK_SUCCESS) {
+      vkDestroyDescriptorSetLayout(device_, cp.set_layout, nullptr);
+      fail("compute pipeline: layout");
+      return {};
+    }
+    VkShaderModuleCreateInfo smci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    smci.codeSize = desc.shader->spirv_words * 4;
+    smci.pCode = desc.shader->spirv;
+    VkShaderModule module = VK_NULL_HANDLE;
+    VkResult r = vkCreateShaderModule(device_, &smci, nullptr, &module);
+    if (r == VK_SUCCESS) {
+      VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+      ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+      ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+      ci.stage.module = module;
+      ci.stage.pName = desc.entry;
+      ci.layout = cp.layout;
+      r = vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &ci, nullptr, &cp.pipeline);
+      vkDestroyShaderModule(device_, module, nullptr);
+    }
+    if (r != VK_SUCCESS) {
+      vkDestroyPipelineLayout(device_, cp.layout, nullptr);
+      vkDestroyDescriptorSetLayout(device_, cp.set_layout, nullptr);
+      fail("vkCreateComputePipelines -> " + std::to_string(r));
+      return {};
+    }
+    compute_pipelines_.push_back(cp);
+    return {kComputeBit | static_cast<uint32_t>(compute_pipelines_.size())};
+  }
+
+  void compute(std::span<const Dispatch> dispatches, const char* label) override {
+    count(dispatches);
+    // 디스크립터 세트는 기록 전에 만든다 (실패하면 아무것도 제출하지 않는다). 제출이 끝나면 돌려준다.
+    std::vector<VkDescriptorSet> sets(dispatches.size(), VK_NULL_HANDLE);
+    auto release = [&] {
+      for (VkDescriptorSet s : sets)
+        if (s) vkFreeDescriptorSets(device_, descriptor_pool_, 1, &s);
+    };
+    for (size_t i = 0; i < dispatches.size(); ++i) {
+      const Dispatch& d = dispatches[i];
+      ComputePipeline* cp = compute_pipeline(d.pipeline);
+      if (!cp) {
+        release();
+        fail("compute: bad pipeline");
+        return;
+      }
+      sets[i] = compute_set(d, *cp);
+      if (!sets[i]) {
+        release();
+        return;
+      }
+    }
+    if (!begin()) {
+      release();
+      return;
+    }
+    const bool timed = query_pool_ != VK_NULL_HANDLE;
+    if (timed) {
+      vkCmdResetQueryPool(cmd_, query_pool_, 0, 2);
+      vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, query_pool_, 0);
+    }
+    for (size_t i = 0; i < dispatches.size(); ++i) {
+      const Dispatch& d = dispatches[i];
+      ComputePipeline& cp = *compute_pipeline(d.pipeline);
+      for (uint32_t k = 0; k < cp.desc.textures; ++k) {
+        Texture* st = texture(d.textures[k]);
+        if (st->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+          transition(*st, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+      }
+      for (uint32_t k = 0; k < cp.desc.images; ++k) {
+        Texture* it = texture(d.images[k]);
+        if (it->layout != VK_IMAGE_LAYOUT_GENERAL)
+          transition(*it, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+      }
+      vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_COMPUTE, cp.pipeline);
+      vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_COMPUTE, cp.layout, 0, 1, &sets[i],
+                              cp.desc.uniform_size ? 1 : 0, &d.uniform_offset);
+      if (Buffer* args = d.indirect.id ? buffer(d.indirect) : nullptr)
+        vkCmdDispatchIndirect(cmd_, args->buffer, d.indirect_offset);
+      else
+        vkCmdDispatch(cmd_, d.x, d.y, d.z);
+      // 다음 디스패치(또는 다음 패스·간접 인자·CPU 읽기)가 이 디스패치가 쓴 것을 본다
+      memory_barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT,
+                     VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT |
+                         VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT |
+                         VK_ACCESS_2_HOST_READ_BIT);
+    }
+    if (timed) vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, query_pool_, 1);
+    const bool ok = submit_and_wait();
+    release();
+    if (!ok || !timed) return;
+    uint64_t stamps[2] = {0, 0};
+    if (vkGetQueryPoolResults(device_, query_pool_, 0, 2, sizeof stamps, stamps, sizeof(uint64_t),
+                              VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
+        stamps[1] >= stamps[0]) {
+      const uint64_t ticks = (stamps[1] - stamps[0]) & timestamp_mask_;
+      if (timings_.size() < 4096)
+        timings_.push_back({label ? label : "compute", double(ticks) * double(timestamp_period_) * 1e-6});
+    }
+  }
+
+  void read_buffer(BufferHandle handle, uint64_t offset, uint64_t size, ReadCallback done) override {
+    // 버퍼는 CPU가 보는 메모리이고 제출은 늘 끝날 때까지 기다리므로 바로 읽는다
+    Buffer* b = buffer(handle);
+    if (!b || !b->mapped || offset + size > b->desc.size) {
+      fail("read_buffer: bad buffer or range");
+      done(false, {});
+      return;
+    }
+    done(true, {static_cast<const uint8_t*>(b->mapped) + offset, size_t(size)});
   }
 
 private:
@@ -955,7 +1144,10 @@ private:
       int family = -1;
       uint32_t family_timestamp_bits = 0;
       for (uint32_t i = 0; i < qn; ++i) {
-        if (!(qs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
+        // 그리기와 계산을 한 큐에서 한다 (그래픽 큐가 있는 장치에는 둘 다 되는 큐가 있다)
+        if ((qs[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) !=
+            (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
+          continue;
         if (surface_) {
           VkBool32 can_present = VK_FALSE;
           vkGetPhysicalDeviceSurfaceSupportKHR(d, i, surface_, &can_present);
@@ -1144,6 +1336,112 @@ private:
     return VK_NULL_HANDLE;
   }
 
+  ComputePipeline* compute_pipeline(PipelineHandle h) {
+    if (!(h.id & kComputeBit)) return nullptr;
+    const uint32_t i = h.id & ~kComputeBit;
+    return i && i <= compute_pipelines_.size() ? &compute_pipelines_[i - 1] : nullptr;
+  }
+
+  void memory_barrier(VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access, VkPipelineStageFlags2 dst_stage,
+                      VkAccessFlags2 dst_access) {
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    mb.srcStageMask = src_stage;
+    mb.srcAccessMask = src_access;
+    mb.dstStageMask = dst_stage;
+    mb.dstAccessMask = dst_access;
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.memoryBarrierCount = 1;
+    dep.pMemoryBarriers = &mb;
+    vkCmdPipelineBarrier2(cmd_, &dep);
+  }
+
+  // 디스패치 하나의 디스크립터 세트 (제출 뒤 돌려준다)
+  VkDescriptorSet compute_set(const Dispatch& d, const ComputePipeline& cp) {
+    const ComputePipelineDesc& pd = cp.desc;
+    Buffer* ub = pd.uniform_size ? buffer(d.uniforms) : nullptr;
+    if (pd.uniform_size && (!ub || !(ub->desc.usage & BufferUsage::Uniform) || pd.uniform_size > ub->desc.size)) {
+      fail("compute: dispatch needs a uniform buffer");
+      return VK_NULL_HANDLE;
+    }
+    for (uint32_t i = 0; i < pd.textures; ++i) {
+      Texture* t = texture(d.textures[i]);
+      if (!t || is_depth(t->desc.format) || !is_filterable(t->desc.format) || (t->desc.depth > 1) != pd.texture_3d[i]) {
+        fail("compute: texture " + std::to_string(i) + " missing, unfilterable or wrong dimension");
+        return VK_NULL_HANDLE;
+      }
+    }
+    for (uint32_t i = 0; i < pd.buffers; ++i) {
+      Buffer* sb = buffer(d.buffers[i]);
+      if (!sb || !(sb->desc.usage & BufferUsage::Storage)) {
+        fail("compute: buffer " + std::to_string(i) + " is not a storage buffer");
+        return VK_NULL_HANDLE;
+      }
+    }
+    for (uint32_t i = 0; i < pd.images; ++i) {
+      Texture* t = texture(d.images[i]);
+      if (!t || !t->desc.storage || t->desc.format != pd.image_format[i] || (t->desc.depth > 1) != pd.image_3d[i]) {
+        fail("compute: image " + std::to_string(i) + " is not a storage texture of the declared format");
+        return VK_NULL_HANDLE;
+      }
+      for (uint32_t k = 0; k < pd.textures; ++k)
+        if (d.textures[k].id == d.images[i].id) {
+          fail("compute: a texture cannot be read and written in the same dispatch");
+          return VK_NULL_HANDLE;
+        }
+    }
+    if (d.indirect.id) {
+      Buffer* ab = buffer(d.indirect);
+      if (!ab || !(ab->desc.usage & BufferUsage::Indirect) || d.indirect_offset % 4) {
+        fail("compute: bad indirect buffer");
+        return VK_NULL_HANDLE;
+      }
+    }
+    VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = descriptor_pool_;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &cp.set_layout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (vkAllocateDescriptorSets(device_, &ai, &set) != VK_SUCCESS) {
+      fail("compute: out of descriptor sets");
+      return VK_NULL_HANDLE;
+    }
+    VkWriteDescriptorSet w[2 + kComputeTextures + kComputeBuffers + kComputeImages]{};
+    VkDescriptorBufferInfo binfo[1 + kComputeBuffers]{};
+    VkDescriptorImageInfo iinfo[1 + kComputeTextures + kComputeImages]{};
+    uint32_t nw = 0, nb = 0, ni = 0;
+    auto write = [&](uint32_t binding, VkDescriptorType type) -> VkWriteDescriptorSet& {
+      VkWriteDescriptorSet& x = w[nw++];
+      x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      x.dstSet = set;
+      x.dstBinding = binding;
+      x.descriptorCount = 1;
+      x.descriptorType = type;
+      return x;
+    };
+    if (ub) {
+      binfo[nb] = {ub->buffer, 0, pd.uniform_size};
+      write(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC).pBufferInfo = &binfo[nb++];
+    }
+    if (pd.textures) {
+      iinfo[ni] = {pd.repeat ? repeat_sampler_ : sampler_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+      write(1, VK_DESCRIPTOR_TYPE_SAMPLER).pImageInfo = &iinfo[ni++];
+    }
+    for (uint32_t i = 0; i < pd.textures; ++i) {
+      iinfo[ni] = {VK_NULL_HANDLE, texture(d.textures[i])->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+      write(2 + i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).pImageInfo = &iinfo[ni++];
+    }
+    for (uint32_t i = 0; i < pd.buffers; ++i) {
+      binfo[nb] = {buffer(d.buffers[i])->buffer, 0, VK_WHOLE_SIZE};
+      write(6 + i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &binfo[nb++];
+    }
+    for (uint32_t i = 0; i < pd.images; ++i) {
+      iinfo[ni] = {VK_NULL_HANDLE, texture(d.images[i])->view, VK_IMAGE_LAYOUT_GENERAL};
+      write(10 + i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).pImageInfo = &iinfo[ni++];
+    }
+    vkUpdateDescriptorSets(device_, nw, w, 0, nullptr);
+    return set;
+  }
+
   Texture* texture(TextureHandle h) {
     return h.id && h.id <= textures_.size() && textures_[h.id - 1].image ? &textures_[h.id - 1] : nullptr;
   }
@@ -1322,8 +1620,12 @@ private:
         b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         break;
       case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:  // 읽기만 했으므로 실행 순서만 지킨다
-        b.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        b.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         b.srcAccessMask = VK_ACCESS_2_NONE;
+        break;
+      case VK_IMAGE_LAYOUT_GENERAL:  // 계산 셰이더가 저장 텍스처로 썼다
+        b.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        b.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         break;
       default:  // 복사·blit 원본(읽기만 했으므로 실행 순서만 지킨다)
         b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
@@ -1348,6 +1650,11 @@ private:
     if (device_) {
       vkDeviceWaitIdle(device_);
       for (auto& p : pipelines_) vkDestroyPipeline(device_, p.pipeline, nullptr);
+      for (auto& cp : compute_pipelines_) {
+        vkDestroyPipeline(device_, cp.pipeline, nullptr);
+        vkDestroyPipelineLayout(device_, cp.layout, nullptr);
+        vkDestroyDescriptorSetLayout(device_, cp.set_layout, nullptr);
+      }
       for (auto& b : buffers_) {
         if (!b.buffer) continue;  // destroy_buffer로 이미 지움
         vkDestroyBuffer(device_, b.buffer, nullptr);
@@ -1424,6 +1731,7 @@ private:
   std::map<std::pair<uint32_t, uint32_t>, VkDescriptorSet> uniform_sets_;
   std::vector<Texture> textures_;
   std::vector<Pipeline> pipelines_;
+  std::vector<ComputePipeline> compute_pipelines_;
   std::vector<Buffer> buffers_;
   DeviceInfo info_{Backend::Vulkan, "", "", false};
   uint32_t validation_errors_ = 0;

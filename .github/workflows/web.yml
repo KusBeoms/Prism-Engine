@@ -64,6 +64,8 @@ jobs:
         run: ctest --test-dir build/web --output-on-failure
       - name: 삼각형 (Chrome WebGPU)
         run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/triangle build/web/triangle.png
+      - name: 계산 셰이더 (Chrome WebGPU, 3D 텍스처·저장 버퍼·간접 그리기)
+        run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/compute build/web/compute.png
       - name: 장면 (Chrome WebGPU)
         run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/scene build/web/scene.png
       - name: UI 그리개 (Chrome WebGPU, 섞기·잘라내기·텍스처)
