@@ -181,7 +181,10 @@ maybeOpenEditor(engine);    // 주소에 ?editor=1이 있을 때만 에디터를
 2. 게임을 `?editor=1&mcpToken=<토큰>`으로 연다. 에디터가 `ws://127.0.0.1:7357`로 붙는다.
 3. 에이전트 설정 예(Claude Code): `claude mcp add prism -- node /경로/mcp/server.mjs --token <고정 토큰>`
 
-서버는 127.0.0.1에서만 열고, 토큰과 Origin(localhost만)을 확인한다. 도구는 엔진 명령 그대로이고, 상태를 바꾼 도구는 `history_undo`로 되돌린다.
+새 에디터(Electron, `editor-app/`)에 붙이기: 에이전트 설정을 `claude mcp add prism -- node /경로/mcp/server.mjs --token-file ~/.prism/mcp-token`으로 하고 에디터를 켜면,
+에디터가 같은 토큰 파일을 읽어 붙는다(툴바에 "MCP 연결됨"). 도구는 C++ 엔진 명령 그대로이고 사람과 같은 되돌리기 기록에 쌓인다. 툴바의 "읽기만"을 누르면 바꾸는 도구가 막힌다.
+
+서버는 127.0.0.1에서만 열고, 토큰과 Origin(localhost, 새 에디터의 `prism://app`)을 확인한다. 도구는 엔진 명령 그대로이고, 상태를 바꾼 도구는 `history_undo`로 되돌린다.
 
 ### 도구 목록
 

@@ -24,6 +24,8 @@ export interface Engine {
   /** 명령을 부르고 결과를 돌려준다. 실패하면 CommandError를 던진다. 부른 쪽은 사람(editor)으로 기록된다. */
   call<T = unknown>(name: string, args?: unknown): T;
   tryCall(name: string, args?: unknown): NativeCallResult;
+  /** 부른 쪽을 밝혀 부른다(MCP 다리는 "mcp"). 엔진이 MCP 규칙(읽기 전용, 사람 확인)을 이것으로 지킨다. */
+  callAs(name: string, args: unknown, origin: string): NativeCallResult;
   /** 지난번 뒤로 바뀐 것이 있으면 한 묶음, 없으면 null. 프레임마다 한 번만 부른다. */
   poll(): ChangeStamp | null;
   fs: EngineFs;
@@ -39,6 +41,7 @@ export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => s
       return r.result as T;
     },
     tryCall: (name, args) => api.call(name, args ?? {}, 'editor'),
+    callAs: (name, args, origin) => api.call(name, args ?? {}, origin),
     poll() {
       const s = changes();
       return s ? (JSON.parse(s) as ChangeStamp) : null;
