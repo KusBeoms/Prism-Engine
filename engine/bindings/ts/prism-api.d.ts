@@ -3874,6 +3874,8 @@ export interface PrismCommands {
       atmo_mie?: number;
       /** 물리 하늘: 파란 정도 (레일리 배율) — 0~10 */
       atmo_rayleigh?: number;
+      /** 오로라 — 0~1 */
+      aurora?: number;
       /** 자동 노출 */
       auto_exposure?: boolean;
       /** 자동 노출이 맞출 중간 회색 — 0.01~1 */
@@ -3956,8 +3958,14 @@ export interface PrismCommands {
       grade_temperature?: number;
       /** 색 곱하기 — 3개 */
       grade_tint?: [number, number, number];
+      /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
+      light_pollution?: number;
+      /** 은하수 세기 — 0~2 */
+      milky_way?: number;
       /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
       mode?: "raster" | "raytracing" | "path_tracing";
+      /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
+      night_key?: number;
       /** 그리기 경로 (예전 모습, PBR) */
       path?: "classic" | "pbr";
       /** 경로 추적 튕김 수 — 1~8 */
@@ -3978,6 +3986,8 @@ export interface PrismCommands {
       rain?: number;
       /** 빗줄기·눈송이 그리기 */
       rain_streaks?: boolean;
+      /** 무지개 (날씨가 더 크면 날씨 값) — 0~1 */
+      rainbow?: number;
       /** 모두 기본값으로 */
       reset?: boolean;
       /** 레이트레이싱 가림 (구석 어둡게) */
@@ -4028,6 +4038,10 @@ export interface PrismCommands {
       ssr_roughness?: number;
       /** 화면 반사 걸음 수 (품질 단계 최대까지) — 8~64 */
       ssr_steps?: number;
+      /** 별 밝기 배율 — 0~4 */
+      star_brightness?: number;
+      /** 밤하늘 (별·은하수·달 위상) */
+      stars?: boolean;
       /** 가로등 색온도(K) — 1000~20000 */
       street_light_kelvin?: number;
       /** 가로등 하나 밝기(lm) — 0~200000 */

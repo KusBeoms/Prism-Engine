@@ -126,11 +126,14 @@ fn fs_lum(in: VsOut) -> @location(0) vec4<f32> {
 }
 
 // src: 평균 log 휘도(1×1), src2: 지난 적응 값(1×1)
-// a: (dt, key, min_ev, max_ev), b: (밝아지는 속도, 어두워지는 속도, 1이면 처음부터, -)
+// a: (dt, key, min_ev, max_ev), b: (밝아지는 속도, 어두워지는 속도, 1이면 처음부터, 밤 중간 회색 배율)
+// 밤 (자연현상 8단계): 평균 휘도가 박명보다 어두우면 맞출 회색을 낮춰 밤이 밤답게 어둡다 (별·달·가로등이 돋보인다)
 @fragment
 fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
   let avg = textureLoad(src, vec2<i32>(0, 0), 0).r;
-  let target_ev = clamp(log2(u.a.y) - avg, u.a.z, u.a.w);
+  let dark = 1.0 - smoothstep(-8.0, -4.0, avg);
+  let key = u.a.y * mix(1.0, max(u.b.w, 0.01), dark);
+  let target_ev = clamp(log2(key) - avg, u.a.z, u.a.w);
   var p = textureLoad(src2, vec2<i32>(0, 0), 0).r;
   if (u.b.z > 0.5) {
     p = target_ev;

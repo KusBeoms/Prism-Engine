@@ -114,6 +114,13 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rain_streaks", s.rain_streaks);
   j.set("snow_cover", s.snow_cover);
   j.set("vegetation_wind", s.vegetation_wind);
+  j.set("night_key", s.night_key);
+  j.set("stars", s.stars);
+  j.set("star_brightness", s.star_brightness);
+  j.set("light_pollution", s.light_pollution);
+  j.set("milky_way", s.milky_way);
+  j.set("rainbow", s.rainbow);
+  j.set("aurora", s.aurora);
   j.set("water", s.water);
   j.set("water_caustics", s.water_caustics);
   j.set("underwater", s.underwater);
@@ -223,6 +230,13 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rain_streaks = j.flag("rain_streaks", s.rain_streaks);
   s.snow_cover = std::clamp(j.num("snow_cover", s.snow_cover), 0.0, 1.0);
   s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
+  s.night_key = std::clamp(j.num("night_key", s.night_key), 0.05, 1.0);
+  s.stars = j.flag("stars", s.stars);
+  s.star_brightness = std::clamp(j.num("star_brightness", s.star_brightness), 0.0, 4.0);
+  s.light_pollution = std::clamp(j.num("light_pollution", s.light_pollution), 0.0, 1.0);
+  s.milky_way = std::clamp(j.num("milky_way", s.milky_way), 0.0, 2.0);
+  s.rainbow = std::clamp(j.num("rainbow", s.rainbow), 0.0, 1.0);
+  s.aurora = std::clamp(j.num("aurora", s.aurora), 0.0, 1.0);
   s.water = j.flag("water", s.water);
   s.water_caustics = j.flag("water_caustics", s.water_caustics);
   s.underwater = j.flag("underwater", s.underwater);
@@ -354,6 +368,13 @@ constexpr const char* kSettingsProps = R"J(
   "rain_streaks":{"type":"boolean","title":"빗줄기·눈송이 그리기"},
   "snow_cover":{"type":"number","minimum":0,"maximum":1,"title":"눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)"},
   "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
+  "night_key":{"type":"number","minimum":0.05,"maximum":1,"title":"밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)"},
+  "stars":{"type":"boolean","title":"밤하늘 (별·은하수·달 위상)"},
+  "star_brightness":{"type":"number","minimum":0,"maximum":4,"title":"별 밝기 배율"},
+  "light_pollution":{"type":"number","minimum":0,"maximum":1,"title":"빛 공해 (도시 불빛에 흐린 별부터 사라진다)"},
+  "milky_way":{"type":"number","minimum":0,"maximum":2,"title":"은하수 세기"},
+  "rainbow":{"type":"number","minimum":0,"maximum":1,"title":"무지개 (날씨가 더 크면 날씨 값)"},
+  "aurora":{"type":"number","minimum":0,"maximum":1,"title":"오로라"},
   "water":{"type":"boolean","title":"물 그리기 (바다·호수·강·폭포)"},
   "water_caustics":{"type":"boolean","title":"물빛 무늬 (바다 밑 면)"},
   "underwater":{"type":"boolean","title":"물 밑 안개 (카메라가 바다 밑일 때)"},
@@ -627,6 +648,9 @@ void Editor::Impl::register_render_commands() {
         sky.set("fog_volumetric", v.fog_volumetric);
         sky.set("precip_drops", double(v.precip_drops));
         sky.set("lightning", r3(v.lightning));
+        sky.set("night_sky", v.night_sky);
+        sky.set("star_limit", r3(v.star_limit));
+        sky.set("rainbow", r3(v.rainbow));
         sky.set("aerial", v.aerial);
         std::array<double, 3> dc{};
         for (size_t i = 0; i < 3; ++i) dc[i] = r3(v.direct[i]);

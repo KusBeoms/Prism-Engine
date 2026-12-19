@@ -8332,6 +8332,12 @@
             "title": "물리 하늘: 파란 정도 (레일리 배율)",
             "type": "number"
           },
+          "aurora": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "오로라",
+            "type": "number"
+          },
           "auto_exposure": {
             "title": "자동 노출",
             "type": "boolean"
@@ -8589,6 +8595,18 @@
             "type": "array",
             "x-widget": "color"
           },
+          "light_pollution": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "빛 공해 (도시 불빛에 흐린 별부터 사라진다)",
+            "type": "number"
+          },
+          "milky_way": {
+            "maximum": 2,
+            "minimum": 0,
+            "title": "은하수 세기",
+            "type": "number"
+          },
           "mode": {
             "enum": [
               "raster",
@@ -8597,6 +8615,12 @@
             ],
             "title": "그리기 방식 (래스터, 레이트레이싱, 경로 추적)",
             "type": "string"
+          },
+          "night_key": {
+            "maximum": 1,
+            "minimum": 0.05,
+            "title": "밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)",
+            "type": "number"
           },
           "path": {
             "enum": [
@@ -8659,6 +8683,12 @@
           "rain_streaks": {
             "title": "빗줄기·눈송이 그리기",
             "type": "boolean"
+          },
+          "rainbow": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "무지개 (날씨가 더 크면 날씨 값)",
+            "type": "number"
           },
           "reset": {
             "title": "모두 기본값으로",
@@ -8808,6 +8838,16 @@
             "minimum": 8,
             "title": "화면 반사 걸음 수 (품질 단계 최대까지)",
             "type": "integer"
+          },
+          "star_brightness": {
+            "maximum": 4,
+            "minimum": 0,
+            "title": "별 밝기 배율",
+            "type": "number"
+          },
+          "stars": {
+            "title": "밤하늘 (별·은하수·달 위상)",
+            "type": "boolean"
           },
           "street_light_kelvin": {
             "maximum": 20000,

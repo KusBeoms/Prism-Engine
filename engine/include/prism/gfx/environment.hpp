@@ -45,6 +45,13 @@ double julian_day(int year, int month, int day, double hour_utc);
 SkyBodies sky_bodies(const TimeOfDay& t);
 // 시각에 hours를 더한다 (날짜가 넘어가면 날짜도 바꾼다, 음수도 된다)
 TimeOfDay advance(const TimeOfDay& t, double hours);
+// 지방 항성시 (도, 0..360): 그리니치 평균 항성시 + 경도. 별하늘이 하루(항성일)에 한 바퀴 돈다 (밤하늘, 자연현상 8단계)
+double local_sidereal_time(const TimeOfDay& t);
+// 월드 방향(엔진 좌표, y 위) → 적도 좌표 방향 (x 춘분점, z 천구 북극) 3×3 행렬 (행 우선).
+// lst는 지방 항성시(도), latitude 위도(도), north_azimuth 엔진 방위로 본 북쪽(도). 셰이더가 별·은하수를 찾는 데 쓴다
+std::array<double, 9> equatorial_from_world(double lst_deg, double latitude_deg, double north_azimuth_deg);
+// 맨눈 한계 등급: 맑고 어두운 시골 하늘 6.5에서 빛 공해(최대 −3.5), 떠 있는 달빛(보름이면 −1.5), 박명(최대 −5)이 낮춘다
+double star_limiting_magnitude(double sun_elevation, double light_pollution, double moon_elevation, double moon_illumination);
 
 // ---- 날씨 ----
 
