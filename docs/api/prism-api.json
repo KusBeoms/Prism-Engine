@@ -1355,6 +1355,270 @@
       "tool": "audio_info"
     },
     {
+      "description": "노드가 실제로 쓰는 소리 재질과 어디서 왔는지 (from: body = 몸체의 sound_material, material = 재질의 소리 값, guess = 재질 이름·PBR로 짐작, default = 재질 없음). id가 없으면 고른 노드",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.material.of",
+      "plugin": "prism.audio",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "노드 (없으면 고른 것)",
+            "type": "integer"
+          }
+        },
+        "title": "노드의 소리 재질",
+        "type": "object",
+        "x-group": "audio",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "from": {
+              "enum": [
+                "body",
+                "material",
+                "guess",
+                "default"
+              ],
+              "type": "string"
+            },
+            "id": {
+              "type": "integer"
+            },
+            "material": {
+              "type": "string"
+            },
+            "values": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "노드의 소리 재질",
+      "tool": "audio_material_of"
+    },
+    {
+      "description": "소리 재질 프리셋 목록: 이름, 한국어 이름, 값(흡음·산란·투과 손실 옥타브 7칸 125 Hz~8 kHz, 밀도·영률·감쇠·단단함·거칠기)과 값의 출처",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.material.presets",
+      "plugin": "prism.audio",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "소리 재질 프리셋",
+        "type": "object",
+        "x-group": "audio",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "bands_hz": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "presets": {
+              "items": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "values": {
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "소리 재질 프리셋",
+      "tool": "audio_material_presets"
+    },
+    {
+      "description": "재질의 소리 값을 바꾼다 (준 칸만, reset이면 먼저 프리셋으로). material.set {acoustic}과 같은 일을 칸 하나씩 고르기 쉽게 한 것. 그 재질을 쓰는 모든 물체의 부딪힘·반사·투과가 바로 바뀐다. 되돌릴 수 있다",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.material.set",
+      "plugin": "prism.audio",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "absorption": {
+            "items": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "maxItems": 7,
+            "minItems": 7,
+            "title": "흡음 (125 Hz~8 kHz 옥타브 7칸)",
+            "type": "array"
+          },
+          "damping_alpha": {
+            "maximum": 10000,
+            "minimum": 0,
+            "title": "감쇠 α (1/s)",
+            "type": "number"
+          },
+          "damping_beta": {
+            "maximum": 0.001,
+            "minimum": 0,
+            "title": "감쇠 β (s)",
+            "type": "number"
+          },
+          "density": {
+            "maximum": 30000,
+            "minimum": 1,
+            "title": "밀도 (kg/m³)",
+            "type": "number"
+          },
+          "hardness": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "부딪힘 단단함",
+            "type": "number"
+          },
+          "impact_clips": {
+            "items": {
+              "maxLength": 1024,
+              "type": "string",
+              "x-widget": "file"
+            },
+            "maxItems": 8,
+            "title": "부딪힘 녹음 (.wav, 여럿이면 번갈아)",
+            "type": "array"
+          },
+          "material": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "재질",
+            "type": "string",
+            "x-asset": "material"
+          },
+          "poisson": {
+            "maximum": 0.5,
+            "minimum": 0,
+            "title": "푸아송 비",
+            "type": "number"
+          },
+          "preset": {
+            "enum": [
+              "generic",
+              "concrete",
+              "brick",
+              "plaster",
+              "drywall",
+              "tile",
+              "ceramic",
+              "stone",
+              "marble",
+              "glass",
+              "wood",
+              "plywood",
+              "metal",
+              "plastic",
+              "rubber",
+              "linoleum",
+              "carpet",
+              "fabric",
+              "acoustic_panel",
+              "grass",
+              "dirt",
+              "gravel",
+              "snow",
+              "water"
+            ],
+            "title": "소리 프리셋",
+            "type": "string"
+          },
+          "reset": {
+            "title": "바꾼 값 모두 지우고 프리셋으로",
+            "type": "boolean"
+          },
+          "roll_clip": {
+            "maxLength": 1024,
+            "title": "굴림 녹음 (되풀이)",
+            "type": "string",
+            "x-widget": "file"
+          },
+          "roughness": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "긁힘 거칠기",
+            "type": "number"
+          },
+          "scattering": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "산란",
+            "type": "number"
+          },
+          "scrape_clip": {
+            "maxLength": 1024,
+            "title": "긁힘 녹음 (되풀이)",
+            "type": "string",
+            "x-widget": "file"
+          },
+          "thickness": {
+            "maximum": 10,
+            "minimum": 0.0001,
+            "title": "두께 (m, 투과 계산)",
+            "type": "number"
+          },
+          "transmission_db": {
+            "items": {
+              "maximum": 120,
+              "minimum": 0,
+              "type": "number"
+            },
+            "maxItems": 7,
+            "minItems": 7,
+            "title": "투과 손실 dB (옥타브 7칸)",
+            "type": "array"
+          },
+          "young": {
+            "maximum": 1000000000000,
+            "minimum": 1000,
+            "title": "단단함 (영률, Pa)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "title": "재질 소리 값 바꾸기",
+        "type": "object",
+        "x-group": "audio",
+        "x-panel": "재질 소리 값",
+        "x-undo": {
+          "read": "material.state",
+          "write": "material.restore"
+        }
+      },
+      "title": "재질 소리 값 바꾸기",
+      "tool": "audio_material_set"
+    },
+    {
       "description": "소리 노드를 처음부터 재생한다 (344). ids가 없으면 고른 노드(아래 포함)의 소리, all이면 씬의 켜진 소리 모두. 듣는 자리는 3D 뷰 카메라. 기록에 남지 않는다",
       "group": "audio",
       "history": false,
@@ -4127,6 +4391,145 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "acoustic": {
+            "additionalProperties": false,
+            "properties": {
+              "absorption": {
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 7,
+                "minItems": 7,
+                "title": "흡음 (125 Hz~8 kHz 옥타브 7칸)",
+                "type": "array"
+              },
+              "damping_alpha": {
+                "maximum": 10000,
+                "minimum": 0,
+                "title": "감쇠 α (1/s)",
+                "type": "number"
+              },
+              "damping_beta": {
+                "maximum": 0.001,
+                "minimum": 0,
+                "title": "감쇠 β (s)",
+                "type": "number"
+              },
+              "density": {
+                "maximum": 30000,
+                "minimum": 1,
+                "title": "밀도 (kg/m³)",
+                "type": "number"
+              },
+              "hardness": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "부딪힘 단단함",
+                "type": "number"
+              },
+              "impact_clips": {
+                "items": {
+                  "maxLength": 1024,
+                  "type": "string",
+                  "x-widget": "file"
+                },
+                "maxItems": 8,
+                "title": "부딪힘 녹음 (.wav, 여럿이면 번갈아)",
+                "type": "array"
+              },
+              "poisson": {
+                "maximum": 0.5,
+                "minimum": 0,
+                "title": "푸아송 비",
+                "type": "number"
+              },
+              "preset": {
+                "enum": [
+                  "generic",
+                  "concrete",
+                  "brick",
+                  "plaster",
+                  "drywall",
+                  "tile",
+                  "ceramic",
+                  "stone",
+                  "marble",
+                  "glass",
+                  "wood",
+                  "plywood",
+                  "metal",
+                  "plastic",
+                  "rubber",
+                  "linoleum",
+                  "carpet",
+                  "fabric",
+                  "acoustic_panel",
+                  "grass",
+                  "dirt",
+                  "gravel",
+                  "snow",
+                  "water"
+                ],
+                "title": "소리 프리셋",
+                "type": "string"
+              },
+              "reset": {
+                "title": "바꾼 값 모두 지우고 프리셋으로",
+                "type": "boolean"
+              },
+              "roll_clip": {
+                "maxLength": 1024,
+                "title": "굴림 녹음 (되풀이)",
+                "type": "string",
+                "x-widget": "file"
+              },
+              "roughness": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "긁힘 거칠기",
+                "type": "number"
+              },
+              "scattering": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "산란",
+                "type": "number"
+              },
+              "scrape_clip": {
+                "maxLength": 1024,
+                "title": "긁힘 녹음 (되풀이)",
+                "type": "string",
+                "x-widget": "file"
+              },
+              "thickness": {
+                "maximum": 10,
+                "minimum": 0.0001,
+                "title": "두께 (m, 투과 계산)",
+                "type": "number"
+              },
+              "transmission_db": {
+                "items": {
+                  "maximum": 120,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 7,
+                "minItems": 7,
+                "title": "투과 손실 dB (옥타브 7칸)",
+                "type": "array"
+              },
+              "young": {
+                "maximum": 1000000000000,
+                "minimum": 1000,
+                "title": "단단함 (영률, Pa)",
+                "type": "number"
+              }
+            },
+            "title": "소리",
+            "type": "object"
+          },
           "base_color": {
             "items": {
               "maximum": 1,
@@ -4366,6 +4769,145 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "acoustic": {
+            "additionalProperties": false,
+            "properties": {
+              "absorption": {
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 7,
+                "minItems": 7,
+                "title": "흡음 (125 Hz~8 kHz 옥타브 7칸)",
+                "type": "array"
+              },
+              "damping_alpha": {
+                "maximum": 10000,
+                "minimum": 0,
+                "title": "감쇠 α (1/s)",
+                "type": "number"
+              },
+              "damping_beta": {
+                "maximum": 0.001,
+                "minimum": 0,
+                "title": "감쇠 β (s)",
+                "type": "number"
+              },
+              "density": {
+                "maximum": 30000,
+                "minimum": 1,
+                "title": "밀도 (kg/m³)",
+                "type": "number"
+              },
+              "hardness": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "부딪힘 단단함",
+                "type": "number"
+              },
+              "impact_clips": {
+                "items": {
+                  "maxLength": 1024,
+                  "type": "string",
+                  "x-widget": "file"
+                },
+                "maxItems": 8,
+                "title": "부딪힘 녹음 (.wav, 여럿이면 번갈아)",
+                "type": "array"
+              },
+              "poisson": {
+                "maximum": 0.5,
+                "minimum": 0,
+                "title": "푸아송 비",
+                "type": "number"
+              },
+              "preset": {
+                "enum": [
+                  "generic",
+                  "concrete",
+                  "brick",
+                  "plaster",
+                  "drywall",
+                  "tile",
+                  "ceramic",
+                  "stone",
+                  "marble",
+                  "glass",
+                  "wood",
+                  "plywood",
+                  "metal",
+                  "plastic",
+                  "rubber",
+                  "linoleum",
+                  "carpet",
+                  "fabric",
+                  "acoustic_panel",
+                  "grass",
+                  "dirt",
+                  "gravel",
+                  "snow",
+                  "water"
+                ],
+                "title": "소리 프리셋",
+                "type": "string"
+              },
+              "reset": {
+                "title": "바꾼 값 모두 지우고 프리셋으로",
+                "type": "boolean"
+              },
+              "roll_clip": {
+                "maxLength": 1024,
+                "title": "굴림 녹음 (되풀이)",
+                "type": "string",
+                "x-widget": "file"
+              },
+              "roughness": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "긁힘 거칠기",
+                "type": "number"
+              },
+              "scattering": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "산란",
+                "type": "number"
+              },
+              "scrape_clip": {
+                "maxLength": 1024,
+                "title": "긁힘 녹음 (되풀이)",
+                "type": "string",
+                "x-widget": "file"
+              },
+              "thickness": {
+                "maximum": 10,
+                "minimum": 0.0001,
+                "title": "두께 (m, 투과 계산)",
+                "type": "number"
+              },
+              "transmission_db": {
+                "items": {
+                  "maximum": 120,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 7,
+                "minItems": 7,
+                "title": "투과 손실 dB (옥타브 7칸)",
+                "type": "array"
+              },
+              "young": {
+                "maximum": 1000000000000,
+                "minimum": 1000,
+                "title": "단단함 (영률, Pa)",
+                "type": "number"
+              }
+            },
+            "title": "소리",
+            "type": "object"
+          },
           "base_color": {
             "items": {
               "maximum": 1,

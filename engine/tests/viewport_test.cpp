@@ -551,8 +551,29 @@ TEST_CASE("3D 뷰 도로 고치기: 도로를 고르고, 점을 끌어 옮기고
   f.idle();
   CHECK(f.vp->city_road() == road);
   CHECK(f.vp->city_road_point() == -1);
+  // Shift+누르기로 선 위에 점 끼우기
+  const size_t n0 = f.run("city.get")["city"]["roads"][0]["pts"].size();
+  ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+  f.click(mid.x, mid.y);
+  ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
+  f.idle();
+  CHECK(f.run("city.get")["city"]["roads"][0]["pts"].size() == n0 + 1);
+  // 끝점을 다른 도로 가까이 놓으면 그 도로 가운데 선에 붙는다
+  f.run("city.road.add", R"({"pts":[[72,-40],[72,40]]})");
+  const ImVec2 end = f.screen({60, 0, 0}), near_other = f.screen({69, 0, 1});
+  f.move(end.x, end.y);
+  f.idle();
+  f.drag(end.x, end.y, near_other.x, near_other.y);
+  f.idle();
+  Json roads = f.run("city.get")["city"]["roads"];
+  const Json& first = roads[0]["pts"];
+  CHECK(std::abs(first[first.size() - 1][0].as_num() - 72) < 0.5);
+  // 점이 아닌 곳을 눌러 도로만 고른 뒤 Delete는 도로를 지운다
+  const ImVec2 left = f.screen({-30, 0, 0});
+  f.click(left.x, left.y);
+  f.idle();
   f.key(ImGuiKey_Delete);
-  CHECK(f.run("city.info")["roads"].as_num() == 0);
+  CHECK(f.run("city.info")["roads"].as_num() == 1);
 }
 
 TEST_CASE("3D 뷰 도시 도구: 점을 찍어 도로를 긋고, 칠하고, 필지로 나누고, 건물을 고르고 옮기고, 도로에 붙인다") {

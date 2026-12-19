@@ -9,8 +9,10 @@
 #include <vector>
 
 #include "editor_impl.hpp"
+#include "prism/editor/acoustics.hpp"
 #include "prism/editor/audio.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/material.hpp"
 
 namespace prism::editor {
 namespace {
@@ -187,6 +189,79 @@ void Editor::Impl::register_audio_commands() {
         r.set("seconds", r3(pcm->seconds()));
         r.set("rate", double(pcm->rate));
         r.set("channels", double(pcm->channels));
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  def("audio.material.presets", "소리 재질 프리셋 목록: 이름, 한국어 이름, 값(흡음·산란·투과 손실 옥타브 7칸 125 Hz~8 kHz, 밀도·영률·감쇠·단단함·거칠기)과 값의 출처",
+      schema("소리 재질 프리셋", "", R"J("x-readonly":true,"x-result":{"type":"object","properties":{"bands_hz":{"type":"array","items":{"type":"number"}},"presets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"title":{"type":"string"},"source":{"type":"string"},"values":{"type":"object"}}}}}},)J").c_str(),
+      [](const Json&) -> Out {
+        Json r = Json::object();
+        Json hz = Json::array();
+        for (double f : acoustics::kBandHz) hz.push(f);
+        r.set("bands_hz", std::move(hz));
+        Json list = Json::array();
+        for (const acoustics::Preset& p : acoustics::presets()) {
+          Json j = Json::object();
+          j.set("name", std::string(p.name));
+          j.set("title", std::string(p.title));
+          j.set("source", std::string(p.source));
+          j.set("values", acoustics::to_json(p.values));
+          list.push(std::move(j));
+        }
+        r.set("presets", std::move(list));
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  def("audio.material.of", "노드가 실제로 쓰는 소리 재질과 어디서 왔는지 (from: body = 몸체의 sound_material, material = 재질의 소리 값, "
+      "guess = 재질 이름·PBR로 짐작, default = 재질 없음). id가 없으면 고른 노드",
+      schema("노드의 소리 재질", R"J("id":{"type":"integer","minimum":1,"title":"노드 (없으면 고른 것)"})J",
+             R"J("x-readonly":true,"x-result":{"type":"object","properties":{"id":{"type":"integer"},"from":{"type":"string","enum":["body","material","guess","default"]},"material":{"type":"string"},"values":{"type":"object"}}},)J")
+          .c_str(),
+      [this, &E](const Json& a) -> Out {
+        NodeId id = a["id"].is_num() ? NodeId(a["id"].as_num()) : 0;
+        if (!id) {
+          const std::vector<NodeId> sel = ids_or_selection(Json::object(), "ids");
+          if (!sel.empty()) id = sel.front();
+        }
+        if (!id || !E.scene().get(id)) return err("노드를 주거나 고른다");
+        const acoustics::NodeAcoustic na = acoustics::of_node(E.scene(), id);
+        Json r = Json::object();
+        r.set("id", double(id));
+        r.set("from", na.from);
+        r.set("material", na.material_id);
+        r.set("values", acoustics::to_json(na.values));
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  def("audio.material.set",
+      "재질의 소리 값을 바꾼다 (준 칸만, reset이면 먼저 프리셋으로). material.set {acoustic}과 같은 일을 칸 하나씩 고르기 쉽게 한 것. "
+      "그 재질을 쓰는 모든 물체의 부딪힘·반사·투과가 바로 바뀐다. 되돌릴 수 있다",
+      (std::string(R"J({"type":"object","title":"재질 소리 값 바꾸기","x-group":"audio","x-panel":"재질 소리 값","x-undo":{"read":"material.state","write":"material.restore"},
+          "additionalProperties":false,"required":["material"],"properties":{
+          "material":{"type":"string","minLength":1,"maxLength":64,"title":"재질","x-asset":"material"},)J") +
+       acoustics::overrides_properties() + "}}")
+          .c_str(),
+      [this, &E](const Json& a) -> Out {
+        const Material* cur = material_store().resolve(a.str("material"));
+        if (!cur) return err("없는 재질: " + a.str("material"));
+        Json patch = Json::object();
+        for (const auto& [k, v] : a.obj())
+          if (k != "material") patch.set(k, v);
+        Material m = *cur;
+        m.acoustic = acoustics::merge_overrides(m.acoustic, patch);
+        const Material* put = material_store().put(std::move(m));
+        if (const std::string dir = library_dir(); !dir.empty()) {
+          std::string error;
+          if (!material_store().save(*put, dir, &error)) E.notify("warn", "재질을 저장하지 못함: " + error, "material");
+        }
+        E.set_label("재질 소리 값: " + put->name);
+        Json r = Json::object();
+        r.set("material", put->id);
+        r.set("acoustic", acoustics::sanitize_overrides(put->acoustic));
+        r.set("values", acoustics::to_json(acoustics::resolve(put->acoustic)));
         return ok(std::move(r));
       },
       kPlugin);

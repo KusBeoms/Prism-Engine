@@ -268,3 +268,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-titlebar-center { display: flex; align-items: center; gap: var(--pr-sp-3); }
 .pr-seg > .pr-ibtn.pr-narrow { width: 16px; }
 .pr-view .pr-view-message[hidden] { display: none; }
+
+/* AI(MCP)가 한 일: ImGui 에디터의 보라색과 같다 */
+.pr-row.ai { color: #b88cff; }
+.pr-row.ai.undone { color: #b88cff80; }
