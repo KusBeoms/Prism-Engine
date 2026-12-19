@@ -83,6 +83,7 @@
 1. [빌드하고 실행하기](docs/guide/build.md)를 따라 엔진을 빌드한다(맥은 Homebrew, 웹은 Emscripten).
 2. 웹 엔진을 빌드한 뒤 [editor-app](editor-app/README.md)에서 새 에디터를 띄운다.
 3. AI를 붙이려면 [MCP 연결](docs/guide/mcp.md)의 명령 한 줄을 에이전트 설정에 넣는다.
+4. 게임 코드에서 엔진을 다루려면 [게임 코드용 API](docs/api/README.md)를 본다.
 
 모든 기술 문서는 [docs/guide](docs/guide/README.md)에 있다. 단축키와 패널은 [에디터 쓰는 법](docs/guide/editor.md)에서 찾는다.
 

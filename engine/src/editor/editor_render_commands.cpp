@@ -90,8 +90,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("grade_temperature", s.grade_temperature);
   j.set("grade_tint", Json::numbers(s.grade_tint.begin(), s.grade_tint.end()));
   j.set("vignette", s.vignette);
-  j.set("raytracing", s.raytracing);
-  j.set("rt_shadows", s.rt_shadows);
+  j.set("mode", std::string(gfx::render_mode_name(s.mode)));
   j.set("rt_sun_angle", s.rt_sun_angle);
   j.set("rt_reflections", s.rt_reflections);
   j.set("rt_reflection_roughness", s.rt_reflection_roughness);
@@ -100,10 +99,8 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rt_ao_radius", s.rt_ao_radius);
   j.set("rt_ao_rays", double(s.rt_ao_rays));
   j.set("rt_gi", s.rt_gi);
-  j.set("rt_pixel_gi", s.rt_pixel_gi);
   j.set("rt_gi_resolution", s.rt_gi_resolution);
   j.set("rt_gi_history", double(s.rt_gi_history));
-  j.set("path_trace", s.path_trace);
   j.set("path_bounces", double(s.path_bounces));
   return j;
 }
@@ -169,8 +166,15 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   if (const Json& c = j["grade_tint"]; c.is_arr() && c.size() == 3)
     for (size_t i = 0; i < 3; ++i) s.grade_tint[i] = std::clamp(c[i].as_num(), 0.0, 2.0);
   s.vignette = std::clamp(j.num("vignette", s.vignette), 0.0, 1.0);
-  s.raytracing = j.flag("raytracing", s.raytracing);
-  s.rt_shadows = j.flag("rt_shadows", s.rt_shadows);
+  if (j["mode"].is_str()) {
+    gfx::parse_render_mode(j.str("mode"), s.mode);
+  } else if (j["raytracing"].is_bool() || j["path_trace"].is_bool()) {
+    // 형식 이전 씬 파일 (raytracing·path_trace 두 켬끔): 같은 방식으로 읽는다
+    const bool rays = j.flag("raytracing", s.mode != gfx::RenderMode::Raster);
+    s.mode = !rays ? gfx::RenderMode::Raster
+                   : (j.flag("path_trace", s.mode == gfx::RenderMode::PathTraced) ? gfx::RenderMode::PathTraced
+                                                                                 : gfx::RenderMode::RayTraced);
+  }
   s.rt_sun_angle = std::clamp(j.num("rt_sun_angle", s.rt_sun_angle), 0.0, 10.0);
   s.rt_reflections = j.flag("rt_reflections", s.rt_reflections);
   s.rt_reflection_roughness = std::clamp(j.num("rt_reflection_roughness", s.rt_reflection_roughness), 0.0, 1.0);
@@ -179,10 +183,8 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rt_ao_radius = std::clamp(j.num("rt_ao_radius", s.rt_ao_radius), 0.05, 100.0);
   s.rt_ao_rays = std::clamp(int(j.num("rt_ao_rays", s.rt_ao_rays)), 1, 16);
   s.rt_gi = j.flag("rt_gi", s.rt_gi);
-  s.rt_pixel_gi = j.flag("rt_pixel_gi", s.rt_pixel_gi);
   s.rt_gi_resolution = std::clamp(j.num("rt_gi_resolution", s.rt_gi_resolution), 0.25, 1.0);
   s.rt_gi_history = std::clamp(int(j.num("rt_gi_history", s.rt_gi_history)), 1, 128);
-  s.path_trace = j.flag("path_trace", s.path_trace);
   s.path_bounces = std::clamp(int(j.num("path_bounces", s.path_bounces)), 1, 8);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
 }
@@ -264,8 +266,7 @@ constexpr const char* kSettingsProps = R"J(
   "grade_temperature":{"type":"number","minimum":-1,"maximum":1,"title":"색온도 (−1 차갑게, 1 따뜻하게)"},
   "grade_tint":{"type":"array","items":{"type":"number","minimum":0,"maximum":2},"minItems":3,"maxItems":3,"x-widget":"color","title":"색 곱하기"},
   "vignette":{"type":"number","minimum":0,"maximum":1,"title":"비네트 (가장자리 어둡게)"},
-  "raytracing":{"type":"boolean","title":"레이트레이싱 (광선 추적, PBR 경로)"},
-  "rt_shadows":{"type":"boolean","title":"레이트레이싱 그림자 (해·방향 광원)"},
+  "mode":{"type":"string","enum":["raster","raytracing","path_tracing"],"title":"그리기 방식 (래스터, 레이트레이싱, 경로 추적)"},
   "rt_sun_angle":{"type":"number","minimum":0,"maximum":10,"title":"해 원반 지름(도, 그림자 가장자리 흐림)"},
   "rt_reflections":{"type":"boolean","title":"레이트레이싱 반사"},
   "rt_reflection_roughness":{"type":"number","minimum":0,"maximum":1,"title":"반사하는 거칠기 한계"},
@@ -274,10 +275,8 @@ constexpr const char* kSettingsProps = R"J(
   "rt_ao_radius":{"type":"number","minimum":0.05,"maximum":100,"title":"가림 반지름(m)","x-unit":"length"},
   "rt_ao_rays":{"type":"integer","minimum":1,"maximum":16,"title":"가림 광선 수 (화소마다)"},
   "rt_gi":{"type":"boolean","title":"프로브 GI를 광선으로 굽기 (여러 번 튕김)"},
-  "rt_pixel_gi":{"type":"boolean","title":"픽셀마다 간접광 광선 (하늘 가림·튕긴 빛, 잡티 제거)"},
   "rt_gi_resolution":{"type":"number","minimum":0.25,"maximum":1,"title":"픽셀 GI 해상도 (장면 대비)"},
   "rt_gi_history":{"type":"integer","minimum":1,"maximum":128,"title":"픽셀 GI 시간 쌓기 프레임 수"},
-  "path_trace":{"type":"boolean","title":"경로 추적 레퍼런스 (정답 비교용, 멈추면 쌓임)"},
   "path_bounces":{"type":"integer","minimum":1,"maximum":8,"title":"경로 추적 튕김 수"})J";
 
 }  // namespace
@@ -410,7 +409,7 @@ void Editor::Impl::register_render_commands() {
   def("render.settings",
       "씬의 그리기 설정을 바꾼다 (준 칸만): 경로, 톤매핑, 노출, 자동 노출 범위·속도, 블룸, TAA, FXAA, 후처리 보기, 해, 환경광, "
       "도시 가로등(한꺼번에 켜기·밝기·색온도), 하늘(간단·물리·HDR 그림), 구름, 안개(거리·높이·색), "
-      "레이트레이싱(raytracing: 그림자·반사·가림·광선 프로브 GI, path_trace: 경로 추적 레퍼런스). "
+      "그리기 방식(mode: raster 래스터, raytracing 레이트레이싱, path_tracing 경로 추적 레퍼런스)과 레이트레이싱 세부(rt_*, path_bounces). "
       "아무 칸도 안 주면 지금 값과 품질 단계를 합친 실제 값을 돌려준다",
       settings_schema.c_str(), [&E](const Json& a) {
         gfx::RenderSettings s = E.render_settings();
@@ -434,6 +433,43 @@ void Editor::Impl::register_render_commands() {
         r.set("settings", settings_json(E.render_settings()));
         r.set("quality", quality_json(E.render_quality()));
         r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));
+        return ok(std::move(r));
+      });
+
+  def("render.mode",
+      "그리기 방식을 고른다: raster(래스터, 가장 빠름), raytracing(레이트레이싱: 화소마다 간접광·광선 그림자·반사·가림), "
+      "path_tracing(경로 추적 레퍼런스, 멈춰 있으면 표본이 쌓임). mode를 안 주면 읽기만 한다. "
+      "돌려준 active는 품질 단계와 그리기 경로를 따진 실제 방식이다 (web·low 품질이나 classic 경로면 raster)",
+      R"J({"type":"object","title":"그리기 방식","x-group":"render","x-undo":{"read":"render.get","write":"render.put"},
+          "additionalProperties":false,"properties":{
+          "mode":{"type":"string","enum":["raster","raytracing","path_tracing"],"title":"그리기 방식 (래스터, 레이트레이싱, 경로 추적)"}},
+          "x-result":{"type":"object","additionalProperties":false,"required":["mode","active","quality"],"properties":{
+            "mode":{"type":"string","enum":["raster","raytracing","path_tracing"],"description":"고른 방식 (씬에 저장)"},
+            "active":{"type":"string","enum":["raster","raytracing","path_tracing"],"description":"실제로 그리는 방식"},
+            "quality":{"type":"string","description":"지금 품질 단계"},
+            "reason":{"type":"string","description":"active가 mode와 다를 때 그 이유"}}}})J",
+      [&E](const Json& a) {
+        if (a["mode"].is_str()) {
+          gfx::RenderSettings s = E.render_settings();
+          if (!gfx::parse_render_mode(a.str("mode"), s.mode)) return err("없는 그리기 방식: " + a.str("mode"));
+          if (!(s == E.render_settings())) {
+            const gfx::RenderSettings defaults;
+            E.scene().raw_set_render(s == defaults ? Json() : settings_json(s));
+            E.set_label("그리기 방식");
+          }
+        }
+        const gfx::RenderSettings& s = E.render_settings();
+        const gfx::QualityProfile& q = E.render_quality();
+        const gfx::RenderSettings eff = gfx::effective(s, q);
+        const bool pbr = eff.path == gfx::RenderPath::Pbr;
+        const gfx::RenderMode active = pbr ? eff.mode : gfx::RenderMode::Raster;
+        Json r = Json::object();
+        r.set("mode", std::string(gfx::render_mode_name(s.mode)));
+        r.set("active", std::string(gfx::render_mode_name(active)));
+        r.set("quality", q.name);
+        if (active != s.mode)
+          r.set("reason", !q.raytracing ? "품질 단계 " + q.name + "에서는 레이트레이싱을 쓰지 않는다 (render.quality로 high·medium)"
+                                         : std::string("classic 그리기 경로에서는 광선을 쓰지 않는다 (render.settings path: pbr)"));
         return ok(std::move(r));
       });
 

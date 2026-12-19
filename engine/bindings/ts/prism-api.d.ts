@@ -1,0 +1,4692 @@
+// 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
+// 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
+// 엔진 API 2, 명령 245개.
+
+/* eslint-disable */
+export interface PrismCommands {
+  /**
+   * 간격 똑같이
+   *
+   * 고른 노드를 한 축으로 간격이 똑같게 벌린다 (양 끝은 그대로). by가 gaps면 사이 틈을, centers면 가운데끼리 거리를 같게
+   *
+   * MCP 도구 `align_distribute` · 묶음 align
+   */
+  "align.distribute": {
+    args: {
+      /** 축 — 기본 "x" */
+      axis?: "x" | "y" | "z";
+      /** 무엇을 같게 (틈·가운데) — 기본 "gaps" */
+      by?: "gaps" | "centers";
+      /** 틈을 이 값으로 (없으면 양 끝 사이를 고르게) — 0~100000, 단위 length */
+      gap?: number;
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 맞추기
+   *
+   * 고른 노드를 한 축으로 맞춘다: 가장 작은 쪽·가운데·큰 쪽. relative가 selection이면 고른 것 전체, first면 첫 노드, origin이면 0에 맞춘다
+   *
+   * MCP 도구 `align_nodes` · 묶음 align
+   */
+  "align.nodes": {
+    args: {
+      /** 축 — 기본 "x" */
+      axis?: "x" | "y" | "z";
+      ids?: number[];
+      /** 무엇에 — 기본 "selection" */
+      relative?: "selection" | "first" | "origin";
+      /** 어디에 (작은 쪽·가운데·큰 쪽) — 기본 "center" */
+      to?: "min" | "center" | "max";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 클립 만들기
+   *
+   * 새 클립을 만든다 (copy를 주면 그 클립을 복사). 만든 클립이 키를 찍는 클립이 된다
+   *
+   * MCP 도구 `anim_clip_add` · 묶음 anim
+   */
+  "anim.clip.add": {
+    args: {
+      /** 복사할 클립 — 0~ */
+      copy?: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 길이(초) — ~3600, 기본 2 */
+      length?: number;
+      /** 이름 */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 타임라인에서 옮기기
+   *
+   * 타임라인에 놓인 클립을 옮긴다 (다른 트랙으로도). 자석·밀어내기 규칙은 anim.clip.place와 같다
+   *
+   * MCP 도구 `anim_clip_move` · 묶음 anim
+   */
+  "anim.clip.move": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 트랙 안 번호 — 0~ */
+      index: number;
+      /** 붙는 거리(초) — 0~10, 기본 0.2 */
+      snap?: number;
+      /** 새 시작(초) — 0~100000 */
+      start: number;
+      /** 옮길 트랙 — 0~31 */
+      to_track?: number;
+      /** 지금 트랙 — 0~ */
+      track: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 타임라인에 놓기
+   *
+   * 클립을 타임라인 트랙에 놓는다 (488). 끝끼리 snap 초 안이면 자석처럼 붙고, 겹치면 겹친 클립 뒤로 민다. start가 없으면 그 트랙 끝에 붙인다. 트랙이 모자라면 만든다
+   *
+   * MCP 도구 `anim_clip_place` · 묶음 anim
+   */
+  "anim.clip.place": {
+    args: {
+      /** 클립 — 0~ */
+      clip: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 붙는 거리(초) — 0~10, 기본 0.2 */
+      snap?: number;
+      /** 시작(초) — 0~100000 */
+      start?: number;
+      /** 트랙 (0이 맨 아래) — 0~31, 기본 0 */
+      track?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 클립 지우기
+   *
+   * 클립을 지운다 (타임라인에 놓인 것도 함께)
+   *
+   * MCP 도구 `anim_clip_remove` · 묶음 anim
+   */
+  "anim.clip.remove": {
+    args: {
+      /** 클립 — 0~ */
+      clip: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 클립 고치기
+   *
+   * 클립 이름·길이를 바꾼다
+   *
+   * MCP 도구 `anim_clip_set` · 묶음 anim
+   */
+  "anim.clip.set": {
+    args: {
+      /** 클립 — 0~ */
+      clip: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 길이(초) — ~3600 */
+      length?: number;
+      /** 이름 */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 타임라인에서 빼기
+   *
+   * 타임라인에서 클립 하나를 뺀다 (클립은 남는다)
+   *
+   * MCP 도구 `anim_clip_unplace` · 묶음 anim
+   */
+  "anim.clip.unplace": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 트랙 안 번호 — 0~ */
+      index: number;
+      /** 트랙 — 0~ */
+      track: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 동작 내보내기
+   *
+   * 애니메이터 노드와 아래(메시·뼈대 메시 포함)를 클립과 함께 glTF(.gltf/.glb)로 내보낸다 (487). ease 키가 있는 채널은 1/30초마다 구워 같은 움직임을 남긴다
+   *
+   * MCP 도구 `anim_export` · 묶음 anim
+   */
+  "anim.export": {
+    args: {
+      /** 클립 (없으면 모두) */
+      clips?: number[];
+      /** ease 굽기 초당 수 — 1~240, 기본 30 */
+      fps?: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 파일 (.gltf .glb) */
+      path: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 애니메이터 상태
+   *
+   * 애니메이터 상태: 클립(이름·길이·채널·키 시각), 트랙, 지금 시각·보기·길이, 키가 들어갈 클립. pose를 켜면 지금 포즈(관절마다 값과 기본자세가 아닌지), path를 주면 그 관절의 키
+   *
+   * MCP 도구 `anim_info` · 묶음 anim · 읽기만
+   */
+  "anim.info": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 키를 볼 관절 노드 — 1~ */
+      node?: number;
+      /** 키를 볼 관절 경로 */
+      path?: string;
+      /** 지금 포즈 — 기본 false */
+      pose?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 키 지우기
+   *
+   * 그 시각 키를 지운다. nodes가 없고 고른 것도 애니메이터 아래가 아니면 그 시각의 모든 관절 키
+   *
+   * MCP 도구 `anim_key_remove` · 묶음 anim
+   */
+  "anim.key.remove": {
+    args: {
+      /** 클립 — 0~ */
+      clip?: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 관절 노드 */
+      nodes?: number[];
+      /** 시각 (없으면 재생 헤드) — 0~ */
+      time?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 키 찍기
+   *
+   * 고른 관절(노드)의 지금 값으로 키를 찍는다 (328). 같은 시각 키는 바꾼다. interp로 이 키에서 다음 키까지의 보간을 고른다 (491: ease 완만-급격-완만, linear 일정). value_from keep이면 값은 두고 보간만 바꾼다
+   *
+   * MCP 도구 `anim_key_set` · 묶음 anim
+   */
+  "anim.key.set": {
+    args: {
+      /** 클립 (없으면 재생 헤드 아래) — 0~ */
+      clip?: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 보간 */
+      interp?: "ease" | "linear";
+      /** 관절 노드 (없으면 고른 것) */
+      nodes?: number[];
+      /** 속성 */
+      props?: Array<"position" | "rotation" | "scale">;
+      /** 시각 (없으면 재생 헤드) — 0~ */
+      time?: number;
+      /** 값 — 기본 "node" */
+      value_from?: "node" | "keep";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 트랙 합성
+   *
+   * 트랙 합성 방식 (489): mix는 관절마다 기본자세가 아닌 트랙끼리 평균, override는 이 트랙이 쓰는 관절을 덮음, mute는 뺌. 없는 다음 번호를 주면 트랙을 만들고, remove는 트랙을 지운다
+   *
+   * MCP 도구 `anim_layer_set` · 묶음 anim
+   */
+  "anim.layer.set": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 방식 */
+      mode?: "mix" | "override" | "mute";
+      /** 트랙 지우기 — 기본 false */
+      remove?: boolean;
+      /** 트랙 — 0~31 */
+      track: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 포즈 잡기
+   *
+   * 포즈를 잡는다 (486): 관절마다 위치·회전·크기를 주거나, ik로 손발 끝을 world 목표로 끌면 부모(팔꿈치·무릎)와 조부모(어깨·엉덩이)를 두 뼈 IK로 돌린다. key가 참(없으면 자동 키 설정)이면 바뀐 값으로 키도 찍는다
+   *
+   * MCP 도구 `anim_pose_set` · 묶음 anim
+   */
+  "anim.pose.set": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 두 뼈 IK */
+      ik?: {
+        /** 손발 끝 노드 — 1~ */
+        node: number;
+        /** 목표 (월드) — 3개 */
+        target: [number, number, number];
+      };
+      /** 관절 값 */
+      items?: {
+        /** 1~ */
+        node: number;
+        /** 3개 */
+        position?: [number, number, number];
+        /** 3개 */
+        rotation?: [number, number, number];
+        /** 3개 */
+        scale?: [number, number, number];
+      }[];
+      /** 키도 찍기 */
+      key?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 기본자세 다시 잡기
+   *
+   * 지금 포즈를 바인드 포즈(기본자세)로 다시 잡는다. 층 합성에서 '안 쓰는 관절'을 가르는 기준이다
+   *
+   * MCP 도구 `anim_rest_set` · 묶음 anim
+   */
+  "anim.rest.set": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 애니메이터 설정
+   *
+   * 애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치
+   *
+   * MCP 도구 `anim_set` · 묶음 anim
+   */
+  "anim.set": {
+    args: {
+      /** 키를 찍는 클립 — 0~ */
+      active?: number;
+      /** 자동 키 */
+      auto_key?: boolean;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 손발 끝 끌면 IK */
+      ik?: boolean;
+      /** 되풀이 */
+      loop?: boolean;
+      /** 재생 범위(초) — 2개 */
+      range?: [number, number];
+      /** 기본자세 허용 각(도) — 0~45 */
+      tolerance_deg?: number;
+      /** 기본자세 허용 거리(m) — 0~1 */
+      tolerance_m?: number;
+      /** 보기 */
+      view?: "clip" | "timeline";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 애니메이터 만들기
+   *
+   * 노드를 애니메이터로 만든다: 지금 이 노드와 아래 노드의 변형을 바인드 포즈(기본자세)로 잡고 빈 클립 하나를 둔다
+   *
+   * MCP 도구 `anim_setup` · 묶음 anim
+   */
+  "anim.setup": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 첫 클립 길이(초) — ~3600, 기본 2 */
+      length?: number;
+      /** 첫 클립 이름 — 기본 "동작 1" */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 시각 옮기기
+   *
+   * 재생 헤드를 옮기고 그 시각 포즈를 노드에 보여 준다 (327 미리보기). 되돌리기 기록에 남지 않는다
+   *
+   * MCP 도구 `anim_time_set` · 묶음 anim
+   */
+  "anim.time.set": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 시각(초) — 0~100000 */
+      time: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 배열 다시 만들기
+   *
+   * 배열을 지금 값으로 다시 만든다 (복제본에 손댄 것은 사라진다)
+   *
+   * MCP 도구 `array_apply` · 묶음 array
+   */
+  "array.apply": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 규칙 굽기
+   *
+   * 배열이나 오토 레이아웃을 굽는다: 규칙을 떼고 복제본을 보통 노드로 남긴다
+   *
+   * MCP 도구 `array_bake` · 묶음 array
+   */
+  "array.bake": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 배열 만들기
+   *
+   * 고른 노드(첫 노드가 원본)로 배열을 만든다: 줄(개수·간격), 격자, 둥글게, 곡선 따라, 영역에 흩뿌리기. 규칙으로 남아 값을 고치면 다시 만든다
+   *
+   * MCP 도구 `array_make` · 묶음 array
+   */
+  "array.make": {
+    args: {
+      /** 펼칠 각(도) — -3600~3600 */
+      angle?: number;
+      /** 영역 (흩뿌리기) — 3개, 단위 length */
+      area?: [number, number, number];
+      /** 돌리는 축 (둥글게) */
+      axis?: "x" | "y" | "z";
+      /** 개수 — 1~10000, 기본 3 */
+      count?: number;
+      /** 개수 x·y·z (격자) — 3개 */
+      counts?: [number, number, number];
+      /** 곡선 노드 id (경로) — 1~ */
+      curve?: number;
+      /** 밀도(㎡당) — 0~100 */
+      density?: number;
+      /** 곡선 방향으로 돌리기 */
+      follow?: boolean;
+      ids?: number[];
+      /** 방식 (줄·격자·둥글게·경로·흩뿌리기) — 기본 "linear" */
+      mode?: "linear" | "grid" | "radial" | "path" | "scatter";
+      /** 이름 — 기본 "배열" */
+      name?: string;
+      /** 간격 (줄) — 3개, 단위 length */
+      offset?: [number, number, number];
+      /** 회전 흔들기(도) — 0~180 */
+      rotate_jitter?: number;
+      /** 크기 흔들기 — 0~0.95 */
+      scale_jitter?: number;
+      /** 씨앗 — 0~2147483647 */
+      seed?: number;
+      /** 간격 x·y·z (격자) — 3개, 단위 length */
+      spacing?: [number, number, number];
+      /** 경로 간격(m) — 0~100000, 단위 length */
+      step?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 새 에셋 폴더
+   *
+   * 에셋 폴더(작업 폴더의 assets 아래)에 새 폴더를 만든다
+   *
+   * MCP 도구 `asset_folder_create` · 묶음 asset
+   */
+  "asset.folder.create": {
+    args: {
+      /** 폴더 (예: 가구/의자) */
+      path: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 에셋 목록
+   *
+   * 에셋 목록: 메시·프리팹·재질, 폴더. query는 이름에 든 글자, kind는 종류, folder는 그 폴더만(아래 폴더 포함)
+   *
+   * MCP 도구 `asset_list` · 묶음 asset · 읽기만
+   */
+  "asset.list": {
+    args: {
+      /** 폴더 (없으면 모두) */
+      folder?: string;
+      /** 종류 — 기본 "all" */
+      kind?: "all" | "mesh" | "prefab" | "material";
+      /** 찾기 — 기본 "" */
+      query?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 에셋 옮기기
+   *
+   * 에셋을 다른 폴더로 옮긴다. 씬은 id로 잇기 때문에 옮겨도 링크가 남는다
+   *
+   * MCP 도구 `asset_move` · 묶음 asset
+   */
+  "asset.move": {
+    args: {
+      /** 폴더 (빈 글이면 맨 위) */
+      folder: string;
+      /** 에셋 id */
+      id: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 에셋 놓기
+   *
+   * 에셋을 지금 씬에 놓는다 (에셋 브라우저에서 3D 뷰로 끌어 놓기, 두 번 누르기). position이 있으면 바닥 가운데를 거기에
+   *
+   * MCP 도구 `asset_place` · 묶음 asset
+   */
+  "asset.place": {
+    args: {
+      /** 에셋 id */
+      id: string;
+      /** 부모 id — 0~ */
+      parent?: number;
+      /** 자리 (월드) — 3개 */
+      position?: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 에셋 이름 바꾸기
+   *
+   * 에셋 이름을 바꾼다 (파일 이름도). id는 그대로라 씬의 링크가 남는다
+   *
+   * MCP 도구 `asset_rename` · 묶음 asset
+   */
+  "asset.rename": {
+    args: {
+      /** 에셋 id */
+      id: string;
+      /** 새 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 쓰는 곳 찾기
+   *
+   * 에셋을 쓰는 곳: 모든 씬의 노드(메시·프리팹 복사본)와, 그 메시를 담은 프리팹
+   *
+   * MCP 도구 `asset_usages` · 묶음 asset · 읽기만
+   */
+  "asset.usages": {
+    args: {
+      /** 에셋 id */
+      id: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 소리 파일 확인
+   *
+   * 소리 파일(.wav)이나 내장 소리(tone:440·noise·hum·chime)를 읽어 본다: 길이·표본율·채널
+   *
+   * MCP 도구 `audio_clip_check` · 묶음 audio · 읽기만
+   */
+  "audio.clip.check": {
+    args: {
+      /** 소리 */
+      clip: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 소리 상태
+   *
+   * 소리 상태: 장치가 열렸는지, 전체 크기, 듣는 자리, 소리 노드마다 값과 재생 중인지·지금 들리는 크기·좌우(-1 왼쪽, 1 오른쪽)·거리
+   *
+   * MCP 도구 `audio_info` · 묶음 audio · 읽기만
+   */
+  "audio.info": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 소리 재생
+   *
+   * 소리 노드를 처음부터 재생한다 (344). ids가 없으면 고른 노드(아래 포함)의 소리, all이면 씬의 켜진 소리 모두. 듣는 자리는 3D 뷰 카메라. 기록에 남지 않는다
+   *
+   * MCP 도구 `audio_play` · 묶음 audio
+   */
+  "audio.play": {
+    args: {
+      /** 모두 — 기본 false */
+      all?: boolean;
+      /** 소리 노드 */
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 소리 전체 크기
+   *
+   * 소리 전체 크기 (모든 소리에 곱한다). 기록에 남지 않는다
+   *
+   * MCP 도구 `audio_set` · 묶음 audio
+   */
+  "audio.set": {
+    args: {
+      /** 전체 크기 — 0~4 */
+      master: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 소리 멈춤
+   *
+   * 소리를 멈춘다 (344). ids가 없고 고른 노드에도 소리가 없으면 모두
+   *
+   * MCP 도구 `audio_stop` · 묶음 audio
+   */
+  "audio.stop": {
+    args: {
+      /** 모두 — 기본 false */
+      all?: boolean;
+      /** 소리 노드 */
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 블록을 필지로
+   *
+   * 점을 둘러싼 도로들의 앞면을 폭만큼 나눠 필지를 만든다. 필지에는 점이 든 구역을 붙인다
+   *
+   * MCP 도구 `city_block_parcels` · 묶음 city
+   */
+  "city.block.parcels": {
+    args: {
+      /** 블록 안의 점 — 2개 */
+      at: [number, number];
+      /** 교차로에서 띄울 거리(m) — 0~60, 기본 10 */
+      corner?: number;
+      /** 필지 깊이(m) — 6~200, 기본 25 */
+      depth?: number;
+      /** 필지 폭(m) — 6~200, 기본 20 */
+      width?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 건물 옮기기
+   *
+   * 건물을 옮긴다. 자동으로 생긴 건물은 손으로 고친 것으로 남아 다시 생성해도 그 자리를 지킨다
+   *
+   * MCP 도구 `city_building_move` · 묶음 city
+   */
+  "city.building.move": {
+    args: {
+      /** 건물 */
+      id: string;
+      /** 방향(도) — -360~360 */
+      rot?: number;
+      /** -20000~20000 */
+      x: number;
+      /** -20000~20000 */
+      z: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 건물 고르기
+   *
+   * 점에 있는 건물 (자동으로 생긴 것 포함)
+   *
+   * MCP 도구 `city_building_pick` · 묶음 city · 읽기만
+   */
+  "city.building.pick": {
+    args: {
+      /** 점 — 2개 */
+      at: [number, number];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 건물 지우기
+   *
+   * 건물을 지운다. 자동으로 생긴 건물은 그 자리를 건축 금지로 남겨 다시 생성해도 비워 둔다
+   *
+   * MCP 도구 `city_building_remove` · 묶음 city
+   */
+  "city.building.remove": {
+    args: {
+      /** 건물 */
+      id: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 건물 스타일
+   *
+   * 건물 스타일을 바꾼다. 자동으로 생긴 건물은 다시 생성해도 지킨다
+   *
+   * MCP 도구 `city_building_style` · 묶음 city
+   */
+  "city.building.style": {
+    args: {
+      /** 건물 */
+      id: string;
+      /** 스타일 */
+      style: "house" | "shop" | "apartment" | "office" | "highrise" | "civic" | "barn" | "lodge" | "landmark";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 손으로 고친 것
+   *
+   * 손으로 고친 것(건물 옮김·스타일·지움, 건축 금지) 목록과 다시 생성한 뒤에도 지켜졌는지
+   *
+   * MCP 도구 `city_edits_list` · 묶음 city · 읽기만
+   */
+  "city.edits.list": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 손으로 고친 것 되돌리기
+   *
+   * 손으로 고친 것 하나를 빼서 생성 규칙대로 돌린다
+   *
+   * MCP 도구 `city_edits_revert` · 묶음 city
+   */
+  "city.edits.revert": {
+    args: {
+      /** 고친 것 id */
+      id: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도시 원본 읽기
+   *
+   * 지금 씬의 도시 원본 (되돌리기용 날것). 없으면 city는 null
+   *
+   * MCP 도구 `city_get` · 묶음 city · 읽기만
+   */
+  "city.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 지도 가져오기
+   *
+   * OpenStreetMap(.osm), GeoJSON, Shapefile(.shp+.dbf)에서 실제 도로·건물·땅 쓰임을 가져온다. new는 가져온 곳 크기의 평평한 땅에 새 도시로, add는 지금 도시에 더한다(좌표는 지금 원점 기준)
+   *
+   * MCP 도구 `city_import` · 묶음 city
+   */
+  "city.import": {
+    args: {
+      /** 건물 — 기본 true */
+      buildings?: boolean;
+      /** 새 도시로 / 지금 도시에 더하기 — 기본 "new" */
+      mode?: "new" | "add";
+      /** 파일 (.osm .geojson .json .shp) */
+      path: string;
+      /** 도로 — 기본 true */
+      roads?: boolean;
+      /** 땅 쓰임(구역) — 기본 true */
+      zones?: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도시 요약
+   *
+   * 도시 요약: 도로·구역·건물·소품·교차로 수, 마지막에 바뀐 칸 수, 생성 시간(ms)
+   *
+   * MCP 도구 `city_info` · 묶음 city · 읽기만
+   */
+  "city.info": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 새 도시
+   *
+   * 도시를 새로 시작한다: 예시 도시(sample) 또는 평평한 빈 땅(empty)
+   *
+   * MCP 도구 `city_new` · 묶음 city
+   */
+  "city.new": {
+    args: {
+      /** 시작 — 기본 "empty" */
+      from?: "sample" | "empty";
+      /** 빈 땅 한 변(m) — 100~4000, 기본 400 */
+      size?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 도로 따라 소품
+   *
+   * 가로등·나무·표지판 등을 도로 등급을 따라 간격 맞춰 늘어놓는다. 같은 종류·등급 규칙이 있으면 바꾼다
+   *
+   * MCP 도구 `city_props_along` · 묶음 city
+   */
+  "city.props.along": {
+    args: {
+      /** 종류 */
+      kind: "lamp" | "tree" | "sign" | "bench" | "bin" | "bollard";
+      /** 가장자리에서(m) — 0~50, 기본 0.6 */
+      offset?: number;
+      /** 도로 등급 */
+      roadClass: "expressway" | "arterial1" | "arterial2" | "collector" | "local";
+      /** 쪽 — 기본 "both" */
+      side?: "both" | "left" | "right" | "stagger" | "median";
+      /** 간격(m) — 2~200, 기본 25 */
+      spacing?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 소품 규칙 지우기
+   *
+   * 도로 따라 소품 규칙을 지운다
+   *
+   * MCP 도구 `city_props_remove` · 묶음 city
+   */
+  "city.props.remove": {
+    args: {
+      /** 규칙 id */
+      rule: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도시 원본 쓰기
+   *
+   * 씬의 도시 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). city가 null이면 지운다
+   *
+   * MCP 도구 `city_put` · 묶음 city
+   */
+  "city.put": {
+    args: {
+      city: unknown;
+      scene: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도로 그리기
+   *
+   * 점을 찍어 도로를 그린다. 단면(2차선·4차선·일방통행·골목 등)에 따라 차선과 인도가 저절로 생기고, 다른 도로와 만나면 교차로가 저절로 생긴다
+   *
+   * MCP 도구 `city_road_add` · 묶음 city
+   */
+  "city.road.add": {
+    args: {
+      /** 곡선 — 기본 "catmull" */
+      curve?: "line" | "catmull";
+      /** 단면 — 기본 "2lane" */
+      profile?: "2lane" | "4lane" | "oneway" | "alley" | "expressway" | "arterial1" | "arterial2" | "collector" | "local";
+      /** 점 */
+      pts: [number, number][];
+      /** 끝점을 가까운 도로에 붙이기 — 기본 true */
+      snap?: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도로 점 고치기
+   *
+   * 도로 점을 옮기거나(move) 그 앞에 끼우거나(insert) 뺀다(remove)
+   *
+   * MCP 도구 `city_road_point` · 묶음 city
+   */
+  "city.road.point": {
+    args: {
+      /** 자리 — 2개 */
+      at?: [number, number];
+      /** 몇 번째 점 — 0~ */
+      index: number;
+      /** 할 일 — 기본 "move" */
+      op?: "move" | "insert" | "remove";
+      /** 도로 */
+      road: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도로 단면
+   *
+   * 도로 단면을 바꾼다: 2차선, 4차선, 일방통행, 골목 또는 등급 이름
+   *
+   * MCP 도구 `city_road_profile` · 묶음 city
+   */
+  "city.road.profile": {
+    args: {
+      /** 단면 */
+      profile: "2lane" | "4lane" | "oneway" | "alley" | "expressway" | "arterial1" | "arterial2" | "collector" | "local";
+      /** 도로 */
+      road: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도로 지우기
+   *
+   * 도로와 그 도로에 붙은 필지·경사로를 지운다
+   *
+   * MCP 도구 `city_road_remove` · 묶음 city
+   */
+  "city.road.remove": {
+    args: {
+      /** 도로 */
+      road: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도로에 붙이기
+   *
+   * 도로 가장자리(edge)·차선 가운데(lane)·인도 위(walk)·가운데 선(center)·가장 가까운 곳(any)에 붙일 자리
+   *
+   * MCP 도구 `city_snap` · 묶음 city · 읽기만
+   */
+  "city.snap": {
+    args: {
+      /** 점 — 2개 */
+      at: [number, number];
+      /** 어디에 — 기본 "any" */
+      mode?: "any" | "edge" | "lane" | "walk" | "center";
+      /** 찾을 거리(m) — 0.5~100, 기본 12 */
+      radius?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 도시 검사
+   *
+   * 도시 원본 검증 오류, 생성이 거른 것, 경고를 자리(at)와 함께. level로 거를 수 있다
+   *
+   * MCP 도구 `city_validate` · 묶음 city · 읽기만
+   */
+  "city.validate": {
+    args: {
+      /** 종류 — 기본 "all" */
+      level?: "all" | "error" | "reject" | "warning";
+      /** 최대 몇 개 — 1~2000, 기본 500 */
+      limit?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 구역 칠하기
+   *
+   * 붓으로 구역 쓰임(주거·상업·공원 등)을 칠한다. 붓이 지난 구역은 쓰임이 바뀌어 건물 성격이 달라지고, 구역이 없는 곳이면 붓 자국을 감싸는 새 구역을 만든다
+   *
+   * MCP 도구 `city_zone_paint` · 묶음 city
+   */
+  "city.zone.paint": {
+    args: {
+      /** 붓 지나간 점 */
+      pts: [number, number][];
+      /** 붓 반지름(m) — 1~200, 기본 12 */
+      radius?: number;
+      /** 쓰임 */
+      use: "residential" | "commercial" | "office" | "industrial" | "civic" | "park" | "nature" | "farm" | "water";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 구역 지우기
+   *
+   * 구역을 지운다 (그 구역을 쓰던 필지는 구역을 비운다)
+   *
+   * MCP 도구 `city_zone_remove` · 묶음 city
+   */
+  "city.zone.remove": {
+    args: {
+      /** 구역 */
+      zone: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 구역 규칙
+   *
+   * 구역 규칙을 바꾼다: 높이(층수 범위)·쓰임·건물 스타일·밀도. 필지의 건물이 이 규칙으로 다시 채워진다
+   *
+   * MCP 도구 `city_zone_rules` · 묶음 city
+   */
+  "city.zone.rules": {
+    args: {
+      /** 스타일 지우기 — 기본 false */
+      clear_style?: boolean;
+      /** 밀도 — 0~1 */
+      density?: number;
+      /** 층수 [최소, 최대] (빈 배열이면 지움) */
+      floors?: number[];
+      /** 건물 스타일 (비우면 쓰임대로) */
+      style?: "house" | "shop" | "apartment" | "office" | "highrise" | "civic" | "barn" | "lodge" | "landmark";
+      /** 쓰임 */
+      use?: "residential" | "commercial" | "office" | "industrial" | "civic" | "park" | "nature" | "farm" | "water";
+      /** 구역 */
+      zone: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 컴포넌트 붙이기
+   *
+   * 노드에 컴포넌트를 기본값으로 붙인다
+   *
+   * MCP 도구 `component_add` · 묶음 component
+   */
+  "component.add": {
+    args: {
+      component: string;
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 컴포넌트 찾기
+   *
+   * 붙일 수 있는 컴포넌트 목록. query로 이름을 찾는다
+   *
+   * MCP 도구 `component_list` · 묶음 component · 읽기만
+   */
+  "component.list": {
+    args: {
+      /** 찾을 말 */
+      query?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 컴포넌트 등록
+   *
+   * 새 컴포넌트 종류를 등록한다 (플러그인·스크립트용). schema는 type: object
+   *
+   * MCP 도구 `component_register` · 묶음 component
+   */
+  "component.register": {
+    args: {
+      description?: string;
+      name: string;
+      plugin?: string;
+      schema: Record<string, unknown>;
+      title?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 컴포넌트 떼기
+   *
+   * 노드에서 컴포넌트를 뗀다
+   *
+   * MCP 도구 `component_remove` · 묶음 component
+   */
+  "component.remove": {
+    args: {
+      component: string;
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 오른쪽 클릭 메뉴
+   *
+   * 오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령
+   *
+   * MCP 도구 `context_commands` · 묶음 ui · 읽기만
+   */
+  "context.commands": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 3D 커서
+   *
+   * 3D 커서 자리
+   *
+   * MCP 도구 `cursor_get` · 묶음 cursor · 읽기만
+   */
+  "cursor.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 3D 커서 옮기기
+   *
+   * 3D 커서를 옮긴다 (피벗 옮기기·거리 재기의 기준점)
+   *
+   * MCP 도구 `cursor_set` · 묶음 cursor
+   */
+  "cursor.set": {
+    args: {
+      /** 3개 */
+      position: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 데칼 놓기
+   *
+   * 낙서·얼룩·도로 표시(데칼)를 표면에 놓는다. origin·direction 광선이 처음 맞은 메시나 땅, 또는 position·normal 자리. 데칼의 위(+y)를 면의 법선에, 그림 위쪽을 광선이 가는 쪽에 맞춘다
+   *
+   * MCP 도구 `decal_place` · 묶음 material
+   */
+  "decal.place": {
+    args: {
+      /** 색 — 3개 */
+      color?: [number, number, number];
+      /** 광선 방향 — 3개 */
+      direction?: [number, number, number];
+      /** 재질 — 기본 "" */
+      material?: string;
+      /** 이름 */
+      name?: string;
+      /** 면 법선 — 3개 */
+      normal?: [number, number, number];
+      /** 불투명도 — 0~1 */
+      opacity?: number;
+      /** 광선 시작 — 3개 */
+      origin?: [number, number, number];
+      /** 자리 — 3개, 단위 length */
+      position?: [number, number, number];
+      /** 만든 뒤 고르기 — 기본 true */
+      select?: boolean;
+      /** 가로·세로(m) — 2개 */
+      size?: [number, number];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 묶어 실행
+   *
+   * 여러 명령을 차례로 부르고 기록 하나로 남긴다 (AI 요청 한 번을 한 번에 되돌릴 수 있게). 하나라도 실패하면 모두 되돌린다
+   *
+   * MCP 도구 `edit_batch` · 묶음 edit
+   */
+  "edit.batch": {
+    args: {
+      calls: {
+        args?: Record<string, unknown>;
+        command: string;
+      }[];
+      label?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 묶음 시작
+   *
+   * 끝날 때까지 한 명령들을 기록 하나로 묶는다 (끌기 한 번처럼)
+   *
+   * MCP 도구 `edit_group_begin` · 묶음 edit
+   */
+  "edit.group.begin": {
+    args: {
+      label: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 묶음 끝
+   *
+   * 묶음을 닫는다
+   *
+   * MCP 도구 `edit_group_end` · 묶음 edit
+   */
+  "edit.group.end": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 기록 보기
+   *
+   * 실행 취소 기록 목록. position 앞까지가 적용된 기록. origin이 mcp면 AI가 한 것
+   *
+   * MCP 도구 `edit_history` · 묶음 edit · 읽기만
+   */
+  "edit.history": {
+    args: {
+      /** 1~500, 기본 100 */
+      limit?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 기록 시점으로
+   *
+   * 기록의 그 시점으로 간다: index번 기록까지 적용된 상태 (-1이면 맨 처음)
+   *
+   * MCP 도구 `edit_jump` · 묶음 edit
+   */
+  "edit.jump": {
+    args: {
+      /** -1~ */
+      index: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 다시 실행
+   *
+   * 되돌린 기록 하나를 다시 한다
+   *
+   * MCP 도구 `edit_redo` · 묶음 edit
+   */
+  "edit.redo": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 실행 취소
+   *
+   * 마지막 기록 하나를 되돌린다. 에디터와 MCP가 같은 기록을 쓴다
+   *
+   * MCP 도구 `edit_undo` · 묶음 edit
+   */
+  "edit.undo": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 지금 자동 저장
+   *
+   * 지금 모든 씬을 복구 파일에 써 둔다 (자동 저장과 같은 것)
+   *
+   * MCP 도구 `file_autosave` · 묶음 file
+   */
+  "file.autosave": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 내보내기
+   *
+   * 고른 노드(아래 포함)·셀·씬 전체를 모델 파일로 내보낸다. 형식은 확장자(.gltf .glb .fbx .obj .usd .usda .usdz .stl .ply .dae .3ds)로 정한다
+   *
+   * MCP 도구 `file_export` · 묶음 file
+   */
+  "file.export": {
+    args: {
+      /** 셀 (예: 0_-1) */
+      cell?: string;
+      /** 노드 id (없으면 고른 것) */
+      ids?: number[];
+      /** 숨긴 노드도 — 기본 false */
+      include_hidden?: boolean;
+      /** 파일 경로 (.gltf .glb .fbx .obj .usda .usdz .stl .ply .dae .3ds) */
+      path: string;
+      /** 단위 — 기본 "m" */
+      unit?: "m" | "cm" | "mm" | "in" | "ft";
+      /** 위쪽 축 — 기본 "y" */
+      up?: "y" | "z";
+      /** 무엇을 — 기본 "selection" */
+      what?: "selection" | "scene" | "cell";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 모델 형식
+   *
+   * 가져오고 내보낼 수 있는 모델 형식
+   *
+   * MCP 도구 `file_formats` · 묶음 file · 읽기만
+   */
+  "file.formats": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 파일에서 가져오기
+   *
+   * 모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다
+   *
+   * MCP 도구 `file_import` · 묶음 file
+   */
+  "file.import": {
+    args: {
+      /** 뒤집힌 법선 바로잡기 — 기본 false */
+      flip_flipped?: boolean;
+      /** 부모 id(0이면 맨 위) — 0~ */
+      parent?: number;
+      /** 파일 경로 */
+      path: string;
+      /** 놓을 자리 — 3개 */
+      position?: [number, number, number];
+      /** 법선 다시 계산 — 기본 false */
+      recompute_normals?: boolean;
+      /** 크기 배율 — ~100000, 기본 1 */
+      scale?: number;
+      /** 가져온 뒤 고르기 — 기본 true */
+      select?: boolean;
+      /** 단위 (auto: 파일에서) — 기본 "auto" */
+      unit?: "auto" | "m" | "cm" | "mm" | "in" | "ft";
+      /** 위쪽 축 (auto: 파일에서) — 기본 "auto" */
+      up?: "auto" | "y" | "z";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 열기
+   *
+   * 씬 파일(.pscene)이나 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다
+   *
+   * MCP 도구 `file_open` · 묶음 file
+   */
+  "file.open": {
+    args: {
+      /** 경로 */
+      path: string;
+      /** 예전 형식이면 새 형식으로 다시 쓰기(백업 남김) — 기본 true */
+      upgrade?: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 복구
+   *
+   * 지난번에 저장하지 않고 끝난 작업을 다시 연다 (복구한 씬은 '(복구)'가 붙고 저장 안 된 상태)
+   *
+   * MCP 도구 `file_recover` · 묶음 file
+   */
+  "file.recover": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 복구 파일 버리기
+   *
+   * 지난번에 저장하지 않고 끝난 작업을 버린다
+   *
+   * MCP 도구 `file_recover_discard` · 묶음 file
+   * 되돌릴 수 없음: 저장하지 않은 지난 작업이 사라짐 (confirm: true가 있어야 돈다)
+   */
+  "file.recover.discard": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 저장
+   *
+   * 지금 씬을 파일로 저장한다. path가 없으면 지난번 경로. .pworld나 폴더 경로면 셀마다 나눠 바뀐 셀만 쓴다
+   *
+   * MCP 도구 `file_save` · 묶음 file
+   */
+  "file.save": {
+    args: {
+      /** 경로 (.pscene 한 파일, .pworld 셀 폴더) */
+      path?: string;
+      /** 씬 이름(없으면 지금 씬) */
+      scene?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 다른 이름으로 저장
+   *
+   * 지금 씬을 새 경로로 저장한다. 그다음부터 저장은 그 경로로 간다
+   *
+   * MCP 도구 `file_save_as` · 묶음 file
+   */
+  "file.save.as": {
+    args: {
+      /** 경로 (.pscene 한 파일, .pworld 셀 폴더) */
+      path: string;
+      /** 씬 이름(없으면 지금 씬) */
+      scene?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 파일 상태
+   *
+   * 씬마다 파일 경로와 저장 안 된 것, 셀 폴더면 셀마다 저장 상태, 자동 저장과 복구
+   *
+   * MCP 도구 `file_status` · 묶음 file · 읽기만
+   */
+  "file.status": {
+    args: {
+      /** 지금 씬의 셀마다 상태 — 기본 false */
+      cells?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 명령 도움말
+   *
+   * 명령 하나의 도움말: 제목, 설명, 단축키, 인자 표 (에디터 도움말과 MCP 도구 설명이 같은 글)
+   *
+   * MCP 도구 `help_command` · 묶음 help · 읽기만
+   */
+  "help.command": {
+    args: {
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 명령 문서
+   *
+   * 모든 명령의 문서(마크다운). plugin을 주면 그 플러그인 것만, groups를 주면 그 묶음(scene, file 등)만 (패널의 ? 단추)
+   *
+   * MCP 도구 `help_docs` · 묶음 help · 읽기만
+   */
+  "help.docs": {
+    args: {
+      groups?: string[];
+      plugin?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 값 검사
+   *
+   * 값을 넣기 전에 컴포넌트 스키마에 맞는지 본다. 안 맞으면 이유
+   *
+   * MCP 도구 `inspector_check` · 묶음 inspector · 읽기만
+   */
+  "inspector.check": {
+    args: {
+      component: string;
+      key: string;
+      value: unknown;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 인스펙터 값
+   *
+   * 고른 노드(또는 ids)의 컴포넌트와 값. 노드마다 다른 값은 mixed로 알린다. 스키마에 안 맞는 값은 issues에 이유
+   *
+   * MCP 도구 `inspector_get` · 묶음 inspector · 읽기만
+   */
+  "inspector.get": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * kernel.commands
+   *
+   * 등록된 명령 목록(이름, MCP 도구 이름, 설명, 플러그인, 입력 스키마)
+   *
+   * MCP 도구 `kernel_commands` · 묶음 kernel
+   */
+  "kernel.commands": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * kernel.plugins
+   *
+   * 올라온 플러그인 목록(이름, 버전, 출처, 활성)
+   *
+   * MCP 도구 `kernel_plugins` · 묶음 kernel
+   */
+  "kernel.plugins": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 단축키 보기
+   *
+   * 모든 단축키(명령 → 키). 맥에서는 Ctrl이 Cmd
+   *
+   * MCP 도구 `keymap_list` · 묶음 ui · 읽기만
+   */
+  "keymap.list": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 단축키 기본값
+   *
+   * 단축키를 기본값으로 되돌린다. command가 없으면 모두
+   *
+   * MCP 도구 `keymap_reset` · 묶음 ui
+   */
+  "keymap.reset": {
+    args: {
+      command?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 단축키 바꾸기
+   *
+   * 명령에 키를 지정한다(빈 배열이면 키를 뺀다). 다른 명령과 겹치면 conflicts에 알린다
+   *
+   * MCP 도구 `keymap_set` · 묶음 ui
+   */
+  "keymap.set": {
+    args: {
+      command: string;
+      keys: string[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 레이어 만들기
+   *
+   * 레이어를 만든다. assign이면 고른 노드를 넣는다
+   *
+   * MCP 도구 `layer_add` · 묶음 layer
+   */
+  "layer.add": {
+    args: {
+      /** 고른 것을 넣기 — 기본 false */
+      assign?: boolean;
+      /** 색 — 3개 */
+      color?: [number, number, number];
+      /** 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 레이어에 넣기
+   *
+   * 노드를 레이어에 넣는다 (빈 이름이면 기본 레이어로)
+   *
+   * MCP 도구 `layer_assign` · 묶음 layer
+   */
+  "layer.assign": {
+    args: {
+      ids?: number[];
+      /** 레이어 (비면 기본) */
+      layer: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 레이어 표 읽기
+   *
+   * 지금 씬의 레이어 표 (되돌리기용 날것)
+   *
+   * MCP 도구 `layer_get` · 묶음 layer · 읽기만
+   */
+  "layer.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 레이어 목록
+   *
+   * 레이어 목록: 이름, 보이기, 잠금, 색, 노드 수 (기본 레이어 포함)
+   *
+   * MCP 도구 `layer_list` · 묶음 layer · 읽기만
+   */
+  "layer.list": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 레이어 표 쓰기
+   *
+   * 씬의 레이어 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+   *
+   * MCP 도구 `layer_put` · 묶음 layer
+   */
+  "layer.put": {
+    args: {
+      layers: Record<string, unknown>[];
+      scene: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 레이어 지우기
+   *
+   * 레이어를 지운다. 그 안의 노드는 기본 레이어로 간다 (노드는 지우지 않음)
+   *
+   * MCP 도구 `layer_remove` · 묶음 layer
+   */
+  "layer.remove": {
+    args: {
+      /** 레이어 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 레이어 바꾸기
+   *
+   * 레이어를 한꺼번에 보이거나 숨기고, 잠그고, 색·이름을 바꾼다
+   *
+   * MCP 도구 `layer_set` · 묶음 layer
+   */
+  "layer.set": {
+    args: {
+      /** 색 — 3개 */
+      color?: [number, number, number];
+      /** 잠금 */
+      locked?: boolean;
+      /** 레이어 */
+      name: string;
+      /** 새 이름 */
+      rename?: string;
+      /** 보이기 */
+      visible?: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 오토 레이아웃 만들기
+   *
+   * 고른 노드를 오토 레이아웃 그룹으로 묶는다: 한 방향으로 간격을 두고 늘어놓고, 넣거나 빼면 다시 자리 잡는다 (Figma 오토 레이아웃처럼)
+   *
+   * MCP 도구 `layout_make` · 묶음 layout
+   */
+  "layout.make": {
+    args: {
+      /** 옆 맞춤 — 기본 "center" */
+      align?: "start" | "center" | "end";
+      /** 방향 (축) — 기본 "x" */
+      direction?: "x" | "y" | "z";
+      /** 간격(m) — 0~100000, 기본 0.5, 단위 length */
+      gap?: number;
+      ids?: number[];
+      /** 줄 맞춤 — 기본 "start" */
+      justify?: "start" | "center" | "end";
+      /** 이름 — 기본 "오토 레이아웃" */
+      name?: string;
+      /** 여백(m) — 0~100000, 기본 0, 단위 length */
+      padding?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 광원 비추기
+   *
+   * 광원이 target(월드 점) 쪽이나 direction 쪽을 비추게 돌린다 (노드의 -Y를 그쪽으로)
+   *
+   * MCP 도구 `light_aim` · 묶음 light
+   */
+  "light.aim": {
+    args: {
+      /** 비출 쪽 — 3개 */
+      direction?: [number, number, number];
+      ids?: number[];
+      /** 비출 점 — 3개, 단위 length */
+      target?: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 광원 목록
+   *
+   * 씬의 광원 모두: 종류, 색(색온도를 곱한 실제 색), 세기와 단위, 닿는 거리, 스포트 각, 그림자, 월드 자리와 비추는 쪽. 도시 가로등 수와 켜짐·밝기도 준다
+   *
+   * MCP 도구 `light_list` · 묶음 light · 읽기만
+   */
+  "light.list": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 광원 단위 바꾸기
+   *
+   * 광원 세기 단위를 바꾼다: lm(루멘), cd(칸델라), lux(럭스). keep이 참이면(기본) 밝기는 그대로 두고 숫자만 바꾼다
+   *
+   * MCP 도구 `light_unit` · 묶음 light
+   */
+  "light.unit": {
+    args: {
+      ids?: number[];
+      /** 밝기 그대로 — 기본 true */
+      keep?: boolean;
+      /** 단위 */
+      unit: "lm" | "cd" | "lux";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 알림 남기기
+   *
+   * 알림을 남긴다 (플러그인·스크립트용). node를 주면 누를 때 그 오브젝트로 간다
+   *
+   * MCP 도구 `log_add` · 묶음 ui
+   */
+  "log.add": {
+    args: {
+      level: "info" | "warn" | "error";
+      message: string;
+      /** 1~ */
+      node?: number;
+      source?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 알림 비우기
+   *
+   * 알림 목록을 비운다
+   *
+   * MCP 도구 `log_clear` · 묶음 ui
+   */
+  "log.clear": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 알림 목록
+   *
+   * 경고·오류·알림 목록 (최근 것이 뒤). node가 있으면 원인 오브젝트
+   *
+   * MCP 도구 `log_list` · 묶음 ui · 읽기만
+   */
+  "log.list": {
+    args: {
+      level?: "info" | "warn" | "error";
+      /** 1~500, 기본 100 */
+      limit?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 재질 입히기
+   *
+   * 재질을 노드에 입힌다. slot을 주면 그 슬롯만(면 하나에 놓으면 그 면의 슬롯), 없으면 모든 슬롯. material이 빈 글이면 메시 자체 색으로 되돌린다
+   *
+   * MCP 도구 `material_assign` · 묶음 material
+   */
+  "material.assign": {
+    args: {
+      /** 노드 (없으면 고른 것) */
+      ids?: number[];
+      /** 재질 (빈 글은 빼기) */
+      material: string;
+      /** 슬롯 (없으면 모두) — 0~255 */
+      slot?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 새 재질
+   *
+   * 새 재질 에셋을 만든다 (작업 폴더 assets에 .pmat). from을 주면 그 재질을 복사하고, 준 칸으로 바꾼다. node를 주면 그 노드 메시 색·거칠기·금속도에서 시작한다
+   *
+   * MCP 도구 `material_create` · 묶음 material
+   */
+  "material.create": {
+    args: {
+      /** 바탕색 — 3개 */
+      base_color?: [number, number, number];
+      /** 바탕색 그림 파일 */
+      base_map?: string;
+      /** 빛 색 — 3개 */
+      emissive?: [number, number, number];
+      /** 빛 세기 — 0~100000 */
+      emissive_strength?: number;
+      /** 복사할 재질 */
+      from?: string;
+      /** 금속도 — 0~1 */
+      metallic?: number;
+      /** 이름 */
+      name?: string;
+      /** 값을 가져올 노드 — 1~ */
+      node?: number;
+      /** 법선 그림 파일 */
+      normal_map?: string;
+      /** 법선 세기 — 0~4 */
+      normal_strength?: number;
+      /** 거칠기 — 0~1 */
+      roughness?: number;
+      /** 되풀이 (가로·세로) — 2개 */
+      uv_scale?: [number, number];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 재질 끌어 놓기
+   *
+   * 화면에서 재질을 끌어 놓은 자리의 노드에 입힌다. face가 참이면 맞은 면의 슬롯만, 아니면 노드 전체. origin·direction은 월드 광선
+   *
+   * MCP 도구 `material_drop` · 묶음 material
+   */
+  "material.drop": {
+    args: {
+      /** 광선 방향 — 3개 */
+      direction: [number, number, number];
+      /** 면 하나만 — 기본 false */
+      face?: boolean;
+      /** 재질 */
+      material: string;
+      /** 광선 시작 — 3개 */
+      origin: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 재질 보기
+   *
+   * 재질 값 하나 (그림 파일의 실제 경로와 쓰는 노드 수도)
+   *
+   * MCP 도구 `material_get` · 묶음 material · 읽기만
+   */
+  "material.get": {
+    args: {
+      /** 재질 */
+      id: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 재질 파일 다시 읽기
+   *
+   * 밖에서 고친 재질 파일을 다시 읽는다 (그리개가 자주 부른다). 다시 읽은 재질 id
+   *
+   * MCP 도구 `material_poll` · 묶음 material · 읽기만
+   */
+  "material.poll": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 재질 상태 쓰기
+   *
+   * 재질 값을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). 준 재질만 바꾼다
+   *
+   * MCP 도구 `material_restore` · 묶음 material
+   */
+  "material.restore": {
+    args: {
+      materials: Record<string, unknown>;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 재질 바꾸기
+   *
+   * 재질 값을 바꾼다 (준 칸만). 그 재질을 쓰는 모든 곳이 바로 바뀐다. 되돌릴 수 있다
+   *
+   * MCP 도구 `material_set` · 묶음 material
+   */
+  "material.set": {
+    args: {
+      /** 바탕색 — 3개 */
+      base_color?: [number, number, number];
+      /** 바탕색 그림 파일 */
+      base_map?: string;
+      /** 빛 색 — 3개 */
+      emissive?: [number, number, number];
+      /** 빛 세기 — 0~100000 */
+      emissive_strength?: number;
+      /** 재질 */
+      id: string;
+      /** 금속도 — 0~1 */
+      metallic?: number;
+      /** 이름 */
+      name?: string;
+      /** 법선 그림 파일 */
+      normal_map?: string;
+      /** 법선 세기 — 0~4 */
+      normal_strength?: number;
+      /** 거칠기 — 0~1 */
+      roughness?: number;
+      /** 되풀이 (가로·세로) — 2개 */
+      uv_scale?: [number, number];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 재질 슬롯
+   *
+   * 메시 노드의 재질 슬롯 목록: 슬롯마다 이름, 삼각형 수, 입힌 재질 (없으면 메시 자체 색)
+   *
+   * MCP 도구 `material_slots` · 묶음 material · 읽기만
+   */
+  "material.slots": {
+    args: {
+      /** 노드 id (없으면 고른 것) — 1~ */
+      id?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 재질 상태 읽기
+   *
+   * 모든 재질 값 (되돌리기용 날것). 폴더의 재질을 모두 읽어 둔다
+   *
+   * MCP 도구 `material_state` · 묶음 material · 읽기만
+   */
+  "material.state": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * AI가 바꾼 노드
+   *
+   * AI가 최근에 바꾼 노드 (뷰포트에 표시하는 것)
+   *
+   * MCP 도구 `mcp_activity` · 묶음 mcp · 읽기만
+   */
+  "mcp.activity": {
+    args: {
+      /** 0~3600, 기본 10 */
+      seconds?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * AI 요청 적용
+   *
+   * 기다리는 AI 요청을 적용한다 (사람만)
+   *
+   * MCP 도구 `mcp_approve` · 묶음 mcp · 사람만 (MCP 불가)
+   */
+  "mcp.approve": {
+    args: {
+      /** 1~ */
+      id: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 기다리는 AI 요청
+   *
+   * 사람의 확인을 기다리는 AI 요청
+   *
+   * MCP 도구 `mcp_pending` · 묶음 mcp · 읽기만
+   */
+  "mcp.pending": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * AI 요청 거절
+   *
+   * 기다리는 AI 요청을 버린다 (사람만)
+   *
+   * MCP 도구 `mcp_reject` · 묶음 mcp · 사람만 (MCP 불가)
+   */
+  "mcp.reject": {
+    args: {
+      /** 1~ */
+      id: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * MCP 설정
+   *
+   * MCP를 켜고 끄거나, AI를 읽기 전용으로 두거나, AI 명령을 사람이 확인한 뒤 적용하게 한다 (사람만)
+   *
+   * MCP 도구 `mcp_set` · 묶음 mcp · 사람만 (MCP 불가)
+   */
+  "mcp.set": {
+    args: {
+      /** 확인 뒤 적용 */
+      approval?: boolean;
+      /** 켜기 */
+      enabled?: boolean;
+      /** 읽기만 */
+      readonly?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * MCP 상태
+   *
+   * MCP 서버 상태: 켜짐, 읽기 전용, 사람 확인, 연결 방식(localhost 전용), 기다리는 요청 수
+   *
+   * MCP 도구 `mcp_status` · 묶음 mcp · 읽기만
+   */
+  "mcp.status": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 셀·재질로 묶기
+   *
+   * 같은 셀·같은 재질(색·그림)의 메시를 하나로 합쳐 그리기 횟수를 줄인다. 자식 없는 보이는 메시만, 원래 조각은 mesh.unmerge로 되돌린다. dry_run이면 계획만
+   *
+   * MCP 도구 `mesh_batch` · 묶음 mesh
+   */
+  "mesh.batch": {
+    args: {
+      /** 셀 (scope가 cell일 때) */
+      cell?: string;
+      /** 계획만 보기 — 기본 false */
+      dry_run?: boolean;
+      /** 이만큼 모여야 묶기 — 2~, 기본 2 */
+      min?: number;
+      /** 어디서 — 기본 "scene" */
+      scope?: "scene" | "selection" | "cell";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 면 떼어 내기
+   *
+   * 메시에서 고른 면(삼각형 번호)만 떼어 새 노드로 만든다. 나머지는 원래 노드에 남는다
+   *
+   * MCP 도구 `mesh_detach` · 묶음 mesh
+   */
+  "mesh.detach": {
+    args: {
+      /** 면(삼각형) 번호 */
+      faces: number[];
+      /** 노드 id (없으면 고른 것) — 1~ */
+      id?: number;
+      /** 새 노드 이름 */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 메시 요소
+   *
+   * 요소 편집용 점·선·면 목록 (월드 좌표). 같은 자리 정점은 점 하나다. 번호는 mesh.edit.move·mesh.detach가 쓴다
+   *
+   * MCP 도구 `mesh_edit_elements` · 묶음 mesh · 읽기만
+   */
+  "mesh.edit.elements": {
+    args: {
+      /** 노드 id (없으면 고른 것) — 1~ */
+      id?: number;
+      /** 최대 개수 — 1~200000, 기본 20000 */
+      limit?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 요소 옮기기
+   *
+   * 메시의 점·선·면(mesh.edit.elements 번호)을 offset(월드 m)만큼 옮긴다. 같은 자리 정점은 같이 움직인다
+   *
+   * MCP 도구 `mesh_edit_move` · 묶음 mesh
+   */
+  "mesh.edit.move": {
+    args: {
+      /** 번호 */
+      elements: number[];
+      /** 노드 id (없으면 고른 것) — 1~ */
+      id?: number;
+      /** 요소 (점·선·면) */
+      mode: "vertex" | "edge" | "face";
+      /** 옮길 거리(월드, m) — 3개, 단위 length */
+      offset: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 법선 뒤집기
+   *
+   * 메시의 면 방향(법선)을 뒤집는다
+   *
+   * MCP 도구 `mesh_flip` · 묶음 mesh
+   */
+  "mesh.flip": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 메시 정보
+   *
+   * 메시 노드의 정점·삼각형·재질 슬롯·떨어진 덩어리 수, 합친 메시면 원래 조각 수
+   *
+   * MCP 도구 `mesh_info` · 묶음 mesh · 읽기만
+   */
+  "mesh.info": {
+    args: {
+      /** 노드 id (없으면 고른 것) — 1~ */
+      id?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * LOD 단계 만들기
+   *
+   * 메시를 줄인 LOD 단계를 만들고 바꿀 거리를 정한다 (노드 lod 성분). 단계마다 남는 삼각형 수를 돌려준다
+   *
+   * MCP 도구 `mesh_lod_generate` · 묶음 mesh
+   */
+  "mesh.lod.generate": {
+    args: {
+      ids?: number[];
+      /** 단계 — 기본 [{"distance":30,"ratio":0.5},{"distance":80,"ratio":0.25}] */
+      levels?: {
+        /** 거리(m) — 0~100000 */
+        distance: number;
+        /** 삼각형 비율 — 0.001~1 */
+        ratio: number;
+      }[];
+      /** LOD 단계 지우기 — 기본 false */
+      remove?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 메시 합치기
+   *
+   * 고른 메시 노드(아래 포함)를 메시 하나로 합친다. 재질은 슬롯으로 남고, 원래 조각 정보를 남겨 mesh.unmerge로 되돌린다
+   *
+   * MCP 도구 `mesh_merge` · 묶음 mesh
+   */
+  "mesh.merge": {
+    args: {
+      ids?: number[];
+      /** 합친 노드 이름 */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 메시 나누기
+   *
+   * 메시를 떨어진 덩어리마다(loose) 또는 재질 슬롯마다(material) 따로 노드로 나눈다. 첫 조각은 원래 노드에 남는다
+   *
+   * MCP 도구 `mesh_separate` · 묶음 mesh
+   */
+  "mesh.separate": {
+    args: {
+      /** 무엇으로 (떨어진 덩어리·재질) — 기본 "loose" */
+      by?: "loose" | "material";
+      ids?: number[];
+      /** 같은 점으로 볼 거리(m) — 0~1, 기본 0.00001 */
+      weld?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 합친 것 풀기
+   *
+   * 합친 메시를 합치기 전의 노드들로 되돌린다 (합친 뒤 옮긴 만큼 같이 옮긴다)
+   *
+   * MCP 도구 `mesh_unmerge` · 묶음 mesh
+   */
+  "mesh.unmerge": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 칸 보기
+   *
+   * 한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이
+   *
+   * MCP 도구 `nav_area` · 묶음 nav
+   */
+  "nav.area": {
+    args: {
+      /** x */
+      x: number;
+      /** z */
+      z: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 길 찾기 다시 만들기
+   *
+   * 걸을 수 있는 곳을 지금 씬·도시에 맞춘다 (300·301). 보통은 바뀐 타일만 다시 재고, all이면 모두. rebuilt·kept로 몇 타일을 다시 쟀는지 알려 준다
+   *
+   * MCP 도구 `nav_build` · 묶음 nav
+   */
+  "nav.build": {
+    args: {
+      /** 모두 다시 — 기본 false */
+      all?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 길 찾기 상태
+   *
+   * 길 찾기 상태: 설정, 범위, 칸 통계, 차로 수, 돌려 보는 중이면 사람·차 수
+   *
+   * MCP 도구 `nav_info` · 묶음 nav
+   */
+  "nav.info": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 차로 보기
+   *
+   * 차로 연결 목록 (302): 도시 도로에서 저절로 만든 방향 차로와 손으로 더한 것. key로 끄고 켜고 지운다. near {x, z, radius}로 가까운 것만, limit개까지
+   *
+   * MCP 도구 `nav_lanes` · 묶음 nav
+   */
+  "nav.lanes": {
+    args: {
+      /** 최대 개수 — 1~20000, 기본 500 */
+      limit?: number;
+      /** 가까운 것만 */
+      near?: {
+        /** 0~ */
+        radius?: number;
+        x?: number;
+        z?: number;
+        [key: string]: unknown;
+      };
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 차로 더하기
+   *
+   * 차로 연결을 손으로 더한다 (302): a에서 b로 (two_way면 양쪽). 끝점이 기존 노드 1.5 m 안이면 그 노드에 붙는다
+   *
+   * MCP 도구 `nav_lanes_add` · 묶음 nav
+   */
+  "nav.lanes.add": {
+    args: {
+      /** 시작 — 3개 */
+      a: [number, number, number];
+      /** 끝 — 3개 */
+      b: [number, number, number];
+      /** 양쪽 — 기본 false */
+      two_way?: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 더한 차로 지우기
+   *
+   * 손으로 더한 차로를 지운다 (302). 저절로 만든 차로는 nav.lanes.set으로 끈다
+   *
+   * MCP 도구 `nav_lanes_remove` · 묶음 nav
+   */
+  "nav.lanes.remove": {
+    args: {
+      /** 차로 */
+      keys: string[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 차로 손질 되돌리기
+   *
+   * 차로 손질을 모두 되돌린다 (302): 끈 차로를 켜고 더한 차로를 지운다
+   *
+   * MCP 도구 `nav_lanes_reset` · 묶음 nav
+   */
+  "nav.lanes.reset": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 차로 끄고 켜기
+   *
+   * 차로 연결을 끄거나 켠다 (302). keys는 nav.lanes의 key. 끈 차로로는 차가 들어가지 않는다
+   *
+   * MCP 도구 `nav_lanes_set` · 묶음 nav
+   */
+  "nav.lanes.set": {
+    args: {
+      /** 차로 */
+      keys: string[];
+      /** 켬 */
+      on: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 길 찾기
+   *
+   * 두 점 사이 걷는 길을 찾는다 (300). 막힌 칸은 피하고 차도는 되도록 피한다 (avoid_road 거짓이면 그냥 지난다). 점은 [x, y, z] 또는 [x, z]. 찾은 길은 꺾이는 점 목록과 길이
+   *
+   * MCP 도구 `nav_path` · 묶음 nav
+   */
+  "nav.path": {
+    args: {
+      /** 차도 피하기 — 기본 true */
+      avoid_road?: boolean;
+      /** 출발 */
+      from: number[];
+      /** 도착 */
+      to: number[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 길 찾기 설정
+   *
+   * 길 찾기 설정을 바꾼다 (300). 처음이면 '길 찾기' 노드를 만든다 (범위 가운데는 3D 커서). 준 칸만 바꾸고, 바꾼 뒤 칸을 다시 잰다 (바뀐 타일만). center는 [x, z], size는 범위 한 변(m)
+   *
+   * MCP 도구 `nav_set` · 묶음 nav
+   */
+  "nav.set": {
+    args: {
+      /** 사람 키(m) — 0.2~10 */
+      agent_height?: number;
+      /** 사람 반지름(m) — 0~5 */
+      agent_radius?: number;
+      /** 칸 크기(m) — 0.1~4 */
+      cell?: number;
+      /** 범위 가운데 (x, z) — 2개 */
+      center?: [number, number];
+      /** 오를 수 있는 기울기 — 0~10 */
+      max_slope?: number;
+      /** 넘는 턱 높이(m) — 0~5 */
+      max_step?: number;
+      /** 범위 한 변(m) — 8~2048 */
+      size?: number;
+      /** 도시 땅·도로·건물 쓰기 */
+      use_city?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 군중 상태
+   *
+   * 돌려 보는 군중: 사람·차 수, 멈춘 차, 평균 차 속도. agents면 각자 자리(최대 limit)
+   *
+   * MCP 도구 `nav_sim_info` · 묶음 nav
+   */
+  "nav.sim.info": {
+    args: {
+      /** 각자 자리 — 기본 false */
+      agents?: boolean;
+      /** 최대 — 1~5000, 기본 200 */
+      limit?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 군중 돌려 보기
+   *
+   * 에디터 안에서 사람과 차를 돌려 본다 (303). 사람은 보도(없으면 걸을 수 있는 칸)를, 차는 켜진 차로를 따라 다닌다. 기록에 남지 않고 씬을 바꾸지 않는다. 같은 seed면 같게 움직인다
+   *
+   * MCP 도구 `nav_sim_start` · 묶음 nav
+   */
+  "nav.sim.start": {
+    args: {
+      /** 차 — 0~2000, 기본 40 */
+      cars?: number;
+      /** 사람 — 0~5000, 기본 100 */
+      people?: number;
+      /** 씨앗 — 0~4294967295, 기본 1 */
+      seed?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 군중 앞으로
+   *
+   * 돌려 보는 군중을 seconds초 앞으로 (0.05초씩). 에이전트 MCP나 테스트가 프레임 없이 돌릴 때
+   *
+   * MCP 도구 `nav_sim_step` · 묶음 nav
+   */
+  "nav.sim.step": {
+    args: {
+      /** 초 — 0~600, 기본 1 */
+      seconds?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 군중 멈추기
+   *
+   * 군중 돌려 보기를 멈추고 사람·차를 치운다 (303)
+   *
+   * MCP 도구 `nav_sim_stop` · 묶음 nav
+   */
+  "nav.sim.stop": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 숨기기
+   *
+   * 노드를 숨기거나 다시 보인다 (H). hidden이 없으면 첫 노드의 반대로. 숨긴 노드는 고르기에서도 빠진다
+   *
+   * MCP 도구 `node_hide` · 묶음 outliner
+   */
+  "node.hide": {
+    args: {
+      /** 숨김 */
+      hidden?: boolean;
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 잠그기
+   *
+   * 노드를 잠그거나 푼다. 잠긴 노드는 골라지지만 옮기거나 지울 수 없다. locked가 없으면 첫 노드의 반대로
+   *
+   * MCP 도구 `node_lock` · 묶음 outliner
+   */
+  "node.lock": {
+    args: {
+      ids?: number[];
+      /** 잠금 */
+      locked?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 클릭으로 고르기
+   *
+   * 3D 뷰에서 클릭으로 골라지게 하거나 안 되게 한다 (보이기는 그대로, 아웃라이너에서는 골라짐)
+   *
+   * MCP 도구 `node_pickable` · 묶음 outliner
+   */
+  "node.pickable": {
+    args: {
+      ids?: number[];
+      /** 클릭으로 골라짐 */
+      pickable?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 편집 상태 보기
+   *
+   * 노드의 숨김·잠금·클릭·레이어 상태 (조상과 레이어까지 따진 것과 자기 것)
+   *
+   * MCP 도구 `node_state` · 묶음 outliner · 읽기만
+   */
+  "node.state": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 모두 보이기
+   *
+   * 지금 씬에서 숨긴 노드를 모두 다시 보인다 (Alt+H)
+   *
+   * MCP 도구 `node_unhide_all` · 묶음 outliner
+   */
+  "node.unhide.all": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 명령 찾기
+   *
+   * 명령을 이름으로 찾는다 (명령 팔레트, Ctrl+K). 제목·명령 이름·설명에서 찾는다
+   *
+   * MCP 도구 `palette_search` · 묶음 ui · 읽기만
+   */
+  "palette.search": {
+    args: {
+      /** 1~200, 기본 30 */
+      limit?: number;
+      query?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 프레임 시간
+   *
+   * 최근 프레임 시간(ms)과 예산: 평균·최대·95%·예산을 넘은 프레임 수. count는 최근 몇 개(기본 모두)
+   *
+   * MCP 도구 `perf_frames` · 묶음 view · 읽기만
+   */
+  "perf.frames": {
+    args: {
+      /** 최근 몇 개 — 1~240 */
+      count?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * GPU 패스 시간
+   *
+   * 패스 이름마다 GPU 시간(ms, 부드럽게 한 값). 장치가 못 재면 supported가 거짓
+   *
+   * MCP 도구 `perf_gpu` · 묶음 view · 읽기만
+   */
+  "perf.gpu": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 메모리와 예산
+   *
+   * 메모리와 예산: GPU에 올린 재질 그림·노드 메시·도시 칸·합친 메시(바이트, MB), 메시 에셋(CPU), 셀마다 삼각형·메모리·예산 넘음 (메모리 큰 순, sort=triangles면 삼각형 순). GPU 값은 지난 프레임 것 (머리 없는 실행은 0)
+   *
+   * MCP 도구 `perf_memory` · 묶음 view · 읽기만
+   */
+  "perf.memory": {
+    args: {
+      /** 셀 몇 개까지 — 1~10000, 기본 20 */
+      limit?: number;
+      /** 셀 순서 — 기본 "bytes" */
+      sort?: "bytes" | "triangles";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 플러그인별 시간
+   *
+   * 플러그인마다 시간: 명령 CPU 시간(ms·호출 수), 메시지 받기 CPU 시간(ms·메시지 수), GPU 패스 시간(ms). reset이면 CPU 누적을 0으로
+   *
+   * MCP 도구 `perf_plugins` · 묶음 view · 읽기만
+   */
+  "perf.plugins": {
+    args: {
+      /** 누적을 0으로 */
+      reset?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 화면 통계
+   *
+   * 화면 통계: 프레임 시간, 그리기 호출, 정점·삼각형, 노드(보이는 것·모두), 3D 뷰 크기
+   *
+   * MCP 도구 `perf_stats` · 묶음 view · 읽기만
+   */
+  "perf.stats": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 충돌체 맞추기
+   *
+   * 고른 노드의 충돌체를 메시에 맞춘다 (316): box는 감싸는 상자, sphere는 감싸는 구, convex는 메시 점의 볼록 껍질, mesh는 삼각형 그대로(움직이지 않는 몸체만, 움직이면 볼록). collider 컴포넌트를 새로 채운다 (가운데·크기는 노드 안 좌표)
+   *
+   * MCP 도구 `physics_collider_fit` · 묶음 physics
+   */
+  "physics.collider.fit": {
+    args: {
+      ids?: number[];
+      /** 모양 — 기본 "box" */
+      shape?: "box" | "sphere" | "convex" | "mesh";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 물리 상태
+   *
+   * 물리 몸체 상태 (315·319): ids를 주면 그 노드, 없으면 고른 것(없으면 모두, 200개까지). 몸체마다 종류(dynamic·kinematic·static), 실제 모양과 월드 가운데·반 크기·반지름·껍질 점 수, 무게·마찰·튀기, 플레이 중이면 속도·잠. 씬 전체 몸체 수, 플레이 중이면 접촉 수
+   *
+   * MCP 도구 `physics_info` · 묶음 physics · 읽기만
+   */
+  "physics.info": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 칠해 놓기
+   *
+   * 붓 한 획으로 나무(tree)·덤불(bush)·바위(rock)·상자(box)나 고른 노드(node)를 땅 위에 밀도대로 놓는다. 자리는 세상에 고정된 흔들린 격자라 같은 곳을 다시 칠하면 빈자리만 채운다. erase는 획 반경 안의 칠해 놓은 것(같은 붓만, all이면 모두)을 지운다
+   *
+   * MCP 도구 `place_paint` · 묶음 terrain
+   */
+  "place.paint": {
+    args: {
+      /** 지우개가 붓 종류를 가리지 않는다 — 기본 false */
+      all?: boolean;
+      /** 밀도 (100m²마다 개수) — 0.01~100, 기본 4 */
+      density?: number;
+      /** 지우개 — 기본 false */
+      erase?: boolean;
+      /** 놓을 노드 id (source가 node일 때) — 0~, 기본 0 */
+      node?: number;
+      /** 점 [x, z] */
+      pts: [number, number][];
+      /** 반경(m) — 0.5~200, 기본 8 */
+      radius?: number;
+      /** 제자리에서 아무렇게나 돌리기 — 기본 true */
+      rotate?: boolean;
+      /** 크기 흔들기 — 0~0.9, 기본 0.25 */
+      scale_jitter?: number;
+      /** 씨앗 — 0~2147483647, 기본 1 */
+      seed?: number;
+      /** 놓을 것 — 기본 "tree" */
+      source?: "tree" | "bush" | "rock" | "box" | "node";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 플레이에서 바뀐 것
+   *
+   * 플레이를 시작한 뒤 바뀐 노드 (411): kind changed·added·removed, 바뀐 것(name, parent, 컴포넌트 이름), 시뮬레이션이 옮겼는지(by_play), 플레이 중 고쳤는지(by_edit)
+   *
+   * MCP 도구 `play_changes` · 묶음 play · 읽기만
+   */
+  "play.changes": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 플레이 멈춤
+   *
+   * 플레이를 멈추거나 다시 돌린다 (412). on이 없으면 바꾼다
+   *
+   * MCP 도구 `play_pause` · 묶음 play
+   */
+  "play.pause": {
+    args: {
+      /** 멈춤 */
+      on?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 플레이
+   *
+   * 지금 자리에서 플레이를 시작한다 (410): from camera는 3D 뷰 카메라 아래 땅(걷기) 또는 카메라 자리(날기), point는 준 발 자리. mode walk(WASD·스페이스 점프), fly(날기), none(플레이어 없이 몸체만). paused면 멈춘 채 시작해 play.step으로 넘긴다. 플레이 중 고친 것과 시뮬레이션이 옮긴 것은 play.stop에서 남길지 고른다
+   *
+   * MCP 도구 `play_start` · 묶음 play
+   */
+  "play.start": {
+    args: {
+      /** 시작 자리 — 기본 "camera" */
+      from?: "camera" | "point";
+      /** 방식 — 기본 "walk" */
+      mode?: "walk" | "fly" | "none";
+      /** 멈춘 채 시작 — 기본 false */
+      paused?: boolean;
+      /** 발 자리 (m) — 3개 */
+      point?: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 플레이 상태
+   *
+   * 플레이 상태: 돌고 있는지, 멈췄는지, 시뮬레이션 시간·프레임, 플레이어 자리, 몸체 수, 바뀐 노드 수
+   *
+   * MCP 도구 `play_state` · 묶음 play · 읽기만
+   */
+  "play.state": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 한 프레임 넘기기
+   *
+   * 멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. 플레이어는 입력 없이 선다
+   *
+   * MCP 도구 `play_step` · 묶음 play
+   */
+  "play.step": {
+    args: {
+      /** 프레임 수 — 1~600, 기본 1 */
+      frames?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 플레이 끝
+   *
+   * 플레이를 끝내고 편집 상태로 돌아간다 (411). keep none은 바뀐 것을 모두 버리고, all은 플레이 씬의 마지막 상태를 남기고, ids는 고른 노드의 값(이름·컴포넌트)만 남긴다. 남긴 것은 되돌리기 한 번으로 풀리는 기록 하나가 된다. 플레이 중 다른 씬에서 고친 것은 버린다
+   *
+   * MCP 도구 `play_stop` · 묶음 play
+   */
+  "play.stop": {
+    args: {
+      /** 남길 노드 */
+      ids?: number[];
+      /** 남길 것 — 기본 "none" */
+      keep?: "none" | "all" | "ids";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 플러그인 켜기·끄기
+   *
+   * 플러그인을 켜거나 끈다. 끄면 그것에 기대는 플러그인도 함께 꺼진다
+   *
+   * MCP 도구 `plugin_enable` · 묶음 plugin
+   */
+  "plugin.enable": {
+    args: {
+      enabled: boolean;
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 플러그인 목록
+   *
+   * 설치된 플러그인: 이름, 버전, 켜짐, 의존, 등록한 명령
+   *
+   * MCP 도구 `plugin_list` · 묶음 plugin · 읽기만
+   */
+  "plugin.list": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 플러그인 다시 불러오기
+   *
+   * 개발 중 플러그인을 다시 불러온다. 공유 라이브러리면 파일을 다시 연다. 상태는 플러그인이 state_put으로 넘긴 만큼 남는다
+   *
+   * MCP 도구 `plugin_reload` · 묶음 plugin
+   */
+  "plugin.reload": {
+    args: {
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 새 플러그인 만들기
+   *
+   * plugins/_template를 복사해 새 C++ 플러그인 폴더(editor/, mcp/ 포함)를 만든다
+   *
+   * MCP 도구 `plugin_scaffold` · 묶음 plugin
+   * 되돌릴 수 없음: 새 폴더와 파일을 디스크에 만든다(실행 취소로 지워지지 않음) (confirm: true가 있어야 돈다)
+   */
+  "plugin.scaffold": {
+    args: {
+      confirm?: boolean;
+      /** 만들 폴더 (없으면 틀 옆) */
+      dir?: string;
+      /** 플러그인 이름 (예: acme.trees) */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 후처리 구역 보기
+   *
+   * 한 점(없으면 지금 카메라 눈)에서 어느 후처리 구역이 얼마나 먹는지와, 장면 설정에 차례로 섞은 블룸·노출·채도·대비·색온도·색 곱하기·비네트
+   *
+   * MCP 도구 `post_at` · 묶음 render · 읽기만
+   */
+  "post.at": {
+    args: {
+      /** 점 (m) — 3개 */
+      point?: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 원본에 반영
+   *
+   * 복사본에서 바꾼 것을 원본(프리팹)에 반영한다. 모든 씬의 다른 복사본이 따라오고, 그쪽에서 덮어쓴 칸은 그대로 남는다
+   *
+   * MCP 도구 `prefab_apply` · 묶음 asset
+   */
+  "prefab.apply": {
+    args: {
+      /** 복사본(또는 그 안의) 노드 id — 1~ */
+      id?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 프리팹 만들기
+   *
+   * 고른 노드(여럿이면 묶어서)를 재사용 원본(프리팹)으로 저장하고, 고른 것은 그 복사본이 된다
+   *
+   * MCP 도구 `prefab_create` · 묶음 asset
+   */
+  "prefab.create": {
+    args: {
+      ids?: number[];
+      /** 이름 (없으면 노드 이름) */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 덮어쓴 칸
+   *
+   * 프리팹 복사본에서 원본과 다르게 바꾼 칸(덮어쓰기)과 덧붙인 노드
+   *
+   * MCP 도구 `prefab_overrides` · 묶음 asset · 읽기만
+   */
+  "prefab.overrides": {
+    args: {
+      /** 복사본(또는 그 안의) 노드 id — 1~ */
+      id?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 원본 값으로
+   *
+   * 덮어쓴 칸을 원본 값으로 되돌린다. component·key를 주면 그 칸만, 없으면 그 노드 전부(복사본 맨 위면 아래까지 원본대로)
+   *
+   * MCP 도구 `prefab_revert` · 묶음 asset
+   */
+  "prefab.revert": {
+    args: {
+      /** 컴포넌트 */
+      component?: string;
+      /** 노드 id — 1~ */
+      id?: number;
+      /** 칸 */
+      key?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 프리팹 풀기
+   *
+   * 프리팹 복사본을 보통 노드로 푼다 (원본과의 연결을 끊는다)
+   *
+   * MCP 도구 `prefab_unpack` · 묶음 asset
+   */
+  "prefab.unpack": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 프로브 다시 굽기
+   *
+   * 프로브 볼륨을 다시 굽는다 (장면을 고친 뒤 튕긴 빛·가림을 맞출 때). 그리기가 프레임마다 몇 개씩 굽고, 다 구우면 probe.info의 ready가 참, bakes가 하나 는다
+   *
+   * MCP 도구 `probe_bake` · 묶음 render
+   */
+  "probe.bake": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 프로브 상태
+   *
+   * 프로브 볼륨 상태: 켜진 볼륨 수, 쓰는 볼륨(격자 첫 점·수·간격), 굽는 프로브 수와 받은 수, 셰이더가 쓰는지(ready), 다 구운 횟수·시간
+   *
+   * MCP 도구 `probe_info` · 묶음 render · 읽기만
+   */
+  "probe.info": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 그리기 설정 원본 읽기
+   *
+   * 지금 씬의 그리기 설정 원본 (되돌리기용 날것). 없으면 render는 null
+   *
+   * MCP 도구 `render_get` · 묶음 render · 읽기만
+   */
+  "render.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 그리기 정보
+   *
+   * 지난 프레임을 어떻게 그렸는지(내부 해상도, PBR·TAA 여부, 블룸 단계, 환경광 굽기, 셰이딩한 광원 수, 그림자 단계·그린 수·누가 드리웠는지, 해·달과 하늘 때)와 지금 그리기 설정·품질을 합친 실제 값
+   *
+   * MCP 도구 `render_info` · 묶음 render · 읽기만
+   */
+  "render.info": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 그리기 방식
+   *
+   * 그리기 방식을 고른다: raster(래스터, 가장 빠름), raytracing(레이트레이싱: 화소마다 간접광·광선 그림자·반사·가림), path_tracing(경로 추적 레퍼런스, 멈춰 있으면 표본이 쌓임). mode를 안 주면 읽기만 한다. 돌려준 active는 품질 단계와 그리기 경로를 따진 실제 방식이다 (web·low 품질이나 classic 경로면 raster)
+   *
+   * MCP 도구 `render_mode` · 묶음 render
+   */
+  "render.mode": {
+    args: {
+      /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
+      mode?: "raster" | "raytracing" | "path_tracing";
+    };
+    result: {
+      /** 실제로 그리는 방식 */
+      active: "raster" | "raytracing" | "path_tracing";
+      /** 고른 방식 (씬에 저장) */
+      mode: "raster" | "raytracing" | "path_tracing";
+      /** 지금 품질 단계 */
+      quality: string;
+      /** active가 mode와 다를 때 그 이유 */
+      reason?: string;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 그리기 설정 원본 쓰기
+   *
+   * 씬의 그리기 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). render가 null이면 기본값으로
+   *
+   * MCP 도구 `render_put` · 묶음 render
+   */
+  "render.put": {
+    args: {
+      render: unknown;
+      scene: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 그리기 품질
+   *
+   * 그리기 품질 단계를 바꾼다: low(예전 모습, 반 해상도), medium, high, web. 에디터 설정 render_profile에 저장한다
+   *
+   * MCP 도구 `render_quality` · 묶음 render
+   */
+  "render.quality": {
+    args: {
+      /** 품질 단계 */
+      profile?: "low" | "medium" | "high" | "web";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 그리기 설정
+   *
+   * 씬의 그리기 설정을 바꾼다 (준 칸만): 경로, 톤매핑, 노출, 자동 노출 범위·속도, 블룸, TAA, FXAA, 후처리 보기, 해, 환경광, 도시 가로등(한꺼번에 켜기·밝기·색온도), 하늘(간단·물리·HDR 그림), 구름, 안개(거리·높이·색), 그리기 방식(mode: raster 래스터, raytracing 레이트레이싱, path_tracing 경로 추적 레퍼런스)과 레이트레이싱 세부(rt_*, path_bounces). 아무 칸도 안 주면 지금 값과 품질 단계를 합친 실제 값을 돌려준다
+   *
+   * MCP 도구 `render_settings` · 묶음 render
+   */
+  "render.settings": {
+    args: {
+      /** 어두워질 때 적응 속도(초당) — 0.01~50 */
+      adapt_down?: number;
+      /** 밝아질 때 적응 속도(초당) — 0.01~50 */
+      adapt_up?: number;
+      /** 물리 하늘: 먼 곳이 하늘빛으로 바래는 정도 (실제 공기의 배수, 0 끔) — 0~1000 */
+      atmo_aerial?: number;
+      /** 물리 하늘: 뿌연 정도 (미 배율) — 0~50 */
+      atmo_mie?: number;
+      /** 물리 하늘: 파란 정도 (레일리 배율) — 0~10 */
+      atmo_rayleigh?: number;
+      /** 자동 노출 */
+      auto_exposure?: boolean;
+      /** 자동 노출이 맞출 중간 회색 — 0.01~1 */
+      auto_key?: number;
+      /** 자동 노출 범위: 가장 밝게(EV) — -16~16 */
+      auto_max_ev?: number;
+      /** 자동 노출 범위: 가장 어둡게(EV) — -16~16 */
+      auto_min_ev?: number;
+      /** 블룸 세기 (0이면 끔) — 0~1 */
+      bloom?: number;
+      /** 블룸 퍼짐 — 0~2 */
+      bloom_radius?: number;
+      /** 구름 양 (0 맑음, 1 흐림) — 0~1 */
+      cloud_cover?: number;
+      /** 구름 짙기 — 0~1 */
+      cloud_density?: number;
+      /** 구름 높이(m) — 100~20000, 단위 length */
+      cloud_height?: number;
+      /** 구름 덩어리 크기(km) — 0.1~50 */
+      cloud_scale?: number;
+      /** 바람 빠르기(m/s) — 0~200 */
+      cloud_speed?: number;
+      /** 바람 방향(도) — -360~360 */
+      cloud_wind?: number;
+      /** 구름 */
+      clouds?: boolean;
+      /** 하늘 환경광 세기 — 0~10 */
+      env_intensity?: number;
+      /** 노출 보정(EV) — -10~10 */
+      exposure_ev?: number;
+      /** 안개 */
+      fog?: boolean;
+      /** 안개 색 — 3개 */
+      fog_color?: [number, number, number];
+      /** 거리 안개 짙기 (1 km당 소광) — 0~1000 */
+      fog_distance_density?: number;
+      /** 높이 안개 기준 높이(m) — -10000~10000, 단위 length */
+      fog_height?: number;
+      /** 높이 안개 짙기 (기준 높이에서 1 km당 소광) — 0~1000 */
+      fog_height_density?: number;
+      /** 높이 안개가 옅어지는 높이(m) — 0.5~10000, 단위 length */
+      fog_height_falloff?: number;
+      /** 안개가 가장 짙어도 가리는 정도 — 0~1 */
+      fog_max?: number;
+      /** 거리 안개 시작 거리(m) — 0~100000, 단위 length */
+      fog_start?: number;
+      /** 안개 해 쪽 빛무리 (0 고르게) — 0~0.95 */
+      fog_sun_scatter?: number;
+      /** FXAA 계단 줄이기 */
+      fxaa?: boolean;
+      /** 대비 (1 그대로) — 0.5~2 */
+      grade_contrast?: number;
+      /** 채도 (0 흑백, 1 그대로) — 0~2 */
+      grade_saturation?: number;
+      /** 색온도 (−1 차갑게, 1 따뜻하게) — -1~1 */
+      grade_temperature?: number;
+      /** 색 곱하기 — 3개 */
+      grade_tint?: [number, number, number];
+      /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
+      mode?: "raster" | "raytracing" | "path_tracing";
+      /** 그리기 경로 (예전 모습, PBR) */
+      path?: "classic" | "pbr";
+      /** 경로 추적 튕김 수 — 1~8 */
+      path_bounces?: number;
+      /** 모두 기본값으로 */
+      reset?: boolean;
+      /** 레이트레이싱 가림 (구석 어둡게) */
+      rt_ao?: boolean;
+      /** 가림 반지름(m) — 0.05~100, 단위 length */
+      rt_ao_radius?: number;
+      /** 가림 광선 수 (화소마다) — 1~16 */
+      rt_ao_rays?: number;
+      /** 프로브 GI를 광선으로 굽기 (여러 번 튕김) */
+      rt_gi?: boolean;
+      /** 픽셀 GI 시간 쌓기 프레임 수 — 1~128 */
+      rt_gi_history?: number;
+      /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
+      rt_gi_resolution?: number;
+      /** 반사 광선 거리(m) — 1~100000, 단위 length */
+      rt_reflection_distance?: number;
+      /** 반사하는 거칠기 한계 — 0~1 */
+      rt_reflection_roughness?: number;
+      /** 레이트레이싱 반사 */
+      rt_reflections?: boolean;
+      /** 해 원반 지름(도, 그림자 가장자리 흐림) — 0~10 */
+      rt_sun_angle?: number;
+      /** 그림자 단계 수 — 1~4 */
+      shadow_cascades?: number;
+      /** 그림자 거리(m) — 5~5000, 단위 length */
+      shadow_distance?: number;
+      /** 그림자 해상도(단계 한 칸, px) */
+      shadow_resolution?: 512 | 1024 | 2048 | 4096;
+      /** 단계 나누기 (0 고르게, 1 가까이 촘촘) — 0~1 */
+      shadow_split?: number;
+      /** 그림자 진하기 — 0~1 */
+      shadow_strength?: number;
+      /** HDR 하늘 그림 파일 (.hdr·.exr, 등장방형) */
+      sky_image?: string;
+      /** HDR 하늘 밝기 배율 — 0~1000 */
+      sky_image_intensity?: number;
+      /** HDR 하늘 돌리기(도) — -360~360 */
+      sky_image_rotation?: number;
+      /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
+      sky_mode?: "simple" | "physical" | "image";
+      /** 가로등 색온도(K) — 1000~20000 */
+      street_light_kelvin?: number;
+      /** 가로등 하나 밝기(lm) — 0~200000 */
+      street_light_lm?: number;
+      /** 도시 가로등 모두 켜기 */
+      street_lights?: boolean;
+      /** 해 방위(도) — -360~360 */
+      sun_azimuth?: number;
+      /** 해 높이(도, 0 아래는 밤: 달이 뜬다) — -90~90 */
+      sun_elevation?: number;
+      /** 해 세기 — 0~100 */
+      sun_intensity?: number;
+      /** 해 그림자 */
+      sun_shadows?: boolean;
+      /** TAA 시간 계단 줄이기 (원근만) */
+      taa?: boolean;
+      /** TAA 이전 프레임 비율 — 0~0.98 */
+      taa_feedback?: number;
+      /** 톤매핑 방법 */
+      tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
+      /** 후처리 보기 (최종, HDR, 블룸만, 휘도) */
+      view?: "final" | "hdr" | "bloom" | "luminance";
+      /** 비네트 (가장자리 어둡게) — 0~1 */
+      vignette?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 씬 복제본 만들기
+   *
+   * 씬을 통째로 복제한 새 씬을 만들고 연다 (파일 경로는 따라가지 않음)
+   *
+   * MCP 도구 `scene_clone` · 묶음 scene
+   */
+  "scene.clone": {
+    args: {
+      /** 새 씬 이름 */
+      name?: string;
+      /** 복제할 씬(없으면 지금 씬) */
+      source?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 복사
+   *
+   * 노드를 복사해 둔다(다른 씬에 붙여 넣을 수 있다)
+   *
+   * MCP 도구 `scene_copy` · 묶음 scene
+   */
+  "scene.copy": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 다른 씬으로 복사
+   *
+   * 노드를 다른 씬으로 바로 복사한다
+   *
+   * MCP 도구 `scene_copyto` · 묶음 scene
+   */
+  "scene.copyto": {
+    args: {
+      ids?: number[];
+      /** 넣을 씬 */
+      scene: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 노드 만들기
+   *
+   * 노드를 만든다. shape로 기본 도형·광원·카메라를 고르고, 만든 노드를 고른다
+   *
+   * MCP 도구 `scene_create` · 묶음 scene
+   */
+  "scene.create": {
+    args: {
+      /** 더 넣을 컴포넌트 */
+      components?: Record<string, unknown>;
+      /** 이름 */
+      name?: string;
+      /** 부모 id(0이면 맨 위) — 0~ */
+      parent?: number;
+      /** 위치 — 3개 */
+      position?: [number, number, number];
+      /** 만든 뒤 고르기 — 기본 true */
+      select?: boolean;
+      /** 종류 — 기본 "box" */
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 지우기
+   *
+   * 노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것
+   *
+   * MCP 도구 `scene_delete` · 묶음 scene
+   */
+  "scene.delete": {
+    args: {
+      /** 노드 id */
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 복제
+   *
+   * 노드를 같은 자리(또는 offset만큼 옮긴 자리)에 복사하고, 복사본을 고른다
+   *
+   * MCP 도구 `scene_duplicate` · 묶음 scene
+   */
+  "scene.duplicate": {
+    args: {
+      ids?: number[];
+      /** 옮길 거리 — 3개 */
+      offset?: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 노드 찾기
+   *
+   * 노드를 찾는다. 낱말은 이름, t:종류(mesh·light·camera·decal·folder), tag:태그, mat:재질 이름이나 기본 도형 색(#rrggbb), layer:레이어. select면 찾은 것을 고른다
+   *
+   * MCP 도구 `scene_find` · 묶음 outliner
+   */
+  "scene.find": {
+    args: {
+      /** 1~1000000, 기본 1000 */
+      limit?: number;
+      /** 찾을 말 */
+      query: string;
+      /** 찾은 것 고르기 — 기본 false */
+      select?: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 그룹 만들기
+   *
+   * 고른 노드를 새 그룹(빈 노드) 아래로 묶는다 (Ctrl+G). 그룹의 피벗은 묶은 것의 바닥 가운데, 월드 자리는 그대로
+   *
+   * MCP 도구 `scene_group` · 묶음 scene
+   */
+  "scene.group": {
+    args: {
+      ids?: number[];
+      /** 이름 — 기본 "그룹" */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 씬 목록
+   *
+   * 씬 목록과 각 씬의 노드 수, 지금 연 씬
+   *
+   * MCP 도구 `scene_list` · 묶음 scene · 읽기만
+   */
+  "scene.list": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 새 씬
+   *
+   * 새 빈 씬을 만들고 연다
+   *
+   * MCP 도구 `scene_new` · 묶음 scene
+   */
+  "scene.new": {
+    args: {
+      /** 씬 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 노드 보기
+   *
+   * 노드 하나의 모든 값(이름, 부모, 자식, 컴포넌트)
+   *
+   * MCP 도구 `scene_node` · 묶음 scene · 읽기만
+   */
+  "scene.node": {
+    args: {
+      /** 노드 id — 1~ */
+      id: number;
+      scene?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 씬 열기
+   *
+   * 다른 씬으로 바꿔 연다
+   *
+   * MCP 도구 `scene_open` · 묶음 scene
+   */
+  "scene.open": {
+    args: {
+      /** 씬 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 붙여넣기
+   *
+   * 복사해 둔 노드를 붙여 넣는다. scene을 주면 그 씬에 넣는다
+   *
+   * MCP 도구 `scene_paste` · 묶음 scene
+   */
+  "scene.paste": {
+    args: {
+      /** 3개 */
+      offset?: [number, number, number];
+      /** 0~ */
+      parent?: number;
+      /** 넣을 씬(없으면 지금 씬) */
+      scene?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 씬 지우기
+   *
+   * 씬을 지운다(되돌리기 가능). 마지막 씬은 지울 수 없다
+   *
+   * MCP 도구 `scene_remove` · 묶음 scene
+   */
+  "scene.remove": {
+    args: {
+      /** 씬 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 이름 바꾸기
+   *
+   * 노드 이름을 바꾼다
+   *
+   * MCP 도구 `scene_rename` · 묶음 scene
+   */
+  "scene.rename": {
+    args: {
+      /** 1~ */
+      id: number;
+      /** 새 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 부모 바꾸기
+   *
+   * 노드를 다른 부모 아래로 옮긴다(0이면 맨 위). 자기 아래로는 못 옮긴다
+   *
+   * MCP 도구 `scene_reparent` · 묶음 scene
+   */
+  "scene.reparent": {
+    args: {
+      ids?: number[];
+      /** 형제 사이 자리 — 0~ */
+      index?: number;
+      /** 월드 자리 지키기 — 기본 false */
+      keep_world?: boolean;
+      /** 0~ */
+      parent: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 같은 자리 교체
+   *
+   * 고른 노드를 같은 자리에서 다른 것으로 바꾼다: 다른 노드(with_node, 그 아래까지 복사), 메시 에셋(with_asset), 기본 도형(with_shape)
+   *
+   * MCP 도구 `scene_replace` · 묶음 scene
+   */
+  "scene.replace": {
+    args: {
+      ids?: number[];
+      /** 크기는 원래 것대로 — 기본 true */
+      keep_scale?: boolean;
+      /** 바꿀 메시 에셋 id */
+      with_asset?: string;
+      /** 바꿀 노드 id — 1~ */
+      with_node?: number;
+      /** 바꿀 기본 도형 */
+      with_shape?: "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 값 바꾸기
+   *
+   * 노드들의 컴포넌트 값을 바꾼다. key를 주면 그 칸만, 없으면 value 객체의 칸들을 합친다
+   *
+   * MCP 도구 `scene_set` · 묶음 scene
+   */
+  "scene.set": {
+    args: {
+      component: string;
+      ids?: number[];
+      key?: string;
+      value: unknown;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 노드 나무
+   *
+   * 씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식
+   *
+   * MCP 도구 `scene_tree` · 묶음 scene · 읽기만
+   */
+  "scene.tree": {
+    args: {
+      /** 깊이 — 1~64, 기본 64 */
+      depth?: number;
+      /** 노드마다 자기 숨김·잠금·클릭 막기(hidden, locked, unpickable)도 넣기 — 기본 false */
+      flags?: boolean;
+      /** 씬 이름(없으면 지금 씬) */
+      scene?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 그룹 풀기
+   *
+   * 그룹을 푼다 (Ctrl+Shift+G): 자식을 그룹의 부모로 옮기고(월드 자리 그대로), 모양 없는 빈 그룹은 지운다
+   *
+   * MCP 도구 `scene_ungroup` · 묶음 scene
+   */
+  "scene.ungroup": {
+    args: {
+      ids?: number[];
+      /** 빈 그룹 남기기 — 기본 false */
+      keep_group?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 모두 고르기
+   *
+   * 지금 씬의 노드를 모두 고른다
+   *
+   * MCP 도구 `selection_all` · 묶음 selection
+   */
+  "selection.all": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 선택 비우기
+   *
+   * 선택을 비운다
+   *
+   * MCP 도구 `selection_clear` · 묶음 selection
+   */
+  "selection.clear": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 선택 보기
+   *
+   * 고른 노드 id와 이름
+   *
+   * MCP 도구 `selection_get` · 묶음 selection · 읽기만
+   */
+  "selection.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 선택 뒤집기
+   *
+   * 고른 것과 안 고른 것을 뒤바꾼다
+   *
+   * MCP 도구 `selection_invert` · 묶음 selection
+   */
+  "selection.invert": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 고르기
+   *
+   * 노드를 고른다. mode: replace(바꾸기), add(더하기), remove(빼기), toggle(뒤집기)
+   *
+   * MCP 도구 `selection_set` · 묶음 selection
+   */
+  "selection.set": {
+    args: {
+      ids: number[];
+      /** 기본 "replace" */
+      mode?: "replace" | "add" | "remove" | "toggle";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 같은 것 모두 고르기
+   *
+   * 고른 것과 같은 메시(도형)·재질(색)·프리팹·태그를 가진 노드를 모두 고른다. id가 없으면 지금 고른 것을 기준으로
+   *
+   * MCP 도구 `selection_similar` · 묶음 selection
+   */
+  "selection.similar": {
+    args: {
+      /** 지금 선택에 더하기 — 기본 false */
+      add?: boolean;
+      /** 기준 */
+      by: "mesh" | "material" | "prefab" | "tag";
+      /** 기준 노드 — 1~ */
+      id?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 설정 보기
+   *
+   * 에디터 설정: 단위, 자동 저장 간격, 카메라 속도, 툴팁, 화면 배율, 스냅, 기즈모, 고르기, 보기 방식, 단축키
+   *
+   * MCP 도구 `settings_get` · 묶음 settings · 읽기만
+   */
+  "settings.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 설정 바꾸기
+   *
+   * 에디터 설정을 바꾼다 (준 칸만). 파일이 있으면 저장한다
+   *
+   * MCP 도구 `settings_set` · 묶음 settings
+   */
+  "settings.set": {
+    args: {
+      /** 자동 저장 간격(분, 0이면 끔) — 0~120 */
+      autosave_minutes?: number;
+      /** 예산을 넘으면 알리기 (셀 폴리곤·메모리, GPU 메모리) */
+      budget_warn?: boolean;
+      /** 카메라 속도 — 0.1~10 */
+      camera_speed?: number;
+      /** 칠하기 붓 반지름(m) — 1~200 */
+      city_paint_radius?: number;
+      /** 칠할 구역 쓰임 */
+      city_paint_use?: "residential" | "commercial" | "office" | "industrial" | "civic" | "park" | "nature" | "farm" | "water";
+      /** 필지 폭(m) — 4~200 */
+      city_parcel_width?: number;
+      /** 새 도로 단면 */
+      city_road_profile?: "2lane" | "4lane" | "oneway" | "alley";
+      /** 도로 붙이기 방식 */
+      city_snap_mode?: "any" | "center" | "lane" | "edge" | "walk";
+      /** 컬링: 시야 밖·가려진 것을 그리지 않기 */
+      culling?: boolean;
+      /** 가림 컬링 (건물·큰 상자 뒤에 가려진 것) */
+      culling_occlusion?: boolean;
+      /** 컬링이 뺀 것을 색으로 보기 (빨강 시야 밖, 파랑 가려짐) */
+      culling_show?: boolean;
+      /** 프레임 예산(ms). 성능 그래프의 기준선 (16.7이면 60fps) — 1~1000 */
+      frame_budget_ms?: number;
+      /** 여럿을 돌리고 키울 때 기준 (공통 중심, 각자 피벗) */
+      gizmo_pivot?: "median" | "individual";
+      /** 기즈모 방향 */
+      gizmo_space?: "world" | "local";
+      /** 파일을 끌어 놓으면 가져오기 설정을 먼저 묻기 */
+      import_ask?: boolean;
+      /** 화면 언어 (한국어, English) */
+      language?: "ko" | "en";
+      /** 패널 배치 */
+      layout?: string;
+      /** 저장한 패널 배치 */
+      layouts?: Record<string, Record<string, unknown>>;
+      /** 메시 GPU 메모리 예산(MB, 노드·도시·합친 메시) — 1~1000000 */
+      memory_budget_geometry_mb?: number;
+      /** 재질 그림 GPU 메모리 예산(MB) — 1~1000000 */
+      memory_budget_textures_mb?: number;
+      /** 3D 뷰에서 차로 고치기 (누르면 끄고 켜기, 노드에서 노드로 끌면 더하기) */
+      nav_lane_edit?: boolean;
+      /** 고를 대상 */
+      pick_filter?: "all" | "mesh" | "light" | "camera" | "collider" | "sound" | "empty";
+      /** 칠해 놓기 밀도 (100m²마다) — 0.01~100 */
+      place_density?: number;
+      /** 칠해 놓을 노드 id — 0~ */
+      place_node?: number;
+      /** 칠해 놓을 것 */
+      place_source?: "tree" | "bush" | "rock" | "box" | "node";
+      /** 플레이를 끝낼 때 바뀐 값: 묻기, 모두 남기기, 모두 버리기 */
+      play_keep?: "ask" | "all" | "none";
+      /** 그리기 품질 (낮음, 보통, 높음, 웹) */
+      render_profile?: "low" | "medium" | "high" | "web";
+      /** 클릭하면 고를 것 (오브젝트, 그룹 전체. 그룹은 더블클릭으로 들어간다) */
+      select_mode?: "object" | "group";
+      /** 셀 경계와 번호 보이기 */
+      show_cells?: boolean;
+      /** 충돌체 선 보이기 (몸체 종류마다 색) */
+      show_colliders?: boolean;
+      /** 고른 것의 크기 보이기 */
+      show_dimensions?: boolean;
+      /** 차로 연결 보이기 */
+      show_lanes?: boolean;
+      /** 걸을 수 있는 곳 색으로 보이기 */
+      show_nav?: boolean;
+      /** 모든 소리의 범위 보이기 (끄면 고른 소리만) */
+      show_sounds?: boolean;
+      /** 툴팁 보이기 */
+      show_tooltips?: boolean;
+      /** 스냅 켜기 (Ctrl을 누르는 동안 반대로) */
+      snap?: boolean;
+      /** 끌어 옮길 때 도로에 붙이기 */
+      snap_city?: boolean;
+      /** 이동 스냅(m) — 0~1000 */
+      snap_move?: number;
+      /** 다른 물체의 점·모서리·면에 붙이기 */
+      snap_points?: boolean;
+      /** 회전 스냅(도) — 0~180 */
+      snap_rotate?: number;
+      /** 크기 스냅 — 0~10 */
+      snap_scale?: number;
+      /** 끌 때 표면에 놓고 법선으로 세우기 */
+      snap_surface?: boolean;
+      /** 3D 뷰 구석에 화면 통계 보이기 (프레임, 그리기 호출, 삼각형) */
+      stats_overlay?: boolean;
+      /** 지형 길 깎는 비탈 — 0~50 */
+      terrain_cut?: number;
+      /** 풀·나무 밀도 (100m²마다) — 0~100 */
+      terrain_density?: number;
+      /** 풀·나무·칠해 놓기 지우개 */
+      terrain_erase?: boolean;
+      /** 지형 길 메우는 비탈 — 0~50 */
+      terrain_fill?: number;
+      /** 칠할 풀·나무 */
+      terrain_foliage?: "grass" | "tree";
+      /** 칠할 땅 층 */
+      terrain_layer?: "dirt" | "grass" | "rock" | "clear";
+      /** 지형 붓 */
+      terrain_mode?: "raise" | "lower" | "flatten" | "smooth" | "path" | "layer" | "foliage" | "place";
+      /** 땅 층 붓 세기 — 0~1 */
+      terrain_paint_strength?: number;
+      /** 지형 붓 반경(m) — 0.5~200 */
+      terrain_radius?: number;
+      /** 지형 붓 세기 (올리기·내리기는 m) — 0~50 */
+      terrain_strength?: number;
+      /** 지형 길 폭(m) — 0.5~200 */
+      terrain_width?: number;
+      /** 화면 밝기 테마 (어둡게, 밝게, 고전) */
+      theme?: "dark" | "light" | "classic";
+      /** 화면 크기 배율 — 0.5~3 */
+      ui_scale?: number;
+      /** 길이 단위 */
+      units?: "m" | "cm" | "ft";
+      /** 카메라 책갈피 (1~9, Ctrl+숫자로 남김) */
+      view_bookmarks?: Record<string, Record<string, unknown>>;
+      /** 보기 방식 */
+      view_mode?: "lit" | "unlit" | "wireframe" | "normals" | "lod";
+      /** 셀 하나의 메모리 예산(MB) — 1~100000 */
+      world_budget_mb?: number;
+      /** 셀 하나의 폴리곤 예산 — 1000~100000000 */
+      world_budget_triangles?: number;
+      /** 멀리 있는 셀을 합친 메시로 그리기 */
+      world_hlod?: boolean;
+      /** 합친 메시 LOD 1 모으기 칸(m) — 0.25~64 */
+      world_hlod_cluster?: number;
+      /** LOD 2 기둥 임포스터 칸 수(한 변) — 2~64 */
+      world_hlod_grid?: number;
+      /** 셀을 올리는 반경(m) — 64~100000 */
+      world_load_radius?: number;
+      /** 한 프레임에 올리는 셀 수 — 1~1000 */
+      world_loads_per_frame?: number;
+      /** LOD 1이 되는 거리(m) — 0~100000 */
+      world_lod1?: number;
+      /** LOD 2(멀리, 임포스터)가 되는 거리(m) — 0~100000 */
+      world_lod2?: number;
+      /** 원점(카메라가 든 셀)이 옮겨지면 알리기 */
+      world_origin_notice?: boolean;
+      /** 카메라 둘레 셀만 올리기 (끄면 모든 셀) */
+      world_streaming?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 셰이더 고칠 파일 만들기
+   *
+   * 셰이더를 고칠 파일을 만든다 (작업 폴더/shaders/<이름>.wgsl, 없으면 빌드 판을 복사). 고치고 저장하면 바로 다시 불러온다
+   *
+   * MCP 도구 `shader_edit` · 묶음 shader
+   */
+  "shader.edit": {
+    args: {
+      /** 셰이더 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 셰이더 목록
+   *
+   * 셰이더 목록: 상태(builtin 빌드 판, ok 고친 파일 판, error, checking), 고칠 파일 자리, 마지막 오류와 줄
+   *
+   * MCP 도구 `shader_list` · 묶음 shader · 읽기만
+   */
+  "shader.list": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 셰이더 다시 불러오기
+   *
+   * 셰이더 파일을 다시 읽어 컴파일한다 (이름이 없으면 모두)
+   *
+   * MCP 도구 `shader_reload` · 묶음 shader
+   */
+  "shader.reload": {
+    args: {
+      /** 셰이더 이름 (비면 모두) */
+      name?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 셰이더 되돌리기
+   *
+   * 고친 셰이더 파일을 지우고 빌드에 넣은 판으로 돌아간다
+   *
+   * MCP 도구 `shader_revert` · 묶음 shader
+   */
+  "shader.revert": {
+    args: {
+      /** 셰이더 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 셰이더 원문
+   *
+   * 셰이더 원문(WGSL): 고친 파일이 있으면 그것, 없으면 빌드에 넣은 판
+   *
+   * MCP 도구 `shader_source` · 묶음 shader · 읽기만
+   */
+  "shader.source": {
+    args: {
+      /** 빌드 판을 보기 — 기본 false */
+      builtin?: boolean;
+      /** 셰이더 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 셰이더 쓰기
+   *
+   * 셰이더 파일에 원문을 쓰고 다시 불러온다. 컴파일이 안 되면 오류와 줄을 돌려주고 앞의 판을 계속 쓴다
+   *
+   * MCP 도구 `shader_write` · 묶음 shader
+   */
+  "shader.write": {
+    args: {
+      /** 셰이더 이름 */
+      name: string;
+      /** WGSL 원문 */
+      source: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 상태 보기
+   *
+   * 상태 막대 값: 선택 수, 노드·폴리곤 수, 셀, 프레임 시간, 저장 상태, 경고·오류 수, MCP
+   *
+   * MCP 도구 `status_get` · 묶음 ui · 읽기만
+   */
+  "status.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 지형 붓
+   *
+   * 지형 붓 한 획: 점들을 지나며 반경 안의 땅을 올리거나(raise) 내리거나(lower) 평평하게(flatten, 획이 지난 곳의 평균 높이로) 부드럽게(smooth) 한다. 도로를 깎기 전에 들어간다
+   *
+   * MCP 도구 `terrain_brush` · 묶음 terrain
+   */
+  "terrain.brush": {
+    args: {
+      /** 붓 — 기본 "raise" */
+      mode?: "raise" | "lower" | "flatten" | "smooth";
+      /** 점 [x, z] */
+      pts: [number, number][];
+      /** 반경(m) — 0.5~200, 기본 15 */
+      radius?: number;
+      /** 세기 (올리기·내리기는 m, 평평하게·부드럽게는 0..1) — 0~50, 기본 2 */
+      strength?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 지형 편집 지우기
+   *
+   * 지형 편집 하나를 지운다 (붓·길·평지·도로 깎기·층·풀나무)
+   *
+   * MCP 도구 `terrain_edit_remove` · 묶음 terrain
+   */
+  "terrain.edit.remove": {
+    args: {
+      /** 편집 id */
+      id: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 지형 편집 목록
+   *
+   * 지형 편집 목록: 평지(pad)·도로 깎기(corridor)·붓(brush)·길(path)·층 칠하기(paint)·풀나무(foliage). grass·trees는 지금 심긴 칠한 풀 포기·나무 수
+   *
+   * MCP 도구 `terrain_edits` · 묶음 terrain · 읽기만
+   */
+  "terrain.edits": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 풀·나무 칠하기
+   *
+   * 풀이나 나무를 밀도로 칠한다. 획이 지난 곳에 100m²마다 density 그루쯤 심고 (같은 곳을 다시 칠하면 새 밀도로 바뀐다), erase는 그 자리를 비운다. 도로와 건물 자리는 비운다
+   *
+   * MCP 도구 `terrain_foliage` · 묶음 terrain
+   */
+  "terrain.foliage": {
+    args: {
+      /** 밀도 (100m²마다 그루 수) — 0~100, 기본 40 */
+      density?: number;
+      /** 지우개 (획 안의 풀·나무를 뺀다) — 기본 false */
+      erase?: boolean;
+      /** 풀 / 나무 — 기본 "grass" */
+      kind?: "grass" | "tree";
+      /** 점 [x, z] */
+      pts: [number, number][];
+      /** 반경(m) — 0.5~200, 기본 10 */
+      radius?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 땅 높이
+   *
+   * 한 점의 땅 높이(m). 붓·길·평지와 도로 깎기를 모두 지난 높이
+   *
+   * MCP 도구 `terrain_height` · 묶음 terrain · 읽기만
+   */
+  "terrain.height": {
+    args: {
+      x: number;
+      z: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 높이 지도 가져오기
+   *
+   * 높이 지도(PNG 8·16비트, EXR, RAW 8·16·32비트, JPEG·TGA·HDR)를 지형 높이 격자로 가져온다. 그림의 오른쪽이 +x, 아래쪽이 +z다. 도로는 그대로 두고 다시 깎는다
+   *
+   * MCP 도구 `terrain_import` · 묶음 terrain
+   */
+  "terrain.import": {
+    args: {
+      /** 붓·길 편집도 지운다 — 기본 false */
+      clear_edits?: boolean;
+      /** 크기 (grid: 지금 땅 넓이에 맞춘다, image: 화소 하나를 5m 칸 하나로) — 기본 "grid" */
+      fit?: "grid" | "image";
+      /** 흰색의 높이(m) — -400~400, 기본 100 */
+      max_height?: number;
+      /** 검정의 높이(m) — -400~400, 기본 0 */
+      min_height?: number;
+      /** 파일 (PNG·EXR·RAW·JPEG·TGA·HDR) */
+      path: string;
+      /** RAW 비트 (16은 부호 없는 리틀엔디언, 32는 float) — 기본 16 */
+      raw_bits?: 8 | 16 | 32;
+      /** RAW 세로 — 0~16384, 기본 0 */
+      raw_height?: number;
+      /** RAW 가로 (0이면 정사각형) — 0~16384, 기본 0 */
+      raw_width?: number;
+      /** 값 (auto: EXR·HDR·32비트 RAW는 미터, 나머지는 0..1) — 기본 "auto" */
+      values?: "auto" | "normalized" | "metres";
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 땅 층 칠하기
+   *
+   * 흙(dirt)·풀(grass)·바위(rock) 층을 붓으로 칠한다. 획 가운데일수록 세게 덮고, clear는 칠한 층을 걷어 높이에 따른 바탕색으로 돌린다
+   *
+   * MCP 도구 `terrain_paint` · 묶음 terrain
+   */
+  "terrain.paint": {
+    args: {
+      /** 층 (흙·풀·바위·지우기) — 기본 "grass" */
+      layer?: "dirt" | "grass" | "rock" | "clear";
+      /** 점 [x, z] */
+      pts: [number, number][];
+      /** 반경(m) — 0.5~200, 기본 10 */
+      radius?: number;
+      /** 세기 (0..1) — 0~1, 기본 0.6 */
+      strength?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 길 따라 깎고 메우기
+   *
+   * 점을 잇는 길을 따라 땅을 평평하게 깎고 메운다. 길 높이는 시작에서 끝까지 곧게 바뀌고, 길 밖은 cut·fill 비탈로 원래 땅에 이어진다. 도로는 만들지 않는다
+   *
+   * MCP 도구 `terrain_path` · 묶음 terrain
+   */
+  "terrain.path": {
+    args: {
+      /** 깎는 비탈 (가로/세로) — 0~50, 기본 2 */
+      cut?: number;
+      /** 메우는 비탈 (가로/세로) — 0~50, 기본 2 */
+      fill?: number;
+      /** 점 [x, z] */
+      pts: [number, number][];
+      /** 길섶(m) — 0~100, 기본 1 */
+      shoulder?: number;
+      /** 길 폭(m) — 0.5~200, 기본 8 */
+      width?: number;
+      /** 시작 높이(m, 없으면 그 자리 땅) — -400~400 */
+      y0?: number;
+      /** 끝 높이(m, 없으면 그 자리 땅) — -400~400 */
+      y1?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 재질 라이브러리 목록
+   *
+   * 재질 목록 (찾기·분류·쪽). 처음 부르면 목록을 받기 시작하고 state가 loading이다. 항목마다 id, 이름, 분류, 태그, 출처 페이지, 받아 둔 미리보기 경로(preview), 원본을 받았는지(cached), 만든 재질 id(material)
+   *
+   * MCP 도구 `texlib_catalog` · 묶음 texlib
+   */
+  "texlib.catalog": {
+    args: {
+      /** 분류 (앞부분이 같으면 포함) */
+      category?: string;
+      /** 최대 수 (기본 60) — 1~500 */
+      limit?: number;
+      /** 건너뛸 수 — 0~ */
+      offset?: number;
+      /** 찾기 (이름·태그·분류) */
+      query?: string;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 재질 라이브러리 주소
+   *
+   * 재질 라이브러리 주소를 바꾼다 (https:// 또는 file://, 끝은 /). 바꾸면 목록을 다시 받는다. 기본은 kusbeoms/prism-material-library
+   *
+   * MCP 도구 `texlib_configure` · 묶음 texlib
+   */
+  "texlib.configure": {
+    args: {
+      /** 데이터셋 주소 (resolve/main/까지) */
+      base_url: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 재질 받기
+   *
+   * 재질 원본(바탕색·법선·ARM 그림)을 받아 캐시에 두고 재질(.pmat)을 만든다. 이미 받았으면 바로 재질 id를 준다(state ready). 아니면 state downloading: 다 받으면 재질이 생기고 알림이 뜬다 (texlib.status의 recent나 texlib.catalog의 material로 확인)
+   *
+   * MCP 도구 `texlib_fetch` · 묶음 texlib
+   */
+  "texlib.fetch": {
+    args: {
+      /** 재질 id */
+      id: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 재질 미리보기 받기
+   *
+   * 재질 미리보기 그림을 받는다 (데이터셋의 previews/<id>.jpg, 없으면 바탕색 그림). 이미 받은 것의 경로를 ready에 준다
+   *
+   * MCP 도구 `texlib_preview` · 묶음 texlib
+   */
+  "texlib.preview": {
+    args: {
+      /** 재질 id들 */
+      ids: string[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 재질 라이브러리 상태
+   *
+   * 온라인 재질 라이브러리 상태: 주소, 캐시 폴더, 목록 상태, 받는 중인 재질, 최근에 받은 재질과 만든 재질 id
+   *
+   * MCP 도구 `texlib_status` · 묶음 texlib · 읽기만
+   */
+  "texlib.status": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 바닥에 떨어뜨리기
+   *
+   * 고른 것을 바로 아래 바닥·지형·다른 물체 위까지 떨어뜨린다 (모양의 바닥이 닿게)
+   *
+   * MCP 도구 `transform_drop` · 묶음 transform
+   */
+  "transform.drop": {
+    args: {
+      ids?: number[];
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 거울 복사
+   *
+   * 고른 노드를 축 기준으로 거울처럼 뒤집는다. copy면 뒤집은 복사본을 만든다 (기본). 메시는 뒤집힌 모양으로 새 에셋이 된다
+   *
+   * MCP 도구 `transform_mirror` · 묶음 transform
+   */
+  "transform.mirror": {
+    args: {
+      /** 뒤집는 축 — 기본 "x" */
+      axis?: "x" | "y" | "z";
+      /** 복사본을 만듦 — 기본 true */
+      copy?: boolean;
+      ids?: number[];
+      /** 거울 면 자리 (고른 것 가운데·각자·원점·값) — 기본 "selection" */
+      pivot?: "selection" | "each" | "origin" | "value";
+      /** 거울 면 자리 (pivot이 value일 때, 월드) — 기본 0, 단위 length */
+      value?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 피벗 옮기기
+   *
+   * 피벗(노드 원점)을 옮긴다. 모양과 자식은 제자리에 있다. mode: center(가운데), bottom(바닥 가운데), corner(상자 모서리, corner 0~7), cursor(3D 커서), point(월드 점, 꼭짓점 붙이기에 씀)
+   *
+   * MCP 도구 `transform_pivot` · 묶음 transform
+   */
+  "transform.pivot": {
+    args: {
+      /** 모서리 번호(x·y·z 비트) — 0~7, 기본 0 */
+      corner?: number;
+      ids?: number[];
+      /** 어디로 */
+      mode: "center" | "bottom" | "corner" | "cursor" | "point";
+      /** 월드 점 — 3개 */
+      point?: [number, number, number];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 변형 기본값으로
+   *
+   * 위치·회전·크기를 기본값(0, 0, 1)으로 되돌린다. parts로 하나씩 고른다
+   *
+   * MCP 도구 `transform_reset` · 묶음 transform
+   */
+  "transform.reset": {
+    args: {
+      ids?: number[];
+      /** 되돌릴 것 — 기본 ["position","rotation","scale"] */
+      parts?: Array<"position" | "rotation" | "scale">;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 변형 바꾸기
+   *
+   * 노드마다 위치·회전(도)·크기를 준다 (준 칸만 바뀜). 기즈모 끌기와 G/R/S가 쓴다. 한 번 부른 것이 기록 하나
+   *
+   * MCP 도구 `transform_set` · 묶음 transform
+   */
+  "transform.set": {
+    args: {
+      items: {
+        /** 1~ */
+        id: number;
+        /** 3개 */
+        position?: [number, number, number];
+        /** 3개 */
+        rotation?: [number, number, number];
+        /** 3개 */
+        scale?: [number, number, number];
+      }[];
+      label?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * viewer.camera.get
+   *
+   * 뷰어 카메라 상태(방위각, 올려본 각, 거리, 바라보는 점, 화각)
+   *
+   * MCP 도구 `viewer_camera_get` · 묶음 viewer · 읽기만
+   */
+  "viewer.camera.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * viewer.camera.reset
+   *
+   * 뷰어 카메라를 처음 자리로
+   *
+   * MCP 도구 `viewer_camera_reset` · 묶음 viewer
+   */
+  "viewer.camera.reset": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * viewer.camera.set
+   *
+   * 뷰어 카메라를 바꾼다. 준 값만 바뀐다
+   *
+   * MCP 도구 `viewer_camera_set` · 묶음 viewer
+   */
+  "viewer.camera.set": {
+    args: {
+      /** 거리(m) — 5~3000 */
+      distance?: number;
+      /** 화각(도) — 10~120 */
+      fov?: number;
+      /** 올려본 각(도) — 2~89 */
+      pitch?: number;
+      /** 바라보는 점(m, 도시 기준) — 3개 */
+      target?: [number, number, number];
+      /** 방위각(도) */
+      yaw?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * viewer.stats
+   *
+   * 뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수)
+   *
+   * MCP 도구 `viewer_stats` · 묶음 viewer · 읽기만
+   */
+  "viewer.stats": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 셀 올리기
+   *
+   * 사람이 내린 셀을 다시 올린다 (반경 밖이면 스트리밍이 다시 내릴 수 있다). cells는 "x,z" 셀 열쇠
+   *
+   * MCP 도구 `world_cell_load` · 묶음 world
+   */
+  "world.cell.load": {
+    args: {
+      /** 셀 열쇠 */
+      cells: string[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 셀 내리기
+   *
+   * 셀을 내린다: 그 셀의 노드와 도시를 그리지도 고르지도 않는다 (씬 자료는 그대로). cells는 "x,z" 셀 열쇠
+   *
+   * MCP 도구 `world_cell_unload` · 묶음 world
+   */
+  "world.cell.unload": {
+    args: {
+      /** 셀 열쇠 */
+      cells: string[];
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 월드 셀
+   *
+   * 월드 셀 표(256 m): 상태 loaded·queued·unloaded, LOD(0 가까움·1 중간·2 멀리), 카메라에서의 거리, 도시·노드 폴리곤, 노드 수, 메모리(바이트), 예산 넘음, 사람이 내림, 일하는 셀. state로 거른다
+   *
+   * MCP 도구 `world_cells` · 묶음 world · 읽기만
+   */
+  "world.cells": {
+    args: {
+      /** 이 상태만 */
+      state?: "loaded" | "queued" | "unloaded";
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 일하는 셀만
+   *
+   * 일하는 셀만 올린다: cells("x,z")나 selection(고른 것이 든 셀). margin은 둘레 몇 셀을 더할지. 나머지 셀은 내려간다
+   *
+   * MCP 도구 `world_focus` · 묶음 world
+   */
+  "world.focus": {
+    args: {
+      /** 셀 열쇠 */
+      cells?: string[];
+      /** 둘레 셀 — 0~8, 기본 0 */
+      margin?: number;
+      /** 고른 것이 든 셀 — 기본 false */
+      selection?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 일하는 셀 풀기
+   *
+   * 일하는 셀을 풀어 카메라 둘레 반경 규칙으로 돌아간다
+   *
+   * MCP 도구 `world_focus_clear` · 묶음 world
+   */
+  "world.focus.clear": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 셀 합친 메시 만들기
+   *
+   * 멀리 보이는 셀의 합친 메시를 만든다: LOD 1은 셀의 도시와 메시 노드를 한데 모아 줄인 것(모으기 칸 cluster m), LOD 2는 2.5D 기둥 임포스터(grid×grid). cells가 비면 내용이 있는 모든 셀. 셀 내용이 바뀌면 낡음(stale)이 되어 원래 메시로 그린다
+   *
+   * MCP 도구 `world_hlod_build` · 묶음 world
+   */
+  "world.hlod.build": {
+    args: {
+      /** 셀 열쇠 */
+      cells?: string[];
+      /** LOD 1 모으기 칸(m) — 0.25~64 */
+      cluster?: number;
+      /** LOD 2 기둥 수(한 변) — 2~64 */
+      grid?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 셀 합친 메시 지우기
+   *
+   * 셀 합친 메시를 모두 지운다 (멀리 있는 셀도 원래 메시로 그린다)
+   *
+   * MCP 도구 `world_hlod_clear` · 묶음 world
+   */
+  "world.hlod.clear": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 원점
+   *
+   * 지금 원점(카메라가 든 셀)과 카메라 월드 좌표, 원점을 옮긴 횟수, 편집 원점에서 가장 먼 내용까지 거리와 float 정밀도(mm). 정밀도가 1mm보다 거칠면 precision_warn
+   *
+   * MCP 도구 `world_origin` · 묶음 world · 읽기만
+   */
+  "world.origin": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+}
+
+/** 명령 이름 */
+export type PrismCommandName = keyof PrismCommands;
+/** 명령 인자 */
+export type PrismArgs<K extends PrismCommandName> = PrismCommands[K]['args'];
+/** 명령 결과 (스키마에 x-result가 없으면 unknown) */
+export type PrismResult<K extends PrismCommandName> = PrismCommands[K]['result'];
+/** 엔진 API 판 (PRISM_ENGINE_API_VERSION) */
+export declare const PRISM_ENGINE_API: 2;

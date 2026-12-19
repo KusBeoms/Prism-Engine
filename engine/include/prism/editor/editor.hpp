@@ -16,6 +16,7 @@
 //   x-irreversible  "이유" — 돌리기 전에 알리고 confirm: true를 받는다
 //   x-human-only    true면 MCP에서 부를 수 없다 (MCP 설정, 승인 같은 것)
 //   x-group         팔레트·도움말의 묶음 이름
+//   x-result        결과의 JSON Schema (문서와 TS 결과 타입이 된다, tools/gen-api.mjs)
 #pragma once
 
 #include <array>
@@ -430,5 +431,8 @@ private:
 // 명령 하나의 사람용 도움말(마크다운)과 전체 문서. 에디터 도움말과 MCP 도구 문서가 같은 글을 쓴다.
 std::string command_help_markdown(const Editor& editor, const CommandMeta& meta);
 std::string commands_markdown(const Editor& editor, std::string_view plugin = {}, const std::vector<std::string>& groups = {});
+/// 기계가 읽는 공개 API 정의: 모든 명령의 이름·MCP 도구 이름·설명·묶음·입력 스키마(그리고 있으면 x-result 결과 스키마).
+/// {"format":1,"engine_api":N,"commands":[...]} 이름순. tools/gen-api.mjs가 이것으로 docs/api와 TS 타입(.d.ts)을 만든다.
+std::string commands_api_json(const Editor& editor);
 
 }  // namespace prism::editor

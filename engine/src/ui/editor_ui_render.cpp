@@ -47,7 +47,7 @@ void EditorUi::draw_render() {
     if (k == "clouds" || k.rfind("cloud_", 0) == 0) return 2;
     if (k == "fog" || k.rfind("fog_", 0) == 0) return 3;
     if (k == "vignette" || k.rfind("grade_", 0) == 0) return 4;
-    if (k == "raytracing" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
+    if (k == "mode" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
     return 0;
   };
   static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱"};

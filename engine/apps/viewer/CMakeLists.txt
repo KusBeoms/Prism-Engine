@@ -49,6 +49,11 @@ if(PRISM_BUILD_TESTS)
   add_test(NAME prism_viewer_command_tests COMMAND prism_viewer_command_tests)
 endif()
 
+# 공개 API 정의 찍기 (docs/api/, TS 타입의 원본). tools/gen-api.mjs가 부른다.
+add_executable(prism_api_dump api_dump.cpp)
+target_link_libraries(prism_api_dump PRIVATE prism_viewer_core prism_warnings)
+prism_link_plugins(prism_api_dump)
+
 # 창 없이 도시와 에디터 화면을 겹쳐 그리는 검사. SDL3 없이도 늘 빌드한다.
 add_executable(prism_editor_check editor_check.cpp)
 target_link_libraries(prism_editor_check PRIVATE prism_viewer_core prism_warnings)

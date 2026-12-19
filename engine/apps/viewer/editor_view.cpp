@@ -524,7 +524,7 @@ void EditorView::draw_material_preview() {
   in.look.fog = false;  // 미리보기 공은 안개 없이
   in.look.clouds = false;
   in.look.vignette = 0;  // 작은 공에 가장자리 어둡게는 안 맞는다
-  in.look.raytracing = false;  // 미리보기 공은 장면 BVH에 없다
+  in.look.mode = gfx::RenderMode::Raster;  // 미리보기 공은 장면 BVH에 없다
   in.sky_image = sky_image();
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;

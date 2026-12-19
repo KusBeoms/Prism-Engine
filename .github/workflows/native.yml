@@ -75,6 +75,9 @@ jobs:
           PRISM_REQUIRE_GPU: '1'
           PRISM_REQUIRE_WINDOW: '1'
           SDL_VIDEO_DRIVER: offscreen
+      - name: API 문서가 명령 정의와 맞는지 (docs/api, engine/bindings/ts)
+        if: matrix.name == 'clang'
+        run: node tools/gen-api.mjs --check --dump build/native/engine/apps/viewer/prism_api_dump
       - if: always()
         uses: actions/upload-artifact@v4
         with:

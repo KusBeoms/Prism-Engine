@@ -1565,6 +1565,32 @@ std::string command_help_markdown(const Editor& editor, const CommandMeta& m) {
   return s;
 }
 
+std::string commands_api_json(const Editor& editor) {
+  auto all = editor.commands();
+  std::sort(all.begin(), all.end(), [](const CommandMeta& a, const CommandMeta& b) { return a.name < b.name; });
+  Json list = Json::array();
+  for (const CommandMeta& m : all) {
+    Json c = Json::object();
+    c.set("name", m.name);
+    c.set("tool", Commands::tool_name(m.name));
+    c.set("title", m.title);
+    c.set("description", m.description);
+    c.set("group", m.group);
+    c.set("plugin", m.plugin);
+    c.set("readonly", m.readonly);
+    c.set("history", m.history);
+    c.set("human_only", m.human_only);
+    if (!m.irreversible.empty()) c.set("irreversible", m.irreversible);
+    c.set("schema", m.schema);
+    list.push(std::move(c));
+  }
+  Json r = Json::object();
+  r.set("format", 1.0);
+  r.set("engine_api", double(PRISM_ENGINE_API_VERSION));
+  r.set("commands", std::move(list));
+  return r.canonical();
+}
+
 std::string commands_markdown(const Editor& editor, std::string_view plugin, const std::vector<std::string>& groups) {
   auto all = editor.commands();
   std::stable_sort(all.begin(), all.end(), [](const CommandMeta& a, const CommandMeta& b) {
