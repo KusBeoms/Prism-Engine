@@ -201,6 +201,7 @@ Json Scene::to_json() const {
   if (layers_.size()) j.set("layers", layers_);
   if (city_.is_obj()) j.set("city", city_);
   if (render_.is_obj()) j.set("render", render_);
+  if (audio_.is_obj()) j.set("audio", audio_);
   return j;
 }
 
@@ -214,6 +215,7 @@ Scene Scene::from_json(const Json& j) {
   if (j["layers"].is_arr()) s.layers_ = j["layers"];
   if (j["city"].is_obj()) s.city_ = j["city"];
   if (j["render"].is_obj()) s.render_ = j["render"];
+  if (j["audio"].is_obj()) s.audio_ = j["audio"];
   return s;
 }
 
