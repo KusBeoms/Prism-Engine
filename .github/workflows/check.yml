@@ -39,6 +39,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: 사람·AI 빈 곳 검사 (모든 바꾸는 명령에 두 에디터의 자리가 있는지, 읽는 명령에 x-readonly가 있는지)
+        run: node tools/check-ui-coverage.mjs
   browser:
     runs-on: ubuntu-latest
     steps:

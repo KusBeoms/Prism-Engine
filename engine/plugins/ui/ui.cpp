@@ -235,19 +235,19 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
   u->t_state = host->topic_id(host->host, "ui.state");
   const std::string R = list_result();
   const std::string s_list = R"J({"type":"object","title":"2D 화면 목록","x-readonly":true,"x-group":"ui","x-panel":"2D 화면","additionalProperties":false,"properties":{},)J" + R + "}";
-  const std::string s_add = std::string(R"J({"type":"object","title":"2D 화면 만들기","x-group":"ui",)J") + kUndo +
+  const std::string s_add = std::string(R"J({"type":"object","title":"2D 화면 만들기","x-group":"ui","x-panel":"2D 화면 만들기",)J") + kUndo +
                             R"J(,"additionalProperties":false,"required":["name"],"properties":{)J" + kName +
                             R"J(,"entry":{"type":"string","title":"진입 파일","maxLength":200,"default":"index.html","description":"화면 폴더 안 상대 경로"},"visible":{"type":"boolean","title":"바로 보이기","default":true}},)J" + R + "}";
-  const std::string s_remove = std::string(R"J({"type":"object","title":"2D 화면 빼기","x-group":"ui",)J") + kUndo +
+  const std::string s_remove = std::string(R"J({"type":"object","title":"2D 화면 빼기","x-group":"ui","x-panel":"2D 화면 빼기",)J") + kUndo +
                                R"J(,"additionalProperties":false,"required":["name"],"properties":{)J" + kName + "}," + R + "}";
-  const std::string s_show = std::string(R"J({"type":"object","title":"2D 화면 보이기·숨기기","x-group":"ui",)J") + kUndo +
+  const std::string s_show = std::string(R"J({"type":"object","title":"2D 화면 보이기·숨기기","x-group":"ui","x-panel":"2D 화면 보이기",)J") + kUndo +
                              R"J(,"additionalProperties":false,"required":["name"],"properties":{)J" + kName +
                              R"J(,"visible":{"type":"boolean","title":"보이기","default":true}},)J" + R + "}";
   const std::string s_get = R"J({"type":"object","title":"2D 화면 표 읽기","x-readonly":true,"x-group":"ui","additionalProperties":false,"properties":{},)J" + R + "}";
-  const std::string s_put = std::string(R"J({"type":"object","title":"2D 화면 표 쓰기","x-history":false,"x-group":"ui","additionalProperties":false,"required":["screens"],"properties":{"screens":{"type":"array","title":"화면","items":)J") +
+  const std::string s_put = std::string(R"J({"type":"object","title":"2D 화면 표 쓰기","x-history":false,"x-group":"ui","x-ui":"none","x-ui-why":"되돌리기 기록이 부르는 날것 쓰기 (사람은 만들기·빼기·보이기를 쓴다)","additionalProperties":false,"required":["screens"],"properties":{"screens":{"type":"array","title":"화면","items":)J") +
                             kScreenItem + "}}," + R + "}";
   const std::string s_sset =
-      R"J({"type":"object","title":"게임 상태 값 넣기","x-history":false,"x-group":"ui","additionalProperties":false,"required":["key"],"properties":{"key":{"type":"string","title":"키","minLength":1,"maxLength":64},"value":{"title":"값","description":"아무 JSON 값 (점수, 체력, 문구 등)"}},"x-result":{"type":"object","additionalProperties":false,"required":["key"],"properties":{"key":{"type":"string"},"value":{}}}})J";
+      R"J({"type":"object","title":"게임 상태 값 넣기","x-history":false,"x-group":"ui","x-panel":"게임 상태 값","additionalProperties":false,"required":["key"],"properties":{"key":{"type":"string","title":"키","minLength":1,"maxLength":64},"value":{"title":"값","description":"아무 JSON 값 (점수, 체력, 문구 등)"}},"x-result":{"type":"object","additionalProperties":false,"required":["key"],"properties":{"key":{"type":"string"},"value":{}}}})J";
   const std::string s_sget =
       R"J({"type":"object","title":"게임 상태 값 읽기","x-readonly":true,"x-group":"ui","additionalProperties":false,"properties":{"key":{"type":"string","title":"키 (비우면 전부)","maxLength":64}},"x-result":{"type":"object","properties":{"key":{"type":"string","title":"키"},"value":{"title":"값"},"values":{"type":"object","title":"값 전부"}}}})J";
   const PrismCommandDesc cmds[] = {

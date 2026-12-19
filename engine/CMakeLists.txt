@@ -165,7 +165,9 @@ prism_add_shaders(prism_shaders SHADERS
   shadow=shaders/shadow.wgsl
   sky=shaders/sky.wgsl
   fog=shaders/fog.wgsl
-  post=shaders/post.wgsl)
+  post=shaders/post.wgsl
+  compute_check=shaders/compute_check.wgsl
+  compute_draw=shaders/compute_draw.wgsl)
 
 # 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.
 include(PrismImGui)
@@ -206,6 +208,7 @@ set(PRISM_ENGINE_PLUGINS prism_plugin_ui)  # 대상 이름 prism_ui는 ImGui 화
 
 add_subdirectory(apps/common)
 add_subdirectory(apps/triangle)
+add_subdirectory(apps/compute)
 add_subdirectory(apps/scene)
 add_subdirectory(apps/ui_check)
 add_subdirectory(apps/viewer)

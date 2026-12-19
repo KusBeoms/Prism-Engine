@@ -82,7 +82,7 @@ void Editor::Impl::register_material_commands() {
         return ok(std::move(r));
       });
   def("material.restore", "재질 값을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). 준 재질만 바꾼다",
-      R"J({"type":"object","title":"재질 상태 쓰기","x-history":false,"x-group":"material","additionalProperties":false,
+      R"J({"type":"object","title":"재질 상태 쓰기","x-ui":"none","x-ui-why":"되돌리기 기록이 쓰는 날것 명령","x-history":false,"x-group":"material","additionalProperties":false,
           "required":["materials"],"properties":{"materials":{"type":"object"}}})J",
       [save](const Json& a) -> Out {
         for (auto& [id, j] : a["materials"].obj()) {

@@ -1026,7 +1026,7 @@ MCP 도구 `inspector_get` · 읽기만
 
 ### `kernel.commands` — kernel.commands
 
-MCP 도구 `kernel_commands`
+MCP 도구 `kernel_commands` · 읽기만
 
 등록된 명령 목록(이름, MCP 도구 이름, 설명, 플러그인, 입력 스키마)
 
@@ -1034,7 +1034,7 @@ MCP 도구 `kernel_commands`
 
 ### `kernel.plugins` — kernel.plugins
 
-MCP 도구 `kernel_plugins`
+MCP 도구 `kernel_plugins` · 읽기만
 
 올라온 플러그인 목록(이름, 버전, 출처, 활성)
 
