@@ -267,6 +267,8 @@ public:
     uint64_t rt_triangles = 0, rt_instances = 0, rt_meshes = 0, rt_bytes = 0;
     double rt_build_ms = 0;
     uint64_t path_samples = 0;
+    bool pixel_gi = false;  // 픽셀 GI (C6b)
+    uint64_t gi_width = 0, gi_height = 0;
   };
   ViewStats& view() { return view_; }
   const ViewStats& view() const { return view_; }

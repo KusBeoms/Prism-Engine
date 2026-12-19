@@ -235,7 +235,7 @@ struct Frame {
   probe1: vec4<f32>,  // xyz 축마다 프로브 수, w 세기
   probe2: vec4<f32>,  // xyz 프로브 간격(m), w 법선 쪽으로 미는 거리(m)
   rt0: vec4<f32>,     // 레이트레이싱 (C6): x 켬 비트(1 그림자, 2 반사, 4 가림), y 반사 거리(m), z 해 원반 반각(rad), w 프레임 번호
-  rt1: vec4<f32>,     // x 가림 반지름(m), y 가림 광선 수, z 반사하는 거칠기 한계, w 0
+  rt1: vec4<f32>,     // x 가림 반지름(m), y 가림 광선 수, z 반사하는 거칠기 한계, w 픽셀 GI 해상도 배율 (켬 비트 8)
   cascades: array<mat4x4<f32>, 4>,
   lights: array<Light, 128>,
 }
@@ -438,7 +438,33 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
   let flags = u32(frame.rt0.x + 0.5);
   let seed = frame.rt0.w;
   let o = p + n * rt_bias(p);
-  if ((flags & 4u) != 0u) {
+  // 픽셀 GI (C6b, 켬 비트 8): 화소마다 광선으로 구한 조도 (그림자 칸에 묶인 반 해상도 그림, a = 거리).
+  // 이 조각과 거리가 맞는 이웃만 섞고, 맞는 것이 없으면 프로브·하늘 조도를 그대로 쓴다.
+  var gi_used = false;
+  if ((flags & 8u) != 0u) {
+    let dist = length(p);
+    let size = vec2<i32>(textureDimensions(shadow_map));
+    let c = vec2<i32>(frag * frame.rt1.w);
+    var gsum = vec3<f32>(0.0);
+    var gw = 0.0;
+    for (var i = 0; i < 5; i = i + 1) {
+      let off = select(select(select(select(vec2<i32>(0, 0), vec2<i32>(1, 0), i == 1), vec2<i32>(-1, 0), i == 2),
+                              vec2<i32>(0, 1), i == 3), vec2<i32>(0, -1), i == 4);
+      let g = textureLoad(shadow_map, clamp(c + off, vec2<i32>(0), size - 1), 0);
+      let w = select(0.0, select(0.5, 1.0, i == 0), g.w > 0.0 && abs(g.w - dist) < 0.04 * dist + 0.1);
+      gsum += g.rgb * w;
+      gw += w;
+    }
+    if (gw > 0.0) {
+      let e = gsum / gw;
+      let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+      let occ = clamp(dot(e, lw) / max(dot(irr_in, lw), 1e-4), 0.0, 1.0);
+      out.irr = e;
+      out.spec = out.spec * mix(1.0, occ, 0.8);
+      gi_used = true;
+    }
+  }
+  if ((flags & 4u) != 0u && !gi_used) {  // 픽셀 GI가 있으면 가림 광선은 쏘지 않는다 (하늘 가림을 이미 담았다)
     let rays = clamp(u32(frame.rt1.y + 0.5), 1u, 16u);
     var open = 0.0;
     for (var i = 0u; i < rays; i = i + 1u) {

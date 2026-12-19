@@ -5,8 +5,14 @@
 //   fs_path    경로 추적 레퍼런스 (정답 비교용): 화소마다 경로 하나를 쏘아 지난 결과와 평균낸다 (카메라·빛이 그대로면 쌓인다).
 //              재질은 Lambert(바탕색 × (1 − 금속도))만 보고, 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
 //   fs_resolve 쌓은 경로 추적 결과를 HDR 장면에 쓴다 (하늘에 닿은 화소는 버려 하늘 패스 그림을 남긴다).
+//   픽셀 GI (C6b): 화소마다 간접광을 광선으로 구한다 (반 해상도, 경로 추적의 첫 튕김과 같은 식)
+//   fs_gi_gbuf     첫 닿음의 법선·거리 (광선으로, 래스터 G-버퍼 없이)
+//   fs_gi_trace    그 자리에서 코사인 방향 광선 하나: 하늘이면 하늘 휘도, 닿으면 그 자리 빛(해 + 두 번째 튕김은 프로브 캐시)
+//   fs_gi_temporal 지난 프레임 자리로 되짚어 쌓는다 (거리가 다르면 새로)
+//   fs_gi_filter   à-trous 공간 필터 (법선·거리로 가장자리를 지킨다)
 // 입력: binding(0) RtPass(동적 오프셋), binding(1) 환경 텍스처(pbr.wgsl과 같음), binding(2) 샘플러,
-//       binding(3) 프로브 조도 SH (pbr.wgsl의 probe_map과 같음), binding(4) 지난 경로 추적 결과(RGBA16F),
+//       binding(3) 프로브 조도 SH (pbr.wgsl의 probe_map과 같음), binding(4) 지난 경로 추적 결과(RGBA16F) 또는 GI 입력,
+//       binding(5)·(6) GI 입력 (지난 쌓음, G-버퍼),
 //       binding(8) 프레임 유니폼(FrameLightBlock), binding(9~11) BVH.
 // 출력: fs_probe 휘도(rgb), fs_path 평균 휘도(rgb) + 첫 닿음 거리(a, 하늘은 0), fs_resolve 휘도 + 거리.
 
@@ -26,6 +32,8 @@ struct RtPass {
 @group(0) @binding(2) var lin: sampler;
 @group(0) @binding(3) var probe_map: texture_2d<f32>;
 @group(0) @binding(4) var accum: texture_2d<f32>;
+@group(0) @binding(5) var tex_b: texture_2d<f32>;
+@group(0) @binding(6) var tex_c: texture_2d<f32>;
 
 const PI: f32 = 3.14159265359;
 const ENV_SIZE: f32 = 32.0;
@@ -223,6 +231,102 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   // 처음이거나 앞 화소가 하늘이었으면 새로 시작 (지난 그림은 비었거나 쓰레기일 수 있어 섞지 않는다)
   if (n < 0.5 || !(prev.a > 0.0)) { return vec4<f32>(radiance, first); }
   return vec4<f32>(mix(prev.rgb, radiance, 1.0 / (n + 1.0)), first);
+}
+
+
+// ── 픽셀 GI (C6b) ──
+// 화소(쓰는 자리 기준) 가운데로 가는 카메라 상대 방향
+fn pixel_dir(local: vec2<f32>) -> vec3<f32> {
+  let ndc = vec2<f32>((floor(local.x) + 0.5) / u.rect.z * 2.0 - 1.0, 1.0 - (floor(local.y) + 0.5) / u.rect.w * 2.0);
+  let far = u.inv_view_proj * vec4<f32>(ndc, 0.5, 1.0);
+  return normalize(far.xyz / far.w);
+}
+
+@fragment
+fn fs_gi_gbuf(in: VsOut) -> @location(0) vec4<f32> {
+  let d = pixel_dir(in.position.xy - u.rect.xy);
+  let h = rt_trace(vec3<f32>(0.0), d, 1e6, false);
+  if (!h.hit) { return vec4<f32>(0.0); }
+  return vec4<f32>(h.n, h.t);
+}
+
+// 조도 E 하나 (코사인 가중 표본이라 E ≈ π·L). a는 첫 닿음 거리
+@fragment
+fn fs_gi_trace(in: VsOut) -> @location(0) vec4<f32> {
+  let local = in.position.xy - u.rect.xy;
+  let g = textureLoad(accum, vec2<i32>(local), 0);
+  if (g.w <= 0.0) { return vec4<f32>(0.0); }
+  let pix = vec2<u32>(local);
+  var rng: Rng;
+  rng.s = pcg(pix.x + pcg(pix.y + pcg(u32(u.params.z) + 911u)));
+  let p = pixel_dir(local) * g.w;
+  let n = normalize(g.xyz);
+  let o = p + n * rt_bias(p);
+  let d = rt_cosine(n, vec2<f32>(rnd(&rng), rnd(&rng)));
+  let h = rt_trace(o, d, 1e6, false);
+  var l = vec3<f32>(0.0);
+  if (!h.hit) {
+    l = env_radiance(d, 0.6) * u.env.rgb;  // 조금 흐린 하늘 (표본 하나의 잡티를 줄인다)
+  } else {
+    let q = o + d * h.t;
+    l = rt_shade_hit(q, h, u.sun_dir.xyz, u.sun_color.rgb, bounce_irradiance(q, h.n));
+  }
+  return vec4<f32>(l * PI, g.w);
+}
+
+// 지난 프레임 자리로 되짚어 쌓는다: faces[0..3] 지난 view_proj 열, faces[4].xyz 지난 눈 → 이 눈 (eye - prev_eye)
+@fragment
+fn fs_gi_temporal(in: VsOut) -> @location(0) vec4<f32> {
+  let local = in.position.xy - u.rect.xy;
+  let raw = textureLoad(accum, vec2<i32>(local), 0);
+  if (raw.w <= 0.0) { return vec4<f32>(0.0); }
+  let p = pixel_dir(local) * raw.w;
+  let prev_rel = p + u.faces[4].xyz;
+  let pvp = mat4x4<f32>(u.faces[0], u.faces[1], u.faces[2], u.faces[3]);
+  let c = pvp * vec4<f32>(prev_rel, 1.0);
+  var n = 1.0;
+  var col = raw.rgb;
+  if (c.w > 1e-4 && u.params.w > 0.5) {
+    let ndc = c.xy / c.w;
+    let pp = vec2<f32>((ndc.x * 0.5 + 0.5) * u.rect.z, (0.5 - ndc.y * 0.5) * u.rect.w);
+    if (all(pp >= vec2<f32>(0.0)) && all(pp < u.rect.zw)) {
+      let ip = vec2<i32>(pp);
+      let pg = textureLoad(tex_c, ip, 0);  // 지난 G-버퍼
+      let want = length(prev_rel);
+      if (pg.w > 0.0 && abs(pg.w - want) < 0.03 * want + 0.05) {
+        let hist = textureLoad(tex_b, ip, 0);
+        n = min(hist.w + 1.0, u.params.x);
+        col = mix(hist.rgb, raw.rgb, 1.0 / n);
+      }
+    }
+  }
+  return vec4<f32>(col, n);
+}
+
+// à-trous 5×5 (B3 무게), 간격 params.y. 법선·거리가 다른 이웃은 섞지 않는다. 출력 a는 거리 (마지막 단계에서 쓰기 위해)
+@fragment
+fn fs_gi_filter(in: VsOut) -> @location(0) vec4<f32> {
+  let ip = vec2<i32>(in.position.xy - u.rect.xy);
+  let g0 = textureLoad(tex_c, ip, 0);  // 이 프레임 G-버퍼
+  if (g0.w <= 0.0) { return vec4<f32>(0.0); }
+  let size = vec2<i32>(u.rect.zw);
+  let step = i32(u.params.y);
+  var k = array<f32, 3>(0.375, 0.25, 0.0625);
+  var sum = vec3<f32>(0.0);
+  var wsum = 0.0;
+  for (var dy = -2; dy <= 2; dy = dy + 1) {
+    for (var dx = -2; dx <= 2; dx = dx + 1) {
+      let q = clamp(ip + vec2<i32>(dx, dy) * step, vec2<i32>(0), size - 1);
+      let g = textureLoad(tex_c, q, 0);
+      if (g.w <= 0.0) { continue; }
+      let wn = pow(max(dot(g.xyz, g0.xyz), 0.0), 32.0);
+      let wd = exp(-abs(g.w - g0.w) / (0.02 * g0.w + 0.05));
+      let w = k[abs(dx)] * k[abs(dy)] * wn * wd;
+      sum += textureLoad(accum, q, 0).rgb * w;
+      wsum += w;
+    }
+  }
+  return vec4<f32>(sum / max(wsum, 1e-6), g0.w);
 }
 
 @fragment

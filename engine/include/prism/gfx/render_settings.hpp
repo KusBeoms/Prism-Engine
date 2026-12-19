@@ -92,6 +92,11 @@ struct RenderSettings {
   double rt_ao_radius = 2;              // m
   int rt_ao_rays = 2;                   // 화소마다 광선 수 (1..16)
   bool rt_gi = true;                    // 프로브 GI를 광선으로 굽는다 (여러 번 튕김, 해가 움직이면 다시)
+  // 픽셀 GI (C6b): 화소마다 간접광 광선 하나 (하늘 가림·첫 튕김, 두 번째 튕김부터는 프로브 캐시) + 시간·공간 잡티 제거.
+  // 켜면 해 그림자도 광선으로 한다 (그림자 지도 칸에 GI 그림을 묶는다)
+  bool rt_pixel_gi = true;
+  double rt_gi_resolution = 0.5;        // 장면 해상도 대비 (0.25..1)
+  int rt_gi_history = 32;               // 시간으로 쌓는 프레임 수 상한 (1..128)
   bool path_trace = false;              // 경로 추적 레퍼런스 (정답 비교용): 카메라가 멈춰 있으면 표본이 쌓인다
   int path_bounces = 3;                 // 1..8
   bool operator==(const RenderSettings&) const = default;

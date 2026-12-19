@@ -100,6 +100,9 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rt_ao_radius", s.rt_ao_radius);
   j.set("rt_ao_rays", double(s.rt_ao_rays));
   j.set("rt_gi", s.rt_gi);
+  j.set("rt_pixel_gi", s.rt_pixel_gi);
+  j.set("rt_gi_resolution", s.rt_gi_resolution);
+  j.set("rt_gi_history", double(s.rt_gi_history));
   j.set("path_trace", s.path_trace);
   j.set("path_bounces", double(s.path_bounces));
   return j;
@@ -176,6 +179,9 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rt_ao_radius = std::clamp(j.num("rt_ao_radius", s.rt_ao_radius), 0.05, 100.0);
   s.rt_ao_rays = std::clamp(int(j.num("rt_ao_rays", s.rt_ao_rays)), 1, 16);
   s.rt_gi = j.flag("rt_gi", s.rt_gi);
+  s.rt_pixel_gi = j.flag("rt_pixel_gi", s.rt_pixel_gi);
+  s.rt_gi_resolution = std::clamp(j.num("rt_gi_resolution", s.rt_gi_resolution), 0.25, 1.0);
+  s.rt_gi_history = std::clamp(int(j.num("rt_gi_history", s.rt_gi_history)), 1, 128);
   s.path_trace = j.flag("path_trace", s.path_trace);
   s.path_bounces = std::clamp(int(j.num("path_bounces", s.path_bounces)), 1, 8);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
@@ -268,6 +274,9 @@ constexpr const char* kSettingsProps = R"J(
   "rt_ao_radius":{"type":"number","minimum":0.05,"maximum":100,"title":"가림 반지름(m)","x-unit":"length"},
   "rt_ao_rays":{"type":"integer","minimum":1,"maximum":16,"title":"가림 광선 수 (화소마다)"},
   "rt_gi":{"type":"boolean","title":"프로브 GI를 광선으로 굽기 (여러 번 튕김)"},
+  "rt_pixel_gi":{"type":"boolean","title":"픽셀마다 간접광 광선 (하늘 가림·튕긴 빛, 잡티 제거)"},
+  "rt_gi_resolution":{"type":"number","minimum":0.25,"maximum":1,"title":"픽셀 GI 해상도 (장면 대비)"},
+  "rt_gi_history":{"type":"integer","minimum":1,"maximum":128,"title":"픽셀 GI 시간 쌓기 프레임 수"},
   "path_trace":{"type":"boolean","title":"경로 추적 레퍼런스 (정답 비교용, 멈추면 쌓임)"},
   "path_bounces":{"type":"integer","minimum":1,"maximum":8,"title":"경로 추적 튕김 수"})J";
 
@@ -503,6 +512,9 @@ void Editor::Impl::register_render_commands() {
           rt.set("bytes", double(v.rt_bytes));
           rt.set("build_ms", r3(v.rt_build_ms));
           rt.set("path_samples", double(v.path_samples));
+          rt.set("pixel_gi", v.pixel_gi);
+          rt.set("gi_width", double(v.gi_width));
+          rt.set("gi_height", double(v.gi_height));
           rt.set("method", "software BVH (WGSL, Vulkan·WebGPU)");
           r.set("rt", std::move(rt));
         }
