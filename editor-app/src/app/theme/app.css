@@ -134,3 +134,30 @@ textarea.pr-input { height: auto; resize: vertical; }
 .pr-rename { font: inherit; width: 100%; height: var(--pr-row-h); box-sizing: border-box; background: var(--pr-field);
   color: var(--pr-label); border: 1px solid var(--pr-focus); padding: 0 2px; }
 .pr-row { padding-left: 6px; }
+
+/* 명령 찾기 */
+.pr-palette { position: fixed; z-index: 200; left: 50%; top: 64px; transform: translateX(-50%); width: min(560px, 90vw);
+  background: var(--pr-window); border: 1px solid var(--pr-border); box-shadow: 0 8px 24px #000a; padding: var(--pr-gap); }
+.pr-palette-input { width: 100%; height: 24px; }
+.pr-palette-list { max-height: 50vh; overflow: auto; margin-top: var(--pr-gap); }
+.pr-palette-row { gap: 8px; height: calc(var(--pr-row-h) + 4px); }
+.pr-palette-row kbd { font: inherit; color: var(--pr-text-dim); }
+.pr-palette-row:hover { background: var(--pr-row-selected); }
+.pr-palette-row[aria-selected="true"] { background: var(--pr-row-selected-focus); }
+.pr-palette-form { display: grid; gap: var(--pr-gap); }
+.prism-form { display: grid; gap: 2px; padding: 4px 6px; }
+.prism-row { display: grid; grid-template-columns: var(--pr-label-width) 1fr; gap: var(--pr-gap); align-items: center; }
+.prism-row input, .prism-row select, .prism-row textarea { font: inherit; color: var(--pr-label); background: var(--pr-field);
+  border: 1px solid var(--pr-border); border-radius: var(--pr-radius); min-width: 0; }
+
+/* 에셋 브라우저: 왼쪽 폴더, 오른쪽 타일 */
+.pr-asset-body { display: grid; grid-template-columns: minmax(120px, 22%) 1fr; }
+.pr-asset-folders { overflow: auto; border-right: 1px solid var(--pr-app-bar); }
+.pr-asset-grid { --pr-tile: 72px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--pr-tile), 1fr));
+  gap: var(--pr-gap); padding: var(--pr-gap); align-content: start; outline: none; }
+.pr-asset-tile { display: grid; gap: 2px; justify-items: center; padding: 2px; border-radius: var(--pr-radius); }
+.pr-asset-tile[aria-selected="true"] { background: var(--pr-row-selected); }
+.pr-asset-grid:focus .pr-asset-tile[aria-selected="true"] { background: var(--pr-row-selected-focus); }
+.pr-asset-thumb { width: calc(var(--pr-tile) - 16px); aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--pr-radius);
+  background: var(--pr-field); color: var(--pr-text-dim); font-size: calc(var(--pr-tile) / 3); }
+.pr-asset-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -209,13 +209,26 @@ export function outlinerPanel(ctx: PanelContext): PanelDef {
         e.dataTransfer.effectAllowed = 'move';
       });
       body.addEventListener('dragover', (e) => {
-        if (!e.dataTransfer?.types.includes('application/x-prism-nodes')) return;
+        const types = e.dataTransfer?.types ?? [];
+        if (!types.includes('application/x-prism-nodes') && !types.includes('application/x-prism-asset')) return;
         e.preventDefault();
         body.querySelectorAll('.drop').forEach((d) => d.classList.remove('drop'));
         rowOf(e.target)?.classList.add('drop');
       });
       body.addEventListener('dragleave', () => body.querySelectorAll('.drop').forEach((d) => d.classList.remove('drop')));
       body.addEventListener('drop', (e) => {
+        // 에셋 브라우저에서 온 것: 재질은 그 노드에 입히고, 메시·프리팹은 그 노드 아래(빈 곳이면 맨 위)에 놓는다
+        const asset = e.dataTransfer?.getData('application/x-prism-asset');
+        if (asset) {
+          e.preventDefault();
+          body.querySelectorAll('.drop').forEach((d) => d.classList.remove('drop'));
+          const t = rowOf(e.target);
+          const id = t ? Number(t.dataset.id) : 0;
+          if (e.dataTransfer?.getData('application/x-prism-asset-kind') === 'material') {
+            if (id) call('material.assign', {ids: [id], material: asset});
+          } else call('asset.place', {id: asset, ...(id ? {parent: id} : {})});
+          return;
+        }
         const data = e.dataTransfer?.getData('application/x-prism-nodes');
         body.querySelectorAll('.drop').forEach((d) => d.classList.remove('drop'));
         if (!data) return;

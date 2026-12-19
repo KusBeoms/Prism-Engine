@@ -16,4 +16,5 @@ contextBridge.exposeInMainWorld('prismHost', {
   onMenu: (fn: (action: string) => void) => ipcRenderer.on('menu', (_e, action: string) => fn(action)),
   setTitle: (title: string) => ipcRenderer.send('window:title', title),
   mcp: {port: Number(mcpPort) || 7357, token: mcpToken.join(':')},
+  mcpReachable: () => ipcRenderer.invoke('mcp:reachable'),
 });

@@ -1,4 +1,4 @@
-// 작은 창들: 3D 뷰, 플레이 뷰(자리), 에셋(자리), 기록·알림, 되돌리기 기록.
+// 작은 창들: 3D 뷰, 플레이 뷰(자리), 기록·알림, 되돌리기 기록.
 // 아웃라이너는 outliner.ts, 인스펙터는 inspector.ts.
 import type {PanelDef} from '../dock.js';
 import {h, panelFrame, subscribe, type PanelContext} from './common.js';
@@ -12,6 +12,15 @@ export function scenePanel(ctx: PanelContext, canvas: HTMLCanvasElement, message
       canvas.addEventListener('contextmenu', (e) => e.preventDefault());
       // 뷰를 누르면 키가 엔진으로 간다(엔진은 캔버스 포커스일 때만 키를 받는다)
       canvas.addEventListener('pointerdown', () => canvas.focus());
+      // 에셋 브라우저의 메시·프리팹을 3D 뷰에 놓기
+      canvas.addEventListener('dragover', (e) => {if (e.dataTransfer?.types.includes('application/x-prism-asset')) e.preventDefault();});
+      canvas.addEventListener('drop', (e) => {
+        const id = e.dataTransfer?.getData('application/x-prism-asset');
+        if (!id || e.dataTransfer?.getData('application/x-prism-asset-kind') === 'material') return;
+        e.preventDefault();
+        const r = ctx.engine()?.tryCall('asset.place', {id});
+        if (r && !r.ok) console.warn(`asset.place: ${r.error}`);
+      });
       void ctx;
       return {element: root};
     },
@@ -25,13 +34,6 @@ export function playPanel(): PanelDef {
   };
 }
 
-export function projectPanel(): PanelDef {
-  return {
-    component: 'project', title: '에셋',
-    create: () => ({element: h('div', {class: 'pr-empty'}, '에셋 브라우저는 다음 단계에서 붙입니다.')}),
-  };
-}
-
 export function consolePanel(ctx: PanelContext): PanelDef {
   return {
     component: 'console', title: '기록·알림',
@@ -42,9 +44,19 @@ export function consolePanel(ctx: PanelContext): PanelDef {
         if (!engine) return;
         const r = engine.tryCall('log.list', {limit: 200});
         if (!r.ok) return;
-        const entries = (r.result as {entries: {seq: number; level: string; message: string; source: string}[]}).entries;
-        body.replaceChildren(...entries.map((e) => h('div', {class: 'pr-row'},
-          h('span', {class: e.level}, `${e.level === 'info' ? '·' : e.level === 'warn' ? '!' : '×'} ${e.message}`))));
+        const entries = (r.result as {entries: {seq: number; level: string; message: string; source: string; node?: number; scene?: string}[]}).entries;
+        body.replaceChildren(...entries.map((e) => {
+          const row = h('div', {class: 'pr-row'},
+            h('span', {class: e.level}, `${e.level === 'info' ? '·' : e.level === 'warn' ? '!' : '×'} ${e.message}`));
+          row.title = e.source;
+          // 원인 노드가 있는 알림은 누르면 그 노드를 고른다(다른 씬이면 그 씬을 연다)
+          if (e.node) row.addEventListener('click', () => {
+            const engine = ctx.engine();
+            if (e.scene) engine?.tryCall('scene.open', {name: e.scene});
+            engine?.tryCall('selection.set', {ids: [e.node], mode: 'replace'});
+          });
+          return row;
+        }));
         body.scrollTop = body.scrollHeight;
       };
       const off = subscribe(ctx, ['log', 'engine'], render);

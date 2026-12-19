@@ -5,6 +5,7 @@ import {app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, type MenuItemC
 import {promises as fsp, existsSync} from 'node:fs';
 import * as path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {connect} from 'node:net';
 import {isInside, resolveAppUrl, sceneWriteTargets} from './paths.js';
 import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
 
@@ -108,6 +109,14 @@ function registerIpc(win: BrowserWindow) {
       await fsp.writeFile(out, Buffer.from(f.bytes));
     }
   });
+  // MCP 서버가 떠 있는지만 본다(127.0.0.1 포트에 TCP로 붙어 보고 바로 끊음)
+  ipcMain.handle('mcp:reachable', () => new Promise<boolean>((resolve) => {
+    const s = connect({host: '127.0.0.1', port: Number(process.env.PRISM_MCP_PORT) || 7357});
+    const done = (ok: boolean) => {s.destroy(); resolve(ok);};
+    s.once('connect', () => done(true));
+    s.once('error', () => done(false));
+    s.setTimeout(500, () => done(false));
+  }));
   ipcMain.on('window:title', (_e, title: string) => win.setTitle(String(title)));
 }
 

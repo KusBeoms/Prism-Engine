@@ -36,14 +36,21 @@ export function handleCall(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: bo
 
 export type McpStatus = 'off' | 'connecting' | 'open' | 'closed';
 
-export function connectMcp(engine: Engine, opts: {port: number; token: string; onStatus(s: McpStatus): void}) {
+export function connectMcp(engine: Engine, opts: {port: number; token: string; onStatus(s: McpStatus): void; reachable?(): Promise<boolean>}) {
   let ws: WebSocket | null = null, stopped = false, wait = 1000, timer: ReturnType<typeof setTimeout> | null = null;
   const readOnly = () => {
     const r = engine.tryCall('mcp.status');
     return r.ok ? !!(r.result as {readonly?: boolean}).readonly : false;
   };
   const send = (m: unknown) => {if (ws?.readyState === 1) ws.send(JSON.stringify(m));};
-  const open = () => {
+  const open = async () => {
+    // 서버가 없으면 웹소켓을 열지 않고 3초 뒤 다시 본다(연결 실패가 콘솔을 채우지 않게)
+    if (opts.reachable && !(await opts.reachable())) {
+      opts.onStatus('closed');
+      if (!stopped) timer = setTimeout(() => void open(), 3000);
+      return;
+    }
+    if (stopped) return;
     opts.onStatus('connecting');
     ws = new WebSocket(`ws://127.0.0.1:${opts.port}/?token=${encodeURIComponent(opts.token)}`);
     ws.onopen = () => {wait = 1000; opts.onStatus('open'); send({type: 'hello', tools: toolsOf(engine, readOnly()), readOnly: readOnly(), engine: 'prism'});};
@@ -55,10 +62,10 @@ export function connectMcp(engine: Engine, opts: {port: number; token: string; o
     };
     ws.onclose = () => {
       opts.onStatus('closed');
-      if (!stopped) {timer = setTimeout(open, wait); wait = Math.min(wait * 2, 10000);}
+      if (!stopped) {timer = setTimeout(() => void open(), wait); wait = Math.min(wait * 2, 10000);}
     };
   };
-  open();
+  void open();
   return {
     /** 읽기 전용을 바꾼 뒤 도구 목록을 다시 보낸다 */
     refreshTools: () => send({type: 'tools', tools: toolsOf(engine, readOnly())}),
