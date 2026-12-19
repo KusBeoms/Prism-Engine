@@ -1608,26 +1608,26 @@ export interface PrismCommands {
    *
    * 등록된 명령 목록(이름, MCP 도구 이름, 설명, 플러그인, 입력 스키마)
    *
-   * MCP 도구 `kernel_commands` · 묶음 kernel
+   * MCP 도구 `kernel_commands` · 묶음 kernel · 읽기만
    */
   "kernel.commands": {
     args: Record<string, never>;
     result: unknown;
     argsRequired: false;
-    readonly: false;
+    readonly: true;
   };
   /**
    * kernel.plugins
    *
    * 올라온 플러그인 목록(이름, 버전, 출처, 활성)
    *
-   * MCP 도구 `kernel_plugins` · 묶음 kernel
+   * MCP 도구 `kernel_plugins` · 묶음 kernel · 읽기만
    */
   "kernel.plugins": {
     args: Record<string, never>;
     result: unknown;
     argsRequired: false;
-    readonly: false;
+    readonly: true;
   };
   /**
    * 단축키 보기

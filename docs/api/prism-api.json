@@ -1972,7 +1972,9 @@
         "title": "도시 원본 쓰기",
         "type": "object",
         "x-group": "city",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
       },
       "title": "도시 원본 쓰기",
       "tool": "city_put"
@@ -2534,7 +2536,9 @@
         ],
         "title": "컴포넌트 등록",
         "type": "object",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "플러그인·스크립트가 컴포넌트 종류를 등록할 때 쓴다"
       },
       "title": "컴포넌트 등록",
       "tool": "component_register"
@@ -2790,7 +2794,9 @@
         ],
         "title": "묶어 실행",
         "type": "object",
-        "x-group": "edit"
+        "x-group": "edit",
+        "x-ui": "none",
+        "x-ui-why": "AI·스크립트가 여러 명령을 한 기록으로 묶을 때 쓴다. 사람은 명령 찾기로 부른다"
       },
       "title": "묶어 실행",
       "tool": "edit_batch"
@@ -3416,11 +3422,12 @@
       "human_only": false,
       "name": "kernel.commands",
       "plugin": "prism.kernel",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {},
-        "type": "object"
+        "type": "object",
+        "x-readonly": true
       },
       "title": "kernel.commands",
       "tool": "kernel_commands"
@@ -3432,11 +3439,12 @@
       "human_only": false,
       "name": "kernel.plugins",
       "plugin": "prism.kernel",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {},
-        "type": "object"
+        "type": "object",
+        "x-readonly": true
       },
       "title": "kernel.plugins",
       "tool": "kernel_plugins"
@@ -3675,7 +3683,9 @@
         "title": "레이어 표 쓰기",
         "type": "object",
         "x-group": "layer",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
       },
       "title": "레이어 표 쓰기",
       "tool": "layer_put"
@@ -4001,7 +4011,9 @@
         "title": "알림 남기기",
         "type": "object",
         "x-group": "ui",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "플러그인·스크립트가 알림을 남길 때 쓴다"
       },
       "title": "알림 남기기",
       "tool": "log_add"
@@ -4336,7 +4348,9 @@
         "title": "재질 상태 쓰기",
         "type": "object",
         "x-group": "material",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
       },
       "title": "재질 상태 쓰기",
       "tool": "material_restore"
@@ -6748,7 +6762,9 @@
         "title": "그리기 설정 원본 쓰기",
         "type": "object",
         "x-group": "render",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
       },
       "title": "그리기 설정 원본 쓰기",
       "tool": "render_put"
@@ -9671,6 +9687,8 @@
         "additionalProperties": false,
         "properties": {},
         "type": "object",
+        "x-ui": "none",
+        "x-ui-why": "TS 에디터·게임 코드용 뷰어 카메라. 에디터는 3D 뷰에서 카메라를 직접 움직인다",
         "x-undo": {
           "read": "viewer.camera.get",
           "write": "viewer.camera.set"
@@ -9724,6 +9742,8 @@
           }
         },
         "type": "object",
+        "x-ui": "none",
+        "x-ui-why": "TS 에디터·게임 코드용 뷰어 카메라. 에디터는 3D 뷰에서 카메라를 직접 움직인다",
         "x-undo": {
           "read": "viewer.camera.get",
           "write": "viewer.camera.set"

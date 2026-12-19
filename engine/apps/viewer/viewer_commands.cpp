@@ -97,9 +97,11 @@ const char* kReadonlyEmpty =
 // "x-undo": 에디터가 부르기 전에 read 결과를 받아 두고, 되돌릴 때 write로 다시 쓴다(editor/native-bridge.ts).
 const char* kReset =
     "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,"
+    "\"x-ui\":\"none\",\"x-ui-why\":\"TS 에디터·게임 코드용 뷰어 카메라. 에디터는 3D 뷰에서 카메라를 직접 움직인다\","
     "\"x-undo\":{\"read\":\"viewer.camera.get\",\"write\":\"viewer.camera.set\"}}";
 const char* kCameraSet =
     "{\"type\":\"object\",\"additionalProperties\":false,"
+    "\"x-ui\":\"none\",\"x-ui-why\":\"TS 에디터·게임 코드용 뷰어 카메라. 에디터는 3D 뷰에서 카메라를 직접 움직인다\","
     "\"x-undo\":{\"read\":\"viewer.camera.get\",\"write\":\"viewer.camera.set\"},\"properties\":{"
     "\"yaw\":{\"type\":\"number\",\"title\":\"방위각(도)\",\"description\":\"+z에서 +x 쪽으로 돈 각도\"},"
     "\"pitch\":{\"type\":\"number\",\"title\":\"올려본 각(도)\",\"minimum\":2,\"maximum\":89},"

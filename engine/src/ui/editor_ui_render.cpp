@@ -36,6 +36,27 @@ void EditorUi::draw_render() {
                 info.flag("taa", false) ? tr("켬") : tr("끔"), tr("블룸 단계"), int(info.num("bloom_levels", 0)));
   ImGui::TextColored(kDim, "%s", line);
 
+  // 그리기 방식 (render.mode: 래스터·레이트레이싱·경로 추적)
+  if (Json rm = ed_.run("render.mode"); rm.is_obj()) {
+    ImGui::TextUnformatted(tr("그리기 방식"));
+    static const std::pair<const char*, const char*> kModes[] = {
+        {"raster", "래스터"}, {"raytracing", "레이트레이싱"}, {"path_tracing", "경로 추적"}};
+    const std::string cur = rm.str("mode", "raster");
+    for (auto& [m, label] : kModes) {
+      ImGui::SameLine();
+      if (ImGui::RadioButton(tr(label), cur == m) && cur != m) {
+        Json a = Json::object();
+        a.set("mode", std::string(m));
+        run("render.mode", a);
+      }
+    }
+    if (rm.str("active") != cur) {
+      ImGui::SameLine();
+      ImGui::TextColored(kAmber, "%s: %s", tr("지금"), rm.str("active").c_str());
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", rm.str("reason").c_str());
+    }
+  }
+
   const auto meta = ed_.meta("render.settings");
   if (!meta) return;
   const Json& props = meta->schema["properties"];

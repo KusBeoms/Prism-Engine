@@ -787,7 +787,7 @@ void Editor::Impl::register_commands() {
       });
 
   def("component.register", "새 컴포넌트 종류를 등록한다 (플러그인·스크립트용). schema는 type: object",
-      R"J({"type":"object","title":"컴포넌트 등록","x-history":false,"additionalProperties":false,"required":["name","schema"],
+      R"J({"type":"object","title":"컴포넌트 등록","x-ui":"none","x-ui-why":"플러그인·스크립트가 컴포넌트 종류를 등록할 때 쓴다","x-history":false,"additionalProperties":false,"required":["name","schema"],
           "properties":{"name":{"type":"string","minLength":1,"maxLength":60},"title":{"type":"string"},
                         "description":{"type":"string"},"schema":{"type":"object"},"plugin":{"type":"string"}}})J",
       [&E](const Json& a) {
@@ -1029,7 +1029,7 @@ void Editor::Impl::register_commands() {
         return ok();
       });
   def("edit.batch", "여러 명령을 차례로 부르고 기록 하나로 남긴다 (AI 요청 한 번을 한 번에 되돌릴 수 있게). 하나라도 실패하면 모두 되돌린다",
-      R"J({"type":"object","title":"묶어 실행","x-group":"edit","additionalProperties":false,"required":["calls"],
+      R"J({"type":"object","title":"묶어 실행","x-ui":"none","x-ui-why":"AI·스크립트가 여러 명령을 한 기록으로 묶을 때 쓴다. 사람은 명령 찾기로 부른다","x-group":"edit","additionalProperties":false,"required":["calls"],
           "properties":{"label":{"type":"string","maxLength":120},
                         "calls":{"type":"array","minItems":1,"maxItems":1000,
                                  "items":{"type":"object","required":["command"],"additionalProperties":false,
@@ -1225,7 +1225,7 @@ void Editor::Impl::register_commands() {
       });
 
   def("log.add", "알림을 남긴다 (플러그인·스크립트용). node를 주면 누를 때 그 오브젝트로 간다",
-      R"J({"type":"object","title":"알림 남기기","x-history":false,"x-group":"ui","additionalProperties":false,"required":["level","message"],
+      R"J({"type":"object","title":"알림 남기기","x-ui":"none","x-ui-why":"플러그인·스크립트가 알림을 남길 때 쓴다","x-history":false,"x-group":"ui","additionalProperties":false,"required":["level","message"],
           "properties":{"level":{"type":"string","enum":["info","warn","error"]},
                         "message":{"type":"string","minLength":1,"maxLength":2000},
                         "node":{"type":"integer","minimum":1},"source":{"type":"string"}}})J",
