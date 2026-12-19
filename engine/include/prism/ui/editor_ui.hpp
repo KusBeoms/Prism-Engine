@@ -210,6 +210,7 @@ private:
   void register_commands();
   void register_panels();
   void apply_style();
+  static void apply_prism_colors(ImGuiStyle& s);
   void draw_panels(float top, float bottom);
   void draw_region(const std::string& region, ImVec2 pos, ImVec2 size);
   void draw_panel_body(const Panel& p);

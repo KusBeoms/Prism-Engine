@@ -1,56 +1,74 @@
 /* Prism 에디터 디자인 토큰. 창 코드는 색·크기를 숫자로 쓰지 않고 이 변수만 쓴다.
-   첫 판은 Unity 2022.3 화면 사진(1133×993)에서 잰 색·크기를 그대로 쓴다(계획서 "화면 모양" 표).
-   "잼" = 사진 화소를 잰 값, "눈대중" = 그림에서 어림한 값, "임시" = 확인 못 해 자리만 채운 값.
-   Prism 고유 색(강조색, 테마)은 나중에 이 파일만 바꿔 넣는다. */
+   한 벌의 회색 단계 + 강조색 하나(--pr-accent) + 글자 크기 3단 + 간격 6단 + 모서리 2단 + 높이 몇 개.
+   3D 뷰 위에 엔진(ImGui)이 그리는 창도 같은 색을 쓴다: engine/src/ui/editor_ui_layout.cpp apply_prism_colors.
+   값을 바꾸면 그 함수도 같이 바꾼다. */
 :root {
-  /* 색 (어두운 테마) */
-  --pr-app-bar: #191919;          /* 앱 띠(메뉴·메인 툴바), 패널 사이 구분선 — 잼 */
-  --pr-tab-strip: #282828;        /* 창 탭 줄 바탕 — 잼 */
-  --pr-window: #383838;           /* 창 바탕 — 잼 */
-  --pr-window-toolbar: #3c3c3c;   /* 창 툴바, 고른 탭 — 잼 */
-  --pr-component-header: #3e3e3e; /* 인스펙터 컴포넌트 제목 줄 — 잼 */
-  --pr-field: #2a2a2a;            /* 입력 칸 — 잼 */
-  --pr-button: #585858;           /* 버튼 — 잼 */
-  --pr-button-on: #46607c;        /* 눌린 버튼 — 잼 */
-  --pr-row-selected: #4d4d4d;     /* 고른 줄, 포커스 없음 — 잼 */
-  --pr-label: #c4c4c4;            /* 라벨 글자 — 잼 */
-  /* 사진에 없어 확인 못 한 색: 임시 값. 사진이 더 생기면 재서 바꾼다 */
-  --pr-row-selected-focus: #46607c;  /* 임시: 눌린 버튼 색을 빌림 */
-  --pr-focus: #46607c;               /* 임시 */
-  --pr-text: #c4c4c4;                /* 임시: 라벨 색과 같이 */
-  --pr-text-dim: #8c8c8c;            /* 임시 */
-  --pr-border: #191919;              /* 임시: 구분선 색과 같이 */
-  --pr-warn: #e0b34a;                /* 임시: 노랑 */
-  --pr-error: #e06060;               /* 임시 */
+  /* 회색 단계 (어두운 순) */
+  --pr-bg-0: #131417;   /* 앱 바탕, 위 띠, 상태 줄, 창 사이 틈 */
+  --pr-bg-1: #1b1c20;   /* 탭 줄, 창 툴바 */
+  --pr-bg-2: #222328;   /* 창 바탕 */
+  --pr-bg-3: #2a2b31;   /* 제목 줄, 떠 있는 판 */
+  --pr-bg-4: #33353c;   /* 마우스가 올라간 줄 */
+  --pr-field-bg: #17181b; /* 입력 칸 */
+  --pr-line: #2c2e34;   /* 가는 구분선 */
+  --pr-line-strong: #3a3c44; /* 입력 칸 테두리, 떠 있는 판 테두리 */
 
-  /* 치수 */
-  --pr-menu-h: 20px;          /* 메뉴 줄 — 잼 */
-  --pr-toolbar-h: 25px;       /* 메인 툴바 — 잼 */
-  --pr-toolbar-button-h: 20px;/* 툴바 버튼 줄 — 잼 */
-  --pr-workspace-tab-h: 20px; /* 작업 공간 탭 — 잼(사진 1) */
-  --pr-tab-h: 19px;           /* 창 탭 머리 — 잼 */
-  --pr-window-toolbar-h: 24px;/* 창 툴바 — 잼 */
-  --pr-row-h: 16px;           /* 목록 줄 — 잼 */
-  --pr-indent: 16px;          /* 나무 들여쓰기 — 눈대중 */
-  --pr-icon: 16px;            /* 아이콘 — 눈대중 */
-  --pr-component-header-h: 20px; /* 인스펙터 제목 줄 — 눈대중 */
-  --pr-label-width: 40%;      /* 인스펙터 라벨 폭 — 눈대중 */
-  --pr-status-h: 17px;        /* 상태 줄 — 잼 */
-  --pr-radius: 3px;           /* 버튼 모서리 — 눈대중 */
-  --pr-gap: 4px;              /* 간격 — 임시 */
+  /* 글자 */
+  --pr-fg: #e6e7ea;     /* 본문 */
+  --pr-fg-2: #a9acb4;   /* 라벨, 덜 중요한 글 */
+  --pr-fg-3: #6f737c;   /* 힌트, 빈 상태 */
 
-  /* 기본 배치 비율(사진 3에서 잼)과 최소 크기(임시) */
-  --pr-left-ratio: 0.23;
-  --pr-right-ratio: 0.28;
+  /* 강조색 하나 */
+  --pr-accent: #7b93ff;
+  --pr-accent-hover: #96a9ff;
+  --pr-accent-soft: rgba(123, 147, 255, .16);  /* 고른 줄, 눌린 단추 바탕 */
+  --pr-accent-line: rgba(123, 147, 255, .55);  /* 포커스 테두리 */
+
+  /* 상태 색 */
+  --pr-ok: #4cc38a;
+  --pr-warn: #e5b454;
+  --pr-danger: #ef6b6b;
+
+  /* 글자 크기·굵기 */
+  --pr-font: Inter, Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", NanumGothic, system-ui, sans-serif;
+  --pr-font-code: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --pr-fs-xs: 11px;
+  --pr-fs-sm: 12px;
+  --pr-fs-md: 13px;
+  --pr-fw-strong: 600;
+
+  /* 간격 */
+  --pr-sp-1: 2px;
+  --pr-sp-2: 4px;
+  --pr-sp-3: 6px;
+  --pr-sp-4: 8px;
+  --pr-sp-5: 12px;
+  --pr-sp-6: 16px;
+
+  /* 모서리 */
+  --pr-r-sm: 4px;
+  --pr-r-md: 6px;
+
+  /* 높이 */
+  --pr-titlebar-h: 40px;  /* 위 띠 한 줄 */
+  --pr-tab-h: 30px;       /* 창 탭 */
+  --pr-toolbar-h: 32px;   /* 창 툴바, 3D 뷰 도구 줄 */
+  --pr-control-h: 24px;   /* 단추·입력 칸 */
+  --pr-row-h: 22px;       /* 목록 줄 */
+  --pr-status-h: 24px;    /* 아래 상태 줄 */
+  --pr-icon: 16px;
+  --pr-indent: 14px;      /* 나무 들여쓰기 */
+  --pr-label-width: 42%;  /* 인스펙터 라벨 폭 */
+  --pr-scrollbar: 10px;
+
+  --pr-shadow: 0 8px 24px rgba(0, 0, 0, .45), 0 0 0 1px var(--pr-line-strong);
+
+  /* 기본 배치 비율과 최소 크기 */
+  --pr-left-ratio: 0.2;
+  --pr-right-ratio: 0.26;
   --pr-bottom-ratio: 0.26;
   --pr-min-left: 220px;
   --pr-min-view: 480px;
   --pr-min-right: 300px;
   --pr-min-bottom: 160px;
-
-  /* 글꼴: 크기는 눈대중, 이름은 임시(Inter, 한글 Pretendard, 코드 JetBrains Mono — 모두 OFL).
-     글꼴 파일은 아직 넣지 않았다. 깔려 있으면 쓰고, 없으면 운영체제 글꼴로 간다. */
-  --pr-font: Inter, Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", NanumGothic, system-ui, sans-serif;
-  --pr-font-code: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-  --pr-font-size: 12px;
 }

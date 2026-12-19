@@ -363,6 +363,35 @@ void Viewport::register_commands() {
         if (!city_pick_.empty()) r.set("building", city_pick_);
         return r;
       });
+  add("view.gizmo", "3D 뷰 기즈모를 고른다 (이동·회전·크기). mode가 없으면 지금 기즈모를 알려 준다",
+      R"J({"type":"object","title":"기즈모","x-history":false,"x-group":"view","additionalProperties":false,
+          "properties":{"mode":{"type":"string","enum":["move","rotate","scale"],"title":"기즈모 (이동·회전·크기)"}}})J",
+      [this](const Json& a, std::string*) {
+        const std::string m = a.str("mode");
+        if (m == "move") gizmo_mode_ = GizmoMode::Move;
+        else if (m == "rotate") gizmo_mode_ = GizmoMode::Rotate;
+        else if (m == "scale") gizmo_mode_ = GizmoMode::Scale;
+        Json r = Json::object();
+        r.set("mode", gizmo_mode_ == GizmoMode::Move ? "move" : gizmo_mode_ == GizmoMode::Rotate ? "rotate" : "scale");
+        return r;
+      });
+  add("view.state", "3D 뷰 도구 상태 한 번에: 기즈모, 도구(고르기·재기·피벗), 평면도, 고른 것만 보기, 요소 편집, 도시 도구, 카메라 자리(월드·셀)",
+      R"J({"type":"object","title":"3D 뷰 상태","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        Json r = Json::object();
+        r.set("gizmo", gizmo_mode_ == GizmoMode::Move ? "move" : gizmo_mode_ == GizmoMode::Rotate ? "rotate" : "scale");
+        r.set("tool", tool_ == Tool::Measure ? "measure" : tool_ == Tool::PivotPick ? "pivot" : "select");
+        r.set("ortho", camera_.ortho);
+        r.set("isolated", !isolated_.empty());
+        r.set("elements", elem_mode_ == ElemMode::Vertex ? "vertex" : elem_mode_ == ElemMode::Edge ? "edge"
+                          : elem_mode_ == ElemMode::Face ? "face" : "off");
+        r.set("city", city_tool_name(city_tool_));
+        const DVec3 w = camera_.target + world_origin;
+        const CellPos c = to_cell(w.x, w.z);
+        r.set("cell", cell_key(c.cx, c.cz));
+        r.set("world", vec_json(w));
+        return r;
+      });
   ed_.set_default_keys("view.elements", {"Tab"});
   ed_.set_default_keys("view.frame", {"F"});
   ed_.set_default_keys("view.top", {"T"});
@@ -1509,7 +1538,8 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   draw_overlays();
   draw_play_bar();
   draw_play_stop_window();
-  draw_toolbar();
+  if (html_chrome) draw_elem_window();
+  else draw_toolbar();
   draw_goto_popup();
   draw_shot_popup();
 }
@@ -1765,8 +1795,8 @@ void Viewport::draw_overlays() {
   if (look_active_ && rmb_used_)
     text_shadowed(dl, {view_.x + 12, view_.y + view_.h - 28}, kWhite,
                   "날기 " + fmt("%.0f m/s", camera_.fly_meters_per_second()) + " (휠로 빠르기, Shift 빠르게)");
-  // 오른쪽 아래: 카메라 자리 (월드 좌표와 셀)
-  {
+  // 오른쪽 아래: 카메라 자리 (월드 좌표와 셀). HTML 에디터는 자기 상태 줄에 보인다(view.state)
+  if (!html_chrome) {
     const DVec3 w = camera_.target + world_origin;
     const CellPos c = to_cell(w.x, w.z);
     const std::string s = std::string(camera_.ortho ? "평면도  " : "") + "셀 " + cell_key(c.cx, c.cz) + "  월드 " +
@@ -1777,6 +1807,17 @@ void Viewport::draw_overlays() {
   if (elem_mode_ != ElemMode::Off) elem_draw(dl);
   if (city_tool_ != CityTool::Off) city_draw(dl);
   dl->PopClipRect();
+}
+
+void Viewport::draw_elem_window() {
+  if (elem_mode_ == ElemMode::Off) return;
+  ImGui::SetNextWindowPos({view_.x + 8, view_.y + 8});
+  ImGui::SetNextWindowBgAlpha(0.9f);
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                 ImGuiWindowFlags_NoBringToFrontOnFocus;
+  if (ImGui::Begin("##elemtools", nullptr, flags)) elem_toolbar();
+  ImGui::End();
 }
 
 void Viewport::draw_toolbar() {

@@ -2,13 +2,17 @@
 // 아웃라이너는 outliner.ts, 인스펙터는 inspector.ts.
 import type {PanelDef} from '../dock.js';
 import {h, panelFrame, subscribe, type PanelContext} from './common.js';
+import {viewToolbar} from './viewtools.js';
 
 
 export function scenePanel(ctx: PanelContext, canvas: HTMLCanvasElement, message: HTMLElement): PanelDef {
   return {
     component: 'scene', title: '3D 뷰',
     create() {
-      const root = h('div', {class: 'pr-view'}, canvas, message);
+      const view = h('div', {class: 'pr-view'}, canvas, message);
+      // 카메라 자리(셀·월드 좌표)는 상태 줄에 보인다
+      const tools = viewToolbar(ctx, canvas, (s) => window.dispatchEvent(new CustomEvent('prism:camera', {detail: s})));
+      const root = h('div', {class: 'pr-view-wrap'}, tools.el, view);
       canvas.addEventListener('contextmenu', (e) => e.preventDefault());
       // 뷰를 누르면 키가 엔진으로 간다(엔진은 캔버스 포커스일 때만 키를 받는다)
       canvas.addEventListener('pointerdown', () => canvas.focus());
@@ -21,8 +25,7 @@ export function scenePanel(ctx: PanelContext, canvas: HTMLCanvasElement, message
         const r = ctx.engine()?.tryCall('asset.place', {id});
         if (r && !r.ok) console.warn(`asset.place: ${r.error}`);
       });
-      void ctx;
-      return {element: root};
+      return {element: root, dispose: tools.dispose};
     },
   };
 }
