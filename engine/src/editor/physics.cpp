@@ -638,6 +638,7 @@ void World::step(double dt) {
     DVec3 ra, rb, n, t1, t2;
     double mn, mt1, mt2, bias, mu;
     double jn = 0, jt1 = 0, jt2 = 0;
+    double vn0 = 0;
   };
   std::vector<Row> rows(contacts.size());
   std::vector<M3> invI(n);
@@ -681,6 +682,7 @@ void World::step(double dt) {
     r.mt2 = eff(c.a, c.b, r.ra, r.rb, r.t2);
     r.mu = std::sqrt(std::max(0.0, A.friction) * std::max(0.0, B.friction));
     const double vn = dot(vel_at(c.a, r.ra) - vel_at(c.b, r.rb), r.n);
+    r.vn0 = vn;
     const double e = std::max(A.restitution, B.restitution);
     const double bounce = vn < -1.0 ? -e * vn : 0.0;
     r.bias = std::max(bounce, std::min(kBiasMax, kBeta / dt * std::max(0.0, c.depth - kSlop)));
@@ -718,6 +720,19 @@ void World::step(double dt) {
       apply(c.a, r.ra, r.n * dj);
       apply(c.b, r.rb, r.n * -dj);
     }
+  }
+  // 소리·보기용 접촉 값
+  for (size_t k = 0; k < contacts.size(); ++k) {
+    Contact& c = contacts[k];
+    const Row& r = rows[k];
+    c.impulse = r.jn;
+    c.approach = std::max(0.0, -r.vn0);
+    const DVec3 dv = vel_at(c.a, r.ra) - vel_at(c.b, r.rb);
+    c.slip = length(dv - r.n * dot(dv, r.n));
+    DVec3 w = body(c.a).dynamic ? body(c.a).ang : DVec3{0, 0, 0};
+    if (c.b >= 0) w = w - body(c.b).ang;
+    const DVec3 wt = w - r.n * dot(w, r.n);  // 법선 둘레 돌기는 구르기가 아니다
+    c.roll = length(wt) * length(r.ra);
   }
   // 4. 적분·잠들기
   for (Body& b : bodies) {

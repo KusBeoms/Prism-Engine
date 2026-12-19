@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 249개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 254개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (8) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (13) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
 
 ## align
 
@@ -429,6 +429,53 @@ MCP 도구 `audio_clip_check` · 읽기만
 |---|---|---|---|
 | `clip` | string | 예 | 소리 |
 
+### `audio.contact.info` — 접촉 소리 상태
+
+MCP 도구 `audio_contact_info` · 읽기만
+
+접촉 소리 상태: 설정, 지금 우는 부딪힘·긁힘·굴림 소리 수, 받은·버린 사건 수, 마지막 사건들(종류, 두 재질, 세기, 속도)
+
+인자 없음.
+
+### `audio.contact.set` — 접촉 소리 설정
+
+MCP 도구 `audio_contact_set`
+
+플레이 중 물리 접촉에서 나는 부딪힘·긁힘·굴림 소리 설정 (준 칸만): 켜기, 크기, 가장 약한 부딪힘(N·s), 소리를 만드는 거리(m), 땅의 소리 재질. 씬에 남고 되돌릴 수 있다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `enabled` | boolean |  | 접촉 소리 켜기, 기본 true |
+| `gain` | number |  | 크기, 0~4, 기본 1 |
+| `ground` | `"generic"` \\| `"concrete"` \\| `"brick"` \\| `"plaster"` \\| `"drywall"` \\| `"tile"` \\| `"ceramic"` \\| `"stone"` \\| `"marble"` \\| `"glass"` \\| `"wood"` \\| `"plywood"` \\| `"metal"` \\| `"plastic"` \\| `"rubber"` \\| `"linoleum"` \\| `"carpet"` \\| `"fabric"` \\| `"acoustic_panel"` \\| `"grass"` \\| `"dirt"` \\| `"gravel"` \\| `"snow"` \\| `"water"` |  | 땅 소리 재질, 기본 "concrete" |
+| `max_distance` | number |  | 소리를 만드는 거리 (m), 1~10000, 기본 60 |
+| `min_impulse` | number |  | 가장 약한 부딪힘 (N·s), 0~100, 기본 0.02 |
+
+### `audio.contact.test` — 접촉 소리 들어 보기
+
+MCP 도구 `audio_contact_test` · 기록 안 남김
+
+두 재질이 부딪히거나(impact) 긁히거나(slide) 구르는(roll) 소리를 바로 들어 본다 (플레이 없이). a·b는 프리셋 이름이나 재질 id. speed는 m/s, strength는 부딪힘 충격량(N·s) 또는 누르는 힘(N), size는 물체 크기(m, 높이를 정한다), seconds는 긁힘·굴림 길이. 기록에 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `a` | string | 예 | 재질 A (프리셋이나 재질 id) |
+| `b` | string | 예 | 재질 B (프리셋이나 재질 id) |
+| `kind` | `"impact"` \\| `"slide"` \\| `"roll"` |  | 종류 (부딪힘·긁힘·굴림), 기본 "impact" |
+| `seconds` | number |  | 긁힘·굴림 길이 (초), 0.1~10, 기본 1.5 |
+| `size_a` | number |  | A 크기 (m), 0.01~100, 기본 0.3 |
+| `size_b` | number |  | B 크기 (m), 0.01~100, 기본 2 |
+| `speed` | number |  | 속도 (m/s), 0~50, 기본 2 |
+| `strength` | number |  | 세기 (N·s 또는 N), 0~10000, 기본 1 |
+
+### `audio.get` — 소리 설정 원본 읽기
+
+MCP 도구 `audio_get` · 읽기만
+
+지금 씬의 소리 설정 원본 (되돌리기용 날것). 없으면 audio는 null
+
+인자 없음.
+
 ### `audio.info` — 소리 상태
 
 MCP 도구 `audio_info` · 읽기만
@@ -503,6 +550,17 @@ MCP 도구 `audio_play` · 기록 안 남김
 |---|---|---|---|
 | `all` | boolean |  | 모두, 기본 false |
 | `ids` | integer[] |  | 소리 노드 |
+
+### `audio.put` — 소리 설정 원본 쓰기
+
+MCP 도구 `audio_put` · 기록 안 남김
+
+씬의 소리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). audio가 null이면 기본값으로
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `audio` | any | 예 |  |
+| `scene` | string | 예 |  |
 
 ### `audio.set` — 소리 전체 크기
 
