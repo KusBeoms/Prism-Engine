@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 245개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 246개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (5) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (5) · [viewer](#viewer) (4) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (5) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
 
 ## align
 
@@ -1502,7 +1502,7 @@ MCP 도구 `nav_build` · 기록 안 남김
 
 ### `nav.info` — 길 찾기 상태
 
-MCP 도구 `nav_info` · 기록 안 남김
+MCP 도구 `nav_info` · 읽기만
 
 길 찾기 상태: 설정, 범위, 칸 통계, 차로 수, 돌려 보는 중이면 사람·차 수
 
@@ -1562,7 +1562,7 @@ MCP 도구 `nav_lanes_set`
 
 ### `nav.path` — 길 찾기
 
-MCP 도구 `nav_path` · 기록 안 남김
+MCP 도구 `nav_path` · 읽기만
 
 두 점 사이 걷는 길을 찾는다 (300). 막힌 칸은 피하고 차도는 되도록 피한다 (avoid_road 거짓이면 그냥 지난다). 점은 [x, y, z] 또는 [x, z]. 찾은 길은 꺾이는 점 목록과 길이
 
@@ -1591,7 +1591,7 @@ MCP 도구 `nav_set`
 
 ### `nav.sim.info` — 군중 상태
 
-MCP 도구 `nav_sim_info` · 기록 안 남김
+MCP 도구 `nav_sim_info` · 읽기만
 
 돌려 보는 군중: 사람·차 수, 멈춘 차, 평균 차 속도. agents면 각자 자리(최대 limit)
 
@@ -1763,11 +1763,12 @@ MCP 도구 `play_state` · 읽기만
 
 MCP 도구 `play_step` · 기록 안 남김
 
-멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. 플레이어는 입력 없이 선다
+멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. input을 주면 그동안 플레이어를 움직인다(사람의 W·A·S·D·Space·Shift·E·Q와 같다): move는 월드 방향 [x, z] 또는 [x, y, z](길이 1까지), up은 날기에서 위(+1)·아래(-1), jump는 첫 프레임에만 뛴다, run은 달리기. input이 없으면 플레이어는 서 있다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `frames` | integer |  | 프레임 수, 1~600, 기본 1 |
+| `input` | object |  | 플레이어 입력 |
 
 ### `play.stop` — 플레이 끝
 
@@ -2738,6 +2739,20 @@ MCP 도구 `status_get` · 읽기만
 인자 없음.
 
 ## view
+
+### `measure.distance` — 거리 재기
+
+MCP 도구 `measure_distance` · 읽기만
+
+두 자리 사이 거리를 잰다 (3D 뷰 거리 재기 M과 같다). 끝마다 월드 점(from·to) 또는 노드(from_id·to_id)를 준다. 노드는 at이 origin이면 피벗, center면 상자 가운데, bottom이면 바닥 가운데. 거리와 축마다 차이(m)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `at` | `"origin"` \\| `"center"` \\| `"bottom"` |  | 노드의 어느 자리, 기본 "origin" |
+| `from` | number[] |  | 시작 점 (월드), 3개 |
+| `from_id` | integer |  | 시작 노드, 1~ |
+| `to` | number[] |  | 끝 점 (월드), 3개 |
+| `to_id` | integer |  | 끝 노드, 1~ |
 
 ### `perf.frames` — 프레임 시간
 

@@ -287,6 +287,7 @@ private:
   ElemMode elem_mode_ = ElemMode::Off;
   NodeId elem_node_ = 0;
   std::set<uint32_t> elem_sel_;
+  std::vector<std::string> shots_;  // view.screenshot이 남긴 그림 (view.screenshot.get이 이것만 읽는다)
   std::unique_ptr<ElemCache> elem_;
   int elem_hover_ = -1;
   bool elem_grab_ = false;           // G 또는 끌기로 옮기는 중

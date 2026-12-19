@@ -12,6 +12,16 @@ C++ 판 화면 없는 MCP 서버(`prism_mcp`)는 [빌드하고 실행하기](bui
 
 서버는 127.0.0.1에서만 열고, 토큰과 Origin(localhost, 새 에디터의 `prism://app`)을 확인한다. 도구는 엔진 명령 그대로이고, 상태를 바꾼 도구는 `history_undo`로 되돌린다.
 
+## AI가 사람과 똑같이 할 수 있는 것
+
+- **플레이 조작:** `play_step`에 `input`(move `[x, z]` 월드 방향, up, jump, run)을 주면 그 프레임 동안 플레이어가 걷고 뛴다. 사람의 W·A·S·D·Space와 같다.
+- **요소 편집:** `view_elements`로 켠 뒤 `view_elements_selection`으로 사람이 고른 점·선·면을 읽고, `view_elements_select`로 고른다. 번호는 `mesh_edit_elements`와 같다.
+- **화면 보기:** `view_screenshot`으로 남긴 그림을 `view_screenshot_get`이 MCP 그림(image)으로 돌려준다. 그림은 다음 프레임에 써지니 `ready`가 거짓이면 다시 부른다.
+- **거리 재기:** `measure_distance`(점 또는 노드 사이). 3D 뷰의 M 도구와 같은 값이다.
+- **읽기 전용 모드:** 상태를 바꾸지 않는 명령(길 찾기 상태·경로, 카메라 옮기기, 거리 재기)은 "읽기만"에서도 돈다.
+- **Electron 에디터의 파일:** 디스크 파일은 사람이 파일 메뉴로 고른다. AI는 사람이 연 씬을 `file_save`(경로 없이)로 저장하고, 에디터가 그 파일에 바로 쓴다. 경로를 주는 file 도구는 이 앱에서 막힌다.
+- **화면 없는 `prism_mcp`:** 3D 뷰 명령(`view_*`, `perf_flythrough_*`)이 없다. 켜진 에디터에 붙은 `mcp/server.mjs`로 쓴다.
+
 ## 도구 목록
 
 | 플러그인 | 도구 |

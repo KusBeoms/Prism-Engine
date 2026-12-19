@@ -265,7 +265,7 @@ void Editor::Impl::register_nav_commands() {
       kPlugin);
 
   def("nav.info", "길 찾기 상태: 설정, 범위, 칸 통계, 차로 수, 돌려 보는 중이면 사람·차 수",
-      schema("길 찾기 상태", "", R"J("x-history":false,)J").c_str(),
+      schema("길 찾기 상태", "", R"J("x-readonly":true,)J").c_str(),
       [&E](const Json&) -> Out {
         E.nav_refresh(false);
         const nav::Runtime& rt = E.nav();
@@ -326,7 +326,7 @@ void Editor::Impl::register_nav_commands() {
              R"J("from":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"title":"출발"},
                 "to":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"title":"도착"},
                 "avoid_road":{"type":"boolean","default":true,"title":"차도 피하기"})J",
-             R"J("x-history":false,"required":["from","to"],)J")
+             R"J("x-readonly":true,"required":["from","to"],)J")
           .c_str(),
       [&E](const Json& a) -> Out {
         const auto from = vec_of(a["from"]), to = vec_of(a["to"]);
@@ -559,7 +559,7 @@ void Editor::Impl::register_nav_commands() {
       schema("군중 상태",
              R"J("agents":{"type":"boolean","default":false,"title":"각자 자리"},
                 "limit":{"type":"integer","minimum":1,"maximum":5000,"default":200,"title":"최대"})J",
-             R"J("x-history":false,)J")
+             R"J("x-readonly":true,)J")
           .c_str(),
       [&E](const Json& a) -> Out {
         const nav::Runtime& rt = E.nav();

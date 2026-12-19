@@ -477,6 +477,40 @@ TEST_CASE("3D 뷰 요소 편집: Tab으로 켜고, 점을 골라 끌거나 G·Y�
   CHECK(!error.empty());
 }
 
+TEST_CASE("3D 뷰 요소 편집: 사람이 고른 점을 AI가 읽고, AI도 명령으로 고른다") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0);
+  f.select(a);
+  CHECK(f.run("view.elements.selection").str("mode") == "off");
+  std::string error;
+  f.ed.run("view.elements.select", Json::parse(R"({"elements":[0]})"), "mcp", &error);
+  CHECK(!error.empty());  // 요소 편집이 꺼져 있다
+  f.run("view.elements", R"({"mode":"vertex"})");
+  Json el = f.run("mesh.edit.elements", "{\"id\":" + std::to_string(a) + "}");
+  int corner = -1;
+  for (size_t i = 0; i < el["vertices"].size(); ++i)
+    if (near(el["vertices"][i][0].as_num(), 0.5) && near(el["vertices"][i][1].as_num(), 1) && near(el["vertices"][i][2].as_num(), 0.5))
+      corner = int(i);
+  CHECK(corner >= 0);
+  // 사람이 클릭해 고른 점을 읽는다
+  const ImVec2 p = f.screen({0.5, 1, 0.5});
+  f.click(p.x, p.y);
+  Json s = f.run("view.elements.selection");
+  CHECK(s.str("mode") == "vertex");
+  CHECK(s.num("id", 0) == double(a));
+  CHECK(s["elements"].size() == 1 && s["elements"][0].as_num() == double(corner));
+  CHECK(near(s["center"][1].as_num(), 1));
+  // AI가 고르고 더하고 빼면 3D 뷰의 선택이 바뀐다
+  f.ed.run("view.elements.select", Json::parse(R"({"elements":[0,1]})"), "mcp", &error);
+  CHECK(error.empty());
+  CHECK(f.vp->elem_selection().size() == 2);
+  f.ed.run("view.elements.select", Json::parse(R"({"elements":[1],"mode":"remove"})"), "mcp", &error);
+  CHECK(f.vp->elem_selection().size() == 1);
+  f.ed.run("view.elements.select", Json::parse(R"({"elements":[100000]})"), "mcp", &error);
+  CHECK(!error.empty());
+  CHECK(f.vp->elem_selection().size() == 1);
+}
+
 TEST_CASE("3D 뷰 도시 도구: 점을 찍어 도로를 긋고, 칠하고, 필지로 나누고, 건물을 고르고 옮기고, 도로에 붙인다") {
   Fixture f;
   f.run("city.new", R"({"from":"empty","size":400})");

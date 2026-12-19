@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 245개.
+// 엔진 API 2, 명령 246개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -2203,6 +2203,30 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 거리 재기
+   *
+   * 두 자리 사이 거리를 잰다 (3D 뷰 거리 재기 M과 같다). 끝마다 월드 점(from·to) 또는 노드(from_id·to_id)를 준다. 노드는 at이 origin이면 피벗, center면 상자 가운데, bottom이면 바닥 가운데. 거리와 축마다 차이(m)
+   *
+   * MCP 도구 `measure_distance` · 묶음 view · 읽기만
+   */
+  "measure.distance": {
+    args: {
+      /** 노드의 어느 자리 — 기본 "origin" */
+      at?: "origin" | "center" | "bottom";
+      /** 시작 점 (월드) — 3개 */
+      from?: [number, number, number];
+      /** 시작 노드 — 1~ */
+      from_id?: number;
+      /** 끝 점 (월드) — 3개 */
+      to?: [number, number, number];
+      /** 끝 노드 — 1~ */
+      to_id?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
    * 셀·재질로 묶기
    *
    * 같은 셀·같은 재질(색·그림)의 메시를 하나로 합쳐 그리기 횟수를 줄인다. 자식 없는 보이는 메시만, 원래 조각은 mesh.unmerge로 되돌린다. dry_run이면 계획만
@@ -2429,13 +2453,13 @@ export interface PrismCommands {
    *
    * 길 찾기 상태: 설정, 범위, 칸 통계, 차로 수, 돌려 보는 중이면 사람·차 수
    *
-   * MCP 도구 `nav_info` · 묶음 nav
+   * MCP 도구 `nav_info` · 묶음 nav · 읽기만
    */
   "nav.info": {
     args: Record<string, never>;
     result: unknown;
     argsRequired: false;
-    readonly: false;
+    readonly: true;
   };
   /**
    * 차로 보기
@@ -2533,7 +2557,7 @@ export interface PrismCommands {
    *
    * 두 점 사이 걷는 길을 찾는다 (300). 막힌 칸은 피하고 차도는 되도록 피한다 (avoid_road 거짓이면 그냥 지난다). 점은 [x, y, z] 또는 [x, z]. 찾은 길은 꺾이는 점 목록과 길이
    *
-   * MCP 도구 `nav_path` · 묶음 nav
+   * MCP 도구 `nav_path` · 묶음 nav · 읽기만
    */
   "nav.path": {
     args: {
@@ -2546,7 +2570,7 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: true;
-    readonly: false;
+    readonly: true;
   };
   /**
    * 길 찾기 설정
@@ -2583,7 +2607,7 @@ export interface PrismCommands {
    *
    * 돌려 보는 군중: 사람·차 수, 멈춘 차, 평균 차 속도. agents면 각자 자리(최대 limit)
    *
-   * MCP 도구 `nav_sim_info` · 묶음 nav
+   * MCP 도구 `nav_sim_info` · 묶음 nav · 읽기만
    */
   "nav.sim.info": {
     args: {
@@ -2594,7 +2618,7 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: false;
-    readonly: false;
+    readonly: true;
   };
   /**
    * 군중 돌려 보기
@@ -2950,7 +2974,7 @@ export interface PrismCommands {
   /**
    * 한 프레임 넘기기
    *
-   * 멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. 플레이어는 입력 없이 선다
+   * 멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. input을 주면 그동안 플레이어를 움직인다(사람의 W·A·S·D·Space·Shift·E·Q와 같다): move는 월드 방향 [x, z] 또는 [x, y, z](길이 1까지), up은 날기에서 위(+1)·아래(-1), jump는 첫 프레임에만 뛴다, run은 달리기. input이 없으면 플레이어는 서 있다
    *
    * MCP 도구 `play_step` · 묶음 play
    */
@@ -2958,6 +2982,17 @@ export interface PrismCommands {
     args: {
       /** 프레임 수 — 1~600, 기본 1 */
       frames?: number;
+      /** 플레이어 입력 */
+      input?: {
+        /** 뛰기 (첫 프레임) — 기본 false */
+        jump?: boolean;
+        /** 이동 방향 (월드 [x, z] 또는 [x, y, z]) */
+        move?: number[];
+        /** 달리기 — 기본 false */
+        run?: boolean;
+        /** 날기 위·아래 — -1~1, 기본 0 */
+        up?: number;
+      };
     };
     result: unknown;
     argsRequired: false;

@@ -495,15 +495,39 @@ void Editor::Impl::register_play_commands() {
         return ok(state());
       });
 
-  def("play.step", "멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. 플레이어는 입력 없이 선다",
+  def("play.step",
+      "멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. "
+      "input을 주면 그동안 플레이어를 움직인다(사람의 W·A·S·D·Space·Shift·E·Q와 같다): move는 월드 방향 [x, z] 또는 [x, y, z](길이 1까지), "
+      "up은 날기에서 위(+1)·아래(-1), jump는 첫 프레임에만 뛴다, run은 달리기. input이 없으면 플레이어는 서 있다",
       R"J({"type":"object","title":"한 프레임 넘기기","x-history":false,"x-group":"play","additionalProperties":false,
-          "properties":{"frames":{"type":"integer","minimum":1,"maximum":600,"default":1,"title":"프레임 수"}}})J",
+          "properties":{"frames":{"type":"integer","minimum":1,"maximum":600,"default":1,"title":"프레임 수"},
+                        "input":{"type":"object","title":"플레이어 입력","additionalProperties":false,"properties":{
+                          "move":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"title":"이동 방향 (월드 [x, z] 또는 [x, y, z])"},
+                          "up":{"type":"number","minimum":-1,"maximum":1,"default":0,"title":"날기 위·아래"},
+                          "jump":{"type":"boolean","default":false,"title":"뛰기 (첫 프레임)"},
+                          "run":{"type":"boolean","default":false,"title":"달리기"}}}}})J",
       [&E, state](const Json& a) -> Out {
         if (!E.play_info_.active) return err("플레이 중이 아님");
         if (!E.scene(E.play_info_.scene)) return err("플레이하던 씬이 없음");
         E.play_info_.paused = true;
         const int n = int(a.num("frames", 1));
-        for (int i = 0; i < n; ++i) E.play_step_once(nullptr);
+        const Json& ij = a["input"];
+        if (!ij.is_obj()) {
+          for (int i = 0; i < n; ++i) E.play_step_once(nullptr);
+          return ok(state());
+        }
+        PlayInput in;
+        if (const Json& m = ij["move"]; m.is_arr()) {
+          const auto& v = m.arr();
+          in.move = v.size() == 2 ? DVec3{v[0].as_num(), 0, v[1].as_num()} : DVec3{v[0].as_num(), v[1].as_num(), v[2].as_num()};
+          if (const double len = xf::length(in.move); len > 1.0) in.move = in.move * (1.0 / len);
+        }
+        in.up = std::clamp(ij.num("up", 0), -1.0, 1.0);
+        in.run = ij.flag("run", false);
+        for (int i = 0; i < n; ++i) {
+          in.jump = i == 0 && ij.flag("jump", false);
+          E.play_step_once(&in);
+        }
         return ok(state());
       });
 
