@@ -3,7 +3,8 @@
 import 'dockview-core/dist/styles/dockview.css';
 import './theme/tokens.css';
 import './theme/app.css';
-import {createDock} from './dock.js';
+import {createDock, WORKSPACES} from './dock.js';
+import {FEATURES, featurePanel} from './panels/features.js';
 import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
 import {h} from './panels/common.js';
@@ -56,7 +57,7 @@ async function boot() {
     return !!r?.ok && ((r.result as {ids?: number[]}).ids?.length ?? 0) > 0;
   };
   const panelTitles: [string, string][] = [['scene', '3D 뷰'], ['play', '플레이 뷰'], ['outliner', '아웃라이너'], ['inspector', '인스펙터'],
-    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록']];
+    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록'], ...FEATURES.map((f): [string, string] => [f.id, f.title])];
   const showPanel = (id: string, title: string) => () => {
     const p = dock.api.getPanel(id);
     if (p) p.api.setActive();
@@ -89,6 +90,7 @@ async function boot() {
     syncMcp();
   }, act('ui.palette'));
   const dockRoot = h('div', {class: 'pr-dock'});
+  const workspaces = workspaceTabs(WORKSPACES, () => dock?.workspace() ?? 'edit', (id) => dock.switchWorkspace(id));
   app.append(
     menuBar([
       {title: '파일', items: [
@@ -131,14 +133,15 @@ async function boot() {
       ]},
     ]),
     bar.el,
-    workspaceTabs(act('layout.reset')),
+    workspaces,
     dockRoot,
     status.el,
   );
   const dock = await createDock(dockRoot, [
     scenePanel(ctx, canvas, viewMessage), playPanel(), outlinerPanel(ctx), inspectorPanel(ctx),
-    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx),
+    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), ...FEATURES.map((f) => featurePanel(f, ctx)),
   ], platform);
+  (workspaces as HTMLElement & {mark(): void}).mark();
   platform.onMenu((a) => void run(a));
   window.addEventListener('keydown', (e) => {
     const a = shortcutFor(e);

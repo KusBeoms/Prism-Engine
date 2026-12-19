@@ -161,3 +161,13 @@ textarea.pr-input { height: auto; resize: vertical; }
 .pr-asset-thumb { width: calc(var(--pr-tile) - 16px); aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--pr-radius);
   background: var(--pr-field); color: var(--pr-text-dim); font-size: calc(var(--pr-tile) / 3); }
 .pr-asset-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 기능 창 */
+.pr-feature-actions { padding: var(--pr-gap) 0; }
+.pr-feature-cmd { display: flex; width: 100%; justify-content: space-between; background: none; border-radius: 0;
+  height: calc(var(--pr-row-h) + 2px); text-align: left; }
+.pr-feature-cmd:hover { background: var(--pr-row-selected); filter: none; }
+.pr-feature-form { padding: 2px 6px 6px; border-left: 2px solid var(--pr-button-on); margin: 0 0 4px 6px; }
+.pr-feature-out { font: 11px var(--pr-font-code); white-space: pre-wrap; max-height: 200px; overflow: auto; margin: 4px 0 0; color: var(--pr-text-dim); }
+.pr-feature-out.error { color: var(--pr-error); }
+.pr-asset-grid .pr-empty { grid-column: 1 / -1; }
