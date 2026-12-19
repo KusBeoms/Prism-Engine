@@ -33,7 +33,7 @@ static_assert(sizeof(NodeVertex) == 44);
 // PBR 노드 유니폼: 메시 유니폼 뒤에 그림 칸
 struct NodeUniforms {
   scene::MeshUniforms mesh;
-  Vec4 maps{0, 0, 1, 0};  // x 바탕색 그림, y 법선 그림, z 법선 세기
+  Vec4 maps{0, 0, 1, 0};  // x 바탕색 그림, y 법선 그림, z 법선 세기, w 오려 내기 문턱
   Vec4 uv{1, 1, 0, 0};    // xy 되풀이, zw 밀기
 };
 static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
@@ -543,7 +543,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       if (pbr) {
         it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
         it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
-        it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, 0};
+        it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->alpha_cutoff};
         it.u.uv = {m->uv_scale[0], m->uv_scale[1], 0, 0};
       }
     };

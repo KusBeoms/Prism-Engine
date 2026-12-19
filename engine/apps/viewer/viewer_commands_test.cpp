@@ -1,5 +1,6 @@
 // 뷰어 명령 검사: GPU 없이 커널과 C API(prism_command_call)로 부른다.
 // TS 에디터와 MCP가 쓰는 길(웹은 WASM 내보내기)과 같은 입구다.
+#include <cmath>
 #include <cstring>
 #include <string>
 
@@ -46,11 +47,11 @@ TEST_CASE("뷰어 명령: 카메라 읽기·바꾸기·되돌리기") {
   CHECK(got.flag("ok", false));
   CHECK(num(got["result"], "distance") > 300 && num(got["result"], "distance") < 400);
 
-  Json set = call("viewer.camera.set", "{\"yaw\":-90,\"pitch\":120,\"distance\":1,\"target\":[1,2,3],\"fov\":70}");
+  Json set = call("viewer.camera.set", "{\"yaw\":-90,\"pitch\":120,\"distance\":0.1,\"target\":[1,2,3],\"fov\":70}");
   CHECK(set.flag("ok", false));
   CHECK_EQ(state.orbit.yaw, 270.0);      // 0~360으로 감는다
   CHECK_EQ(state.orbit.pitch, 89.0);     // 범위로 묶는다
-  CHECK_EQ(state.orbit.distance, 5.0);
+  CHECK_EQ(state.orbit.distance, 0.5);   // 가장 가까운 거리
   CHECK_EQ(state.orbit.target.y, 2.0);
   CHECK_EQ(double(state.orbit.fov_deg), 70.0);
 
@@ -58,6 +59,14 @@ TEST_CASE("뷰어 명령: 카메라 읽기·바꾸기·되돌리기") {
   call("viewer.camera.set", "{\"distance\":800}");
   CHECK_EQ(state.orbit.distance, 800.0);
   CHECK_EQ(state.orbit.yaw, 270.0);
+
+  // 눈 자리: 눈높이에서 목표를 본다 (실내 사진). 내려다보지 않고 올려다볼 수도 있다
+  call("viewer.camera.set", "{\"target\":[0,2,-4],\"eye\":[0,1.5,0]}");
+  CHECK(std::fabs(state.orbit.pitch - (-7.125)) < 0.01);  // asin(-0.5 / √16.25)
+  CHECK(std::fabs(state.orbit.yaw - 0.0) < 1e-9);
+  CHECK(std::fabs(state.orbit.distance - std::sqrt(16.25)) < 1e-9);
+  CHECK(std::fabs(state.orbit.eye().y - 1.5) < 1e-9);
+  CHECK(std::fabs(state.orbit.eye().z - 0.0) < 1e-9);
 
   Json reset = call("viewer.camera.reset", "{}");
   CHECK(reset.flag("ok", false));

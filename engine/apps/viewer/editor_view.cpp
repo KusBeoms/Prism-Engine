@@ -104,8 +104,8 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     if (!g) return 0.0;  // 지형 밖은 y = 0 평면
     return *g <= from_y ? *g : std::numeric_limits<double>::quiet_NaN();
   };
-  viewport_->screenshot = [this](int w, int h, const std::string& path, std::string* err) {
-    return screenshot(w, h, path, err);
+  viewport_->screenshot = [this](int w, int h, int samples, const std::string& path, std::string* err) {
+    return screenshot(w, h, samples, path, err);
   };
   return true;
 }
@@ -535,7 +535,7 @@ void EditorView::draw_material_preview() {
   preview_frame_.render(*device_, *city_, in);
 }
 
-bool EditorView::screenshot(int width, int height, const std::string& path, std::string* error) {
+bool EditorView::screenshot(int width, int height, int samples, const std::string& path, std::string* error) {
   if (shot_busy_) {
     if (error) *error = "앞의 화면 저장이 아직 끝나지 않음";
     return false;
@@ -553,7 +553,9 @@ bool EditorView::screenshot(int width, int height, const std::string& path, std:
   all.width = shot_.width;
   all.height = shot_.height;
   shot_frame_.reset_history();
-  shot_frame_.render(*device_, *city_, frame_input(c, shot_.color, shot_.width, shot_.height, all, 1.0f / 60.0f));
+  // 같은 카메라로 여러 번 그려 쌓는다 (경로 추적 표본, TAA, 픽셀 GI 시간 누적)
+  for (int i = 0; i < std::clamp(samples, 1, 4096); ++i)
+    shot_frame_.render(*device_, *city_, frame_input(c, shot_.color, shot_.width, shot_.height, all, 1.0f / 60.0f));
   shot_busy_ = true;
   const uint32_t w = shot_.width, h = shot_.height;
   device_->read_texture(shot_.color, [this, path, w, h](bool ok, std::span<const uint8_t> rgba) {

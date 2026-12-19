@@ -53,6 +53,7 @@ Json material_json(const Material& m) {
   j.set("normal_strength", double(m.normal_strength));
   j.set("uv_scale", vec_json(m.uv_scale.data(), 2));
   j.set("acoustic", acoustics::sanitize_overrides(m.acoustic));
+  j.set("alpha_cutoff", double(m.alpha_cutoff));
   j.set("version", double(m.version));
   return j;
 }
@@ -72,6 +73,7 @@ void apply_material_json(Material& m, const Json& j, bool merge_acoustic) {
   read_vec(j["uv_scale"], m.uv_scale.data(), 2, 0.001, 1000.0);
   if (j["acoustic"].is_obj())
     m.acoustic = merge_acoustic ? acoustics::merge_overrides(m.acoustic, j["acoustic"]) : acoustics::sanitize_overrides(j["acoustic"]);
+  if (j["alpha_cutoff"].is_num()) m.alpha_cutoff = float(std::clamp(j["alpha_cutoff"].as_num(), 0.0, 1.0));
 }
 
 std::string slot_material(const Json& mesh, uint32_t slot) {

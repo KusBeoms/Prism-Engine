@@ -70,7 +70,8 @@ public:
   ViewCamera& camera() { return camera_; }
 
   // 화면 저장: 앱이 채운다. 주어진 크기로 지금 카메라 그림을 그려 PNG로 남기고 경로(웹은 내려받은 이름)를 돌려준다.
-  std::function<bool(int width, int height, const std::string& path, std::string* error)> screenshot;
+  // samples: 같은 카메라로 그려 쌓을 프레임 수 (경로 추적 표본·TAA·픽셀 GI가 모인다)
+  std::function<bool(int width, int height, int samples, const std::string& path, std::string* error)> screenshot;
 
   // 시험용: 지금 하는 일
   enum class Tool { Select, Measure, PivotPick };

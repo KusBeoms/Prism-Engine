@@ -64,8 +64,34 @@ struct ImportedClip {
   std::vector<ImportedChannel> channels;
 };
 
+// 파일에 든 PBR 재질 (file.import가 재질 에셋 .pmat으로 만든다). glTF는 값을 다 읽고,
+// 다른 형식은 바탕색 그림이 있는 재질만 (색·그림).
+struct ImportedMaterial {
+  std::string name;
+  std::array<float, 3> base_color{1, 1, 1};  // 선형
+  float roughness = 0.8f;
+  float metallic = 0.0f;
+  std::array<float, 3> emissive{0, 0, 0};  // 0..1 색
+  float emissive_strength = 0.0f;
+  // 그림: 밖 파일이면 절대 경로, 파일 안에 든 그림이면 "embedded:<images 번호>"
+  std::string base_map, normal_map;
+  float normal_strength = 1.0f;
+  std::array<float, 2> uv_scale{1, 1};
+  float alpha_cutoff = 0.0f;  // 0 불투명
+};
+
+// 파일 안에 든 그림 (GLB·data URI). file.import가 재질 폴더에 파일로 꺼낸다.
+struct ImportedImage {
+  std::string name;  // 파일 이름 (확장자 포함)
+  std::string bytes;
+};
+
 struct ImportResult {
   std::vector<MeshAsset> meshes;
+  std::vector<ImportedMaterial> materials;
+  // meshes[i]의 재질 슬롯마다 materials 번호 (-1은 파일 재질 없음 → 메시 자체 색). meshes와 길이가 같다
+  std::vector<std::vector<int>> mesh_materials;
+  std::vector<ImportedImage> images;
   std::vector<ImportedNode> nodes;  // 부모가 먼저 온다
   std::vector<ImportedSkin> skins;  // glTF만
   std::vector<ImportedClip> clips;  // glTF만

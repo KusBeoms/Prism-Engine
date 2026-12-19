@@ -74,6 +74,11 @@ if(PRISM_BUILD_TESTS)
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endif()
 
+# 창 없이 명령 대본(씬 열기·가져오기·설정·카메라·화면 저장)을 돌리는 도구 (실사 장면 사진, docs/guide/showcase.md).
+add_executable(prism_render render_main.cpp)
+target_link_libraries(prism_render PRIVATE prism_viewer_core prism_warnings)
+prism_link_plugins(prism_render)
+
 # 창 없는 표시 검사(VK_EXT_headless_surface). SDL3 없이도 늘 빌드한다.
 add_executable(prism_present_check present_check.cpp)
 target_link_libraries(prism_present_check PRIVATE prism_scene_check Vulkan::Vulkan prism_warnings)
