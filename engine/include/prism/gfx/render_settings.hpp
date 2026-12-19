@@ -18,6 +18,26 @@ inline constexpr std::array<std::string_view, 4> kPostViewNames{"final", "hdr", 
 inline constexpr std::array<std::string_view, 4> kQualityNames{"low", "medium", "high", "web"};
 inline constexpr std::array<std::string_view, 3> kSkyModeNames{"simple", "physical", "image"};
 
+/// 그리기 방식. 게임 코드가 고르는 세 가지다 (공개 API: 명령 `render.mode`, 또는 `render.settings`의 `mode`).
+/// - Raster: 래스터만. 그림자 지도·프로브 GI·환경 지도. 가장 빠르고 모든 품질 단계에서 쓴다.
+/// - RayTraced: 레이트레이싱. 화소마다 간접광 광선(픽셀 GI) + 광선 그림자·반사·가림. 품질 high·medium에서만 켜진다.
+/// - PathTraced: 경로 추적 레퍼런스. 카메라가 멈춰 있으면 표본이 쌓여 정답 그림에 다가간다. 실시간 게임용이 아니다.
+/// PBR 경로(RenderPath::Pbr)에서만 Raster가 아닌 방식이 돈다. 품질 단계가 막으면 effective()가 Raster로 내린다.
+enum class RenderMode { Raster = 0, RayTraced = 1, PathTraced = 2 };
+/// RenderMode의 JSON·명령 이름 (번호 순서와 같다)
+inline constexpr std::array<std::string_view, 3> kRenderModeNames{"raster", "raytracing", "path_tracing"};
+/// RenderMode → 이름 ("raster", "raytracing", "path_tracing")
+constexpr std::string_view render_mode_name(RenderMode m) { return kRenderModeNames[size_t(m)]; }
+/// 이름 → RenderMode. 모르는 이름이면 false를 돌려주고 out은 그대로 둔다.
+constexpr bool parse_render_mode(std::string_view name, RenderMode& out) {
+  for (size_t i = 0; i < kRenderModeNames.size(); ++i)
+    if (kRenderModeNames[i] == name) {
+      out = RenderMode(i);
+      return true;
+    }
+  return false;
+}
+
 struct RenderSettings {
   RenderPath path = RenderPath::Pbr;
   ToneMap tonemap = ToneMap::Aces;
@@ -81,9 +101,9 @@ struct RenderSettings {
   double grade_temperature = 0;  // 색온도 (−1 차갑게 .. 1 따뜻하게)
   std::array<double, 3> grade_tint{1, 1, 1};  // 색 곱하기
   double vignette = 0;           // 비네트 (가장자리 어둡게, 0 끔 .. 1)
-  // 레이트레이싱 (C6): 장면 BVH를 광선으로 추적한다 (소프트웨어, Vulkan·WebGPU 같은 셰이더). PBR 경로에서만
-  bool raytracing = false;
-  bool rt_shadows = true;               // 해·방향 광원 그림자를 그림자 지도 대신 광선으로
+  // 그리기 방식 (C6): 래스터·레이트레이싱·경로 추적. 레이트레이싱은 장면 BVH를 광선으로 추적한다
+  // (소프트웨어, Vulkan·WebGPU 같은 셰이더). 아래 rt_* 값은 레이트레이싱 방식의 세부 조절이다
+  RenderMode mode = RenderMode::Raster;
   double rt_sun_angle = 0.5;            // 해 원반 지름(도): 그림자 가장자리가 흐려지는 정도 (TAA가 섞는다)
   bool rt_reflections = true;           // 반사: 거칠기 한계 아래 면은 환경 지도 대신 광선이 닿은 곳을 비춘다
   double rt_reflection_roughness = 0.5; // 반사하는 거칠기 한계 (0..1)
@@ -92,13 +112,11 @@ struct RenderSettings {
   double rt_ao_radius = 2;              // m
   int rt_ao_rays = 2;                   // 화소마다 광선 수 (1..16)
   bool rt_gi = true;                    // 프로브 GI를 광선으로 굽는다 (여러 번 튕김, 해가 움직이면 다시)
-  // 픽셀 GI (C6b): 화소마다 간접광 광선 하나 (하늘 가림·첫 튕김, 두 번째 튕김부터는 프로브 캐시) + 시간·공간 잡티 제거.
-  // 켜면 해 그림자도 광선으로 한다 (그림자 지도 칸에 GI 그림을 묶는다)
-  bool rt_pixel_gi = true;
+  // 픽셀 GI (C6b): 화소마다 간접광 광선 + 시간·공간 잡티 제거. 레이트레이싱 방식은 늘 이것을 쓰고,
+  // 해 그림자도 광선으로 한다 (그림자 지도 칸에 GI 그림을 묶는다)
   double rt_gi_resolution = 0.5;        // 장면 해상도 대비 (0.25..1)
   int rt_gi_history = 32;               // 시간으로 쌓는 프레임 수 상한 (1..128)
-  bool path_trace = false;              // 경로 추적 레퍼런스 (정답 비교용): 카메라가 멈춰 있으면 표본이 쌓인다
-  int path_bounces = 3;                 // 1..8
+  int path_bounces = 3;                 // 경로 추적 튕김 수 (1..8)
   bool operator==(const RenderSettings&) const = default;
 };
 
@@ -111,8 +129,11 @@ struct QualityProfile {
   bool auto_exposure = true;      // 거짓이면 수동 노출만
   bool pbr = true;                // 거짓이면 classic 경로로 그린다
   int shadow_max = 2048;          // 그림자 아틀라스 한 칸의 최대 (px)
-  bool raytracing = true;         // 거짓이면 레이트레이싱·경로 추적을 끈다
+  bool raytracing = true;         // 거짓이면 그리기 방식을 Raster로 내린다 (레이트레이싱·경로 추적 끔)
 };
+
+/// 레이트레이싱 광선을 쓰는가 (RayTraced와 PathTraced)
+constexpr bool uses_rays(const RenderSettings& s) { return s.mode != RenderMode::Raster; }
 
 // 이름으로 품질 단계 (모르는 이름은 high)
 QualityProfile quality_profile(std::string_view name);

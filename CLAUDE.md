@@ -68,7 +68,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 - [ ] 위치는 셀 원점 기준 좌표로 다루고, 렌더링은 카메라 중심 좌표로 한다 (먼 곳에서 떨림 방지)
 - [ ] 큰 도시 벤치마크에서 프레임 시간과 메모리가 예산 안에 있다
 - [ ] 물리·애니메이션·오디오 값이라면 에디터에서 재생·정지·편집되고 MCP로도 읽고 바꿀 수 있다
-- [ ] MCP 도구 목록 문서와 에디터 도움말을 갱신했다
+- [ ] 명령을 더하거나 바꿨다면 `node tools/gen-api.mjs`로 API 문서(`docs/api/`)와 TS 타입(`engine/bindings/ts/prism-api.d.ts`)을 다시 만들었다. 결과가 정해진 명령은 스키마에 `x-result`를 달았다
 - [ ] CONTRIBUTING.md의 PR 확인 항목을 채웠다 (콘솔 에러 없음, 전후 스크린샷, 전후 프레임 시간, 새 의존성 이유)
 
 ## 폴더 역할
@@ -84,6 +84,8 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 | `shaders/` | 공용 WGSL 셰이더. 네이티브 빌드가 SPIR-V로 바꾼다. 네이티브 전용 패스(광선 질의, 메시 셰이더)만 GLSL 4.60을 쓴다 |
 | `cmake/` | `prism_add_plugin`, `prism_add_shaders` 같은 빌드 함수 |
 | `editor-app/` | 새 에디터(Electron, HTML·CSS·TS). Unity식 화면 구조, WASM 엔진을 3D 뷰에 띄움. 브라우저 판도 같은 코드 |
+| `docs/api/` | 게임 코드용 공개 API 문서. `README.md`는 손으로 쓰고, `commands.md`·`prism-api.json`은 `tools/gen-api.mjs`가 명령 정의에서 만든다 |
+| `engine/bindings/ts/` | 게임 코드용 TS 클라이언트 `prism.ts`와 만든 타입 `prism-api.d.ts` |
 | `docs/ts-reference/` | 멈춘 TS 판의 미완성 기능 패치. 참고용이고 빌드하지 않는다 |
 | `gfx/ collision/ city/ kit/ kernel/ plugins/ editor/ mcp/ world/` | TS 판. 게임이 C++(WASM) 판으로 넘어갈 때까지 유지만 한다. `editor/`와 `mcp/`는 웹에서 계속 쓴다 |
 
@@ -97,6 +99,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 - TS 판: `npm install` 후 `npm run check`(타입 검사, vitest, 플러그인 매니페스트 검사). TS 파일을 고쳤을 때만 필요하다.
 - 실제 GPU가 필요한 측정(프레임 시간, 스크린샷)은 CI에서 못 돈다. 못 잰 값은 PR에 "측정 안 함"으로 적는다.
 - MCP 도구 이름은 명령 이름의 점을 `_`로 바꾼 것이다(`scene.list` ⇄ `scene_list`). 명령 이름에는 `_`를 쓰지 않는다.
+- API 문서: 네이티브 빌드 뒤 `node tools/gen-api.mjs`. CI(clang)는 `--check`로 문서가 명령 정의와 맞는지 본다.
 
 ## 그 밖의 규칙
 

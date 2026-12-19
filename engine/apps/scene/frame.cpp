@@ -688,8 +688,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   const uint32_t w = std::max(1u, uint32_t(std::lround(double(in.view.width) * scale)));
   const uint32_t h = std::max(1u, uint32_t(std::lround(double(in.view.height) * scale)));
   // 레이트레이싱 (C6): PBR 빛 보기에서만. 경로 추적 레퍼런스는 원근 카메라에서만 (TAA 대신 표본을 쌓는다)
-  const bool rt_on = pbr && s.raytracing && in.mode == 0;
-  const bool path = rt_on && s.path_trace && !in.camera.ortho;
+  const bool rt_on = pbr && gfx::uses_rays(s) && in.mode == 0;
+  const bool path = rt_on && s.mode == gfx::RenderMode::PathTraced && !in.camera.ortho;
   const bool taa = s.taa && !in.camera.ortho && !path;
   const int levels = pbr && (s.bloom > 0 || s.view == 2) ? std::clamp(in.quality.bloom_levels, 0, 8) : 0;
   if (!ensure(device, w, h, levels, taa)) return;
@@ -1363,9 +1363,9 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
   info_.rt_bytes = st.bytes;
   info_.rt_build_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   uint32_t flags = 0;
-  // 픽셀 GI는 그림자 지도 칸에 GI 그림을 묶으니 해 그림자도 광선으로 한다
-  if (s.sun_shadows && (s.rt_shadows || s.rt_pixel_gi)) flags |= 1;
-  if (s.rt_pixel_gi && !in.camera.ortho) flags |= 8;
+  // 레이트레이싱은 픽셀 GI를 쓴다. 픽셀 GI는 그림자 지도 칸에 GI 그림을 묶으니 해 그림자도 광선으로 한다
+  if (s.sun_shadows) flags |= 1;
+  if (!in.camera.ortho) flags |= 8;
   if (s.rt_reflections) flags |= 2;
   if (s.rt_ao) flags |= 4;
   block_.rt0[0] = float(flags);

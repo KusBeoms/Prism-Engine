@@ -35,7 +35,7 @@ RenderSettings effective(const RenderSettings& look, const QualityProfile& quali
   if (!quality.pbr) s.path = RenderPath::Classic;
   if (quality.bloom_levels <= 0) s.bloom = 0;
   s.shadow_resolution = std::min(s.shadow_resolution, quality.shadow_max);
-  if (!quality.raytracing) s.raytracing = s.path_trace = false;
+  if (!quality.raytracing) s.mode = RenderMode::Raster;
   return s;
 }
 

@@ -138,24 +138,31 @@ TEST_CASE("색 보정 장면 값은 render.settings로 고치고 범위를 지�
 }
 
 TEST_CASE("레이트레이싱 설정 (C6): render.settings로 켜고 되돌리고, 품질 web·low는 끄고, render.info가 알린다") {
+  using prism::gfx::RenderMode;
   Fx f;
-  CHECK(!f.ed.render_settings().raytracing);
-  f.run("render.settings", R"({"raytracing":true,"rt_ao_rays":4,"rt_sun_angle":1.5,"path_trace":true,"path_bounces":5})");
+  CHECK(f.ed.render_settings().mode == RenderMode::Raster);
+  f.run("render.settings", R"({"mode":"path_tracing","rt_ao_rays":4,"rt_sun_angle":1.5,"path_bounces":5})");
   CHECK(f.last_error.empty());
   auto s = f.ed.render_settings();
-  CHECK(s.raytracing && s.rt_shadows && s.rt_reflections && s.rt_ao && s.rt_gi);
-  CHECK(s.rt_ao_rays == 4 && near(s.rt_sun_angle, 1.5) && s.path_trace && s.path_bounces == 5);
-  // 품질 단계: high는 그대로, web·low는 끈다
-  CHECK(prism::gfx::effective(s, prism::gfx::quality_profile("high")).raytracing);
-  CHECK(!prism::gfx::effective(s, prism::gfx::quality_profile("web")).raytracing);
-  CHECK(!prism::gfx::effective(s, prism::gfx::quality_profile("low")).path_trace);
-  // 범위 밖은 거절
+  CHECK(s.mode == RenderMode::PathTraced);
+  CHECK(s.rt_reflections && s.rt_ao && s.rt_gi);
+  CHECK(s.rt_ao_rays == 4 && near(s.rt_sun_angle, 1.5) && s.path_bounces == 5);
+  // 품질 단계: high는 그대로, web·low는 래스터로 내린다
+  CHECK(prism::gfx::effective(s, prism::gfx::quality_profile("high")).mode == RenderMode::PathTraced);
+  CHECK(prism::gfx::effective(s, prism::gfx::quality_profile("web")).mode == RenderMode::Raster);
+  CHECK(prism::gfx::effective(s, prism::gfx::quality_profile("low")).mode == RenderMode::Raster);
+  // 범위 밖·모르는 방식·예전 첫 레이트레이싱 칸은 거절
   f.run("render.settings", R"({"rt_ao_rays":40})");
   CHECK(!f.last_error.empty());
   f.run("render.settings", R"({"path_bounces":0})");
   CHECK(!f.last_error.empty());
-  // 픽셀 GI (C6b): 기본 켬, 해상도·쌓기 범위
-  CHECK(f.ed.render_settings().rt_pixel_gi);
+  f.run("render.settings", R"({"mode":"hybrid"})");
+  CHECK(!f.last_error.empty());
+  f.run("render.settings", R"({"rt_pixel_gi":false})");
+  CHECK(!f.last_error.empty());
+  f.run("render.settings", R"({"mode":"raytracing"})");
+  CHECK(f.last_error.empty());
+  // 픽셀 GI (C6b): 해상도·쌓기 범위
   f.run("render.settings", R"({"rt_gi_resolution":0.25,"rt_gi_history":8})");
   CHECK(f.last_error.empty());
   CHECK(near(f.ed.render_settings().rt_gi_resolution, 0.25) && f.ed.render_settings().rt_gi_history == 8);
@@ -163,14 +170,53 @@ TEST_CASE("레이트레이싱 설정 (C6): render.settings로 켜고 되돌리�
   CHECK(!f.last_error.empty());
   // render.info: 설정과 rt 상태 칸
   const Json info = f.run("render.info");
-  CHECK(info["settings"].flag("raytracing", false));
+  CHECK(info["settings"].str("mode") == "raytracing");
   CHECK(info["rt"].is_obj());
   CHECK(info["rt"].has("triangles") && info["rt"].has("path_samples"));
   // 되돌리기 (에디터와 MCP가 같은 기록을 쓴다)
   f.run("edit.undo");
-  CHECK(near(f.ed.render_settings().rt_gi_resolution, 0.5) && f.ed.render_settings().raytracing);
+  CHECK(near(f.ed.render_settings().rt_gi_resolution, 0.5) && f.ed.render_settings().mode == RenderMode::RayTraced);
   f.run("edit.undo");
-  CHECK(!f.ed.render_settings().raytracing);
+  CHECK(f.ed.render_settings().mode == RenderMode::PathTraced);
   f.run("edit.redo");
-  CHECK(f.ed.render_settings().raytracing);
+  CHECK(f.ed.render_settings().mode == RenderMode::RayTraced);
+}
+
+TEST_CASE("그리기 방식 (render.mode): 세 방식을 고르고, 품질 단계가 막으면 active와 이유를 알리고, 되돌린다") {
+  using prism::gfx::RenderMode;
+  Fx f;
+  Json r = f.run("render.mode");  // 읽기만
+  CHECK(r.str("mode") == "raster");
+  CHECK(r.str("active") == "raster");
+  CHECK(!r.has("reason"));
+  r = f.run("render.mode", R"({"mode":"raytracing"})");
+  CHECK(f.last_error.empty());
+  CHECK(f.ed.render_settings().mode == RenderMode::RayTraced);
+  CHECK(r.str("mode") == "raytracing");
+  r = f.run("render.mode", R"({"mode":"path_tracing"})");
+  CHECK(f.ed.render_settings().mode == RenderMode::PathTraced);
+  // web 품질에서는 레이트레이싱이 꺼진다: 고른 값은 남고 active만 raster
+  f.run("render.quality", R"({"profile":"web"})");
+  r = f.run("render.mode");
+  CHECK(r.str("mode") == "path_tracing");
+  CHECK(r.str("active") == "raster");
+  CHECK(r.has("reason"));
+  f.run("render.quality", R"({"profile":"high"})");
+  CHECK(f.run("render.mode").str("active") == "path_tracing");
+  // 모르는 방식은 거절, 되돌리기는 한 단계씩
+  f.run("render.mode", R"({"mode":"rt_v1"})");
+  CHECK(!f.last_error.empty());
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().mode == RenderMode::RayTraced);
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().mode == RenderMode::Raster);
+  // C++ 쪽 이름 바꾸기
+  RenderMode m = RenderMode::Raster;
+  CHECK(prism::gfx::parse_render_mode("path_tracing", m));
+  CHECK(m == RenderMode::PathTraced);
+  CHECK(!prism::gfx::parse_render_mode("nope", m));
+  CHECK(prism::gfx::render_mode_name(RenderMode::RayTraced) == "raytracing");
+  // 형식 이전 씬 값(raytracing·path_trace 켬끔)도 읽는다
+  f.run("render.put", R"({"scene":")" + f.ed.active_scene() + R"(","render":{"raytracing":true,"path_trace":true}})");
+  CHECK(f.ed.render_settings().mode == RenderMode::PathTraced);
 }
