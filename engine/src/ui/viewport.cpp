@@ -1622,6 +1622,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   }
   ed_.view_eye = camera_.eye();
   ed_.view_right = camera_.right();
+  ed_.view_forward = camera_.forward();
   ed_.audio_tick();  // 듣는 자리 = 카메라
   ed_.nav_tick(double(ImGui::GetIO().DeltaTime));  // 길 찾기 칸·군중 미리보기
   if (!person_driving) handle_mouse(hovered);
