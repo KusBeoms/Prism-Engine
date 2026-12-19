@@ -39,6 +39,8 @@ async function boot() {
       else if (action === 'file.open') await docs.open();
       else if (action === 'file.save') await docs.save();
       else if (action === 'file.saveAs') await docs.saveAs();
+      else if (action === 'file.import') await docs.importModel();
+      else if (action === 'file.export') await docs.exportModel();
       else if (action === 'edit.undo') engine.call('edit.undo');
       else if (action === 'edit.redo') engine.call('edit.redo');
     } catch (e) {
@@ -99,6 +101,8 @@ async function boot() {
         {sep: true, label: ''},
         {label: '저장', action: act('file.save'), keys: 'Ctrl+S', enabled: ready},
         {label: '다른 이름으로 저장…', action: act('file.saveAs'), keys: 'Ctrl+Shift+S', enabled: ready},
+        {label: '모델 가져오기…', action: act('file.import'), enabled: ready},
+        {label: '모델 내보내기…', action: act('file.export'), enabled: ready},
       ]},
       {title: '편집', items: [
         {label: '되돌리기', action: act('edit.undo'), keys: 'Ctrl+Z', enabled: ready},
@@ -147,12 +151,15 @@ async function boot() {
     if (e.target === canvas && a !== 'ui.palette') return;
     if (!a) {
       // 그 밖의 Ctrl 조합은 엔진 키맵(keymap.list)대로 명령을 부른다(3D 뷰 밖에서도 Ctrl+D 복제 등)
+      // Ctrl 없는 키는 3D 뷰 보기 명령(F 맞추기, T 평면도, Shift+H 고립)만: 패널의 글자 입력·목록 키와 겹치지 않게
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (!engine || !(e.ctrlKey || e.metaKey) || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!engine || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (!ctrl && !/^F$|^T$|^Shift\+H$/.test(keyString(e))) return;
       const r = engine.tryCall('keymap.list');
       const k = keyString(e);
       const hit = r.ok ? (r.result as {bindings: {command: string; keys: string[]}[]}).bindings.find((b) => b.keys.includes(k)) : undefined;
-      if (!hit) return;
+      if (!hit || (!ctrl && !hit.command.startsWith('view.'))) return;
       e.preventDefault();
       const out = engine.tryCall(hit.command);
       if (!out.ok) notify('warn', out.error);
@@ -169,7 +176,11 @@ async function boot() {
     viewMessage.remove();
     topics.emit('engine', {ready: true});
     if (platform.mcp?.token)
-      mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();}});
+      mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();},
+        hooks: {
+          guard: (command, args) => docs!.mcpGuard(command, args),
+          after: (command) => (command === 'file.save' ? docs!.syncSaved() : Promise.resolve(null)),
+        }});
     syncMcp();
   } catch (e) {
     const why = (e as Error).message;
@@ -186,6 +197,8 @@ async function boot() {
     if (stamp) {
       for (const t of changedTopics(last, stamp)) topics.emit(t, stamp);
       if (!last || last.dirty !== stamp.dirty || last.active !== stamp.active) platform.setTitle(docs!.title(stamp.dirty));
+      // 명령 찾기 등 파일 메뉴 밖에서 file.save를 불러도 사람이 고른 운영체제 파일에 쓴다
+      if (last && last.dirty && !stamp.dirty) void docs!.syncSaved();
       if (!last || last.log !== stamp.log) {
         const r = engine!.tryCall('log.list', {limit: 1});
         const e = r.ok ? (r.result as {entries: {level: string; message: string}[]}).entries.at(-1) : undefined;

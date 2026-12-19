@@ -393,6 +393,16 @@ void EditorUi::draw_shaders() {
     shader_buf_rev_ = ~uint64_t(0);
   }
   ImGui::SameLine();
+  if (!st.file) {
+    if (ImGui::Button(tr("고칠 파일 만들기"))) {
+      Json a = Json::object();
+      a.set("name", shader_sel_);
+      run("shader.edit", a);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+      ImGui::SetTooltip("%s", tr("빌드 판을 작업 폴더에 복사해 다른 편집기로 고친다 (shader.edit)"));
+    ImGui::SameLine();
+  }
   ImGui::BeginDisabled(!st.file);
   if (ImGui::Button(tr("빌드 판으로 되돌리기"))) {
     Json a = Json::object();

@@ -46,6 +46,7 @@ function buildMenu(win: BrowserWindow) {
     {label: '파일', submenu: [
       item('새 씬', 'file.new', 'CmdOrCtrl+N'), item('열기…', 'file.open', 'CmdOrCtrl+O'), {type: 'separator'},
       item('저장', 'file.save', 'CmdOrCtrl+S'), item('다른 이름으로 저장…', 'file.saveAs', 'CmdOrCtrl+Shift+S'),
+      {type: 'separator'}, item('모델 가져오기…', 'file.import'), item('모델 내보내기…', 'file.export'),
       {type: 'separator'}, process.platform === 'darwin' ? {role: 'close'} : {role: 'quit', label: '끝내기'},
     ]},
     // 되돌리기는 엔진 기록 하나를 쓴다. 글 입력 칸의 잘라내기·붙이기는 운영체제 역할 그대로.
@@ -89,6 +90,24 @@ function registerIpc(win: BrowserWindow) {
     const p = path.resolve(r.filePaths[0]);
     chosen.add(p);
     return readSceneSet(p);
+  });
+  // 모델 가져오기: 고른 파일들(주 파일과 .bin·그림)을 읽어 페이지에 넘긴다. 쓰기 권한은 주지 않는다(chosen에 넣지 않음)
+  ipcMain.handle('file:pick-import', async () => {
+    const r = await dialog.showOpenDialog(win, {properties: ['openFile', 'multiSelections'],
+      filters: [{name: '모델과 함께 쓰는 파일', extensions: ['gltf', 'glb', 'bin', 'fbx', 'obj', 'mtl', 'usd', 'usda', 'usdc', 'usdz', 'dae', '3ds', 'stl', 'ply', 'png', 'jpg', 'jpeg', 'ktx2']}]});
+    if (r.canceled || !r.filePaths.length) return null;
+    const files = await Promise.all(r.filePaths.map(async (p) => ({rel: path.basename(p), bytes: new Uint8Array(await fsp.readFile(p))})));
+    const main = files.find((f) => /\.(gltf|glb|fbx|obj|usd|usda|usdc|usdz|dae|3ds|stl|ply)$/i.test(f.rel));
+    return main ? {path: path.resolve(r.filePaths[files.indexOf(main)]), name: main.rel, files} : null;
+  });
+  // 모델 내보내기 자리: 고른 파일 하나에만 쓸 수 있게 chosen에 넣는다(file:write는 그 이름 하나만 쓴다)
+  ipcMain.handle('file:pick-export', async (_e, suggested: string) => {
+    const r = await dialog.showSaveDialog(win, {defaultPath: path.basename(String(suggested || 'model.glb')),
+      filters: [{name: '모델', extensions: ['glb', 'gltf', 'fbx', 'obj', 'usda', 'usdz', 'stl', 'ply', 'dae', '3ds']}]});
+    if (r.canceled || !r.filePath) return null;
+    const p = path.resolve(r.filePath);
+    chosen.add(p);
+    return p;
   });
   ipcMain.handle('file:pick-save', async (_e, suggested: string) => {
     const r = await dialog.showSaveDialog(win, {defaultPath: path.basename(String(suggested || 'scene.pscene')),

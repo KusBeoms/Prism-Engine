@@ -117,6 +117,28 @@ void EditorUi::draw_nav() {
     if (ImGui::SmallButton(tr("손질 되돌리기"))) run("nav.lanes.reset");
   }
   if (lanes.num("edges", 0) == 0) ImGui::TextColored(kDim, "%s", tr("범위 안에 도로가 없음 (도시 패널에서 도로를 놓는다)"));
+  // 3D 커서 자리의 칸과 가까운 차로 (nav.area, nav.lanes)
+  if (ImGui::SmallButton(tr("3D 커서 자리 보기"))) {
+    Json a = Json::object();
+    a.set("x", ed_.cursor.x);
+    a.set("z", ed_.cursor.z);
+    nav_area_ = ed_.run("nav.area", a, "editor");
+    Json near = Json::object();
+    near.set("x", ed_.cursor.x);
+    near.set("z", ed_.cursor.z);
+    near.set("radius", 30.0);
+    Json la = Json::object();
+    la.set("near", std::move(near));
+    la.set("limit", 8.0);
+    nav_lanes_ = ed_.run("nav.lanes", la, "editor");
+  }
+  if (nav_area_.is_obj()) {
+    ImGui::SameLine();
+    ImGui::TextColored(kDim, "%s %s · %s %.2f m", tr("칸"), nav_area_.str("area").c_str(), tr("높이"), nav_area_.num("y", 0));
+  }
+  if (nav_lanes_.is_obj())
+    for (const Json& l : uc::items(nav_lanes_["edges"]))
+      ImGui::TextColored(kDim, "  %s%s", l.str("key").c_str(), l.flag("on", true) ? "" : tr(" (끔)"));
   ImGui::Separator();
 
   // 군중·교통 돌려 보기
@@ -138,6 +160,13 @@ void EditorUi::draw_nav() {
       ImGui::SetTooltip("%s", tr("사람은 보도(없으면 걸을 수 있는 곳)를, 차는 켜진 차로를 다닌다. 씬은 바뀌지 않는다"));
   } else {
     if (ImGui::Button(tr("멈추기"))) run("nav.sim.stop");
+    ImGui::SameLine();
+    if (ImGui::Button(tr("1초 앞으로"))) {
+      Json a = Json::object();
+      a.set("seconds", 1.0);
+      run("nav.sim.step", a);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tr("군중을 1초만큼 넘긴다 (nav.sim.step)"));
     ImGui::SameLine();
     ImGui::TextColored(kDim, "%.1f s · %s %d · %s %d (%s %d) · %.1f m/s", sim.num("time", 0), tr("사람"), int(sim.num("people", 0)),
                        tr("차"), int(sim.num("cars", 0)), tr("멈춘 차"), int(sim.num("stopped_cars", 0)), sim.num("mean_car_speed", 0));
