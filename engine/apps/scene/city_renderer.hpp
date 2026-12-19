@@ -13,6 +13,7 @@
 #include "city_view.hpp"
 #include "prism/gfx/culling.hpp"
 #include "prism/gfx/lights.hpp"
+#include "prism/gfx/raytrace.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
 #include "prism/world/camera.hpp"
@@ -72,6 +73,10 @@ struct FrameLightBlock {
   float probe0[4]{0, 0, 0, 0};
   float probe1[4]{2, 2, 2, 1};
   float probe2[4]{1, 1, 1, 0};
+  // 레이트레이싱 (C6): 0 x 켬 비트(1 그림자, 2 반사, 4 가림), y 반사 거리(m), z 해 원반 반각(rad), w 프레임 번호(잡음)
+  //                   1 x 가림 반지름(m), y 가림 광선 수, z 반사하는 거칠기 한계
+  float rt0[4]{0, 0, 0, 0};
+  float rt1[4]{2, 2, 0.5f, 0};
   Mat4 cascades[4];             // 카메라 상대 위치 → (아틀라스 x·y 픽셀, 깊이 0..1 해에 가까울수록 큼)
   gfx::PackedLight lights[gfx::kMaxFrameLights];
 };
@@ -86,6 +91,12 @@ struct SceneLighting {
   gpu::TextureHandle shadow;         // 해 그림자 아틀라스 (RGBA16F, r+g/1024 = 깊이). 그림자를 끄면 1×1
   gpu::BufferHandle frame;           // FrameLightBlock
   gpu::TextureHandle probes;         // 프로브 조도 SH (RGBA16F, 가로 9·nx, 세로 ny·nz). 끄면 1×1 (C4 186)
+  gpu::BufferHandle rt[gpu::kStorageBuffers];  // 레이트레이싱 BVH (C6): 마디·삼각형·위층. 끄면 빈 BVH
+  // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
+  void bind(gpu::Draw& d) const {
+    d.frame_uniforms = frame;
+    for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) d.storage[i] = rt[i];
+  }
 };
 
 // 그림자를 드리우는 것 하나 (C3a 183): 정점 버퍼의 위치(location 0, 앞 12바이트)만 쓴다.
@@ -164,6 +175,8 @@ public:
   const CullCount& culled() const { return culled_; }
   // 그림자를 드리우는 칸들 (카메라 상대). 표본 메시면 하나.
   void shadow_casters(const Camera& camera, std::vector<ShadowCaster>& out) const;
+  // 레이트레이싱 인스턴스 (C6, 카메라 상대): 칸마다 BVH 하나. 칸 BVH는 sync에서 바뀐 칸만 다시 짓는다.
+  void rt_instances(const Camera& camera, std::vector<gfx::RtInstance>& out);
   size_t cell_count() const { return cells_.size(); }
   size_t triangle_count() const;  // 지금 그리는 삼각형 수
   // GPU에 올린 정점 바이트 (424): 도시 칸(처음 표본 메시 포함), 합친 메시
@@ -181,8 +194,10 @@ private:
     bool ready = false;
     DVec3 center;  // 감싸는 구 (kCityBase 기준)
     double radius = 0;
+    std::shared_ptr<const gfx::RtMesh> rt;  // 레이트레이싱 BVH (kCityBase 기준)
   };
   CityMesh mesh_;
+  std::shared_ptr<const gfx::RtMesh> rt_mesh_;  // 표본 메시의 BVH (처음 부를 때 짓는다)
   DVec3 mesh_center_;  // 표본 메시를 감싸는 구
   double mesh_radius_ = 0;
   std::map<city::CellKey, GpuCell> cells_;

@@ -115,7 +115,7 @@ FurnaceTargets draw_furnace(gpu::Device& device, CityRenderer& none) {
       d.more[0] = light.dfg;
       d.more[1] = light.shadow;
       d.more[2] = light.probes;
-      d.frame_uniforms = light.frame;
+      light.bind(d);
       draws.push_back(d);
     }
     device.write_buffer(ub, 0, bytes);

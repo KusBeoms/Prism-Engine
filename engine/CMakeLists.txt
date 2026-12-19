@@ -34,7 +34,8 @@ add_library(prism_gfx STATIC
   src/gfx/tonemap.cpp
   src/gfx/render_settings.cpp
   src/gfx/culling.cpp
-  src/gfx/probes.cpp)
+  src/gfx/probes.cpp
+  src/gfx/raytrace.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_gfx PRIVATE prism_warnings)
 
@@ -151,6 +152,7 @@ prism_add_shaders(prism_shaders SHADERS
   mesh=shaders/mesh.wgsl
   pbr=shaders/pbr.wgsl
   material=shaders/material.wgsl
+  raytrace=shaders/raytrace.wgsl
   shadow=shaders/shadow.wgsl
   sky=shaders/sky.wgsl
   fog=shaders/fog.wgsl

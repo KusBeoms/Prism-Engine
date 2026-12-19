@@ -47,11 +47,12 @@ void EditorUi::draw_render() {
     if (k == "clouds" || k.rfind("cloud_", 0) == 0) return 2;
     if (k == "fog" || k.rfind("fog_", 0) == 0) return 3;
     if (k == "vignette" || k.rfind("grade_", 0) == 0) return 4;
+    if (k == "raytracing" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
     return 0;
   };
-  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI"};
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱"};
   const Json& sky = info["sky"];
-  for (int sec = 0; sec < 6; ++sec) {
+  for (int sec = 0; sec < 7; ++sec) {
     const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;
     if (!ImGui::CollapsingHeader(tr(kSections[sec]), open)) continue;
     if (sec == 1) {
@@ -80,6 +81,23 @@ void EditorUi::draw_render() {
         a.set("shape", "post_volume");
         run("scene.create", a);
       }
+    }
+    if (sec == 6) {
+      // 레이트레이싱 (C6): 소프트웨어 BVH (하드웨어 광선 추적 확장 없이 Vulkan·WebGPU에서 같은 셰이더)
+      const Json& rt = info["rt"];
+      if (rt.flag("active", false)) {
+        std::snprintf(line, sizeof(line), "%s %d · %s %d · %s %d · %.1f MB · %.2f ms", tr("삼각형"),
+                      int(rt.num("triangles", 0)), tr("인스턴스"), int(rt.num("instances", 0)), tr("메시"),
+                      int(rt.num("meshes", 0)), rt.num("bytes", 0) / 1048576.0, rt.num("build_ms", 0));
+        ImGui::TextColored(kDim, "%s", line);
+        if (rt.flag("path_trace", false)) {
+          std::snprintf(line, sizeof(line), "%s %d", tr("경로 추적 표본"), int(rt.num("path_samples", 0)));
+          ImGui::TextColored(kAmber, "%s", line);
+        }
+      } else {
+        ImGui::TextColored(kDim, "%s", tr("꺼짐 (PBR 경로와 품질 high·medium에서 켤 수 있다)"));
+      }
+      help_marker(tr("그림자·반사·가림·프로브 GI를 광선으로 계산한다. 하드웨어 광선 추적이 없는 맥(MoltenVK)·웹에서도 같은 셰이더로 돈다"));
     }
     if (sec == 5) {
       // 프로브 GI (186): 볼륨 상자 안 표면은 구운 조도(가림·튕긴 빛)를 하늘 환경광 대신 쓴다

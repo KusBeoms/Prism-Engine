@@ -136,3 +136,32 @@ TEST_CASE("색 보정 장면 값은 render.settings로 고치고 범위를 지�
   CHECK(prism::editor::post_volume_weight(v, {5.1, 0, 0}) == 0);
   CHECK(prism::editor::post_volume_weight(v, {4.9, 0, 0}) == 1);
 }
+
+TEST_CASE("레이트레이싱 설정 (C6): render.settings로 켜고 되돌리고, 품질 web·low는 끄고, render.info가 알린다") {
+  Fx f;
+  CHECK(!f.ed.render_settings().raytracing);
+  f.run("render.settings", R"({"raytracing":true,"rt_ao_rays":4,"rt_sun_angle":1.5,"path_trace":true,"path_bounces":5})");
+  CHECK(f.last_error.empty());
+  auto s = f.ed.render_settings();
+  CHECK(s.raytracing && s.rt_shadows && s.rt_reflections && s.rt_ao && s.rt_gi);
+  CHECK(s.rt_ao_rays == 4 && near(s.rt_sun_angle, 1.5) && s.path_trace && s.path_bounces == 5);
+  // 품질 단계: high는 그대로, web·low는 끈다
+  CHECK(prism::gfx::effective(s, prism::gfx::quality_profile("high")).raytracing);
+  CHECK(!prism::gfx::effective(s, prism::gfx::quality_profile("web")).raytracing);
+  CHECK(!prism::gfx::effective(s, prism::gfx::quality_profile("low")).path_trace);
+  // 범위 밖은 거절
+  f.run("render.settings", R"({"rt_ao_rays":40})");
+  CHECK(!f.last_error.empty());
+  f.run("render.settings", R"({"path_bounces":0})");
+  CHECK(!f.last_error.empty());
+  // render.info: 설정과 rt 상태 칸
+  const Json info = f.run("render.info");
+  CHECK(info["settings"].flag("raytracing", false));
+  CHECK(info["rt"].is_obj());
+  CHECK(info["rt"].has("triangles") && info["rt"].has("path_samples"));
+  // 되돌리기 (에디터와 MCP가 같은 기록을 쓴다)
+  f.run("edit.undo");
+  CHECK(!f.ed.render_settings().raytracing);
+  f.run("edit.redo");
+  CHECK(f.ed.render_settings().raytracing);
+}

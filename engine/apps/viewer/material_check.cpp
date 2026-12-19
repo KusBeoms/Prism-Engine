@@ -444,6 +444,40 @@ int main(int argc, char** argv) {
         if (!(open > shaded + 25)) fail("그림자 밖 바닥까지 어두움");
         if (int(si2.num("shadow_cascades", -1)) != 0) fail("해 그림자를 꺼도 그림자 패스가 돎");
         ed.run("render.settings", editor::Json::parse(R"({"sun_shadows":true})"), "editor", &err);
+        // 레이트레이싱 (C6): 그림자 지도 세기를 0으로 내려도 광선 그림자로 판 그림자가 진다
+        ed.run("render.settings",
+               editor::Json::parse(R"({"raytracing":true,"rt_ao":false,"rt_reflections":false,"rt_sun_angle":0,
+                                       "shadow_strength":0})"),
+               "editor", &err);
+        if (!frames(4)) return 1;
+        const double rt_shaded = luma_at(shade_pt), rt_open = luma_at(spot_pt);
+        const editor::Json rti = ed.run("render.info", editor::Json::object(), "editor", &err);
+        read("레이트레이싱 그림자", argc > 1 ? std::string(argv[1]) + ".rt.png" : "");
+        // 가림(AO)과 반사를 켜도 검증 오류 없이 그린다
+        ed.run("render.settings", editor::Json::parse(R"({"rt_ao":true,"rt_reflections":true,"rt_sun_angle":0.5})"),
+               "editor", &err);
+        if (!frames(2)) return 1;
+        const double rt_ao_open = luma_at(spot_pt);
+        // 경로 추적 레퍼런스: 표본이 쌓이고 판 그림자가 진다
+        ed.run("render.settings", editor::Json::parse(R"({"path_trace":true,"path_bounces":2})"), "editor", &err);
+        if (!frames(4)) return 1;
+        const double pt_shaded = luma_at(shade_pt), pt_open = luma_at(spot_pt);
+        const editor::Json pti = ed.run("render.info", editor::Json::object(), "editor", &err);
+        read("경로 추적", argc > 1 ? std::string(argv[1]) + ".path.png" : "");
+        ed.run("render.settings", editor::Json::parse(R"({"raytracing":false,"path_trace":false,"shadow_strength":1})"),
+               "editor", &err);
+        std::printf("레이트레이싱: 가린 자리 %.1f, 트인 자리 %.1f (가림 켜면 %.1f), 삼각형 %d, 인스턴스 %d, %.2f ms · "
+                    "경로 추적 가린 자리 %.1f, 트인 자리 %.1f, 표본 %d\n",
+                    rt_shaded, rt_open, rt_ao_open, int(rti["rt"].num("triangles", -1)), int(rti["rt"].num("instances", -1)),
+                    rti["rt"].num("build_ms", -1), pt_shaded, pt_open, int(pti["rt"].num("path_samples", -1)));
+        if (!rti["rt"].flag("active", false)) fail("render.info가 레이트레이싱을 모름");
+        if (int(rti["rt"].num("instances", 0)) < 2) fail("BVH에 바닥과 판이 없음");
+        if (!(rt_shaded < unshaded - 25)) fail("광선 그림자가 판 그림자를 만들지 않음");
+        if (!(rt_open > rt_shaded + 25)) fail("광선 그림자가 트인 바닥까지 어둡게 함");
+        if (!(rt_ao_open > 0)) fail("가림·반사를 켜고 그리지 못함");
+        if (!pti["rt"].flag("path_trace", false) || int(pti["rt"].num("path_samples", 0)) < 3)
+          fail("경로 추적이 표본을 쌓지 않음");
+        if (!(pt_open > pt_shaded + 25)) fail("경로 추적에서 판 그림자가 지지 않음");
         // 해와 달 (184): 해를 지평선 아래로 내리면 바닥이 달빛으로 어두워지고 하늘도 밤빛이 된다 (노출 고정)
         ed.run("render.settings", editor::Json::parse(R"({"auto_exposure":false})"), "editor", &err);
         if (!frames(3)) return 1;
@@ -742,6 +776,24 @@ int main(int argc, char** argv) {
             if (!(under1 < open1 * 0.75)) fail("프로브 GI가 지붕 밑을 트인 곳보다 어둡게 하지 않음");
             if (!(open_dark < open1 * 0.5)) fail("프로브 세기 0인데 환경광이 남음");
             if (!(pi2.num("bakes", 0) > bakes1)) fail("다시 굽기가 굽지 않음");
+            // 레이트레이싱 GI (C6): 프로브를 광선으로 구워도 지붕 밑이 어두워진다 (튕김 셋까지 이어 굽는다)
+            set_probe(R"({"intensity":1})");
+            ed.run("render.settings", editor::Json::parse(R"({"raytracing":true,"rt_ao":false})"), "editor", &err);
+            editor::Json pi3;
+            for (int i = 0; i < 60; ++i) {
+              if (!frames(1)) return 1;
+              pi3 = ed.run("probe.info", editor::Json::object(), "editor", &err);
+              if (pi3.flag("rays", false) && pi3.num("bakes", 0) >= pi2.num("bakes", 0) + 3 && pi3.flag("ready", false)) break;
+            }
+            if (!frames(2)) return 1;
+            const double under_rt = luma_of(roofed), open_rt = luma_of(bare);
+            read("probes rt", argc > 1 ? std::string(argv[1]) + ".probes_rt.png" : "");
+            ed.run("render.settings", editor::Json::parse(R"({"raytracing":false})"), "editor", &err);
+            std::printf("프로브 GI 광선 굽기: 지붕 밑 %.1f·트인 곳 %.1f, 굽기 %d (%.1f ms)\n", under_rt, open_rt,
+                        int(pi3.num("bakes", -1)), pi3.num("bake_ms", -1));
+            if (!pi3.flag("rays", false)) fail("레이트레이싱을 켜도 프로브를 광선으로 굽지 않음");
+            if (!(pi3.num("bakes", 0) >= pi2.num("bakes", 0) + 3)) fail("광선 프로브 굽기가 튕김 셋까지 이어 굽지 않음");
+            if (!(under_rt < open_rt * 0.75)) fail("광선 프로브 GI가 지붕 밑을 어둡게 하지 않음");
             editor::Json gone = editor::Json::object();
             editor::Json gids = editor::Json::array();
             gids.push(pr_id);

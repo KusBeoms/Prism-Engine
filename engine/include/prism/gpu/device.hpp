@@ -50,6 +50,8 @@ inline constexpr uint32_t kUniformAlign = 256;
 // 파이프라인 하나가 쓰는 텍스처 수 상한, 프레임 유니폼 블록 크기 상한
 inline constexpr uint32_t kMaxTextures = 6;
 inline constexpr uint32_t kMaxFrameUniform = 16384;
+// 파이프라인 하나가 읽는 저장 버퍼 수 (binding 9, 10, 11)
+inline constexpr uint32_t kStorageBuffers = 3;
 
 // 창(또는 캔버스)에 보여 줄 때 쓴다. 비워 두면 오프스크린 장치다.
 struct SurfaceDesc {
@@ -91,6 +93,7 @@ namespace BufferUsage {
 inline constexpr uint32_t Vertex = 1;
 inline constexpr uint32_t Index = 2;  // 인덱스는 uint32
 inline constexpr uint32_t Uniform = 4;
+inline constexpr uint32_t Storage = 8;  // 셰이더가 읽기만 하는 저장 버퍼 (레이트레이싱 BVH, binding 9~11)
 }  // namespace BufferUsage
 
 struct BufferDesc {
@@ -140,6 +143,9 @@ struct PipelineDesc {
   // group(0) binding(8) 프레임 유니폼 블록(바이트, 동적 오프셋 없음): 그리기마다 같은 큰 자료(광원 목록·그림자 행렬).
   // 텍스처를 쓰는 파이프라인에서만 (0이면 없음). 16 KiB 이하.
   uint32_t frame_uniform_size = 0;
+  // 참이면 group(0) binding(9)·(10)·(11)에 읽기 전용 저장 버퍼 셋(var<storage, read>, 조각 셰이더)을 둔다.
+  // 레이트레이싱 BVH(마디·삼각형·위층)를 읽는 데 쓴다. frame_uniform_size도 있어야 한다.
+  bool storage = false;
   // 샘플러가 가장자리에서 되풀이한다(재질 그림). 거짓이면 가장자리 고정(후처리).
   bool repeat = false;
   // 알파 섞기(곧은 알파): 색 = src*a + dst*(1-a), 알파 = src + dst*(1-a). blend_mode가 Off가 아니면 그것을 쓴다.
@@ -169,6 +175,7 @@ struct Draw {
   TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (색 텍스처, 이 패스의 색 타깃이면 안 됨)
   TextureHandle more[5];       // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~여섯째 (binding 3~7)
   BufferHandle frame_uniforms;  // 파이프라인에 frame_uniform_size가 있으면 필요 (binding 8, 앞에서부터)
+  BufferHandle storage[kStorageBuffers];  // 파이프라인이 storage를 쓰면 필요 (binding 9~11, BufferUsage::Storage, 통째로)
   uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스
   int32_t base_vertex = 0;     // indices가 있을 때 인덱스에 더하는 값
   bool clip = false;           // 참이면 clip_rect 밖은 그리지 않는다(타깃 밖은 잘라 낸다)

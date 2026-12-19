@@ -23,6 +23,7 @@
 #include "city_renderer.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/probes.hpp"
+#include "prism/gfx/raytrace.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/gfx/sky.hpp"
 #include "prism/gpu/device.hpp"
@@ -74,6 +75,8 @@ struct FrameInput {
   // 프로브 GI (C4 186). probe_extra는 굽기에서 그릴 노드 (보기 컬링 없이). 비면 extra를 쓴다.
   ProbeVolumeInput probes;
   ExtraDraws probe_extra;
+  // 레이트레이싱 (C6): 도시 칸 말고 BVH에 넣을 것 (에디터 메시 노드, 카메라 상대). 비면 도시만.
+  std::function<void(const Camera& camera, std::vector<gfx::RtInstance>& out)> rt_instances;
 };
 
 struct FrameInfo {
@@ -100,6 +103,13 @@ struct FrameInfo {
   bool probes_active = false;      // 셰이더가 프로브 조도를 쓰는가 (한 번 다 구운 뒤)
   uint64_t probe_bakes = 0;        // 다 구운 횟수
   double probe_bake_ms = 0;        // 마지막으로 다 구울 때까지 걸린 시간 (첫 프로브부터 마지막 것을 받을 때까지)
+  // 레이트레이싱 (C6)
+  bool rt = false;                 // 이번 프레임에 광선을 추적했는가
+  bool path_trace = false;         // 경로 추적 레퍼런스로 그렸는가
+  uint64_t rt_triangles = 0, rt_instances = 0, rt_meshes = 0, rt_bytes = 0;
+  double rt_build_ms = 0;          // 인스턴스를 묶고 위층 BVH를 지은 시간 (CPU)
+  uint64_t path_samples = 0;       // 경로 추적이 쌓은 표본 수
+  bool probes_rt = false;          // 프로브 GI를 광선으로 굽는가
 };
 
 class FrameRenderer {
@@ -137,6 +147,12 @@ private:
   void update_probes(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s,
                      const SceneLighting& light);
   void release_probes(gpu::Device& device);
+  // 레이트레이싱 (C6): BVH를 묶어 올리고 프레임 블록의 rt 칸을 채운다
+  void update_rt(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s, bool on);
+  // 프로브 GI 굽기 한 묶음을 광선으로 (아틀라스에 큐브 면을 그린다)
+  void trace_probes(gpu::Device& device, const FrameInput& in, const gfx::RenderSettings& s, int k);
+  // 본 화면 블록에 다 구운 프로브 격자를 적는다 (카메라 상대)
+  void write_probe_fields(FrameLightBlock& b, const FrameInput& in) const;
 
   // 파이프라인
   gpu::PipelineHandle sky_, fog_, taa_, down_karis_, down_, up_, lum_first_, lum_pass_, adapt_, composite_, fxaa_;
@@ -210,6 +226,21 @@ private:
   gpu::BufferHandle probe_uniforms_, probe_frame_;
   gpu::PipelineHandle copy_;
   uint32_t probe_tex_w_ = 0, probe_tex_h_ = 0;
+  // 레이트레이싱 (C6)
+  gfx::RtScene rt_;
+  gpu::BufferHandle rt_buf_[gpu::kStorageBuffers];
+  uint64_t rt_cap_[gpu::kStorageBuffers] = {0, 0, 0};
+  uint64_t rt_uploaded_ = 0;      // 올린 아래층 묶음 판
+  uint32_t rt_frame_ = 0;         // 잡음 씨앗
+  bool rt_on_ = false, rt_gi_ = false;
+  int rt_bounce_ = 0;             // 광선 프로브 굽기를 몇 번 이어 했는가 (튕김 수)
+  std::string probe_base_key_;    // 튕김 수를 빼고 본 굽기 열쇠 (바뀌면 튕김을 처음부터)
+  gpu::PipelineHandle rt_probe_, rt_path_, rt_resolve_;
+  gpu::BufferHandle rt_uniforms_;  // RtPass 칸 셋 (경로, 풀기, 프로브)
+  Target pt_[2];                  // 경로 추적 쌓기 (번갈아)
+  int pt_ping_ = 0;
+  uint64_t pt_samples_ = 0;
+  std::string pt_key_;
   FrameInfo info_;
 };
 

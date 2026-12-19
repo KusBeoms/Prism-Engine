@@ -71,6 +71,7 @@ struct Pipeline {
   bool has_vertices = false;
   uint32_t textures = 0;  // 쓰는 텍스처 수 (0~6)
   uint32_t frame_size = 0;  // binding 8 프레임 유니폼 (0이면 없음)
+  bool storage = false;     // binding 9~11 저장 버퍼
   bool repeat = false;
 };
 
@@ -80,8 +81,13 @@ struct GroupKey {
   uint32_t buffer = 0;
   uint32_t textures[kMaxTextures] = {0, 0, 0, 0, 0, 0};
   uint32_t frame = 0;  // 프레임 유니폼 버퍼
+  uint32_t storage[kStorageBuffers] = {0, 0, 0};  // 저장 버퍼
   auto tie() const {
-    return std::tie(pipeline, buffer, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5], frame);
+    return std::tie(pipeline, buffer, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5], frame,
+                    storage[0], storage[1], storage[2]);
+  }
+  bool uses_buffer(uint32_t b) const {
+    return buffer == b || frame == b || storage[0] == b || storage[1] == b || storage[2] == b;
   }
   bool operator<(const GroupKey& o) const { return tie() < o.tie(); }
   bool uses(uint32_t t) const {
@@ -320,6 +326,7 @@ public:
     if (desc.usage & BufferUsage::Vertex) bd.usage |= WGPUBufferUsage_Vertex;
     if (desc.usage & BufferUsage::Index) bd.usage |= WGPUBufferUsage_Index;
     if (desc.usage & BufferUsage::Uniform) bd.usage |= WGPUBufferUsage_Uniform;
+    if (desc.usage & BufferUsage::Storage) bd.usage |= WGPUBufferUsage_Storage;
     b.buffer = wgpuDeviceCreateBuffer(device_, &bd);
     if (!b.buffer) {
       error_ = "wgpuDeviceCreateBuffer";
@@ -339,7 +346,7 @@ public:
     Buffer* b = buffer(handle);
     if (!b) return;
     for (auto it = bind_groups_.begin(); it != bind_groups_.end();) {
-      if (it->first.buffer == handle.id || it->first.frame == handle.id) {
+      if (it->first.uses_buffer(handle.id)) {
         wgpuBindGroupRelease(it->second);
         it = bind_groups_.erase(it);
       } else {
@@ -527,17 +534,19 @@ public:
     p.textures = desc.texture_count();
     p.frame_size = desc.frame_uniform_size;
     p.repeat = desc.repeat;
+    p.storage = desc.storage;
     if ((p.textures && !desc.uniform_size) || p.textures > kMaxTextures || (p.frame_size && !p.textures) ||
-        p.frame_size > kMaxFrameUniform) {
+        p.frame_size > kMaxFrameUniform || (p.storage && !p.frame_size)) {
       wgpuShaderModuleRelease(module);
-      error_ = "pipeline: texture needs a uniform block (at most 6 textures; frame block needs textures, <= 16 KiB)";
+      error_ = "pipeline: texture needs a uniform block (at most 6 textures; frame block needs textures, <= 16 KiB; "
+               "storage needs a frame block)";
       return {};
     }
     WGPUPipelineLayout layout = nullptr;
     if (desc.uniform_size) {
       // 두 백엔드가 같은 규칙을 쓰도록 배치를 직접 정한다: group 0 binding 0, 동적 오프셋.
       // 텍스처를 쓰면 binding 1 텍스처, binding 2 샘플러, 더 쓰면 binding 3~7 텍스처, 프레임 유니폼은 binding 8.
-      WGPUBindGroupLayoutEntry entries[kMaxTextures + 3];
+      WGPUBindGroupLayoutEntry entries[kMaxTextures + 3 + kStorageBuffers];
       for (auto& e : entries) e = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
       entries[0].binding = 0;
       entries[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
@@ -562,6 +571,13 @@ public:
         e.buffer.type = WGPUBufferBindingType_Uniform;
         e.buffer.minBindingSize = p.frame_size;
       }
+      if (p.storage)
+        for (uint32_t i = 0; i < kStorageBuffers; ++i) {
+          WGPUBindGroupLayoutEntry& e = entries[count++];
+          e.binding = 9 + i;
+          e.visibility = WGPUShaderStage_Fragment;
+          e.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+        }
       WGPUBindGroupLayoutDescriptor bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
       bgld.entryCount = count;
       bgld.entries = entries;
@@ -758,13 +774,24 @@ private:
       error_ = "render: draw needs a frame uniform buffer";
       return nullptr;
     }
+    Buffer* sbuf[kStorageBuffers] = {};
+    if (p.storage)
+      for (uint32_t i = 0; i < kStorageBuffers; ++i) {
+        sbuf[i] = buffer(d.storage[i]);
+        if (!sbuf[i] || !(sbuf[i]->desc.usage & BufferUsage::Storage)) {
+          error_ = "render: draw needs storage buffers";
+          return nullptr;
+        }
+      }
     GroupKey key;
+    if (p.storage)
+      for (uint32_t i = 0; i < kStorageBuffers; ++i) key.storage[i] = d.storage[i].id;
     key.pipeline = d.pipeline.id;
     key.buffer = d.uniforms.id;
     key.frame = fb ? d.frame_uniforms.id : 0;
     for (uint32_t i = 0; i < p.textures; ++i) key.textures[i] = (i == 0 ? d.texture : d.more[i - 1]).id;
     if (auto it = bind_groups_.find(key); it != bind_groups_.end()) return it->second;
-    WGPUBindGroupEntry entries[kMaxTextures + 3];
+    WGPUBindGroupEntry entries[kMaxTextures + 3 + kStorageBuffers];
     for (auto& e : entries) e = WGPU_BIND_GROUP_ENTRY_INIT;
     entries[0].binding = 0;
     entries[0].buffer = b->buffer;
@@ -800,6 +827,14 @@ private:
       entries[count].size = p.frame_size;
       ++count;
     }
+    if (p.storage)
+      for (uint32_t i = 0; i < kStorageBuffers; ++i) {
+        entries[count].binding = 9 + i;
+        entries[count].buffer = sbuf[i]->buffer;
+        entries[count].offset = 0;
+        entries[count].size = sbuf[i]->desc.size;
+        ++count;
+      }
     bgd.entryCount = count;
     bgd.entries = entries;
     WGPUBindGroup group = wgpuDeviceCreateBindGroup(device_, &bgd);
