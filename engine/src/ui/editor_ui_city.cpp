@@ -114,13 +114,59 @@ void EditorUi::draw_city() {
   if (city_tool) tool = city_tool();
   else if (Json r = ed_.run("view.city"); r.is_obj()) tool = r.str("tool", "off");
   static const std::pair<const char*, const char*> kTools[] = {
-      {"road", "도로"}, {"paint", "칠하기"}, {"parcels", "필지"}, {"building", "건물"}, {"snap", "붙이기"}, {"terrain", "지형"}};
+      {"road", "도로"}, {"paint", "칠하기"}, {"parcels", "필지"}, {"building", "건물"},
+      {"snap", "붙이기"}, {"terrain", "지형"}, {"road_edit", "도로 고치기"}};
   for (size_t i = 0; i < std::size(kTools); ++i) {
     if (i) ImGui::SameLine();
     if (ImGui::RadioButton(tr(kTools[i].second), tool == kTools[i].first)) {
       Json a = Json::object();
       a.set("tool", tool == kTools[i].first ? "off" : kTools[i].first);
       ed_.run("view.city", a, "editor");
+    }
+  }
+  // 3D 뷰에서 고른 도로·건물 (도로 고치기, 건물 도구)
+  if (Json picked = ed_.run("view.city"); picked.is_obj()) {
+    if (const std::string road = picked.str("road"); !road.empty()) {
+      ImGui::TextUnformatted(tr("고른 도로"));
+      ImGui::SameLine(120);
+      ImGui::TextUnformatted(road.c_str());
+      int p = -1;
+      ImGui::SetNextItemWidth(150);
+      if (ImGui::BeginCombo("##road_profile", tr("단면 바꾸기"))) {
+        for (size_t i = 0; i < std::size(kProfiles); ++i)
+          if (ImGui::Selectable(tr(kProfileNames[i]))) p = int(i);
+        ImGui::EndCombo();
+      }
+      if (p >= 0) {
+        Json a = Json::object();
+        a.set("road", road);
+        a.set("profile", kProfiles[p]);
+        invoke("city.road.profile", a);
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("도로 지우기"))) {
+        Json a = Json::object();
+        a.set("road", road);
+        invoke("city.road.remove", a);
+      }
+    }
+    if (const std::string b = picked.str("building"); !b.empty()) {
+      ImGui::TextUnformatted(tr("고른 건물"));
+      ImGui::SameLine(120);
+      ImGui::TextUnformatted(b.c_str());
+      int si = -1;
+      ImGui::SetNextItemWidth(150);
+      if (ImGui::BeginCombo("##building_style", tr("스타일 바꾸기"))) {
+        for (size_t i = 1; i < std::size(kStyles); ++i)
+          if (ImGui::Selectable(tr(kStyleNames[i]))) si = int(i);
+        ImGui::EndCombo();
+      }
+      if (si > 0) {
+        Json a = Json::object();
+        a.set("id", b);
+        a.set("style", kStyles[si]);
+        invoke("city.building.style", a);
+      }
     }
   }
   {

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {handleCall, toolName, toolsOf} from '../src/app/mcp.js';
+import {handleCall, handleCallAsync, toolName, toolsOf} from '../src/app/mcp.js';
 import type {NativeCommandInfo} from '../../editor/native-bridge.js';
 
 const cmd = (name: string, extra: Record<string, unknown> = {}): NativeCommandInfo =>
@@ -24,5 +24,16 @@ describe('에디터 MCP 다리', () => {
     expect(calls.at(-1)).toEqual(['scene.create', {name: 'a'}, 'mcp']);
     expect(handleCall(engine, true, {type: 'call', id: 4, tool: 'scene_create', args: {}})).toMatchObject({ok: false});
     expect(handleCall(engine, false, {type: 'hello'})).toBeNull();
+  });
+  it('앱 훅: guard가 막으면 엔진을 부르지 않고, after가 까닭을 주면 실패로 답한다', async () => {
+    const n = calls.length;
+    const hooks = {guard: (c: string) => (c === 'scene.create' ? '막음' : null), after: async (c: string) => (c === 'scene.tree' ? '디스크에 못 씀' : null)};
+    expect(handleCall(engine, false, {type: 'call', id: 5, tool: 'scene_create', args: {}}, hooks))
+      .toEqual({type: 'result', id: 5, ok: false, error: 'scene.create: 막음'});
+    expect(calls.length).toBe(n);
+    expect(await handleCallAsync(engine, false, {type: 'call', id: 6, tool: 'scene_tree', args: {}}, hooks))
+      .toEqual({type: 'result', id: 6, ok: false, error: 'scene.tree: 디스크에 못 씀'});
+    expect(await handleCallAsync(engine, false, {type: 'call', id: 7, tool: 'scene_tree', args: {}}, {}))
+      .toMatchObject({ok: true});
   });
 });

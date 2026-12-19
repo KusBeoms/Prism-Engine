@@ -91,7 +91,9 @@ std::string McpServer::handle(std::string_view line) {
     r.set("serverInfo", Json::parse(R"J({"name":"prism-engine","title":"Prism Engine","version":"0.2.0"})J"));
     r.set("instructions",
           "Prism Engine 에디터의 명령을 그대로 도구로 쓴다. 바꾼 것은 사람의 실행 취소 기록에 남고(edit_undo로 되돌림), "
-          "여러 단계를 한 번에 되돌릴 수 있게 하려면 edit_batch로 묶는다. 도움말은 help_docs.");
+          "여러 단계를 한 번에 되돌릴 수 있게 하려면 edit_batch로 묶는다. 도움말은 help_docs. "
+          "화면 없는 이 서버에는 3D 뷰 명령(view_*, perf_flythrough_*: 카메라, 화면 저장, 요소 고르기)이 없다. "
+          "그것은 켜진 에디터에 붙은 mcp/server.mjs로 쓴다.");
     return has_id ? reply(id, std::move(r)) : std::string();
   }
   if (method == "ping") return has_id ? reply(id, Json::object()) : std::string();
@@ -120,11 +122,24 @@ std::string McpServer::handle(std::string_view line) {
       r.set("content", text_content(res.error));
       return reply(id, std::move(r));
     }
-    r.set("content", text_content(res.json));
-    if (Json::valid(res.json)) {
-      Json v = Json::parse(res.json);
-      if (v.is_obj()) r.set("structuredContent", std::move(v));
+    Json v = Json::valid(res.json) ? Json::parse(res.json) : Json(nullptr);
+    if (v.is_obj() && v["data"].is_str() && v.str("mimeType").rfind("image/", 0) == 0) {
+      // 그림(view.screenshot.get): MCP image 내용으로 내고, 나머지 값은 글로 붙인다
+      Json img = Json::object();
+      img.set("type", "image");
+      img.set("data", v.str("data"));
+      img.set("mimeType", v.str("mimeType"));
+      Json rest = Json::object();
+      for (const auto& [k, x] : v.obj())
+        if (k != "data") rest.set(k, x);
+      Json content = Json::array();
+      content.push(std::move(img));
+      content.push(text_content(rest.stringify()).arr()[0]);
+      r.set("content", std::move(content));
+      return reply(id, std::move(r));
     }
+    r.set("content", text_content(res.json));
+    if (v.is_obj()) r.set("structuredContent", std::move(v));
     return reply(id, std::move(r));
   }
   return fail(id, -32601, "모르는 메서드: " + method);

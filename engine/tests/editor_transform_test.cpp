@@ -168,3 +168,22 @@ TEST_CASE("바닥에 떨어뜨리기: 아래 물체 위, 없으면 땅(y=0)") {
   f.run("cursor.set", R"({"position":[1,2,3]})");
   CHECK(near3(f.ed.cursor, {1, 2, 3}));
 }
+
+TEST_CASE("거리 재기: 점과 노드 사이, 읽기 전용 MCP에서도 된다") {
+  Fx f;
+  const NodeId a = f.make(R"({"shape":"box","position":[0,0,0]})");
+  const NodeId b = f.make(R"({"shape":"box","position":[3,4,0]})");
+  Json r = f.run("measure.distance", "{\"from_id\":" + std::to_string(a) + ",\"to_id\":" + std::to_string(b) + "}");
+  CHECK(std::abs(r.num("distance", 0) - 5.0) < 1e-9);
+  CHECK(std::abs(r.num("horizontal", 0) - 3.0) < 1e-9);
+  r = f.run("measure.distance", "{\"from\":[0,0,0],\"to_id\":" + std::to_string(b) + ",\"at\":\"bottom\"}");
+  CHECK(std::abs(r["to"][1].as_num() - 3.5) < 1e-9);  // 1 m 상자의 바닥
+  f.run("measure.distance", R"({"from":[0,0,0]})");
+  CHECK(!f.last_error.empty());
+  f.run("mcp.set", R"({"readonly":true})");
+  std::string error;
+  f.ed.run("measure.distance", Json::parse(R"({"from":[0,0,0],"to":[0,0,2]})"), "mcp", &error);
+  CHECK(error.empty());
+  f.ed.run("nav.info", Json::parse("{}"), "mcp", &error);
+  CHECK(error.empty());  // 읽는 명령은 읽기 전용 MCP에서도 돈다
+}

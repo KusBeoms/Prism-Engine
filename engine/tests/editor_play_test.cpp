@@ -209,3 +209,20 @@ TEST_CASE("play: 걷기 플레이어는 땅에 서고, 벽에 막히고, 낮은 
   // 단축키
   CHECK(f.ed.command_for_key("Alt+P") == "play.start");
 }
+
+TEST_CASE("play: play.step의 input으로 AI도 플레이어를 걷게 하고 뛰게 한다") {
+  Fx f;
+  f.ed.view_eye = {0, 10, 0};
+  Json s = f.run("play.start");
+  CHECK(s.str("mode") == "walk");
+  s = f.run("play.step", R"({"frames":60,"input":{"move":[1,0]}})");
+  CHECK(near(s["player"]["feet"][0].as_num(), 4.0, 0.2));  // 걷기 4 m/s로 1초
+  s = f.run("play.step", R"({"frames":60,"input":{"move":[0,0,-5],"run":true}})");  // 길이는 1로 줄인다
+  CHECK(near(s["player"]["feet"][2].as_num(), -8.0, 0.3));
+  s = f.run("play.step", R"({"frames":12,"input":{"jump":true}})");
+  CHECK(s["player"]["feet"][1].as_num() > 0.3);
+  s = f.run("play.step", R"({"frames":120,"input":{"jump":true}})");  // 뛰기는 첫 프레임에만
+  CHECK(near(s["player"]["feet"][1].as_num(), 0.0));
+  CHECK(f.fails("play.step", R"({"input":{"move":[1]}})"));
+  f.run("play.stop");
+}

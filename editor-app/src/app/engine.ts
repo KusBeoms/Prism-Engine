@@ -142,6 +142,19 @@ export function collectSaved(engine: Engine, enginePath: string): {rel: string; 
   return out;
 }
 
+/** 모은 파일들의 지문(FNV-1a 32비트). 엔진이 새로 썼는지 비교하는 데만 쓴다. */
+export function fingerprint(files: {rel: string; bytes: Uint8Array}[]): number {
+  let h = 0x811c9dc5;
+  const mix = (b: number) => {h ^= b; h = Math.imul(h, 0x01000193) >>> 0;};
+  for (const f of files) {
+    for (let i = 0; i < f.rel.length; ++i) mix(f.rel.charCodeAt(i) & 0xff);
+    mix(0);
+    for (const b of f.bytes) mix(b);
+    mix(f.bytes.length & 0xff);
+  }
+  return h;
+}
+
 /** 운영체제 경로의 파일 이름 */
 export function baseName(path: string): string {
   return path.split(/[\\/]/).pop() || path;

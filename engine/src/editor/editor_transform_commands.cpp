@@ -55,6 +55,47 @@ std::string similar_key(const Node& n, const std::string& by) {
 void Editor::Impl::register_transform_commands() {
   Editor& E = ed;
 
+  // ---------------- 거리 재기 (3D 뷰의 M 도구와 같은 값) ----------------
+  def("measure.distance",
+      "두 자리 사이 거리를 잰다 (3D 뷰 거리 재기 M과 같다). 끝마다 월드 점(from·to) 또는 노드(from_id·to_id)를 준다. "
+      "노드는 at이 origin이면 피벗, center면 상자 가운데, bottom이면 바닥 가운데. 거리와 축마다 차이(m)",
+      R"J({"type":"object","title":"거리 재기","x-readonly":true,"x-group":"view","additionalProperties":false,
+          "properties":{"from":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"시작 점 (월드)"},
+                        "from_id":{"type":"integer","minimum":1,"title":"시작 노드"},
+                        "to":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"끝 점 (월드)"},
+                        "to_id":{"type":"integer","minimum":1,"title":"끝 노드"},
+                        "at":{"type":"string","enum":["origin","center","bottom"],"default":"origin","title":"노드의 어느 자리"}}})J",
+      [&E](const Json& a) {
+        const std::string at = a.str("at", "origin");
+        DVec3 p[2];
+        const char* keys[2] = {"from", "to"};
+        for (int i = 0; i < 2; ++i) {
+          const Json& v = a[keys[i]];
+          if (v.is_arr()) {
+            p[i] = {v[0].as_num(), v[1].as_num(), v[2].as_num()};
+            continue;
+          }
+          const Json& nid = a[std::string(keys[i]) + "_id"];
+          if (!nid.is_num()) return err(std::string(keys[i]) + " 점이나 " + keys[i] + "_id 노드가 필요함");
+          const NodeId id = NodeId(nid.as_num());
+          if (!E.scene().has(id)) return err(std::string(keys[i]) + ": 없는 노드 " + std::to_string(id));
+          if (at == "origin") {
+            p[i] = node_world(E.scene(), id).point({0, 0, 0});
+          } else {
+            const xf::Box b = node_world_bounds(E.scene(), id);
+            p[i] = {(b.lo.x + b.hi.x) * 0.5, at == "bottom" ? b.lo.y : (b.lo.y + b.hi.y) * 0.5, (b.lo.z + b.hi.z) * 0.5};
+          }
+        }
+        const DVec3 d = p[1] - p[0];
+        Json r = Json::object();
+        r.set("distance", xf::length(d));
+        r.set("horizontal", std::sqrt(d.x * d.x + d.z * d.z));
+        r.set("delta", vec_json(d));
+        r.set("from", vec_json(p[0]));
+        r.set("to", vec_json(p[1]));
+        return ok(std::move(r));
+      });
+
   // ---------------- 고르기 넓히기 ----------------
   def("selection.all", "지금 씬의 노드를 모두 고른다",
       R"J({"type":"object","title":"모두 고르기","x-history":false,"additionalProperties":false,"properties":{}})J",
