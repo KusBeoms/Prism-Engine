@@ -2254,6 +2254,11 @@ MCP 도구 `render_settings`
 | `path_mirror_bounces` | integer |  | 경로 추적: 거울 튕김 수 (보통 튕김과 따로), 0~32 |
 | `planar_reflections` | boolean |  | 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) |
 | `planar_resolution` | number |  | 평면 반사 해상도 (장면 대비), 0.25~1 |
+| `precip_kind` | `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 (비, 진눈깨비, 눈) |
+| `puddle_size` | number |  | 웅덩이 크기(m), 0.2~50, 단위 length |
+| `puddles` | number |  | 웅덩이 물 높이 (평평한 위 면에 고인다), 0~1 |
+| `rain` | number |  | 내리는 것 세기 (빗줄기·눈송이·물결), 0~1 |
+| `rain_streaks` | boolean |  | 빗줄기·눈송이 그리기 |
 | `reset` | boolean |  | 모두 기본값으로 |
 | `rt_ao` | boolean |  | 레이트레이싱 가림 (구석 어둡게) |
 | `rt_ao_radius` | number |  | 가림 반지름(m), 0.05~100, 단위 length |
@@ -2285,6 +2290,7 @@ MCP 도구 `render_settings`
 | `sun_elevation` | number |  | 해 높이(도, 0 아래는 밤: 달이 뜬다), -90~90 |
 | `sun_intensity` | number |  | 해 세기, 0~100 |
 | `sun_shadows` | boolean |  | 해 그림자 |
+| `surface_wetness` | number |  | 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값), 0~1 |
 | `taa` | boolean |  | TAA 시간 계단 줄이기 (원근만) |
 | `taa_feedback` | number |  | TAA 이전 프레임 비율, 0~0.98 |
 | `tonemap` | `"aces"` \\| `"agx"` \\| `"neutral"` \\| `"reinhard"` \\| `"none"` |  | 톤매핑 방법 |

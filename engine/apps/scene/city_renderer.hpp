@@ -86,6 +86,9 @@ struct FrameLightBlock {
   float refl2[4]{0, 0, 0, 0};        // xyz 눈 이동 (지금 눈 - 앞 눈)
   float clip[4]{0, 0, 0, 0};         // 반사 그리기에서 버릴 면 (xyz 0이면 끔)
   float refl3[4]{0, 0, 0, 0};        // x 화면 반사 잡음 씨앗
+  // 젖음 (자연현상 5단계)
+  float wet[4]{0, 0, 0.33f, 0};      // x 젖음, y 웅덩이 물 높이, z 1/웅덩이 크기(1/m), w 내리는 것 세기 (물결)
+  float wet2[4]{0, 0, 0, 0};         // xz 눈 자리 (웅덩이 되풀이 길이로 접음, m), w 시각 (초, 물결)
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 

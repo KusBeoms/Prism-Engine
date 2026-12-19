@@ -5,6 +5,7 @@
 //   3. 에디터 노드 (같은 색·깊이에 이어서)                                               prism.editor/nodes
 //   3¼. 입자 (계산으로 움직이고 네모로 그린다)                                        prism.fx/particles
 //   3⅕. 화면 반사용으로 장면을 옮겨 둔다 (다음 프레임이 읽는다)                         prism.render/reflections
+//   3¼'. 비·진눈깨비·눈 (내리는 것 세기 > 0)                                          prism.render/precip
 //   3⅓. 볼륨 구름 (켜면, PBR·원근·빛 보기만): 반 해상도 진행 → 장면에 합치기         prism.render/clouds
 //   3½. 안개·공기 원근 (켜면, PBR·원근·빛 보기만)                                        prism.render/fog
 //   4. TAA (켜면, 원근만)                                                                prism.post/taa
@@ -27,6 +28,7 @@
 #include "city_renderer.hpp"
 #include "clouds.hpp"
 #include "particles.hpp"
+#include "precip.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/probes.hpp"
 #include "prism/gfx/raytrace.hpp"
@@ -120,6 +122,8 @@ struct FrameInfo {
   uint64_t atmo_builds = 0;        // 물리 하늘 LUT를 만든 횟수
   bool clouds = false, fog = false, aerial = false;
   bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
+  uint32_t precip_drops = 0;       // 그린 빗줄기·눈송이 수 (5단계)
+  double lightning = 0;            // 이번 프레임 번개 밝기 (5단계)
   bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
   std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기 (구름 가림 포함)
   // 프로브 GI (C4 186)
@@ -189,6 +193,8 @@ private:
   void write_probe_fields(FrameLightBlock& b, const FrameInput& in) const;
   // 다른 눈에서 본 프레임 블록: 광원·그림자 단계·프로브를 그 눈 상대로 옮기고 광선·반사는 끈다 (반사 그리기)
   FrameLightBlock shifted_block(const FrameInput& in, const DVec3& eye) const;
+  // 젖음 칸의 눈 자리·시각 (웅덩이 잡음 되풀이 길이로 접는다)
+  void write_wet_eye(FrameLightBlock& b, const DVec3& eye, const gfx::RenderSettings& s) const;
   // 평면 반사할 거울을 고르고 반사 카메라를 만든다 (없으면 -1)
   int pick_mirror(const FrameInput& in, const gfx::RenderSettings& s, Camera& reflected, Vec4& plane) const;
 
@@ -246,6 +252,7 @@ private:
   double cloud_dim_ = 1;         // 구름이 해를 가리는 정도 (직사광에 곱한다)
   double wind_off_[2] = {0, 0};  // 바람에 흘러간 구름 (m)
   double fog_wind_[2] = {0, 0};  // 바람에 흘러간 안개 덩어리 (m)
+  double precip_time_ = 0;       // 비·물결 시각 (초)
   // 프로브 GI (C4 186)
   struct ProbeBake {  // 읽기 콜백(웹은 나중에 부른다)과 나눠 쓴다
     uint64_t gen = 0;
@@ -294,6 +301,7 @@ private:
   std::string pt_key_;
   ParticleRenderer particles_;
   CloudRenderer clouds_;
+  PrecipRenderer precip_;
   gpu::TextureHandle cloud_tex_;  // 구름을 합친 HDR 장면 (장면 크기)
   bool clouds_prev_ = false;      // 앞 프레임에 볼륨 구름을 그렸는가
   // 반사 (자연현상 4R)

@@ -114,6 +114,15 @@ struct RenderSettings {
   double fog_noise = 0.35;            // 덩어리 세기 (0 고르게 .. 1)
   double fog_noise_size = 40;         // 덩어리 크기 (m)
   bool fog_lights = true;             // 광원(점·스포트·면광)이 안개에 빛을 남긴다
+  // 비·젖음·번개 (자연현상 5단계). 날씨를 켜면 날씨가 젖음·웅덩이·비 세기·번개를 덮는다 (손 값보다 큰 쪽)
+  double surface_wetness = 0;         // 면이 젖은 정도 0..1 (어둡고 매끈해진다)
+  double puddles = 0;                 // 웅덩이 물 높이 0..1 (평평한 위 면에 고여 거울처럼 비춘다)
+  double puddle_size = 3;             // 웅덩이 크기 (m)
+  double rain = 0;                    // 내리는 것 세기 0..1 (빗줄기·눈송이와 웅덩이 물결)
+  int precip_kind = 0;                // 0 비, 1 진눈깨비, 2 눈 (gfx::kPrecipKindNames)
+  bool rain_streaks = true;           // 빗줄기·눈송이를 그린다
+  double lightning = 0;               // 지금 번개 밝기 0..1 (날씨가 매 프레임 정한다, 저장하지 않음)
+  double lightning_azimuth = 0, lightning_elevation = 30;  // 지금 번개 쪽 (도)
   double fog_light_scatter = 3;       // 광원 빛 세기 배율 (0..10, 1이 물리 값. 기본은 빛 원뿔이 잘 보이게 3)
   // 색 보정·비네트 (C4b 221): 장면 전체 기본값. 후처리 구역(post_volume 노드) 안에서는 구역 값으로 바뀐다
   double grade_saturation = 1;   // 채도 (0 흑백, 1 그대로, 2 두 배)
@@ -162,6 +171,7 @@ struct QualityProfile {
   bool raytracing = true;         // 거짓이면 그리기 방식을 Raster로 내린다 (레이트레이싱·경로 추적 끔)
   int cloud_steps_max = 96;       // 볼륨 구름 시선 걸음 최대 (0이면 판 구름만)
   int fog_steps_max = 48;         // 볼륨 안개 걸음 최대 (0이면 닫힌 식 안개만)
+  int precip_max = 16000;         // 빗줄기·눈송이 최대 수
   int ssr_steps_max = 48;         // 화면 반사 걸음 최대 (0이면 화면 반사 끔)
   bool planar = true;             // 거짓이면 평면 반사를 끈다
 };
