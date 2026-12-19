@@ -29,7 +29,7 @@ int32_t cmd_commands(void* user, const char*, PrismCommandCtx* ctx) {
 }  // namespace
 
 Kernel::Kernel() : plugins_(std::make_unique<Plugins>(*this)) {
-  static const char* kEmpty = "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}";
+  static const char* kEmpty = "{\"type\":\"object\",\"x-readonly\":true,\"properties\":{},\"additionalProperties\":false}";
   commands_.add({"kernel.plugins", "올라온 플러그인 목록(이름, 버전, 출처, 활성)", kEmpty, cmd_plugins, this},
                 "prism.kernel");
   commands_.add({"kernel.commands", "등록된 명령 목록(이름, MCP 도구 이름, 설명, 플러그인, 입력 스키마)", kEmpty,

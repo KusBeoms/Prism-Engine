@@ -198,7 +198,7 @@ void Editor::Impl::register_city_commands() {
         return ok(std::move(r));
       });
   def("city.put", "씬의 도시 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). city가 null이면 지운다",
-      R"J({"type":"object","title":"도시 원본 쓰기","x-history":false,"x-group":"city","additionalProperties":false,
+      R"J({"type":"object","title":"도시 원본 쓰기","x-ui":"none","x-ui-why":"되돌리기 기록이 쓰는 날것 명령","x-history":false,"x-group":"city","additionalProperties":false,
           "required":["scene","city"],"properties":{"scene":{"type":"string"},"city":{}}})J",
       [&E](const Json& a) {
         Scene* sc = E.scene(a.str("scene"));

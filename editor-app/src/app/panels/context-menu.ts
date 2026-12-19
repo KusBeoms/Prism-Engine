@@ -50,6 +50,13 @@ export function openContextMenu(engine: Engine, x: number, y: number, onDone?: (
   if (!cmds.length) menu.append(h('div', {class: 'pr-empty'}, '쓸 수 있는 명령이 없음'));
   menu.addEventListener('click', (e) => e.stopPropagation());
   document.body.append(menu);
+  // 창 밖으로 나가지 않게: 길면 창 높이에 맞춰 스크롤하고, 오른쪽·아래 끝에 닿으면 안쪽으로 당긴다
+  const vw = globalThis.innerWidth || 1280, vh = globalThis.innerHeight || 800;
+  menu.style.maxHeight = `${Math.max(160, vh - 16)}px`;
+  menu.style.overflowY = 'auto';
+  const box = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, vw - box.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, vh - box.height - 8))}px`;
   current = menu;
   setTimeout(() => document.addEventListener('click', closeContextMenu, {once: true}), 0);
   return menu;

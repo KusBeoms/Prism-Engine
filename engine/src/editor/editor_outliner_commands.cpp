@@ -314,7 +314,7 @@ void Editor::Impl::register_outliner_commands() {
         return ok(std::move(r));
       });
   def("layer.put", "씬의 레이어 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)",
-      R"J({"type":"object","title":"레이어 표 쓰기","x-history":false,"x-group":"layer","additionalProperties":false,
+      R"J({"type":"object","title":"레이어 표 쓰기","x-ui":"none","x-ui-why":"되돌리기 기록이 쓰는 날것 명령","x-history":false,"x-group":"layer","additionalProperties":false,
           "required":["scene","layers"],
           "properties":{"scene":{"type":"string"},"layers":{"type":"array","items":{"type":"object"}}}})J",
       [&E](const Json& a) {

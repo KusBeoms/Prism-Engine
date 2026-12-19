@@ -393,7 +393,7 @@ void Editor::Impl::register_render_commands() {
         return ok(std::move(r));
       });
   def("render.put", "씬의 그리기 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). render가 null이면 기본값으로",
-      R"J({"type":"object","title":"그리기 설정 원본 쓰기","x-history":false,"x-group":"render","additionalProperties":false,
+      R"J({"type":"object","title":"그리기 설정 원본 쓰기","x-ui":"none","x-ui-why":"되돌리기 기록이 쓰는 날것 명령","x-history":false,"x-group":"render","additionalProperties":false,
           "required":["scene","render"],"properties":{"scene":{"type":"string"},"render":{}}})J",
       [&E](const Json& a) {
         Scene* sc = E.scene(a.str("scene"));
