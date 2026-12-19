@@ -76,6 +76,8 @@ public:
   std::function<std::optional<std::pair<DVec3, DVec3>>(float sx, float sy)> ray_at;
   // 재질 미리보기 그림 (shape 0 구, 1 상자, 2 평면). 앱이 이번 프레임에 그려 GPU 텍스처 번호를 준다 (없으면 0).
   std::function<uint32_t(const std::string& material, int shape)> material_preview;
+  // 그림 파일을 작은 그림으로 보여 줄 GPU 텍스처 번호 (재질 라이브러리 미리보기). 앱이 채운다 (없으면 0).
+  std::function<uint32_t(const std::string& path)> image_thumb;
   // 에디터 좌표 (0,0,0)의 월드 자리: 인스펙터의 셀 번호·월드 좌표 줄에 쓴다
   DVec3 world_origin{0, 0, 0};
 
@@ -242,6 +244,7 @@ private:
   void draw_ai_overlay();
   void draw_assets();
   void draw_material();  // editor_ui_material.cpp
+  void draw_texlib();    // editor_ui_texlib.cpp
   void draw_light();     // editor_ui_light.cpp
   void draw_physics();   // editor_ui_physics.cpp
   void draw_audio();     // editor_ui_audio.cpp
@@ -333,6 +336,12 @@ private:
   std::string material_sel_;   // 재질 패널에서 보는 재질
   int material_shape_ = 0;     // 미리보기 모양 (0 구, 1 상자, 2 평면)
   bool material_editing_ = false;
+  // 재질 라이브러리 (texlib)
+  Json texlib_;
+  bool texlib_dirty_ = true;
+  double texlib_asked_ = -1;
+  std::string texlib_query_, texlib_category_, texlib_sel_;
+  int texlib_page_ = 0;
   void settings_rows(std::initializer_list<const char*> keys, const Json& cur, const char* label);
   void sun_dial(double elevation, double azimuth);
   ImVec2 dial_center_{0, 0};

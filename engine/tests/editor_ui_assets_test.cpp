@@ -2,11 +2,14 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <thread>
 
 #include "check.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
 #include "prism/editor/prefab.hpp"
+#include "prism/editor/texlib.hpp"
 #include "ui_fixture.hpp"
 
 using Fixture = prism::test::UiFixture;
@@ -147,4 +150,56 @@ TEST_CASE("광원 패널: 목록·고른 광원 값·가로등 칸을 그리고,
   // 패널은 명령으로만 바꾸므로 그리기만으로는 씬이 바뀌지 않는다
   CHECK(f.ed.scene().get(a)->components["light"].str("type") == "spot");
   CHECK(f.run("light.list")["lights"].size() == 2);
+}
+
+TEST_CASE("재질 라이브러리 패널: 목록·미리보기 격자를 그리고, 누르면 받아서 재질 패널로 (file:// 데이터셋)") {
+  Fixture f;
+  const fs::path dir = temp_dir("ui_texlib");
+  f.ed.use_data_dir((dir / "data").string());
+  prism::editor::material_store().clear();
+  f.ui->show_panel("texlib", true);
+  if (!prism::editor::Downloader::available()) {
+    f.frame();  // curl이 없는 곳: 오류 줄만 그린다
+    return;
+  }
+  // 바탕색 그림 하나뿐인 데이터셋 (미리보기도 바탕색으로)
+  const fs::path ds = dir / "dataset";
+  fs::create_directories(ds / "sand");
+  {
+    std::ofstream t(ds / "sand" / "sand_diff_1k.tga", std::ios::binary);
+    const uint8_t head[18] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 32, 8};
+    const uint8_t px[4] = {120, 180, 220, 255};
+    t.write(reinterpret_cast<const char*>(head), 18);
+    t.write(reinterpret_cast<const char*>(px), 4);
+    std::ofstream idx(ds / "material-index.jsonl");
+    idx << R"({"id":"sand","name":"Sand","category":"Ground/Sand","tags":["sand"],"textures":{"baseColor":["sand/sand_diff_1k.tga"]}})" << "\n";
+  }
+  std::string url = ds.generic_string();
+  if (!url.starts_with("/")) url = "/" + url;
+  Json cfg = Json::object();
+  cfg.set("base_url", "file://" + url + "/");
+  f.ed.run("texlib.configure", cfg);
+  int thumbs = 0;
+  f.ui->image_thumb = [&thumbs](const std::string&) -> uint32_t { return ++thumbs, 7u; };
+  bool ready = false;
+  for (int i = 0; i < 400 && !ready; ++i) {
+    f.frame();
+    const Json c = f.ed.run("texlib.catalog");
+    ready = c.str("state") == "ready" && c["items"].size() == 1 && !c["items"][0].str("preview").empty();
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  }
+  CHECK(ready);
+  for (int i = 0; i < 40; ++i) {  // 0.5초마다 다시 묻는다
+    f.frame();
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+  }
+  CHECK(thumbs > 0);
+  // MCP 길로 받은 뒤 패널이 재질 id를 보여 준다
+  Json fa = Json::object();
+  fa.set("id", "sand");
+  const Json r = f.ed.run("texlib.fetch", fa);
+  CHECK(r.str("state") == "ready");  // 그림은 미리보기 때 이미 받았다
+  CHECK(!r.str("material").empty());
+  f.run("settings.set", R"({"language":"en"})");
+  f.frame();
 }

@@ -197,6 +197,8 @@ public:
   void use_data_dir(const std::string& dir);
   // 매 프레임: 자동 저장 간격(autosave_minutes)이 지났고 저장 안 된 것이 있으면 복구 파일을 쓴다. 썼으면 true.
   bool autosave_tick();
+  // 온라인 재질 라이브러리(texlib.*): 끝난 내려받기를 처리한다 (에디터 화면이 매 프레임 부른다. 명령도 스스로 부른다)
+  void texlib_tick();
   bool autosave_now(std::string* error = nullptr);
   // 지난번에 저장하지 않고 끝난 작업(복구 파일)이 있는가
   bool recovery_available() const;

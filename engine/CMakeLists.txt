@@ -106,6 +106,8 @@ add_library(prism_editor STATIC
   src/editor/simplify.cpp
   src/editor/editor_render_commands.cpp
   src/editor/editor_material_commands.cpp
+  src/editor/editor_texlib_commands.cpp
+  src/editor/texlib.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
   src/editor/shader_live.cpp
   src/editor/editor.cpp
@@ -120,6 +122,13 @@ target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inclu
 target_link_libraries(prism_editor PUBLIC prism_kernel prism_city prism_gfx prism_image PRIVATE prism_warnings)
 if(NOT EMSCRIPTEN AND NOT WIN32)
   target_compile_definitions(prism_editor PRIVATE PRISM_HAS_DLOPEN=1)
+endif()
+# 온라인 재질 라이브러리(texlib.cpp)의 내려받기: 네이티브는 일꾼 스레드, 웹은 브라우저 fetch
+if(EMSCRIPTEN)
+  target_link_options(prism_editor PUBLIC -sFETCH=1)
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(prism_editor PRIVATE Threads::Threads)
 endif()
 # 셰이더 고쳐 보기(shader_live.cpp)가 쓰는 naga: 빌드가 찾은 것 (없으면 PATH의 naga)
 if(NOT EMSCRIPTEN AND PRISM_NAGA)
@@ -169,6 +178,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_outliner.cpp
   src/ui/editor_ui_assets.cpp
   src/ui/editor_ui_material.cpp
+  src/ui/editor_ui_texlib.cpp
   src/ui/editor_ui_light.cpp
   src/ui/editor_ui_physics.cpp
   src/ui/editor_ui_anim.cpp src/ui/editor_ui_audio.cpp
