@@ -348,6 +348,7 @@ private:
   float dial_radius_ = 0;
   bool nav_editing_ = false;      // 길 찾기 설정을 끄는 중 (기록 하나)
   int nav_people_ = 100, nav_cars_ = 40;
+  Json nav_area_, nav_lanes_;  // 길 찾기 패널: 3D 커서 자리의 칸과 가까운 차로
   uint32_t nav_seed_ = 0;
   bool audio_editing_ = false;    // 소리 패널에서 값을 끄는 중 (기록 하나)
   bool physics_editing_ = false;  // 물리 패널에서 값을 끄는 중 (기록 하나)

@@ -5128,11 +5128,11 @@
     {
       "description": "한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이",
       "group": "nav",
-      "history": false,
+      "history": true,
       "human_only": false,
       "name": "nav.area",
       "plugin": "prism.nav",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {
@@ -5152,7 +5152,7 @@
         "title": "칸 보기",
         "type": "object",
         "x-group": "nav",
-        "x-history": false
+        "x-readonly": true
       },
       "title": "칸 보기",
       "tool": "nav_area"
@@ -5204,11 +5204,11 @@
     {
       "description": "차로 연결 목록 (302): 도시 도로에서 저절로 만든 방향 차로와 손으로 더한 것. key로 끄고 켜고 지운다. near {x, z, radius}로 가까운 것만, limit개까지",
       "group": "nav",
-      "history": false,
+      "history": true,
       "human_only": false,
       "name": "nav.lanes",
       "plugin": "prism.nav",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {
@@ -5239,7 +5239,7 @@
         "title": "차로 보기",
         "type": "object",
         "x-group": "nav",
-        "x-history": false
+        "x-readonly": true
       },
       "title": "차로 보기",
       "tool": "nav_lanes"

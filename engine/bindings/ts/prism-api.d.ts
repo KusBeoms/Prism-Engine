@@ -2419,7 +2419,7 @@ export interface PrismCommands {
    *
    * 한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이
    *
-   * MCP 도구 `nav_area` · 묶음 nav
+   * MCP 도구 `nav_area` · 묶음 nav · 읽기만
    */
   "nav.area": {
     args: {
@@ -2430,7 +2430,7 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: true;
-    readonly: false;
+    readonly: true;
   };
   /**
    * 길 찾기 다시 만들기
@@ -2466,7 +2466,7 @@ export interface PrismCommands {
    *
    * 차로 연결 목록 (302): 도시 도로에서 저절로 만든 방향 차로와 손으로 더한 것. key로 끄고 켜고 지운다. near {x, z, radius}로 가까운 것만, limit개까지
    *
-   * MCP 도구 `nav_lanes` · 묶음 nav
+   * MCP 도구 `nav_lanes` · 묶음 nav · 읽기만
    */
   "nav.lanes": {
     args: {
@@ -2483,7 +2483,7 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: false;
-    readonly: false;
+    readonly: true;
   };
   /**
    * 차로 더하기

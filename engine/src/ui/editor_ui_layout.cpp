@@ -1107,6 +1107,7 @@ void EditorUi::draw_file_menu() {
   command_item("file.save", tr("저장"));
   command_item("file.save.as", tr("다른 이름으로 저장..."));
   command_item("scene.clone", tr("씬 복제"));
+  command_item("scene.remove", tr("씬 지우기..."));
   ImGui::Separator();
   command_item("file.import", tr("가져오기..."));
   command_item("file.export", tr("내보내기..."));

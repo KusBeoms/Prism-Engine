@@ -1481,7 +1481,7 @@ MCP 도구 `mesh_unmerge`
 
 ### `nav.area` — 칸 보기
 
-MCP 도구 `nav_area` · 기록 안 남김
+MCP 도구 `nav_area` · 읽기만
 
 한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이
 
@@ -1510,7 +1510,7 @@ MCP 도구 `nav_info` · 읽기만
 
 ### `nav.lanes` — 차로 보기
 
-MCP 도구 `nav_lanes` · 기록 안 남김
+MCP 도구 `nav_lanes` · 읽기만
 
 차로 연결 목록 (302): 도시 도로에서 저절로 만든 방향 차로와 손으로 더한 것. key로 끄고 켜고 지운다. near {x, z, radius}로 가까운 것만, limit개까지
 

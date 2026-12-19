@@ -440,13 +440,15 @@ void Viewport::register_commands() {
       });
   add("view.city", "3D 뷰의 도시 편집 도구를 고른다 (도로 긋기·구역 칠하기·필지 나누기·건물 고르기·도로에 붙이기·지형 붓과 길 깎기). tool이 없으면 지금 도구를 알려 준다",
       R"J({"type":"object","title":"도시 도구","x-history":false,"x-group":"view","additionalProperties":false,
-          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap","terrain"],"title":"도구"}}})J",
+          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap","terrain","road_edit"],"title":"도구"}}})J",
       [this](const Json& a, std::string*) {
         if (a["tool"].is_str()) set_city_tool(city_tool_from(a.str("tool")));
         Json r = Json::object();
         r.set("tool", city_tool_name(city_tool_));
         r.set("draft", double(city_pts_.size()));
         if (!city_pick_.empty()) r.set("building", city_pick_);
+        if (!city_road_pick_.empty()) r.set("road", city_road_pick_);
+        if (city_road_point_ >= 0) r.set("road_point", double(city_road_point_));
         return r;
       });
   ed_.set_default_keys("view.elements", {"Tab"});

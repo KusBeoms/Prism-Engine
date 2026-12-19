@@ -306,7 +306,7 @@ void Editor::Impl::register_nav_commands() {
       kPlugin);
 
   def("nav.area", "한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이",
-      schema("칸 보기", R"J("x":{"type":"number","title":"x"},"z":{"type":"number","title":"z"})J", R"J("x-history":false,"required":["x","z"],)J")
+      schema("칸 보기", R"J("x":{"type":"number","title":"x"},"z":{"type":"number","title":"z"})J", R"J("x-readonly":true,"required":["x","z"],)J")
           .c_str(),
       [&E](const Json& a) -> Out {
         E.nav_refresh(false);
@@ -355,7 +355,7 @@ void Editor::Impl::register_nav_commands() {
       schema("차로 보기",
              R"J("near":{"type":"object","properties":{"x":{"type":"number"},"z":{"type":"number"},"radius":{"type":"number","minimum":0}},"title":"가까운 것만"},
                 "limit":{"type":"integer","minimum":1,"maximum":20000,"default":500,"title":"최대 개수"})J",
-             R"J("x-history":false,)J")
+             R"J("x-readonly":true,)J")
           .c_str(),
       [&E](const Json& a) -> Out {
         E.nav_refresh(false);

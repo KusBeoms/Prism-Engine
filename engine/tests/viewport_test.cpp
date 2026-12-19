@@ -511,6 +511,50 @@ TEST_CASE("3D 뷰 요소 편집: 사람이 고른 점을 AI가 읽고, AI도 명
   CHECK(f.vp->elem_selection().size() == 1);
 }
 
+TEST_CASE("3D 뷰 도로 고치기: 도로를 고르고, 점을 끌어 옮기고, 점을 끼우고 빼고, 도로를 지운다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":400})");
+  f.run("city.road.add", R"({"pts":[[-60,0],[0,0],[60,0]]})");
+  CHECK(f.run("city.info")["roads"].as_num() == 1);
+  const std::string road = f.run("city.get")["city"]["roads"][0].str("id");
+  f.camera.yaw = 0;
+  f.camera.pitch = 70;
+  f.camera.distance = 160;
+  f.camera.target = {0, 0, 0};
+  f.frame();
+  f.run("view.city", R"({"tool":"road_edit"})");
+  CHECK(f.vp->city_tool() == Viewport::CityTool::RoadEdit);
+  // 가운데 점을 끌어 z 20으로
+  const ImVec2 p = f.screen({0, 0, 0}), q = f.screen({0, 0, 20});
+  f.move(p.x, p.y);
+  f.idle();
+  f.drag(p.x, p.y, q.x, q.y);
+  f.idle();
+  CHECK(f.vp->city_road() == road);
+  CHECK(f.vp->city_road_point() == 1);
+  Json pts = f.run("city.get")["city"]["roads"][0]["pts"];
+  CHECK(std::abs(pts[1][1].as_num() - 20) < 1.5);
+  f.run("edit.undo");
+  CHECK(std::abs(f.run("city.get")["city"]["roads"][0]["pts"][1][1].as_num()) < 1e-6);
+  // view.city가 고른 도로를 알려 준다 (도시 패널이 단면을 바꾼다)
+  CHECK(f.run("view.city").str("road") == road);
+  // I: 고른 점 뒤에 점 끼우기, Delete: 고른 점 빼기
+  f.key(ImGuiKey_I);
+  CHECK(f.run("city.get")["city"]["roads"][0]["pts"].size() == 4);
+  f.key(ImGuiKey_Delete);
+  CHECK(f.run("city.get")["city"]["roads"][0]["pts"].size() == 3);
+  // 점이 아닌 도로 위를 누르면 도로만 고르고, Delete는 도로를 지운다
+  const ImVec2 mid = f.screen({30, 0, 0});
+  f.move(mid.x, mid.y);
+  f.idle();
+  f.click(mid.x, mid.y);
+  f.idle();
+  CHECK(f.vp->city_road() == road);
+  CHECK(f.vp->city_road_point() == -1);
+  f.key(ImGuiKey_Delete);
+  CHECK(f.run("city.info")["roads"].as_num() == 0);
+}
+
 TEST_CASE("3D 뷰 도시 도구: 점을 찍어 도로를 긋고, 칠하고, 필지로 나누고, 건물을 고르고 옮기고, 도로에 붙인다") {
   Fixture f;
   f.run("city.new", R"({"from":"empty","size":400})");
