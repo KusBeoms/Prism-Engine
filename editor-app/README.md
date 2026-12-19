@@ -16,11 +16,12 @@
 | WASM+WebGPU 엔진을 3D 뷰 캔버스에 띄우기(`prism_viewer --host`) | `src/app/engine.ts` |
 | 명령 다리와 변경 토픽(엔진이 프레임마다 한 번 묶어 보내는 `prism_changes()`) | `src/app/engine.ts`, `topics.ts` |
 | 파일 메뉴(새로·열기·저장·다른 이름으로 저장), 되돌리기·다시 하기 | `src/app/documents.ts`, `shell.ts` |
+| 켜진 에디터에 MCP 잇기: `mcp/server.mjs`의 127.0.0.1 웹소켓에 토큰 파일(`~/.prism/mcp-token`)로 붙어 엔진 명령을 도구로 내놓음. AI가 한 것도 같은 되돌리기 기록. 툴바의 연결 표시와 "읽기만"(`mcp.set`) | `src/app/mcp.ts`, `src/main/mcp-token.ts` |
 | 아웃라이너: 가상 목록(보이는 줄만 DOM, 노드 13만 개에서 DOM 줄 42개·스크롤 그리기 1ms대), 찾기(이름·t:·tag:·mat:·layer:), 펼치기, 눈·자물쇠, 끌어 놓아 부모 바꾸기, F2 이름, Delete, 화살표, H | `src/app/panels/outliner.ts`, `outliner-model.ts` |
 | 인스펙터: 엔진 컴포넌트 스키마로 만든 칸(숫자·끌기·벡터·색·선택·글·JSON), 여러 개 고르면 다른 값은 —, 이름, 컴포넌트 붙이기·떼기. 끌기는 되돌리기 한 번 | `src/app/panels/inspector.ts` |
 | 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 에셋(자리만), 기록·알림, 되돌리기 기록 | `src/app/panels/panels.ts` |
 
-다음 단계: 2단계 나머지(메뉴·툴바 전체와 명령 찾기, 에셋 브라우저, 기록·알림 다듬기, MCP를 켜진 에디터에 잇기),
+다음 단계: 2단계 나머지(메뉴·툴바 전체와 명령 찾기, 에셋 브라우저, 기록·알림 다듬기),
 3단계 기능 창, 4단계 Vulkan 네이티브 호스트, 5단계 정리, 6~8단계 빌드 앱 런타임과 HTML·CSS·TS 2D 화면.
 
 ## 실행하기
@@ -48,6 +49,14 @@ npm start
 - 3D 뷰를 누르면 키가 엔진으로 간다(W·E·R 도구, F 맞추기 등). 3D 뷰 밖에서 Ctrl/Cmd+Z·S·O·N은 메뉴 동작이다.
 - 배치는 바뀔 때마다 사용자 데이터 폴더의 `layout.json`에 남는다. 창 > 배치 되돌리기로 기본 배치(왼쪽 23%, 오른쪽 28%, 아래 26%)로 돌아간다.
 - 열기·저장은 대화 상자로 고른 `.pscene` 파일과 그 옆 `<이름>.assets/` 폴더만 읽고 쓴다.
+
+## AI(MCP) 붙이기
+
+```sh
+claude mcp add prism -- node <저장소>/mcp/server.mjs --token-file ~/.prism/mcp-token
+```
+
+그다음 에디터를 켜면 툴바에 "MCP 연결됨"이 뜬다. 토큰 파일 자리는 `PRISM_MCP_TOKEN_FILE`, 포트는 `PRISM_MCP_PORT`(기본 7357)로 바꾼다.
 
 ## 검사
 

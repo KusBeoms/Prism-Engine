@@ -12,6 +12,7 @@ import {inspectorPanel} from './panels/inspector.js';
 import {outlinerPanel} from './panels/outliner.js';
 import {detectPlatform, type MenuAction} from './platform.js';
 import {menuBar, shortcutFor, statusBar, toolbar, workspaceTabs} from './shell.js';
+import {connectMcp, type McpStatus} from './mcp.js';
 import {changedTopics, Topics, type ChangeStamp, type EditorTopics} from './topics.js';
 
 async function boot() {
@@ -51,10 +52,22 @@ async function boot() {
       bar.setPlay({playing: !!s.active, paused: !!s.paused});
     }
   };
+  let mcpStatus: McpStatus = 'off';
+  let mcp: ReturnType<typeof connectMcp> | null = null;
+  const mcpReadOnly = () => {
+    const r = engine?.tryCall('mcp.status');
+    return r?.ok ? !!(r.result as {readonly?: boolean}).readonly : false;
+  };
+  const syncMcp = () => bar.setMcp({status: mcpStatus, readOnly: mcpReadOnly()});
   const bar = toolbar((name) => {
     const r = engine?.tryCall(name);
     if (r && !r.ok) notify('warn', r.error);
     syncPlay();
+  }, () => {
+    const r = engine?.tryCall('mcp.set', {readonly: !mcpReadOnly()});
+    if (r && !r.ok) notify('warn', r.error);
+    mcp?.refreshTools();
+    syncMcp();
   });
   const dockRoot = h('div', {class: 'pr-dock'});
   app.append(
@@ -96,6 +109,9 @@ async function boot() {
     docs = new Documents(engine, platform, notify);
     viewMessage.remove();
     topics.emit('engine', {ready: true});
+    if (platform.mcp?.token)
+      mcp = connectMcp(engine, {...platform.mcp, onStatus: (s) => {mcpStatus = s; syncMcp();}});
+    syncMcp();
   } catch (e) {
     const why = (e as Error).message;
     viewMessage.textContent = `엔진을 띄우지 못함: ${why}`;
@@ -123,7 +139,7 @@ async function boot() {
   };
   requestAnimationFrame(tick);
   // 검사(Playwright)가 상태를 읽을 수 있게 남긴다
-  (globalThis as {prismEditor?: unknown}).prismEditor = {engine, dock, run, topics, lastStamp: () => last};
+  (globalThis as {prismEditor?: unknown}).prismEditor = {engine, dock, run, topics, lastStamp: () => last, mcpStatus: () => mcpStatus};
 }
 
 void boot();

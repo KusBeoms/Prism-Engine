@@ -44,18 +44,23 @@ export function menuBar(menus: {title: string; items: MenuItem[]}[]): HTMLElemen
 export interface Toolbar {
   el: HTMLElement;
   setPlay(state: {playing: boolean; paused: boolean}): void;
+  setMcp(state: {status: string; readOnly: boolean}): void;
 }
 
-export function toolbar(call: (name: string) => void): Toolbar {
+const MCP_TEXT: Record<string, string> = {off: 'MCP 꺼짐', connecting: 'MCP 기다림', closed: 'MCP 기다림', open: 'MCP 연결됨'};
+
+export function toolbar(call: (name: string) => void, toggleReadOnly: () => void): Toolbar {
   const play = h('button', {title: '플레이 (Ctrl+P)', textContent: '▶'});
   const pause = h('button', {title: '멈춤', textContent: '❚❚'});
   const step = h('button', {title: '한 프레임', textContent: '▶❚'});
   play.addEventListener('click', () => call(play.getAttribute('aria-pressed') === 'true' ? 'play.stop' : 'play.start'));
   pause.addEventListener('click', () => call('play.pause'));
   step.addEventListener('click', () => call('play.step'));
-  const mcp = h('span', {class: 'pr-badge', title: 'AI(MCP) 연결 상태', textContent: 'MCP: 따로 도는 prism_mcp만 (에디터 연결은 다음 단계)'});
+  const mcp = h('span', {class: 'pr-badge', title: 'AI(MCP) 연결 상태. mcp/server.mjs --token-file ~/.prism/mcp-token 이 켜져 있으면 붙는다', textContent: MCP_TEXT.off});
+  const ro = h('button', {title: 'AI가 읽기만 하게(바꾸는 도구를 막음)', textContent: '읽기만'});
+  ro.addEventListener('click', toggleReadOnly);
   const el = h('div', {class: 'pr-toolbar'},
-    h('div', {class: 'pr-toolbar-left'}, mcp),
+    h('div', {class: 'pr-toolbar-left'}, mcp, ro),
     h('div', {class: 'pr-toolbar-center'}, play, pause, step),
     h('div', {class: 'pr-toolbar-right'}));  // 명령 찾기·층·배치는 2단계
   return {
@@ -63,6 +68,11 @@ export function toolbar(call: (name: string) => void): Toolbar {
     setPlay({playing, paused}) {
       play.setAttribute('aria-pressed', String(playing));
       pause.setAttribute('aria-pressed', String(paused));
+    },
+    setMcp({status, readOnly}) {
+      mcp.textContent = MCP_TEXT[status] ?? status;
+      mcp.dataset.status = status;
+      ro.setAttribute('aria-pressed', String(readOnly));
     },
   };
 }

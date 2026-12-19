@@ -6,6 +6,7 @@ import {promises as fsp, existsSync} from 'node:fs';
 import * as path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isInside, resolveAppUrl, sceneWriteTargets} from './paths.js';
+import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
 const pageDir = path.join(appRoot, 'dist', 'app');
@@ -118,7 +119,9 @@ async function createWindow() {
   });
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 600, title: 'Prism Editor', backgroundColor: '#191919',
-    webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false},
+    webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
+      // MCP 다리: AI 클라이언트가 띄운 mcp/server.mjs --token-file <같은 파일>에 127.0.0.1로 붙는다
+      additionalArguments: [`--prism-mcp=${Number(process.env.PRISM_MCP_PORT) || 7357}:${readOrCreateToken(defaultTokenFile())}`]},
   });
   // 페이지 밖으로 나가는 이동과 새 창은 막는다
   win.webContents.on('will-navigate', (e, url) => {if (!url.startsWith('prism://app/')) e.preventDefault();});

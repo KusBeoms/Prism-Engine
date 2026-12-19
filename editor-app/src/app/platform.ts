@@ -26,6 +26,8 @@ export interface PrismHost {
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
+  /** MCP 서버(mcp/server.mjs)에 붙을 포트와 토큰. 토큰 파일은 main이 읽는다 */
+  mcp: {port: number; token: string};
 }
 
 export interface Platform {
@@ -40,6 +42,8 @@ export interface Platform {
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
+  /** MCP 서버에 붙을 곳. 없으면 연결하지 않는다 */
+  mcp: {port: number; token: string} | null;
 }
 
 export const LAYOUT_KEY = 'prism.editor.layout';
@@ -55,11 +59,12 @@ export function electronPlatform(host: PrismHost): Platform {
     writeFiles: (t, f) => host.writeFiles(t, f),
     onMenu: (fn) => host.onMenu(fn),
     setTitle: (t) => host.setTitle(t),
+    mcp: host.mcp,
   };
 }
 
 /** 브라우저 판. storage와 doc을 넣을 수 있어 테스트에서 가짜를 쓴다. */
-export function browserPlatform(opts: {storage?: Storage; doc?: Document; engineBase?: string} = {}): Platform {
+export function browserPlatform(opts: {storage?: Storage; doc?: Document; engineBase?: string; mcp?: {port: number; token: string} | null} = {}): Platform {
   const storage = opts.storage ?? globalThis.localStorage;
   const doc = opts.doc ?? globalThis.document;
   return {
@@ -104,12 +109,15 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
     },
     onMenu() {},  // 브라우저 판은 운영체제 메뉴가 없다(HTML 메뉴 줄만)
     setTitle(t) {doc.title = t;},
+    mcp: opts.mcp ?? null,
   };
 }
 
 export function detectPlatform(): Platform {
   const host = (globalThis as {prismHost?: PrismHost}).prismHost;
   if (host) return electronPlatform(host);
-  const base = new URLSearchParams(globalThis.location?.search ?? '').get('engine') ?? undefined;
-  return browserPlatform({engineBase: base});
+  const q = new URLSearchParams(globalThis.location?.search ?? '');
+  const token = q.get('mcpToken');
+  return browserPlatform({engineBase: q.get('engine') ?? undefined,
+    mcp: token ? {token, port: Number(q.get('mcpPort') ?? 7357)} : null});
 }

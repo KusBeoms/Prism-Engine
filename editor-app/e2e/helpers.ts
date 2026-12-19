@@ -17,6 +17,7 @@ export async function launch(userData: string): Promise<{app: ElectronApplicatio
   const app = await electron.launch({
     args, cwd: root,
     env: {...process.env, PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
+      PRISM_MCP_TOKEN_FILE: process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'),
       PRISM_WEBGPU_SWIFTSHADER: process.env.PRISM_WEBGPU_SWIFTSHADER ?? '1'},
   });
   const page = await app.firstWindow();
