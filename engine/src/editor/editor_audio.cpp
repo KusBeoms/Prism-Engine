@@ -3,6 +3,7 @@
 //  - audio.play·audio.stop: 에디터 안에서 듣기 (기록에 남지 않는다). 플레이를 시작하면 autoplay 소리가 저절로 돈다.
 //  - audio.info: 소리 노드마다 재생 중인지, 지금 듣는 자리에서 크기·좌우·거리. audio.clip.check: 파일을 읽어 본다.
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <map>
 #include <string>
@@ -13,6 +14,8 @@
 #include "prism/editor/audio.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/editor/physics.hpp"
+#include "prism/editor/play.hpp"
 
 namespace prism::editor {
 namespace {
@@ -32,11 +35,169 @@ double r3(double v) { return std::round(v * 1000.0) / 1000.0; }
 
 }  // namespace
 
+static audio::ContactSettings contact_settings_of(const Json& audio_json);
+
 void Editor::audio_tick() {
+  audio_->set_contact_settings(contact_settings_of(scene().audio()));
   audio::Listener l;
   l.pos = view_eye;
   l.right = xf::length(view_right) > 1e-9 ? view_right * (1.0 / xf::length(view_right)) : DVec3{1, 0, 0};
   audio_->update(scene(), l);
+}
+
+namespace {
+
+// 몸체 크기 (가장 긴 변, m)
+double body_size(const phys::Body& b) {
+  switch (b.col.shape) {
+    case phys::Shape::Sphere: return 2 * b.col.radius;
+    case phys::Shape::Box: return 2 * std::max({b.col.half.x, b.col.half.y, b.col.half.z});
+    default: {
+      const xf::Box w = phys::world_bounds(b);
+      if (w.empty()) return 1;
+      const DVec3 d = w.hi - w.lo;
+      return std::max({d.x, d.y, d.z});
+    }
+  }
+}
+
+}  // namespace
+
+static audio::ContactSettings contact_settings_of(const Json& audio_json) {
+  audio::ContactSettings s;
+  const Json& c = audio_json["contact"];
+  if (!c.is_obj()) return s;
+  s.enabled = c.flag("enabled", s.enabled);
+  s.gain = std::clamp(c.num("gain", s.gain), 0.0, 4.0);
+  s.min_impulse = std::clamp(c.num("min_impulse", s.min_impulse), 0.0, 100.0);
+  s.max_distance = std::clamp(c.num("max_distance", s.max_distance), 1.0, 10000.0);
+  const std::string g = c.str("ground", s.ground);
+  if (acoustics::find_preset(g)) s.ground = g;
+  return s;
+}
+
+void Editor::play_contact_sounds() {
+  PlayData& pd = *play_data_;
+  Scene* sc = scene(play_info_.scene);
+  if (!sc) return;
+  const audio::ContactSettings cs = contact_settings_of(sc->audio());
+  audio_->set_contact_settings(cs);
+  if (!cs.enabled) return;
+  phys::World& w = pd.world;
+  // 몸체마다 소리 재질 (월드를 다시 만들었거나 재질이 바뀌었을 때만)
+  if (pd.sounds_rev != material_store().revision() || pd.world_sounds.size() != w.bodies.size() || pd.ground_preset != cs.ground) {
+    pd.world_sounds.assign(w.bodies.size(), {});
+    for (size_t i = 0; i < w.bodies.size(); ++i) {
+      PlayData::BodySound& bs = pd.world_sounds[i];
+      const NodeId id = i < pd.world_nodes.size() ? pd.world_nodes[i].id : 0;
+      bs.values = id ? acoustics::of_node(*sc, id).values : acoustics::preset_values("concrete");
+      bs.modes = audio::make_modes(bs.values, body_size(w.bodies[i]), uint32_t(id ? id : 100000 + i));
+      for (const std::string& c : bs.values.impact_clips)
+        if (auto p = audio_->clip(c)) bs.impact_clips.push_back(std::move(p));
+      bs.scrape_clip = audio_->clip(bs.values.scrape_clip);
+      bs.roll_clip = audio_->clip(bs.values.roll_clip);
+    }
+    pd.ground_sound = {};
+    pd.ground_sound.values = acoustics::preset_values(cs.ground);
+    pd.ground_sound.modes = audio::make_modes(pd.ground_sound.values, 8.0, 7);
+    pd.ground_preset = cs.ground;
+    pd.sounds_rev = material_store().revision();
+  }
+  // 두 몸체 쌍마다 모은다 (자리는 남겨 두고 다시 쓴다)
+  size_t used = 0;
+  for (const phys::Contact& c : w.contacts) {
+    const uint64_t key = (uint64_t(uint32_t(c.a + 1)) << 32) | uint64_t(uint32_t(c.b + 1));
+    PlayData::PairAgg* g = nullptr;
+    for (size_t k = 0; k < used; ++k)
+      if (pd.pair_agg[k].key == key) {
+        g = &pd.pair_agg[k];
+        break;
+      }
+    if (!g) {
+      if (used == pd.pair_agg.size()) pd.pair_agg.emplace_back();
+      g = &pd.pair_agg[used++];
+      *g = {};
+      g->key = key;
+      g->a = c.a;
+      g->b = c.b;
+    }
+    g->point = g->point + c.point;
+    g->impulse += c.impulse;
+    g->approach = std::max(g->approach, c.approach);
+    g->slip = std::max(g->slip, c.slip);
+    g->roll = std::max(g->roll, c.roll);
+    ++g->n;
+  }
+  const double now = play_info_.time;
+  const DVec3 ear = view_eye;
+  auto fill_surface = [](audio::Surface& s, const PlayData::BodySound& bs, audio::ContactKind kind) {
+    s.modes = bs.modes;
+    s.hardness = bs.values.hardness;
+    s.roughness = bs.values.roughness;
+    s.preset = {};
+    std::strncpy(s.preset.data(), bs.values.preset.c_str(), s.preset.size() - 1);
+    s.clip = nullptr;
+    if (kind == audio::ContactKind::Slide) s.clip = bs.scrape_clip;
+    else if (kind == audio::ContactKind::Roll) s.clip = bs.roll_clip;
+  };
+  for (size_t k = 0; k < used; ++k) {
+    const PlayData::PairAgg& g = pd.pair_agg[k];
+    const DVec3 p = g.point * (1.0 / std::max(1, g.n));
+    const auto touched = pd.pair_touch.find(g.key);
+    const bool was_touching = touched != pd.pair_touch.end() && now - touched->second < kPlayStep * 2.5;
+    pd.pair_touch[g.key] = now;
+    if (xf::length(p - ear) > cs.max_distance) continue;
+    PlayData::BodySound& A = g.a >= 0 && size_t(g.a) < pd.world_sounds.size() ? pd.world_sounds[size_t(g.a)] : pd.ground_sound;
+    PlayData::BodySound& B = g.b >= 0 && size_t(g.b) < pd.world_sounds.size() ? pd.world_sounds[size_t(g.b)] : pd.ground_sound;
+    audio::ContactEvent e;
+    e.key = g.key;
+    e.pos = p;
+    // 부딪힘: 새로 닿았거나 세게 다가왔을 때. 같은 쌍은 50 ms에 한 번
+    const bool hit = g.approach > 0.3 && g.impulse >= cs.min_impulse && (!was_touching || g.approach > 1.0);
+    if (hit) {
+      double& last = pd.pair_impact[g.key];
+      if (now - last > 0.05 || last == 0) {
+        last = now;
+        e.kind = audio::ContactKind::Impact;
+        e.strength = g.impulse;
+        e.speed = g.approach;
+        fill_surface(e.s[0], A, e.kind);
+        fill_surface(e.s[1], B, e.kind);
+        auto pick = [](PlayData::BodySound& bs) -> std::shared_ptr<const audio::Pcm> {
+          if (bs.impact_clips.empty()) return nullptr;
+          return bs.impact_clips[size_t(bs.next_clip++ % bs.impact_clips.size())];
+        };
+        e.s[0].clip = pick(A);
+        e.s[1].clip = pick(B);
+        audio_->contact(e);
+      }
+    }
+    // 긁힘·굴림: 닿은 채 움직일 때 단계마다 값을 알린다 (끊기면 소리가 스스로 줄어든다)
+    const double force = g.impulse / kPlayStep;
+    if (was_touching && force > 1e-3) {
+      if (g.roll > 0.1 && g.slip < 0.5 * g.roll + 0.05) {
+        e.kind = audio::ContactKind::Roll;
+        e.speed = g.roll;
+      } else if (g.slip > 0.05) {
+        e.kind = audio::ContactKind::Slide;
+        e.speed = g.slip;
+      } else {
+        continue;
+      }
+      e.strength = force;
+      fill_surface(e.s[0], A, e.kind);
+      fill_surface(e.s[1], B, e.kind);
+      audio_->contact(e);
+    }
+  }
+  // 오래 안 닿은 쌍은 지운다
+  for (auto it = pd.pair_touch.begin(); it != pd.pair_touch.end();)
+    if (now - it->second > 1.0) {
+      pd.pair_impact.erase(it->first);
+      it = pd.pair_touch.erase(it);
+    } else {
+      ++it;
+    }
 }
 
 void Editor::Impl::register_audio_commands() {
@@ -262,6 +423,147 @@ void Editor::Impl::register_audio_commands() {
         r.set("material", put->id);
         r.set("acoustic", acoustics::sanitize_overrides(put->acoustic));
         r.set("values", acoustics::to_json(acoustics::resolve(put->acoustic)));
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  // ---------------- 소리 설정 원본 (되돌리기용) ----------------
+  def("audio.get", "지금 씬의 소리 설정 원본 (되돌리기용 날것). 없으면 audio는 null",
+      R"J({"type":"object","title":"소리 설정 원본 읽기","x-readonly":true,"x-group":"audio","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) -> Out {
+        Json r = Json::object();
+        r.set("scene", E.active_scene());
+        r.set("audio", E.scene().audio());
+        return ok(std::move(r));
+      },
+      kPlugin);
+  def("audio.put", "씬의 소리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). audio가 null이면 기본값으로",
+      R"J({"type":"object","title":"소리 설정 원본 쓰기","x-ui":"none","x-ui-why":"되돌리기 기록이 쓰는 날것 명령","x-history":false,"x-group":"audio","additionalProperties":false,
+          "required":["scene","audio"],"properties":{"scene":{"type":"string"},"audio":{}}})J",
+      [&E](const Json& a) -> Out {
+        Scene* sc = E.scene(a.str("scene"));
+        if (!sc) return err("없는 씬: " + a.str("scene"));
+        sc->raw_set_audio(a["audio"].is_obj() ? a["audio"] : Json());
+        E.audio_tick();
+        return ok();
+      },
+      kPlugin);
+
+  // ---------------- 부딪힘·긁힘·굴림 (2단계) ----------------
+  static const std::string presets_enum = [] {
+    std::string e = "[";
+    for (const acoustics::Preset& p : acoustics::presets()) e += (e.size() > 1 ? ",\"" : "\"") + std::string(p.name) + "\"";
+    return e + "]";
+  }();
+  def("audio.contact.set",
+      "플레이 중 물리 접촉에서 나는 부딪힘·긁힘·굴림 소리 설정 (준 칸만): 켜기, 크기, 가장 약한 부딪힘(N·s), 소리를 만드는 거리(m), "
+      "땅의 소리 재질. 씬에 남고 되돌릴 수 있다",
+      (std::string(R"J({"type":"object","title":"접촉 소리 설정","x-group":"audio","x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
+          "enabled":{"type":"boolean","default":true,"title":"접촉 소리 켜기"},
+          "gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"크기"},
+          "min_impulse":{"type":"number","minimum":0,"maximum":100,"default":0.02,"title":"가장 약한 부딪힘 (N·s)"},
+          "max_distance":{"type":"number","minimum":1,"maximum":10000,"default":60,"title":"소리를 만드는 거리 (m)"},
+          "ground":{"type":"string","enum":)J") + presets_enum + R"J(,"default":"concrete","title":"땅 소리 재질"}}})J")
+          .c_str(),
+      [&E](const Json& a) -> Out {
+        Json au = E.scene().audio().is_obj() ? E.scene().audio() : Json::object();
+        Json c = au["contact"].is_obj() ? au["contact"] : Json::object();
+        for (const auto& [k, v] : a.obj()) c.set(k, v);
+        au.set("contact", std::move(c));
+        E.scene().raw_set_audio(std::move(au));
+        E.set_label("접촉 소리 설정");
+        E.audio_tick();
+        const audio::ContactSettings s = E.audio().contact_settings();
+        Json r = Json::object();
+        r.set("enabled", s.enabled);
+        r.set("gain", s.gain);
+        r.set("min_impulse", s.min_impulse);
+        r.set("max_distance", s.max_distance);
+        r.set("ground", s.ground);
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  def("audio.contact.test",
+      "두 재질이 부딪히거나(impact) 긁히거나(slide) 구르는(roll) 소리를 바로 들어 본다 (플레이 없이). a·b는 프리셋 이름이나 재질 id. "
+      "speed는 m/s, strength는 부딪힘 충격량(N·s) 또는 누르는 힘(N), size는 물체 크기(m, 높이를 정한다), seconds는 긁힘·굴림 길이. 기록에 남지 않는다",
+      R"J({"type":"object","title":"접촉 소리 들어 보기","x-group":"audio","x-history":false,"additionalProperties":false,"required":["a","b"],"properties":{
+          "a":{"type":"string","minLength":1,"maxLength":64,"title":"재질 A (프리셋이나 재질 id)"},
+          "b":{"type":"string","minLength":1,"maxLength":64,"title":"재질 B (프리셋이나 재질 id)"},
+          "kind":{"type":"string","enum":["impact","slide","roll"],"default":"impact","title":"종류 (부딪힘·긁힘·굴림)"},
+          "speed":{"type":"number","minimum":0,"maximum":50,"default":2,"title":"속도 (m/s)"},
+          "strength":{"type":"number","minimum":0,"maximum":10000,"default":1,"title":"세기 (N·s 또는 N)"},
+          "size_a":{"type":"number","minimum":0.01,"maximum":100,"default":0.3,"title":"A 크기 (m)"},
+          "size_b":{"type":"number","minimum":0.01,"maximum":100,"default":2,"title":"B 크기 (m)"},
+          "seconds":{"type":"number","minimum":0.1,"maximum":10,"default":1.5,"title":"긁힘·굴림 길이 (초)"}}})J",
+      [&E](const Json& a) -> Out {
+        audio::ContactEvent e;
+        const std::string kind = a.str("kind", "impact");
+        e.kind = kind == "slide" ? audio::ContactKind::Slide : kind == "roll" ? audio::ContactKind::Roll : audio::ContactKind::Impact;
+        e.key = 0xFFFF0000u + uint64_t(e.kind);
+        e.pos = E.audio().listener().pos;
+        e.speed = a.num("speed", 2);
+        e.strength = a.num("strength", 1);
+        e.hold = a.num("seconds", 1.5);
+        for (int i = 0; i < 2; ++i) {
+          const std::string name = a.str(i ? "b" : "a");
+          acoustics::Acoustic v;
+          if (acoustics::find_preset(name)) {
+            v = acoustics::preset_values(name);
+          } else if (const Material* m = material_store().resolve(name)) {
+            v = m->acoustic.is_obj() && m->acoustic.size() ? acoustics::resolve(m->acoustic) : acoustics::preset_values(acoustics::guess_preset(*m));
+          } else {
+            return err("모르는 재질: " + name + " (프리셋 이름이나 재질 id)");
+          }
+          audio::Surface& s = e.s[size_t(i)];
+          s.modes = audio::make_modes(v, a.num(i ? "size_b" : "size_a", i ? 2.0 : 0.3), uint32_t(1 + i));
+          s.hardness = v.hardness;
+          s.roughness = v.roughness;
+          std::strncpy(s.preset.data(), v.preset.c_str(), s.preset.size() - 1);
+          if (e.kind == audio::ContactKind::Impact && !v.impact_clips.empty()) s.clip = E.audio().clip(v.impact_clips.front());
+          if (e.kind == audio::ContactKind::Slide) s.clip = E.audio().clip(v.scrape_clip);
+          if (e.kind == audio::ContactKind::Roll) s.clip = E.audio().clip(v.roll_clip);
+        }
+        E.audio_tick();
+        if (!E.audio().contact_settings().enabled) return err("접촉 소리가 꺼져 있음 (audio.contact.set {\"enabled\":true})");
+        E.audio().contact(e);
+        Json r = Json::object();
+        r.set("kind", audio::contact_kind_name(e.kind));
+        r.set("a", std::string(e.s[0].preset.data()));
+        r.set("b", std::string(e.s[1].preset.data()));
+        Json f = Json::array();
+        for (int i = 0; i < 3; ++i) f.push(std::round(double(e.s[0].modes.freq[size_t(i)])));
+        r.set("a_modes_hz", std::move(f));
+        r.set("device", E.audio().device_open());
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  def("audio.contact.info", "접촉 소리 상태: 설정, 지금 우는 부딪힘·긁힘·굴림 소리 수, 받은·버린 사건 수, 마지막 사건들(종류, 두 재질, 세기, 속도)",
+      schema("접촉 소리 상태", "", R"J("x-readonly":true,)J").c_str(),
+      [&E](const Json&) -> Out {
+        E.audio_tick();
+        const audio::ContactSettings s = E.audio().contact_settings();
+        const audio::ContactStats st = E.audio().contact_stats();
+        Json r = Json::object();
+        r.set("enabled", s.enabled);
+        r.set("gain", s.gain);
+        r.set("ground", s.ground);
+        r.set("impacts", double(st.impacts));
+        r.set("continuous", double(st.continuous));
+        r.set("events", double(st.events));
+        r.set("dropped", double(st.dropped));
+        Json rec = Json::array();
+        for (const auto& x : st.recent) {
+          Json j = Json::object();
+          j.set("kind", audio::contact_kind_name(x.kind));
+          j.set("a", std::string(x.a.data()));
+          j.set("b", std::string(x.b.data()));
+          j.set("strength", r3(x.strength));
+          j.set("speed", r3(x.speed));
+          rec.push(std::move(j));
+        }
+        r.set("recent", std::move(rec));
         return ok(std::move(r));
       },
       kPlugin);

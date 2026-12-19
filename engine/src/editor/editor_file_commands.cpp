@@ -90,6 +90,7 @@ Json head(const char* format, const Json& scene) {
   j.set("roots", scene["roots"]);
   j.set("layers", scene["layers"].is_arr() ? scene["layers"] : Json::array());
   if (scene["city"].is_obj()) j.set("city", scene["city"]);
+  if (scene["audio"].is_obj()) j.set("audio", scene["audio"]);
   return j;
 }
 
@@ -141,6 +142,7 @@ bool scene_from_file(const Json& j, Json* scene, int* from, std::string* error) 
   s.set("nodes", j["nodes"]);
   s.set("layers", j["layers"].is_arr() ? j["layers"] : Json::array());
   if (j["city"].is_obj()) s.set("city", j["city"]);
+  if (j["audio"].is_obj()) s.set("audio", j["audio"]);
   *scene = std::move(s);
   return true;
 }
@@ -462,6 +464,7 @@ void Editor::Impl::register_file_commands() {
           scene.set("nodes", std::move(nodes));
           scene.set("layers", m["layers"].is_arr() ? m["layers"] : Json::array());
           if (m["city"].is_obj()) scene.set("city", m["city"]);
+          if (m["audio"].is_obj()) scene.set("audio", m["audio"]);
         } else {
           if (!read_text(path, &text)) return err("파일을 읽을 수 없음: " + path);
           if (!Json::valid(text)) return err("JSON이 아님: " + path);

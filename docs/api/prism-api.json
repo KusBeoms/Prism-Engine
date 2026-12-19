@@ -1336,6 +1336,205 @@
       "tool": "audio_clip_check"
     },
     {
+      "description": "접촉 소리 상태: 설정, 지금 우는 부딪힘·긁힘·굴림 소리 수, 받은·버린 사건 수, 마지막 사건들(종류, 두 재질, 세기, 속도)",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.contact.info",
+      "plugin": "prism.audio",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "접촉 소리 상태",
+        "type": "object",
+        "x-group": "audio",
+        "x-readonly": true
+      },
+      "title": "접촉 소리 상태",
+      "tool": "audio_contact_info"
+    },
+    {
+      "description": "플레이 중 물리 접촉에서 나는 부딪힘·긁힘·굴림 소리 설정 (준 칸만): 켜기, 크기, 가장 약한 부딪힘(N·s), 소리를 만드는 거리(m), 땅의 소리 재질. 씬에 남고 되돌릴 수 있다",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.contact.set",
+      "plugin": "prism.audio",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "접촉 소리 켜기",
+            "type": "boolean"
+          },
+          "gain": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 0,
+            "title": "크기",
+            "type": "number"
+          },
+          "ground": {
+            "default": "concrete",
+            "enum": [
+              "generic",
+              "concrete",
+              "brick",
+              "plaster",
+              "drywall",
+              "tile",
+              "ceramic",
+              "stone",
+              "marble",
+              "glass",
+              "wood",
+              "plywood",
+              "metal",
+              "plastic",
+              "rubber",
+              "linoleum",
+              "carpet",
+              "fabric",
+              "acoustic_panel",
+              "grass",
+              "dirt",
+              "gravel",
+              "snow",
+              "water"
+            ],
+            "title": "땅 소리 재질",
+            "type": "string"
+          },
+          "max_distance": {
+            "default": 60,
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "소리를 만드는 거리 (m)",
+            "type": "number"
+          },
+          "min_impulse": {
+            "default": 0.02,
+            "maximum": 100,
+            "minimum": 0,
+            "title": "가장 약한 부딪힘 (N·s)",
+            "type": "number"
+          }
+        },
+        "title": "접촉 소리 설정",
+        "type": "object",
+        "x-group": "audio",
+        "x-undo": {
+          "read": "audio.get",
+          "write": "audio.put"
+        }
+      },
+      "title": "접촉 소리 설정",
+      "tool": "audio_contact_set"
+    },
+    {
+      "description": "두 재질이 부딪히거나(impact) 긁히거나(slide) 구르는(roll) 소리를 바로 들어 본다 (플레이 없이). a·b는 프리셋 이름이나 재질 id. speed는 m/s, strength는 부딪힘 충격량(N·s) 또는 누르는 힘(N), size는 물체 크기(m, 높이를 정한다), seconds는 긁힘·굴림 길이. 기록에 남지 않는다",
+      "group": "audio",
+      "history": false,
+      "human_only": false,
+      "name": "audio.contact.test",
+      "plugin": "prism.audio",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "재질 A (프리셋이나 재질 id)",
+            "type": "string"
+          },
+          "b": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "재질 B (프리셋이나 재질 id)",
+            "type": "string"
+          },
+          "kind": {
+            "default": "impact",
+            "enum": [
+              "impact",
+              "slide",
+              "roll"
+            ],
+            "title": "종류 (부딪힘·긁힘·굴림)",
+            "type": "string"
+          },
+          "seconds": {
+            "default": 1.5,
+            "maximum": 10,
+            "minimum": 0.1,
+            "title": "긁힘·굴림 길이 (초)",
+            "type": "number"
+          },
+          "size_a": {
+            "default": 0.3,
+            "maximum": 100,
+            "minimum": 0.01,
+            "title": "A 크기 (m)",
+            "type": "number"
+          },
+          "size_b": {
+            "default": 2,
+            "maximum": 100,
+            "minimum": 0.01,
+            "title": "B 크기 (m)",
+            "type": "number"
+          },
+          "speed": {
+            "default": 2,
+            "maximum": 50,
+            "minimum": 0,
+            "title": "속도 (m/s)",
+            "type": "number"
+          },
+          "strength": {
+            "default": 1,
+            "maximum": 10000,
+            "minimum": 0,
+            "title": "세기 (N·s 또는 N)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "title": "접촉 소리 들어 보기",
+        "type": "object",
+        "x-group": "audio",
+        "x-history": false
+      },
+      "title": "접촉 소리 들어 보기",
+      "tool": "audio_contact_test"
+    },
+    {
+      "description": "지금 씬의 소리 설정 원본 (되돌리기용 날것). 없으면 audio는 null",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.get",
+      "plugin": "prism.audio",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "소리 설정 원본 읽기",
+        "type": "object",
+        "x-group": "audio",
+        "x-readonly": true
+      },
+      "title": "소리 설정 원본 읽기",
+      "tool": "audio_get"
+    },
+    {
       "description": "소리 상태: 장치가 열렸는지, 전체 크기, 듣는 자리, 소리 노드마다 값과 재생 중인지·지금 들리는 크기·좌우(-1 왼쪽, 1 오른쪽)·거리",
       "group": "audio",
       "history": true,
@@ -1650,6 +1849,36 @@
       },
       "title": "소리 재생",
       "tool": "audio_play"
+    },
+    {
+      "description": "씬의 소리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). audio가 null이면 기본값으로",
+      "group": "audio",
+      "history": false,
+      "human_only": false,
+      "name": "audio.put",
+      "plugin": "prism.audio",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {},
+          "scene": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "audio"
+        ],
+        "title": "소리 설정 원본 쓰기",
+        "type": "object",
+        "x-group": "audio",
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
+      },
+      "title": "소리 설정 원본 쓰기",
+      "tool": "audio_put"
     },
     {
       "description": "소리 전체 크기 (모든 소리에 곱한다). 기록에 남지 않는다",

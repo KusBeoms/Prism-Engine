@@ -96,6 +96,13 @@ public:
     render_ = std::move(render);
     ++revision_;
   }
+  // 소리 설정 (접촉 소리·공간 음향·날씨, 없으면 null = 기본값). 바꾸는 것은 audio.contact.set 등
+  // (실행 취소는 x-undo의 audio.get/audio.put). 씬 파일의 "audio"에 남는다 (없는 예전 파일은 기본값)
+  const Json& audio() const { return audio_; }
+  void raw_set_audio(Json audio) {
+    audio_ = std::move(audio);
+    ++revision_;
+  }
   // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
   uint64_t revision() const { return revision_; }
 
@@ -126,6 +133,7 @@ private:
   Json city_;
   uint64_t city_revision_ = 0;
   Json render_;
+  Json audio_;
   Recorder* recorder_ = nullptr;
   uint64_t revision_ = 0;
 };

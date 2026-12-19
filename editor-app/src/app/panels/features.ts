@@ -51,7 +51,7 @@ export const FEATURES: FeatureDef[] = [
   {id: 'f-light', title: '광원·그리기', prefixes: ['light.', 'render.', 'probe.', 'post.'], status: ['render.mode', 'light.list', 'render.info', 'probe.info']},
   {id: 'f-physics', title: '물리', prefixes: ['physics.', 'play.'], status: ['physics.info', 'play.state']},
   {id: 'f-anim', title: '애니메이션', prefixes: ['anim.'], status: ['anim.info']},
-  {id: 'f-audio', title: '소리', prefixes: ['audio.'], status: ['audio.info']},
+  {id: 'f-audio', title: '소리', prefixes: ['audio.'], status: ['audio.info', 'audio.contact.info']},
   {id: 'f-nav', title: '길 찾기·군중', prefixes: ['nav.'], status: ['nav.info', 'nav.sim.info']},
   {id: 'f-city', title: '도시·지형', prefixes: ['city.', 'terrain.', 'place.'], status: ['city.info']},
   {id: 'f-world', title: '월드 셀', prefixes: ['world.'], status: ['world.cells']},

@@ -198,6 +198,7 @@ void Mixer::stop(NodeId id) {
 void Mixer::stop_all() {
   std::lock_guard lock(m_);
   voices_.clear();
+  reset_contacts();
 }
 
 bool Mixer::playing(NodeId id) const {
@@ -283,6 +284,7 @@ void Mixer::mix(float* out, int frames, int rate) {
     v.last_l = tl;
     v.last_r = tr;
   }
+  mix_contacts(out, frames, rate);
   for (int i = 0; i < frames * 2; ++i) out[i] = std::clamp(out[i], -1.0f, 1.0f);
 }
 

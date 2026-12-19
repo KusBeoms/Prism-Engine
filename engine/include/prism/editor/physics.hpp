@@ -68,6 +68,9 @@ struct Contact {
   int a = -1, b = -1;  // 몸체 번호 (b = -1이면 땅)
   DVec3 point, normal;  // normal은 b에서 a 쪽
   double depth = 0;
+  // 풀이가 채운다 (소리·보기용): 법선 충격량(N·s), 풀기 전 다가오던 속도(m/s, 0 이상),
+  // 풀고 난 뒤 미끄러지는 속도(접선, m/s), 굴러가는 표면 속도(m/s)
+  double impulse = 0, approach = 0, slip = 0, roll = 0;
 };
 
 struct World {
