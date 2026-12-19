@@ -27,6 +27,20 @@ struct PostUniforms {
 };
 static_assert(sizeof(PostUniforms) == 224 && sizeof(PostUniforms) <= gpu::kUniformAlign);
 
+// shaders/raytrace.wgsl의 RtPass와 같은 배치 (C6)
+struct RtPassUniforms {
+  Mat4 inv_view_proj;
+  Vec4 rect{0, 0, 1, 1};
+  Vec4 sun_dir{0, 1, 0, 0};    // xyz 해 쪽, w 해 원반 반각(rad)
+  Vec4 sun_color{0, 0, 0, 0};
+  Vec4 env{1, 1, 1, 0};        // rgb 하늘 환경광 세기
+  Vec4 params{0, 0, 0, 0};     // x 쌓은 표본 수, y 튕김 수(경로) 또는 큐브 면 크기(프로브), z 잡음 씨앗, w 여러 번 튕김
+  Vec4 faces[18];
+  Vec4 probes[8];
+};
+static_assert(sizeof(RtPassUniforms) == 560);
+constexpr uint32_t kRtSlot = 3 * gpu::kUniformAlign;  // RtPass 칸 하나 (768바이트)
+
 // shaders/sky.wgsl의 Sky와 같은 배치
 struct SkyUniforms {
   Mat4 inv_view_proj;
@@ -148,6 +162,24 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
     fog_ = h;
     return true;
   }
+  if (name == "raytrace") {
+    // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
+    auto rt_pipe = [&](const char* fs) {
+      gpu::PipelineDesc pd = full_screen(&shader, fs, gpu::Format::RGBA16Float, 3, sizeof(RtPassUniforms));
+      pd.frame_uniform_size = sizeof(FrameLightBlock);
+      pd.storage = true;
+      return device.create_pipeline(pd);
+    };
+    const gpu::PipelineHandle a = rt_pipe("fs_probe"), b = rt_pipe("fs_path"), c = rt_pipe("fs_resolve");
+    if (!a.id || !b.id || !c.id) {
+      if (error) *error = "레이트레이싱 파이프라인: " + device.last_error();
+      return false;
+    }
+    rt_probe_ = a;
+    rt_path_ = b;
+    rt_resolve_ = c;
+    return true;
+  }
   if (name != "sky") {
     if (error) *error = "모르는 셰이더: " + name;
     return false;
@@ -221,6 +253,20 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "그림자 파이프라인: " + device.last_error();
     return false;
   }
+  // 레이트레이싱 (C6): 빈 BVH로 시작한다 (PBR 파이프라인은 늘 binding 9~11을 읽는다)
+  rt_.pack({});
+  for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) {
+    const std::vector<float>& src = i == 0 ? rt_.nodes() : i == 1 ? rt_.tris() : rt_.top();
+    rt_cap_[i] = std::max<uint64_t>(src.size() * sizeof(float), 256);
+    rt_buf_[i] = device.create_buffer({rt_cap_[i], gpu::BufferUsage::Storage}, gpu::as_bytes(std::span<const float>(src)));
+  }
+  rt_uploaded_ = rt_.geometry_version();
+  rt_uniforms_ = device.create_buffer({uint64_t(kRtSlot) * 3, gpu::BufferUsage::Uniform});
+  if (!rt_buf_[0].id || !rt_buf_[1].id || !rt_buf_[2].id || !rt_uniforms_.id ||
+      !set_shader(device, "raytrace", shaders::raytrace, error)) {
+    if (error) *error = "레이트레이싱 자원: " + device.last_error();
+    return false;
+  }
   if (!uniforms_.id || !dfg_.id || !env_.id || !expo_[0].id || !expo_[1].id ||
       !device.write_texture(dfg_, gpu::as_bytes(std::span<const uint16_t>(half)))) {
     if (error) *error = "후처리 자원: " + device.last_error();
@@ -242,6 +288,11 @@ void FrameRenderer::release(gpu::Device& device) {
   drop(fog_tex_);
   drop(ldr_.tex);
   for (auto& h : history_) drop(h.tex);
+  for (auto& p : pt_) {
+    drop(p.tex);
+    p.w = p.h = 0;
+  }
+  pt_key_.clear();
   for (auto& b : bloom_) drop(b.tex);
   for (auto& l : lum_) drop(l.tex);
   bloom_.clear();
@@ -270,6 +321,12 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
   if (frame_block_.id) device.destroy_buffer(frame_block_);
+  for (gpu::BufferHandle& b : rt_buf_) {
+    if (b.id) device.destroy_buffer(b);
+    b = {};
+  }
+  if (rt_uniforms_.id) device.destroy_buffer(rt_uniforms_);
+  rt_uniforms_ = {};
   if (no_shadow_.id) device.destroy_texture(no_shadow_);
   if (shadow_atlas_.id) device.destroy_texture(shadow_atlas_);
   if (shadow_depth_.id) device.destroy_texture(shadow_depth_);
@@ -447,6 +504,7 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   l.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
   l.frame = frame_block_;
   l.probes = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
+  for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) l.rt[i] = rt_buf_[i];
   return l;
 }
 
@@ -616,7 +674,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   const double scale = std::clamp(in.quality.resolution_scale, 0.25, 2.0);
   const uint32_t w = std::max(1u, uint32_t(std::lround(double(in.view.width) * scale)));
   const uint32_t h = std::max(1u, uint32_t(std::lround(double(in.view.height) * scale)));
-  const bool taa = s.taa && !in.camera.ortho;
+  // 레이트레이싱 (C6): PBR 빛 보기에서만. 경로 추적 레퍼런스는 원근 카메라에서만 (TAA 대신 표본을 쌓는다)
+  const bool rt_on = pbr && s.raytracing && in.mode == 0;
+  const bool path = rt_on && s.path_trace && !in.camera.ortho;
+  const bool taa = s.taa && !in.camera.ortho && !path;
   const int levels = pbr && (s.bloom > 0 || s.view == 2) ? std::clamp(in.quality.bloom_levels, 0, 8) : 0;
   if (!ensure(device, w, h, levels, taa)) return;
   if (pbr) {
@@ -681,24 +742,12 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     info_.shadow_cascades = info_.shadow_tile = info_.shadow_draws = 0;
     info_.shadow_from_light = false;
   }
+  // 레이트레이싱 (C6): BVH를 맞추고 프레임 블록에 켬 비트를 적는다 (프로브 굽기가 BVH를 쓰니 그 앞에)
+  update_rt(device, city, in, s, rt_on);
   // 프로브 GI (C4 186): 굽는 중이면 이번 프레임 몫을 그리고, 다 구운 격자를 본 화면 블록에 적는다
   if (pbr) {
     update_probes(device, city, in, s, lighting(s));
-    if (probe_ready_) {
-      const gfx::ProbeGrid& g = probe_tex_grid_;
-      const DVec3 o{g.origin[0], g.origin[1], g.origin[2]};
-      const Vec3 rel = to_float(o - in.camera.eye);
-      block_.probe0[0] = rel.x;
-      block_.probe0[1] = rel.y;
-      block_.probe0[2] = rel.z;
-      block_.probe0[3] = 1;
-      for (size_t i = 0; i < 3; ++i) {
-        block_.probe1[i] = float(g.counts[i]);
-        block_.probe2[i] = float(g.spacing[i]);
-      }
-      block_.probe1[3] = float(in.probes.intensity);
-      block_.probe2[3] = float(in.probes.normal_bias);
-    }
+    if (probe_ready_) write_probe_fields(block_, in);
   } else {
     info_.probes_total = info_.probes_baked = 0;
     info_.probes_active = false;
@@ -845,7 +894,70 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pass.clear[3] = kSkyDistance;
     device.render(pass, {});
   }
-  // 2. 도시
+  // 2. 도시 (경로 추적 레퍼런스면 도시·노드를 래스터 대신 광선으로)
+  if (path) {
+    for (auto& p : pt_)
+      if (p.w != w || p.h != h) {
+        if (p.tex.id) device.destroy_texture(p.tex);
+        p.tex = device.create_texture({w, h, gpu::Format::RGBA16Float});
+        p.w = w;
+        p.h = h;
+        pt_key_.clear();
+      }
+    // 카메라·빛·장면·설정이 그대로면 표본을 쌓는다
+    std::string key;
+    key.reserve(512);
+    char buf[64];
+    for (float f : inv_view_proj.m) {
+      std::snprintf(buf, sizeof buf, "%.6g,", double(f));
+      key += buf;
+    }
+    std::snprintf(buf, sizeof buf, "|%.4f,%.4f,%.4f", eye.x, eye.y, eye.z);
+    key += buf;
+    for (double v : {light_dir_[0], light_dir_[1], light_dir_[2], direct_[0] * cloud_dim_, s.env_intensity,
+                     s.rt_sun_angle, double(s.path_bounces), double(rt_.geometry_version()), double(rt_.stats().instances)}) {
+      std::snprintf(buf, sizeof buf, "|%.5g", v);
+      key += buf;
+    }
+    if (key != pt_key_) {
+      pt_key_ = key;
+      pt_samples_ = 0;
+    }
+    RtPassUniforms pu;
+    pu.inv_view_proj = inv_view_proj;
+    pu.rect = rect_full(w, h);
+    pu.sun_dir = v4(light_dir_, s.rt_sun_angle * gfx::kPiD / 360.0);
+    pu.sun_color = {light.sun_color.x, light.sun_color.y, light.sun_color.z, 0};
+    pu.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
+              float(s.env_intensity * block_.sky[2]), 0};
+    pu.params = {float(pt_samples_), float(s.path_bounces), float(rt_frame_), 0};
+    device.write_buffer(rt_uniforms_, 0, gpu::as_bytes(pu));
+    const int next = 1 - pt_ping_;
+    auto rt_draw = [&](gpu::PipelineHandle p, gpu::TextureHandle target, gpu::TextureHandle accum, bool load,
+                       const char* label) {
+      gpu::Draw d;
+      d.pipeline = p;
+      d.count = 3;
+      d.uniforms = rt_uniforms_;
+      d.uniform_offset = 0;
+      d.texture = env_;
+      d.more[0] = light.probes;
+      d.more[1] = accum;
+      light.bind(d);
+      gpu::PassDesc pass;
+      pass.color = target;
+      pass.load = load;
+      pass.label = label;
+      device.render(pass, std::span<const gpu::Draw>(&d, 1));
+    };
+    rt_draw(rt_path_, pt_[size_t(next)].tex, pt_[size_t(pt_ping_)].tex, false, "prism.render/pathtrace");
+    rt_draw(rt_resolve_, hdr_, pt_[size_t(next)].tex, true, "prism.render/pathtrace");
+    pt_ping_ = next;
+    ++pt_samples_;
+    info_.path_samples = pt_samples_;
+  }
+  info_.path_trace = path;
+  if (!path) pt_key_.clear();
   CityDrawOptions co;
   co.mode = in.mode;
   co.city = in.city;
@@ -854,9 +966,9 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   co.target = pbr ? DrawTarget::HdrPbr : DrawTarget::HdrClassic;
   co.light = light;
   co.load = true;
-  city.draw(device, hdr_, depth_, w, h, cam, co);
+  if (!path) city.draw(device, hdr_, depth_, w, h, cam, co);
   // 3. 노드
-  if (in.extra) {
+  if (in.extra && !path) {
     const std::vector<gpu::Draw> nodes = in.extra(cam, aspect, co.target, light);
     if (!nodes.empty()) {
       gpu::PassDesc pass;
@@ -954,6 +1066,7 @@ void FrameRenderer::release_probes(gpu::Device& device) {
 void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const FrameInput& in,
                                   const gfx::RenderSettings& s, const SceneLighting& light) {
   const ProbeVolumeInput& p = in.probes;
+  info_.probes_rt = rt_gi_ && p.on;
   info_.probes_total = info_.probes_baked = 0;
   info_.probes_active = false;
   if (!p.on) {
@@ -965,7 +1078,19 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
   g.origin = {p.origin.x, p.origin.y, p.origin.z};
   g.counts = gfx::clamp_probe_counts(p.counts);
   for (size_t i = 0; i < 3; ++i) g.spacing[i] = std::max(p.spacing[i], 0.01);
-  const std::string key = probe_key(g, p.request);
+  std::string key = probe_key(g, p.request);
+  // 광선으로 구우면 (C6) 해·장면이 바뀌어도 다시 굽고, 다 구우면 앞 결과를 읽어 두 번 더 구워 여러 번 튕긴 빛을 모은다
+  if (rt_gi_) {
+    char buf[200];
+    std::snprintf(buf, sizeof buf, "|rt %.4f %.4f %.4f %.4g %.4g %llu", light_dir_[0], light_dir_[1], light_dir_[2],
+                  direct_[0] * cloud_dim_, s.env_intensity, static_cast<unsigned long long>(rt_.geometry_version()));
+    key += buf;
+  }
+  if (key != probe_base_key_) {
+    probe_base_key_ = key;
+    rt_bounce_ = 0;
+  }
+  if (rt_gi_) key += "|b" + std::to_string(rt_bounce_);
   if (key != probe_key_) {
     probe_key_ = key;
     probe_grid_ = g;
@@ -997,6 +1122,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     if (probe_tex_.id && device.write_texture(probe_tex_, gpu::as_bytes(std::span<const uint16_t>(half)))) {
       probe_tex_grid_ = probe_grid_;
       probe_ready_ = true;
+      if (rt_gi_ && rt_bounce_ < 2) ++rt_bounce_;
       ++info_.probe_bakes;
       info_.probe_bake_ms =
           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - probe_start_).count();
@@ -1016,7 +1142,10 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
   }
   if (!probe_face_.id || !probe_face_depth_.id || !probe_atlas_.id || !probe_uniforms_.id || !probe_frame_.id) return;
 
-  const int k = std::min({std::clamp(p.per_frame, 1, kProbeBatch), total - probe_next_});
+  const int k = std::min({rt_gi_ ? kProbeBatch : std::clamp(p.per_frame, 1, kProbeBatch), total - probe_next_});
+  if (rt_gi_) {
+    trace_probes(device, in, s, k);
+  } else {
   const auto& faces = gfx::cube_faces();
   auto face_camera = [&](const DVec3& eye, size_t f) {
     Camera c;
@@ -1073,6 +1202,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     const std::array<double, 3> e3{eye.x, eye.y, eye.z};
     for (size_t i = 0; i < pick_.size(); ++i) pb.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
     pb.probe0[3] = 0;  // 굽는 동안에는 프로브를 읽지 않는다 (한 번 튕긴 빛)
+    pb.rt0[0] = 0;     // 래스터 굽기는 프로브 자리에서 보니 본 카메라 상대 BVH를 쓰지 않는다
     const int cc = std::clamp(int(pb.info[1] + 0.5f), 0, 4);
     if (cc > 0) {
       const Mat4 shift = Mat4::translation(to_float(eye - in.camera.eye));
@@ -1113,6 +1243,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
       pass1(probe_atlas_, copy_, off + gpu::kUniformAlign, probe_face_, {}, true, &clip, "prism.render/probes");
     }
   }
+  }
   // 아틀라스를 읽어 SH로 줄인다 (웹은 나중에 부른다: 앞 굽기가 바뀌었으면 버린다)
   const std::weak_ptr<ProbeBake> weak = probe_bake_;
   const int first = probe_next_;
@@ -1145,6 +1276,116 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
   });
   probe_next_ += k;
   info_.probes_baked = std::min(probe_bake_->received, total);
+}
+
+// ── 레이트레이싱 (C6) ──
+void FrameRenderer::write_probe_fields(FrameLightBlock& b, const FrameInput& in) const {
+  const gfx::ProbeGrid& g = probe_tex_grid_;
+  const DVec3 o{g.origin[0], g.origin[1], g.origin[2]};
+  const Vec3 rel = to_float(o - in.camera.eye);
+  b.probe0[0] = rel.x;
+  b.probe0[1] = rel.y;
+  b.probe0[2] = rel.z;
+  b.probe0[3] = 1;
+  for (size_t i = 0; i < 3; ++i) {
+    b.probe1[i] = float(g.counts[i]);
+    b.probe2[i] = float(g.spacing[i]);
+  }
+  b.probe1[3] = float(in.probes.intensity);
+  b.probe2[3] = float(in.probes.normal_bias);
+}
+
+void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const FrameInput& in,
+                              const gfx::RenderSettings& s, bool on) {
+  rt_on_ = on;
+  rt_gi_ = on && s.rt_gi;
+  info_.rt = on;
+  info_.probes_rt = false;
+  info_.rt_triangles = info_.rt_instances = info_.rt_meshes = info_.rt_bytes = 0;
+  info_.rt_build_ms = 0;
+  if (!on) {
+    info_.path_samples = 0;
+    return;
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  std::vector<gfx::RtInstance> insts;
+  if (in.city) city.rt_instances(in.camera, insts);
+  if (in.rt_instances) in.rt_instances(in.camera, insts);
+  rt_.pack(insts);
+  // 아래층(마디·삼각형)은 묶음이 바뀔 때만, 위층은 프레임마다 올린다. 모자라면 1.5배로 다시 만든다.
+  const bool geometry = rt_.geometry_version() != rt_uploaded_;
+  for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) {
+    if (i < 2 && !geometry) continue;
+    const std::vector<float>& src = i == 0 ? rt_.nodes() : i == 1 ? rt_.tris() : rt_.top();
+    const uint64_t bytes = src.size() * sizeof(float);
+    if (bytes > rt_cap_[i] || !rt_buf_[i].id) {
+      if (rt_buf_[i].id) device.destroy_buffer(rt_buf_[i]);
+      rt_cap_[i] = std::max<uint64_t>(bytes + bytes / 2, 256);
+      rt_buf_[i] = device.create_buffer({rt_cap_[i], gpu::BufferUsage::Storage}, gpu::as_bytes(std::span<const float>(src)));
+    } else {
+      device.write_buffer(rt_buf_[i], 0, gpu::as_bytes(std::span<const float>(src)));
+    }
+  }
+  rt_uploaded_ = rt_.geometry_version();
+  const gfx::RtStats& st = rt_.stats();
+  info_.rt_triangles = st.triangles;
+  info_.rt_instances = st.instances;
+  info_.rt_meshes = st.meshes;
+  info_.rt_bytes = st.bytes;
+  info_.rt_build_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  uint32_t flags = 0;
+  if (s.rt_shadows && s.sun_shadows) flags |= 1;
+  if (s.rt_reflections) flags |= 2;
+  if (s.rt_ao) flags |= 4;
+  block_.rt0[0] = float(flags);
+  block_.rt0[1] = float(s.rt_reflection_distance);
+  block_.rt0[2] = float(s.rt_sun_angle * gfx::kPiD / 360.0);  // 지름(도) → 반각(rad)
+  block_.rt0[3] = float(rt_frame_ % 64);
+  block_.rt1[0] = float(s.rt_ao_radius);
+  block_.rt1[1] = float(s.rt_ao_rays);
+  block_.rt1[2] = float(s.rt_reflection_roughness);
+  ++rt_frame_;
+}
+
+void FrameRenderer::trace_probes(gpu::Device& device, const FrameInput& in, const gfx::RenderSettings& s, int k) {
+  const uint32_t F = uint32_t(gfx::kProbeFaceSize);
+  RtPassUniforms pu;
+  pu.rect = {0, 0, float(6 * F), float(kProbeBatch * F)};
+  pu.sun_dir = v4(light_dir_, 0);
+  pu.sun_color = v4({direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}, 0);
+  pu.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
+            float(s.env_intensity * block_.sky[2]), 0};
+  pu.params = {0, float(F), float(rt_frame_), probe_ready_ ? 1.0f : 0.0f};
+  const auto& faces = gfx::cube_faces();
+  for (size_t f = 0; f < 6; ++f) {
+    pu.faces[f * 3] = v4(faces[f].dir, 0);
+    pu.faces[f * 3 + 1] = v4(faces[f].right, 0);
+    pu.faces[f * 3 + 2] = v4(faces[f].up, 0);
+  }
+  for (int j = 0; j < k; ++j) {
+    const gfx::V3 pp = gfx::probe_position(probe_grid_, probe_next_ + j);
+    const Vec3 rel = to_float(DVec3{pp[0], pp[1], pp[2]} - in.camera.eye);
+    pu.probes[j] = {rel.x, rel.y, rel.z, 0};
+  }
+  device.write_buffer(rt_uniforms_, 2 * kRtSlot, gpu::as_bytes(pu));
+  // 여러 번 튕김: 닿은 곳에서 앞서 구운 프로브 조도를 읽는다 (본 카메라 상대 격자)
+  FrameLightBlock pb = block_;
+  if (probe_ready_) write_probe_fields(pb, in);
+  device.write_buffer(probe_frame_, 0, gpu::as_bytes(pb));
+  gpu::Draw d;
+  d.pipeline = rt_probe_;
+  d.count = 3;
+  d.uniforms = rt_uniforms_;
+  d.uniform_offset = 2 * kRtSlot;
+  d.texture = env_;
+  d.more[0] = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
+  d.more[1] = no_shadow_;
+  d.frame_uniforms = probe_frame_;
+  for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) d.storage[i] = rt_buf_[i];
+  gpu::PassDesc pass;
+  pass.color = probe_atlas_;
+  pass.label = "prism.render/probes";
+  device.render(pass, std::span<const gpu::Draw>(&d, 1));
 }
 
 }  // namespace prism::scene

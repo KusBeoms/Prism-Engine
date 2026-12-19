@@ -25,6 +25,7 @@ gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget t
   if (target == DrawTarget::HdrPbr) {
     pd.textures = 4;  // binding 1 환경, binding 3 DFG LUT, binding 4 그림자 아틀라스, binding 5 프로브
     pd.frame_uniform_size = sizeof(FrameLightBlock);  // binding 8 광원·그림자 단계
+    pd.storage = true;  // binding 9~11 레이트레이싱 BVH (C6)
   }
   pd.vertex.stride = sizeof(CityVertex);
   pd.vertex.attribute_count = 3;
@@ -39,6 +40,21 @@ gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget t
 
 namespace {
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
+
+// 레이트레이싱 BVH (C6): 정점 셋이 삼각형 하나, 바탕색은 세 정점색의 평균 (선형)
+std::shared_ptr<const gfx::RtMesh> city_rt_mesh(std::span<const CityVertex> v) {
+  std::vector<gfx::RtTriangle> tris;
+  tris.reserve(v.size() / 3);
+  for (size_t i = 0; i + 2 < v.size(); i += 3) {
+    gfx::RtTriangle t;
+    for (size_t k = 0; k < 3; ++k) t.v[k] = {v[i + k].px, v[i + k].py, v[i + k].pz};
+    t.albedo = gfx::rt_pack_color((v[i].r + v[i + 1].r + v[i + 2].r) / 3, (v[i].g + v[i + 1].g + v[i + 2].g) / 3,
+                                  (v[i].b + v[i + 1].b + v[i + 2].b) / 3);
+    t.material = gfx::rt_pack_material(0.8f, 0.0f);  // 도시 칸의 PBR 재질 (MeshUniforms 기본)과 같다
+    tris.push_back(t);
+  }
+  return gfx::build_rt_mesh(tris);
+}
 
 // 정점들을 감싸는 구 (상자 가운데와 가장 먼 점)
 void bounds(std::span<const CityVertex> v, DVec3& center, double& radius) {
@@ -177,7 +193,7 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
       d.more[0] = options.light.dfg;
       d.more[1] = options.light.shadow;
       d.more[2] = options.light.probes;
-      d.frame_uniforms = options.light.frame;
+      options.light.bind(d);
     }
   };
   std::vector<gpu::Draw> draws;
@@ -302,6 +318,7 @@ size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, cit
                                         gpu::as_bytes(std::span<const CityVertex>(cell.triangles)));
       g.count = g.vertices.id ? uint32_t(cell.triangles.size()) : 0;
       bounds(std::span<const CityVertex>(cell.triangles), g.center, g.radius);
+      g.rt = city_rt_mesh(std::span<const CityVertex>(cell.triangles));
     }
     ++uploaded;
   }
@@ -327,6 +344,23 @@ void CityRenderer::shadow_casters(const Camera& camera, std::vector<ShadowCaster
     return;
   }
   for (const auto& [key, c] : cells_) add(c.vertices, c.count, c.center, c.radius);
+}
+
+void CityRenderer::rt_instances(const Camera& camera, std::vector<gfx::RtInstance>& out) {
+  const DVec3 o = kCityBase - camera.eye;
+  auto add = [&](const std::shared_ptr<const gfx::RtMesh>& m) {
+    if (!m) return;
+    gfx::RtInstance in;
+    in.mesh = m;
+    in.m = {1, 0, 0, float(o.x), 0, 1, 0, float(o.y), 0, 0, 1, float(o.z)};
+    out.push_back(in);
+  };
+  if (!synced_) {
+    if (!rt_mesh_ && !mesh_.triangles.empty()) rt_mesh_ = city_rt_mesh(std::span<const CityVertex>(mesh_.triangles));
+    add(rt_mesh_);
+    return;
+  }
+  for (const auto& [key, c] : cells_) add(c.rt);
 }
 
 size_t CityRenderer::triangle_count() const {

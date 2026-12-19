@@ -82,7 +82,7 @@ endif()
 
 # 그리기 수식(BRDF·IBL·톤매핑·품질)의 CPU 판
 add_executable(prism_gfx_tests main.cpp gfx_test.cpp)
-target_link_libraries(prism_gfx_tests PRIVATE prism_gfx prism_warnings)
+target_link_libraries(prism_gfx_tests PRIVATE prism_gfx prism_shaders prism_warnings)
 target_include_directories(prism_gfx_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 if(EMSCRIPTEN)
   add_test(NAME prism_gfx_tests COMMAND node $<TARGET_FILE:prism_gfx_tests>)

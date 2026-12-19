@@ -1,7 +1,9 @@
 #include "node_renderer.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 #include "prism/editor/anim.hpp"
@@ -9,6 +11,7 @@
 #include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/simplify.hpp"
+#include "prism/image/image.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::viewer {
@@ -53,6 +56,7 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
     pd.vertex.attributes[3] = {3, gpu::VertexFormat::Float32x2, offsetof(NodeVertex, u)};
     pd.textures = 6;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브
     pd.frame_uniform_size = sizeof(scene::FrameLightBlock);  // 8 광원·그림자 단계
+    pd.storage = true;  // 9~11 레이트레이싱 BVH (C6)
     pd.repeat = true;
     pd.uniform_size = sizeof(NodeUniforms);
   }
@@ -302,6 +306,118 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
   }
 }
 
+const NodeRenderer::RtThumb& NodeRenderer::rt_thumb(const std::string& path) {
+  auto it = rt_thumbs_.find(path);
+  if (it != rt_thumbs_.end()) return it->second;
+  RtThumb& t = rt_thumbs_[path];
+  image::Image img;
+  std::string error;
+  if (path.empty() || !image::load(path, &img, &error)) return t;
+  if (img.block != image::Block::None && !image::decompress_blocks(img, &error)) return t;
+  if (img.empty() || (img.rgba8.empty() && img.rgbaf.empty())) return t;
+  // 64×64 이하로 상자 평균 (선형으로 풀고 섞는다)
+  const uint32_t step = std::max(1u, std::max(img.width, img.height) / 64);
+  t.w = std::max(1u, img.width / step);
+  t.h = std::max(1u, img.height / step);
+  t.rgb.assign(size_t(t.w) * t.h * 3, 0.0f);
+  auto lin = [&](uint8_t v) {
+    const float c = float(v) / 255.0f;
+    return img.srgb ? (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f)) : c;
+  };
+  for (uint32_t y = 0; y < t.h; ++y)
+    for (uint32_t x = 0; x < t.w; ++x) {
+      float sum[3] = {0, 0, 0};
+      uint32_t n = 0;
+      for (uint32_t yy = y * step; yy < std::min(img.height, (y + 1) * step); ++yy)
+        for (uint32_t xx = x * step; xx < std::min(img.width, (x + 1) * step); ++xx, ++n) {
+          const size_t at = (size_t(yy) * img.width + xx) * 4;
+          for (int c = 0; c < 3; ++c) sum[c] += img.hdr() ? img.rgbaf[at + size_t(c)] : lin(img.rgba8[at + size_t(c)]);
+        }
+      for (int c = 0; c < 3; ++c) t.rgb[(size_t(y) * t.w + x) * 3 + size_t(c)] = sum[c] / float(std::max(n, 1u));
+    }
+  return t;
+}
+
+void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera, const NodeDrawOptions& options,
+                                std::vector<gfx::RtInstance>& out) {
+  editor::MaterialStore& mats = editor::material_store();
+  for (auto& [id, node] : scene.nodes()) {
+    const Json& mesh = node.components["mesh"];
+    if (!mesh.is_obj() || (mesh["cast_shadow"].is_bool() && !mesh["cast_shadow"].as_bool())) continue;
+    if (options.visible && !options.visible(id)) continue;
+    const std::string name = editor::node_shape(node);
+    if (name.empty()) continue;
+    if (name.starts_with("asset:") && !editor::mesh_store().resolve(name.substr(6))) continue;
+    // 열쇠: 모양 + 노드 색·재질 값 + 슬롯마다 재질 (값이 바뀌면 다시 짓는다)
+    std::array<float, 3> tint{0.8f, 0.8f, 0.8f};
+    if (const Json& c = mesh["color"]; c.is_arr() && c.size() == 3)
+      for (size_t i = 0; i < 3; ++i) tint[i] = float(c[i].as_num());
+    const float rough = float(mesh["roughness"].is_num() ? mesh["roughness"].as_num() : 0.5);
+    const float metal = float(mesh["metallic"].is_num() ? mesh["metallic"].as_num() : 0.0);
+    std::string key = name;
+    char buf[128];
+    std::snprintf(buf, sizeof buf, "|%.3f,%.3f,%.3f,%.3f,%.3f", double(tint[0]), double(tint[1]), double(tint[2]),
+                  double(rough), double(metal));
+    key += buf;
+    std::vector<const editor::Material*> slot_mats;
+    if (const Json& list = mesh["materials"]; list.is_arr())
+      for (size_t i = 0; i < list.size(); ++i) {
+        const editor::Material* m = list[i].is_str() && !list[i].as_str().empty() ? mats.resolve(list[i].as_str()) : nullptr;
+        slot_mats.push_back(m);
+        key += m ? "|" + m->id + "@" + std::to_string(m->version) : "|-";
+      }
+    std::shared_ptr<const gfx::RtMesh>& rm = rt_meshes_[key];
+    if (!rm) {
+      const editor::Primitive p = editor::primitive(name);
+      std::vector<gfx::RtTriangle> tris;
+      tris.reserve(p.positions.size() / 3);
+      for (size_t i = 0; i + 2 < p.positions.size(); i += 3) {
+        gfx::RtTriangle t;
+        for (size_t k = 0; k < 3; ++k) t.v[k] = {float(p.positions[i + k].x), float(p.positions[i + k].y), float(p.positions[i + k].z)};
+        const uint32_t slot = p.slot_of(i);
+        const editor::Material* m = slot < slot_mats.size() ? slot_mats[slot] : nullptr;
+        std::array<float, 3> c{1, 1, 1};
+        if (!m && i + 2 < p.colors.size()) {  // 재질이 없으면 정점색 × 노드 색 (재질 색은 정점색을 대신한다)
+          const DVec3 avg = (p.colors[i] + p.colors[i + 1] + p.colors[i + 2]) * (1.0 / 3.0);
+          c = {float(avg.x), float(avg.y), float(avg.z)};
+        }
+        const std::array<float, 3> base = m ? m->base_color : tint;
+        for (size_t k = 0; k < 3; ++k) c[k] *= base[k];
+        if (m && !m->base_map.empty()) {
+          const RtThumb& th = rt_thumb(mats.resolve_map(*m, m->base_map));
+          if (th.w) {
+            // 그리개와 같은 UV: 메시에 있으면 그것, 없으면 상자 투영
+            std::array<float, 2> uvs[3];
+            for (size_t k = 0; k < 3; ++k)
+              uvs[k] = i + k < p.uvs.size() ? p.uvs[i + k]
+                                             : editor::box_uv(p.positions[i + k], i + k < p.normals.size() ? p.normals[i + k]
+                                                                                                          : DVec3{0, 1, 0});
+            float u = (uvs[0][0] + uvs[1][0] + uvs[2][0]) / 3 * m->uv_scale[0];
+            float v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3 * m->uv_scale[1];
+            u -= std::floor(u);
+            v -= std::floor(v);
+            const uint32_t x = std::min(th.w - 1, uint32_t(u * float(th.w))), y = std::min(th.h - 1, uint32_t(v * float(th.h)));
+            for (size_t k = 0; k < 3; ++k) c[k] *= th.rgb[(size_t(y) * th.w + x) * 3 + k];
+          }
+        }
+        t.albedo = gfx::rt_pack_color(c[0], c[1], c[2]);
+        t.material = m ? gfx::rt_pack_material(m->roughness, m->metallic) : gfx::rt_pack_material(rough, metal);
+        tris.push_back(t);
+      }
+      rm = gfx::build_rt_mesh(tris);
+      if (!rm) continue;
+    }
+    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    const DVec3 o = options.origin + w.t - camera.eye;
+    gfx::RtInstance in;
+    in.mesh = rm;
+    in.m = {float(w.l.m[0][0]), float(w.l.m[0][1]), float(w.l.m[0][2]), float(o.x),
+            float(w.l.m[1][0]), float(w.l.m[1][1]), float(w.l.m[1][2]), float(o.y),
+            float(w.l.m[2][0]), float(w.l.m[2][1]), float(w.l.m[2][2]), float(o.z)};
+    out.push_back(in);
+  }
+}
+
 std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                                              float aspect, const NodeDrawOptions& options) {
   std::vector<gpu::Draw> draws;
@@ -509,7 +625,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.more[2] = it.normal.id ? it.normal : flat;
       d.more[3] = options.light.shadow;
       d.more[4] = options.light.probes;
-      d.frame_uniforms = options.light.frame;
+      options.light.bind(d);
     }
     if (it.decal) {
       d.vertices = it.decal->vertices;

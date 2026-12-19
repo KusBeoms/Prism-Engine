@@ -7,6 +7,8 @@
 #include "prism/gfx/brdf.hpp"
 #include "prism/gfx/culling.hpp"
 #include "prism/gfx/probes.hpp"
+#include "prism/gfx/raytrace.hpp"
+#include "prism/shaders/prism_shaders.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/gfx/sky.hpp"
 #include "prism/gfx/tonemap.hpp"
@@ -537,4 +539,130 @@ TEST_CASE("gfx: 프로브 격자는 상자 모서리에서 모서리까지, 섞�
   const ProbeGrid big = grid_in_box({0, 0, 0}, {1, 1, 1}, {32, 32, 32});
   CHECK(probe_total(big) <= kProbeMax);
   CHECK(pack_probe_texture(g, sh).size() == size_t(9 * 3 * 2 * 5 * 4));
+}
+
+// 레이트레이싱 (C6): BVH 추적이 모든 삼각형을 다 시험한 정답과 같은가
+namespace {
+struct Lcg {
+  uint32_t s = 12345;
+  float next() {
+    s = s * 1664525u + 1013904223u;
+    return float(s >> 8) / float(1u << 24);
+  }
+  float range(float a, float b) { return a + (b - a) * next(); }
+};
+
+std::vector<RtTriangle> random_triangles(Lcg& r, int n, float extent) {
+  std::vector<RtTriangle> tris;
+  for (int i = 0; i < n; ++i) {
+    RtTriangle t;
+    const std::array<float, 3> c{r.range(-extent, extent), r.range(-extent, extent), r.range(-extent, extent)};
+    for (auto& v : t.v)
+      for (size_t k = 0; k < 3; ++k) v[k] = c[k] + r.range(-1.5f, 1.5f);
+    t.albedo = rt_pack_color(r.next(), r.next(), r.next());
+    tris.push_back(t);
+  }
+  return tris;
+}
+}  // namespace
+
+TEST_CASE("raytrace: BVH 추적은 다 시험한 정답과 같은 삼각형·거리를 낸다") {
+  Lcg r;
+  const std::vector<RtTriangle> tris = random_triangles(r, 2000, 20);
+  RtInstance inst;
+  inst.mesh = build_rt_mesh(tris);
+  CHECK(inst.mesh != nullptr);
+  CHECK(inst.mesh->triangle_count() == 2000);
+  RtScene scene;
+  CHECK(scene.pack(std::span<const RtInstance>(&inst, 1)));
+  int hits = 0;
+  for (int i = 0; i < 2000; ++i) {
+    const std::array<float, 3> o{r.range(-30, 30), r.range(-30, 30), r.range(-30, 30)};
+    std::array<float, 3> d{r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)};
+    const RtHit a = scene.trace(o, d, 1e9f);
+    const RtHit b = rt_brute_force(tris, o, d, 1e9f);
+    CHECK(a.hit == b.hit);
+    if (a.hit && b.hit) {
+      ++hits;
+      CHECK(std::fabs(a.t - b.t) < 1e-4f * std::max(1.0f, b.t));
+      CHECK(a.albedo == b.albedo);
+      CHECK(std::fabs(a.normal[0] * b.normal[0] + a.normal[1] * b.normal[1] + a.normal[2] * b.normal[2]) > 0.999f);
+    }
+  }
+  CHECK(hits > 200);  // 정말 닿는 광선을 충분히 시험했는가
+}
+
+TEST_CASE("raytrace: 인스턴스 변환(돌림·늘림·옮김)을 거쳐도 정답과 같고, 메시가 그대로면 다시 올리지 않는다") {
+  Lcg r;
+  const std::vector<RtTriangle> local = random_triangles(r, 300, 5);
+  auto mesh = build_rt_mesh(local);
+  std::vector<RtInstance> insts;
+  std::vector<RtTriangle> world;
+  for (int k = 0; k < 6; ++k) {
+    const float a = 0.7f * float(k), s = 1.0f + 0.3f * float(k);
+    RtInstance in;
+    in.mesh = mesh;
+    // y축으로 돌리고 x는 늘린 뒤 옮긴다
+    in.m = {std::cos(a) * s, 0, std::sin(a), 20.0f * float(k) - 50,
+            0, 1, 0, float(k),
+            -std::sin(a) * s, 0, std::cos(a), 5};
+    insts.push_back(in);
+    for (const RtTriangle& t : local) {
+      RtTriangle w = t;
+      for (auto& v : w.v) {
+        const auto p = v;
+        v = {in.m[0] * p[0] + in.m[1] * p[1] + in.m[2] * p[2] + in.m[3],
+             in.m[4] * p[0] + in.m[5] * p[1] + in.m[6] * p[2] + in.m[7],
+             in.m[8] * p[0] + in.m[9] * p[1] + in.m[10] * p[2] + in.m[11]};
+      }
+      world.push_back(w);
+    }
+  }
+  RtScene scene;
+  CHECK(scene.pack(insts));
+  const uint64_t version = scene.geometry_version();
+  CHECK(scene.stats().instances == 6 && scene.stats().meshes == 1 && scene.stats().triangles == 300);
+  int hits = 0;
+  for (int i = 0; i < 1500; ++i) {
+    const std::array<float, 3> o{r.range(-70, 90), r.range(-10, 15), r.range(-20, 30)};
+    const std::array<float, 3> d{r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)};
+    const RtHit a = scene.trace(o, d, 1e9f);
+    const RtHit b = rt_brute_force(world, o, d, 1e9f);
+    CHECK(a.hit == b.hit);
+    if (a.hit && b.hit) {
+      ++hits;
+      CHECK(std::fabs(a.t - b.t) < 1e-3f * std::max(1.0f, b.t));
+      CHECK(std::fabs(a.normal[0] * b.normal[0] + a.normal[1] * b.normal[1] + a.normal[2] * b.normal[2]) > 0.995f);
+      // 아무거나 닿기(그림자)도 닿는다고 한다
+      CHECK(scene.trace(o, d, b.t + 1e-3f, true).hit);
+    }
+  }
+  CHECK(hits > 100);
+  // 인스턴스만 움직이면 아래층은 그대로 (위층만 새로)
+  insts[0].m[3] += 3;
+  CHECK(!scene.pack(insts));
+  CHECK(scene.geometry_version() == version);
+  // 메시 하나를 새로 지으면 다시 묶는다
+  insts[1].mesh = build_rt_mesh(local);
+  CHECK(scene.pack(insts));
+  CHECK(scene.geometry_version() == version + 1);
+  CHECK(scene.stats().meshes == 2);
+  // 비어도 GPU 버퍼는 비지 않는다 (마디·삼각형 자리 하나씩)
+  RtScene empty;
+  empty.pack({});
+  CHECK(empty.nodes().size() == 8 && empty.tris().size() == 12 && !empty.trace({0, 0, 0}, {0, 0, 1}, 10).hit);
+}
+
+TEST_CASE("raytrace: 셰이더 셋의 광선 추적 블록(rt begin … rt end)이 똑같다") {
+  auto block = [](const prism::gpu::ShaderBlob& b) {
+    const std::string s(b.wgsl);
+    const size_t a = s.find("// ── rt begin");
+    const size_t e = s.find("// ── rt end ──");
+    CHECK(a != std::string::npos && e != std::string::npos && a < e);
+    return a == std::string::npos || e == std::string::npos ? std::string() : s.substr(a, e - a);
+  };
+  const std::string pbr = block(prism::shaders::pbr);
+  CHECK(pbr.size() > 1000);
+  CHECK(block(prism::shaders::material) == pbr);
+  CHECK(block(prism::shaders::raytrace) == pbr);
 }

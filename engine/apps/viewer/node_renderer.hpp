@@ -55,6 +55,11 @@ public:
   // 그림자를 드리우는 메시 노드 (mesh.cast_shadow가 거짓이 아닌 것, 광원·카메라 표시는 빼고)
   void shadow_casters(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                       const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out);
+  // 레이트레이싱 인스턴스 (C6, 카메라 상대): 그림자를 드리우는 메시 노드마다 하나. BVH는 (모양, 재질)마다 한 번 짓는다.
+  // 바탕색은 삼각형마다 하나 (정점색·재질 색·재질 그림의 삼각형 가운데 색). 뼈대 메시는 묶음 자세로 본다.
+  void rt_instances(const editor::Scene& scene, const Camera& camera, const NodeDrawOptions& options,
+                    std::vector<gfx::RtInstance>& out);
+  size_t rt_mesh_count() const { return rt_meshes_.size(); }
   // 재질 그림 (바뀐 파일은 poll로 다시 올린다)
   TextureCache& textures() { return textures_; }
   // 마지막 prepare에서 그린 데칼 수와 그 삼각형 수 (시험·통계)
@@ -111,6 +116,13 @@ private:
   gpu::BufferHandle uniforms_;
   size_t capacity_ = 0;  // 유니폼 칸 수
   std::map<std::string, Shape> shapes_;
+  std::map<std::string, std::shared_ptr<const gfx::RtMesh>> rt_meshes_;  // (모양, 재질) 열쇠마다 BVH
+  struct RtThumb {  // 레이트레이싱 바탕색을 읽는 작은 그림 (선형 RGB, 64×64 이하)
+    uint32_t w = 0, h = 0;
+    std::vector<float> rgb;
+  };
+  std::map<std::string, RtThumb> rt_thumbs_;
+  const RtThumb& rt_thumb(const std::string& path);
   std::vector<uint8_t> staging_;
   TextureCache textures_;
 };

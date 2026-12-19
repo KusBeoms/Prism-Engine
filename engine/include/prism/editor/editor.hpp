@@ -262,6 +262,11 @@ public:
     bool probes_active = false;
     uint64_t probe_bakes = 0;
     double probe_bake_ms = 0;
+    // 레이트레이싱 (C6): 켰는지, BVH에 든 삼각형·인스턴스·메시, GPU 바이트, 위층 짓기 시간, 경로 추적 표본 수
+    bool rt_active = false, path_trace = false, probes_rt = false;
+    uint64_t rt_triangles = 0, rt_instances = 0, rt_meshes = 0, rt_bytes = 0;
+    double rt_build_ms = 0;
+    uint64_t path_samples = 0;
   };
   ViewStats& view() { return view_; }
   const ViewStats& view() const { return view_; }

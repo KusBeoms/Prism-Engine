@@ -61,13 +61,14 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   }
   // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
   // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기
-  for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post})
+  for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
+                                    &shaders::raytrace})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post"}) shader_revs_[n] = editor.shaders().revision(n);
+  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -381,6 +382,13 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     no.visible = [this](editor::NodeId id) { return node_drawn(id); };
     nodes_.shadow_casters(*device_, editor_->scene(), c, no, out);
   };
+  // 레이트레이싱 (C6): 그림자를 드리우는 메시 노드를 BVH에 넣는다
+  in.rt_instances = [this](const Camera& c, std::vector<gfx::RtInstance>& out) {
+    NodeDrawOptions no;
+    no.origin = viewport_->world_origin;
+    no.visible = [this](editor::NodeId id) { return node_drawn(id); };
+    nodes_.rt_instances(editor_->scene(), c, no, out);
+  };
   return in;
 }
 
@@ -428,6 +436,15 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.probes_active = fi.probes_active;
   st.probe_bakes = fi.probe_bakes;
   st.probe_bake_ms = fi.probe_bake_ms;
+  st.rt_active = fi.rt;
+  st.path_trace = fi.path_trace;
+  st.rt_triangles = fi.rt_triangles;
+  st.rt_instances = fi.rt_instances;
+  st.rt_meshes = fi.rt_meshes;
+  st.rt_bytes = fi.rt_bytes;
+  st.rt_build_ms = fi.rt_build_ms;
+  st.path_samples = fi.path_samples;
+  st.probes_rt = fi.probes_rt;
   st.env_bake_ms = fi.env_bake_ms;
   st.lights = fi.lights;
   st.lights_total = fi.lights_total;
@@ -501,6 +518,7 @@ void EditorView::draw_material_preview() {
   in.look.fog = false;  // 미리보기 공은 안개 없이
   in.look.clouds = false;
   in.look.vignette = 0;  // 작은 공에 가장자리 어둡게는 안 맞는다
+  in.look.raytracing = false;  // 미리보기 공은 장면 BVH에 없다
   in.sky_image = sky_image();
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
     NodeDrawOptions no;

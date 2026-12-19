@@ -81,6 +81,19 @@ struct RenderSettings {
   double grade_temperature = 0;  // 색온도 (−1 차갑게 .. 1 따뜻하게)
   std::array<double, 3> grade_tint{1, 1, 1};  // 색 곱하기
   double vignette = 0;           // 비네트 (가장자리 어둡게, 0 끔 .. 1)
+  // 레이트레이싱 (C6): 장면 BVH를 광선으로 추적한다 (소프트웨어, Vulkan·WebGPU 같은 셰이더). PBR 경로에서만
+  bool raytracing = false;
+  bool rt_shadows = true;               // 해·방향 광원 그림자를 그림자 지도 대신 광선으로
+  double rt_sun_angle = 0.5;            // 해 원반 지름(도): 그림자 가장자리가 흐려지는 정도 (TAA가 섞는다)
+  bool rt_reflections = true;           // 반사: 거칠기 한계 아래 면은 환경 지도 대신 광선이 닿은 곳을 비춘다
+  double rt_reflection_roughness = 0.5; // 반사하는 거칠기 한계 (0..1)
+  double rt_reflection_distance = 500;  // 반사 광선 최대 거리 (m)
+  bool rt_ao = true;                    // 가림: 구석·틈이 어두워진다 (짧은 광선)
+  double rt_ao_radius = 2;              // m
+  int rt_ao_rays = 2;                   // 화소마다 광선 수 (1..16)
+  bool rt_gi = true;                    // 프로브 GI를 광선으로 굽는다 (여러 번 튕김, 해가 움직이면 다시)
+  bool path_trace = false;              // 경로 추적 레퍼런스 (정답 비교용): 카메라가 멈춰 있으면 표본이 쌓인다
+  int path_bounces = 3;                 // 1..8
   bool operator==(const RenderSettings&) const = default;
 };
 
@@ -93,6 +106,7 @@ struct QualityProfile {
   bool auto_exposure = true;      // 거짓이면 수동 노출만
   bool pbr = true;                // 거짓이면 classic 경로로 그린다
   int shadow_max = 2048;          // 그림자 아틀라스 한 칸의 최대 (px)
+  bool raytracing = true;         // 거짓이면 레이트레이싱·경로 추적을 끈다
 };
 
 // 이름으로 품질 단계 (모르는 이름은 high)

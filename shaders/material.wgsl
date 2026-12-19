@@ -188,7 +188,12 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
   if (dot(n, l) > 0.0) {
     let sun = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * u.sun_color.rgb;
     var sh = 1.0;
-    if (frame.sky.w > 0.5) { sh = sun_shadow(in.rel, n, l); }
+    if ((u32(frame.rt0.x + 0.5) & 1u) != 0u) {
+      let uu = vec2<f32>(rt_noise(in.position.xy, frame.rt0.w), rt_noise(in.position.yx, frame.rt0.w + 7.0));
+      sh = rt_sun_visible(in.rel, n, l, frame.rt0.z, uu);
+    } else if (frame.sky.w > 0.5) {
+      sh = sun_shadow(in.rel, n, l);
+    }
     color += sun * sh;
   }
   // 점·스포트·방향·면광 (C3a)
@@ -205,7 +210,9 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
     spec_env = spec_env * mix(1.0, occ, 0.8);
     irr = gi.rgb;
   }
-  color += spec_env + diffuse_color * irr / PI;
+  let spec_k = mix(vec3<f32>(dfg.x), vec3<f32>(dfg.y), f0) * comp;
+  let rta = rt_ambient(in.rel, n, r, in.position.xy, roughness, spec_k, irr, spec_env, l, u.sun_color.rgb, env_k);
+  color += rta.spec + diffuse_color * rta.irr / PI;
   color += u.emissive.rgb;
   return vec4<f32>(color, dist);
 }
@@ -227,6 +234,8 @@ struct Frame {
   probe0: vec4<f32>,  // 프로브 GI (C4 186): xyz 첫 프로브(카메라 상대), w 1이면 켬
   probe1: vec4<f32>,  // xyz 축마다 프로브 수, w 세기
   probe2: vec4<f32>,  // xyz 프로브 간격(m), w 법선 쪽으로 미는 거리(m)
+  rt0: vec4<f32>,     // 레이트레이싱 (C6): x 켬 비트(1 그림자, 2 반사, 4 가림), y 반사 거리(m), z 해 원반 반각(rad), w 프레임 번호
+  rt1: vec4<f32>,     // x 가림 반지름(m), y 가림 광선 수, z 반사하는 거칠기 한계, w 0
   cascades: array<mat4x4<f32>, 4>,
   lights: array<Light, 128>,
 }
@@ -329,7 +338,7 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
     if (kind == 2u) {
       let l = -L.dir.xyz;
       var sh = 1.0;
-      if (L.shape.w >= 0.0 && dot(n, l) > 0.0) { sh = sun_shadow(p, n, l); }  // 그림자 단계를 쓰는 방향 광원
+      if (L.shape.w >= 0.0 && dot(n, l) > 0.0) { sh = dir_shadow(p, n, l); }  // 그림자 단계를 쓰는 방향 광원
       sum += (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * sh;
     } else if (kind == 3u || kind == 4u) {
       // 한쪽 면으로만 낸다. 디퓨즈는 가장 가까운 점, 스펙큘러는 반사 광선이 닿는 점 (대표점 근사)
@@ -408,3 +417,252 @@ fn fs_decal(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
   let a = select(1.0, base_tex.a, u.maps.x > 0.5) * clamp(u.params.z, 0.0, 1.0);
   return vec4<f32>(c.rgb, a);
 }
+
+// 방향 광원 그림자: 레이트레이싱을 켜면 광선으로, 아니면 그림자 단계 지도로
+fn dir_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
+  if ((u32(frame.rt0.x + 0.5) & 1u) != 0u) { return rt_sun_visible(p, n, l, 0.0, vec2<f32>(0.0)); }
+  return sun_shadow(p, n, l);
+}
+
+// 레이트레이싱 가림(AO)과 반사 (C6): 하늘 환경광 조도·주변 반사를 고친다. 켜지 않았으면 그대로.
+struct RtAmbient {
+  irr: vec3<f32>,
+  spec: vec3<f32>,
+}
+
+fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughness: f32, spec_k: vec3<f32>,
+              irr_in: vec3<f32>, spec_in: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>) -> RtAmbient {
+  var out: RtAmbient;
+  out.irr = irr_in;
+  out.spec = spec_in;
+  let flags = u32(frame.rt0.x + 0.5);
+  let seed = frame.rt0.w;
+  let o = p + n * rt_bias(p);
+  if ((flags & 4u) != 0u) {
+    let rays = clamp(u32(frame.rt1.y + 0.5), 1u, 16u);
+    var open = 0.0;
+    for (var i = 0u; i < rays; i = i + 1u) {
+      let uu = vec2<f32>(rt_noise(frag, seed + f32(i) * 3.1), rt_noise(frag.yx + vec2<f32>(17.0), seed + f32(i) * 1.7));
+      // 가까이 막힐수록 어둡게 (아무거나 닿기의 거리로 부드럽게: 반지름 끝에서 막힌 것은 거의 안 가린다)
+      let ah = rt_trace(o, rt_cosine(n, uu), frame.rt1.x, true);
+      open += select(1.0, smoothstep(0.0, 1.0, ah.t / frame.rt1.x), ah.hit);
+    }
+    let ao = open / f32(rays);
+    out.irr = out.irr * ao;
+    out.spec = out.spec * ao;
+  }
+  if ((flags & 2u) != 0u && roughness < frame.rt1.z) {
+    var rd = r;
+    if (roughness > 0.05) {
+      let uu = vec2<f32>(rt_noise(frag + vec2<f32>(31.0), seed), rt_noise(frag.yx + vec2<f32>(5.0), seed + 2.3));
+      let g = normalize(mix(r, rt_cosine(r, uu), roughness * roughness));
+      rd = select(r, g, dot(g, n) > 0.0);
+    }
+    let h = rt_trace(o, rd, frame.rt0.y, false);
+    if (h.hit) {
+      let hp = o + rd * h.t;
+      var hirr = max(sh_irradiance(h.n), vec3<f32>(0.0)) * env_k;
+      let pg = probe_irradiance(hp, h.n);
+      if (pg.w > 0.5) { hirr = pg.rgb; }
+      let w = 1.0 - smoothstep(frame.rt1.z * 0.5, frame.rt1.z, roughness);
+      out.spec = mix(out.spec, rt_shade_hit(hp, h, l, sun, hirr) * spec_k, w);
+    }
+  }
+  return out;
+}
+
+// ── rt begin: 레이트레이싱 (C6). pbr.wgsl·material.wgsl·raytrace.wgsl에 똑같이 들어 있다 (시험이 같은지 본다) ──
+// engine/include/prism/gfx/raytrace.hpp의 GPU 배치(두 층 BVH)를 읽어 광선을 소프트웨어로 추적한다.
+// 하드웨어 광선 추적 확장 없이 Vulkan(MoltenVK 포함)과 WebGPU에서 똑같이 돈다. 위치는 모두 카메라 상대.
+@group(0) @binding(9) var<storage, read> rt_nodes: array<vec4<f32>>;
+@group(0) @binding(10) var<storage, read> rt_tris: array<vec4<f32>>;
+@group(0) @binding(11) var<storage, read> rt_top: array<vec4<f32>>;
+
+struct RtHit {
+  hit: bool,
+  t: f32,
+  n: vec3<f32>,       // 월드 법선 (광선 쪽으로 뒤집음)
+  albedo: vec3<f32>,  // 선형 바탕색
+  rough: f32,
+  metal: f32,
+}
+
+fn rt_inv(d: vec3<f32>) -> vec3<f32> {
+  let tiny = select(vec3<f32>(1e-20), vec3<f32>(-1e-20), d < vec3<f32>(0.0));
+  return 1.0 / select(d, tiny, abs(d) < vec3<f32>(1e-20));
+}
+
+// 상자에 들어가는 t (닿지 않거나 tmax 밖이면 1e30)
+fn rt_box(lo: vec4<f32>, hi: vec4<f32>, o: vec3<f32>, inv: vec3<f32>, tmax: f32) -> f32 {
+  let a = (lo.xyz - o) * inv;
+  let b = (hi.xyz - o) * inv;
+  let mn = min(a, b);
+  let mx = max(a, b);
+  let t0 = max(max(max(mn.x, mn.y), mn.z), 0.0);
+  let t1 = min(min(min(mx.x, mx.y), mx.z), tmax);
+  return select(1e30, t0, t0 <= t1);
+}
+
+// 가장 가까운 닿음 (any면 아무거나 하나 닿으면 바로 멈춘다: 그림자·가림)
+fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
+  var h: RtHit;
+  h.hit = false;
+  h.t = tmax;
+  h.n = vec3<f32>(0.0, 1.0, 0.0);
+  h.albedo = vec3<f32>(0.0);
+  h.rough = 1.0;
+  h.metal = 0.0;
+  let head = rt_top[0];
+  let tlas = bitcast<u32>(head.x);
+  if (tlas == 0u) { return h; }
+  let ibase = bitcast<u32>(head.z);
+  let inv = rt_inv(d);
+  var best_tri = 0u;
+  var best_inst = 0u;
+  var st: array<u32, 24>;
+  var sp = 1u;
+  st[0] = 0u;
+  var steps = 0u;
+  loop {
+    if (sp == 0u || steps > 20000u) { break; }
+    steps = steps + 1u;
+    sp = sp - 1u;
+    let ni = st[sp];
+    let lo = rt_top[1u + ni * 2u];
+    let hi = rt_top[2u + ni * 2u];
+    if (rt_box(lo, hi, o, inv, h.t) >= h.t) { continue; }
+    let a = bitcast<u32>(lo.w);
+    let cnt = bitcast<u32>(hi.w);
+    if (cnt == 0u) {
+      if (sp + 2u <= 24u) {
+        st[sp] = a + 1u;
+        st[sp + 1u] = a;
+        sp = sp + 2u;
+      }
+      continue;
+    }
+    for (var k = a; k < a + cnt; k = k + 1u) {
+      let ib = ibase + k * 4u;
+      let r0 = rt_top[ib];
+      let r1 = rt_top[ib + 1u];
+      let r2 = rt_top[ib + 2u];
+      let lo3 = vec3<f32>(dot(r0.xyz, o) + r0.w, dot(r1.xyz, o) + r1.w, dot(r2.xyz, o) + r2.w);
+      let ld = vec3<f32>(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
+      let linv = rt_inv(ld);
+      var bs: array<u32, 40>;
+      var bp = 1u;
+      bs[0] = bitcast<u32>(rt_top[ib + 3u].x);
+      loop {
+        if (bp == 0u || steps > 20000u) { break; }
+        steps = steps + 1u;
+        bp = bp - 1u;
+        let bi = bs[bp];
+        let bl = rt_nodes[bi * 2u];
+        let bh = rt_nodes[bi * 2u + 1u];
+        if (rt_box(bl, bh, lo3, linv, h.t) >= h.t) { continue; }
+        let ba = bitcast<u32>(bl.w);
+        let bc = bitcast<u32>(bh.w);
+        if (bc == 0u) {
+          if (bp + 2u <= 40u) {
+            bs[bp] = ba + 1u;
+            bs[bp + 1u] = ba;
+            bp = bp + 2u;
+          }
+          continue;
+        }
+        for (var ti = ba; ti < ba + bc; ti = ti + 1u) {
+          let v0 = rt_tris[ti * 3u];
+          let e1 = rt_tris[ti * 3u + 1u].xyz;
+          let e2 = rt_tris[ti * 3u + 2u].xyz;
+          // Möller–Trumbore (양면)
+          let p = cross(ld, e2);
+          let det = dot(e1, p);
+          if (abs(det) < 1e-12) { continue; }
+          let id = 1.0 / det;
+          let s = lo3 - v0.xyz;
+          let bu = dot(s, p) * id;
+          if (bu < 0.0 || bu > 1.0) { continue; }
+          let q = cross(s, e1);
+          let bv = dot(ld, q) * id;
+          if (bv < 0.0 || bu + bv > 1.0) { continue; }
+          let t = dot(e2, q) * id;
+          if (t > 0.0 && t < h.t) {
+            h.t = t;
+            h.hit = true;
+            best_tri = ti;
+            best_inst = ib;
+            if (any_hit) { return h; }
+          }
+        }
+      }
+    }
+  }
+  if (h.hit) {
+    let v0 = rt_tris[best_tri * 3u];
+    let e1 = rt_tris[best_tri * 3u + 1u];
+    let e2 = rt_tris[best_tri * 3u + 2u];
+    let no = cross(e1.xyz, e2.xyz);
+    let r0 = rt_top[best_inst].xyz;
+    let r1 = rt_top[best_inst + 1u].xyz;
+    let r2 = rt_top[best_inst + 2u].xyz;
+    var n = normalize(r0 * no.x + r1 * no.y + r2 * no.z);
+    if (dot(n, d) > 0.0) { n = -n; }
+    h.n = n;
+    h.albedo = unpack4x8unorm(bitcast<u32>(v0.w)).rgb;
+    let m = unpack4x8unorm(bitcast<u32>(e1.w));
+    h.metal = m.x;
+    h.rough = m.y;
+  }
+  return h;
+}
+
+// 화소·프레임마다 다른 0..1 잡음 (interleaved gradient noise)
+fn rt_noise(p: vec2<f32>, k: f32) -> f32 {
+  let q = p + vec2<f32>(5.588238, 5.588238) * k;
+  return fract(52.9829189 * fract(dot(q, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// n 둘레 틀
+fn rt_basis(n: vec3<f32>) -> mat3x3<f32> {
+  let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.9);
+  let t = normalize(cross(up, n));
+  let b = cross(n, t);
+  return mat3x3<f32>(t, b, n);
+}
+
+// 코사인 가중 반구 방향 (u: 0..1 두 개)
+fn rt_cosine(n: vec3<f32>, u: vec2<f32>) -> vec3<f32> {
+  let r = sqrt(u.x);
+  let phi = 6.28318530718 * u.y;
+  return normalize(rt_basis(n) * vec3<f32>(r * cos(phi), r * sin(phi), sqrt(max(1.0 - u.x, 0.0))));
+}
+
+// 표면에서 광선을 쏠 때 밀어 내는 거리 (멀수록 float 정밀도가 떨어져 더 민다)
+fn rt_bias(p: vec3<f32>) -> f32 {
+  return 0.02 + 0.0005 * length(p);
+}
+
+// 해 쪽이 열려 있으면 1 (cone > 0이면 해 원반 안에서 흔든다: 부드러운 그림자, TAA가 섞는다)
+fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f32>) -> f32 {
+  var dir = l;
+  if (cone > 0.0) {
+    let r = tan(cone) * sqrt(u.x);
+    let phi = 6.28318530718 * u.y;
+    let bt = rt_basis(l);
+    dir = normalize(l + bt[0] * (r * cos(phi)) + bt[1] * (r * sin(phi)));
+  }
+  let o = p + n * rt_bias(p);
+  return select(1.0, 0.0, rt_trace(o, dir, 1e6, true).hit);
+}
+
+// 광선이 닿은 곳의 빛 (해 + 하늘 환경광, 디퓨즈만). irr는 그 자리 조도(프로브나 하늘 SH, 세기 곱함)
+fn rt_shade_hit(p: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, irr: vec3<f32>) -> vec3<f32> {
+  var direct = vec3<f32>(0.0);
+  let nl = dot(h.n, l);
+  if (nl > 0.0) {
+    direct = sun * nl * rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0));
+  }
+  let diffuse = h.albedo * (1.0 - h.metal);
+  return diffuse / 3.14159265359 * (direct + irr);
+}
+// ── rt end ──

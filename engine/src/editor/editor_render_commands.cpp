@@ -90,6 +90,18 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("grade_temperature", s.grade_temperature);
   j.set("grade_tint", Json::numbers(s.grade_tint.begin(), s.grade_tint.end()));
   j.set("vignette", s.vignette);
+  j.set("raytracing", s.raytracing);
+  j.set("rt_shadows", s.rt_shadows);
+  j.set("rt_sun_angle", s.rt_sun_angle);
+  j.set("rt_reflections", s.rt_reflections);
+  j.set("rt_reflection_roughness", s.rt_reflection_roughness);
+  j.set("rt_reflection_distance", s.rt_reflection_distance);
+  j.set("rt_ao", s.rt_ao);
+  j.set("rt_ao_radius", s.rt_ao_radius);
+  j.set("rt_ao_rays", double(s.rt_ao_rays));
+  j.set("rt_gi", s.rt_gi);
+  j.set("path_trace", s.path_trace);
+  j.set("path_bounces", double(s.path_bounces));
   return j;
 }
 
@@ -154,6 +166,18 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   if (const Json& c = j["grade_tint"]; c.is_arr() && c.size() == 3)
     for (size_t i = 0; i < 3; ++i) s.grade_tint[i] = std::clamp(c[i].as_num(), 0.0, 2.0);
   s.vignette = std::clamp(j.num("vignette", s.vignette), 0.0, 1.0);
+  s.raytracing = j.flag("raytracing", s.raytracing);
+  s.rt_shadows = j.flag("rt_shadows", s.rt_shadows);
+  s.rt_sun_angle = std::clamp(j.num("rt_sun_angle", s.rt_sun_angle), 0.0, 10.0);
+  s.rt_reflections = j.flag("rt_reflections", s.rt_reflections);
+  s.rt_reflection_roughness = std::clamp(j.num("rt_reflection_roughness", s.rt_reflection_roughness), 0.0, 1.0);
+  s.rt_reflection_distance = std::clamp(j.num("rt_reflection_distance", s.rt_reflection_distance), 1.0, 100000.0);
+  s.rt_ao = j.flag("rt_ao", s.rt_ao);
+  s.rt_ao_radius = std::clamp(j.num("rt_ao_radius", s.rt_ao_radius), 0.05, 100.0);
+  s.rt_ao_rays = std::clamp(int(j.num("rt_ao_rays", s.rt_ao_rays)), 1, 16);
+  s.rt_gi = j.flag("rt_gi", s.rt_gi);
+  s.path_trace = j.flag("path_trace", s.path_trace);
+  s.path_bounces = std::clamp(int(j.num("path_bounces", s.path_bounces)), 1, 8);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
 }
 
@@ -167,6 +191,7 @@ Json quality_json(const gfx::QualityProfile& q) {
   j.set("auto_exposure", q.auto_exposure);
   j.set("pbr", q.pbr);
   j.set("shadow_max", double(q.shadow_max));
+  j.set("raytracing", q.raytracing);
   return j;
 }
 
@@ -232,7 +257,19 @@ constexpr const char* kSettingsProps = R"J(
   "grade_contrast":{"type":"number","minimum":0.5,"maximum":2,"title":"대비 (1 그대로)"},
   "grade_temperature":{"type":"number","minimum":-1,"maximum":1,"title":"색온도 (−1 차갑게, 1 따뜻하게)"},
   "grade_tint":{"type":"array","items":{"type":"number","minimum":0,"maximum":2},"minItems":3,"maxItems":3,"x-widget":"color","title":"색 곱하기"},
-  "vignette":{"type":"number","minimum":0,"maximum":1,"title":"비네트 (가장자리 어둡게)"})J";
+  "vignette":{"type":"number","minimum":0,"maximum":1,"title":"비네트 (가장자리 어둡게)"},
+  "raytracing":{"type":"boolean","title":"레이트레이싱 (광선 추적, PBR 경로)"},
+  "rt_shadows":{"type":"boolean","title":"레이트레이싱 그림자 (해·방향 광원)"},
+  "rt_sun_angle":{"type":"number","minimum":0,"maximum":10,"title":"해 원반 지름(도, 그림자 가장자리 흐림)"},
+  "rt_reflections":{"type":"boolean","title":"레이트레이싱 반사"},
+  "rt_reflection_roughness":{"type":"number","minimum":0,"maximum":1,"title":"반사하는 거칠기 한계"},
+  "rt_reflection_distance":{"type":"number","minimum":1,"maximum":100000,"title":"반사 광선 거리(m)","x-unit":"length"},
+  "rt_ao":{"type":"boolean","title":"레이트레이싱 가림 (구석 어둡게)"},
+  "rt_ao_radius":{"type":"number","minimum":0.05,"maximum":100,"title":"가림 반지름(m)","x-unit":"length"},
+  "rt_ao_rays":{"type":"integer","minimum":1,"maximum":16,"title":"가림 광선 수 (화소마다)"},
+  "rt_gi":{"type":"boolean","title":"프로브 GI를 광선으로 굽기 (여러 번 튕김)"},
+  "path_trace":{"type":"boolean","title":"경로 추적 레퍼런스 (정답 비교용, 멈추면 쌓임)"},
+  "path_bounces":{"type":"integer","minimum":1,"maximum":8,"title":"경로 추적 튕김 수"})J";
 
 }  // namespace
 
@@ -263,6 +300,7 @@ static Json probe_json(Editor& E) {
   r.set("ready", v.probes_active);
   r.set("bakes", double(v.probe_bakes));
   r.set("bake_ms", r3(v.probe_bake_ms));
+  r.set("rays", v.probes_rt);  // 레이트레이싱으로 굽는가 (C6)
   r.set("request", double(E.probe_bake_request));
   return r;
 }
@@ -362,7 +400,8 @@ void Editor::Impl::register_render_commands() {
       kSettingsProps + R"J(,"reset":{"type":"boolean","title":"모두 기본값으로"}}})J";
   def("render.settings",
       "씬의 그리기 설정을 바꾼다 (준 칸만): 경로, 톤매핑, 노출, 자동 노출 범위·속도, 블룸, TAA, FXAA, 후처리 보기, 해, 환경광, "
-      "도시 가로등(한꺼번에 켜기·밝기·색온도), 하늘(간단·물리·HDR 그림), 구름, 안개(거리·높이·색). "
+      "도시 가로등(한꺼번에 켜기·밝기·색온도), 하늘(간단·물리·HDR 그림), 구름, 안개(거리·높이·색), "
+      "레이트레이싱(raytracing: 그림자·반사·가림·광선 프로브 GI, path_trace: 경로 추적 레퍼런스). "
       "아무 칸도 안 주면 지금 값과 품질 단계를 합친 실제 값을 돌려준다",
       settings_schema.c_str(), [&E](const Json& a) {
         gfx::RenderSettings s = E.render_settings();
@@ -453,6 +492,20 @@ void Editor::Impl::register_render_commands() {
         r.set("post", post_json(E, E.view_eye));
         // 프로브 GI (186)
         r.set("probes", probe_json(E));
+        // 레이트레이싱 (C6)
+        {
+          Json rt = Json::object();
+          rt.set("active", v.rt_active);
+          rt.set("path_trace", v.path_trace);
+          rt.set("triangles", double(v.rt_triangles));
+          rt.set("instances", double(v.rt_instances));
+          rt.set("meshes", double(v.rt_meshes));
+          rt.set("bytes", double(v.rt_bytes));
+          rt.set("build_ms", r3(v.rt_build_ms));
+          rt.set("path_samples", double(v.path_samples));
+          rt.set("method", "software BVH (WGSL, Vulkan·WebGPU)");
+          r.set("rt", std::move(rt));
+        }
         r.set("quality", E.render_quality().name);
         r.set("settings", settings_json(E.render_settings()));
         r.set("effective", settings_json(gfx::effective(E.render_settings(), E.render_quality())));
