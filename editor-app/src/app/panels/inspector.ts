@@ -101,7 +101,7 @@ export function inspectorPanel(ctx: PanelContext): PanelDef {
       const fieldRow = (comp: string, f: FieldInfo): HTMLElement => {
         const s = f.schema;
         const kind = fieldKind(s, f.value);
-        const label = h('span', {class: 'pr-label', title: s?.description ?? f.key}, f.title + (s?.['x-unit'] ? ` (${s['x-unit']})` : ''));
+        const label = h('span', {class: 'pr-label', title: s?.description ?? f.key}, f.title);
         const cell = h('div', {class: 'pr-cell'});
         let current = f;
         const issues = h('div', {class: 'pr-issues warn'});
