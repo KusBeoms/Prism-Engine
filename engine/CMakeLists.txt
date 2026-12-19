@@ -86,7 +86,7 @@ add_library(prism_editor STATIC
   src/editor/material.cpp
   src/editor/mesh_io.cpp
   src/editor/anim.cpp
-  src/editor/audio.cpp src/editor/nav.cpp src/editor/editor_nav.cpp
+  src/editor/audio.cpp src/editor/acoustics.cpp src/editor/nav.cpp src/editor/editor_nav.cpp
   src/editor/anim_io.cpp
   src/editor/mesh_io_3ds.cpp
   src/editor/mesh_io_dae.cpp
