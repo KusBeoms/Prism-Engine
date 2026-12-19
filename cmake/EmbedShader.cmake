@@ -1,8 +1,8 @@
 # cmake -DNAME=<c 식별자> -DWGSL=<파일> -DSPV=<파일 또는 빈 값> -DOUT=<.cpp> -P EmbedShader.cmake
 # WGSL 원문과 (있으면) SPIR-V 바이트를 C++ 배열로 넣는다. 결과는 prism::gpu::ShaderBlob.
-file(READ "${WGSL}" wgsl_text)
-string(LENGTH "${wgsl_text}" wgsl_len)
-# 원시 문자열 구분자가 원문에 나오지 않는다고 가정한다 (WGSL에는 쓰이지 않는 표기).
+# MSVC의 문자열 리터럴 길이 제한을 피하고 UTF-8 원문을 그대로 보존한다.
+file(READ "${WGSL}" wgsl_hex HEX)
+string(REGEX REPLACE "(..)" "'\\\\x\\1'," wgsl_array "${wgsl_hex}")
 set(spv_array "")
 set(spv_words 0)
 if(SPV)
@@ -24,7 +24,7 @@ file(WRITE "${OUT}.tmp"
 namespace prism::shaders {
 namespace {
 ${spv_decl}
-static const char kWgsl[] = R\"prism_wgsl(${wgsl_text})prism_wgsl\";
+static const char kWgsl[] = {${wgsl_array} '\\0'};
 }  // namespace
 extern const gpu::ShaderBlob ${NAME};
 const gpu::ShaderBlob ${NAME} = {\"${NAME}\", kWgsl, sizeof(kWgsl) - 1, kSpirv, ${spv_words}};
