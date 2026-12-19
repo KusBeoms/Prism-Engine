@@ -84,6 +84,8 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 | `shaders/` | 공용 WGSL 셰이더. 네이티브 빌드가 SPIR-V로 바꾼다. 네이티브 전용 패스(광선 질의, 메시 셰이더)만 GLSL 4.60을 쓴다 |
 | `cmake/` | `prism_add_plugin`, `prism_add_shaders` 같은 빌드 함수 |
 | `editor-app/` | 새 에디터(Electron, HTML·CSS·TS). Unity식 화면 구조, WASM 엔진을 3D 뷰에 띄움. 브라우저 판도 같은 코드 |
+| `docs/guide/` | 기술 문서(빌드, 에디터 쓰는 법, MCP, 렌더링, TS 판). 상위 README는 여기로 잇는다 |
+| `docs/media/` | README 그림·움직이는 그림(GIF·SVG). 파일 하나 수 MB 안 |
 | `docs/api/` | 게임 코드용 공개 API 문서. `README.md`는 손으로 쓰고, `commands.md`·`prism-api.json`은 `tools/gen-api.mjs`가 명령 정의에서 만든다 |
 | `engine/bindings/ts/` | 게임 코드용 TS 클라이언트 `prism.ts`와 만든 타입 `prism-api.d.ts` |
 | `docs/ts-reference/` | 멈춘 TS 판의 미완성 기능 패치. 참고용이고 빌드하지 않는다 |
@@ -104,6 +106,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 ## 그 밖의 규칙
 
 - 이 저장소는 게임 코드(`core/ game/ systems/ data/ render/ …`)를 import하지 않는다. 게임 데이터는 인자로 받는다.
+- 상위 README.md에는 쓰는 사람이 느끼는 것(화면, 경험, 다른 엔진과의 차이, 사양)만 100줄 안팎으로 쓴다. 빌드법, 명령·도구 목록, 기능 세부 같은 기술 내용은 `docs/guide/`에 쓴다.
 - 브랜치는 main에서 새로 만들고(예: `feat/ggx-brdf`), 커밋 메시지는 `종류: 요약` 형식으로 쓴다. 한 PR에는 한 가지 목적만 담는다.
 - 셰이더는 `shaders/` 아래 WGSL 파일로 두고 맨 위에 입력과 출력을 주석으로 적는다. 정점 진입점은 `vs_main`, 조각 진입점은 `fs_main`으로 이름 붙인다.
 - 좌표: 오른손, y 위쪽, 앞면은 반시계(CCW). 깊이는 reverse-Z(가까울수록 1, Greater 비교). 월드 위치는 double로 들고 GPU에는 카메라 상대 위치만 보낸다.

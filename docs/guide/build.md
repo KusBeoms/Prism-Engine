@@ -1,0 +1,74 @@
+# 빌드하고 실행하기
+
+처음 `cmake`를 돌릴 때 ImGui 소스(`v1.93.1-docking`)를 받으므로 인터넷이 필요하다(받아 둔 폴더는 `-DPRISM_IMGUI_DIR=`).
+
+## macOS (Apple Silicon)
+
+```sh
+xcode-select --install   # 처음 한 번
+brew install cmake ninja rust molten-vk vulkan-loader vulkan-headers vulkan-validationlayers spirv-tools sdl3
+cargo install naga-cli --version 31.0.1 --locked   # WGSL 셰이더를 SPIR-V로 바꾼다
+cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+cmake --build build/mac
+
+# Vulkan 로더가 MoltenVK와 검증 레이어를 찾게 한다(터미널을 새로 열면 다시)
+export VK_DRIVER_FILES="$(brew --prefix)/etc/vulkan/icd.d/MoltenVK_icd.json"
+export VK_LAYER_PATH="$(brew --prefix)/share/vulkan/explicit_layer.d"
+export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"
+
+./build/mac/engine/apps/viewer/prism_viewer
+ctest --test-dir build/mac --output-on-failure   # 검사(삼각형·장면·화면 표시·뷰어·에디터 화면·커널·kit·도시)
+```
+
+에디터 화면 글꼴은 맥 기본 한글 글꼴(Apple SD Gothic Neo)을 쓴다. 다른 글꼴은 `PRISM_FONT=<.ttf 경로>`로 고른다.
+화면 크기는 설정 탭의 `ui_scale`(바로 반영). 검증 레이어를 못 찾으면 뷰어는 검증 없이 그대로 뜬다. CI(`native.yml`의 macos 작업)가 Apple Silicon에서 같은 단계를 돈다.
+
+## 웹 (크롬)
+
+```sh
+# Emscripten 4.0.10 이상(CI는 7.0.5)
+git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
+~/emsdk/emsdk install 7.0.5 && ~/emsdk/emsdk activate 7.0.5 && source ~/emsdk/emsdk_env.sh
+emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+brew install --cask font-nanum-gothic   # 웹 에디터 화면의 한글 글꼴(OFL). 빌드가 찾아 wasm 옆에 넣는다
+cmake --build build/web   # 다른 글꼴은 -DPRISM_WEB_FONT=<.ttf 경로>. 없으면 맥 기본 글꼴(크다)을 넣는다
+python3 -m http.server 8080 --directory build/web/engine/apps/viewer
+```
+
+크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시와 에디터 화면을 그린다.
+웹에서는 아직 한글 입력기(조합)로 칸에 글자를 칠 수 없다(영문·숫자는 된다). 창 판은 된다.
+페이지의 `window.prismModule`이 C++ 명령 API를 내보내고, `editor/native-bridge.ts`의 `registerNativeCommands`가 그 명령(`viewer.camera.get/set/reset`, `viewer.stats`)을 에디터 명령 등록부와 MCP 도구에 올린다.
+
+## C++ MCP 서버 (`prism_mcp`)
+
+같은 빌드에 화면 없는 에디터 코어 `prism_mcp`가 들어 있다. Claude Desktop이나 Claude Code의 MCP 설정에 실행 파일 경로를 넣으면,
+에디터 명령(노드 만들기·지우기·복제·값 바꾸기, 실행 취소, 명령 찾기, 인스펙터, 플러그인 관리, 도움말 등 60여 개)이 같은 이름의 도구가 된다.
+
+```sh
+./build/mac/engine/apps/mcp/prism_mcp              # stdio MCP 서버 (localhost 전용, 네트워크 포트를 열지 않음)
+./build/mac/engine/apps/mcp/prism_mcp --readonly   # AI는 읽기만
+./build/mac/engine/apps/mcp/prism_mcp --docs       # 모든 명령 문서(마크다운)
+```
+
+AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_undo`). 새 C++ 플러그인은 `plugin.scaffold`(또는 `engine/plugins/_template` 복사)로 만든다.
+
+## 빌드한 앱 시험판 (`prism_app`, 맥)
+
+게임을 빌드했을 때의 모양을 미리 보는 앱이다. C++ 엔진이 3D 화면을 그리고, 그 위에 투명한 맥 웹뷰(WKWebView)가 HTML·CSS·JS로 만든 2D 화면을 겹친다. 창은 하나로 보인다.
+
+```sh
+./build/mac/engine/apps/app/prism_app                    # 실행 파일 옆 ui/index.html을 띄운다
+./build/mac/engine/apps/app/prism_app --ui ~/my-ui/index.html
+```
+
+페이지에서는 `window.prism.call('viewer.camera.reset')`으로 에디터·MCP와 같은 엔진 명령을 부르고, `window.prism.on('frame', fn)`으로 FPS 같은 프레임 정보를 받는다(타입은 `engine/apps/app/ui/prism.d.ts`).
+단추·입력 칸과 `data-prism-ui`가 붙은 요소만 마우스를 받고, 나머지 자리는 3D 화면이 받는다(끌어서 돌리기, 휠로 당기기).
+투명 배경은 애플의 비공개 설정(`drawsBackground`)을 쓴다. 앞으로 macOS가 바뀌면 배경이 흰색이 될 수 있다. 윈도·리눅스는 아직 3D 화면만 뜬다.
+
+## 리눅스, Windows
+
+- 리눅스: `apt install ninja-build clang libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers spirv-tools`, naga 설치 후 `cmake --preset native -DPRISM_FETCH_SDL3=ON && cmake --build --preset native`.
+- Windows: Vulkan 헤더·로더(vcpkg `vulkan-headers vulkan-loader` 또는 LunarG SDK)와 naga를 깔고 `cmake -S . -B build/win -A x64 -DPRISM_FETCH_SDL3=ON` 후 `cmake --build build/win --config Release`. 그래픽 드라이버가 Vulkan을 지원해야 창이 뜬다.
+
+
+[← 문서 목록](README.md) · [← 처음 화면](../../README.md)
