@@ -39,6 +39,7 @@ async function boot() {
       else if (action === 'file.open') await docs.open();
       else if (action === 'file.save') await docs.save();
       else if (action === 'file.saveAs') await docs.saveAs();
+      else if (action === 'file.import') await docs.importModel();
       else if (action === 'edit.undo') engine.call('edit.undo');
       else if (action === 'edit.redo') engine.call('edit.redo');
     } catch (e) {
@@ -99,6 +100,7 @@ async function boot() {
         {sep: true, label: ''},
         {label: '저장', action: act('file.save'), keys: 'Ctrl+S', enabled: ready},
         {label: '다른 이름으로 저장…', action: act('file.saveAs'), keys: 'Ctrl+Shift+S', enabled: ready},
+        {label: '모델 가져오기…', action: act('file.import'), enabled: ready},
       ]},
       {title: '편집', items: [
         {label: '되돌리기', action: act('edit.undo'), keys: 'Ctrl+Z', enabled: ready},

@@ -181,3 +181,18 @@ describe('누가 저장해도 운영체제 파일에 쓴다 (Documents.syncSaved
     expect(docs.mcpGuard('file.import', {path: '/home/me/a.glb'})).toContain('파일 메뉴');
   });
 });
+
+describe('모델 가져오기 (Documents.importModel)', () => {
+  it('고른 파일들을 엔진 FS 한 폴더에 내리고 주 파일을 file.import로 가져온다', async () => {
+    const fs = fakeFs();
+    const calls: [string, unknown][] = [];
+    const engine = makeEngine({list: () => [], call(name, args) {calls.push([name, args]); return {ok: true, result: {}};}}, fs, () => '');
+    const enc = (s: string) => new TextEncoder().encode(s);
+    const platform = {pickImport: async () => ({path: '/m/car.gltf', name: 'car.gltf',
+      files: [{rel: 'car.gltf', bytes: enc('{}')}, {rel: 'car.bin', bytes: enc('b')}]})} as unknown as Platform;
+    const docs = new Documents(engine, platform, () => {});
+    expect(await docs.importModel()).toBe(true);
+    expect(calls.at(-1)).toEqual(['file.import', {path: '/import/1/car.gltf'}]);
+    expect(fs.files.get('/import/1/car.bin')).toBeDefined();
+  });
+});

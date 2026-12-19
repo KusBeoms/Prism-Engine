@@ -12,6 +12,7 @@ export class Documents {
   private docs = new Map<string, OpenDoc>();
   /** 거울 경로 → 마지막으로 운영체제 파일과 맞춘 내용의 지문 */
   private written = new Map<string, number>();
+  private importSeq = 0;
 
   constructor(private engine: Engine, private platform: Platform, private notify: (level: 'info' | 'warn' | 'error', msg: string) => void) {}
 
@@ -37,6 +38,21 @@ export class Documents {
     const doc = openFileSet(this.engine, set);
     this.docs.set(this.active(), doc);
     this.written.set(doc.enginePath, fingerprint(collectSaved(this.engine, doc.enginePath)));
+    return true;
+  }
+
+  /** 모델 가져오기: 고른 파일들을 엔진 FS에 내려 file.import로 가져온다 (MCP에는 없는 길이라 사람만 쓴다) */
+  async importModel(): Promise<boolean> {
+    const set = await this.platform.pickImport();
+    if (!set) return false;
+    const dir = `/import/${++this.importSeq}`;
+    this.engine.fs.mkdirTree(dir);
+    for (const f of set.files) {
+      if (f.rel.includes('/') || f.rel.includes('\\') || f.rel === '..') throw new Error(`잘못된 파일 이름: ${f.rel}`);
+      this.engine.fs.writeFile(`${dir}/${f.rel}`, f.bytes);
+    }
+    this.engine.call('file.import', {path: `${dir}/${set.name}`});
+    this.notify('info', `가져옴: ${set.name}`);
     return true;
   }
 

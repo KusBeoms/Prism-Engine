@@ -18,6 +18,32 @@ export interface FeatureDef {
   status: string[];
   /** 상태를 다시 읽을 토픽 */
   refresh?: (keyof EditorTopics)[];
+  /** 상태와 명령 사이에 넣을 이 창만의 칸(예: MCP 승인 목록). 상태를 다시 읽을 때 함께 다시 그린다 */
+  extra?: (ctx: PanelContext, refresh: () => void) => HTMLElement | null;
+}
+
+/** MCP 사람 확인: 기다리는 AI 요청마다 승인·거절 단추 (ImGui MCP 패널과 같다) */
+export function mcpPendingBox(ctx: PanelContext, refresh: () => void): HTMLElement | null {
+  const engine = ctx.engine();
+  if (!engine) return null;
+  const r = engine.tryCall('mcp.pending', {});
+  const list = r.ok ? ((r.result as {pending?: {id: number; title: string; command: string; args: unknown; seconds_ago: number}[]}).pending ?? []) : [];
+  const box = h('section', {class: 'pr-component pr-mcp-pending'}, h('div', {class: 'pr-component-header'}, h('span', {}, `AI 요청 확인 (${list.length})`)));
+  if (!list.length) box.append(h('div', {class: 'pr-empty'}, '기다리는 AI 요청이 없음. MCP 설정의 approval을 켜면 AI가 바꾸기 전에 여기서 확인한다'));
+  for (const p of list) {
+    const ok = h('button', {textContent: '승인'});
+    const no = h('button', {textContent: '거절'});
+    const act = (command: 'mcp.approve' | 'mcp.reject') => {
+      ctx.engine()?.tryCall(command, {id: p.id});
+      refresh();
+    };
+    ok.addEventListener('click', () => act('mcp.approve'));
+    no.addEventListener('click', () => act('mcp.reject'));
+    const row = h('div', {class: 'pr-field-row'}, h('span', {class: 'pr-label', title: JSON.stringify(p.args).slice(0, 2000)}, `${p.title} (${p.seconds_ago}초 전)`), ok, no);
+    row.dataset.pending = String(p.id);
+    box.append(row);
+  }
+  return box;
 }
 
 export const FEATURES: FeatureDef[] = [
@@ -32,7 +58,10 @@ export const FEATURES: FeatureDef[] = [
   {id: 'f-material', title: '셰이더·재질', prefixes: ['shader.', 'material.', 'texlib.'], status: ['shader.list', 'texlib.status']},
   {id: 'f-plugin', title: '플러그인', prefixes: ['plugin.'], status: ['plugin.list']},
   {id: 'f-layer', title: '레이어', prefixes: ['layer.'], status: ['layer.list']},
-  {id: 'f-mcp', title: 'MCP', prefixes: ['mcp.'], status: ['mcp.status', 'mcp.pending', 'mcp.activity']},
+  {id: 'f-mcp', title: 'MCP', prefixes: ['mcp.'], status: ['mcp.status', 'mcp.activity'], refresh: ['nodes', 'history', 'log'], extra: mcpPendingBox},
+  {id: 'f-edit', title: '편집 도구', prefixes: ['transform.', 'align.', 'array.', 'layout.', 'mesh.', 'prefab.', 'selection.', 'cursor.', 'measure.'],
+    status: ['selection.get', 'cursor.get']},
+  {id: 'f-settings', title: '설정·단축키', prefixes: ['settings.', 'keymap.', 'help.'], status: ['settings.get']},
 ];
 
 /** 상태 값 하나를 짧게: 숫자·글은 그대로, 배열은 길이, 객체는 칸 수 */
@@ -68,6 +97,8 @@ export function featurePanel(def: FeatureDef, ctx: PanelContext): PanelDef {
           } else block.append(h('div', {class: 'pr-field-row'}, h('span', {}, '값'), h('span', {class: 'pr-field'}, summarize(r.result))));
           return block;
         }));
+        const extra = def.extra?.(ctx, renderStatus);
+        if (extra) statusBox.append(extra);
       };
       const renderActions = () => {
         const engine = ctx.engine();

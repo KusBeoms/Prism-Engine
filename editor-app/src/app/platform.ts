@@ -12,7 +12,7 @@ export interface FileSet {
 }
 
 export type MenuAction =
-  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs'
+  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.import'
   | 'edit.undo' | 'edit.redo' | 'layout.reset' | 'ui.palette';
 
 /** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
@@ -23,6 +23,8 @@ export interface PrismHost {
   saveLayout(layout: unknown): Promise<void>;
   pickOpen(): Promise<FileSet | null>;
   pickSave(suggested: string): Promise<string | null>;
+  /** 가져올 모델 파일들(glTF와 그 .bin·그림처럼 함께 쓰는 파일을 같이 고른다). 고르지 않으면 null */
+  pickImport(): Promise<FileSet | null>;
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
@@ -41,6 +43,8 @@ export interface Platform {
   pickOpen(): Promise<FileSet | null>;
   /** 저장할 곳. 브라우저는 내려받을 파일 이름 */
   pickSave(suggested: string): Promise<string | null>;
+  /** 가져올 모델 파일들. name은 가져올 주 파일(glTF·FBX 등), files는 같은 폴더에 둘 것 모두 */
+  pickImport(): Promise<FileSet | null>;
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
@@ -52,6 +56,11 @@ export interface Platform {
 
 export const LAYOUT_KEY = 'prism.editor.layout';
 
+/** 가져오기 대화 상자에서 고를 수 있는 파일(모델과 함께 쓰는 .bin·그림) */
+export const MODEL_EXTS = ['gltf', 'glb', 'bin', 'fbx', 'obj', 'mtl', 'usd', 'usda', 'usdc', 'usdz', 'dae', '3ds', 'stl', 'ply', 'png', 'jpg', 'jpeg', 'ktx2'];
+/** 그중 가져올 주 파일(file.import에 넘길 것) */
+export const MODEL_MAIN = /\.(gltf|glb|fbx|obj|usd|usda|usdc|usdz|dae|3ds|stl|ply)$/i;
+
 export function electronPlatform(host: PrismHost): Platform {
   return {
     kind: 'electron',
@@ -60,6 +69,7 @@ export function electronPlatform(host: PrismHost): Platform {
     saveLayout: (l) => host.saveLayout(l),
     pickOpen: () => host.pickOpen(),
     pickSave: (s) => host.pickSave(s),
+    pickImport: () => host.pickImport(),
     writeFiles: (t, f) => host.writeFiles(t, f),
     onMenu: (fn) => host.onMenu(fn),
     setTitle: (t) => host.setTitle(t),
@@ -103,6 +113,22 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
       });
     },
     async pickSave(suggested) {return suggested || 'scene.pscene';},
+    pickImport() {
+      return new Promise((resolve) => {
+        const input = doc.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.accept = MODEL_EXTS.map((e) => `.${e}`).join(',');
+        input.onchange = async () => {
+          const list = [...(input.files ?? [])];
+          const main = list.find((f) => MODEL_MAIN.test(f.name));
+          if (!main) return resolve(null);
+          const files = await Promise.all(list.map(async (f) => ({rel: f.name, bytes: new Uint8Array(await f.arrayBuffer())})));
+          resolve({path: main.name, name: main.name, files});
+        };
+        input.click();
+      });
+    },
     async writeFiles(_target, files) {
       for (const f of files) {
         const a = doc.createElement('a');
