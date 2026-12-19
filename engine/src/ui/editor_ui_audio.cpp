@@ -70,7 +70,8 @@ void EditorUi::draw_audio() {
     bool changed = false;
     ImGui::SetNextItemWidth(130);
     if (ImGui::BeginCombo(id, cur.c_str())) {
-      for (const Json& p : items(presets.is_obj() ? presets["presets"] : Json())) {
+      const Json plist = presets.is_obj() ? presets["presets"] : Json();
+      for (const Json& p : items(plist)) {
         const std::string name = p.str("name", "");
         if (ImGui::Selectable((p.str("title", name) + "##" + name).c_str(), name == cur)) cur = name, changed = true;
       }
