@@ -71,11 +71,13 @@ void EditorUi::draw_render() {
     if (k == "ssr" || k.rfind("ssr_", 0) == 0 || k.rfind("planar_", 0) == 0 || k == "rt_reflection_bounces" ||
         k == "path_mirror_bounces")
       return 7;
-    if (k == "surface_wetness" || k.rfind("puddle", 0) == 0 || k.rfind("rain", 0) == 0 || k == "precip_kind") return 8;
+    if (k == "surface_wetness" || k.rfind("puddle", 0) == 0 || k.rfind("rain", 0) == 0 || k == "precip_kind" ||
+        k == "snow_cover" || k == "vegetation_wind")
+      return 8;
     if (k == "mode" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
     return 0;
   };
-  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사", "비·젖음"};
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사", "비·눈·바람"};
   const Json& sky = info["sky"];
   for (int sec = 0; sec < 9; ++sec) {
     const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;

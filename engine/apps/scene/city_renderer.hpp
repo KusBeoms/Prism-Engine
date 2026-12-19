@@ -89,6 +89,9 @@ struct FrameLightBlock {
   // 젖음 (자연현상 5단계)
   float wet[4]{0, 0, 0.33f, 0};      // x 젖음, y 웅덩이 물 높이, z 1/웅덩이 크기(1/m), w 내리는 것 세기 (물결)
   float wet2[4]{0, 0, 0, 0};         // xz 눈 자리 (웅덩이 되풀이 길이로 접음, m), w 시각 (초, 물결)
+  // 눈·바람 (자연현상 6단계)
+  float snow[4]{0, 0, 0, 0};         // x 눈 덮임
+  float wind[4]{0, 0, 0, 0};         // xyz 땅 가까운 바람 (m/s), w 시각 (초, 흔들림)
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 

@@ -121,6 +121,9 @@ struct RenderSettings {
   double rain = 0;                    // 내리는 것 세기 0..1 (빗줄기·눈송이와 웅덩이 물결)
   int precip_kind = 0;                // 0 비, 1 진눈깨비, 2 눈 (gfx::kPrecipKindNames)
   bool rain_streaks = true;           // 빗줄기·눈송이를 그린다
+  // 눈·바람 (자연현상 6단계)
+  double snow_cover = 0;              // 눈 덮임 0..1 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)
+  bool vegetation_wind = true;        // 메시의 wind_sway만큼 바람에 흔들린다
   double lightning = 0;               // 지금 번개 밝기 0..1 (날씨가 매 프레임 정한다, 저장하지 않음)
   double lightning_azimuth = 0, lightning_elevation = 30;  // 지금 번개 쪽 (도)
   double fog_light_scatter = 3;       // 광원 빛 세기 배율 (0..10, 1이 물리 값. 기본은 빛 원뿔이 잘 보이게 3)

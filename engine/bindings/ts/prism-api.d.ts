@@ -4020,6 +4020,8 @@ export interface PrismCommands {
       sky_image_rotation?: number;
       /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
       sky_mode?: "simple" | "physical" | "image";
+      /** 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값) — 0~1 */
+      snow_cover?: number;
       /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */
       ssr?: boolean;
       /** 화면 반사를 하는 거칠기 한계 — 0~1 */
@@ -4048,6 +4050,8 @@ export interface PrismCommands {
       taa_feedback?: number;
       /** 톤매핑 방법 */
       tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
+      /** 바람에 흔들림 (메시의 wind_sway) */
+      vegetation_wind?: boolean;
       /** 후처리 보기 (최종, HDR, 블룸만, 휘도) */
       view?: "final" | "hdr" | "bloom" | "luminance";
       /** 비네트 (가장자리 어둡게) — 0~1 */

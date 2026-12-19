@@ -524,6 +524,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       u.material = {float(m["roughness"].is_num() ? m["roughness"].as_num() : 0.5),
                     float(m["metallic"].is_num() ? m["metallic"].as_num() : 0.0), 0.5f, 0};
       u.emissive = vec3_of(m["emissive"], {0, 0, 0, 0});
+      u.emissive.w = float(std::clamp(m.num("wind_sway", 0.0), 0.0, 1.0));  // 바람에 흔들림 (6단계, emissive.w)
       if (const editor::MirrorSettings ms = editor::mirror_settings(m); ms.mirror) {
         // 거울: 매끈한 금속, 색 = 반사율 × 거울 색. 판 거울은 평면 반사 그림을 찾을 수 있게 노드 id + 1을 적는다
         mirror_node = true;
@@ -579,7 +580,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       mu.params.y = 1.0f;  // 재질 색이 메시에 구운 색을 대신한다
       mu.material = {m->roughness, m->metallic, 0.5f, 0};
       mu.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
-                     m->emissive[2] * m->emissive_strength, 0};
+                     m->emissive[2] * m->emissive_strength, base.mesh.emissive.w};  // w: 바람에 흔들림은 노드 값
       if (pbr) {
         it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
         it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);

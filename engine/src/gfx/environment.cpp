@@ -387,6 +387,7 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
     // 젖음·웅덩이·내리는 것 (자연현상 5단계): 손 값보다 큰 쪽
     r.surface_wetness = std::max(look.surface_wetness, std::clamp(w.wetness, 0.0, 1.0));
     r.puddles = std::max(look.puddles, std::clamp(w.puddles, 0.0, 1.0));
+    r.snow_cover = std::max(look.snow_cover, std::clamp(w.snow_cover, 0.0, 1.0));
     if (p > look.rain) {
       r.rain = p;
       r.precip_kind = int(w.precip_kind);

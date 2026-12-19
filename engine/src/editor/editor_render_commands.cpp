@@ -112,6 +112,8 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rain", s.rain);
   j.set("precip_kind", std::string(gfx::kPrecipKindNames[size_t(std::clamp(s.precip_kind, 0, 2))]));
   j.set("rain_streaks", s.rain_streaks);
+  j.set("snow_cover", s.snow_cover);
+  j.set("vegetation_wind", s.vegetation_wind);
   j.set("grade_saturation", s.grade_saturation);
   j.set("grade_contrast", s.grade_contrast);
   j.set("grade_temperature", s.grade_temperature);
@@ -216,6 +218,8 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
     for (size_t i = 0; i < gfx::kPrecipKindNames.size(); ++i)
       if (gfx::kPrecipKindNames[i] == j.str("precip_kind")) s.precip_kind = int(i);
   s.rain_streaks = j.flag("rain_streaks", s.rain_streaks);
+  s.snow_cover = std::clamp(j.num("snow_cover", s.snow_cover), 0.0, 1.0);
+  s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
   s.grade_saturation = std::clamp(j.num("grade_saturation", s.grade_saturation), 0.0, 2.0);
   s.grade_contrast = std::clamp(j.num("grade_contrast", s.grade_contrast), 0.5, 2.0);
   s.grade_temperature = std::clamp(j.num("grade_temperature", s.grade_temperature), -1.0, 1.0);
@@ -342,6 +346,8 @@ constexpr const char* kSettingsProps = R"J(
   "rain":{"type":"number","minimum":0,"maximum":1,"title":"내리는 것 세기 (빗줄기·눈송이·물결)"},
   "precip_kind":{"type":"string","enum":["rain","sleet","snow"],"title":"내리는 것 (비, 진눈깨비, 눈)"},
   "rain_streaks":{"type":"boolean","title":"빗줄기·눈송이 그리기"},
+  "snow_cover":{"type":"number","minimum":0,"maximum":1,"title":"눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)"},
+  "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
   "grade_saturation":{"type":"number","minimum":0,"maximum":2,"title":"채도 (0 흑백, 1 그대로)"},
   "grade_contrast":{"type":"number","minimum":0.5,"maximum":2,"title":"대비 (1 그대로)"},
   "grade_temperature":{"type":"number","minimum":-1,"maximum":1,"title":"색온도 (−1 차갑게, 1 따뜻하게)"},

@@ -2280,6 +2280,7 @@ MCP 도구 `render_settings`
 | `sky_image_intensity` | number |  | HDR 하늘 밝기 배율, 0~1000 |
 | `sky_image_rotation` | number |  | HDR 하늘 돌리기(도), -360~360 |
 | `sky_mode` | `"simple"` \\| `"physical"` \\| `"image"` |  | 하늘 (간단, 물리 대기 산란, HDR 그림) |
+| `snow_cover` | number |  | 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값), 0~1 |
 | `ssr` | boolean |  | 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) |
 | `ssr_roughness` | number |  | 화면 반사를 하는 거칠기 한계, 0~1 |
 | `ssr_steps` | integer |  | 화면 반사 걸음 수 (품질 단계 최대까지), 8~64 |
@@ -2294,6 +2295,7 @@ MCP 도구 `render_settings`
 | `taa` | boolean |  | TAA 시간 계단 줄이기 (원근만) |
 | `taa_feedback` | number |  | TAA 이전 프레임 비율, 0~0.98 |
 | `tonemap` | `"aces"` \\| `"agx"` \\| `"neutral"` \\| `"reinhard"` \\| `"none"` |  | 톤매핑 방법 |
+| `vegetation_wind` | boolean |  | 바람에 흔들림 (메시의 wind_sway) |
 | `view` | `"final"` \\| `"hdr"` \\| `"bloom"` \\| `"luminance"` |  | 후처리 보기 (최종, HDR, 블룸만, 휘도) |
 | `vignette` | number |  | 비네트 (가장자리 어둡게), 0~1 |
 
