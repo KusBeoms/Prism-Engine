@@ -268,8 +268,20 @@ fn fs_gi_trace(in: VsOut) -> @location(0) vec4<f32> {
   if (!h.hit) {
     l = env_radiance(d, 0.6) * u.env.rgb;  // 조금 흐린 하늘 (표본 하나의 잡티를 줄인다)
   } else {
+    // 닿은 곳의 조도도 광선 하나로 구한다 (두 번째 튕김). 프로브 조도는 칸이 성겨 좁은 골목·벽 밑에서
+    // 빛이 새어 그늘을 경로 추적보다 크게 밝히므로 쓰지 않는다. 세 번째부터는 바탕색을 세 번 곱해 작아 버린다
     let q = o + d * h.t;
-    l = rt_shade_hit(q, h, u.sun_dir.xyz, u.sun_color.rgb, bounce_irradiance(q, h.n));
+    let o2 = q + h.n * rt_bias(q);
+    let d2 = rt_cosine(h.n, vec2<f32>(rnd(&rng), rnd(&rng)));
+    let h2 = rt_trace(o2, d2, 1e6, false);
+    var e2 = vec3<f32>(0.0);
+    if (!h2.hit) {
+      e2 = env_radiance(d2, 0.6) * u.env.rgb * PI;
+    } else {
+      let q2 = o2 + d2 * h2.t;
+      e2 = rt_shade_hit(q2, h2, u.sun_dir.xyz, u.sun_color.rgb, vec3<f32>(0.0)) * PI;
+    }
+    l = rt_shade_hit(q, h, u.sun_dir.xyz, u.sun_color.rgb, e2);
   }
   return vec4<f32>(l * PI, g.w);
 }

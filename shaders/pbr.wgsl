@@ -385,28 +385,46 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
   let seed = frame.rt0.w;
   let o = p + n * rt_bias(p);
   // 픽셀 GI (C6b, 켬 비트 8): 화소마다 광선으로 구한 조도 (그림자 칸에 묶인 반 해상도 그림, a = 거리).
-  // 이 조각과 거리가 맞는 이웃만 섞고, 맞는 것이 없으면 프로브·하늘 조도를 그대로 쓴다.
+  // 3×3 이웃 가운데 이 조각의 평면 위에 있는 것만 섞는다 (이웃 화소의 시선 방향 × 거리로 점을 되살려 평면까지 거리를 본다).
+  // 거리만 보면 먼 곳에서 벽 밑 땅이나 지붕의 밝은 조도가 그늘진 벽에 섞인다. 맞는 것이 없으면 프로브·하늘 조도를 쓴다.
+  let ray = normalize(p);
+  let ray_dx = dpdx(ray);
+  let ray_dy = dpdy(ray);
   var gi_used = false;
   if ((flags & 8u) != 0u) {
     let dist = length(p);
     let size = vec2<i32>(textureDimensions(shadow_map));
-    let c = vec2<i32>(frag * frame.rt1.w);
+    let scale = frame.rt1.w;
+    let c = vec2<i32>(frag * scale);
+    let tol = 0.02 + 3.0 * dist * max(length(ray_dx), length(ray_dy)) / max(scale, 0.1);
     var gsum = vec3<f32>(0.0);
     var gw = 0.0;
-    for (var i = 0; i < 5; i = i + 1) {
-      let off = select(select(select(select(vec2<i32>(0, 0), vec2<i32>(1, 0), i == 1), vec2<i32>(-1, 0), i == 2),
-                              vec2<i32>(0, 1), i == 3), vec2<i32>(0, -1), i == 4);
-      let g = textureLoad(shadow_map, clamp(c + off, vec2<i32>(0), size - 1), 0);
-      let w = select(0.0, select(0.5, 1.0, i == 0), g.w > 0.0 && abs(g.w - dist) < 0.04 * dist + 0.1);
-      gsum += g.rgb * w;
-      gw += w;
+    for (var j = -1; j <= 1; j = j + 1) {
+      for (var i = -1; i <= 1; i = i + 1) {
+        let ip = clamp(c + vec2<i32>(i, j), vec2<i32>(0), size - 1);
+        let g = textureLoad(shadow_map, ip, 0);
+        let delta = (vec2<f32>(ip) + 0.5) / scale - frag;
+        let q = normalize(ray + ray_dx * delta.x + ray_dy * delta.y) * g.w;
+        let on_plane = abs(dot(q - p, n)) < tol;
+        let w = select(0.0, 1.0 / (1.0 + dot(delta, delta) * scale * scale), g.w > 0.0 && on_plane);
+        gsum += g.rgb * w;
+        gw += w;
+      }
     }
     if (gw > 0.0) {
       let e = gsum / gw;
       let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
-      let occ = clamp(dot(e, lw) / max(dot(irr_in, lw), 1e-4), 0.0, 1.0);
+      // 주변 반사 가림: 열린 하늘 조도에 대한 비율을 가림으로 보고 Lagarde(Frostbite) 식으로 바꾼다.
+      // 들어온 반사에는 프로브 가림이 이미 곱해져 있으므로 그것을 되돌린 뒤 곱한다
+      let open_sky = max(dot(max(sh_irradiance(n), vec3<f32>(0.0)) * env_k, lw), 1e-4);
+      let probe_occ = mix(1.0, clamp(dot(irr_in, lw) / open_sky, 0.0, 1.0), 0.8);
+      let vis = clamp(dot(e, lw) / open_sky, 0.0, 1.0);
+      let nov = clamp(dot(r, n), 0.0, 1.0);
+      let so = clamp(pow(nov + vis, exp2(-16.0 * roughness - 1.0)) - 1.0 + vis, 0.0, 1.0);
       out.irr = e;
-      out.spec = out.spec * mix(1.0, occ, 0.8);
+      out.spec = out.spec / max(probe_occ, 1e-3) * so;
+      // 거친 면의 반사 잎은 넓어서 하늘보다 둘레(벽·땅)를 더 본다: 광선으로 구한 조도로 옮겨 간다
+      out.spec = mix(out.spec, spec_k * e / 3.14159265359, smoothstep(0.3, 0.8, roughness));
       gi_used = true;
     }
   }
