@@ -110,6 +110,8 @@ struct FrameInfo {
   double rt_build_ms = 0;          // 인스턴스를 묶고 위층 BVH를 지은 시간 (CPU)
   uint64_t path_samples = 0;       // 경로 추적이 쌓은 표본 수
   bool probes_rt = false;          // 프로브 GI를 광선으로 굽는가
+  bool pixel_gi = false;           // 픽셀 GI를 썼는가 (C6b)
+  uint32_t gi_width = 0, gi_height = 0;
 };
 
 class FrameRenderer {
@@ -238,6 +240,16 @@ private:
   gpu::PipelineHandle rt_probe_, rt_path_, rt_resolve_;
   gpu::BufferHandle rt_uniforms_;  // RtPass 칸 셋 (경로, 풀기, 프로브)
   Target pt_[2];                  // 경로 추적 쌓기 (번갈아)
+  // 픽셀 GI (C6b): G-버퍼(법선·거리, 번갈아), 표본, 시간 쌓기(번갈아), 공간 필터(번갈아)
+  Target gi_gbuf_[2], gi_raw_, gi_hist_[2], gi_filt_[2];
+  int gi_ping_ = 0;
+  bool gi_valid_ = false;
+  DVec3 gi_prev_eye_;
+  Mat4 gi_prev_view_proj_;
+  gpu::PipelineHandle gi_gbuf_p_, gi_trace_p_, gi_temporal_p_, gi_filter_p_;
+  // 픽셀 GI를 그리고 다 거른 그림을 돌려준다 (실패하면 0)
+  gpu::TextureHandle render_gi(gpu::Device& device, const gfx::RenderSettings& s, const SceneLighting& light,
+                               const Mat4& view_proj, const DVec3& eye, uint32_t w, uint32_t h);
   int pt_ping_ = 0;
   uint64_t pt_samples_ = 0;
   std::string pt_key_;

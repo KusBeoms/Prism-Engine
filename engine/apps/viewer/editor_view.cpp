@@ -448,6 +448,9 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.rt_build_ms = fi.rt_build_ms;
   st.path_samples = fi.path_samples;
   st.probes_rt = fi.probes_rt;
+  st.pixel_gi = fi.pixel_gi;
+  st.gi_width = fi.gi_width;
+  st.gi_height = fi.gi_height;
   st.env_bake_ms = fi.env_bake_ms;
   st.lights = fi.lights;
   st.lights_total = fi.lights_total;
