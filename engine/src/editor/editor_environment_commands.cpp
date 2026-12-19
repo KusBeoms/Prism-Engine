@@ -393,7 +393,8 @@ void Editor::Impl::register_environment_commands() {
         return ok(std::move(r));
       }, "prism.environment");
   def("environment.put", "씬의 환경 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). environment가 null이면 기본값으로",
-      R"J({"type":"object","title":"환경 설정 원본 쓰기","x-history":false,"x-group":"environment","additionalProperties":false,
+      R"J({"type":"object","title":"환경 설정 원본 쓰기","x-history":false,"x-group":"environment","x-ui":"none",
+          "x-ui-why":"되돌리기·다시 하기가 부르는 날것. 사람은 time.set·weather.set·wind.set으로 바꾼다","additionalProperties":false,
           "required":["scene","environment"],"properties":{"scene":{"type":"string"},"environment":{}}})J",
       [&E](const Json& a) {
         Scene* sc = E.scene(a.str("scene"));

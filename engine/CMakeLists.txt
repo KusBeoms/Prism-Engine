@@ -190,6 +190,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_perf.cpp
   src/ui/editor_ui_world.cpp
   src/ui/editor_ui_render.cpp
+  src/ui/editor_ui_environment.cpp
   src/ui/editor_ui_city.cpp
   src/ui/viewport.cpp
   src/ui/viewport_elements.cpp

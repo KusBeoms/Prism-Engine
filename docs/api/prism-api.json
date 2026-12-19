@@ -2981,7 +2981,9 @@
         "title": "환경 설정 원본 쓰기",
         "type": "object",
         "x-group": "environment",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기·다시 하기가 부르는 날것. 사람은 time.set·weather.set·wind.set으로 바꾼다"
       },
       "title": "환경 설정 원본 쓰기",
       "tool": "environment_put"
