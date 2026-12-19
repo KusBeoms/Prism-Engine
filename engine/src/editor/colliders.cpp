@@ -263,6 +263,7 @@ const char* body_schema() {
     "friction":{"type":"number","minimum":0,"maximum":2,"default":0.5,"title":"마찰"},
     "bounce":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"튀기"},
     "gravity":{"type":"number","minimum":-10,"maximum":10,"default":1,"title":"중력 배율"},
+    "sound_material":{"type":"string","maxLength":64,"default":"","title":"소리 재질 (프리셋 이름이나 재질 id, 비면 메시 재질)"},
     "velocity":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"처음 속도 (m/s)","x-unit":"length"},
     "angular_velocity":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"처음 돌기 (도/s)"}}})J";
 }

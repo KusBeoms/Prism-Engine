@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 246개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 249개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (5) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (8) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
 
 ## align
 
@@ -436,6 +436,62 @@ MCP 도구 `audio_info` · 읽기만
 소리 상태: 장치가 열렸는지, 전체 크기, 듣는 자리, 소리 노드마다 값과 재생 중인지·지금 들리는 크기·좌우(-1 왼쪽, 1 오른쪽)·거리
 
 인자 없음.
+
+### `audio.material.of` — 노드의 소리 재질
+
+MCP 도구 `audio_material_of` · 읽기만
+
+노드가 실제로 쓰는 소리 재질과 어디서 왔는지 (from: body = 몸체의 sound_material, material = 재질의 소리 값, guess = 재질 이름·PBR로 짐작, default = 재질 없음). id가 없으면 고른 노드
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 노드 (없으면 고른 것), 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `from` | `"body"` \\| `"material"` \\| `"guess"` \\| `"default"` |  |
+| `id` | integer |  |
+| `material` | string |  |
+| `values` | object |  |
+
+### `audio.material.presets` — 소리 재질 프리셋
+
+MCP 도구 `audio_material_presets` · 읽기만
+
+소리 재질 프리셋 목록: 이름, 한국어 이름, 값(흡음·산란·투과 손실 옥타브 7칸 125 Hz~8 kHz, 밀도·영률·감쇠·단단함·거칠기)과 값의 출처
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `bands_hz` | number[] |  |
+| `presets` | object[] |  |
+
+### `audio.material.set` — 재질 소리 값 바꾸기
+
+MCP 도구 `audio_material_set`
+
+재질의 소리 값을 바꾼다 (준 칸만, reset이면 먼저 프리셋으로). material.set {acoustic}과 같은 일을 칸 하나씩 고르기 쉽게 한 것. 그 재질을 쓰는 모든 물체의 부딪힘·반사·투과가 바로 바뀐다. 되돌릴 수 있다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `absorption` | number[] |  | 흡음 (125 Hz~8 kHz 옥타브 7칸), 7개 |
+| `damping_alpha` | number |  | 감쇠 α (1/s), 0~10000 |
+| `damping_beta` | number |  | 감쇠 β (s), 0~0.001 |
+| `density` | number |  | 밀도 (kg/m³), 1~30000 |
+| `hardness` | number |  | 부딪힘 단단함, 0~1 |
+| `impact_clips` | string[] |  | 부딪힘 녹음 (.wav, 여럿이면 번갈아) |
+| `material` | string | 예 | 재질 |
+| `poisson` | number |  | 푸아송 비, 0~0.5 |
+| `preset` | `"generic"` \\| `"concrete"` \\| `"brick"` \\| `"plaster"` \\| `"drywall"` \\| `"tile"` \\| `"ceramic"` \\| `"stone"` \\| `"marble"` \\| `"glass"` \\| `"wood"` \\| `"plywood"` \\| `"metal"` \\| `"plastic"` \\| `"rubber"` \\| `"linoleum"` \\| `"carpet"` \\| `"fabric"` \\| `"acoustic_panel"` \\| `"grass"` \\| `"dirt"` \\| `"gravel"` \\| `"snow"` \\| `"water"` |  | 소리 프리셋 |
+| `reset` | boolean |  | 바꾼 값 모두 지우고 프리셋으로 |
+| `roll_clip` | string |  | 굴림 녹음 (되풀이) |
+| `roughness` | number |  | 긁힘 거칠기, 0~1 |
+| `scattering` | number |  | 산란, 0~1 |
+| `scrape_clip` | string |  | 긁힘 녹음 (되풀이) |
+| `thickness` | number |  | 두께 (m, 투과 계산), 0.0001~10 |
+| `transmission_db` | number[] |  | 투과 손실 dB (옥타브 7칸), 7개 |
+| `young` | number |  | 단단함 (영률, Pa), 1000~1000000000000 |
 
 ### `audio.play` — 소리 재생
 
@@ -1209,6 +1265,7 @@ MCP 도구 `material_create` · 기록 안 남김
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
+| `acoustic` | object |  | 소리 |
 | `base_color` | number[] |  | 바탕색, 3개 |
 | `base_map` | string |  | 바탕색 그림 파일 |
 | `emissive` | number[] |  | 빛 색, 3개 |
@@ -1271,6 +1328,7 @@ MCP 도구 `material_set`
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
+| `acoustic` | object |  | 소리 |
 | `base_color` | number[] |  | 바탕색, 3개 |
 | `base_map` | string |  | 바탕색 그림 파일 |
 | `emissive` | number[] |  | 빛 색, 3개 |

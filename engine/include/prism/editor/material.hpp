@@ -28,12 +28,14 @@ struct Material {
   std::string normal_map;                  // 법선 그림 (탄젠트 공간, OpenGL 꼴 +Y)
   float normal_strength = 1.0f;
   std::array<float, 2> uv_scale{1, 1};  // 그림을 몇 번 되풀이하나
+  Json acoustic = Json::object();       // 소리 값 중 바꾼 칸 (acoustics.hpp). 비면 이름·PBR로 프리셋을 짐작
   uint64_t version = 1;
 };
 
 Json material_json(const Material& m);  // id·이름·값 (version 포함)
 // JSON에 든 칸만 바꾼다 (모르는 칸·틀린 꼴은 건너뛴다). 값은 알맞은 범위로 묶는다.
-void apply_material_json(Material& m, const Json& j);
+// acoustic은 merge_acoustic이면 준 칸만 덮고(material.set), 아니면 통째로 바꾼다(파일 읽기·되돌리기).
+void apply_material_json(Material& m, const Json& j, bool merge_acoustic = false);
 
 class MaterialStore {
 public:

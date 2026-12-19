@@ -6,6 +6,7 @@
 #include <set>
 
 #include "editor_impl.hpp"
+#include "prism/editor/acoustics.hpp"
 #include "prism/editor/decal.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
@@ -101,7 +102,7 @@ void Editor::Impl::register_material_commands() {
       (std::string(R"J({"type":"object","title":"새 재질","x-history":false,"x-group":"material","additionalProperties":false,"properties":{
           "from":{"type":"string","maxLength":64,"title":"복사할 재질","x-asset":"material"},
           "node":{"type":"integer","minimum":1,"title":"값을 가져올 노드"},)J") +
-       kMaterialProps + "}}")
+       kMaterialProps + ",\"acoustic\":" + acoustics::overrides_schema() + "}}")
           .c_str(),
       [&E, save](const Json& a) -> Out {
         Material m;
@@ -161,13 +162,13 @@ void Editor::Impl::register_material_commands() {
       (std::string(R"J({"type":"object","title":"재질 바꾸기","x-group":"material","x-undo":{"read":"material.state","write":"material.restore"},
           "additionalProperties":false,"required":["id"],"properties":{
           "id":{"type":"string","minLength":1,"maxLength":64,"title":"재질","x-asset":"material"},)J") +
-       kMaterialProps + "}}")
+       kMaterialProps + ",\"acoustic\":" + acoustics::overrides_schema() + "}}")
           .c_str(),
       [&E, save](const Json& a) -> Out {
         const Material* cur = material_store().resolve(a.str("id"));
         if (!cur) return err("없는 재질: " + a.str("id"));
         Material m = *cur;
-        apply_material_json(m, a);
+        apply_material_json(m, a, true);
         const Material* put = material_store().put(std::move(m));
         save(*put);
         E.set_label("재질 바꾸기: " + put->name);
