@@ -54,6 +54,9 @@ public:
 
   // ImGui::NewFrame()과 ImGui::Render() 사이에 부른다. 화면 크기는 io.DisplaySize.
   void draw();
+  // 바깥 에디터(Electron·브라우저의 HTML 창)가 메뉴·패널·상태 줄을 그릴 때 켠다.
+  // 켜면 캔버스 전체가 3D 뷰이고, 뷰 위 손잡이·오버레이·오른쪽 메뉴·입력 창만 그린다.
+  bool host_mode = false;
   // 패널이 덮지 않은 가운데 3D 뷰 자리 (draw 뒤에 맞는 값)
   ViewRect view() const { return view_; }
   // 3D 뷰의 오른쪽 클릭·끌기를 UI가 쓰지 않을 때 true (앱이 카메라를 돌려도 됨)

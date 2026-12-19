@@ -877,8 +877,28 @@ void EditorUi::draw() {
   ed_.autosave_tick();
   anim_tick(io.DeltaTime);  // 애니메이션 재생 (패널이 닫혀도 돈다)
 
-  draw_menu();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
+  if (host_mode) {
+    // 바깥 HTML 에디터가 메뉴·패널·상태 줄·알림을 그린다. 여기서는 캔버스 전체가 3D 뷰다.
+    view_ = {vp->WorkPos.x, vp->WorkPos.y, std::max(1.0f, vp->WorkSize.x), std::max(1.0f, vp->WorkSize.y)};
+    const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+    view_hovered_ = view_.contains(io.MousePos.x, io.MousePos.y) &&
+                    !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !popup;
+    if (view_hovered_ && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && io.MouseDragMaxDistanceSqr[1] < 16.0f &&
+        !io.KeyShift && !(busy && busy())) {
+      context_open_ = true;
+      context_cmds_ = ed_.run("context.commands", Json::object());
+      ImGui::OpenPopup("##context");
+    }
+    finish_asset_drag();
+    draw_ai_overlay();
+    draw_view_overlay();
+    draw_context_menu();
+    draw_form();
+    draw_confirm();
+    return;
+  }
+  draw_menu();
   const float top = vp->WorkPos.y;
   const float status_h = panel_shown("status") ? ImGui::GetFrameHeight() + 6.0f : 0.0f;
   const float bottom = vp->WorkPos.y + vp->WorkSize.y - status_h;

@@ -1,0 +1,115 @@
+// Platform 접점: 운영체제에 닿는 일(파일, 배치 저장, 운영체제 메뉴)은 모두 여기를 거친다.
+// Electron 판은 preload가 내보낸 window.prismHost를 쓰고, 브라우저 판은 localStorage·파일 고르기·내려받기를 쓴다.
+// 창 코드는 어느 판인지 모른다.
+
+/** 씬 파일과 그 옆 에셋 폴더(<이름>.assets/)의 파일들. rel은 씬 파일이 있는 폴더 기준 경로("/" 구분). */
+export interface FileSet {
+  /** 운영체제 경로(Electron) 또는 파일 이름(브라우저) */
+  path: string;
+  /** 씬 파일 이름(예: city.pscene) */
+  name: string;
+  files: {rel: string; bytes: Uint8Array}[];
+}
+
+export type MenuAction =
+  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs'
+  | 'edit.undo' | 'edit.redo' | 'layout.reset';
+
+/** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
+export interface PrismHost {
+  version: string;
+  platform: string;
+  loadLayout(): Promise<unknown | null>;
+  saveLayout(layout: unknown): Promise<void>;
+  pickOpen(): Promise<FileSet | null>;
+  pickSave(suggested: string): Promise<string | null>;
+  writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
+  onMenu(fn: (action: MenuAction) => void): void;
+  setTitle(title: string): void;
+}
+
+export interface Platform {
+  kind: 'electron' | 'browser';
+  /** 엔진 파일(prism_viewer.js·.wasm)이 있는 주소, 끝에 / */
+  engineBase: string;
+  loadLayout(): Promise<unknown | null>;
+  saveLayout(layout: unknown): Promise<void>;
+  pickOpen(): Promise<FileSet | null>;
+  /** 저장할 곳. 브라우저는 내려받을 파일 이름 */
+  pickSave(suggested: string): Promise<string | null>;
+  writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
+  onMenu(fn: (action: MenuAction) => void): void;
+  setTitle(title: string): void;
+}
+
+export const LAYOUT_KEY = 'prism.editor.layout';
+
+export function electronPlatform(host: PrismHost): Platform {
+  return {
+    kind: 'electron',
+    engineBase: 'engine/',  // 페이지와 같은 곳(prism://app/engine/)이라 CSP 'self'로 읽힌다
+    loadLayout: () => host.loadLayout(),
+    saveLayout: (l) => host.saveLayout(l),
+    pickOpen: () => host.pickOpen(),
+    pickSave: (s) => host.pickSave(s),
+    writeFiles: (t, f) => host.writeFiles(t, f),
+    onMenu: (fn) => host.onMenu(fn),
+    setTitle: (t) => host.setTitle(t),
+  };
+}
+
+/** 브라우저 판. storage와 doc을 넣을 수 있어 테스트에서 가짜를 쓴다. */
+export function browserPlatform(opts: {storage?: Storage; doc?: Document; engineBase?: string} = {}): Platform {
+  const storage = opts.storage ?? globalThis.localStorage;
+  const doc = opts.doc ?? globalThis.document;
+  return {
+    kind: 'browser',
+    engineBase: opts.engineBase ?? './engine/',
+    async loadLayout() {
+      const raw = storage.getItem(LAYOUT_KEY);
+      if (!raw) return null;
+      try {return JSON.parse(raw);} catch {return null;}
+    },
+    async saveLayout(layout) {storage.setItem(LAYOUT_KEY, JSON.stringify(layout));},
+    pickOpen() {
+      // 씬 파일과 그 에셋 폴더 파일을 함께 고를 수 있게 여러 개를 받는다
+      return new Promise((resolve) => {
+        const input = doc.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.accept = '.pscene,.pmesh,.json';
+        input.onchange = async () => {
+          const list = [...(input.files ?? [])];
+          const scene = list.find((f) => f.name.endsWith('.pscene'));
+          if (!scene) return resolve(null);
+          const base = scene.name.replace(/\.pscene$/, '');
+          const files = await Promise.all(list.map(async (f) => ({
+            rel: f === scene ? f.name : `${base}.assets/${f.name}`,
+            bytes: new Uint8Array(await f.arrayBuffer()),
+          })));
+          resolve({path: scene.name, name: scene.name, files});
+        };
+        input.click();
+      });
+    },
+    async pickSave(suggested) {return suggested || 'scene.pscene';},
+    async writeFiles(_target, files) {
+      for (const f of files) {
+        const a = doc.createElement('a');
+        a.href = URL.createObjectURL(new Blob([f.bytes as BlobPart]));
+        a.download = f.rel.split('/').pop()!;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+    },
+    onMenu() {},  // 브라우저 판은 운영체제 메뉴가 없다(HTML 메뉴 줄만)
+    setTitle(t) {doc.title = t;},
+  };
+}
+
+export function detectPlatform(): Platform {
+  const host = (globalThis as {prismHost?: PrismHost}).prismHost;
+  if (host) return electronPlatform(host);
+  const base = new URLSearchParams(globalThis.location?.search ?? '').get('engine') ?? undefined;
+  return browserPlatform({engineBase: base});
+}

@@ -11,6 +11,7 @@
 | `kernel/` | 플러그인 로더, ECS, 스케줄러, 잡, 메시지 버스, 서비스, 명령·되돌리기, 프로파일러 |
 | `plugins/` | 기능 플러그인(prism.kit, collision, city, gfx, world, bench, scene). `_template/`이 새 플러그인의 틀 |
 | `editor/` | 웹 에디터 셸, 스키마로 만드는 입력 칸, MCP 브라우저 다리 |
+| `editor-app/` | 새 에디터(Electron, HTML·CSS·TS, Unity식 화면 구조). 실행법은 [editor-app/README.md](editor-app/README.md) |
 | `mcp/` | MCP 서버(`npm run mcp`) |
 | `world/` | 셀 좌표, 원점 이동 |
 | `city/` | 도시 JSON 계약(schema·compiled·validate·terrain-codec), `gen/` 빌더, `editor/` 도시 에디터 |

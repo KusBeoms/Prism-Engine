@@ -12,7 +12,7 @@ if(EMSCRIPTEN)
   prism_link_plugins(prism_viewer)
   prism_web_check_app(prism_viewer createPrismViewer
     PAGE ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html.in
-    EXPORTS _prism_command_call _prism_command_call_as _prism_command_list _prism_string_free _prism_storage_ready _prism_drop_file _prism_file_picked _prism_audio_mix _prism_audio_ready _malloc _free
+    EXPORTS _prism_command_call _prism_command_call_as _prism_changes _prism_command_list _prism_string_free _prism_storage_ready _prism_drop_file _prism_file_picked _prism_audio_mix _prism_audio_ready _malloc _free
     RUNTIME stringToNewUTF8)
   target_link_options(prism_viewer PRIVATE -lidbfs.js)  # 설정·자동 저장을 IndexedDB에 남긴다
   # 에디터 화면의 한글 글꼴을 wasm 옆 데이터로 넣는다(/fonts/ui.ttf). 브라우저에서는 운영체제 글꼴을 못 읽는다.

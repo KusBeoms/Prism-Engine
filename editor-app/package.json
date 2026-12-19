@@ -1,0 +1,28 @@
+{
+  "name": "prism-editor-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Prism 에디터 (Electron, HTML·CSS·TypeScript). 같은 코드를 브라우저 판으로도 낸다",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/main/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^15.11.7",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
+  },
+  "dependencies": {
+    "dockview-core": "^4.13.1"
+  }
+}
