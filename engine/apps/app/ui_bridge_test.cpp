@@ -1,0 +1,63 @@
+// 빌드한 앱의 페이지 ↔ 엔진 다리(UiBridge) 검사. 운영체제 웹뷰 없이 메시지 규칙만 본다.
+#include <string>
+
+#include "check.hpp"
+#include "ui_bridge.hpp"
+
+using prism::app::UiBridge;
+
+TEST_CASE("앱 다리: 명령 호출 결과를 같은 id로 돌려준다") {
+  std::string got_name, got_args;
+  UiBridge b([&](const std::string& n, const std::string& a) {
+    got_name = n;
+    got_args = a;
+    return std::string("{\"ok\":true,\"result\":{\"x\":1}}");
+  });
+  const std::string js = b.on_message(R"({"type":"call","id":7,"name":"viewer.stats","args":{"a":2}})");
+  CHECK_EQ(got_name, std::string("viewer.stats"));
+  CHECK_EQ(got_args, std::string("{\"a\":2}"));
+  CHECK(js.find("window.__prism.receive({\"type\":\"result\",\"id\":7,\"ok\":true,\"result\":{\"x\":1}})") !=
+        std::string::npos);
+  CHECK_EQ(b.messages(), size_t(1));
+  CHECK_EQ(b.calls(), size_t(1));
+  // 이름이 없으면 엔진을 부르지 않고 실패를 돌려준다
+  got_name.clear();
+  CHECK(b.on_message(R"({"type":"call","id":8})").find("\"ok\":false") != std::string::npos);
+  CHECK(got_name.empty());
+  // JSON이 아니면 무시
+  CHECK(b.on_message("not json").empty());
+}
+
+TEST_CASE("앱 다리: 프레임 토픽은 구독·간격·변화가 있을 때만") {
+  UiBridge b([](const std::string&, const std::string&) { return std::string("{\"ok\":true,\"result\":null}"); });
+  CHECK(b.frame_topic(1.0, {1, 16.0, 800, 600}).empty());  // 구독 전
+  b.on_message(R"({"type":"subscribe","topic":"frame"})");
+  CHECK(b.subscribed("frame"));
+  const std::string first = b.frame_topic(1.0, {1, 16.0, 800, 600});
+  CHECK(first.find("\"topic\":\"frame\"") != std::string::npos);
+  CHECK(first.find("\"fps\":62.5") != std::string::npos);
+  CHECK(b.frame_topic(1.1, {2, 16.0, 800, 600}).empty());   // 간격(0.25초) 전
+  CHECK(!b.frame_topic(1.3, {3, 16.0, 800, 600}).empty());  // 프레임 번호가 바뀜
+  CHECK(b.frame_topic(1.6, {3, 16.0, 800, 600}).empty());   // 같은 값은 다시 보내지 않는다
+  b.on_message(R"({"type":"unsubscribe","topic":"frame"})");
+  CHECK(b.frame_topic(5.0, {9, 16.0, 800, 600}).empty());
+}
+
+TEST_CASE("앱 다리: UI 영역 밖은 3D 화면 몫") {
+  UiBridge b([](const std::string&, const std::string&) { return std::string(); });
+  CHECK(!b.hit(10, 10));  // 영역을 받기 전
+  b.on_message(R"({"type":"hit","rects":[[0,0,100,50],[200,200,10,10],[1,2]]})");
+  CHECK(b.hit(10, 10));
+  CHECK(b.hit(205, 205));
+  CHECK(!b.hit(100, 10));  // 오른쪽 끝은 밖
+  CHECK(!b.hit(150, 150));
+  b.on_message(R"({"type":"hit","rects":[]})");
+  CHECK(!b.hit(10, 10));
+}
+
+TEST_CASE("앱 다리: 페이지로 보내는 글에서 U+2028을 바꾼다") {
+  const std::string js = prism::app::to_page("{\"s\":\"a\xE2\x80\xA8" "b\"}");
+  CHECK(js.find("\\u2028") != std::string::npos);
+  CHECK(js.find("\xE2\x80\xA8") == std::string::npos);
+  CHECK(!UiBridge::bootstrap_js() || std::string(UiBridge::bootstrap_js()).find("window.prism") != std::string::npos);
+}
