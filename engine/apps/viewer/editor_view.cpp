@@ -530,6 +530,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.atmo_builds = fi.atmo_builds;
   st.clouds = fi.clouds;
   st.clouds_volumetric = fi.clouds_volumetric;
+  st.fog_volumetric = fi.fog_volumetric;
   st.reflect_ssr = fi.ssr;
   st.planar_mirror = fi.planar_mirror;
   st.planar_width = fi.planar_width;

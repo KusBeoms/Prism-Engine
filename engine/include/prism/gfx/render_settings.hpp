@@ -105,6 +105,16 @@ struct RenderSettings {
   std::array<double, 3> fog_color{0.75, 0.8, 0.85};  // 안개 알베도 (하늘·해빛을 받아 내는 색)
   double fog_sun_scatter = 0.6;       // 해 쪽으로 몰리는 정도 (HG g, 0 고르게)
   double fog_max = 1;                 // 가장 짙어도 이만큼만 가린다 (0..1)
+  // 볼륨 안개 (자연현상 4단계): 안개 속을 걸으며 해 그림자 지도를 읽어 빛줄기(건물 사이로 든 햇살)를 만들고,
+  // 가로등·스포트 같은 광원도 안개에 빛 원뿔을 남긴다. 덩어리 잡음이 바람에 흐른다.
+  // 끄거나 품질 단계가 막으면(low) 예전 닫힌 식 안개
+  bool fog_volumetric = true;
+  int fog_steps = 24;                 // 시선 걸음 수 (8..64, 품질 단계의 최대를 넘지 않는다)
+  double fog_vol_distance = 400;      // 걸으며 그림자를 보는 거리 (m). 그 뒤는 닫힌 식
+  double fog_noise = 0.35;            // 덩어리 세기 (0 고르게 .. 1)
+  double fog_noise_size = 40;         // 덩어리 크기 (m)
+  bool fog_lights = true;             // 광원(점·스포트·면광)이 안개에 빛을 남긴다
+  double fog_light_scatter = 3;       // 광원 빛 세기 배율 (0..10, 1이 물리 값. 기본은 빛 원뿔이 잘 보이게 3)
   // 색 보정·비네트 (C4b 221): 장면 전체 기본값. 후처리 구역(post_volume 노드) 안에서는 구역 값으로 바뀐다
   double grade_saturation = 1;   // 채도 (0 흑백, 1 그대로, 2 두 배)
   double grade_contrast = 1;     // 대비 (중간 회색 0.18 둘레로, 1 그대로)
@@ -151,6 +161,7 @@ struct QualityProfile {
   int shadow_max = 2048;          // 그림자 아틀라스 한 칸의 최대 (px)
   bool raytracing = true;         // 거짓이면 그리기 방식을 Raster로 내린다 (레이트레이싱·경로 추적 끔)
   int cloud_steps_max = 96;       // 볼륨 구름 시선 걸음 최대 (0이면 판 구름만)
+  int fog_steps_max = 48;         // 볼륨 안개 걸음 최대 (0이면 닫힌 식 안개만)
   int ssr_steps_max = 48;         // 화면 반사 걸음 최대 (0이면 화면 반사 끔)
   bool planar = true;             // 거짓이면 평면 반사를 끈다
 };

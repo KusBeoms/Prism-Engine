@@ -2233,9 +2233,16 @@ MCP 도구 `render_settings`
 | `fog_height` | number |  | 높이 안개 기준 높이(m), -10000~10000, 단위 length |
 | `fog_height_density` | number |  | 높이 안개 짙기 (기준 높이에서 1 km당 소광), 0~1000 |
 | `fog_height_falloff` | number |  | 높이 안개가 옅어지는 높이(m), 0.5~10000, 단위 length |
+| `fog_light_scatter` | number |  | 광원 안개 빛 세기, 0~10 |
+| `fog_lights` | boolean |  | 광원이 안개에 빛을 남김 (가로등·스포트 빛 원뿔) |
 | `fog_max` | number |  | 안개가 가장 짙어도 가리는 정도, 0~1 |
+| `fog_noise` | number |  | 안개 덩어리 세기, 0~1 |
+| `fog_noise_size` | number |  | 안개 덩어리 크기(m), 1~1000, 단위 length |
 | `fog_start` | number |  | 거리 안개 시작 거리(m), 0~100000, 단위 length |
+| `fog_steps` | integer |  | 볼륨 안개 걸음 수 (품질 단계 최대까지), 8~64 |
 | `fog_sun_scatter` | number |  | 안개 해 쪽 빛무리 (0 고르게), 0~0.95 |
+| `fog_vol_distance` | number |  | 볼륨 안개 거리(m, 그 뒤는 닫힌 식), 10~5000, 단위 length |
+| `fog_volumetric` | boolean |  | 볼륨 안개 (빛줄기·광원 빛 원뿔, 끄면 닫힌 식, 품질 low는 늘 닫힌 식) |
 | `fxaa` | boolean |  | FXAA 계단 줄이기 |
 | `grade_contrast` | number |  | 대비 (1 그대로), 0.5~2 |
 | `grade_saturation` | number |  | 채도 (0 흑백, 1 그대로), 0~2 |

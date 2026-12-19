@@ -119,6 +119,7 @@ struct FrameInfo {
   double atmo_ms = 0;              // 마지막 물리 하늘 LUT 만들기 시간
   uint64_t atmo_builds = 0;        // 물리 하늘 LUT를 만든 횟수
   bool clouds = false, fog = false, aerial = false;
+  bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
   bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
   std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기 (구름 가림 포함)
   // 프로브 GI (C4 186)
@@ -244,6 +245,7 @@ private:
   gfx::V3 ground_{0, 0, 0};      // 물리 하늘의 땅 휘도
   double cloud_dim_ = 1;         // 구름이 해를 가리는 정도 (직사광에 곱한다)
   double wind_off_[2] = {0, 0};  // 바람에 흘러간 구름 (m)
+  double fog_wind_[2] = {0, 0};  // 바람에 흘러간 안개 덩어리 (m)
   // 프로브 GI (C4 186)
   struct ProbeBake {  // 읽기 콜백(웹은 나중에 부른다)과 나눠 쓴다
     uint64_t gen = 0;

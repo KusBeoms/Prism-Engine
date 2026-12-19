@@ -5,7 +5,11 @@
 //     τ = σh·exp(-(눈 y - 기준)/H)·H·(1 - exp(-dy·거리/H))/dy   (dy ≈ 0이면 σh·exp(..)·거리)
 //   안개 빛 = 안개 색 × (해빛 × HG(g) + 하늘빛 평균). 가림 = min(1 - exp(-τ), 최대)
 //   하늘 화소(거리 ≥ 59000)는 거리 a4.w(m)로 친다.
-// 입력: binding(0) 유니폼(192바이트), binding(1) HDR 장면, binding(2) 쌍선형, binding(3) 하늘 보기 LUT.
+// 볼륨 안개 (자연현상 4단계, vol.x = 1): 시선을 따라 걸으며 걸음마다 밀도(거리·높이 안개 × 바람에 흐르는 덩어리 잡음)와
+//   해 그림자 지도(가장 넓은 칸까지)를 읽어 빛줄기를 만들고, 앞쪽 광원(점·스포트·면광)이 안개에 남기는 빛을 더한다.
+//   걸음 거리(vol.z) 뒤는 위의 닫힌 식으로 이어 붙인다. 걸음 시작을 화소·프레임마다 흔들어 TAA가 고르게 편다.
+// 입력: binding(0) 유니폼(240바이트), binding(1) HDR 장면, binding(2) 쌍선형, binding(3) 하늘 보기 LUT,
+//       binding(4) 해 그림자 아틀라스 (r + g/1024 = 깊이), binding(8) 프레임 유니폼 (scene::FrameLightBlock 앞부분: 그림자 단계·광원).
 
 struct Fog {
   inv_view_proj: mat4x4<f32>,  // 카메라 상대 (투영 × 보기)의 역
@@ -17,12 +21,39 @@ struct Fog {
   dens: vec4<f32>,             // x 거리 소광(1/m), y 높이 소광(1/m), z 눈 높이 - 기준 높이(m), w H(m)
   aerial: vec4<f32>,           // rgb 공기 소광 × 배율(1/m), w 켜짐(1)
   atmo_e: vec4<f32>,           // rgb 하늘 LUT에 곱할 해 조도, w 하늘 화소 거리(m)
+  vol: vec4<f32>,              // x 볼륨 켬(1), y 걸음 수, z 걸음 거리(m), w 안개에 빛을 남기는 광원 수 (앞에서부터)
+  vol2: vec4<f32>,             // x 흔들기 씨앗, y 덩어리 세기, z 1/덩어리 크기(1/m), w 해 그림자 읽기(1)
+  vol3: vec4<f32>,             // xyz 덩어리 잡음 자리 밀기 (바람에 흐른 거리 + 눈 자리, 되풀이 길이로 접음), w 광원 빛 배율
+}
+
+// 프레임 유니폼의 앞부분 (scene::FrameLightBlock과 같은 배치. 뒤의 반사 칸은 읽지 않는다)
+struct Light {
+  pos: vec4<f32>,    // xyz 카메라 상대 위치, w 닿는 거리
+  color: vec4<f32>,  // rgb 색 × 세기, w 종류 (0 점, 1 스포트, 2 방향, 3 사각 면광, 4 원판 면광)
+  dir: vec4<f32>,    // xyz 빛이 나가는 쪽, w 바깥 원뿔 cos(반각)
+  shape: vec4<f32>,  // x 안쪽 원뿔 cos(반각)
+  right: vec4<f32>,
+}
+struct Frame {
+  info: vec4<f32>,    // x 광원 수, y 그림자 단계 수, z 그림자 세기, w 아틀라스 한 칸 크기(px)
+  splits: vec4<f32>,
+  texel: vec4<f32>,
+  sky: vec4<f32>,     // w 1이면 해가 그림자 단계를 쓴다
+  probe0: vec4<f32>,
+  probe1: vec4<f32>,
+  probe2: vec4<f32>,
+  rt0: vec4<f32>,
+  rt1: vec4<f32>,
+  cascades: array<mat4x4<f32>, 4>,
+  lights: array<Light, 128>,
 }
 
 @group(0) @binding(0) var<uniform> u: Fog;
 @group(0) @binding(1) var scene: texture_2d<f32>;
 @group(0) @binding(2) var lin: sampler;
 @group(0) @binding(3) var lut: texture_2d<f32>;
+@group(0) @binding(4) var shadow_map: texture_2d<f32>;
+@group(0) @binding(8) var<uniform> frame: Frame;
 
 const PI: f32 = 3.14159265359;
 const LUT_W: f32 = 64.0;
@@ -73,6 +104,88 @@ fn height_tau(dy: f32, dist: f32) -> f32 {
   return u.dens.y * e0 * f;
 }
 
+// ── 볼륨 안개 ──
+// 칸 번호를 256으로 접어 잡음이 256칸마다 되풀이된다 (자리 밀기를 그 길이로 접어도 이음매가 없다)
+fn vhash(c: vec3<f32>) -> f32 {
+  let p = c - 256.0 * floor(c / 256.0);
+  let q = fract(p * 0.1031);
+  let r = q + dot(q, q.yzx + 33.33);
+  return fract((r.x + r.y) * r.z);
+}
+
+// 값 잡음 0..1 (세 겹 부드럽게 섞기)
+fn vnoise(p: vec3<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let w = f * f * (3.0 - 2.0 * f);
+  let a = mix(mix(vhash(i), vhash(i + vec3<f32>(1.0, 0.0, 0.0)), w.x),
+              mix(vhash(i + vec3<f32>(0.0, 1.0, 0.0)), vhash(i + vec3<f32>(1.0, 1.0, 0.0)), w.x), w.y);
+  let b = mix(mix(vhash(i + vec3<f32>(0.0, 0.0, 1.0)), vhash(i + vec3<f32>(1.0, 0.0, 1.0)), w.x),
+              mix(vhash(i + vec3<f32>(0.0, 1.0, 1.0)), vhash(i + vec3<f32>(1.0, 1.0, 1.0)), w.x), w.y);
+  return mix(a, b, w.z);
+}
+
+// 카메라 상대 자리 p, 눈에서 거리 t의 소광 (1/m)
+fn fog_density(p: vec3<f32>, t: f32) -> f32 {
+  var dd = 0.0;
+  if (t > u.ambient.w) { dd = u.dens.x; }
+  let H = max(u.dens.w, 0.1);
+  let dh = u.dens.y * exp(clamp(-(u.dens.z + p.y) / H, -40.0, 20.0));
+  var dens = dd + dh;
+  if (u.vol2.y > 0.0) {
+    let q = p * u.vol2.z + u.vol3.xyz;
+    let n = vnoise(q) * 0.65 + vnoise(q * 2.7 + vec3<f32>(17.0, 5.0, 11.0)) * 0.35;
+    dens = dens * max(0.0, 1.0 - u.vol2.y + 2.0 * u.vol2.y * n);
+  }
+  return dens;
+}
+
+// 해 그림자 (한 점 읽기, 가장 넓은 칸까지. 칸 밖은 밝다)
+fn fog_shadow(p: vec3<f32>, t: f32) -> f32 {
+  if (u.vol2.w < 0.5 || frame.sky.w < 0.5) { return 1.0; }
+  let count = min(u32(frame.info.y + 0.5), 4u);
+  if (count == 0u) { return 1.0; }
+  var ci = 4u;
+  for (var c = 0u; c < count; c = c + 1u) {
+    if (ci == 4u && t < frame.splits[c]) { ci = c; }
+  }
+  if (ci == 4u) { return 1.0; }
+  let s = frame.cascades[ci] * vec4<f32>(p, 1.0);
+  let tile = frame.info.w;
+  let lo = vec2<f32>(f32(ci % 2u), f32(ci / 2u)) * tile;
+  let tc = clamp(floor(s.xy), lo, lo + vec2<f32>(tile - 1.0));
+  if (any(s.xy < lo) || any(s.xy > lo + vec2<f32>(tile))) { return 1.0; }
+  let e = textureLoad(shadow_map, vec2<i32>(tc), 0);
+  let lit = select(0.0, 1.0, s.z + 2e-5 >= e.r + e.g / 1024.0);
+  return mix(1.0, lit, frame.info.z);
+}
+
+// 광원이 안개 한 점에 남기는 빛 (위상은 고르게 1/4π)
+fn fog_lights(p: vec3<f32>) -> vec3<f32> {
+  var sum = vec3<f32>(0.0);
+  let count = min(min(u32(frame.info.x + 0.5), u32(u.vol.w + 0.5)), 128u);
+  for (var i = 0u; i < count; i = i + 1u) {
+    let L = frame.lights[i];
+    let kind = u32(L.color.w + 0.5);
+    if (kind == 2u) { continue; }
+    let to = L.pos.xyz - p;
+    let d2 = max(dot(to, to), 0.01);
+    let q = d2 / max(L.pos.w * L.pos.w, 1e-4);
+    if (q >= 1.0) { continue; }
+    let w = clamp(1.0 - q * q, 0.0, 1.0);
+    var att = w * w / d2;
+    let l = to * inverseSqrt(d2);
+    if (kind == 1u) {
+      let k = clamp((dot(-l, L.dir.xyz) - L.dir.w) / max(L.shape.x - L.dir.w, 1e-4), 0.0, 1.0);
+      att = att * k * k;
+    } else if (kind >= 3u) {
+      att = att * max(dot(-l, L.dir.xyz), 0.0);  // 면광은 한쪽으로만
+    }
+    sum += L.color.rgb * att;
+  }
+  return sum * (0.25 / PI);
+}
+
 @fragment
 fn fs_fog(in: VsOut) -> @location(0) vec4<f32> {
   let uv = (in.position.xy - u.rect.xy) / u.rect.zw;
@@ -89,7 +202,44 @@ fn fs_fog(in: VsOut) -> @location(0) vec4<f32> {
     let air = textureSampleLevel(lut, lin, lut_uv(up), 0.0).rgb * u.atmo_e.rgb;
     c = c * t + air * (1.0 - t);
   }
-  if (u.albedo.w > 0.5) {
+  if (u.albedo.w > 0.5 && u.vol.x > 0.5) {
+    // 볼륨: 가까운 쪽에 걸음을 더 둔다 (t = 거리 × k²). 걸음 시작은 화소·프레임마다 흔든다 (interleaved gradient noise)
+    let march = min(dist, u.vol.z);
+    let n = max(u.vol.y, 1.0);
+    let jit = fract(52.9829189 * fract(dot(in.position.xy + vec2<f32>(5.588238 * u.vol2.x), vec2<f32>(0.06711056, 0.00583715))));
+    let g = u.sun_dir.w;
+    let phase = hg(dot(d, u.sun_dir.xyz), g);
+    var tr = 1.0;
+    var scat = vec3<f32>(0.0);
+    for (var i = 0; i < 64; i = i + 1) {
+      if (f32(i) >= n) { break; }
+      let k = (f32(i) + jit) / n;
+      let t = march * k * k;                              // 칸 [i², (i+1)²]·거리/n² 안의 흔든 자리
+      let dt = march * (2.0 * f32(i) + 1.0) / (n * n);   // 칸 길이
+      let p = d * t;
+      let sigma = fog_density(p, t);
+      if (sigma <= 1e-7) { continue; }
+      var li = u.sun_color.rgb * fog_shadow(p, t) * phase + u.ambient.rgb;
+      if (u.vol.w > 0.5) { li += fog_lights(p) * u.vol3.w; }
+      let st = exp(-sigma * dt);
+      scat += tr * u.albedo.rgb * li * (1.0 - st);
+      tr *= st;
+      if (tr < 0.01) { break; }
+    }
+    // 걸음 거리 뒤는 닫힌 식 (그림자 없이)
+    if (dist > march) {
+      let tau_all = u.dens.x * max(0.0, dist - u.ambient.w) + height_tau(d.y, dist);
+      let tau_near = u.dens.x * max(0.0, march - u.ambient.w) + height_tau(d.y, march);
+      let rest = 1.0 - exp(-max(tau_all - tau_near, 0.0));
+      let light = u.albedo.rgb * (u.sun_color.rgb * phase + u.ambient.rgb);
+      scat += tr * light * rest;
+      tr *= 1.0 - rest;
+    }
+    // 가장 짙어도 sun_color.w만 가린다
+    let cover = 1.0 - tr;
+    let k = select(1.0, u.sun_color.w / cover, cover > u.sun_color.w && cover > 1e-5);
+    c = c * (1.0 - cover * k) + scat * k;
+  } else if (u.albedo.w > 0.5) {
     let tau = u.dens.x * max(0.0, dist - u.ambient.w) + height_tau(d.y, dist);
     let amount = min(1.0 - exp(-max(tau, 0.0)), u.sun_color.w);
     let light = u.albedo.rgb * (u.sun_color.rgb * hg(dot(d, u.sun_dir.xyz), u.sun_dir.w) + u.ambient.rgb);

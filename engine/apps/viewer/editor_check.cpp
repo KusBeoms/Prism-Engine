@@ -73,8 +73,9 @@ int main(int argc, char** argv) {
     const editor::Json sparks = ed.run("scene.create", editor::Json::parse(R"({"name":"불꽃","shape":"particle_emitter","position":[-2,0,-3]})"));
     ed.run("particles.preset", editor::Json::parse("{\"name\":\"sparks\",\"ids\":[" + std::to_string(int(sparks["id"].as_num())) + "]}"));
     ed.run("particles.burst", editor::Json::parse("{\"count\":200,\"ids\":[" + std::to_string(int(sparks["id"].as_num())) + "]}"));
-    // 볼륨 구름 (자연현상 3단계): 잡음 부피 만들기·진행·합치기가 검증 오류 없이 돌아야 한다
-    ed.run("render.settings", editor::Json::parse(R"({"clouds":true,"cloud_cover":0.5})"));
+    // 볼륨 구름 (자연현상 3단계)과 볼륨 안개 (4단계): 잡음 부피 만들기·진행·합치기, 그림자 지도를 읽는 안개 걷기가
+    // 검증 오류 없이 돌아야 한다
+    ed.run("render.settings", editor::Json::parse(R"({"clouds":true,"cloud_cover":0.5,"fog":true,"fog_height_density":2})"));
     // 반사 (자연현상 4R): 위를 보는 큰 판 거울 하나 (카메라가 내려다보니 평면 반사가 그려진다) + 화면 반사
     ed.run("scene.create", editor::Json::parse(R"({"name":"거울 바닥","shape":"plane","components":{"transform":{"position":[0,0.2,0],"scale":[60,1,60]},"mesh":{"shape":"plane","mirror":true}}})"));
     ed.run("mcp.set", editor::Json::parse(R"({"approval":true})"));
@@ -136,6 +137,10 @@ int main(int argc, char** argv) {
     });
     if (!saved) {
       std::fprintf(stderr, "화면 저장이 안 됨: %s\n", shot_error.c_str());
+      code = 1;
+    }
+    if (!ed.view().fog_volumetric) {
+      std::fprintf(stderr, "볼륨 안개가 그려지지 않음\n");
       code = 1;
     }
     if (!ed.view().clouds_volumetric) {
