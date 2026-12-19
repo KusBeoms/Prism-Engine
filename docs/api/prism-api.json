@@ -1516,6 +1516,119 @@
       "tool": "audio_contact_test"
     },
     {
+      "description": "듣는 자리의 공간: 방 크기(m), 막힌 정도(0 열린 들판 .. 1 닫힌 방), 잔향 시간 RT60(초, 낮음 <300 Hz·가운데·높음 >3 kHz), 잔향 크기, 초기 반사(반사점과 세 대역 크기), 모은 벽 상자 수, 소리마다 벽 너머 남는 몫(세 대역)·도플러 배율, 설정",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.env.info",
+      "plugin": "prism.audio",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "지금 공간",
+        "type": "object",
+        "x-group": "audio",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "boxes": {
+              "type": "number"
+            },
+            "enclosure": {
+              "type": "number"
+            },
+            "reflections": {
+              "type": "array"
+            },
+            "room": {
+              "type": "number"
+            },
+            "rt60": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "settings": {
+              "type": "object"
+            },
+            "voices": {
+              "type": "array"
+            },
+            "wet": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "지금 공간",
+      "tool": "audio_env_info"
+    },
+    {
+      "description": "공간 음향 설정 (준 칸만): 잔향, 초기 반사, 벽 너머 막힘(투과 손실), 도플러, 머리 전달(HRTF, 끄면 좌우 크기만), 잔향 크기, 소리 빠르기(m/s). 씬에 남고 되돌릴 수 있다",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.env.set",
+      "plugin": "prism.audio",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "doppler": {
+            "default": true,
+            "title": "도플러",
+            "type": "boolean"
+          },
+          "hrtf": {
+            "default": true,
+            "title": "머리 전달 (HRTF)",
+            "type": "boolean"
+          },
+          "occlusion": {
+            "default": true,
+            "title": "벽 너머 막힘",
+            "type": "boolean"
+          },
+          "reflections": {
+            "default": true,
+            "title": "초기 반사",
+            "type": "boolean"
+          },
+          "reverb": {
+            "default": true,
+            "title": "잔향",
+            "type": "boolean"
+          },
+          "reverb_gain": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 0,
+            "title": "잔향 크기",
+            "type": "number"
+          },
+          "speed_of_sound": {
+            "default": 343,
+            "maximum": 2000,
+            "minimum": 50,
+            "title": "소리 빠르기 (m/s)",
+            "type": "number"
+          }
+        },
+        "title": "공간 음향 설정",
+        "type": "object",
+        "x-group": "audio",
+        "x-undo": {
+          "read": "audio.get",
+          "write": "audio.put"
+        }
+      },
+      "title": "공간 음향 설정",
+      "tool": "audio_env_set"
+    },
+    {
       "description": "지금 씬의 소리 설정 원본 (되돌리기용 날것). 없으면 audio는 null",
       "group": "audio",
       "history": true,
