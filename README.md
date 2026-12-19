@@ -12,7 +12,7 @@
 
 <img src="docs/media/city.jpg" alt="Prism Engine으로 그린 절차 생성 도시" width="100%">
 
-<sub>엔진이 직접 그린 표본 도시</sub>
+<sub>엔진이 직접 그린 표본 도시. 건물·도로 타일은 <a href="https://github.com/KenneyNL/Starter-Kit-City-Builder">Kenney City Builder</a>(CC0)</sub>
 
 </div>
 
@@ -101,4 +101,4 @@
 | 브라우저 | ✅ 크롬 113 이상 (WebGPU). 품질 `web`은 레이트레이싱 끔 | ✅ 최신 크롬, 품질 `high`면 레이트레이싱 켬 |
 | 빌드 도구 | ✅ CMake 3.25, Ninja, clang 18 · gcc 13 · MSVC, naga 31, Emscripten 4.0.10 | ✅ Node 22 (에디터), Emscripten 7.0.5 (CI 판) |
 
-<div align="center"><sub>MIT · <a href="CONTRIBUTING.md">기여 절차</a> · <a href="CLAUDE.md">작업 규칙</a> · 재질은 Poly Haven(CC0)</sub></div>
+<div align="center"><sub>MIT · <a href="CONTRIBUTING.md">기여 절차</a> · <a href="CLAUDE.md">작업 규칙</a> · 도시 타일은 Kenney(CC0) · 재질은 Poly Haven(CC0)</sub></div>
