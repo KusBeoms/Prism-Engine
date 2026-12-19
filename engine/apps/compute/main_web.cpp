@@ -1,0 +1,49 @@
+// 웹 판 계산 셰이더 검사: 브라우저 WebGPU로 같은 검사를 한다 (C7 0단계).
+// 결과는 JS가 prism_check_result()로 읽는다(JSON). 그림은 MEMFS의 /out.png에 쓴다.
+#include <emscripten/emscripten.h>
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+#include "compute_check.hpp"
+#include "image.hpp"
+#include "prism/kernel/commands.hpp"
+
+namespace {
+
+std::unique_ptr<prism::gpu::Device> g_device;
+uint32_t g_validation_errors = 0;
+std::string g_result;
+
+void finish(bool ok, const std::string& why, const std::string& adapter) {
+  g_result = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"why\":" + prism::json_quote(why) +
+             ",\"adapter\":" + prism::json_quote(adapter) +
+             ",\"validation_errors\":" + std::to_string(g_validation_errors) + "}";
+  std::printf("결과: %s\n", g_result.c_str());
+}
+
+}  // namespace
+
+extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_result.c_str(); }
+
+int main() {
+  using namespace prism;
+  gpu::create_webgpu_device({.validation = true, .validation_error_sink = &g_validation_errors},
+                            [](std::unique_ptr<gpu::Device> device, std::string error) {
+    if (!device) {
+      finish(false, "WebGPU 장치를 만들지 못함: " + error, "");
+      return;
+    }
+    g_device = std::move(device);
+    std::string adapter = g_device->info().adapter;
+    std::printf("장치: %s (%s)\n", adapter.c_str(), g_device->info().driver.c_str());
+    compute_check::run(*g_device, [adapter](std::string why, std::span<const uint8_t> rgba) {
+      if (!rgba.empty()) image::write_png("/out.png", rgba, compute_check::kWidth, compute_check::kHeight);
+      if (why.empty() && g_validation_errors > 0)
+        why = "WebGPU 검증 오류 " + std::to_string(g_validation_errors) + "개";
+      finish(why.empty(), why, adapter);
+    });
+  });
+  return 0;
+}
