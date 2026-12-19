@@ -129,13 +129,40 @@ jobs:
   windows:
     # Windows는 MSVC로 경고를 오류로 빌드하고 GPU가 필요 없는 테스트를 돈다.
     # 러너에 Vulkan 드라이버가 없어 GPU·창 테스트는 건너뛴다(종료 코드 2). Vulkan 헤더·로더는 vcpkg로 받는다.
-    name: windows (MSVC)
-    runs-on: windows-2025
+    # 두 판으로 돈다. 러너 기본 최신 MSVC, 그리고 지원하는 가장 오래된 MSVC(VS 2022 17.6, 도구 모음 14.36).
+    # 최신 MSVC만 받아 주는 코드(예: 16380자를 넘는 문자열 리터럴, C2026)가 들어오면 오래된 쪽이 깨진다.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows (MSVC)
+            runner: windows-2025
+            generator: ''
+            toolset: ''
+            msvc: ''
+          - name: windows (MSVC 14.36, VS 2022 17.6)
+            runner: windows-2022
+            generator: -G "Visual Studio 17 2022"
+            toolset: v143,version=14.36
+            component: Microsoft.VisualStudio.Component.VC.14.36.17.6.x86.x64
+            msvc: '19.36'
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: 오래된 MSVC 도구 모음 설치
+        if: matrix.component != ''
+        shell: pwsh
+        run: |
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vs = & "$installer\vswhere.exe" -latest -property installationPath
+          $p = Start-Process -FilePath "$installer\vs_installer.exe" -Wait -PassThru -ArgumentList @(
+            'modify', '--installPath', "`"$vs`"", '--add', '${{ matrix.component }}',
+            '--quiet', '--norestart', '--nocache')
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
       - name: Vulkan 헤더·로더 (vcpkg)
         run: |
           "$VCPKG_INSTALLATION_ROOT/vcpkg" install vulkan-headers vulkan-loader --triplet x64-windows
@@ -149,7 +176,15 @@ jobs:
         if: steps.naga.outputs.cache-hit != 'true'
         run: cargo install naga-cli --version "$NAGA_VERSION" --locked
       - run: >-
-          cmake -S . -B build/windows -A x64 -DPRISM_WARNINGS_AS_ERRORS=ON -DPRISM_FETCH_SDL3=ON
+          cmake -S . -B build/windows ${{ matrix.generator }} -A x64
+          ${{ matrix.toolset && format('-T {0}', matrix.toolset) || '' }}
+          -DPRISM_WARNINGS_AS_ERRORS=ON -DPRISM_FETCH_SDL3=ON
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - name: 고른 MSVC 버전 확인
+        if: matrix.msvc != ''
+        run: |
+          ver=$(sed -n 's/^set(CMAKE_CXX_COMPILER_VERSION "\(.*\)")/\1/p' build/windows/CMakeFiles/*/CMakeCXXCompiler.cmake | head -1)
+          echo "MSVC $ver"
+          case "$ver" in ${{ matrix.msvc }}.*) ;; *) echo "::error::MSVC ${{ matrix.msvc }}가 아니라 $ver로 빌드한다"; exit 1;; esac
       - run: cmake --build build/windows --config Release --parallel
       - run: ctest --test-dir build/windows -C Release --output-on-failure
