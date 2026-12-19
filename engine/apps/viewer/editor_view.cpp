@@ -87,6 +87,9 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     preview_want_ = std::clamp(shape, 0, 2);
     return preview_.color.id;
   };
+  ui_->image_thumb = [this](const std::string& path) -> uint32_t {
+    return nodes_.textures().get(*device_, path, TextureUse::Color).id;
+  };
   ui_->surface_at = [this](float x, float y) -> std::optional<DVec3> {
     if (!viewport_->view().contains(x, y)) return std::nullopt;
     return viewport_->surface_at(x, y, {}).point;

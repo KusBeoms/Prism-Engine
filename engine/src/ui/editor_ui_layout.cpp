@@ -301,6 +301,12 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"같은 자리 교체...", "Replace in place..."},
       {"프리팹", "Prefab"}, {"고른 것을 프리팹으로...", "Make prefab from selection..."}, {"원본에 반영", "Apply to prefab"},
       {"원본대로 되돌리기", "Revert to prefab"}, {"프리팹 풀기", "Unpack prefab"}, {"에셋 브라우저", "Asset browser"},
+      {"재질 라이브러리", "Material library"}, {"재질 라이브러리 (온라인)", "Material library (online)"},
+      {"모든 분류", "All categories"}, {"개 · CC0 (Poly Haven)", "materials · CC0 (Poly Haven)"},
+      {"재질 라이브러리를 쓸 수 없음", "Material library unavailable"}, {"목록을 받는 중...", "Downloading list..."},
+      {"다시 시도", "Retry"}, {"받는 중", "Downloading"},
+      {"누르면 원본(1K)을 받아 재질로 만든다", "Click to download the 1K maps and make a material"},
+      {"누르면 재질 패널에서 연다", "Click to open in the material panel"},
       {"에셋", "Assets"}, {"찾기", "Search"}, {"모두", "All"}, {"새 폴더", "New folder"},
       {"새로 고침", "Refresh"}, {"프리팹 만들기", "Make prefab"}, {"폴더 이름", "Folder name"},
       {"작업 폴더가 없어 메모리 안의 에셋만 보임", "No work folder: showing in-memory assets only"},
@@ -488,6 +494,7 @@ void EditorUi::register_panels() {
   add_panel({"help", "도움말", {"help"}, "", "", [this] { draw_help(); }});
   add_panel({"assets", "에셋", {"asset"}, "", "", [this] { draw_assets(); }});
   add_panel({"material", "재질", {"material"}, "", "", [this] { draw_material(); }});
+  add_panel({"texlib", "재질 라이브러리", {"texlib"}, "prism.texlib", "", [this] { draw_texlib(); }});
   add_panel({"light", "광원", {"light"}, "", "", [this] { draw_light(); }});
   add_panel({"physics", "물리", {"physics"}, "", "", [this] { draw_physics(); }});
   add_panel({"anim", "애니메이션", {"anim"}, "prism.anim", "", [this] { draw_anim(); }});

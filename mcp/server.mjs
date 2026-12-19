@@ -4,17 +4,34 @@
 // - 127.0.0.1 WebSocket: 브라우저 에디터(editor/mcp-bridge.ts)가 붙어 엔진 명령을 도구로 내놓는다.
 // 도구는 엔진 명령 그대로다(이름의 점을 _로 바꿈). 에디터와 같은 명령, 같은 되돌리기 기록을 쓴다.
 //
-// 실행: node mcp/server.mjs [--port 7357] [--read-only] [--token 문자열] [--allow-origin http://host:port]
+// 실행: node mcp/server.mjs [--port 7357] [--read-only] [--token 문자열 | --token-file 경로] [--allow-origin http://host:port]
 // 토큰은 PRISM_MCP_TOKEN 환경변수로도 줄 수 있다. 없으면 시작할 때 만들어 stderr에 찍는다.
+// --token-file: 그 파일의 토큰을 쓴다(없으면 만들고 나만 읽게 둔다). Electron 에디터(editor-app)가 같은 파일
+// (기본 ~/.prism/mcp-token)을 읽어 붙는다.
 // 브라우저 쪽: 게임 주소에 ?editor=1&mcpToken=<토큰> 을 붙이면 에디터가 바로 연결한다.
 import {createServer} from 'node:http';
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {createInterface} from 'node:readline';
+import {mkdirSync, readFileSync, writeFileSync, chmodSync} from 'node:fs';
+import {dirname} from 'node:path';
 
 const VERSION = '0.1.0';
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const CALL_TIMEOUT_MS = 30000;
 const MAX_FRAME = 32 * 1024 * 1024;
+
+/** 토큰 파일을 읽고, 없거나 비었으면 새로 만들어 쓴다(나만 읽게 0600). */
+function tokenFromFile(path) {
+  try {
+    const t = readFileSync(path, 'utf8').trim();
+    if (t) return t;
+  } catch { /* 없으면 만든다 */ }
+  const t = randomBytes(18).toString('base64url');
+  mkdirSync(dirname(path), {recursive: true});
+  writeFileSync(path, t + '\n', {mode: 0o600});
+  try {chmodSync(path, 0o600);} catch { /* 윈도 */ }
+  return t;
+}
 
 function parseArgs(argv) {
   const o = {port: 7357, readOnly: false, token: process.env.PRISM_MCP_TOKEN || '', origins: []};
@@ -24,7 +41,9 @@ function parseArgs(argv) {
     else if (a === '--read-only') o.readOnly = true;
     else if (a === '--token') o.token = argv[++i];
     else if (a === '--allow-origin') o.origins.push(argv[++i]);
+    else if (a === '--token-file') o.tokenFile = argv[++i];
   }
+  if (!o.token && o.tokenFile) o.token = tokenFromFile(o.tokenFile);
   if (!o.token) o.token = randomBytes(18).toString('base64url');
   return o;
 }
@@ -84,6 +103,7 @@ const sameToken = given => {
 const originOk = origin => {
   if (!origin) return true; // 브라우저가 아닌 클라이언트(테스트 등)
   if (opts.origins.includes(origin)) return true;
+  if (origin === 'prism://app') return true;  // Electron 에디터(editor-app) 페이지. 웹 사이트는 이 주소를 쓸 수 없다
   try {const u = new URL(origin); return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);} catch {return false;}
 };
 

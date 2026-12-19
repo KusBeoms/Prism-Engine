@@ -1,0 +1,76 @@
+# Prism 에디터 (Electron, HTML·CSS·TypeScript)
+
+계획서 "Prism Engine 에디터 재구성 계획서: Unity식 UI 구조와 Electron 판"의 새 에디터다.
+화면 구조는 Unity 에디터를 따르고(위 메뉴·툴바, 왼쪽 아웃라이너, 가운데 3D 뷰, 오른쪽 인스펙터, 아래 에셋·기록),
+안의 기능은 Prism의 명령과 플러그인이 정한다. 모든 편집은 엔진의 명령 한 번 부르기다(`prism_command_call`).
+
+지금은 **1단계(뼈대)** 와 **2단계 중 아웃라이너·인스펙터**가 들어 있다.
+
+| 들어 있는 것 | 파일 |
+|---|---|
+| Electron 껍데기: 창, 운영체제 메뉴, 파일 읽기·쓰기, 배치 저장, 페이지·엔진 파일 내주기(`prism://app/`) | `src/main/main.ts`, `paths.ts` |
+| preload: 페이지에 정해 둔 함수만 내보냄(contextIsolation·sandbox 켬, nodeIntegration 끔) | `src/main/preload.ts` |
+| Platform 접점: Electron 판과 브라우저 판이 같은 창 코드를 씀 | `src/app/platform.ts` |
+| 도킹·탭·배치 저장(dockview-core, MIT) | `src/app/dock.ts` |
+| 디자인 토큰(Unity 2022.3 사진에서 잰 색·크기) | `src/app/theme/tokens.css` |
+| WASM+WebGPU 엔진을 3D 뷰 캔버스에 띄우기(`prism_viewer --host`) | `src/app/engine.ts` |
+| 명령 다리와 변경 토픽(엔진이 프레임마다 한 번 묶어 보내는 `prism_changes()`) | `src/app/engine.ts`, `topics.ts` |
+| 파일 메뉴(새로·열기·저장·다른 이름으로 저장), 되돌리기·다시 하기 | `src/app/documents.ts`, `shell.ts` |
+| 켜진 에디터에 MCP 잇기: `mcp/server.mjs`의 127.0.0.1 웹소켓에 토큰 파일(`~/.prism/mcp-token`)로 붙어 엔진 명령을 도구로 내놓음. AI가 한 것도 같은 되돌리기 기록. 툴바의 연결 표시와 "읽기만"(`mcp.set`) | `src/app/mcp.ts`, `src/main/mcp-token.ts` |
+| 아웃라이너: 가상 목록(보이는 줄만 DOM, 노드 13만 개에서 DOM 줄 42개·스크롤 그리기 1ms대), 찾기(이름·t:·tag:·mat:·layer:), 펼치기, 눈·자물쇠, 끌어 놓아 부모 바꾸기, F2 이름, Delete, 화살표, H | `src/app/panels/outliner.ts`, `outliner-model.ts` |
+| 인스펙터: 엔진 컴포넌트 스키마로 만든 칸(숫자·끌기·벡터·색·선택·글·JSON), 여러 개 고르면 다른 값은 —, 이름, 컴포넌트 붙이기·떼기. 끌기는 되돌리기 한 번 | `src/app/panels/inspector.ts` |
+| 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 에셋(자리만), 기록·알림, 되돌리기 기록 | `src/app/panels/panels.ts` |
+
+다음 단계: 2단계 나머지(메뉴·툴바 전체와 명령 찾기, 에셋 브라우저, 기록·알림 다듬기),
+3단계 기능 창, 4단계 Vulkan 네이티브 호스트, 5단계 정리, 6~8단계 빌드 앱 런타임과 HTML·CSS·TS 2D 화면.
+
+## 실행하기
+
+엔진은 같은 저장소의 웹 빌드(`prism_viewer.js`, `prism_viewer.wasm`)를 쓴다. 먼저 웹 엔진을 빌드한다.
+
+```sh
+# 저장소 맨 위에서 (Emscripten 7.0.5: https://emscripten.org/docs/getting_started/downloads.html)
+source <emsdk>/emsdk_env.sh
+emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/web --target prism_viewer
+```
+
+그다음 에디터를 띄운다.
+
+```sh
+cd editor-app
+npm install
+npm start
+```
+
+엔진 파일이 다른 곳에 있으면 `PRISM_ENGINE_DIR=<prism_viewer.js가 있는 폴더> npm start`.
+맥과 윈도는 WebGPU가 기본으로 켜져 있다. 리눅스는 앱이 `--enable-unsafe-webgpu`와 Vulkan 플래그를 켜고 뜬다.
+
+- 3D 뷰를 누르면 키가 엔진으로 간다(W·E·R 도구, F 맞추기 등). 3D 뷰 밖에서 Ctrl/Cmd+Z·S·O·N은 메뉴 동작이다.
+- 배치는 바뀔 때마다 사용자 데이터 폴더의 `layout.json`에 남는다. 창 > 배치 되돌리기로 기본 배치(왼쪽 23%, 오른쪽 28%, 아래 26%)로 돌아간다.
+- 열기·저장은 대화 상자로 고른 `.pscene` 파일과 그 옆 `<이름>.assets/` 폴더만 읽고 쓴다.
+
+## AI(MCP) 붙이기
+
+```sh
+claude mcp add prism -- node <저장소>/mcp/server.mjs --token-file ~/.prism/mcp-token
+```
+
+그다음 에디터를 켜면 툴바에 "MCP 연결됨"이 뜬다. 토큰 파일 자리는 `PRISM_MCP_TOKEN_FILE`, 포트는 `PRISM_MCP_PORT`(기본 7357)로 바꾼다.
+
+## 검사
+
+```sh
+npm run check                        # tsc + vitest (경로 규칙, 변경 토픽, 열기·저장 거울, 배치 저장, 단축키)
+npm run build
+xvfb-run -a npx playwright test      # 리눅스. 맥·윈도는 npx playwright test
+```
+
+창 검사(`e2e/editor.spec.ts`)는 실제 Electron 창을 띄워 1단계 통과 기준을 본다: 기본 배치 비율, 엔진이 3D 뷰를 그림,
+노드를 만들면 아웃라이너에 보임(변경 토픽), 다른 이름으로 저장, Ctrl+Z·Ctrl+Shift+Z, 탭을 끌어 옮긴 배치가 다시 켜도 남음,
+저장한 파일 열기와 같은 경로에 다시 저장. CI(`web.yml`)는 소프트웨어 WebGPU(SwiftShader)로 돌리고 화면 사진을 남긴다.
+
+## 게임 저장소에서 쓸 때
+
+이 저장소는 게임 저장소에 서브모듈로 들어가 게임의 `tsc`가 함께 컴파일한다. `editor-app/`은 Electron·dockview를
+쓰는 별도 앱이라 게임 빌드에 들어가면 안 된다. 게임 `tsconfig.json`의 `exclude`에 `editor-app`(서브모듈 경로 기준)을 넣는다.

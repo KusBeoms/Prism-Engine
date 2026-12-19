@@ -95,6 +95,7 @@ Editor::~Editor() {
   kernel_.commands().remove_plugin("prism.anim");
   kernel_.commands().remove_plugin("prism.audio");
   kernel_.commands().remove_plugin("prism.nav");
+  kernel_.commands().remove_plugin("prism.texlib");
   kernel_.commands().remove_plugin("prism.editor");
 }
 

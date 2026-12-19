@@ -1,0 +1,131 @@
+import {describe, expect, it} from 'vitest';
+import {changedTopics, Topics, type ChangeStamp} from '../src/app/topics.js';
+import {isInside, resolveAppUrl, sceneWriteTargets} from '../src/main/paths.js';
+import {collectSaved, makeEngine, openFileSet, save, saveAs, type EngineFs} from '../src/app/engine.js';
+import {browserPlatform, LAYOUT_KEY} from '../src/app/platform.js';
+import {defaultSizes} from '../src/app/dock.js';
+import {shortcutFor} from '../src/app/shell.js';
+import type {NativeCommandApi} from '../../editor/native-bridge.js';
+
+const stamp = (o: Partial<ChangeStamp> = {}): ChangeStamp => ({revision: 1, active: '씬 1', scenes: 1, selection: [],
+  history: {position: 0, size: 0}, log: 0, dirty: false, ...o});
+
+describe('변경 토픽', () => {
+  it('첫 묶음은 모두, 다음부터는 바뀐 것만 알린다', () => {
+    expect(changedTopics(null, stamp())).toEqual(['nodes', 'selection', 'history', 'log', 'document']);
+    expect(changedTopics(stamp(), stamp({selection: [3]}))).toEqual(['selection']);
+    expect(changedTopics(stamp(), stamp({revision: 2, history: {position: 1, size: 1}, dirty: true})))
+      .toEqual(['nodes', 'history', 'document']);
+    expect(changedTopics(stamp(), stamp({active: '씬 2'}))).toEqual(['nodes', 'document']);
+    expect(changedTopics(stamp({log: 4}), stamp({log: 5}))).toEqual(['log']);
+  });
+  it('구독을 끊을 수 있고 구독자 오류가 다른 구독자를 막지 않는다', () => {
+    const t = new Topics<{a: number}>();
+    const got: number[] = [];
+    t.on('a', () => {throw new Error('x');});
+    const off = t.on('a', (v) => got.push(v));
+    t.emit('a', 1); off(); t.emit('a', 2);
+    expect(got).toEqual([1]);
+  });
+});
+
+describe('main 경로 규칙', () => {
+  it('씬 파일과 옆 .assets 폴더에만 쓴다', () => {
+    const scene = '/w/city.pscene';
+    expect(sceneWriteTargets(scene, 'city.pscene')).toBe(scene);
+    expect(sceneWriteTargets(scene, 'city.assets/a.pmesh')).toBe('/w/city.assets/a.pmesh');
+    expect(sceneWriteTargets(scene, 'other.pscene')).toBeNull();
+    expect(sceneWriteTargets(scene, '../x')).toBeNull();
+    expect(sceneWriteTargets(scene, 'city.assets/../../etc')).toBeNull();
+    expect(sceneWriteTargets(scene, 'evil.assets/a')).toBeNull();
+    expect(isInside('/a/b', '/a/b/c')).toBe(true);
+    expect(isInside('/a/b', '/a/bc')).toBe(false);
+  });
+  it('prism://app/ 주소를 페이지·엔진 폴더 안 파일로만 바꾼다', () => {
+    expect(resolveAppUrl('prism://app/', '/p', '/e')).toBe('/p/index.html');
+    expect(resolveAppUrl('prism://app/app.js', '/p', '/e')).toBe('/p/app.js');
+    expect(resolveAppUrl('prism://app/engine/prism_viewer.wasm', '/p', '/e')).toBe('/e/prism_viewer.wasm');
+    expect(resolveAppUrl('prism://app/../secret', '/p', '/e')).toBe('/p/secret');  // URL이 ..을 먼저 접는다
+    expect(resolveAppUrl('prism://app/engine/..%2fsecret', '/p', '/e')).toBeNull();
+    expect(resolveAppUrl('prism://other/x', '/p', '/e')).toBeNull();
+  });
+});
+
+function fakeFs(): EngineFs & {files: Map<string, Uint8Array>} {
+  const files = new Map<string, Uint8Array>();
+  const dirs = new Set<string>(['/']);
+  return {
+    files,
+    mkdirTree(p) {let cur = ''; for (const part of p.split('/').filter(Boolean)) dirs.add((cur += `/${part}`));},
+    writeFile(p, d) {files.set(p, d);},
+    readFile(p) {const f = files.get(p); if (!f) throw new Error(`없음 ${p}`); return f;},
+    readdir(p) {
+      const names = new Set<string>();
+      for (const k of [...files.keys(), ...dirs]) if (k.startsWith(`${p}/`)) names.add(k.slice(p.length + 1).split('/')[0]);
+      return [...names];
+    },
+    isDir: (p) => dirs.has(p),
+    exists: (p) => dirs.has(p) || files.has(p),
+  };
+}
+
+describe('열기·저장 (엔진 FS 거울)', () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  it('고른 파일을 엔진 FS에 내려 file.open으로 열고, 저장하면 씬과 에셋 폴더를 모은다', () => {
+    const fs = fakeFs();
+    const calls: [string, unknown][] = [];
+    const api: NativeCommandApi = {
+      list: () => [],
+      call(name, args) {
+        calls.push([name, args]);
+        const path = (args as {path?: string}).path;
+        if (name === 'file.save' || name === 'file.save.as') {
+          fs.writeFile(path!, enc('{"saved":true}'));
+          const dir = path!.replace(/\.pscene$/, '.assets');
+          fs.mkdirTree(dir);
+          fs.writeFile(`${dir}/m.pmesh`, enc('mesh'));
+        }
+        return {ok: true, result: {}};
+      },
+    };
+    const engine = makeEngine(api, fs, () => '');
+    const doc = openFileSet(engine, {path: '/home/me/city.pscene', name: 'city.pscene',
+      files: [{rel: 'city.pscene', bytes: enc('{}')}, {rel: 'city.assets/a.pmesh', bytes: enc('a')}]});
+    expect(calls[0]).toEqual(['file.open', {path: doc.enginePath}]);
+    expect(fs.files.get(doc.enginePath.replace('city.pscene', 'city.assets/a.pmesh'))).toBeDefined();
+    const saved = save(engine, doc).map((f) => f.rel).sort();
+    expect(saved).toEqual(['city.assets/a.pmesh', 'city.assets/m.pmesh', 'city.pscene']);
+    const as = saveAs(engine, 'C:\\maps\\new');
+    expect(as.doc.name).toBe('new.pscene');
+    expect(as.files.map((f) => f.rel).sort()).toEqual(['new.assets/m.pmesh', 'new.pscene']);
+    expect(collectSaved(engine, as.doc.enginePath)).toHaveLength(2);
+    expect(() => openFileSet(engine, {path: 'x', name: 'x.pscene', files: [{rel: '../x', bytes: enc('')}]})).toThrow();
+  });
+  it('실패한 명령은 CommandError로 던진다', () => {
+    const engine = makeEngine({list: () => [], call: () => ({ok: false, error: '안 됨'})}, fakeFs(), () => '');
+    expect(() => engine.call('edit.undo')).toThrow('edit.undo: 안 됨');
+    expect(engine.poll()).toBeNull();
+  });
+});
+
+describe('브라우저 판 Platform과 기본 배치', () => {
+  it('배치를 localStorage에 쓰고 읽는다. 깨진 값은 null', async () => {
+    const p = browserPlatform({storage: localStorage, doc: document});
+    expect(await p.loadLayout()).toBeNull();
+    await p.saveLayout({version: 1, dock: {a: 1}});
+    expect(await p.loadLayout()).toEqual({version: 1, dock: {a: 1}});
+    localStorage.setItem(LAYOUT_KEY, '{깨짐');
+    expect(await p.loadLayout()).toBeNull();
+  });
+  it('기본 배치는 사진 3의 비율이고 최소 크기를 지킨다', () => {
+    expect(defaultSizes(1920, 1000)).toEqual({left: 442, right: 538, bottom: 260});
+    expect(defaultSizes(800, 400)).toEqual({left: 220, right: 300, bottom: 160});
+  });
+  it('단축키', () => {
+    const k = (key: string, o: Partial<KeyboardEventInit> = {}) => shortcutFor(new KeyboardEvent('keydown', {key, ...o}));
+    expect(k('z', {ctrlKey: true})).toBe('edit.undo');
+    expect(k('Z', {metaKey: true, shiftKey: true})).toBe('edit.redo');
+    expect(k('s', {ctrlKey: true, shiftKey: true})).toBe('file.saveAs');
+    expect(k('s')).toBeNull();
+  });
+});

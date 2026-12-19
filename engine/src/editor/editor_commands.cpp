@@ -10,6 +10,7 @@
 #include "editor_impl.hpp"
 #include "prism/editor/colliders.hpp"
 #include "prism/editor/post_volumes.hpp"
+#include "prism/editor/state.hpp"
 #include "prism/editor/probe_volumes.hpp"
 #include "prism/editor/state.hpp"
 
@@ -401,16 +402,24 @@ void Editor::Impl::register_commands() {
   def("scene.tree", "씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식",
       R"J({"type":"object","title":"노드 나무","x-readonly":true,"additionalProperties":false,
           "properties":{"scene":{"type":"string","title":"씬 이름(없으면 지금 씬)"},
-                        "depth":{"type":"integer","minimum":1,"maximum":64,"default":64,"title":"깊이"}}})J",
+                        "depth":{"type":"integer","minimum":1,"maximum":64,"default":64,"title":"깊이"},
+                        "flags":{"type":"boolean","default":false,"title":"노드마다 자기 숨김·잠금·클릭 막기(hidden, locked, unpickable)도 넣기"}}})J",
       [&E](const Json& a) {
         Scene* sc = a.has("scene") ? E.scene(a.str("scene")) : &E.scene();
         if (!sc) return err("없는 씬: " + a.str("scene"));
         const int depth = int(a.num("depth", 64));
+        const bool flags = a.flag("flags", false);
         std::function<Json(NodeId, int)> walk = [&](NodeId id, int d) {
           const Node* n = sc->get(id);
           Json j = Json::object();
           j.set("id", double(id));
           j.set("name", n->name);
+          if (flags) {
+            const NodeFlags f = own_flags(*n);
+            if (f.hidden) j.set("hidden", true);
+            if (f.locked) j.set("locked", true);
+            if (f.unpickable) j.set("unpickable", true);
+          }
           Json comps = Json::array();
           for (auto& [k, v] : n->components.obj()) comps.push(k);
           j.set("components", std::move(comps));
@@ -1509,6 +1518,7 @@ void Editor::Impl::register_commands() {
   register_nav_commands();
   register_render_commands();
   register_material_commands();
+  register_texlib_commands();
   register_light_commands();
 }
 

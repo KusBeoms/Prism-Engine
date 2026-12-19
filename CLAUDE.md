@@ -37,6 +37,17 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 - 되돌리기·다시 하기 기록은 하나이고, 에디터와 MCP가 같이 쓴다.
 - MCP 도구 이름과 스키마는 웹 판과 네이티브 판이 같다. 웹에서는 지금의 TS 에디터·MCP 다리가 WASM이 내보낸 `prism_command_call(name, json)`을 부르고, 네이티브는 stdio MCP 서버가 같은 함수를 부른다.
 
+### 에디터를 옮기는 동안 어느 화면을 고치나
+
+에디터는 C++ Dear ImGui 판(`engine/src/ui/`, `prism_viewer`)에서 Electron 판(`editor-app/`)으로 옮기는 중이다.
+
+| 바꾸는 것 | 고칠 곳 |
+|---|---|
+| 새 창(패널)이나 새 기능의 창 | `editor-app/`에만 더한다. 그 기능이 Electron 판에 아직 창이 없으면 ImGui 판에도 둔다 |
+| 이미 ImGui 판에만 있는 창의 고장 | ImGui 판을 고친다 |
+| 3D 뷰 안 손잡이·오버레이 | 엔진(`engine/src/ui/viewport*.cpp`). 두 판이 같이 쓴다(`EditorUi::host_mode`) |
+| 명령·스키마 | 엔진. 두 판과 MCP가 같은 명령을 부른다 |
+
 ### 기능을 추가하거나 바꿀 때 체크리스트
 
 - [ ] 엔진 기능을 맞는 플러그인에 구현했다. 새 기능이면 새 플러그인을 만들고 `prism_add_plugin()`으로 빌드에 넣었다
@@ -72,6 +83,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 | `engine/tests/` | C++ 테스트(ctest). GPU 테스트는 `gpu` 라벨을 단다 |
 | `shaders/` | 공용 WGSL 셰이더. 네이티브 빌드가 SPIR-V로 바꾼다. 네이티브 전용 패스(광선 질의, 메시 셰이더)만 GLSL 4.60을 쓴다 |
 | `cmake/` | `prism_add_plugin`, `prism_add_shaders` 같은 빌드 함수 |
+| `editor-app/` | 새 에디터(Electron, HTML·CSS·TS). Unity식 화면 구조, WASM 엔진을 3D 뷰에 띄움. 브라우저 판도 같은 코드 |
 | `docs/ts-reference/` | 멈춘 TS 판의 미완성 기능 패치. 참고용이고 빌드하지 않는다 |
 | `gfx/ collision/ city/ kit/ kernel/ plugins/ editor/ mcp/ world/` | TS 판. 게임이 C++(WASM) 판으로 넘어갈 때까지 유지만 한다. `editor/`와 `mcp/`는 웹에서 계속 쓴다 |
 
@@ -81,6 +93,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 - C++ 빌드에는 CMake 3.25 이상, Ninja, clang 18 이상(또는 gcc 13 이상), Vulkan 헤더, `naga`(cargo install naga-cli), `spirv-val`이 필요하다. GPU 테스트는 GPU가 없으면 lavapipe(Mesa 소프트웨어 Vulkan)로 돌고, Vulkan 장치가 아예 없으면 건너뛴다.
 - 웹 빌드는 Emscripten(emdawnwebgpu)으로 CI에서 하고, 헤드리스 Chrome의 WebGPU로 같은 그림 검사(삼각형, 장면)를 돈다. 새 검사 앱은 `prism_web_check_app`으로 만들고 `engine/tests/web/run_web_check.mjs`로 돌린다.
 - GPU 테스트는 Vulkan 검증 레이어 오류가 0개여야 통과한다.
+- 새 에디터: `cd editor-app && npm install && npm run check`. 창 검사는 웹 엔진 빌드 뒤 `npm run build && xvfb-run -a npx playwright test`.
 - TS 판: `npm install` 후 `npm run check`(타입 검사, vitest, 플러그인 매니페스트 검사). TS 파일을 고쳤을 때만 필요하다.
 - 실제 GPU가 필요한 측정(프레임 시간, 스크린샷)은 CI에서 못 돈다. 못 잰 값은 PR에 "측정 안 함"으로 적는다.
 - MCP 도구 이름은 명령 이름의 점을 `_`로 바꾼 것이다(`scene.list` ⇄ `scene_list`). 명령 이름에는 `_`를 쓰지 않는다.
