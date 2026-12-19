@@ -958,11 +958,12 @@ MCP 도구 `file_formats` · 읽기만
 
 MCP 도구 `file_import`
 
-모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다
+모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도, 빛, 오려 내기)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `flip_flipped` | boolean |  | 뒤집힌 법선 바로잡기, 기본 false |
+| `materials` | boolean |  | 파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기), 기본 true |
 | `parent` | integer |  | 부모 id(0이면 맨 위), 0~ |
 | `path` | string | 예 | 파일 경로 |
 | `position` | number[] |  | 놓을 자리, 3개 |
@@ -1266,6 +1267,7 @@ MCP 도구 `material_create` · 기록 안 남김
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `acoustic` | object |  | 소리 |
+| `alpha_cutoff` | number |  | 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔), 0~1 |
 | `base_color` | number[] |  | 바탕색, 3개 |
 | `base_map` | string |  | 바탕색 그림 파일 |
 | `emissive` | number[] |  | 빛 색, 3개 |
@@ -1329,6 +1331,7 @@ MCP 도구 `material_set`
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `acoustic` | object |  | 소리 |
+| `alpha_cutoff` | number |  | 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔), 0~1 |
 | `base_color` | number[] |  | 바탕색, 3개 |
 | `base_map` | string |  | 바탕색 그림 파일 |
 | `emissive` | number[] |  | 빛 색, 3개 |
@@ -2885,9 +2888,10 @@ MCP 도구 `viewer_camera_set`
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
-| `distance` | number |  | 거리(m), 5~3000 |
+| `distance` | number |  | 거리(m), 0.5~3000 |
+| `eye` | number[] |  | 눈 자리(m, 도시 기준). 주면 눈에서 target을 보도록 방위·각·거리를 잰다, 3개 |
 | `fov` | number |  | 화각(도), 10~120 |
-| `pitch` | number |  | 올려본 각(도), 2~89 |
+| `pitch` | number |  | 올려본 각(도), -89~89 |
 | `target` | number[] |  | 바라보는 점(m, 도시 기준), 3개 |
 | `yaw` | number |  | 방위각(도) |
 

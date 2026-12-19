@@ -1507,7 +1507,7 @@ export interface PrismCommands {
   /**
    * 파일에서 가져오기
    *
-   * 모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다
+   * 모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도, 빛, 오려 내기)
    *
    * MCP 도구 `file_import` · 묶음 file
    */
@@ -1515,6 +1515,8 @@ export interface PrismCommands {
     args: {
       /** 뒤집힌 법선 바로잡기 — 기본 false */
       flip_flipped?: boolean;
+      /** 파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기) — 기본 true */
+      materials?: boolean;
       /** 부모 id(0이면 맨 위) — 0~ */
       parent?: number;
       /** 파일 경로 */
@@ -2076,6 +2078,8 @@ export interface PrismCommands {
         /** 단단함 (영률, Pa) — 1000~1000000000000 */
         young?: number;
       };
+      /** 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
+      alpha_cutoff?: number;
       /** 바탕색 — 3개 */
       base_color?: [number, number, number];
       /** 바탕색 그림 파일 */
@@ -2215,6 +2219,8 @@ export interface PrismCommands {
         /** 단단함 (영률, Pa) — 1000~1000000000000 */
         young?: number;
       };
+      /** 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
+      alpha_cutoff?: number;
       /** 바탕색 — 3개 */
       base_color?: [number, number, number];
       /** 바탕색 그림 파일 */
@@ -4723,11 +4729,13 @@ export interface PrismCommands {
    */
   "viewer.camera.set": {
     args: {
-      /** 거리(m) — 5~3000 */
+      /** 거리(m) — 0.5~3000 */
       distance?: number;
+      /** 눈 자리(m, 도시 기준). 주면 눈에서 target을 보도록 방위·각·거리를 잰다 — 3개 */
+      eye?: [number, number, number];
       /** 화각(도) — 10~120 */
       fov?: number;
-      /** 올려본 각(도) — 2~89 */
+      /** 올려본 각(도) — -89~89 */
       pitch?: number;
       /** 바라보는 점(m, 도시 기준) — 3개 */
       target?: [number, number, number];
