@@ -26,6 +26,10 @@ public:
 
   bool initialized() const { return initialized_; }
 
+  // 화면이 있는 판(--render)은 프레임 하나를 돌리는 함수를 준다. 부르기 앞에 한 번 돌리고,
+  // 스키마에 x-follow가 있는 명령(view.screenshot)은 뒤따르는 명령이 until을 참으로 돌려줄 때까지 프레임을 돌린다.
+  std::function<void()> tick;
+
 private:
   Json tools() const;
   Editor& editor_;

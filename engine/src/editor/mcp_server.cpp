@@ -116,7 +116,31 @@ std::string McpServer::handle(std::string_view line) {
       return reply(id, std::move(r));
     }
     const Json args = params["arguments"].is_obj() ? params["arguments"] : Json::object();
+    if (tick) tick();
     CommandResult res = editor_.call(command, args.stringify(), "mcp");
+    // x-follow: 프레임을 돌려야 끝나는 명령(화면 저장)은 뒤따르는 명령이 until을 참으로 줄 때까지 기다린다
+    if (res.ok && tick)
+      if (auto m = editor_.meta(command); m && m->schema["x-follow"].is_obj()) {
+        const Json& f = m->schema["x-follow"];
+        const Json first = Json::valid(res.json) ? Json::parse(res.json) : Json::object();
+        Json fargs = Json::object();
+        if (f["args"].is_obj())
+          for (const auto& [to, from] : f["args"].obj())
+            if (from.is_str() && first.has(from.as_str())) fargs.set(to, first[from.as_str()]);
+        const int frames = int(f.num("frames", 120));
+        for (int i = 0; i < frames; ++i) {
+          tick();
+          CommandResult fr = editor_.call(f.str("command"), fargs.stringify(), "mcp");
+          if (!fr.ok) {
+            res = fr;
+            break;
+          }
+          if (Json::valid(fr.json) && Json::parse(fr.json).flag(f.str("until", "ready"), false)) {
+            res = fr;
+            break;
+          }
+        }
+      }
     if (!res.ok) {
       r.set("isError", true);
       r.set("content", text_content(res.error));
