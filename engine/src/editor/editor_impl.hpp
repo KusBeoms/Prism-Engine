@@ -65,6 +65,9 @@ struct Editor::Impl {
   void register_perf_commands();       // editor_perf_commands.cpp: 프레임 시간·화면 통계·셰이더
   void register_render_commands();     // editor_render_commands.cpp: 그리기 설정·품질·GPU 패스 시간·플러그인별 시간
   void register_material_commands();   // editor_material_commands.cpp: 재질 에셋·입히기·슬롯
+  void register_texlib_commands();     // editor_texlib_commands.cpp: prism.texlib — 온라인 재질 라이브러리 (Hugging Face)
+  struct Texlib;
+  std::shared_ptr<Texlib> texlib;
   void register_light_commands();      // editor_light_commands.cpp: 광원 목록·단위 바꾸기·비추기
   void register_terrain_commands();    // editor_terrain_commands.cpp: 지형 붓·길 깎기·높이 지도 (C3b)
   void register_paint_commands();      // editor_paint_commands.cpp: 칠해 놓기 (C3b 144)

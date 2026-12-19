@@ -1509,6 +1509,7 @@ void Editor::Impl::register_commands() {
   register_nav_commands();
   register_render_commands();
   register_material_commands();
+  register_texlib_commands();
   register_light_commands();
 }
 

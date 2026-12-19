@@ -875,6 +875,7 @@ void EditorUi::draw() {
   pump_log();
   handle_shortcuts();
   ed_.autosave_tick();
+  ed_.texlib_tick();
   anim_tick(io.DeltaTime);  // 애니메이션 재생 (패널이 닫혀도 돈다)
 
   const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1027,6 +1028,10 @@ void EditorUi::draw_menu() {
       if (ImGui::MenuItem(tr("에셋 브라우저"))) {
         show_panel("assets", true);
         focus_panel("assets");
+      }
+      if (ImGui::MenuItem(tr("재질 라이브러리 (온라인)"))) {
+        show_panel("texlib", true);
+        focus_panel("texlib");
       }
       ImGui::EndMenu();
     }
