@@ -173,6 +173,8 @@ Environment Space::probe(const DVec3& at, int rays) const {
   };
   std::vector<H> hits;
   hits.reserve(size_t(rays));
+  int up = 0, open_up = 0;
+  double roof[3] = {0, 0, 0};
   const double golden = kPi * (3.0 - std::sqrt(5.0));
   for (int i = 0; i < rays; ++i) {
     const double y = 1.0 - 2.0 * (i + 0.5) / rays;
@@ -180,8 +182,21 @@ Environment Space::probe(const DVec3& at, int rays) const {
     const double th = golden * i;
     const DVec3 d{r * std::cos(th), y, r * std::sin(th)};
     Hit h;
-    if (cast(at, d, kMaxRay, &h)) hits.push_back({d, at + d * h.t, h.normal, h.t, h.mat});
+    const bool hit = cast(at, d, kMaxRay, &h);
+    if (hit) hits.push_back({d, at + d * h.t, h.normal, h.t, h.mat});
+    // 위쪽 광선: 하늘이 열린 몫과 지붕이 남기는 몫 (비 소리, 4단계)
+    if (y > 0.3) {
+      ++up;
+      if (!hit) {
+        ++open_up;
+      } else {
+        const Bands3 tl = bands3(mats_[size_t(h.mat)].transmission_db);
+        for (int b = 0; b < 3; ++b) roof[b] += std::pow(10.0, -double(tl[size_t(b)]) / 20.0);
+      }
+    }
   }
+  env.sky = up ? float(double(open_up) / up) : 1.0f;
+  for (int b = 0; b < 3; ++b) env.roof[size_t(b)] = up > open_up ? float(roof[b] / double(up - open_up)) : 1.0f;
   env.enclosure = float(double(hits.size()) / rays);
   if (hits.empty()) {
     env.rt60 = {0.05f, 0.05f, 0.05f};
