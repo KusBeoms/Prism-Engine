@@ -45,6 +45,7 @@ struct App {
   float dpr = 1.0f;
   uint32_t validation_errors = 0;
   bool check = false;
+  bool host = false;      // --host: 바깥 HTML 에디터(editor-app)가 패널을 그린다. 캔버스는 3D 뷰만
   bool checking = false;  // 픽셀 읽기를 기다리는 중
   bool stopped = false;
   bool storage = false;   // /prism(IndexedDB)을 다 읽었다
@@ -437,6 +438,40 @@ extern "C" EMSCRIPTEN_KEEPALIVE void prism_audio_ready(int rate) {
   if (g_app) g_app->editor.audio().set_device(true, rate);
 }
 
+// 변경 토픽(editor-app): 페이지가 프레임마다 한 번 부른다. 바뀐 것이 없으면 빈 문자열이라 JSON을 만들지 않는다.
+// 바뀌면 지금 상태를 한 번에 묶어 낸다: 씬 고침 번호, 연 씬, 씬 목록, 고른 노드, 되돌리기 위치·길이, 마지막 알림 번호, 저장 안 함.
+extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_changes() {
+  struct Stamp {
+    uint64_t revision = ~0ull, log = 0;
+    size_t pos = 0, size = 0;
+    std::string active, scenes;
+    std::vector<prism::editor::NodeId> selection;
+    bool dirty = false;
+    bool operator==(const Stamp&) const = default;
+  };
+  static Stamp last;
+  static std::string out;
+  if (!g_app) return "";
+  auto& ed = g_app->editor;
+  Stamp now;
+  now.active = ed.active_scene();
+  if (auto* sc = ed.scene(now.active)) now.revision = sc->revision();
+  for (const auto& n : ed.scene_order()) now.scenes += n + '\n';
+  now.selection = ed.selection();
+  now.pos = ed.history_pos();
+  now.size = ed.history().size();
+  now.log = ed.log().empty() ? 0 : ed.log().back().seq;
+  now.dirty = ed.dirty();
+  if (now == last) return "";
+  out = "{\"revision\":" + std::to_string(now.revision) + ",\"active\":" + prism::json_quote(now.active) +
+        ",\"scenes\":" + std::to_string(ed.scene_order().size()) + ",\"selection\":[";
+  for (size_t i = 0; i < now.selection.size(); ++i) out += (i ? "," : "") + std::to_string(now.selection[i]);
+  out += "],\"history\":{\"position\":" + std::to_string(now.pos) + ",\"size\":" + std::to_string(now.size) +
+         "},\"log\":" + std::to_string(now.log) + ",\"dirty\":" + (now.dirty ? "true" : "false") + "}";
+  last = std::move(now);
+  return out.c_str();
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_app ? g_app->result.c_str() : ""; }
 
 int main(int argc, char** argv) {
@@ -444,6 +479,7 @@ int main(int argc, char** argv) {
   g_app = new App;  // 페이지가 살아 있는 동안 남는다
   for (int i = 1; i < argc; ++i)
     if (std::strcmp(argv[i], "--check") == 0) g_app->check = true;
+    else if (std::strcmp(argv[i], "--host") == 0) g_app->host = true;
   g_app->state.backend = "webgpu";
   g_app->state.city = &g_app->city;
   viewer::register_commands(g_app->kernel, g_app->state);
@@ -476,7 +512,9 @@ int main(int argc, char** argv) {
           finish("에디터 화면 준비 실패: " + error, 0);
           return;
         }
-        a.view->on_saved = [](const std::string& path) { download_file(path.c_str()); };
+        a.view->ui().host_mode = a.host;
+        // 바깥 에디터는 저장한 파일을 자기 Platform으로 쓴다(내려받기 대신)
+        if (!a.host) a.view->on_saved = [](const std::string& path) { download_file(path.c_str()); };
         prism::ui::set_file_dialog([](bool save, const std::string& current, std::function<void(std::string)> done) {
           static int next = 1;
           const int token = next++;
@@ -490,8 +528,10 @@ int main(int argc, char** argv) {
         emscripten_set_mousedown_callback(kCanvas, nullptr, EM_TRUE, on_mouse_button);
         emscripten_set_mouseup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, on_mouse_button);
         emscripten_set_wheel_callback(kCanvas, nullptr, EM_TRUE, on_wheel);
-        emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, on_key);
-        emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, on_key);
+        // 바깥 에디터 안에서는 캔버스에 포커스가 있을 때만 키를 받는다(HTML 입력 칸의 글자를 가로채지 않게)
+        const char* key_target = a.host ? kCanvas : EMSCRIPTEN_EVENT_TARGET_WINDOW;
+        emscripten_set_keydown_callback(key_target, nullptr, EM_TRUE, on_key);
+        emscripten_set_keyup_callback(key_target, nullptr, EM_TRUE, on_key);
         emscripten_request_animation_frame_loop(frame, nullptr);
       });
   return 0;  // 런타임은 살아 있고 콜백이 이어서 돈다
