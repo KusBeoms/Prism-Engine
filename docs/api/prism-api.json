@@ -1872,7 +1872,9 @@
         "title": "소리 설정 원본 쓰기",
         "type": "object",
         "x-group": "audio",
-        "x-history": false
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
       },
       "title": "소리 설정 원본 쓰기",
       "tool": "audio_put"

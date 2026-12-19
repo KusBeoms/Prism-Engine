@@ -438,7 +438,7 @@ void Editor::Impl::register_audio_commands() {
       },
       kPlugin);
   def("audio.put", "씬의 소리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). audio가 null이면 기본값으로",
-      R"J({"type":"object","title":"소리 설정 원본 쓰기","x-history":false,"x-group":"audio","additionalProperties":false,
+      R"J({"type":"object","title":"소리 설정 원본 쓰기","x-ui":"none","x-ui-why":"되돌리기 기록이 쓰는 날것 명령","x-history":false,"x-group":"audio","additionalProperties":false,
           "required":["scene","audio"],"properties":{"scene":{"type":"string"},"audio":{}}})J",
       [&E](const Json& a) -> Out {
         Scene* sc = E.scene(a.str("scene"));

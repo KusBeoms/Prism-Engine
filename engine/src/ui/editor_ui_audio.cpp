@@ -1,5 +1,6 @@
 // 소리 패널 (C5-1 343·344): 소리 놓기, 모두 재생·멈춤, 전체 크기, 씬 소리 목록(▶·■, 거리·크기),
-// 고른 소리의 값(소리 파일·크기·되풀이·거리·저절로 재생). 범위 손잡이는 3D 뷰(viewport_audio.cpp).
+// 고른 소리의 값(소리 파일·크기·되풀이·거리·저절로 재생), 접촉 소리 설정, 고른 물체의 소리 재질.
+// 범위 손잡이는 3D 뷰(viewport_audio.cpp).
 // 모든 동작은 scene.create·scene.set·selection.set·settings.set·audio.* 명령을 부른다 (MCP와 같은 길).
 #include <algorithm>
 #include <cstdio>
@@ -58,6 +59,78 @@ void EditorUi::draw_audio() {
       Json a = Json::object();
       a.set("show_sounds", show);
       run("settings.set", a);
+    }
+  }
+  ImGui::Separator();
+
+  // 소리 개편 2단계: 접촉 소리 (씬에 남고 되돌려진다). Electron 판은 소리 창이 스키마로 만든다
+  static Json presets;
+  if (!presets.is_obj()) presets = run("audio.material.presets", Json::object());
+  auto preset_combo = [&](const char* id, std::string& cur) {
+    bool changed = false;
+    ImGui::SetNextItemWidth(130);
+    if (ImGui::BeginCombo(id, cur.c_str())) {
+      for (const Json& p : items(presets.is_obj() ? presets["presets"] : Json())) {
+        const std::string name = p.str("name", "");
+        if (ImGui::Selectable((p.str("title", name) + "##" + name).c_str(), name == cur)) cur = name, changed = true;
+      }
+      ImGui::EndCombo();
+    }
+    return changed;
+  };
+  if (ImGui::CollapsingHeader(tr("부딪힘·긁힘·굴림 소리"))) {
+    const Json ci = run("audio.contact.info", Json::object());
+    bool on = ci.is_obj() && ci.flag("enabled", true);
+    float gain = float(ci.is_obj() ? ci.num("gain", 1) : 1);
+    std::string ground = ci.is_obj() ? ci.str("ground", "concrete") : "concrete";
+    Json a = Json::object();
+    if (ImGui::Checkbox(tr("플레이 중 접촉 소리"), &on)) a.set("enabled", on);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(110);
+    ImGui::SliderFloat(tr("크기##contact"), &gain, 0.0f, 2.0f, "%.2f");
+    if (ImGui::IsItemDeactivatedAfterEdit()) a.set("gain", double(gain));
+    ImGui::TextUnformatted(tr("땅"));
+    ImGui::SameLine();
+    if (preset_combo("##ground", ground)) a.set("ground", ground);
+    if (a.size()) run("audio.contact.set", a);
+    if (ci.is_obj())
+      ImGui::TextColored(kDim, "%s %d · %s %d", tr("부딪힘"), int(ci.num("impacts", 0)), tr("긁힘·굴림"), int(ci.num("continuous", 0)));
+    // 두 재질을 골라 바로 들어 보기
+    static std::string ta = "metal", tb = "concrete";
+    static int kind = 0;
+    preset_combo("##ta", ta);
+    ImGui::SameLine();
+    preset_combo("##tb", tb);
+    static const char* kKinds[] = {"impact", "slide", "roll"};
+    const char* kind_names[] = {tr("부딪힘"), tr("긁힘"), tr("굴림")};
+    ImGui::SetNextItemWidth(90);
+    ImGui::Combo("##kind", &kind, kind_names, 3);
+    ImGui::SameLine();
+    if (ImGui::Button(tr("들어 보기"))) {
+      Json t = Json::object();
+      t.set("a", ta);
+      t.set("b", tb);
+      t.set("kind", kKinds[kind]);
+      run("audio.contact.test", t);
+    }
+  }
+  // 고른 물체의 재질 소리 값
+  if (!ed_.selection().empty() && ImGui::CollapsingHeader(tr("고른 물체의 소리 재질"))) {
+    Json q = Json::object();
+    q.set("id", double(ed_.selection().front()));
+    const Json of = run("audio.material.of", q);
+    if (of.is_obj()) {
+      std::string preset = of["values"].str("preset", "generic");
+      const std::string mat = of.str("material", "");
+      ImGui::TextColored(kDim, "%s: %s", tr("어디서"), of.str("from", "").c_str());
+      if (!mat.empty() && preset_combo("##matpreset", preset)) {
+        Json a = Json::object();
+        a.set("material", mat);
+        a.set("reset", true);
+        a.set("preset", preset);
+        run("audio.material.set", a);
+      }
+      if (mat.empty()) ImGui::TextColored(kDim, "%s", tr("재질이 없음. 몸체의 sound_material로 고른다"));
     }
   }
   ImGui::Separator();
