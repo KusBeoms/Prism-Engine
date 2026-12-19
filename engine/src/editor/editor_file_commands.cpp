@@ -2,10 +2,10 @@
 // 셀 폴더 저장(바뀐 셀만 쓴다), 자동 저장과 비정상 종료 뒤 복구.
 //
 // 파일 꼴 (버전 3):
-//   한 파일   {"format":"prism.scene","version":3,"name","next_id","roots","layers","render","environment","nodes":[...]}
-//   셀 폴더   <폴더>/scene.json {"format":"prism.world","version":3,"name","next_id","roots","layers","render","environment","cells":["0_0",...]}
+//   한 파일   {"format":"prism.scene","version":3,"name","next_id","roots","layers","render","environment","audio","nodes":[...]}
+//   셀 폴더   <폴더>/scene.json {"format":"prism.world","version":3,"name","next_id","roots","layers","render","environment","audio","cells":["0_0",...]}
 //             <폴더>/cells/<cx>_<cz>.json {"format":"prism.cell","version":3,"cell":[cx,cz],"nodes":[...]}
-//   render(그리기 설정)·environment(시간대·날씨·바람)는 있을 때만 쓴다.
+//   render(그리기 설정)·environment(시간대·날씨·바람)·audio(소리 설정)는 있을 때만 쓴다.
 //   버전 2    render·environment가 없다 (그 값은 기본값). 열면 3으로 바꾸고 <파일>.v2.bak 백업을 남긴다.
 //   버전 1    {"name","next_id","roots","nodes"} (형식 이름 없음). 열면 3으로 바꾸고 <파일>.v1.bak 백업을 남긴다.
 // 노드 꼴은 Scene::node_json 그대로다. 셀은 맨 위 노드의 월드 위치로 정하고, 그 아래는 함께 간다.
@@ -94,6 +94,7 @@ Json head(const char* format, const Json& scene) {
   if (scene["city"].is_obj()) j.set("city", scene["city"]);
   if (scene["render"].is_obj()) j.set("render", scene["render"]);
   if (scene["environment"].is_obj()) j.set("environment", scene["environment"]);
+  if (scene["audio"].is_obj()) j.set("audio", scene["audio"]);
   return j;
 }
 
@@ -147,6 +148,7 @@ bool scene_from_file(const Json& j, Json* scene, int* from, std::string* error) 
   if (j["city"].is_obj()) s.set("city", j["city"]);
   if (j["render"].is_obj()) s.set("render", j["render"]);
   if (j["environment"].is_obj()) s.set("environment", j["environment"]);
+  if (j["audio"].is_obj()) s.set("audio", j["audio"]);
   *scene = std::move(s);
   return true;
 }
@@ -470,6 +472,7 @@ void Editor::Impl::register_file_commands() {
           if (m["city"].is_obj()) scene.set("city", m["city"]);
           if (m["render"].is_obj()) scene.set("render", m["render"]);
           if (m["environment"].is_obj()) scene.set("environment", m["environment"]);
+          if (m["audio"].is_obj()) scene.set("audio", m["audio"]);
         } else {
           if (!read_text(path, &text)) return err("파일을 읽을 수 없음: " + path);
           if (!Json::valid(text)) return err("JSON이 아님: " + path);

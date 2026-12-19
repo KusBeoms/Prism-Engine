@@ -223,6 +223,7 @@ void Editor::play_bodies(double dt) {
     w.has_ground = true;
     w.prepare();
     pd.world_built = true;
+    pd.sounds_rev = ~0ull;  // 소리 재질도 다시
     pd.world_buildings_rev = pd.buildings_rev;
   }
   size_t moving = 0;
@@ -230,6 +231,7 @@ void Editor::play_bodies(double dt) {
     if (nb.kind == BodyKind::Dynamic || nb.kind == BodyKind::Kinematic) ++moving;
   play_info_.bodies = moving;
   w.step(dt);
+  play_contact_sounds();
   for (size_t i = 0; i < pd.world_nodes.size(); ++i) {
     const NodeBody& nb = pd.world_nodes[i];
     if (!nb.id || (nb.kind != BodyKind::Dynamic && nb.kind != BodyKind::Kinematic)) continue;

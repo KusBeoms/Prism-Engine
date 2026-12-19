@@ -397,6 +397,7 @@ private:
   void play_step_once(const PlayInput* input);
   void play_walk(const PlayInput* input, double dt);
   void play_bodies(double dt);
+  void play_contact_sounds();  // editor_audio.cpp: 물리 접촉 → 부딪힘·긁힘·굴림 소리 사건
   void play_refresh_obstacles();
   double play_support(DVec3 p, double radius, double below, NodeId skip) const;
   Json play_stop(const std::string& keep, const std::vector<NodeId>& ids);

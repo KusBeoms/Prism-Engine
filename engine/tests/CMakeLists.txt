@@ -58,7 +58,7 @@ else()
 endif()
 
 # 에디터 코어: 실행 취소 기록, 명령 검사, MCP 규칙, 플러그인 관리 (틀 플러그인을 붙여 늘 빌드되는지 본다)
-add_executable(prism_editor_tests main.cpp editor_test.cpp editor_transform_test.cpp editor_file_test.cpp editor_mesh_test.cpp editor_mesh_formats_test.cpp editor_mesh_edit_test.cpp editor_layout_test.cpp editor_prefab_test.cpp editor_material_test.cpp editor_decal_test.cpp editor_light_test.cpp editor_perf_test.cpp editor_city_test.cpp editor_terrain_test.cpp editor_world_test.cpp editor_play_test.cpp editor_post_test.cpp editor_probe_test.cpp physics_test.cpp editor_physics_test.cpp editor_anim_test.cpp editor_audio_test.cpp acoustics_test.cpp editor_nav_test.cpp editor_texlib_test.cpp editor_environment_test.cpp)
+add_executable(prism_editor_tests main.cpp editor_test.cpp editor_transform_test.cpp editor_file_test.cpp editor_mesh_test.cpp editor_mesh_formats_test.cpp editor_mesh_edit_test.cpp editor_layout_test.cpp editor_prefab_test.cpp editor_material_test.cpp editor_decal_test.cpp editor_light_test.cpp editor_perf_test.cpp editor_city_test.cpp editor_terrain_test.cpp editor_world_test.cpp editor_play_test.cpp editor_post_test.cpp editor_probe_test.cpp physics_test.cpp editor_physics_test.cpp editor_anim_test.cpp editor_audio_test.cpp acoustics_test.cpp audio_contact_test.cpp editor_nav_test.cpp editor_texlib_test.cpp editor_environment_test.cpp)
 target_link_libraries(prism_editor_tests PRIVATE prism_editor prism_template prism_warnings)
 target_include_directories(prism_editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 prism_link_plugins(prism_editor_tests prism_template)

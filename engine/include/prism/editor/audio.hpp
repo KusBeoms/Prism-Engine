@@ -7,6 +7,7 @@
 //    장치가 없어도(테스트·헤드리스) 재생 상태·크기·좌우는 그대로 돈다.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -15,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "prism/editor/acoustics.hpp"
 #include "prism/editor/scene.hpp"
 #include "prism/math.hpp"
 
@@ -44,6 +46,61 @@ struct Spec {
 Spec spec_of(const Json& sound);
 // 거리에 따른 크기 0..1: 가까운 거리 안은 1, 먼 거리 밖은 0, 사이는 (1-u)² (u = 0..1)
 double attenuation(const Spec& s, double distance);
+
+// ---- 부딪힘·긁힘·굴림 소리 (소리 개편 2단계) ----
+// 재질의 고유 진동 모드 (모달 합성). 몸체를 만들 때 한 번 구해 둔다
+inline constexpr int kMaxModes = 12;
+struct ModeSet {
+  int count = 0;
+  std::array<float, kMaxModes> freq{};   // Hz
+  std::array<float, kMaxModes> decay{};  // 1/s (레일리 ½(α + βω²))
+  std::array<float, kMaxModes> amp{};
+};
+// size_m: 몸체 크기(가장 긴 변). seed: 같은 물체는 늘 같은 소리 (몸체 id)
+ModeSet make_modes(const acoustics::Acoustic& a, double size_m, uint32_t seed);
+
+enum class ContactKind { Impact, Slide, Roll };
+const char* contact_kind_name(ContactKind k);
+
+// 접촉한 한쪽 면: 울림 모드, 단단함·거칠기, 녹음(있으면 합성 대신)
+struct Surface {
+  ModeSet modes;
+  float hardness = 0.5f;
+  float roughness = 0.4f;
+  std::array<char, 24> preset{};  // 프리셋 이름 (오디오 스레드가 복사해도 메모리를 잡지 않게 고정 길이)
+  std::shared_ptr<const Pcm> clip;  // 부딪힘: 고른 impact 녹음, 긁힘·굴림: 되풀이 녹음
+};
+
+struct ContactEvent {
+  ContactKind kind = ContactKind::Impact;
+  uint64_t key = 0;     // 같은 두 몸체 쌍 (긁힘·굴림은 같은 key로 이어진다)
+  DVec3 pos{0, 0, 0};
+  double strength = 0;  // 부딪힘: 충격량 N·s, 긁힘·굴림: 누르는 힘 N
+  double speed = 0;     // 부딪힘: 다가온 속도, 긁힘: 미끄러짐, 굴림: 굴러가는 표면 속도 (m/s)
+  double hold = 0;      // 긁힘·굴림: 다음 사건 없이 이만큼(초) 이어 낸다 (0이면 0.12초, 들어 보기용)
+  std::array<Surface, 2> s;
+};
+
+struct ContactSettings {
+  bool enabled = true;
+  double gain = 1.0;
+  double min_impulse = 0.02;   // 이보다 약한 부딪힘은 소리 없음 (N·s)
+  double max_distance = 60;    // 이보다 먼 접촉은 소리를 만들지 않는다 (m)
+  std::string ground = "concrete";  // 땅(높이 함수·y=0 평면)의 소리 재질 프리셋
+};
+
+struct ContactStats {
+  int impacts = 0;      // 지금 우는 부딪힘 소리
+  int continuous = 0;   // 지금 나는 긁힘·굴림 소리
+  uint64_t events = 0;  // 받은 사건 수 (누적)
+  uint64_t dropped = 0; // 고리가 차서 버린 사건
+  struct Recent {
+    ContactKind kind = ContactKind::Impact;
+    std::array<char, 24> a{}, b{};
+    double strength = 0, speed = 0;
+  };
+  std::vector<Recent> recent;  // 마지막 사건들 (새것이 뒤, 16개까지)
+};
 
 struct Listener {
   DVec3 pos{0, 0, 0};
@@ -84,6 +141,20 @@ class Mixer {
   void set_master(double gain);
   double master() const;
 
+  // 접촉 소리: 본 스레드(물리)가 사건을 넣고, 오디오 스레드가 mix()에서 꺼내 소리로 만든다.
+  // 고리는 크기가 정해져 있고(넘치면 버린다), 소리 칸도 미리 만들어 둔다 (부딪힘 32, 긁힘·굴림 16).
+  void contact(const ContactEvent& e);
+  void set_contact_settings(const ContactSettings& s);
+  ContactSettings contact_settings() const;
+  ContactStats contact_stats() const;
+  // 녹음을 읽어 둔다 (본 스레드). 못 읽으면 null
+  std::shared_ptr<const Pcm> clip(const std::string& path);
+
+  Mixer();
+  ~Mixer();
+  Mixer(const Mixer&) = delete;
+  Mixer& operator=(const Mixer&) = delete;
+
  private:
   struct Voice {
     std::shared_ptr<const Pcm> pcm;
@@ -94,6 +165,10 @@ class Mixer {
     bool started = false;
     bool done = false;
   };
+  struct Contacts;  // audio_contact.cpp
+  void mix_contacts(float* out, int frames, int rate);  // m_ 잡은 채로
+  void reset_contacts();                                // m_ 잡은 채로
+  std::unique_ptr<Contacts> contacts_;
   mutable std::mutex m_;
   std::map<NodeId, Voice> voices_;
   std::map<std::string, std::shared_ptr<const Pcm>> cache_;

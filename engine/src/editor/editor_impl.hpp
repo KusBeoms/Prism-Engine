@@ -162,6 +162,28 @@ struct Editor::PlayData {
   std::vector<NodeBody> world_nodes;  // world.bodies와 같은 순서 (건물은 id 0)
   bool world_built = false;
   uint64_t world_rev = ~0ull, world_buildings_rev = ~0ull;
+  // 접촉 소리 (소리 개편 2단계): 몸체마다 소리 재질·모드·녹음 (world.bodies와 같은 순서, 다시 만들 때 같이)
+  struct BodySound {
+    acoustics::Acoustic values;
+    audio::ModeSet modes;
+    std::vector<std::shared_ptr<const audio::Pcm>> impact_clips;
+    std::shared_ptr<const audio::Pcm> scrape_clip, roll_clip;
+    uint32_t next_clip = 0;
+  };
+  std::vector<BodySound> world_sounds;
+  BodySound ground_sound;
+  std::string ground_preset;
+  uint64_t sounds_rev = ~0ull;  // 재질 창고 revision
+  struct PairAgg {
+    uint64_t key = 0;
+    int a = -1, b = -1;
+    DVec3 point{0, 0, 0};
+    double impulse = 0, approach = 0, slip = 0, roll = 0;
+    int n = 0;
+  };
+  std::vector<PairAgg> pair_agg;              // 매 단계 다시 쓴다 (자리는 남긴다)
+  std::map<uint64_t, double> pair_touch;       // 쌍 → 마지막으로 닿은 시각
+  std::map<uint64_t, double> pair_impact;      // 쌍 → 마지막 부딪힘 소리 시각
 };
 
 }  // namespace prism::editor
