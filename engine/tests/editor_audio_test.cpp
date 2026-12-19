@@ -159,14 +159,15 @@ TEST_CASE("audio: 소리를 놓고 재생하면 오른쪽 소리는 오른쪽에
   CHECK(gain > 0.2 && gain < 0.8);  // 크기 0.8 × 거리 줄임
   fx.energy(256);                   // 크기를 맞춰 가는 앞 블록
   auto [l, rr] = fx.energy();
-  CHECK(rr > 10 * l && rr > 1.0);
+  // 머리 그늘: 440 Hz에서는 머리가 소리를 조금만 가린다 (Brown–Duda 모형으로 약 1.8 dB)
+  CHECK(rr > 1.3 * l && rr > 1.0);
 
   // 왼쪽으로 돌아서면 (오른쪽 축이 -X) 왼쪽에서 들린다
   fx.ed.view_right = {-1, 0, 0};
   fx.ed.audio_tick();
   fx.energy(256);
   auto [l2, r2] = fx.energy();
-  CHECK(l2 > 10 * r2);
+  CHECK(l2 > 1.3 * r2);
 
   // 멀어지면 안 들린다
   fx.listen_at({200, 0, 0});

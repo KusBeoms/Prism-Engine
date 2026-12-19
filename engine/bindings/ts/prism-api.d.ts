@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 254개.
+// 엔진 API 2, 명령 256개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -682,6 +682,57 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 지금 공간
+   *
+   * 듣는 자리의 공간: 방 크기(m), 막힌 정도(0 열린 들판 .. 1 닫힌 방), 잔향 시간 RT60(초, 낮음 <300 Hz·가운데·높음 >3 kHz), 잔향 크기, 초기 반사(반사점과 세 대역 크기), 모은 벽 상자 수, 소리마다 벽 너머 남는 몫(세 대역)·도플러 배율, 설정
+   *
+   * MCP 도구 `audio_env_info` · 묶음 audio · 읽기만
+   */
+  "audio.env.info": {
+    args: Record<string, never>;
+    result: {
+      boxes?: number;
+      enclosure?: number;
+      reflections?: unknown[];
+      room?: number;
+      rt60?: number[];
+      settings?: Record<string, unknown>;
+      voices?: unknown[];
+      wet?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 공간 음향 설정
+   *
+   * 공간 음향 설정 (준 칸만): 잔향, 초기 반사, 벽 너머 막힘(투과 손실), 도플러, 머리 전달(HRTF, 끄면 좌우 크기만), 잔향 크기, 소리 빠르기(m/s). 씬에 남고 되돌릴 수 있다
+   *
+   * MCP 도구 `audio_env_set` · 묶음 audio
+   */
+  "audio.env.set": {
+    args: {
+      /** 도플러 — 기본 true */
+      doppler?: boolean;
+      /** 머리 전달 (HRTF) — 기본 true */
+      hrtf?: boolean;
+      /** 벽 너머 막힘 — 기본 true */
+      occlusion?: boolean;
+      /** 초기 반사 — 기본 true */
+      reflections?: boolean;
+      /** 잔향 — 기본 true */
+      reverb?: boolean;
+      /** 잔향 크기 — 0~4, 기본 1 */
+      reverb_gain?: number;
+      /** 소리 빠르기 (m/s) — 50~2000, 기본 343 */
+      speed_of_sound?: number;
+    };
+    result: unknown;
+    argsRequired: false;
     readonly: false;
   };
   /**

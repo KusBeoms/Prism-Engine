@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "prism/editor/audio.hpp"
+#include "prism/editor/audio_space.hpp"
 #include "prism/editor/nav.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
@@ -184,6 +185,7 @@ public:
   // 3D 뷰 카메라 눈 자리 (에디터 좌표). 뷰포트가 매 프레임 넣는다 (플레이를 여기서 시작)
   DVec3 view_eye{0, 10, 10};
   DVec3 view_right{1, 0, 0};  // 소리 좌우 (듣는 자리의 오른쪽)
+  DVec3 view_forward{0, 0, -1};  // 소리 앞뒤 (머리 전달 함수가 앞·뒤·위·아래를 가른다)
   // 프로브 다시 굽기 요청 (C4c 186): probe.bake가 올리고, 그리기가 바뀐 것을 보면 다시 굽는다
   uint64_t probe_bake_request = 0;
 
@@ -330,6 +332,9 @@ public:
   const audio::Mixer& audio() const { return *audio_; }
   // 듣는 자리(view_eye·view_right)로 소리 크기·좌우를 맞춘다
   void audio_tick();
+  // 공간 음향: 필요하면 상자를 다시 모으고(0.5초에 한 번까지), 듣는 자리를 살펴(초당 10번) 잔향·반사·벽 너머를 넣는다
+  void audio_space_tick(bool force);
+  const audio::Space& audio_space() const { return *space_; }
 
   // --- 길 찾기·차로·군중 (nav.hpp, 명령 nav.*). 3D 뷰가 매 프레임 nav_tick으로 미리보기를 돌린다 ---
   nav::Runtime& nav() { return *nav_; }
@@ -422,6 +427,13 @@ private:
   bool gpu_timing_ = false;
   std::unique_ptr<ShaderLive> shaders_;
   std::unique_ptr<audio::Mixer> audio_ = std::make_unique<audio::Mixer>();
+  // 공간 음향 (3단계): 씬 상자·건물·땅으로 만든 살피기 자료와 마지막으로 살핀 때
+  std::unique_ptr<audio::Space> space_ = std::make_unique<audio::Space>();
+  uint64_t space_scene_rev_ = ~0ull, space_mat_rev_ = ~0ull, space_city_rev_ = ~0ull;
+  std::string space_scene_, space_ground_;
+  double space_built_at_ = -1e9, space_probed_at_ = -1e9;
+  DVec3 space_probed_eye_{1e30, 1e30, 1e30};
+  bool space_built_ = false;
   std::unique_ptr<nav::Runtime> nav_ = std::make_unique<nav::Runtime>();
   Json settings_;
   std::string settings_path_;
