@@ -228,6 +228,24 @@ TEST_CASE("씬 복제본: 새 이름으로 통째로, 원본은 그대로") {
   CHECK(f.ed.active_scene() == std::string("사본 (2)"));
 }
 
+TEST_CASE("scene.tree flags: 노드마다 자기 숨김·잠금을 넣는다(새 에디터 아웃라이너)") {
+  Fx f;
+  const NodeId a = f.box("가", {0, 0, 0});
+  f.box("나", {1, 0, 0});
+  f.run("node.hide", "{\"ids\":[" + std::to_string(a) + "],\"hidden\":true}");
+  f.run("node.lock", "{\"ids\":[" + std::to_string(a) + "],\"locked\":true}");
+  const Json t = f.run("scene.tree", R"({"flags":true})");
+  int hidden = 0, locked = 0;
+  for (const auto& n : t["nodes"].arr()) {
+    hidden += n.flag("hidden", false);
+    locked += n.flag("locked", false);
+  }
+  CHECK_EQ(hidden, 1);
+  CHECK_EQ(locked, 1);
+  const Json plain = f.run("scene.tree");
+  for (const auto& n : plain["nodes"].arr()) CHECK(!n.has("hidden"));
+}
+
 TEST_CASE("숨기기·잠그기·클릭 안 되게: 아래로 물려주고, 잠긴 것은 못 옮기고 못 지운다") {
   Fx f;
   const NodeId p = f.box("부모", {0, 0, 0});

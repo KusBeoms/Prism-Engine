@@ -1,54 +1,14 @@
 // 1단계 통과 기준: 씬 열기·저장·되돌리기가 되고, 탭을 끌어 옮긴 배치가 다시 켜도 남는다.
 // 엔진 파일 자리: PRISM_ENGINE_DIR(없으면 ../build/web/engine/apps/viewer). 화면 사진은 PRISM_SHOT_DIR에 남긴다.
-import {test, expect, _electron as electron, type ElectronApplication, type Page} from '@playwright/test';
-import {mkdtempSync, readFileSync, existsSync, mkdirSync} from 'node:fs';
+import {test, expect} from '@playwright/test';
+import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {call, launch as launchWith, newUserData, shot, stubDialogs, treeNames} from './helpers.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const engineDir = process.env.PRISM_ENGINE_DIR ?? path.resolve(root, '..', 'build', 'web', 'engine', 'apps', 'viewer');
-const shotDir = process.env.PRISM_SHOT_DIR;
-const userData = mkdtempSync(path.join(tmpdir(), 'prism-editor-'));
+const userData = newUserData();
 const work = mkdtempSync(path.join(tmpdir(), 'prism-work-'));
-
-async function launch(): Promise<{app: ElectronApplication; page: Page}> {
-  const args = [path.join(root, 'dist', 'main', 'main.cjs')];
-  if (process.getuid?.() === 0) args.unshift('--no-sandbox');
-  const app = await electron.launch({
-    args, cwd: root,
-    env: {...process.env, PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
-      PRISM_WEBGPU_SWIFTSHADER: process.env.PRISM_WEBGPU_SWIFTSHADER ?? '1'},
-  });
-  const page = await app.firstWindow();
-  page.on('console', (m) => console.log(`[page] ${m.text()}`));
-  page.on('pageerror', (e) => console.log(`[page error] ${e.message}`));
-  await page.setViewportSize({width: 1600, height: 900}).catch(() => {});
-  // 엔진이 뜨고 첫 변경 묶음이 올 때까지
-  await page.waitForFunction(() => (globalThis as any).prismEditor?.lastStamp?.() != null, null, {timeout: 120_000});
-  return {app, page};
-}
-
-const call = (page: Page, name: string, args: unknown = {}) =>
-  page.evaluate(([n, a]) => (globalThis as any).prismEditor.engine.call(n, a), [name, args] as const);
-const treeNames = async (page: Page) => {
-  const t = await call(page, 'scene.tree') as {nodes: {name: string; children: unknown[]}[]};
-  const out: string[] = [];
-  const walk = (n: any) => {out.push(n.name); n.children.forEach(walk);};
-  t.nodes.forEach(walk);
-  return out;
-};
-async function stubDialogs(app: ElectronApplication, open: string | null, save: string | null) {
-  await app.evaluate(({dialog}, [o, s]) => {
-    dialog.showOpenDialog = (async () => ({canceled: !o, filePaths: o ? [o] : []})) as any;
-    dialog.showSaveDialog = (async () => ({canceled: !s, filePath: s ?? undefined})) as any;
-  }, [open, save] as const);
-}
-async function shot(page: Page, name: string) {
-  if (!shotDir) return;
-  mkdirSync(shotDir, {recursive: true});
-  await page.screenshot({path: path.join(shotDir, name)});
-}
+const launch = () => launchWith(userData);
 
 test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기', async () => {
   let {app, page} = await launch();
@@ -85,7 +45,7 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
 
   // 노드 만들기 → 아웃라이너에 보임(변경 토픽) → 다른 이름으로 저장
   await call(page, 'scene.create', {name: 'E2E 상자', shape: 'box'});
-  await expect(page.locator('.pr-row', {hasText: 'E2E 상자'})).toBeVisible();
+  await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toBeVisible();
   await expect(page.locator('.pr-component-header').first()).toBeVisible();
   const scenePath = path.join(work, 'e2e.pscene');
   await stubDialogs(app, null, scenePath);
@@ -98,10 +58,10 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   // 되돌리기: 창(캔버스 밖)에서 Ctrl+Z
   await page.locator('.pr-menubar').click({position: {x: 400, y: 5}});
   await page.keyboard.press('Control+z');
-  await expect(page.locator('.pr-row', {hasText: 'E2E 상자'})).toHaveCount(0);
+  await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toHaveCount(0);
   expect(await treeNames(page)).not.toContain('E2E 상자');
   await page.keyboard.press('Control+Shift+z');
-  await expect(page.locator('.pr-row', {hasText: 'E2E 상자'})).toBeVisible();
+  await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toBeVisible();
 
   // 탭 끌어 옮기기: "되돌리기 기록" 탭을 인스펙터 창 아래쪽으로
   const tab = page.locator('.dv-tab', {hasText: '되돌리기 기록'});
@@ -133,7 +93,7 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   await stubDialogs(app, scenePath, null);
   await page.locator('.pr-menu-title', {hasText: '파일'}).click();
   await page.locator('.pr-menu-item', {hasText: '열기'}).click();
-  await expect(page.locator('.pr-row', {hasText: 'E2E 상자'})).toBeVisible();
+  await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toBeVisible();
   // 고쳐서 저장(같은 경로) → 파일에 새 이름
   await call(page, 'scene.create', {name: 'E2E 두번째', shape: 'sphere'});
   await page.locator('.pr-menubar').click({position: {x: 400, y: 5}});
