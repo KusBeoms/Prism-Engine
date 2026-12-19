@@ -52,6 +52,19 @@ python3 -m http.server 8080 --directory build/web/engine/apps/viewer
 
 AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_undo`). 새 C++ 플러그인은 `plugin.scaffold`(또는 `engine/plugins/_template` 복사)로 만든다.
 
+## 빌드한 앱 시험판 (`prism_app`, 맥)
+
+게임을 빌드했을 때의 모양을 미리 보는 앱이다. C++ 엔진이 3D 화면을 그리고, 그 위에 투명한 맥 웹뷰(WKWebView)가 HTML·CSS·JS로 만든 2D 화면을 겹친다. 창은 하나로 보인다.
+
+```sh
+./build/mac/engine/apps/app/prism_app                    # 실행 파일 옆 ui/index.html을 띄운다
+./build/mac/engine/apps/app/prism_app --ui ~/my-ui/index.html
+```
+
+페이지에서는 `window.prism.call('viewer.camera.reset')`으로 에디터·MCP와 같은 엔진 명령을 부르고, `window.prism.on('frame', fn)`으로 FPS 같은 프레임 정보를 받는다(타입은 `engine/apps/app/ui/prism.d.ts`).
+단추·입력 칸과 `data-prism-ui`가 붙은 요소만 마우스를 받고, 나머지 자리는 3D 화면이 받는다(끌어서 돌리기, 휠로 당기기).
+투명 배경은 애플의 비공개 설정(`drawsBackground`)을 쓴다. 앞으로 macOS가 바뀌면 배경이 흰색이 될 수 있다. 윈도·리눅스는 아직 3D 화면만 뜬다.
+
 ## 리눅스, Windows
 
 - 리눅스: `apt install ninja-build clang libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers spirv-tools`, naga 설치 후 `cmake --preset native -DPRISM_FETCH_SDL3=ON && cmake --build --preset native`.
