@@ -60,3 +60,47 @@ describe('에셋 폴더와 키 글', () => {
     expect(keyString(new KeyboardEvent('keydown', {key: '!', code: 'Digit1', ctrlKey: true, shiftKey: true}))).toBe('Ctrl+Shift+1');
   });
 });
+
+describe('MCP 사람 확인 칸과 오른쪽 클릭 메뉴', () => {
+  it('기다리는 AI 요청마다 승인·거절 단추가 그 명령을 부른다', async () => {
+    const {mcpPendingBox} = await import('../src/app/panels/features.js');
+    const calls: [string, unknown][] = [];
+    let pending = [{id: 7, title: '노드 만들기', command: 'scene.create', args: {}, seconds_ago: 3}];
+    const engine = {
+      tryCall(name: string, args: unknown) {
+        calls.push([name, args]);
+        if (name === 'mcp.pending') return {ok: true, result: {pending}};
+        if (name === 'mcp.approve') pending = [];
+        return {ok: true, result: {}};
+      },
+    };
+    let refreshed = 0;
+    const box = mcpPendingBox({engine: () => engine as never, topics: null as never}, () => {refreshed++;})!;
+    expect(box.textContent).toContain('노드 만들기');
+    const [approve] = [...box.querySelectorAll('button')];
+    approve.click();
+    expect(calls.at(-1)).toEqual(['mcp.approve', {id: 7}]);
+    expect(refreshed).toBe(1);
+    expect(mcpPendingBox({engine: () => engine as never, topics: null as never}, () => {})!.textContent).toContain('기다리는 AI 요청이 없음');
+  });
+
+  it('오른쪽 클릭 메뉴는 context.commands를 보이고, 인자 없는 명령은 바로 부른다', async () => {
+    const {openContextMenu} = await import('../src/app/panels/context-menu.js');
+    const calls: string[] = [];
+    const engine = {
+      list: () => [],
+      tryCall(name: string) {
+        calls.push(name);
+        if (name === 'context.commands') return {ok: true, result: {on: 'node', commands: [{name: 'scene.duplicate', title: '복제', keys: ['Ctrl+D']}]}};
+        return {ok: true, result: {}};
+      },
+    };
+    let done = false;
+    const menu = openContextMenu(engine as never, 10, 20, () => {done = true;})!;
+    expect(menu.textContent).toContain('복제');
+    menu.querySelector<HTMLButtonElement>('[data-command="scene.duplicate"]')!.click();
+    expect(calls).toEqual(['context.commands', 'scene.duplicate']);
+    expect(done).toBe(true);
+    expect(document.querySelector('.pr-context-menu')).toBeNull();
+  });
+});

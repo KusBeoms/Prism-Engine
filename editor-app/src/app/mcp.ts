@@ -24,19 +24,38 @@ export function toolsOf(engine: Pick<Engine, 'list'>, readOnly: boolean): Bridge
     });
 }
 
+/** 이 앱이 MCP 부르기 앞뒤에 끼우는 일. 엔진 로직이 아니라 운영체제 파일과 엔진 FS를 맞추는 일만 한다. */
+export interface CallHooks {
+  /** 부르기 전에 막을 까닭(없으면 null). 예: 디스크 경로를 엔진 FS 경로로 착각한 file.* */
+  guard?(command: string, args: unknown): string | null;
+  /** 성공한 부르기 뒤에 할 일. 실패 까닭을 돌려주면 답이 실패가 된다. 예: file.save 뒤 디스크에 쓰기 */
+  after?(command: string): Promise<string | null>;
+}
+
 /** 서버의 call 메시지 하나를 엔진 명령으로 바꿔 부르고 답을 만든다 */
-export function handleCall(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: boolean, msg: Msg): Msg | null {
+export function handleCall(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: boolean, msg: Msg, hooks: CallHooks = {}): Msg | null {
   if (msg.type !== 'call') return null;
   const m = msg as {id: number; tool: string; args: unknown};
   const tool = toolsOf(engine, readOnly).find((t) => t.name === m.tool);
   if (!tool) return {type: 'result', id: m.id, ok: false, error: `${m.tool}: 없는 도구이거나 읽기 전용이라 막힌 도구`};
+  const why = hooks.guard?.(tool.command, m.args ?? {});
+  if (why) return {type: 'result', id: m.id, ok: false, error: `${tool.command}: ${why}`};
   const r = engine.callAs(tool.command, m.args ?? {}, 'mcp');
   return r.ok ? {type: 'result', id: m.id, ok: true, result: r.result} : {type: 'result', id: m.id, ok: false, error: r.error};
 }
 
+/** handleCall에 after까지: 성공한 부르기 뒤 앱 쪽 일을 마친 다음 답한다 */
+export async function handleCallAsync(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: boolean, msg: Msg, hooks: CallHooks = {}): Promise<Msg | null> {
+  const out = handleCall(engine, readOnly, msg, hooks);
+  if (!out || !(out as {ok?: boolean}).ok || !hooks.after) return out;
+  const command = toolsOf(engine, readOnly).find((t) => t.name === (msg as {tool?: string}).tool)?.command;
+  const why = command ? await hooks.after(command) : null;
+  return why ? {type: 'result', id: (out as {id: number}).id, ok: false, error: `${command}: ${why}`} : out;
+}
+
 export type McpStatus = 'off' | 'connecting' | 'open' | 'closed';
 
-export function connectMcp(engine: Engine, opts: {port: number; token: string; onStatus(s: McpStatus): void; reachable?(): Promise<boolean>}) {
+export function connectMcp(engine: Engine, opts: {port: number; token: string; onStatus(s: McpStatus): void; reachable?(): Promise<boolean>; hooks?: CallHooks}) {
   let ws: WebSocket | null = null, stopped = false, wait = 1000, timer: ReturnType<typeof setTimeout> | null = null;
   const readOnly = () => {
     const r = engine.tryCall('mcp.status');
@@ -54,10 +73,10 @@ export function connectMcp(engine: Engine, opts: {port: number; token: string; o
     opts.onStatus('connecting');
     ws = new WebSocket(`ws://127.0.0.1:${opts.port}/?token=${encodeURIComponent(opts.token)}`);
     ws.onopen = () => {wait = 1000; opts.onStatus('open'); send({type: 'hello', tools: toolsOf(engine, readOnly()), readOnly: readOnly(), engine: 'prism'});};
-    ws.onmessage = (ev) => {
+    ws.onmessage = async (ev) => {
       let msg: Msg;
       try {msg = JSON.parse(String(ev.data));} catch {return;}
-      const out = handleCall(engine, readOnly(), msg);
+      const out = await handleCallAsync(engine, readOnly(), msg, opts.hooks);
       if (out) send(out);
     };
     ws.onclose = () => {

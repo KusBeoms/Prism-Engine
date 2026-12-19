@@ -126,13 +126,15 @@ public:
   // 도시를 바꾸는 일은 모두 city.* 명령으로 한다 (되돌리기 하나씩, MCP와 같은 길). 도구 설정은 에디터 설정에 남는다:
   // city_road_profile, city_paint_use, city_paint_radius, city_parcel_width, city_snap_mode,
   // 지형(C3b): terrain_mode(raise·lower·flatten·smooth·path), terrain_radius, terrain_strength, terrain_width, terrain_cut, terrain_fill
-  enum class CityTool { Off, Road, Paint, Parcels, Building, Snap, Terrain };
+  enum class CityTool { Off, Road, Paint, Parcels, Building, Snap, Terrain, RoadEdit };
   CityTool city_tool() const { return city_tool_; }
   void set_city_tool(CityTool tool);
   static const char* city_tool_name(CityTool tool);
   static CityTool city_tool_from(std::string_view name);
   const std::vector<DVec3>& city_draft() const { return city_pts_; }  // 긋는 중인 도로 점
   const std::string& city_building() const { return city_pick_; }     // 고른 건물
+  const std::string& city_road() const { return city_road_pick_; }    // 도로 고치기에서 고른 도로
+  int city_road_point() const { return city_road_point_; }            // 고른 도로 점 (-1 없음)
   std::optional<DVec3> city_snap_marker() const { return city_snap_; }
 
   struct Cmd;  // 명령 손잡이 (cpp 안)
@@ -288,9 +290,22 @@ private:
   bool city_painting_ = false;
   bool city_moving_ = false;         // 고른 건물을 끄는 중
   DVec3 city_move0_, city_move_at_;  // 끌기 처음 땅 점, 지금 건물 가운데
+  // 도로 고치기: 고른 도로와 점, 마우스 아래 도로와 점, 점 끌기
+  std::string city_road_pick_, city_road_hover_;
+  int city_road_point_ = -1, city_road_hover_point_ = -1;
+  bool city_road_dragging_ = false;
+  DVec3 city_road_drag_at_;
+  struct RoadPointHit {
+    std::string road;
+    int index = -1;
+    DVec3 at;
+  };
+  std::optional<RoadPointHit> city_road_point_at(DVec3 p, double radius) const;  // 가까운 도로 점
+  std::vector<DVec3> city_road_points(const std::string& road) const;             // 그 도로의 점 (땅 높이)
   ElemMode elem_mode_ = ElemMode::Off;
   NodeId elem_node_ = 0;
   std::set<uint32_t> elem_sel_;
+  std::vector<std::string> shots_;  // view.screenshot이 남긴 그림 (view.screenshot.get이 이것만 읽는다)
   std::unique_ptr<ElemCache> elem_;
   int elem_hover_ = -1;
   bool elem_grab_ = false;           // G 또는 끌기로 옮기는 중

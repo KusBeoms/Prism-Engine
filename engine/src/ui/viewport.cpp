@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "prism/editor/expr.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/editor/state.hpp"
 #include "prism/kernel/commands.hpp"
 #include "prism/world/origin.hpp"
@@ -143,7 +144,7 @@ void Viewport::register_commands() {
     ed_.kernel().commands().add({name, desc, schema, viewport_cmd, commands_.back().get()}, kPlugin);
   };
   add("view.frame", "고른 것(없으면 씬 전체)이 화면에 꽉 차게 카메라를 옮긴다",
-      R"J({"type":"object","title":"고른 것 보기","x-history":false,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      R"J({"type":"object","title":"고른 것 보기","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
       [this](const Json&, std::string*) {
         xf::Box box = selection_bounds();
         if (box.empty())
@@ -160,7 +161,7 @@ void Viewport::register_commands() {
         return r;
       });
   add("view.top", "위에서 본 평면도(직교)와 원근 보기를 바꾼다",
-      R"J({"type":"object","title":"평면도","x-history":false,"x-group":"view","additionalProperties":false,
+      R"J({"type":"object","title":"평면도","x-readonly":true,"x-group":"view","additionalProperties":false,
           "properties":{"on":{"type":"boolean","title":"평면도 켜기"}}})J",
       [this](const Json& a, std::string*) {
         camera_.ortho = a.flag("on", !camera_.ortho);
@@ -169,7 +170,7 @@ void Viewport::register_commands() {
         return r;
       });
   add("view.isolate", "고른 것만 보이고 나머지(도시 포함)를 숨긴다. 다시 부르면 모두 보인다",
-      R"J({"type":"object","title":"고른 것만 보기","x-history":false,"x-group":"view","additionalProperties":false,
+      R"J({"type":"object","title":"고른 것만 보기","x-readonly":true,"x-group":"view","additionalProperties":false,
           "properties":{"on":{"type":"boolean","title":"켜기"}}})J",
       [this](const Json& a, std::string* error) {
         const bool on = a.flag("on", isolated_.empty());
@@ -184,7 +185,7 @@ void Viewport::register_commands() {
       });
   add("view.goto",
       "카메라를 그 자리로 옮긴다. position은 에디터 좌표, world는 월드 좌표, cell은 셀 번호 [cx, cz] (셀 가운데로)",
-      R"J({"type":"object","title":"좌표로 가기","x-history":false,"x-group":"view","additionalProperties":false,
+      R"J({"type":"object","title":"좌표로 가기","x-readonly":true,"x-group":"view","additionalProperties":false,
           "properties":{"position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"에디터 좌표"},
                         "world":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"월드 좌표"},
                         "cell":{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":2,"title":"셀 번호"}}})J",
@@ -233,8 +234,38 @@ void Viewport::register_commands() {
           path = "prism_shot_" + std::to_string(++counter) + "_" + std::to_string(w) + "x" + std::to_string(h) + ".png";
         }
         if (!screenshot(w, h, path, error)) return Json(nullptr);
+        if (std::find(shots_.begin(), shots_.end(), path) == shots_.end()) shots_.push_back(path);
+        if (shots_.size() > 64) shots_.erase(shots_.begin());
         Json r = Json::object();
         r.set("path", path);
+        return r;
+      });
+  add("view.screenshot.get",
+      "view.screenshot으로 남긴 그림을 PNG로 돌려준다 (AI가 화면을 본다). 그림은 다음 프레임에 써지므로 ready가 거짓이면 조금 뒤 다시 부른다. "
+      "path가 없으면 마지막 그림. 이 3D 뷰가 남긴 그림만 읽는다",
+      R"J({"type":"object","title":"화면 그림 받기","x-readonly":true,"x-group":"view","additionalProperties":false,
+          "properties":{"path":{"type":"string","maxLength":500,"title":"파일 이름"}}})J",
+      [this](const Json& a, std::string* error) {
+        const std::string path = a.str("path", shots_.empty() ? std::string() : shots_.back());
+        if (path.empty() || std::find(shots_.begin(), shots_.end(), path) == shots_.end()) {
+          *error = path.empty() ? "아직 view.screenshot으로 남긴 그림이 없음" : "이 3D 뷰가 남긴 그림이 아님: " + path;
+          return Json(nullptr);
+        }
+        Json r = Json::object();
+        r.set("path", path);
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) {
+          r.set("ready", false);
+          return r;
+        }
+        std::string bytes;
+        char buf[65536];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) bytes.append(buf, n);
+        std::fclose(f);
+        r.set("ready", true);
+        r.set("bytes", double(bytes.size()));
+        r.set("mimeType", "image/png");
+        r.set("data", editor::base64_encode(bytes));
         return r;
       });
   add("view.cull",
@@ -352,15 +383,72 @@ void Viewport::register_commands() {
         r.set("id", double(elem_node_));
         return r;
       });
+  add("view.elements.selection",
+      "요소 편집에서 지금 고른 점·선·면: mode(off·vertex·edge·face), id(메시 노드), elements(mesh.edit.elements 번호), center(가운데, 월드 m)",
+      R"J({"type":"object","title":"고른 요소","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [this](const Json&, std::string*) {
+        Json r = Json::object();
+        const bool on = elem_mode_ != ElemMode::Off && elem_sync();
+        r.set("mode", !on ? "off" : elem_mode_ == ElemMode::Vertex ? "vertex" : elem_mode_ == ElemMode::Edge ? "edge" : "face");
+        r.set("id", on ? double(elem_node_) : 0.0);
+        Json els = Json::array();
+        if (on)
+          for (uint32_t e : elem_sel_) els.push(double(e));
+        r.set("count", double(els.arr().size()));
+        r.set("elements", std::move(els));
+        if (on && !elem_sel_.empty()) {
+          const DVec3 c = elem_center();
+          Json v = Json::array();
+          v.push(c.x);
+          v.push(c.y);
+          v.push(c.z);
+          r.set("center", std::move(v));
+        }
+        return r;
+      });
+  add("view.elements.select",
+      "요소 편집에서 점·선·면을 고른다 (사람이 3D 뷰에서 누르는 것과 같다). 요소 편집이 켜져 있어야 한다(view.elements). "
+      "elements는 mesh.edit.elements 번호, mode는 replace(바꾸기)·add(더하기)·remove(빼기)",
+      R"J({"type":"object","title":"요소 고르기","x-history":false,"x-group":"view","additionalProperties":false,"required":["elements"],
+          "properties":{"elements":{"type":"array","items":{"type":"integer","minimum":0},"title":"요소 번호"},
+                        "mode":{"type":"string","enum":["replace","add","remove"],"default":"replace","title":"고르는 법"}}})J",
+      [this](const Json& a, std::string* error) {
+        if (elem_mode_ == ElemMode::Off || !elem_sync()) {
+          *error = "요소 편집이 꺼져 있음. view.elements로 먼저 켬";
+          return Json(nullptr);
+        }
+        const auto& t = elem_->topo;
+        const size_t count = elem_mode_ == ElemMode::Vertex ? t.verts.size() : elem_mode_ == ElemMode::Edge ? t.edges.size() : t.faces.size();
+        std::vector<uint32_t> ids;
+        for (const Json& x : a["elements"].arr()) {
+          const double v = x.as_num();
+          if (v < 0 || v >= double(count)) {
+            *error = "없는 요소 번호: " + std::to_string(int64_t(v)) + " (0~" + std::to_string(count ? count - 1 : 0) + ")";
+            return Json(nullptr);
+          }
+          ids.push_back(uint32_t(v));
+        }
+        const std::string m = a.str("mode", "replace");
+        if (m == "replace") elem_sel_.clear();
+        for (uint32_t e : ids) {
+          if (m == "remove") elem_sel_.erase(e);
+          else elem_sel_.insert(e);
+        }
+        Json r = Json::object();
+        r.set("count", double(elem_sel_.size()));
+        return r;
+      });
   add("view.city", "3D 뷰의 도시 편집 도구를 고른다 (도로 긋기·구역 칠하기·필지 나누기·건물 고르기·도로에 붙이기·지형 붓과 길 깎기). tool이 없으면 지금 도구를 알려 준다",
       R"J({"type":"object","title":"도시 도구","x-history":false,"x-group":"view","additionalProperties":false,
-          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap","terrain"],"title":"도구"}}})J",
+          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap","terrain","road_edit"],"title":"도구"}}})J",
       [this](const Json& a, std::string*) {
         if (a["tool"].is_str()) set_city_tool(city_tool_from(a.str("tool")));
         Json r = Json::object();
         r.set("tool", city_tool_name(city_tool_));
         r.set("draft", double(city_pts_.size()));
         if (!city_pick_.empty()) r.set("building", city_pick_);
+        if (!city_road_pick_.empty()) r.set("road", city_road_pick_);
+        if (city_road_point_ >= 0) r.set("road_point", double(city_road_point_));
         return r;
       });
   add("view.gizmo", "3D 뷰 기즈모를 고른다 (이동·회전·크기). mode가 없으면 지금 기즈모를 알려 준다",

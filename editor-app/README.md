@@ -23,7 +23,9 @@
 | 인스펙터: 엔진 컴포넌트 스키마로 만든 칸(숫자·끌기·벡터·색·선택·글·JSON), 여러 개 고르면 다른 값은 —, 이름, 컴포넌트 붙이기·떼기. 끌기는 되돌리기 한 번 | `src/app/panels/inspector.ts` |
 | 에셋 브라우저: 왼쪽 폴더·오른쪽 타일(메시·프리팹·재질), 찾기·종류·타일 크기, 두 번 눌러 놓기, 폴더로 끌어 옮기기, 재질을 아웃라이너 줄에 놓아 입히기, 3D 뷰에 놓기, F2 이름, Shift+U 쓰는 곳 고르기 | `src/app/panels/assets.ts` |
 | 메뉴(파일·편집·만들기·창), 명령 찾기(Ctrl+K, 입력이 필요한 명령은 스키마 칸), 3D 뷰 밖에서도 엔진 키맵의 Ctrl 단축키(Ctrl+D 복제 등) | `src/app/shell.ts`, `palette.ts`, `main.ts` |
-| 기능 창 12개(광원·그리기, 물리, 애니메이션, 소리, 길 찾기·군중, 도시·지형, 월드 셀, 성능, 셰이더·재질, 플러그인, 레이어, MCP): 위에는 상태 명령 값, 아래에는 그 기능의 명령과 스키마 칸. 창 메뉴에서 연다 | `src/app/panels/features.ts` |
+| 기능 창 14개(광원·그리기, 물리, 애니메이션, 소리, 길 찾기·군중, 도시·지형, 월드 셀, 성능, 셰이더·재질, 플러그인, 레이어, MCP, 편집 도구, 설정·단축키): 위에는 상태 명령 값, 아래에는 그 기능의 명령과 스키마 칸. 창 메뉴에서 연다. MCP 창에는 사람 확인을 켰을 때 기다리는 AI 요청마다 승인·거절 단추 | `src/app/panels/features.ts` |
+| 아웃라이너 오른쪽 클릭 메뉴: 3D 뷰와 같은 `context.commands` 목록, 인자가 필요한 명령은 스키마 칸 | `src/app/panels/context-menu.ts` |
+| 파일 > 모델 가져오기·내보내기: glTF·FBX·OBJ·USD 등을 함께 쓰는 .bin·그림과 같이 골라 `file.import`, 대화 상자로 고른 파일 하나에 `file.export`. 패널에서도 F·T·Shift+H(3D 뷰 보기)가 먹는다 | `src/app/documents.ts`, `src/main/main.ts` |
 | 작업 공간 탭(편집·도시·조명·애니메이션·성능): 공간마다 기능 창을 더한 기본 배치, 배치는 공간마다 따로 남음 | `src/app/dock.ts` |
 | 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 기록·알림(누르면 원인 노드를 고름), 되돌리기 기록 | `src/app/panels/panels.ts` |
 
@@ -62,6 +64,10 @@ claude mcp add prism -- node <저장소>/mcp/server.mjs --token-file ~/.prism/mc
 ```
 
 그다음 에디터를 켜면 툴바에 "MCP 연결됨"이 뜬다. 토큰 파일 자리는 `PRISM_MCP_TOKEN_FILE`, 포트는 `PRISM_MCP_PORT`(기본 7357)로 바꾼다.
+
+AI와 파일: 디스크 파일은 사람이 파일 메뉴(대화 상자)로 고른다. AI는 사람이 연 씬을 `file_save`(경로 없이)로 저장할 수 있고,
+그러면 에디터가 그 운영체제 파일에 바로 쓴다(명령 찾기로 부른 `file.save`도 같다). 경로를 주는 `file_open`·`file_save_as`·
+`file_import`·`file_export`는 이 앱에서 막힌다. 경로가 엔진 안 가상 파일이라 디스크에 남지 않기 때문이다.
 
 ## 검사
 

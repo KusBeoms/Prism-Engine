@@ -3,6 +3,7 @@
 // 모든 바꾸기는 명령(selection.set, node.hide, node.lock, scene.reparent, scene.rename, scene.delete)이다.
 import type {PanelDef} from '../dock.js';
 import {h, panelFrame, subscribe, type PanelContext} from './common.js';
+import {openContextMenu} from './context-menu.js';
 import {flatten, parentMap, rangeIds, visibleRange, withAncestors, type Row, type TreeNode} from './outliner-model.js';
 
 const KIND_MARK: Record<string, string> = {light: '☀', camera: '◉', sound: '♪', decal: '▣', mesh: '■', node: '◇', folder: '▤'};
@@ -131,6 +132,18 @@ export function outlinerPanel(ctx: PanelContext): PanelDef {
       };
       const rowOf = (t: EventTarget | null) => (t as HTMLElement | null)?.closest<HTMLElement>('.pr-vrow');
       body.addEventListener('scroll', draw);
+      // 오른쪽 클릭: 그 줄을 고르고(이미 골랐으면 그대로) 3D 뷰와 같은 명령 메뉴를 연다
+      body.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        const engine = ctx.engine();
+        if (!engine) return;
+        const el = rowOf(e.target);
+        if (el) {
+          const r = rows[Number(el.dataset.index)];
+          if (!selected.has(r.id)) {call('selection.set', {ids: [r.id], mode: 'replace'}); anchor = r.id;}
+        } else call('selection.clear', {});
+        openContextMenu(engine, e.clientX, e.clientY);
+      });
       body.addEventListener('click', (e) => {
         const el = rowOf(e.target);
         if (!el) {if (e.target === body || e.target === spacer) call('selection.clear', {}); return;}

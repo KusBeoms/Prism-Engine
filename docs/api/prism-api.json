@@ -4652,6 +4652,64 @@
       "tool": "mcp_status"
     },
     {
+      "description": "두 자리 사이 거리를 잰다 (3D 뷰 거리 재기 M과 같다). 끝마다 월드 점(from·to) 또는 노드(from_id·to_id)를 준다. 노드는 at이 origin이면 피벗, center면 상자 가운데, bottom이면 바닥 가운데. 거리와 축마다 차이(m)",
+      "group": "view",
+      "history": true,
+      "human_only": false,
+      "name": "measure.distance",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "default": "origin",
+            "enum": [
+              "origin",
+              "center",
+              "bottom"
+            ],
+            "title": "노드의 어느 자리",
+            "type": "string"
+          },
+          "from": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "시작 점 (월드)",
+            "type": "array"
+          },
+          "from_id": {
+            "minimum": 1,
+            "title": "시작 노드",
+            "type": "integer"
+          },
+          "to": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "끝 점 (월드)",
+            "type": "array"
+          },
+          "to_id": {
+            "minimum": 1,
+            "title": "끝 노드",
+            "type": "integer"
+          }
+        },
+        "title": "거리 재기",
+        "type": "object",
+        "x-group": "view",
+        "x-readonly": true
+      },
+      "title": "거리 재기",
+      "tool": "measure_distance"
+    },
+    {
       "description": "같은 셀·같은 재질(색·그림)의 메시를 하나로 합쳐 그리기 횟수를 줄인다. 자식 없는 보이는 메시만, 원래 조각은 mesh.unmerge로 되돌린다. dry_run이면 계획만",
       "group": "mesh",
       "history": true,
@@ -5070,11 +5128,11 @@
     {
       "description": "한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이",
       "group": "nav",
-      "history": false,
+      "history": true,
       "human_only": false,
       "name": "nav.area",
       "plugin": "prism.nav",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {
@@ -5094,7 +5152,7 @@
         "title": "칸 보기",
         "type": "object",
         "x-group": "nav",
-        "x-history": false
+        "x-readonly": true
       },
       "title": "칸 보기",
       "tool": "nav_area"
@@ -5127,18 +5185,18 @@
     {
       "description": "길 찾기 상태: 설정, 범위, 칸 통계, 차로 수, 돌려 보는 중이면 사람·차 수",
       "group": "nav",
-      "history": false,
+      "history": true,
       "human_only": false,
       "name": "nav.info",
       "plugin": "prism.nav",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {},
         "title": "길 찾기 상태",
         "type": "object",
         "x-group": "nav",
-        "x-history": false
+        "x-readonly": true
       },
       "title": "길 찾기 상태",
       "tool": "nav_info"
@@ -5146,11 +5204,11 @@
     {
       "description": "차로 연결 목록 (302): 도시 도로에서 저절로 만든 방향 차로와 손으로 더한 것. key로 끄고 켜고 지운다. near {x, z, radius}로 가까운 것만, limit개까지",
       "group": "nav",
-      "history": false,
+      "history": true,
       "human_only": false,
       "name": "nav.lanes",
       "plugin": "prism.nav",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {
@@ -5181,7 +5239,7 @@
         "title": "차로 보기",
         "type": "object",
         "x-group": "nav",
-        "x-history": false
+        "x-readonly": true
       },
       "title": "차로 보기",
       "tool": "nav_lanes"
@@ -5320,11 +5378,11 @@
     {
       "description": "두 점 사이 걷는 길을 찾는다 (300). 막힌 칸은 피하고 차도는 되도록 피한다 (avoid_road 거짓이면 그냥 지난다). 점은 [x, y, z] 또는 [x, z]. 찾은 길은 꺾이는 점 목록과 길이",
       "group": "nav",
-      "history": false,
+      "history": true,
       "human_only": false,
       "name": "nav.path",
       "plugin": "prism.nav",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {
@@ -5359,7 +5417,7 @@
         "title": "길 찾기",
         "type": "object",
         "x-group": "nav",
-        "x-history": false
+        "x-readonly": true
       },
       "title": "길 찾기",
       "tool": "nav_path"
@@ -5435,11 +5493,11 @@
     {
       "description": "돌려 보는 군중: 사람·차 수, 멈춘 차, 평균 차 속도. agents면 각자 자리(최대 limit)",
       "group": "nav",
-      "history": false,
+      "history": true,
       "human_only": false,
       "name": "nav.sim.info",
       "plugin": "prism.nav",
-      "readonly": false,
+      "readonly": true,
       "schema": {
         "additionalProperties": false,
         "properties": {
@@ -5459,7 +5517,7 @@
         "title": "군중 상태",
         "type": "object",
         "x-group": "nav",
-        "x-history": false
+        "x-readonly": true
       },
       "title": "군중 상태",
       "tool": "nav_sim_info"
@@ -6127,7 +6185,7 @@
       "tool": "play_state"
     },
     {
-      "description": "멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. 플레이어는 입력 없이 선다",
+      "description": "멈춘 플레이를 고정 단계(1/60초)로 frames만큼 넘긴다 (412). 돌던 중이면 먼저 멈춘다. input을 주면 그동안 플레이어를 움직인다(사람의 W·A·S·D·Space·Shift·E·Q와 같다): move는 월드 방향 [x, z] 또는 [x, y, z](길이 1까지), up은 날기에서 위(+1)·아래(-1), jump는 첫 프레임에만 뛴다, run은 달리기. input이 없으면 플레이어는 서 있다",
       "group": "play",
       "history": false,
       "human_only": false,
@@ -6143,6 +6201,39 @@
             "minimum": 1,
             "title": "프레임 수",
             "type": "integer"
+          },
+          "input": {
+            "additionalProperties": false,
+            "properties": {
+              "jump": {
+                "default": false,
+                "title": "뛰기 (첫 프레임)",
+                "type": "boolean"
+              },
+              "move": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 2,
+                "title": "이동 방향 (월드 [x, z] 또는 [x, y, z])",
+                "type": "array"
+              },
+              "run": {
+                "default": false,
+                "title": "달리기",
+                "type": "boolean"
+              },
+              "up": {
+                "default": 0,
+                "maximum": 1,
+                "minimum": -1,
+                "title": "날기 위·아래",
+                "type": "number"
+              }
+            },
+            "title": "플레이어 입력",
+            "type": "object"
           }
         },
         "title": "한 프레임 넘기기",

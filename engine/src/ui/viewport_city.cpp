@@ -14,6 +14,7 @@
 
 #include "prism/city/city_model.hpp"
 #include "prism/ui/viewport.hpp"
+#include "ui_common.hpp"
 
 namespace prism::ui {
 namespace {
@@ -38,6 +39,7 @@ const char* Viewport::city_tool_name(CityTool tool) {
     case CityTool::Building: return "building";
     case CityTool::Snap: return "snap";
     case CityTool::Terrain: return "terrain";
+    case CityTool::RoadEdit: return "road_edit";
     case CityTool::Off: break;
   }
   return "off";
@@ -50,6 +52,7 @@ Viewport::CityTool Viewport::city_tool_from(std::string_view n) {
   if (n == "building") return CityTool::Building;
   if (n == "snap") return CityTool::Snap;
   if (n == "terrain") return CityTool::Terrain;
+  if (n == "road_edit") return CityTool::RoadEdit;
   return CityTool::Off;
 }
 
@@ -63,6 +66,47 @@ void Viewport::set_city_tool(CityTool tool) {
   city_hover_.reset();
   city_hover_building_.clear();
   if (tool != CityTool::Building) city_pick_.clear();
+  city_road_hover_.clear();
+  city_road_hover_point_ = -1;
+  city_road_dragging_ = false;
+  if (tool != CityTool::RoadEdit) {
+    city_road_pick_.clear();
+    city_road_point_ = -1;
+  }
+}
+
+std::vector<DVec3> Viewport::city_road_points(const std::string& road) const {
+  std::vector<DVec3> out;
+  for (const Json& r : uc::items(ed_.city_model().source_json()["roads"]))
+    if (r.str("id") == road)
+      for (const Json& q : uc::items(r["pts"])) {
+        if (!q.is_arr() || q.size() < 2) continue;
+        const double x = q[0].as_num(), z = q[1].as_num();
+        double y = 0;
+        if (ed_.ground_height) {
+          const double g = ed_.ground_height(x, z, 1e4);
+          if (!std::isnan(g)) y = g;
+        }
+        out.push_back({x, y, z});
+      }
+  return out;
+}
+
+std::optional<Viewport::RoadPointHit> Viewport::city_road_point_at(DVec3 p, double radius) const {
+  std::optional<RoadPointHit> best;
+  double best_d = radius;
+  for (const Json& r : uc::items(ed_.city_model().source_json()["roads"])) {
+    const auto& pts = uc::items(r["pts"]);
+    for (size_t i = 0; i < pts.size(); ++i) {
+      if (!pts[i].is_arr() || pts[i].size() < 2) continue;
+      const double d = std::hypot(pts[i][0].as_num() - p.x, pts[i][1].as_num() - p.z);
+      if (d <= best_d) {
+        best_d = d;
+        best = RoadPointHit{r.str("id"), int(i), {pts[i][0].as_num(), p.y, pts[i][1].as_num()}};
+      }
+    }
+  }
+  return best;
 }
 
 bool Viewport::city_run(const char* command, Json args) {
@@ -276,6 +320,54 @@ void Viewport::city_mouse(bool hovered) {
       }
       break;
     }
+    case CityTool::RoadEdit: {
+      const double reach = st.num("city_road_reach", 6);
+      if (city_road_dragging_) {
+        if (city_hover_) {
+          city_road_drag_at_ = *city_hover_;
+          if (snapping()) {
+            const double step = st.num("snap_move", 1.0);
+            city_road_drag_at_.x = xf::snap(city_road_drag_at_.x, step);
+            city_road_drag_at_.z = xf::snap(city_road_drag_at_.z, step);
+          }
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+          city_road_dragging_ = false;
+          const auto pts = city_road_points(city_road_pick_);
+          if (city_road_point_ >= 0 && size_t(city_road_point_) < pts.size() &&
+              std::hypot(city_road_drag_at_.x - pts[size_t(city_road_point_)].x, city_road_drag_at_.z - pts[size_t(city_road_point_)].z) > 0.05) {
+            Json a = Json::object();
+            a.set("road", city_road_pick_);
+            a.set("index", double(city_road_point_));
+            a.set("op", "move");
+            a.set("at", at2(city_road_drag_at_));
+            city_run("city.road.point", std::move(a));
+          }
+        }
+        break;
+      }
+      if (city_hover_) {
+        if (const auto hit = city_road_point_at(*city_hover_, reach)) {
+          city_road_hover_ = hit->road;
+          city_road_hover_point_ = hit->index;
+        } else if (const city::SnapHit h = model.snap(city_hover_->x, city_hover_->z, "any", reach); h.ok) {
+          city_road_hover_ = h.road;
+          city_road_hover_point_ = -1;
+        } else {
+          city_road_hover_.clear();
+          city_road_hover_point_ = -1;
+        }
+      }
+      if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        city_road_pick_ = city_road_hover_;
+        city_road_point_ = city_road_hover_point_;
+        if (city_road_point_ >= 0 && city_hover_) {
+          city_road_dragging_ = true;
+          city_road_drag_at_ = *city_hover_;
+        }
+      }
+      break;
+    }
     case CityTool::Snap: {
       if (city_hover_) city_snap_ = city_snap_at(*city_hover_, st.str("city_snap_mode", "any"), 12);
       if (hovered && city_snap_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
@@ -318,6 +410,35 @@ bool Viewport::city_key(const std::string& key) {
     }
     if (key == "Backspace") {
       if (!city_pts_.empty()) city_pts_.pop_back();
+      return true;
+    }
+  }
+  if (city_tool_ == CityTool::RoadEdit && !city_road_pick_.empty()) {
+    if (key == "Delete" || key == "Backspace") {
+      Json a = Json::object();
+      a.set("road", city_road_pick_);
+      if (city_road_point_ >= 0) {
+        // 점을 고른 채 Delete는 그 점만 뺀다 (점이 둘뿐이면 도로를 지우라고 알린다)
+        a.set("index", double(city_road_point_));
+        a.set("op", "remove");
+        if (city_run("city.road.point", std::move(a))) city_road_point_ = -1;
+      } else if (city_run("city.road.remove", std::move(a))) {
+        city_road_pick_.clear();
+      }
+      return true;
+    }
+    if (key == "I" && city_road_point_ >= 0) {
+      // 고른 점과 다음 점 가운데에 새 점을 끼운다
+      const auto pts = city_road_points(city_road_pick_);
+      const size_t i = size_t(city_road_point_), j = i + 1 < pts.size() ? i + 1 : i - 1;
+      if (pts.size() >= 2 && i < pts.size()) {
+        Json a = Json::object();
+        a.set("road", city_road_pick_);
+        a.set("index", double(std::max(i, j)));
+        a.set("op", "insert");
+        a.set("at", at2((pts[i] + pts[j]) * 0.5));
+        if (city_run("city.road.point", std::move(a))) city_road_point_ = int(std::max(i, j));
+      }
       return true;
     }
   }
@@ -430,6 +551,25 @@ void Viewport::city_draw(ImDrawList* dl) {
         }
       break;
     }
+    case CityTool::RoadEdit: {
+      auto road_line = [&](const std::string& road, ImU32 col, float th, bool dots) {
+        const auto pts = city_road_points(road);
+        for (size_t i = 1; i < pts.size(); ++i) draw_line(dl, pts[i - 1] + DVec3{0, 0.3, 0}, pts[i] + DVec3{0, 0.3, 0}, col, th);
+        if (dots)
+          for (size_t i = 0; i < pts.size(); ++i) {
+            ImVec2 sp;
+            const bool picked = road == city_road_pick_ && int(i) == city_road_point_;
+            if (to_screen(pts[i] + DVec3{0, 0.3, 0}, &sp)) dl->AddCircleFilled(sp, picked ? 6.0f : 4.0f, picked ? kPick : col);
+          }
+      };
+      if (!city_road_hover_.empty() && city_road_hover_ != city_road_pick_) road_line(city_road_hover_, kHover, 1.5f, true);
+      if (!city_road_pick_.empty()) road_line(city_road_pick_, kPick, 2.5f, true);
+      if (city_road_dragging_) {
+        ImVec2 sp;
+        if (to_screen(city_road_drag_at_ + DVec3{0, 0.3, 0}, &sp)) dl->AddCircle(sp, 8.0f, kPick, 0, 2.0f);
+      }
+      break;
+    }
     case CityTool::Snap:
     case CityTool::Off: break;
   }
@@ -449,6 +589,7 @@ void Viewport::city_draw(ImDrawList* dl) {
     case CityTool::Parcels: help = "필지: 도로로 둘러싸인 블록 안을 누른다"; break;
     case CityTool::Building: help = "건물: 눌러 고르기 · 끌어 옮기기 · R 15도 돌리기 · Delete 없애기"; break;
     case CityTool::Snap: help = "붙이기: 도로 가운데·차로·가장자리·보도에 3D 커서를 놓는다"; break;
+    case CityTool::RoadEdit: help = "도로 고치기: 도로를 눌러 고르기 · 점을 끌어 옮기기 · I 점 끼우기 · Delete 점(또는 도로) 지우기 · 단면은 도시 패널"; break;
     case CityTool::Terrain:
       {
         const std::string tm = st.str("terrain_mode", "raise");
@@ -470,7 +611,8 @@ void Viewport::city_draw(ImDrawList* dl) {
 void Viewport::city_toolbar() {
   static const std::pair<CityTool, const char*> kTools[] = {{CityTool::Road, "도로"},     {CityTool::Paint, "칠하기"},
                                                             {CityTool::Parcels, "필지"},  {CityTool::Building, "건물"},
-                                                            {CityTool::Snap, "도로에 붙이기"}, {CityTool::Terrain, "지형"}};
+                                                            {CityTool::Snap, "도로에 붙이기"}, {CityTool::Terrain, "지형"},
+                                                            {CityTool::RoadEdit, "도로 고치기"}};
   ImGui::SeparatorText("도시");
   for (auto& [t, label] : kTools) {
     ImGui::SameLine();
