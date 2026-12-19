@@ -96,6 +96,13 @@ public:
     render_ = std::move(render);
     ++revision_;
   }
+  // 환경(시간대·날씨·바람, 없으면 null = 기본값). 바꾸는 것은 time.*·weather.*·wind.* 명령
+  // (실행 취소는 x-undo의 environment.get/environment.put)이 한다.
+  const Json& environment() const { return environment_; }
+  void raw_set_environment(Json environment) {
+    environment_ = std::move(environment);
+    ++revision_;
+  }
   // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
   uint64_t revision() const { return revision_; }
 
@@ -126,6 +133,7 @@ private:
   Json city_;
   uint64_t city_revision_ = 0;
   Json render_;
+  Json environment_;
   Recorder* recorder_ = nullptr;
   uint64_t revision_ = 0;
 };

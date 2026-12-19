@@ -35,6 +35,7 @@
 #include "prism/editor/nav.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
+#include "prism/gfx/environment.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/math.hpp"
 #include "prism/editor/schema.hpp"
@@ -298,6 +299,25 @@ public:
   const std::vector<GpuPass>& gpu_passes() const { return gpu_passes_; }
   bool gpu_timing() const { return gpu_timing_; }
 
+  // --- 환경: 시간대·날씨·바람 (editor_environment_commands.cpp, 명령 time.*·weather.*·wind.*·environment.*) ---
+  // 씬에 저장한 설정 (씬에 없는 값은 기본값)
+  gfx::EnvironmentSettings environment_settings() const;
+  // 지금 상태: 흐르는 장면 시각과 날씨(바꾸는 중이면 섞는 중, 쌓인 젖음·눈). 씬 설정이 바뀌었으면 먼저 맞춘다.
+  struct EnvironmentRuntime {
+    gfx::TimeOfDay now;
+    gfx::WeatherSim weather;
+    double seconds = 0;  // 흐른 실제 시간 (바람 돌풍 잡음의 시각)
+  };
+  const EnvironmentRuntime& environment();
+  // 앱이 매 프레임 부른다: 시간이 흐르면(running) 장면 시각을 넘기고, 날씨 바뀜과 쌓이는 값을 dt만큼 진행한다
+  void environment_tick(double dt);
+  // 점 p(에디터 좌표)의 날씨: 전체 날씨 위에 날씨 구역(weather_zone 컴포넌트)을 섞는다
+  gfx::WeatherState weather_at(DVec3 p);
+  // 그리기가 쓰는 값: 그리기 설정에 시간대(해 자리·가로등)와 view_eye의 날씨(구름·안개·해 세기)를 덮는다
+  gfx::RenderSettings look_settings();
+  // weather.preset·weather.set이 다음 날씨 바뀜에 쓸 시간(초). 명령 구현만 쓴다
+  double environment_transition_seconds = 0;
+
   // --- 도시 (editor_city_commands.cpp) ---
   // 씬의 도시 원본에서 만든 모델. 씬에 도시가 없으면 예시 도시로 만든다 (보이는 것을 고친다).
   // 원본이 바뀌었을 때만 다시 만든다. scene이 비면 지금 씬.
@@ -426,6 +446,12 @@ private:
   std::string settings_path_;
   std::string template_dir_;
   double (*clock_)() = nullptr;
+  // 환경 (editor_environment_commands.cpp)
+  void environment_sync();
+  EnvironmentRuntime env_;
+  gfx::EnvironmentSettings env_synced_;
+  std::string env_scene_;
+  bool env_init_ = false;
 };
 
 // 명령 하나의 사람용 도움말(마크다운)과 전체 문서. 에디터 도움말과 MCP 도구 문서가 같은 글을 쓴다.

@@ -1,0 +1,361 @@
+#include "prism/gfx/environment.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace prism::gfx {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kDeg = kPi / 180.0;
+
+double wrap360(double a) {
+  a = std::fmod(a, 360.0);
+  return a < 0 ? a + 360.0 : a;
+}
+
+// 그레고리력 날짜 ↔ 1970-01-01부터의 날 수 (Howard Hinnant의 식)
+int64_t days_from_civil(int64_t y, int64_t m, int64_t d) {
+  y -= m <= 2;
+  const int64_t era = (y >= 0 ? y : y - 399) / 400;
+  const int64_t yoe = y - era * 400;
+  const int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + doe - 719468;
+}
+void civil_from_days(int64_t z, int& y, int& m, int& d) {
+  z += 719468;
+  const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  const int64_t doe = z - era * 146097;
+  const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const int64_t mp = (5 * doy + 2) / 153;
+  d = int(doy - (153 * mp + 2) / 5 + 1);
+  m = int(mp < 10 ? mp + 3 : mp - 9);
+  y = int(yoe + era * 400 + (m <= 2));
+}
+
+struct RaDec {
+  double ra = 0, dec = 0;  // 라디안
+};
+
+// 적경·적위 → 지평 좌표 (고도, 나침반 방위: 북 0 동 90), 도
+std::array<double, 2> horizon(RaDec e, double jd, double latitude, double longitude) {
+  const double T = (jd - 2451545.0) / 36525.0;
+  const double gmst =
+      wrap360(280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * T * T - T * T * T / 38710000.0);
+  const double ha = (gmst + longitude) * kDeg - e.ra;
+  const double lat = latitude * kDeg;
+  const double sin_alt = std::sin(lat) * std::sin(e.dec) + std::cos(lat) * std::cos(e.dec) * std::cos(ha);
+  const double alt = std::asin(std::clamp(sin_alt, -1.0, 1.0));
+  // 남에서 서로 잰 방위를 북에서 동으로 바꾼다
+  const double az = std::atan2(std::sin(ha), std::cos(ha) * std::sin(lat) - std::tan(e.dec) * std::cos(lat));
+  return {alt / kDeg, wrap360(az / kDeg + 180.0)};
+}
+
+double obliquity(double T) {
+  const double omega = (125.04 - 1934.136 * T) * kDeg;
+  const double eps0 = 23.0 + (26.0 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60.0) / 60.0;
+  return (eps0 + 0.00256 * std::cos(omega)) * kDeg;
+}
+
+// 해의 겉보기 황경(도)과 적경·적위 (NOAA 식)
+RaDec sun_position(double jd, double& lambda_deg) {
+  const double T = (jd - 2451545.0) / 36525.0;
+  const double L0 = wrap360(280.46646 + T * (36000.76983 + T * 0.0003032));
+  const double M = (357.52911 + T * (35999.05029 - 0.0001537 * T)) * kDeg;
+  const double C = std::sin(M) * (1.914602 - T * (0.004817 + 0.000014 * T)) +
+                   std::sin(2 * M) * (0.019993 - 0.000101 * T) + std::sin(3 * M) * 0.000289;
+  const double omega = (125.04 - 1934.136 * T) * kDeg;
+  lambda_deg = L0 + C - 0.00569 - 0.00478 * std::sin(omega);
+  const double lambda = lambda_deg * kDeg;
+  const double eps = obliquity(T);
+  return {std::atan2(std::cos(eps) * std::sin(lambda), std::cos(lambda)), std::asin(std::sin(eps) * std::sin(lambda))};
+}
+
+// 달의 황경·황위와 적경·적위 (Meeus·Schlyter 저정밀, 1도 안팎)
+RaDec moon_position(double jd, double& lambda_deg) {
+  const double d = jd - 2451545.0;
+  const double T = d / 36525.0;
+  const double L = 218.316 + 13.176396 * d;
+  const double M = (134.963 + 13.064993 * d) * kDeg;
+  const double F = (93.272 + 13.229350 * d) * kDeg;
+  const double D = (297.850 + 12.190749 * d) * kDeg;
+  const double Ms = (357.529 + 0.98560028 * d) * kDeg;
+  double lon = L + 6.289 * std::sin(M) - 1.274 * std::sin(M - 2 * D) + 0.658 * std::sin(2 * D) - 0.186 * std::sin(Ms) -
+               0.059 * std::sin(2 * M - 2 * D) - 0.057 * std::sin(M - 2 * D + Ms) + 0.053 * std::sin(M + 2 * D) +
+               0.046 * std::sin(2 * D - Ms) + 0.041 * std::sin(M - Ms) - 0.035 * std::sin(D) -
+               0.031 * std::sin(M + Ms);
+  const double lat = 5.128 * std::sin(F) - 0.173 * std::sin(F - 2 * D) - 0.055 * std::sin(M - F - 2 * D) -
+                     0.046 * std::sin(M + F - 2 * D) + 0.033 * std::sin(F + 2 * D) + 0.017 * std::sin(2 * M + F);
+  lambda_deg = wrap360(lon);
+  const double lo = lambda_deg * kDeg, la = lat * kDeg, eps = obliquity(T);
+  return {std::atan2(std::sin(lo) * std::cos(eps) - std::tan(la) * std::sin(eps), std::cos(lo)),
+          std::asin(std::sin(la) * std::cos(eps) + std::cos(la) * std::sin(eps) * std::sin(lo))};
+}
+
+double lerp(double a, double b, double t) { return a + (b - a) * t; }
+
+// 가장 짧은 쪽으로 도는 각 섞기
+double lerp_angle(double a, double b, double t) {
+  double d = std::fmod(b - a, 360.0);
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return a + d * t;
+}
+
+// 정수 격자 해시 → 0..1
+double hash01(int64_t x, int64_t y, int64_t z, uint32_t seed) {
+  uint64_t h = uint64_t(x) * 0x8da6b343u ^ uint64_t(y) * 0xd8163841u ^ uint64_t(z) * 0xcb1ab31fu ^
+               uint64_t(seed) * 0x9e3779b97f4a7c15ull;
+  h ^= h >> 33;
+  h *= 0xff51afd7ed558ccdull;
+  h ^= h >> 33;
+  h *= 0xc4ceb9fe1a85ec53ull;
+  h ^= h >> 33;
+  return double(h >> 11) * (1.0 / 9007199254740992.0);
+}
+
+// 값 잡음 −1..1 (세 겹 부드럽게 섞기)
+double value_noise(double x, double y, double z, uint32_t seed) {
+  const double fx = std::floor(x), fy = std::floor(y), fz = std::floor(z);
+  const int64_t ix = int64_t(fx), iy = int64_t(fy), iz = int64_t(fz);
+  auto s = [](double t) { return t * t * (3 - 2 * t); };
+  const double tx = s(x - fx), ty = s(y - fy), tz = s(z - fz);
+  double c[2][2][2];
+  for (int i = 0; i < 2; ++i)
+    for (int j = 0; j < 2; ++j)
+      for (int k = 0; k < 2; ++k) c[i][j][k] = hash01(ix + i, iy + j, iz + k, seed);
+  const double x00 = lerp(c[0][0][0], c[1][0][0], tx), x10 = lerp(c[0][1][0], c[1][1][0], tx);
+  const double x01 = lerp(c[0][0][1], c[1][0][1], tx), x11 = lerp(c[0][1][1], c[1][1][1], tx);
+  return lerp(lerp(x00, x10, ty), lerp(x01, x11, ty), tz) * 2 - 1;
+}
+
+struct Preset {
+  std::string_view name;
+  WeatherState w;
+};
+
+WeatherState make(double cover, CloudType type, double precip, PrecipKind kind, double temp, double humidity,
+                  double fog, double wind, double gust, double lightning = 0, double dust = 0) {
+  WeatherState w;
+  w.cloud_cover = cover;
+  w.cloud_type = type;
+  w.precipitation = precip;
+  w.precip_kind = kind;
+  w.temperature = temp;
+  w.humidity = humidity;
+  w.fog = fog;
+  w.wind_speed = wind;
+  w.gust = gust;
+  w.lightning_rate = lightning;
+  w.dust = dust;
+  return w;
+}
+
+const std::vector<Preset>& presets() {
+  using C = CloudType;
+  using P = PrecipKind;
+  static const std::vector<Preset> p = {
+      {"clear", make(0.05, C::Cumulus, 0, P::Rain, 22, 0.35, 0, 3, 0.2)},
+      {"partly_cloudy", make(0.35, C::Cumulus, 0, P::Rain, 20, 0.45, 0, 4, 0.3)},
+      {"overcast", make(0.9, C::Stratocumulus, 0, P::Rain, 15, 0.7, 0.05, 5, 0.3)},
+      {"fog", make(0.7, C::Stratus, 0, P::Rain, 10, 0.95, 0.8, 1, 0.1)},
+      {"drizzle", make(0.95, C::Stratus, 0.2, P::Rain, 12, 0.9, 0.2, 3, 0.2)},
+      {"rain", make(0.95, C::Stratocumulus, 0.6, P::Rain, 14, 0.9, 0.15, 6, 0.4)},
+      {"shower", make(0.7, C::Cumulonimbus, 0.8, P::Rain, 20, 0.8, 0.05, 7, 0.5)},
+      {"thunderstorm", make(1.0, C::Cumulonimbus, 1.0, P::Rain, 22, 0.9, 0.1, 12, 0.7, 6)},
+      {"snow", make(0.95, C::Stratus, 0.6, P::Snow, -3, 0.85, 0.15, 3, 0.2)},
+      {"blizzard", make(1.0, C::Stratus, 1.0, P::Snow, -10, 0.8, 0.5, 18, 0.8)},
+      {"sandstorm", make(0.2, C::Cirrus, 0, P::Rain, 32, 0.1, 0, 15, 0.7, 0, 0.9)},
+  };
+  return p;
+}
+
+}  // namespace
+
+double julian_day(int year, int month, int day, double hour_utc) {
+  // 날 수로 바꾸면 날짜 넘김과 음수 시각이 한 식으로 된다 (1970-01-01 0시 = JD 2440587.5)
+  return 2440587.5 + double(days_from_civil(year, month, day)) + hour_utc / 24.0;
+}
+
+SkyBodies sky_bodies(const TimeOfDay& t) {
+  SkyBodies b;
+  b.julian_day = julian_day(t.year, t.month, t.day, t.hour - t.utc_offset);
+  double sun_lambda = 0, moon_lambda = 0;
+  const RaDec sun = sun_position(b.julian_day, sun_lambda);
+  const RaDec moon = moon_position(b.julian_day, moon_lambda);
+  const auto sh = horizon(sun, b.julian_day, t.latitude, t.longitude);
+  const auto mh = horizon(moon, b.julian_day, t.latitude, t.longitude);
+  b.sun_elevation = sh[0];
+  b.sun_azimuth = wrap360(t.north_azimuth + sh[1]);
+  b.moon_elevation = mh[0];
+  b.moon_azimuth = wrap360(t.north_azimuth + mh[1]);
+  const double elong = wrap360(moon_lambda - sun_lambda);
+  b.moon_phase = elong / 360.0;
+  b.moon_illumination = (1 - std::cos(elong * kDeg)) / 2;
+  return b;
+}
+
+TimeOfDay advance(const TimeOfDay& t, double hours) {
+  TimeOfDay r = t;
+  const double total = t.hour + hours;
+  const double days = std::floor(total / 24.0);
+  r.hour = total - days * 24.0;
+  if (r.hour >= 24.0) r.hour = 0;  // 부동소수 끝
+  civil_from_days(days_from_civil(t.year, t.month, t.day) + int64_t(days), r.year, r.month, r.day);
+  return r;
+}
+
+std::vector<std::string_view> weather_preset_names() {
+  std::vector<std::string_view> out;
+  for (const Preset& p : presets()) out.push_back(p.name);
+  return out;
+}
+
+bool weather_preset(std::string_view name, WeatherState& out) {
+  for (const Preset& p : presets())
+    if (p.name == name) {
+      out = p.w;
+      return true;
+    }
+  return false;
+}
+
+WeatherState mix(const WeatherState& a, const WeatherState& b, double t) {
+  t = std::clamp(t, 0.0, 1.0);
+  WeatherState r;
+  r.cloud_cover = lerp(a.cloud_cover, b.cloud_cover, t);
+  r.cloud_type = t < 0.5 ? a.cloud_type : b.cloud_type;
+  r.precipitation = lerp(a.precipitation, b.precipitation, t);
+  r.precip_kind = t < 0.5 ? a.precip_kind : b.precip_kind;
+  r.wetness = lerp(a.wetness, b.wetness, t);
+  r.puddles = lerp(a.puddles, b.puddles, t);
+  r.snow_cover = lerp(a.snow_cover, b.snow_cover, t);
+  r.temperature = lerp(a.temperature, b.temperature, t);
+  r.humidity = lerp(a.humidity, b.humidity, t);
+  r.fog = lerp(a.fog, b.fog, t);
+  r.wind_direction = wrap360(lerp_angle(a.wind_direction, b.wind_direction, t));
+  r.wind_speed = lerp(a.wind_speed, b.wind_speed, t);
+  r.gust = lerp(a.gust, b.gust, t);
+  r.lightning_rate = lerp(a.lightning_rate, b.lightning_rate, t);
+  r.dust = lerp(a.dust, b.dust, t);
+  return r;
+}
+
+void WeatherSim::change_to(const WeatherState& target, double secs) {
+  to = target;
+  if (secs <= 0) {
+    const WeatherState keep = current;
+    current = target;
+    current.wetness = keep.wetness;
+    current.puddles = keep.puddles;
+    current.snow_cover = keep.snow_cover;
+    from = current;
+    progress = 1;
+    seconds = 0;
+    return;
+  }
+  from = current;
+  progress = 0;
+  seconds = secs;
+}
+
+void WeatherSim::step(double dt, double scene_hours, const Accumulation& acc) {
+  if (progress < 1) {
+    progress = seconds > 0 ? std::min(1.0, progress + std::max(0.0, dt) / seconds) : 1.0;
+    const WeatherState keep = current;
+    current = mix(from, to, progress);
+    current.wetness = keep.wetness;
+    current.puddles = keep.puddles;
+    current.snow_cover = keep.snow_cover;
+  }
+  const double h = std::max(0.0, scene_hours);
+  if (h <= 0) return;
+  WeatherState& w = current;
+  const double p = std::clamp(w.precipitation, 0.0, 1.0);
+  const double rain = w.precip_kind == PrecipKind::Rain ? p : w.precip_kind == PrecipKind::Sleet ? p * 0.5 : 0.0;
+  const double snow = w.precip_kind == PrecipKind::Snow ? p : w.precip_kind == PrecipKind::Sleet ? p * 0.5 : 0.0;
+  // 마르는 빠르기: 따뜻하고 바람 불고 건조할수록 빠르다
+  const double dry = (1 + std::max(0.0, w.temperature) / 20.0 + w.wind_speed / 10.0) * (1 - 0.5 * w.humidity);
+  if (rain > 0.01)
+    w.wetness += rain * acc.wet_per_hour * h;
+  else
+    w.wetness -= acc.dry_per_hour * dry * h;
+  if (rain > 0.2)
+    w.puddles += (rain - 0.2) / 0.8 * acc.puddle_per_hour * h;
+  else
+    w.puddles -= acc.puddle_dry_per_hour * dry * h;
+  if (snow > 0.01 && w.temperature <= 1) w.snow_cover += snow * acc.snow_per_hour * h;
+  if (w.temperature > 0 && w.snow_cover > 0) {
+    const double melt = std::min(w.snow_cover, acc.melt_per_hour * (w.temperature / 10.0) * h);
+    w.snow_cover -= melt;
+    w.wetness += melt;  // 녹은 눈은 땅을 적신다
+  }
+  w.wetness = std::clamp(w.wetness, 0.0, 1.0);
+  w.puddles = std::clamp(std::min(w.puddles, w.wetness), 0.0, 1.0);  // 웅덩이는 젖은 땅에만
+  w.snow_cover = std::clamp(w.snow_cover, 0.0, 1.0);
+}
+
+std::array<double, 3> wind_at(const WeatherState& w, std::array<double, 3> p, double t, uint32_t seed) {
+  const double az = w.wind_direction * kDeg;
+  const double dx = std::sin(az), dz = std::cos(az);
+  const double speed = std::max(0.0, w.wind_speed);
+  // 바람을 따라 흘러가는 좌표: 돌풍 덩어리가 바람과 같이 움직인다
+  const double along = p[0] * dx + p[2] * dz - speed * t;
+  const double across = -p[0] * dz + p[2] * dx;
+  constexpr double kScale = 1.0 / 30.0;  // 돌풍 덩어리 크기 30 m 남짓
+  const double n1 = value_noise(along * kScale, across * kScale, p[1] * kScale, seed) * 0.65 +
+                    value_noise(along * kScale * 2.3, across * kScale * 2.3, p[1] * kScale * 2.3, seed + 1) * 0.35;
+  const double n2 = value_noise(along * kScale * 0.7 + 17.3, across * kScale * 0.7, t * 0.05, seed + 2);
+  const double g = std::clamp(w.gust, 0.0, 1.0);
+  const double s = speed * std::max(0.0, 1 + g * n1);
+  const double turn = g * 0.35 * n2;  // 돌풍마다 방향이 조금 흔들린다 (라디안)
+  const double c = std::cos(turn), sn = std::sin(turn);
+  const double vx = dx * c + dz * sn, vz = -dx * sn + dz * c;
+  return {vx * s, g * speed * 0.08 * n2, vz * s};
+}
+
+RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSettings& env, const TimeOfDay& now,
+                                 const WeatherState& w) {
+  RenderSettings r = look;
+  if (env.clock) {
+    const SkyBodies b = sky_bodies(now);
+    r.sun_elevation = std::clamp(b.sun_elevation, -90.0, 90.0);
+    r.sun_azimuth = b.sun_azimuth;
+    if (env.auto_street_lights && b.sun_elevation < 2) r.street_lights = true;
+  }
+  if (env.weather) {
+    const double cover = std::clamp(w.cloud_cover, 0.0, 1.0);
+    const double p = std::clamp(w.precipitation, 0.0, 1.0);
+    r.clouds = cover > 0.01;
+    r.cloud_cover = cover;
+    r.cloud_density = std::clamp(0.55 + 0.25 * cover + 0.2 * p, 0.0, 1.0);
+    r.cloud_speed = std::clamp(w.wind_speed * 2.0, 0.0, 200.0);  // 구름 높이의 바람은 땅보다 빠르다
+    r.cloud_wind = w.wind_direction;
+    // 비·눈·안개·먼지는 공기를 뿌옇게 한다 (1/km)
+    const double snowy = w.precip_kind == PrecipKind::Rain ? 0.0 : 1.0;
+    const double extra_distance = w.fog * 8 + p * (1.5 + 2.5 * snowy) + w.dust * 15;
+    const double extra_height = w.fog * 20 + w.dust * 10;
+    if (extra_distance + extra_height > 1e-4) {
+      if (!r.fog) {
+        r.fog = true;
+        r.fog_distance_density = 0;
+        r.fog_height_density = 0;
+      }
+      r.fog_distance_density += extra_distance;
+      r.fog_height_density += extra_height;
+      if (w.dust > 0.01) {
+        const double k = std::clamp(w.dust, 0.0, 1.0);
+        const std::array<double, 3> sand{0.8, 0.65, 0.45};
+        for (size_t i = 0; i < 3; ++i) r.fog_color[i] = lerp(r.fog_color[i], sand[i], k);
+      }
+    }
+    // 흐릴수록 해 직사광이 줄고, 하늘빛도 조금 준다 (볼륨 구름 단계에서 구름 그림자·환경광이 대신한다)
+    r.sun_intensity *= std::clamp(1 - 0.88 * cover * cover * cover - 0.1 * p, 0.06, 1.0);
+    r.env_intensity *= std::clamp(1 - 0.35 * cover * cover - 0.1 * p, 0.5, 1.0);
+  }
+  return r;
+}
+
+}  // namespace prism::gfx
