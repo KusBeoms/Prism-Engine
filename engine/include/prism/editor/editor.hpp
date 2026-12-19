@@ -355,6 +355,14 @@ public:
   // 공간 음향: 필요하면 상자를 다시 모으고(0.5초에 한 번까지), 듣는 자리를 살펴(초당 10번) 잔향·반사·벽 너머를 넣는다
   void audio_space_tick(bool force);
   const audio::Space& audio_space() const { return *space_; }
+  // 비·바람 바탕 소리의 날씨 고리 (소리 개편 4단계): 자연현상(날씨)이 매 프레임 듣는 자리 날씨를 넣는다.
+  // 씬 소리 설정의 ambience.follow_weather가 켜져 있으면(기본) 바탕 소리가 이 값을 따른다
+  void set_weather_sound(const audio::WeatherSound& w) {
+    weather_sound_ = w;
+    weather_sound_set_ = true;
+  }
+  void clear_weather_sound() { weather_sound_set_ = false; }
+  bool weather_sound_active() const { return weather_sound_set_; }
 
   // --- 길 찾기·차로·군중 (nav.hpp, 명령 nav.*). 3D 뷰가 매 프레임 nav_tick으로 미리보기를 돌린다 ---
   nav::Runtime& nav() { return *nav_; }
@@ -454,6 +462,14 @@ private:
   double space_built_at_ = -1e9, space_probed_at_ = -1e9;
   DVec3 space_probed_eye_{1e30, 1e30, 1e30};
   bool space_built_ = false;
+  audio::WeatherSound weather_sound_;
+  bool weather_sound_set_ = false;
+  // audio_tick이 씬이 바뀌었을 때만 다시 읽는 소리 설정
+  std::string audio_cfg_scene_;
+  uint64_t audio_cfg_rev_ = ~0ull;
+  audio::WeatherSound amb_manual_;
+  bool amb_follow_ = true, amb_water_ = false;
+  float amb_gain_ = 1, amb_hardness_ = 0.5f;
   std::unique_ptr<nav::Runtime> nav_ = std::make_unique<nav::Runtime>();
   Json settings_;
   std::string settings_path_;

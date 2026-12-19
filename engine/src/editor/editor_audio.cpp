@@ -52,20 +52,62 @@ static audio::SpaceSettings space_settings_of(const Json& audio_json) {
   return s;
 }
 
+struct AmbienceSettings {
+  bool follow_weather = true;
+  audio::WeatherSound manual;
+  float gain = 1;
+};
+static AmbienceSettings ambience_settings_of(const Json& audio_json) {
+  AmbienceSettings s;
+  const Json& j = audio_json["ambience"];
+  if (!j.is_obj()) return s;
+  s.follow_weather = j.flag("follow_weather", s.follow_weather);
+  s.manual.rain = float(std::clamp(j.num("rain", 0), 0.0, 1.0));
+  s.manual.snow = float(std::clamp(j.num("snow", 0), 0.0, 1.0));
+  s.manual.wind = float(std::clamp(j.num("wind", 0), 0.0, 60.0));
+  s.manual.gust = float(std::clamp(j.num("gust", 0.3), 0.0, 1.0));
+  s.manual.thunder = float(std::clamp(j.num("thunder", 0), 0.0, 60.0));
+  s.manual.wet = float(std::clamp(j.num("wet", 0), 0.0, 1.0));
+  s.gain = float(std::clamp(j.num("gain", 1), 0.0, 4.0));
+  return s;
+}
+
 static double seconds_now() {
   return double(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()) * 1e-6;
 }
 
 void Editor::audio_tick() {
-  const Json& au = scene().audio();
-  audio_->set_contact_settings(contact_settings_of(au));
-  audio_->set_space_settings(space_settings_of(au));
+  // 씬 소리 설정은 씬이 바뀌었을 때만 다시 읽는다 (매 프레임 JSON·문자열 조회 없음)
+  if (audio_cfg_scene_ != active_scene() || audio_cfg_rev_ != scene().revision()) {
+    const Json& au = scene().audio();
+    audio_cfg_scene_ = active_scene();
+    audio_cfg_rev_ = scene().revision();
+    audio_->set_contact_settings(contact_settings_of(au));
+    audio_->set_space_settings(space_settings_of(au));
+    const AmbienceSettings as = ambience_settings_of(au);
+    amb_manual_ = as.manual;
+    amb_follow_ = as.follow_weather;
+    amb_gain_ = as.gain;
+    const std::string ground = contact_settings_of(au).ground;
+    amb_hardness_ = float(acoustics::preset_values(ground).hardness);
+    amb_water_ = ground == "water";
+  }
   audio::Listener l;
   l.pos = view_eye;
   l.right = xf::length(view_right) > 1e-9 ? view_right * (1.0 / xf::length(view_right)) : DVec3{1, 0, 0};
   l.forward = xf::length(view_forward) > 1e-9 ? view_forward * (1.0 / xf::length(view_forward)) : DVec3{0, 0, -1};
   audio_->update(scene(), l);
   audio_space_tick(false);
+  // 비·바람 바탕 소리: 날씨(있으면)나 손으로 준 값, 하늘이 열린 몫·지붕은 공간 살피기에서
+  const audio::Environment env = audio_->environment();
+  audio::Ambience a;
+  a.w = amb_follow_ && weather_sound_set_ ? weather_sound_ : amb_manual_;
+  a.gain = amb_gain_;
+  a.sky = env.sky;
+  a.roof = env.roof;
+  a.hardness = amb_hardness_;
+  a.water = amb_water_;
+  audio_->set_ambience(a);
 }
 
 void Editor::audio_space_tick(bool force) {
@@ -133,8 +175,13 @@ void Editor::play_contact_sounds() {
   PlayData& pd = *play_data_;
   Scene* sc = scene(play_info_.scene);
   if (!sc) return;
-  const audio::ContactSettings cs = contact_settings_of(sc->audio());
-  audio_->set_contact_settings(cs);
+  // 설정은 플레이 씬이 바뀌었을 때만 다시 읽는다 (물리 걸음마다 JSON을 읽지 않는다)
+  if (pd.contact_cfg_rev != sc->revision()) {
+    pd.contact_cfg = contact_settings_of(sc->audio());
+    pd.contact_cfg_rev = sc->revision();
+    audio_->set_contact_settings(pd.contact_cfg);
+  }
+  const audio::ContactSettings& cs = pd.contact_cfg;
   if (!cs.enabled) return;
   phys::World& w = pd.world;
   // 몸체마다 소리 재질 (월드를 다시 만들었거나 재질이 바뀌었을 때만)
@@ -257,6 +304,36 @@ void Editor::play_contact_sounds() {
     } else {
       ++it;
     }
+}
+
+// 바탕 소리 상태 (audio.ambience.set·info가 돌려준다)
+static Json ambience_json(Editor& E) {
+  const audio::Ambience a = E.audio().ambience();
+  const AmbienceSettings s = ambience_settings_of(E.scene().audio());
+  Json r = Json::object();
+  r.set("source", s.follow_weather && E.weather_sound_active() ? "weather" : "manual");
+  r.set("rain", r3(a.w.rain));
+  r.set("snow", r3(a.w.snow));
+  r.set("wind", r3(a.w.wind));
+  r.set("gust", r3(a.w.gust));
+  r.set("thunder", r3(a.w.thunder));
+  r.set("wet", r3(a.w.wet));
+  r.set("sky", r3(a.sky));
+  Json roof = Json::array();
+  for (float x : a.roof) roof.push(r3(double(x)));
+  r.set("roof", std::move(roof));
+  r.set("hardness", r3(a.hardness));
+  Json st = Json::object();
+  st.set("follow_weather", s.follow_weather);
+  st.set("rain", r3(s.manual.rain));
+  st.set("snow", r3(s.manual.snow));
+  st.set("wind", r3(s.manual.wind));
+  st.set("gust", r3(s.manual.gust));
+  st.set("thunder", r3(s.manual.thunder));
+  st.set("wet", r3(s.manual.wet));
+  st.set("gain", r3(s.gain));
+  r.set("settings", std::move(st));
+  return r;
 }
 
 void Editor::Impl::register_audio_commands() {
@@ -624,6 +701,44 @@ void Editor::Impl::register_audio_commands() {
         }
         r.set("recent", std::move(rec));
         return ok(std::move(r));
+      },
+      kPlugin);
+
+  // ---------------- 비·바람 바탕 소리 (4단계) ----------------
+  def("audio.ambience.set",
+      "비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 "
+      "손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. "
+      "지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다",
+      R"J({"type":"object","title":"비·바람 소리 설정","x-group":"audio","x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
+          "follow_weather":{"type":"boolean","default":true,"title":"날씨 따르기"},
+          "rain":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"비 (0..1)"},
+          "snow":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"눈 (0..1)"},
+          "wind":{"type":"number","minimum":0,"maximum":60,"default":0,"title":"바람 (m/s)"},
+          "gust":{"type":"number","minimum":0,"maximum":1,"default":0.3,"title":"돌풍 (0..1)"},
+          "thunder":{"type":"number","minimum":0,"maximum":60,"default":0,"title":"천둥 (1분 번개 수)"},
+          "wet":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"땅 젖음 (0..1)"},
+          "gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"바탕 소리 크기"}}})J",
+      [&E](const Json& a) -> Out {
+        Json au = E.scene().audio().is_obj() ? E.scene().audio() : Json::object();
+        Json c = au["ambience"].is_obj() ? au["ambience"] : Json::object();
+        for (const auto& [k, v] : a.obj()) c.set(k, v);
+        au.set("ambience", std::move(c));
+        E.scene().raw_set_audio(std::move(au));
+        E.set_label("비·바람 소리 설정");
+        E.audio_tick();
+        return ok(ambience_json(E));
+      },
+      kPlugin);
+  def("audio.ambience.info",
+      "지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), "
+      "지붕 너머 남는 몫(세 대역), 땅 단단함, 설정",
+      R"J({"type":"object","title":"지금 바탕 소리","x-readonly":true,"x-group":"audio","additionalProperties":false,"properties":{},
+          "x-result":{"type":"object","properties":{"source":{"type":"string","enum":["weather","manual"]},"rain":{"type":"number"},"snow":{"type":"number"},
+            "wind":{"type":"number"},"gust":{"type":"number"},"thunder":{"type":"number"},"wet":{"type":"number"},"sky":{"type":"number"},
+            "roof":{"type":"array","items":{"type":"number"}},"hardness":{"type":"number"},"settings":{"type":"object"}}}})J",
+      [&E](const Json&) -> Out {
+        E.audio_tick();
+        return ok(ambience_json(E));
       },
       kPlugin);
 

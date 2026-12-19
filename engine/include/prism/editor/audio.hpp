@@ -136,6 +136,28 @@ struct Environment {
   };
   std::array<Reflection, 6> refl{};
   int refl_count = 0;
+  float sky = 1;           // 위쪽 광선이 하늘로 빠지는 몫 (지붕 밑이면 0, 비 소리)
+  Bands3 roof{1, 1, 1};    // 지붕이 있으면 그 너머로 남는 몫 (투과 손실)
+};
+
+// ---- 비·바람 바탕 소리 (소리 개편 4단계) ----
+// 날씨가 매 프레임 넣는 값 (자연현상 쪽 Editor::set_weather_sound). 날씨를 따르면 바탕 소리가 이 값을 쓴다
+struct WeatherSound {
+  float rain = 0;     // 비 세기 0..1 (진눈깨비는 비와 눈을 나눠 넣는다)
+  float snow = 0;     // 눈 세기 0..1 (떨어지는 소리는 거의 없고 바람 소리를 먹는다)
+  float wind = 0;     // 바람 빠르기 m/s
+  float gust = 0.3f;  // 돌풍 세기 0..1
+  float thunder = 0;  // 1분에 번개 수
+  float wet = 0;      // 땅이 젖은 정도 0..1 (빗방울이 물 튀는 소리)
+};
+// 오디오 스레드가 쓰는 바탕 소리 값 (본 스레드가 날씨·설정·공간 살피기로 만든다)
+struct Ambience {
+  WeatherSound w;
+  float gain = 1;
+  float sky = 1;              // 듣는 자리 위가 열린 몫
+  Bands3 roof{1, 1, 1};       // 지붕 너머 남는 몫
+  float hardness = 0.5f;      // 땅 재질 단단함 (빗방울 소리 밝기)
+  bool water = false;         // 땅이 물이면 빗방울이 거품 소리
 };
 
 struct VoiceInfo {
@@ -173,6 +195,9 @@ class Mixer {
   void set_environment(const Environment& e);
   Environment environment() const;
   void set_occlusion(NodeId id, const Bands3& gains);
+  // 비·바람 바탕 소리 (4단계): 본 스레드가 넣고 오디오 스레드가 만든다. 모두 0이면 아무것도 하지 않는다
+  void set_ambience(const Ambience& a);
+  Ambience ambience() const;
   Listener listener() const;
   // 앱이 장치를 열면 알린다 (패널이 "소리 장치 없음"을 보인다)
   void set_device(bool open, int rate);

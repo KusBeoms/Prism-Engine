@@ -1307,6 +1307,147 @@
       "tool": "asset_usages"
     },
     {
+      "description": "지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 설정",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.ambience.info",
+      "plugin": "prism.audio",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "지금 바탕 소리",
+        "type": "object",
+        "x-group": "audio",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "gust": {
+              "type": "number"
+            },
+            "hardness": {
+              "type": "number"
+            },
+            "rain": {
+              "type": "number"
+            },
+            "roof": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "settings": {
+              "type": "object"
+            },
+            "sky": {
+              "type": "number"
+            },
+            "snow": {
+              "type": "number"
+            },
+            "source": {
+              "enum": [
+                "weather",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "thunder": {
+              "type": "number"
+            },
+            "wet": {
+              "type": "number"
+            },
+            "wind": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "지금 바탕 소리",
+      "tool": "audio_ambience_info"
+    },
+    {
+      "description": "비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다",
+      "group": "audio",
+      "history": true,
+      "human_only": false,
+      "name": "audio.ambience.set",
+      "plugin": "prism.audio",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "follow_weather": {
+            "default": true,
+            "title": "날씨 따르기",
+            "type": "boolean"
+          },
+          "gain": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 0,
+            "title": "바탕 소리 크기",
+            "type": "number"
+          },
+          "gust": {
+            "default": 0.3,
+            "maximum": 1,
+            "minimum": 0,
+            "title": "돌풍 (0..1)",
+            "type": "number"
+          },
+          "rain": {
+            "default": 0,
+            "maximum": 1,
+            "minimum": 0,
+            "title": "비 (0..1)",
+            "type": "number"
+          },
+          "snow": {
+            "default": 0,
+            "maximum": 1,
+            "minimum": 0,
+            "title": "눈 (0..1)",
+            "type": "number"
+          },
+          "thunder": {
+            "default": 0,
+            "maximum": 60,
+            "minimum": 0,
+            "title": "천둥 (1분 번개 수)",
+            "type": "number"
+          },
+          "wet": {
+            "default": 0,
+            "maximum": 1,
+            "minimum": 0,
+            "title": "땅 젖음 (0..1)",
+            "type": "number"
+          },
+          "wind": {
+            "default": 0,
+            "maximum": 60,
+            "minimum": 0,
+            "title": "바람 (m/s)",
+            "type": "number"
+          }
+        },
+        "title": "비·바람 소리 설정",
+        "type": "object",
+        "x-group": "audio",
+        "x-undo": {
+          "read": "audio.get",
+          "write": "audio.put"
+        }
+      },
+      "title": "비·바람 소리 설정",
+      "tool": "audio_ambience_set"
+    },
+    {
       "description": "소리 파일(.wav)이나 내장 소리(tone:440·noise·hum·chime)를 읽어 본다: 길이·표본율·채널",
       "group": "audio",
       "history": true,

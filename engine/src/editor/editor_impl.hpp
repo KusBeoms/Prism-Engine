@@ -174,6 +174,8 @@ struct Editor::PlayData {
   BodySound ground_sound;
   std::string ground_preset;
   uint64_t sounds_rev = ~0ull;  // 재질 창고 revision
+  audio::ContactSettings contact_cfg;  // 플레이 씬 소리 설정 (씬 revision이 바뀔 때만 다시 읽는다)
+  uint64_t contact_cfg_rev = ~0ull;
   struct PairAgg {
     uint64_t key = 0;
     int a = -1, b = -1;
