@@ -10,13 +10,34 @@ export interface PanelDef {
   create(): {element: HTMLElement; dispose?(): void};
 }
 
-/** 배치 형식 판. 기본 배치나 창 이름이 바뀌면 올려서 예전 배치를 버린다. */
-export const LAYOUT_VERSION = 1;
+/** 배치 형식 판. 기본 배치나 창 이름이 바뀌면 올려서 예전 배치를 버린다. 2: 작업 공간마다 배치 */
+export const LAYOUT_VERSION = 2;
 
 export interface SavedLayout {
   version: number;
-  dock: unknown;
+  /** 지금 작업 공간 */
+  active: string;
+  /** 작업 공간 이름 → dockview 배치 */
+  workspaces: Record<string, unknown>;
 }
+
+/** 작업 공간: 툴바 아래 탭. 기본 배치에 그 일의 기능 창을 더한다(인스펙터 옆 탭이나 아래 독 탭) */
+export interface WorkspaceDef {
+  id: string;
+  title: string;
+  /** 인스펙터 묶음에 탭으로 더할 창(앞 것이 보임) */
+  right?: string[];
+  /** 아래 독에 탭으로 더할 창(앞 것이 보임) */
+  bottom?: string[];
+}
+
+export const WORKSPACES: WorkspaceDef[] = [
+  {id: 'edit', title: '편집'},
+  {id: 'city', title: '도시', right: ['f-city', 'f-world']},
+  {id: 'light', title: '조명', right: ['f-light', 'f-material']},
+  {id: 'anim', title: '애니메이션', bottom: ['f-anim', 'f-audio']},
+  {id: 'perf', title: '성능', right: ['f-perf', 'f-mcp']},
+];
 
 /** 기본 배치: 사진 3(Unity 2022.3)에서 잰 비율. 왼쪽 23%, 오른쪽 28%(위에서 아래까지), 아래 26%(왼쪽+가운데 밑) */
 export const DEFAULT_RATIO = {left: 0.23, right: 0.28, bottom: 0.26};
@@ -29,7 +50,8 @@ export function defaultSizes(width: number, height: number) {
   };
 }
 
-export function applyDefaultLayout(api: DockviewApi, width: number, height: number): void {
+export function applyDefaultLayout(api: DockviewApi, width: number, height: number, ws: WorkspaceDef = WORKSPACES[0],
+  titles: Map<string, string> = new Map()): void {
   api.clear();
   api.layout(width, height, true);
   const s = defaultSizes(width, height);
@@ -47,12 +69,22 @@ export function applyDefaultLayout(api: DockviewApi, width: number, height: numb
   api.getPanel('inspector')?.group.api.setSize({width: s.right});
   api.getPanel('outliner')?.group.api.setSize({width: s.left});
   api.getPanel('project')?.group.api.setSize({height: s.bottom});
+  const add = (ids: string[] | undefined, ref: string) => ids?.forEach((id, i) => {
+    if (!titles.has(id)) return;
+    api.addPanel({id, component: id, title: titles.get(id)!, position: {referencePanel: ref, direction: 'within'}, inactive: i > 0});
+  });
+  add(ws.right, 'inspector');
+  add(ws.bottom, 'project');
   api.getPanel('scene')?.api.setActive();
 }
 
 export interface Dock {
   api: DockviewApi;
   resetLayout(): void;
+  /** 지금 작업 공간 */
+  workspace(): string;
+  /** 작업 공간을 바꾼다: 지금 배치를 남기고, 그 공간의 남긴 배치(없으면 기본 배치)를 연다 */
+  switchWorkspace(id: string): void;
   /** 저장 대기 중인 배치를 바로 쓴다 */
   flush(): Promise<void>;
 }
@@ -71,21 +103,32 @@ export async function createDock(root: HTMLElement, panels: PanelDef[], platform
   const size = () => ({w: root.clientWidth || 1280, h: root.clientHeight || 720});
   api.layout(size().w, size().h, true);
 
+  const titles = new Map(panels.map((p) => [p.component, p.title]));
   const saved = (await platform.loadLayout()) as SavedLayout | null;
-  let restored = false;
-  if (saved && saved.version === LAYOUT_VERSION && saved.dock) {
-    try {
-      api.fromJSON(saved.dock as Parameters<DockviewApi['fromJSON']>[0]);
-      // 모르는 창 이름이 있거나 꼭 있어야 할 3D 뷰가 없으면 기본 배치로
-      restored = !!api.getPanel('scene') && api.panels.every((p) => byName.has(p.api.component));
-    } catch (e) {
-      console.warn('저장된 배치를 읽지 못해 기본 배치로 엶', e);
+  const store: Record<string, unknown> = saved?.version === LAYOUT_VERSION && saved.workspaces ? {...saved.workspaces} : {};
+  let active = saved?.version === LAYOUT_VERSION && WORKSPACES.some((w) => w.id === saved.active) ? saved.active : WORKSPACES[0].id;
+  const wsOf = (id: string) => WORKSPACES.find((w) => w.id === id) ?? WORKSPACES[0];
+  const open = (id: string) => {
+    let restored = false;
+    const json = store[id];
+    if (json) {
+      try {
+        api.fromJSON(json as Parameters<DockviewApi['fromJSON']>[0]);
+        // 모르는 창 이름이 있거나 꼭 있어야 할 3D 뷰가 없으면 기본 배치로
+        restored = !!api.getPanel('scene') && api.panels.every((p) => byName.has(p.api.component));
+      } catch (e) {
+        console.warn('저장된 배치를 읽지 못해 기본 배치로 엶', e);
+      }
     }
-  }
-  if (!restored) applyDefaultLayout(api, size().w, size().h);
+    if (!restored) applyDefaultLayout(api, size().w, size().h, wsOf(id), titles);
+  };
+  open(active);
 
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const write = () => platform.saveLayout({version: LAYOUT_VERSION, dock: api.toJSON()} satisfies SavedLayout);
+  const write = () => {
+    store[active] = api.toJSON();
+    return platform.saveLayout({version: LAYOUT_VERSION, active, workspaces: store} satisfies SavedLayout);
+  };
   api.onDidLayoutChange(() => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {timer = null; void write();}, 300);
@@ -94,7 +137,16 @@ export async function createDock(root: HTMLElement, panels: PanelDef[], platform
 
   return {
     api,
-    resetLayout() {applyDefaultLayout(api, size().w, size().h);},
+    resetLayout() {applyDefaultLayout(api, size().w, size().h, wsOf(active), titles);},
+    workspace: () => active,
+    switchWorkspace(id) {
+      if (id === active) return;
+      if (timer) {clearTimeout(timer); timer = null;}
+      store[active] = api.toJSON();
+      active = id;
+      open(id);
+      void write();
+    },
     async flush() {
       if (timer) {clearTimeout(timer); timer = null;}
       await write();

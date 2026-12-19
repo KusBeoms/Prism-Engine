@@ -79,12 +79,17 @@ export function toolbar(call: (name: string) => void, toggleReadOnly: () => void
   };
 }
 
-/** 작업 공간 탭. 1단계는 기본 배치 하나(편집)만 있고, 도시·조명·애니메이션·성능 배치는 기능 창과 함께 더한다. */
-export function workspaceTabs(onReset: () => void): HTMLElement {
-  const edit = h('button', {textContent: '편집', title: '기본 배치로 되돌리려면 창 > 배치 되돌리기'});
-  edit.setAttribute('aria-pressed', 'true');
-  edit.addEventListener('dblclick', onReset);
-  return h('div', {class: 'pr-workspaces'}, edit);
+/** 작업 공간 탭(편집·도시·조명·애니메이션·성능). 탭마다 배치를 따로 남긴다. */
+export function workspaceTabs(list: {id: string; title: string}[], current: () => string, onPick: (id: string) => void): HTMLElement {
+  const bar = h('div', {class: 'pr-workspaces', role: 'tablist'});
+  const mark = () => bar.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ws === current())));
+  for (const w of list) {
+    const b = h('button', {textContent: w.title, role: 'tab'});
+    b.dataset.ws = w.id;
+    b.addEventListener('click', () => {onPick(w.id); mark();});
+    bar.append(b);
+  }
+  return Object.assign(bar, {mark});
 }
 
 export interface StatusBar {
