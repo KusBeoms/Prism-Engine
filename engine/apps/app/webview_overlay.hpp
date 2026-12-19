@@ -15,10 +15,15 @@ public:
   virtual ~WebviewOverlay() = default;
   /** 페이지에서 JS 식을 돌린다 (엔진 → 페이지 메시지) */
   virtual void eval(const std::string& js) = 0;
+  /** 화면 폴더 안 파일(절대 경로)을 띄운다. 폴더 밖 파일은 읽지 못한다 */
+  virtual void navigate(const std::string& file) = 0;
+  /** 웹뷰를 보이거나 숨긴다 (숨기면 마우스도 모두 3D 화면이 받는다) */
+  virtual void set_visible(bool visible) = 0;
 
-  /** sdl_window: SDL_Window*. index_html: 띄울 페이지 파일(절대 경로). 같은 폴더의 파일만 읽을 수 있다.
-      Vulkan 표면을 만든 뒤에 부른다(웹뷰가 3D 화면 위에 놓여야 한다). bridge는 오버레이보다 오래 산다 */
-  static std::unique_ptr<WebviewOverlay> create(void* sdl_window, const std::string& index_html, UiBridge& bridge,
+  /** sdl_window: SDL_Window*. root_dir: 화면 폴더(절대 경로). 페이지는 이 폴더 안 파일만 읽을 수 있다.
+      Vulkan 표면을 만든 뒤에 부른다(웹뷰가 3D 화면 위에 놓여야 한다). bridge는 오버레이보다 오래 산다.
+      만든 뒤에는 숨어 있다: navigate와 set_visible(true)로 화면을 띄운다 */
+  static std::unique_ptr<WebviewOverlay> create(void* sdl_window, const std::string& root_dir, UiBridge& bridge,
                                                 std::string* why);
 };
 

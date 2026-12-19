@@ -267,3 +267,4 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-feature-out .pr-kv { padding-bottom: 0; }
 .pr-titlebar-center { display: flex; align-items: center; gap: var(--pr-sp-3); }
 .pr-seg > .pr-ibtn.pr-narrow { width: 16px; }
+.pr-view .pr-view-message[hidden] { display: none; }

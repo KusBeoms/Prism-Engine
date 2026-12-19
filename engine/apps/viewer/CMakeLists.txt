@@ -8,8 +8,8 @@ target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel pr
 if(EMSCRIPTEN)
   # 웹 뷰어: 캔버스에 그리고, 명령 C API를 JS에 내보낸다(editor/native-bridge.ts가 쓴다).
   add_executable(prism_viewer main_web.cpp)
-  target_link_libraries(prism_viewer PRIVATE prism_viewer_core prism_warnings)
-  prism_link_plugins(prism_viewer)
+  target_link_libraries(prism_viewer PRIVATE prism_viewer_core ${PRISM_ENGINE_PLUGINS} prism_warnings)
+  prism_link_plugins(prism_viewer ${PRISM_ENGINE_PLUGINS})
   prism_web_check_app(prism_viewer createPrismViewer
     PAGE ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html.in
     EXPORTS _prism_command_call _prism_command_call_as _prism_changes _prism_command_list _prism_string_free _prism_storage_ready _prism_drop_file _prism_file_picked _prism_audio_mix _prism_audio_ready _malloc _free
@@ -51,8 +51,8 @@ endif()
 
 # 공개 API 정의 찍기 (docs/api/, TS 타입의 원본). tools/gen-api.mjs가 부른다.
 add_executable(prism_api_dump api_dump.cpp)
-target_link_libraries(prism_api_dump PRIVATE prism_viewer_core prism_warnings)
-prism_link_plugins(prism_api_dump)
+target_link_libraries(prism_api_dump PRIVATE prism_viewer_core ${PRISM_ENGINE_PLUGINS} prism_warnings)
+prism_link_plugins(prism_api_dump ${PRISM_ENGINE_PLUGINS})
 
 # 창 없이 도시와 에디터 화면을 겹쳐 그리는 검사. SDL3 없이도 늘 빌드한다.
 add_executable(prism_editor_check editor_check.cpp)
@@ -106,8 +106,8 @@ if(NOT SDL3_FOUND)
 endif()
 
 add_executable(prism_viewer main_native.cpp)
-target_link_libraries(prism_viewer PRIVATE prism_viewer_core SDL3::SDL3 Vulkan::Vulkan prism_warnings)
-prism_link_plugins(prism_viewer)
+target_link_libraries(prism_viewer PRIVATE prism_viewer_core SDL3::SDL3 Vulkan::Vulkan ${PRISM_ENGINE_PLUGINS} prism_warnings)
+prism_link_plugins(prism_viewer ${PRISM_ENGINE_PLUGINS})
 set_source_files_properties(main_native.cpp PROPERTIES COMPILE_OPTIONS
   $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
 if(PRISM_BUILD_TESTS)

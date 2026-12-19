@@ -166,7 +166,7 @@ async function boot() {
   try {
     engine = await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`));
     docs = new Documents(engine, platform, notify);
-    viewMessage.remove();
+    viewMessage.hidden = true;  // 작업 공간을 바꾸면 3D 뷰 창을 다시 만들며 이 요소를 다시 붙인다. 지우지 않고 숨긴다
     topics.emit('engine', {ready: true});
     if (platform.mcp?.token)
       mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();}});

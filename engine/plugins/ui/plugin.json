@@ -1,0 +1,7 @@
+{
+  "name": "prism.ui",
+  "version": "0.1.0",
+  "engine_api": 2,
+  "depends": [],
+  "description": "게임의 2D 화면(HTML·CSS·TS 페이지) 목록과 게임 상태 값. 앱은 ui.screen·ui.state 토픽으로 웹뷰를 띄우고 값을 보낸다"
+}

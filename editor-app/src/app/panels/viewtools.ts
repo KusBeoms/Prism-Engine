@@ -160,6 +160,7 @@ export function viewToolbar(ctx: PanelContext, canvas: HTMLCanvasElement, onCame
   el.setAttribute('aria-label', '3D 뷰 도구');
 
   const press = (b: HTMLElement, on: boolean) => b.setAttribute('aria-pressed', String(on));
+  let retries = 0;
   function refresh() {
     const engine = ctx.engine();
     if (!engine) return;
@@ -167,6 +168,8 @@ export function viewToolbar(ctx: PanelContext, canvas: HTMLCanvasElement, onCame
     if (s.ok) st = (s.result as {settings?: Settings}).settings ?? (s.result as Settings);
     const v = engine.tryCall('view.state');
     const vs = v.ok ? v.result as ViewState : null;
+    // 3D 뷰 명령은 엔진이 첫 그림을 준비한 뒤에 생긴다. 그 전이면 조금 뒤에 다시 읽는다
+    if (!vs && retries++ < 40) setTimeout(refresh, 250);
     if (vs) {
       press(move, vs.gizmo === 'move'); press(rot, vs.gizmo === 'rotate'); press(scl, vs.gizmo === 'scale');
       press(top, vs.ortho); press(iso, vs.isolated); press(measure, vs.tool === 'measure'); press(elems, vs.elements !== 'off');

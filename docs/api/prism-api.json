@@ -9552,6 +9552,514 @@
       "tool": "transform_set"
     },
     {
+      "description": "2D 화면 표 전체 (되돌리기용 날것)",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.get",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "2D 화면 표 읽기",
+        "type": "object",
+        "x-group": "ui",
+        "x-readonly": true,
+        "x-result": {
+          "additionalProperties": false,
+          "properties": {
+            "screens": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "entry": {
+                    "title": "진입 파일",
+                    "type": "string"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "visible": {
+                    "title": "보이기",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "entry",
+                  "visible"
+                ],
+                "type": "object"
+              },
+              "title": "화면",
+              "type": "array"
+            }
+          },
+          "required": [
+            "screens"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 표 읽기",
+      "tool": "ui_get"
+    },
+    {
+      "description": "2D 화면 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)",
+      "group": "ui",
+      "history": false,
+      "human_only": false,
+      "name": "ui.put",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "screens": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entry": {
+                  "title": "진입 파일",
+                  "type": "string"
+                },
+                "name": {
+                  "title": "이름",
+                  "type": "string"
+                },
+                "visible": {
+                  "title": "보이기",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "entry",
+                "visible"
+              ],
+              "type": "object"
+            },
+            "title": "화면",
+            "type": "array"
+          }
+        },
+        "required": [
+          "screens"
+        ],
+        "title": "2D 화면 표 쓰기",
+        "type": "object",
+        "x-group": "ui",
+        "x-history": false,
+        "x-result": {
+          "additionalProperties": false,
+          "properties": {
+            "screens": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "entry": {
+                    "title": "진입 파일",
+                    "type": "string"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "visible": {
+                    "title": "보이기",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "entry",
+                  "visible"
+                ],
+                "type": "object"
+              },
+              "title": "화면",
+              "type": "array"
+            }
+          },
+          "required": [
+            "screens"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 표 쓰기",
+      "tool": "ui_put"
+    },
+    {
+      "description": "2D 화면을 목록에 더한다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.screen.add",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "default": "index.html",
+            "description": "화면 폴더 안 상대 경로",
+            "maxLength": 200,
+            "title": "진입 파일",
+            "type": "string"
+          },
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          },
+          "visible": {
+            "default": true,
+            "title": "바로 보이기",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "2D 화면 만들기",
+        "type": "object",
+        "x-group": "ui",
+        "x-result": {
+          "additionalProperties": false,
+          "properties": {
+            "screens": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "entry": {
+                    "title": "진입 파일",
+                    "type": "string"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "visible": {
+                    "title": "보이기",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "entry",
+                  "visible"
+                ],
+                "type": "object"
+              },
+              "title": "화면",
+              "type": "array"
+            }
+          },
+          "required": [
+            "screens"
+          ],
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "ui.get",
+          "write": "ui.put"
+        }
+      },
+      "title": "2D 화면 만들기",
+      "tool": "ui_screen_add"
+    },
+    {
+      "description": "게임의 2D 화면(HTML·CSS·TS 페이지) 목록: 이름, 진입 파일, 보이는지",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.screen.list",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "2D 화면 목록",
+        "type": "object",
+        "x-group": "ui",
+        "x-panel": "2D 화면",
+        "x-readonly": true,
+        "x-result": {
+          "additionalProperties": false,
+          "properties": {
+            "screens": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "entry": {
+                    "title": "진입 파일",
+                    "type": "string"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "visible": {
+                    "title": "보이기",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "entry",
+                  "visible"
+                ],
+                "type": "object"
+              },
+              "title": "화면",
+              "type": "array"
+            }
+          },
+          "required": [
+            "screens"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 목록",
+      "tool": "ui_screen_list"
+    },
+    {
+      "description": "2D 화면을 목록에서 뺀다 (파일은 지우지 않는다)",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.screen.remove",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "2D 화면 빼기",
+        "type": "object",
+        "x-group": "ui",
+        "x-result": {
+          "additionalProperties": false,
+          "properties": {
+            "screens": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "entry": {
+                    "title": "진입 파일",
+                    "type": "string"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "visible": {
+                    "title": "보이기",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "entry",
+                  "visible"
+                ],
+                "type": "object"
+              },
+              "title": "화면",
+              "type": "array"
+            }
+          },
+          "required": [
+            "screens"
+          ],
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "ui.get",
+          "write": "ui.put"
+        }
+      },
+      "title": "2D 화면 빼기",
+      "tool": "ui_screen_remove"
+    },
+    {
+      "description": "2D 화면을 보이거나 숨긴다",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.screen.show",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          },
+          "visible": {
+            "default": true,
+            "title": "보이기",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "2D 화면 보이기·숨기기",
+        "type": "object",
+        "x-group": "ui",
+        "x-result": {
+          "additionalProperties": false,
+          "properties": {
+            "screens": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "entry": {
+                    "title": "진입 파일",
+                    "type": "string"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "visible": {
+                    "title": "보이기",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "entry",
+                  "visible"
+                ],
+                "type": "object"
+              },
+              "title": "화면",
+              "type": "array"
+            }
+          },
+          "required": [
+            "screens"
+          ],
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "ui.get",
+          "write": "ui.put"
+        }
+      },
+      "title": "2D 화면 보이기·숨기기",
+      "tool": "ui_screen_show"
+    },
+    {
+      "description": "게임 상태 값을 읽는다 (key가 없으면 전부)",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.state.get",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "maxLength": 64,
+            "title": "키 (비우면 전부)",
+            "type": "string"
+          }
+        },
+        "title": "게임 상태 값 읽기",
+        "type": "object",
+        "x-group": "ui",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "key": {
+              "title": "키",
+              "type": "string"
+            },
+            "value": {
+              "title": "값"
+            },
+            "values": {
+              "title": "값 전부",
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "게임 상태 값 읽기",
+      "tool": "ui_state_get"
+    },
+    {
+      "description": "게임 상태 값을 넣는다. 2D 화면은 prism.on('state')로 바뀐 값을 프레임마다 한 번 묶어 받는다 (되돌리기 기록 없음)",
+      "group": "ui",
+      "history": false,
+      "human_only": false,
+      "name": "ui.state.set",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "키",
+            "type": "string"
+          },
+          "value": {
+            "description": "아무 JSON 값 (점수, 체력, 문구 등)",
+            "title": "값"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "게임 상태 값 넣기",
+        "type": "object",
+        "x-group": "ui",
+        "x-history": false,
+        "x-result": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {}
+          },
+          "required": [
+            "key"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "게임 상태 값 넣기",
+      "tool": "ui_state_set"
+    },
+    {
       "description": "뷰어 카메라 상태(방위각, 올려본 각, 거리, 바라보는 점, 화각)",
       "group": "viewer",
       "history": true,

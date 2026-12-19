@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 245개.
+// 엔진 API 2, 명령 253개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -4487,6 +4487,214 @@ export interface PrismCommands {
       label?: string;
     };
     result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 2D 화면 표 읽기
+   *
+   * 2D 화면 표 전체 (되돌리기용 날것)
+   *
+   * MCP 도구 `ui_get` · 묶음 ui · 읽기만
+   */
+  "ui.get": {
+    args: Record<string, never>;
+    result: {
+      /** 화면 */
+      screens: {
+        /** 진입 파일 */
+        entry: string;
+        /** 이름 */
+        name: string;
+        /** 보이기 */
+        visible: boolean;
+      }[];
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 2D 화면 표 쓰기
+   *
+   * 2D 화면 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+   *
+   * MCP 도구 `ui_put` · 묶음 ui
+   */
+  "ui.put": {
+    args: {
+      /** 화면 */
+      screens: {
+        /** 진입 파일 */
+        entry: string;
+        /** 이름 */
+        name: string;
+        /** 보이기 */
+        visible: boolean;
+      }[];
+    };
+    result: {
+      /** 화면 */
+      screens: {
+        /** 진입 파일 */
+        entry: string;
+        /** 이름 */
+        name: string;
+        /** 보이기 */
+        visible: boolean;
+      }[];
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 2D 화면 만들기
+   *
+   * 2D 화면을 목록에 더한다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+   *
+   * MCP 도구 `ui_screen_add` · 묶음 ui
+   */
+  "ui.screen.add": {
+    args: {
+      /** 진입 파일 — 기본 "index.html" */
+      entry?: string;
+      /** 이름 */
+      name: string;
+      /** 바로 보이기 — 기본 true */
+      visible?: boolean;
+    };
+    result: {
+      /** 화면 */
+      screens: {
+        /** 진입 파일 */
+        entry: string;
+        /** 이름 */
+        name: string;
+        /** 보이기 */
+        visible: boolean;
+      }[];
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 2D 화면 목록
+   *
+   * 게임의 2D 화면(HTML·CSS·TS 페이지) 목록: 이름, 진입 파일, 보이는지
+   *
+   * MCP 도구 `ui_screen_list` · 묶음 ui · 읽기만
+   */
+  "ui.screen.list": {
+    args: Record<string, never>;
+    result: {
+      /** 화면 */
+      screens: {
+        /** 진입 파일 */
+        entry: string;
+        /** 이름 */
+        name: string;
+        /** 보이기 */
+        visible: boolean;
+      }[];
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 2D 화면 빼기
+   *
+   * 2D 화면을 목록에서 뺀다 (파일은 지우지 않는다)
+   *
+   * MCP 도구 `ui_screen_remove` · 묶음 ui
+   */
+  "ui.screen.remove": {
+    args: {
+      /** 이름 */
+      name: string;
+    };
+    result: {
+      /** 화면 */
+      screens: {
+        /** 진입 파일 */
+        entry: string;
+        /** 이름 */
+        name: string;
+        /** 보이기 */
+        visible: boolean;
+      }[];
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 2D 화면 보이기·숨기기
+   *
+   * 2D 화면을 보이거나 숨긴다
+   *
+   * MCP 도구 `ui_screen_show` · 묶음 ui
+   */
+  "ui.screen.show": {
+    args: {
+      /** 이름 */
+      name: string;
+      /** 보이기 — 기본 true */
+      visible?: boolean;
+    };
+    result: {
+      /** 화면 */
+      screens: {
+        /** 진입 파일 */
+        entry: string;
+        /** 이름 */
+        name: string;
+        /** 보이기 */
+        visible: boolean;
+      }[];
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 게임 상태 값 읽기
+   *
+   * 게임 상태 값을 읽는다 (key가 없으면 전부)
+   *
+   * MCP 도구 `ui_state_get` · 묶음 ui · 읽기만
+   */
+  "ui.state.get": {
+    args: {
+      /** 키 (비우면 전부) */
+      key?: string;
+    };
+    result: {
+      /** 키 */
+      key?: string;
+      /** 값 */
+      value?: unknown;
+      /** 값 전부 */
+      values?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 상태 값 넣기
+   *
+   * 게임 상태 값을 넣는다. 2D 화면은 prism.on('state')로 바뀐 값을 프레임마다 한 번 묶어 받는다 (되돌리기 기록 없음)
+   *
+   * MCP 도구 `ui_state_set` · 묶음 ui
+   */
+  "ui.state.set": {
+    args: {
+      /** 키 */
+      key: string;
+      /** 값 */
+      value?: unknown;
+    };
+    result: {
+      key: string;
+      value?: unknown;
+    };
     argsRequired: true;
     readonly: false;
   };
