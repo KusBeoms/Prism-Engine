@@ -1,5 +1,5 @@
 // prism_viewer: SDL3 창에 표본 도시와 에디터 화면(패널·팔레트·인스펙터·3D 뷰 조작)을 그린다.
-//   3D 뷰 조작(고르기·기즈모·카메라)은 웹과 같은 코드(ui::Viewport)가 한다. 조작 표는 README.
+//   3D 뷰 조작(고르기·기즈모·카메라)은 웹과 같은 코드(ui::Viewport)가 한다. 조작 표는 docs/guide/editor.md.
 //   단축키는 에디터 키맵을 따른다(맥은 Cmd가 Ctrl). 화면 저장 PNG는 실행한 폴더에 생긴다.
 //   창을 닫으면 끝난다 (Esc는 선택 해제).
 // 검사용: prism_viewer --frames N [--png 출력.png]

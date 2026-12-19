@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" font-family="'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif">
+  <rect width="860" height="300" rx="16" fill="#151a24"/>
+  <g font-size="15" fill="#e8ecf4">
+    <rect x="24" y="40" width="220" height="80" rx="12" fill="#23304a" stroke="#5b8cff"/>
+    <text x="134" y="73" text-anchor="middle" font-weight="700">사람 · 에디터</text>
+    <text x="134" y="98" text-anchor="middle" font-size="13" fill="#aab6cc">클릭 · 단축키 · 인스펙터 칸</text>
+    <rect x="24" y="170" width="220" height="80" rx="12" fill="#2d2540" stroke="#b07cff"/>
+    <text x="134" y="203" text-anchor="middle" font-weight="700">AI · MCP 도구</text>
+    <text x="134" y="228" text-anchor="middle" font-size="13" fill="#aab6cc">Claude 같은 에이전트</text>
+    <rect x="320" y="90" width="230" height="110" rx="12" fill="#1f3a34" stroke="#3fd1a0"/>
+    <text x="435" y="128" text-anchor="middle" font-weight="700">같은 명령</text>
+    <text x="435" y="153" text-anchor="middle" font-size="13" fill="#aab6cc">이름 · 입력 스키마</text>
+    <text x="435" y="175" text-anchor="middle" font-size="13" fill="#aab6cc">실행 · 되돌리기</text>
+    <rect x="626" y="90" width="210" height="110" rx="12" fill="#3a2f1c" stroke="#ffb547"/>
+    <text x="731" y="128" text-anchor="middle" font-weight="700">엔진 플러그인</text>
+    <text x="731" y="153" text-anchor="middle" font-size="13" fill="#aab6cc">도시 · 빛 · 물리</text>
+    <text x="731" y="175" text-anchor="middle" font-size="13" fill="#aab6cc">애니메이션 · 소리 …</text>
+    <rect x="320" y="232" width="516" height="40" rx="10" fill="#22262f" stroke="#59607a" stroke-dasharray="5 4"/>
+    <text x="578" y="257" text-anchor="middle" font-size="14" fill="#c9d1e3">되돌리기 기록은 하나: AI가 고친 것도 Ctrl+Z로 되돌린다</text>
+  </g>
+  <g fill="none" stroke="#59607a" stroke-width="2">
+    <path id="a" d="M244 80 C290 80 280 130 320 130"/>
+    <path id="b" d="M244 210 C290 210 280 160 320 160"/>
+    <path id="c" d="M550 145 L626 145"/>
+  </g>
+  <circle r="6" fill="#5b8cff"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#a"/></animateMotion></circle>
+  <circle r="6" fill="#b07cff"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite"><mpath href="#b"/></animateMotion></circle>
+  <circle r="6" fill="#3fd1a0"><animateMotion dur="1.2s" repeatCount="indefinite"><mpath href="#c"/></animateMotion></circle>
+  <text x="430" y="40" text-anchor="middle" font-size="14" fill="#8e9ab3">두 손, 한 엔진</text>
+</svg>
