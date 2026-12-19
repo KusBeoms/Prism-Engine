@@ -81,7 +81,9 @@ export function historyPanel(ctx: PanelContext): PanelDef {
         if (!r.ok) return;
         const hist = r.result as {position: number; entries: {index: number; label: string; origin: string; applied: boolean}[]};
         body.replaceChildren(...hist.entries.map((e) => {
-          const row = h('div', {class: `pr-row${e.applied ? '' : ' undone'}`}, `${e.origin === 'mcp' ? 'AI · ' : ''}${e.label}`);
+          // AI(MCP)가 한 것은 ImGui 기록처럼 보라색으로 (사람과 AI가 같은 기록을 쓴다)
+          const row = h('div', {class: `pr-row${e.applied ? '' : ' undone'}${e.origin === 'mcp' ? ' ai' : ''}`}, `${e.origin === 'mcp' ? 'AI · ' : ''}${e.label}`);
+          if (e.origin === 'mcp') row.title = 'AI(MCP)가 한 일';
           row.addEventListener('click', () => ctx.engine()?.tryCall('edit.jump', {index: e.index}));
           return row;
         }));

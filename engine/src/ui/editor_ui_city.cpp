@@ -130,6 +130,13 @@ void EditorUi::draw_city() {
       ImGui::TextUnformatted(tr("고른 도로"));
       ImGui::SameLine(120);
       ImGui::TextUnformatted(road.c_str());
+      // 지금 단면 (도시 원본의 차선 수·일방통행·등급)
+      for (const Json& r : uc::items(ed_.city_model().source_json()["roads"]))
+        if (r.str("id") == road) {
+          ImGui::SameLine();
+          ImGui::TextColored(kDim, "· %s %d%s%s%s", tr("차선"), int(r.num("lanes", 2)), r.flag("oneWay", false) ? tr(" · 일방통행") : "",
+                             r.has("class") ? " · " : "", r.str("class").c_str());
+        }
       int p = -1;
       ImGui::SetNextItemWidth(150);
       if (ImGui::BeginCombo("##road_profile", tr("단면 바꾸기"))) {
