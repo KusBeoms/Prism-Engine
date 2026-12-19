@@ -36,4 +36,19 @@ describe('에디터 MCP 다리', () => {
     expect(await handleCallAsync(engine, false, {type: 'call', id: 7, tool: 'scene_tree', args: {}}, {}))
       .toMatchObject({ok: true});
   });
+  it('x-follow: 화면 저장처럼 프레임이 지나야 끝나는 명령은 뒤따르는 명령이 ready를 줄 때까지 기다린다', async () => {
+    let polls = 0;
+    const eng = {
+      list: () => [cmd('view.screenshot', {'x-readonly': true, 'x-follow': {command: 'view.screenshot.get', args: {path: 'path'}, until: 'ready', frames: 10}}),
+        cmd('view.screenshot.get', {'x-readonly': true})],
+      callAs: (name: string, args: unknown) => {
+        if (name === 'view.screenshot') return {ok: true as const, result: {path: 'a.png'}};
+        expect(args).toEqual({path: 'a.png'});
+        return {ok: true as const, result: ++polls < 3 ? {path: 'a.png', ready: false} : {path: 'a.png', ready: true, data: 'AAA', mimeType: 'image/png'}};
+      },
+    };
+    const out = await handleCallAsync(eng, true, {type: 'call', id: 9, tool: 'view_screenshot', args: {}}, {}, async () => {});
+    expect(out).toEqual({type: 'result', id: 9, ok: true, result: {path: 'a.png', ready: true, data: 'AAA', mimeType: 'image/png'}});
+    expect(polls).toBe(3);
+  });
 });

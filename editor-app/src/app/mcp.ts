@@ -45,12 +45,28 @@ export function handleCall(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: bo
 }
 
 /** handleCall에 after까지: 성공한 부르기 뒤 앱 쪽 일을 마친 다음 답한다 */
-export async function handleCallAsync(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: boolean, msg: Msg, hooks: CallHooks = {}): Promise<Msg | null> {
-  const out = handleCall(engine, readOnly, msg, hooks);
-  if (!out || !(out as {ok?: boolean}).ok || !hooks.after) return out;
+export async function handleCallAsync(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: boolean, msg: Msg, hooks: CallHooks = {},
+  nextFrame: () => Promise<void> = () => new Promise((r) => setTimeout(r, 16))): Promise<Msg | null> {
+  let out = handleCall(engine, readOnly, msg, hooks);
+  if (!out || !(out as {ok?: boolean}).ok) return out;
   const command = toolsOf(engine, readOnly).find((t) => t.name === (msg as {tool?: string}).tool)?.command;
-  const why = command ? await hooks.after(command) : null;
-  return why ? {type: 'result', id: (out as {id: number}).id, ok: false, error: `${command}: ${why}`} : out;
+  if (!command) return out;
+  const id = (out as {id: number}).id;
+  // x-follow: 프레임이 지나야 끝나는 명령(화면 저장)은 뒤따르는 명령이 until을 참으로 줄 때까지 기다려 그 결과로 답한다
+  const follow = (engine.list().find((c) => c.name === command)?.schema as {'x-follow'?: {command: string; args?: Record<string, string>; until?: string; frames?: number}})?.['x-follow'];
+  if (follow) {
+    const first = ((out as {result?: unknown}).result ?? {}) as Record<string, unknown>;
+    const args = Object.fromEntries(Object.entries(follow.args ?? {}).filter(([, from]) => from in first).map(([to, from]) => [to, first[from]]));
+    for (let i = 0; i < (follow.frames ?? 120); ++i) {
+      await nextFrame();
+      const r = engine.callAs(follow.command, args, 'mcp');
+      if (!r.ok) {out = {type: 'result', id, ok: false, error: r.error}; break;}
+      if ((r.result as Record<string, unknown>)?.[follow.until ?? 'ready'] === true) {out = {type: 'result', id, ok: true, result: r.result}; break;}
+    }
+  }
+  if (!hooks.after) return out;
+  const why = await hooks.after(command);
+  return why ? {type: 'result', id, ok: false, error: `${command}: ${why}`} : out;
 }
 
 export type McpStatus = 'off' | 'connecting' | 'open' | 'closed';

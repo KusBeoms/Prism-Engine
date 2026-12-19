@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 257개.
+// 엔진 API 2, 명령 260개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -629,6 +629,99 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: false;
     readonly: true;
+  };
+  /**
+   * 노드의 소리 재질
+   *
+   * 노드가 실제로 쓰는 소리 재질과 어디서 왔는지 (from: body = 몸체의 sound_material, material = 재질의 소리 값, guess = 재질 이름·PBR로 짐작, default = 재질 없음). id가 없으면 고른 노드
+   *
+   * MCP 도구 `audio_material_of` · 묶음 audio · 읽기만
+   */
+  "audio.material.of": {
+    args: {
+      /** 노드 (없으면 고른 것) — 1~ */
+      id?: number;
+    };
+    result: {
+      from?: "body" | "material" | "guess" | "default";
+      id?: number;
+      material?: string;
+      values?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 소리 재질 프리셋
+   *
+   * 소리 재질 프리셋 목록: 이름, 한국어 이름, 값(흡음·산란·투과 손실 옥타브 7칸 125 Hz~8 kHz, 밀도·영률·감쇠·단단함·거칠기)과 값의 출처
+   *
+   * MCP 도구 `audio_material_presets` · 묶음 audio · 읽기만
+   */
+  "audio.material.presets": {
+    args: Record<string, never>;
+    result: {
+      bands_hz?: number[];
+      presets?: {
+        name?: string;
+        source?: string;
+        title?: string;
+        values?: Record<string, unknown>;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 재질 소리 값 바꾸기
+   *
+   * 재질의 소리 값을 바꾼다 (준 칸만, reset이면 먼저 프리셋으로). material.set {acoustic}과 같은 일을 칸 하나씩 고르기 쉽게 한 것. 그 재질을 쓰는 모든 물체의 부딪힘·반사·투과가 바로 바뀐다. 되돌릴 수 있다
+   *
+   * MCP 도구 `audio_material_set` · 묶음 audio
+   */
+  "audio.material.set": {
+    args: {
+      /** 흡음 (125 Hz~8 kHz 옥타브 7칸) — 7개 */
+      absorption?: number[];
+      /** 감쇠 α (1/s) — 0~10000 */
+      damping_alpha?: number;
+      /** 감쇠 β (s) — 0~0.001 */
+      damping_beta?: number;
+      /** 밀도 (kg/m³) — 1~30000 */
+      density?: number;
+      /** 부딪힘 단단함 — 0~1 */
+      hardness?: number;
+      /** 부딪힘 녹음 (.wav, 여럿이면 번갈아) */
+      impact_clips?: string[];
+      /** 재질 */
+      material: string;
+      /** 푸아송 비 — 0~0.5 */
+      poisson?: number;
+      /** 소리 프리셋 */
+      preset?: "generic" | "concrete" | "brick" | "plaster" | "drywall" | "tile" | "ceramic" | "stone" | "marble" | "glass" | "wood" | "plywood" | "metal" | "plastic" | "rubber" | "linoleum" | "carpet" | "fabric" | "acoustic_panel" | "grass" | "dirt" | "gravel" | "snow" | "water";
+      /** 바꾼 값 모두 지우고 프리셋으로 */
+      reset?: boolean;
+      /** 굴림 녹음 (되풀이) */
+      roll_clip?: string;
+      /** 긁힘 거칠기 — 0~1 */
+      roughness?: number;
+      /** 산란 — 0~1 */
+      scattering?: number;
+      /** 긁힘 녹음 (되풀이) */
+      scrape_clip?: string;
+      /** 두께 (m, 투과 계산) — 0.0001~10 */
+      thickness?: number;
+      /** 투과 손실 dB (옥타브 7칸) — 7개 */
+      transmission_db?: number[];
+      /** 단단함 (영률, Pa) — 1000~1000000000000 */
+      young?: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
   };
   /**
    * 소리 재생
@@ -1977,6 +2070,41 @@ export interface PrismCommands {
    */
   "material.create": {
     args: {
+      /** 소리 */
+      acoustic?: {
+        /** 흡음 (125 Hz~8 kHz 옥타브 7칸) — 7개 */
+        absorption?: number[];
+        /** 감쇠 α (1/s) — 0~10000 */
+        damping_alpha?: number;
+        /** 감쇠 β (s) — 0~0.001 */
+        damping_beta?: number;
+        /** 밀도 (kg/m³) — 1~30000 */
+        density?: number;
+        /** 부딪힘 단단함 — 0~1 */
+        hardness?: number;
+        /** 부딪힘 녹음 (.wav, 여럿이면 번갈아) */
+        impact_clips?: string[];
+        /** 푸아송 비 — 0~0.5 */
+        poisson?: number;
+        /** 소리 프리셋 */
+        preset?: "generic" | "concrete" | "brick" | "plaster" | "drywall" | "tile" | "ceramic" | "stone" | "marble" | "glass" | "wood" | "plywood" | "metal" | "plastic" | "rubber" | "linoleum" | "carpet" | "fabric" | "acoustic_panel" | "grass" | "dirt" | "gravel" | "snow" | "water";
+        /** 바꾼 값 모두 지우고 프리셋으로 */
+        reset?: boolean;
+        /** 굴림 녹음 (되풀이) */
+        roll_clip?: string;
+        /** 긁힘 거칠기 — 0~1 */
+        roughness?: number;
+        /** 산란 — 0~1 */
+        scattering?: number;
+        /** 긁힘 녹음 (되풀이) */
+        scrape_clip?: string;
+        /** 두께 (m, 투과 계산) — 0.0001~10 */
+        thickness?: number;
+        /** 투과 손실 dB (옥타브 7칸) — 7개 */
+        transmission_db?: number[];
+        /** 단단함 (영률, Pa) — 1000~1000000000000 */
+        young?: number;
+      };
       /** 바탕색 — 3개 */
       base_color?: [number, number, number];
       /** 바탕색 그림 파일 */
@@ -2081,6 +2209,41 @@ export interface PrismCommands {
    */
   "material.set": {
     args: {
+      /** 소리 */
+      acoustic?: {
+        /** 흡음 (125 Hz~8 kHz 옥타브 7칸) — 7개 */
+        absorption?: number[];
+        /** 감쇠 α (1/s) — 0~10000 */
+        damping_alpha?: number;
+        /** 감쇠 β (s) — 0~0.001 */
+        damping_beta?: number;
+        /** 밀도 (kg/m³) — 1~30000 */
+        density?: number;
+        /** 부딪힘 단단함 — 0~1 */
+        hardness?: number;
+        /** 부딪힘 녹음 (.wav, 여럿이면 번갈아) */
+        impact_clips?: string[];
+        /** 푸아송 비 — 0~0.5 */
+        poisson?: number;
+        /** 소리 프리셋 */
+        preset?: "generic" | "concrete" | "brick" | "plaster" | "drywall" | "tile" | "ceramic" | "stone" | "marble" | "glass" | "wood" | "plywood" | "metal" | "plastic" | "rubber" | "linoleum" | "carpet" | "fabric" | "acoustic_panel" | "grass" | "dirt" | "gravel" | "snow" | "water";
+        /** 바꾼 값 모두 지우고 프리셋으로 */
+        reset?: boolean;
+        /** 굴림 녹음 (되풀이) */
+        roll_clip?: string;
+        /** 긁힘 거칠기 — 0~1 */
+        roughness?: number;
+        /** 산란 — 0~1 */
+        scattering?: number;
+        /** 긁힘 녹음 (되풀이) */
+        scrape_clip?: string;
+        /** 두께 (m, 투과 계산) — 0.0001~10 */
+        thickness?: number;
+        /** 투과 손실 dB (옥타브 7칸) — 7개 */
+        transmission_db?: number[];
+        /** 단단함 (영률, Pa) — 1000~1000000000000 */
+        young?: number;
+      };
       /** 바탕색 — 3개 */
       base_color?: [number, number, number];
       /** 바탕색 그림 파일 */

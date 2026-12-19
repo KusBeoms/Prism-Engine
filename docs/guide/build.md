@@ -48,6 +48,7 @@ python3 -m http.server 8080 --directory build/web/engine/apps/viewer
 ./build/mac/engine/apps/mcp/prism_mcp              # stdio MCP 서버 (localhost 전용, 네트워크 포트를 열지 않음)
 ./build/mac/engine/apps/mcp/prism_mcp --readonly   # AI는 읽기만
 ./build/mac/engine/apps/mcp/prism_mcp --docs       # 모든 명령 문서(마크다운)
+./build/mac/engine/apps/mcp/prism_mcp --render     # 창 없이 3D 뷰를 그려 카메라·스크린샷 도구도 쓴다 (Vulkan 장치 필요, 없으면 그리지 않고 켜진다)
 ```
 
 AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_undo`). 새 C++ 플러그인은 `plugin.scaffold`(또는 `engine/plugins/_template` 복사)로 만든다.
