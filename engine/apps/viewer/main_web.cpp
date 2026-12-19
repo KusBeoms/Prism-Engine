@@ -1,5 +1,5 @@
 // 웹 뷰어: 브라우저 캔버스(#canvas)에 창 뷰어와 같은 도시와 에디터 화면(ImGui 패널)을 WebGPU로 그린다.
-//   3D 뷰 조작(고르기·기즈모·카메라)은 창 뷰어와 같은 코드(ui::Viewport)가 한다. 조작 표는 README.
+//   3D 뷰 조작(고르기·기즈모·카메라)은 창 뷰어와 같은 코드(ui::Viewport)가 한다. 조작 표는 docs/guide/editor.md.
 //   맥의 Cmd는 Ctrl로 넣는다. 화면 저장은 PNG 내려받기로 끝난다.
 // 카메라 명령(viewer.camera.*, viewer.stats)은 prism_command_call로 JS에 내보낸다.
 // TS 에디터와 MCP는 editor/native-bridge.ts로 그 명령을 부른다.
