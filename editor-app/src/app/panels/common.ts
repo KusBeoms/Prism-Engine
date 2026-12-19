@@ -18,6 +18,30 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
   return el;
 }
 
+/** 글 한 줄 입력(Electron에는 window.prompt가 없다): el 자리에 입력 칸을 띄우고 Enter면 글, Esc나 밖을 누르면 null */
+export function askText(el: HTMLElement, initial = ''): Promise<string | null> {
+  return new Promise((resolve) => {
+    const input = h('input', {className: 'pr-rename', value: initial});
+    const keep = [...el.childNodes];
+    el.replaceChildren(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (v: string | null) => {
+      if (done) return;
+      done = true;
+      el.replaceChildren(...keep);
+      resolve(v && v.trim() ? v.trim() : null);
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(input.value);
+      if (e.key === 'Escape') finish(null);
+    });
+    input.addEventListener('blur', () => finish(null));
+  });
+}
+
 /** 툴바와 몸통이 있는 창 틀 */
 export function panelFrame(toolbar?: HTMLElement[]): {root: HTMLElement; body: HTMLElement} {
   const body = h('div', {class: 'pr-panel-body', tabIndex: 0});

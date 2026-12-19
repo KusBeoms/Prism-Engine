@@ -73,9 +73,9 @@ test('아웃라이너·인스펙터로 기본 편집', async () => {
   await expect(page.locator(`.pr-component[data-component="${option}"]`)).toHaveCount(0);
 
   // 찾기: 이름으로 걸러 조상과 함께 보인다
-  await page.locator('.pr-search').fill('새 이름');
+  await page.locator('.pr-search[placeholder^="찾기"]').fill('새 이름');
   await expect(outliner(page).locator('.pr-vrow:visible')).toHaveCount(2);
-  await page.locator('.pr-search').fill('');
+  await page.locator('.pr-search[placeholder^="찾기"]').fill('');
   await shot(page, 'editor-stage2-outliner-inspector.png');
   await app.close();
 });

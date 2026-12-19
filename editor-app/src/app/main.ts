@@ -7,12 +7,14 @@ import {createDock} from './dock.js';
 import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
 import {h} from './panels/common.js';
-import {consolePanel, historyPanel, playPanel, projectPanel, scenePanel} from './panels/panels.js';
+import {consolePanel, historyPanel, playPanel, scenePanel} from './panels/panels.js';
+import {assetsPanel} from './panels/assets.js';
 import {inspectorPanel} from './panels/inspector.js';
 import {outlinerPanel} from './panels/outliner.js';
 import {detectPlatform, type MenuAction} from './platform.js';
-import {menuBar, shortcutFor, statusBar, toolbar, workspaceTabs} from './shell.js';
+import {keyString, menuBar, shortcutFor, statusBar, toolbar, workspaceTabs} from './shell.js';
 import {connectMcp, type McpStatus} from './mcp.js';
+import {openPalette} from './palette.js';
 import {changedTopics, Topics, type ChangeStamp, type EditorTopics} from './topics.js';
 
 async function boot() {
@@ -30,6 +32,7 @@ async function boot() {
   const run = async (action: MenuAction) => {
     if (action === 'layout.reset') return dock.resetLayout();
     if (!engine || !docs) return;
+    if (action === 'ui.palette') return openPalette(engine, notify);
     try {
       if (action === 'file.new') docs.newScene();
       else if (action === 'file.open') await docs.open();
@@ -43,6 +46,22 @@ async function boot() {
   };
   const act = (a: MenuAction) => () => void run(a);
   const ready = () => !!engine;
+  const cmd = (name: string, args: unknown = {}) => () => {
+    const r = engine?.tryCall(name, args);
+    if (r && !r.ok) notify('warn', r.error);
+  };
+  const create = (shape: string, name: string) => cmd('scene.create', {shape, name});
+  const hasSelection = () => {
+    const r = engine?.tryCall('selection.get');
+    return !!r?.ok && ((r.result as {ids?: number[]}).ids?.length ?? 0) > 0;
+  };
+  const panelTitles: [string, string][] = [['scene', '3D 뷰'], ['play', '플레이 뷰'], ['outliner', '아웃라이너'], ['inspector', '인스펙터'],
+    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록']];
+  const showPanel = (id: string, title: string) => () => {
+    const p = dock.api.getPanel(id);
+    if (p) p.api.setActive();
+    else dock.api.addPanel({id, component: id, title, floating: {width: 420, height: 360}});
+  };
 
   const app = document.getElementById('app')!;
   const syncPlay = () => {
@@ -68,7 +87,7 @@ async function boot() {
     if (r && !r.ok) notify('warn', r.error);
     mcp?.refreshTools();
     syncMcp();
-  });
+  }, act('ui.palette'));
   const dockRoot = h('div', {class: 'pr-dock'});
   app.append(
     menuBar([
@@ -82,8 +101,34 @@ async function boot() {
       {title: '편집', items: [
         {label: '되돌리기', action: act('edit.undo'), keys: 'Ctrl+Z', enabled: ready},
         {label: '다시 하기', action: act('edit.redo'), keys: 'Ctrl+Shift+Z', enabled: ready},
+        {sep: true, label: ''},
+        {label: '복제', action: cmd('scene.duplicate'), keys: 'Ctrl+D', enabled: hasSelection},
+        {label: '지우기', action: cmd('scene.delete'), keys: 'Delete', enabled: hasSelection},
+        {label: '묶기', action: cmd('scene.group'), keys: 'Ctrl+G', enabled: hasSelection},
+        {label: '모두 고르기', action: cmd('selection.all'), keys: 'Ctrl+A', enabled: ready},
+        {label: '고르기 풀기', action: cmd('selection.clear'), enabled: ready},
+        {sep: true, label: ''},
+        {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
       ]},
-      {title: '창', items: [{label: '배치 되돌리기', action: act('layout.reset')}]},
+      {title: '만들기', items: [
+        {label: '빈 노드', action: create('empty', '빈 노드'), enabled: ready},
+        {sep: true, label: ''},
+        {label: '상자', action: create('box', '상자'), enabled: ready},
+        {label: '구', action: create('sphere', '구'), enabled: ready},
+        {label: '평면', action: create('plane', '평면'), enabled: ready},
+        {label: '원기둥', action: create('cylinder', '원기둥'), enabled: ready},
+        {label: '원뿔', action: create('cone', '원뿔'), enabled: ready},
+        {sep: true, label: ''},
+        {label: '광원', action: create('light', '광원'), enabled: ready},
+        {label: '카메라', action: create('camera', '카메라'), enabled: ready},
+        {label: '소리', action: create('sound', '소리'), enabled: ready},
+        {label: '데칼', action: create('decal', '데칼'), enabled: ready},
+      ]},
+      {title: '창', items: [
+        ...panelTitles.map(([id, title]) => ({label: title, action: showPanel(id, title)})),
+        {sep: true, label: ''},
+        {label: '배치 되돌리기', action: act('layout.reset')},
+      ]},
     ]),
     bar.el,
     workspaceTabs(act('layout.reset')),
@@ -92,13 +137,26 @@ async function boot() {
   );
   const dock = await createDock(dockRoot, [
     scenePanel(ctx, canvas, viewMessage), playPanel(), outlinerPanel(ctx), inspectorPanel(ctx),
-    projectPanel(), consolePanel(ctx), historyPanel(ctx),
+    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx),
   ], platform);
   platform.onMenu((a) => void run(a));
   window.addEventListener('keydown', (e) => {
-    if (e.target === canvas) return;  // 3D 뷰에 포커스가 있으면 엔진의 단축키가 받는다
     const a = shortcutFor(e);
-    if (!a) return;
+    // 3D 뷰에 포커스가 있으면 엔진의 단축키가 받는다. 명령 찾기만은 HTML 창이라 여기서 연다
+    if (e.target === canvas && a !== 'ui.palette') return;
+    if (!a) {
+      // 그 밖의 Ctrl 조합은 엔진 키맵(keymap.list)대로 명령을 부른다(3D 뷰 밖에서도 Ctrl+D 복제 등)
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (!engine || !(e.ctrlKey || e.metaKey) || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const r = engine.tryCall('keymap.list');
+      const k = keyString(e);
+      const hit = r.ok ? (r.result as {bindings: {command: string; keys: string[]}[]}).bindings.find((b) => b.keys.includes(k)) : undefined;
+      if (!hit) return;
+      e.preventDefault();
+      const out = engine.tryCall(hit.command);
+      if (!out.ok) notify('warn', out.error);
+      return;
+    }
     e.preventDefault();
     void run(a);
   });
@@ -110,7 +168,7 @@ async function boot() {
     viewMessage.remove();
     topics.emit('engine', {ready: true});
     if (platform.mcp?.token)
-      mcp = connectMcp(engine, {...platform.mcp, onStatus: (s) => {mcpStatus = s; syncMcp();}});
+      mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();}});
     syncMcp();
   } catch (e) {
     const why = (e as Error).message;

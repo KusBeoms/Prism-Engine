@@ -13,7 +13,7 @@ export interface FileSet {
 
 export type MenuAction =
   | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs'
-  | 'edit.undo' | 'edit.redo' | 'layout.reset';
+  | 'edit.undo' | 'edit.redo' | 'layout.reset' | 'ui.palette';
 
 /** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
 export interface PrismHost {
@@ -28,6 +28,8 @@ export interface PrismHost {
   setTitle(title: string): void;
   /** MCP 서버(mcp/server.mjs)에 붙을 포트와 토큰. 토큰 파일은 main이 읽는다 */
   mcp: {port: number; token: string};
+  /** 그 포트에 서버가 떠 있는가(없을 때 웹소켓 연결 실패가 콘솔을 채우지 않게 main이 먼저 본다) */
+  mcpReachable(): Promise<boolean>;
 }
 
 export interface Platform {
@@ -44,6 +46,8 @@ export interface Platform {
   setTitle(title: string): void;
   /** MCP 서버에 붙을 곳. 없으면 연결하지 않는다 */
   mcp: {port: number; token: string} | null;
+  /** 서버가 떠 있는지 미리 볼 수 있으면 본다(Electron). 브라우저 판은 늘 true */
+  mcpReachable(): Promise<boolean>;
 }
 
 export const LAYOUT_KEY = 'prism.editor.layout';
@@ -60,6 +64,7 @@ export function electronPlatform(host: PrismHost): Platform {
     onMenu: (fn) => host.onMenu(fn),
     setTitle: (t) => host.setTitle(t),
     mcp: host.mcp,
+    mcpReachable: () => host.mcpReachable(),
   };
 }
 
@@ -110,6 +115,7 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
     onMenu() {},  // 브라우저 판은 운영체제 메뉴가 없다(HTML 메뉴 줄만)
     setTitle(t) {doc.title = t;},
     mcp: opts.mcp ?? null,
+    mcpReachable: async () => true,
   };
 }
 

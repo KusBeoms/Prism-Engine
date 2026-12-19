@@ -49,7 +49,7 @@ export interface Toolbar {
 
 const MCP_TEXT: Record<string, string> = {off: 'MCP 꺼짐', connecting: 'MCP 기다림', closed: 'MCP 기다림', open: 'MCP 연결됨'};
 
-export function toolbar(call: (name: string) => void, toggleReadOnly: () => void): Toolbar {
+export function toolbar(call: (name: string) => void, toggleReadOnly: () => void, onPalette: () => void): Toolbar {
   const play = h('button', {title: '플레이 (Ctrl+P)', textContent: '▶'});
   const pause = h('button', {title: '멈춤', textContent: '❚❚'});
   const step = h('button', {title: '한 프레임', textContent: '▶❚'});
@@ -59,10 +59,12 @@ export function toolbar(call: (name: string) => void, toggleReadOnly: () => void
   const mcp = h('span', {class: 'pr-badge', title: 'AI(MCP) 연결 상태. mcp/server.mjs --token-file ~/.prism/mcp-token 이 켜져 있으면 붙는다', textContent: MCP_TEXT.off});
   const ro = h('button', {title: 'AI가 읽기만 하게(바꾸는 도구를 막음)', textContent: '읽기만'});
   ro.addEventListener('click', toggleReadOnly);
+  const search = h('button', {title: '명령 찾기 (Ctrl+K)', textContent: '명령 찾기'});
+  search.addEventListener('click', onPalette);
   const el = h('div', {class: 'pr-toolbar'},
     h('div', {class: 'pr-toolbar-left'}, mcp, ro),
     h('div', {class: 'pr-toolbar-center'}, play, pause, step),
-    h('div', {class: 'pr-toolbar-right'}));  // 명령 찾기·층·배치는 2단계
+    h('div', {class: 'pr-toolbar-right'}, search));
   return {
     el,
     setPlay({playing, paused}) {
@@ -106,6 +108,17 @@ export function statusBar(): StatusBar {
   };
 }
 
+/** 키 이벤트 → 엔진 키맵의 키 글(예: "Ctrl+Shift+D"). 맥의 Cmd는 Ctrl로 본다(엔진 규칙과 같음). */
+export function keyString(e: KeyboardEvent): string {
+  const parts: string[] = [];
+  if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+  if (e.shiftKey) parts.push('Shift');
+  if (e.altKey) parts.push('Alt');
+  const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : e.key;
+  parts.push(key.length === 1 ? key.toUpperCase() : key);
+  return parts.join('+');
+}
+
 /** 단축키 → 메뉴 동작. 3D 뷰(캔버스)에 포커스가 있으면 엔진이 직접 받으므로 여기서는 건너뛴다. */
 export function shortcutFor(e: KeyboardEvent): MenuAction | null {
   const mod = e.ctrlKey || e.metaKey;
@@ -116,5 +129,6 @@ export function shortcutFor(e: KeyboardEvent): MenuAction | null {
   if (k === 's') return e.shiftKey ? 'file.saveAs' : 'file.save';
   if (k === 'o' && !e.shiftKey) return 'file.open';
   if (k === 'n' && !e.shiftKey) return 'file.new';
+  if (k === 'k' && !e.shiftKey) return 'ui.palette';
   return null;
 }

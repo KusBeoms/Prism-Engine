@@ -46,3 +46,17 @@ describe('인스펙터 칸', () => {
     expect(clamp(-1, {minimum: 0})).toBe(0);
   });
 });
+
+import {folderRows} from '../src/app/panels/assets.js';
+import {keyString} from '../src/app/shell.js';
+
+describe('에셋 폴더와 키 글', () => {
+  it('폴더 목록을 나무 줄로', () => {
+    expect(folderRows(['', '가구/의자', '가구', '가구'])).toEqual([['', 0, '전체'], ['가구', 1, '가구'], ['가구/의자', 2, '의자']]);
+  });
+  it('키 이벤트를 엔진 키맵 글로(맥 Cmd는 Ctrl)', () => {
+    expect(keyString(new KeyboardEvent('keydown', {key: 'd', code: 'KeyD', metaKey: true}))).toBe('Ctrl+D');
+    expect(keyString(new KeyboardEvent('keydown', {key: 'Delete', code: 'Delete', ctrlKey: true, shiftKey: true}))).toBe('Ctrl+Shift+Delete');
+    expect(keyString(new KeyboardEvent('keydown', {key: '!', code: 'Digit1', ctrlKey: true, shiftKey: true}))).toBe('Ctrl+Shift+1');
+  });
+});
