@@ -471,6 +471,7 @@ int main(int argc, char** argv) {
                     rt_shaded, rt_open, rt_ao_open, int(rti["rt"].num("triangles", -1)), int(rti["rt"].num("instances", -1)),
                     rti["rt"].num("build_ms", -1), pt_shaded, pt_open, int(pti["rt"].num("path_samples", -1)));
         if (!rti["rt"].flag("active", false)) fail("render.info가 레이트레이싱을 모름");
+        if (!rti["rt"].flag("pixel_gi", false) || rti["rt"].num("gi_width", 0) < 1) fail("픽셀 GI를 그리지 않음");
         if (int(rti["rt"].num("instances", 0)) < 2) fail("BVH에 바닥과 판이 없음");
         if (!(rt_shaded < unshaded - 25)) fail("광선 그림자가 판 그림자를 만들지 않음");
         if (!(rt_open > rt_shaded + 25)) fail("광선 그림자가 트인 바닥까지 어둡게 함");
@@ -727,6 +728,16 @@ int main(int argc, char** argv) {
             const DVec3 roofed{17.5, 0, 0}, bare{22.5, 0, 0};
             if (!frames(4)) return 1;
             const double under0 = luma_of(roofed), open0 = luma_of(bare);
+            // 픽셀 GI (C6b): 프로브 없이도 화소마다 광선이 지붕 밑의 하늘을 가린다
+            ed.run("render.settings", editor::Json::parse(R"({"raytracing":true,"rt_ao":false})"), "editor", &err);
+            if (!frames(8)) return 1;
+            const double under_px = luma_of(roofed), open_px = luma_of(bare);
+            read("pixel gi", argc > 1 ? std::string(argv[1]) + ".pixel_gi.png" : "");
+            ed.run("render.settings", editor::Json::parse(R"({"raytracing":false})"), "editor", &err);
+            if (!frames(2)) return 1;
+            std::printf("픽셀 GI: 지붕 밑 %.1f·트인 곳 %.1f (환경광만 %.1f·%.1f)\n", under_px, open_px, under0, open0);
+            if (!(under_px < open_px * 0.75)) fail("픽셀 GI가 지붕 밑을 어둡게 하지 않음");
+            if (!(open_px > open0 * 0.6)) fail("픽셀 GI가 트인 바닥까지 어둡게 함");
             const double pr_id = make(R"({"shape":"probe_volume","position":[20,0.55,0],"select":false})");
             editor::Json pids = editor::Json::array();
             pids.push(pr_id);

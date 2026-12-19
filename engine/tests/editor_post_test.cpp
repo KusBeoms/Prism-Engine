@@ -154,12 +154,21 @@ TEST_CASE("레이트레이싱 설정 (C6): render.settings로 켜고 되돌리�
   CHECK(!f.last_error.empty());
   f.run("render.settings", R"({"path_bounces":0})");
   CHECK(!f.last_error.empty());
+  // 픽셀 GI (C6b): 기본 켬, 해상도·쌓기 범위
+  CHECK(f.ed.render_settings().rt_pixel_gi);
+  f.run("render.settings", R"({"rt_gi_resolution":0.25,"rt_gi_history":8})");
+  CHECK(f.last_error.empty());
+  CHECK(near(f.ed.render_settings().rt_gi_resolution, 0.25) && f.ed.render_settings().rt_gi_history == 8);
+  f.run("render.settings", R"({"rt_gi_resolution":2})");
+  CHECK(!f.last_error.empty());
   // render.info: 설정과 rt 상태 칸
   const Json info = f.run("render.info");
   CHECK(info["settings"].flag("raytracing", false));
   CHECK(info["rt"].is_obj());
   CHECK(info["rt"].has("triangles") && info["rt"].has("path_samples"));
   // 되돌리기 (에디터와 MCP가 같은 기록을 쓴다)
+  f.run("edit.undo");
+  CHECK(near(f.ed.render_settings().rt_gi_resolution, 0.5) && f.ed.render_settings().raytracing);
   f.run("edit.undo");
   CHECK(!f.ed.render_settings().raytracing);
   f.run("edit.redo");

@@ -9,3 +9,8 @@ playwright-report/
 
 # C++ 빌드 결과
 /build/
+
+# 편집기·에이전트 도구 설정(사람마다 다름)
+.vscode/
+.omc/
+.claude/
