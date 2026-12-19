@@ -13,7 +13,7 @@ import {assetsPanel} from './panels/assets.js';
 import {inspectorPanel} from './panels/inspector.js';
 import {outlinerPanel} from './panels/outliner.js';
 import {detectPlatform, type MenuAction} from './platform.js';
-import {keyString, menuBar, shortcutFor, statusBar, toolbar, workspaceTabs} from './shell.js';
+import {keyString, menuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs} from './shell.js';
 import {connectMcp, type McpStatus} from './mcp.js';
 import {openPalette} from './palette.js';
 import {changedTopics, Topics, type ChangeStamp, type EditorTopics} from './topics.js';
@@ -79,8 +79,8 @@ async function boot() {
     return r?.ok ? !!(r.result as {readonly?: boolean}).readonly : false;
   };
   const syncMcp = () => bar.setMcp({status: mcpStatus, readOnly: mcpReadOnly()});
-  const bar = toolbar((name) => {
-    const r = engine?.tryCall(name);
+  const bar = toolbar((name, args) => {
+    const r = engine?.tryCall(name, args);
     if (r && !r.ok) notify('warn', r.error);
     syncPlay();
   }, () => {
@@ -92,7 +92,7 @@ async function boot() {
   const dockRoot = h('div', {class: 'pr-dock'});
   const workspaces = workspaceTabs(WORKSPACES, () => dock?.workspace() ?? 'edit', (id) => dock.switchWorkspace(id));
   app.append(
-    menuBar([
+    titleBar(menuBar([
       {title: '파일', items: [
         {label: '새 씬', action: act('file.new'), keys: 'Ctrl+N', enabled: ready},
         {label: '열기…', action: act('file.open'), keys: 'Ctrl+O', enabled: ready},
@@ -131,9 +131,7 @@ async function boot() {
         {sep: true, label: ''},
         {label: '배치 되돌리기', action: act('layout.reset')},
       ]},
-    ]),
-    bar.el,
-    workspaces,
+    ]), workspaces, bar),
     dockRoot,
     status.el,
   );

@@ -120,6 +120,7 @@ void Viewport::draw_play_bar() {
     const ImVec2 a{view_.x + 1, view_.y + 1}, b{view_.x + view_.w - 1, view_.y + view_.h - 1};
     uc::outline(fg, a, b, ed_.play().paused ? IM_COL32(120, 170, 255, 230) : kPlayBorder, 3.0f);
   }
+  if (html_chrome) return;  // HTML 에디터의 위 띠가 플레이·멈춤·한 프레임을 그린다
   ImGui::SetNextWindowPos({view_.x + view_.w * 0.5f, view_.y + view_.h - 8}, ImGuiCond_Always, {0.5f, 1.0f});
   ImGui::SetNextWindowBgAlpha(0.82f);
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |

@@ -513,6 +513,7 @@ int main(int argc, char** argv) {
           return;
         }
         a.view->ui().host_mode = a.host;
+        a.view->viewport().html_chrome = a.host;  // 3D 뷰 도구 줄·플레이 막대도 HTML이 그린다
         // 바깥 에디터는 저장한 파일을 자기 Platform으로 쓴다(내려받기 대신)
         if (!a.host) a.view->on_saved = [](const std::string& path) { download_file(path.c_str()); };
         prism::ui::set_file_dialog([](bool save, const std::string& current, std::function<void(std::string)> done) {

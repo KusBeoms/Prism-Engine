@@ -28,6 +28,8 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   expect(Math.abs(ratio((await widthOf('인스펙터')).width, dockBox.width) - 28)).toBeLessThanOrEqual(3);
 
   // 엔진이 3D 뷰를 그렸는가: 캔버스가 한 가지 색이 아니다
+  // 캔버스 그림 크기는 엔진이 다음 프레임에 창 크기에 맞춘다(처음은 300×150). 맞춘 뒤에 읽는다
+  await page.waitForFunction(() => (document.getElementById('canvas') as HTMLCanvasElement).width > 300);
   const colors = await page.evaluate(() => new Promise<number>((resolve) => requestAnimationFrame(() => {
     const c = document.getElementById('canvas') as HTMLCanvasElement;
     const img = new Image();
@@ -56,7 +58,7 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   await shot(page, 'editor-stage1.png');
 
   // 되돌리기: 창(캔버스 밖)에서 Ctrl+Z
-  await page.locator('.pr-menubar').click({position: {x: 400, y: 5}});
+  await page.locator('.pr-status').click({position: {x: 5, y: 5}});
   await page.keyboard.press('Control+z');
   await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toHaveCount(0);
   expect(await treeNames(page)).not.toContain('E2E 상자');
@@ -96,7 +98,7 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toBeVisible();
   // 고쳐서 저장(같은 경로) → 파일에 새 이름
   await call(page, 'scene.create', {name: 'E2E 두번째', shape: 'sphere'});
-  await page.locator('.pr-menubar').click({position: {x: 400, y: 5}});
+  await page.locator('.pr-status').click({position: {x: 5, y: 5}});
   await page.keyboard.press('Control+s');
   await expect.poll(() => readFileSync(scenePath, 'utf8').includes('E2E 두번째')).toBeTruthy();
   await app.close();

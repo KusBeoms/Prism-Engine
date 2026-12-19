@@ -32,7 +32,7 @@ test('MCP 도구가 켜진 에디터의 같은 명령·같은 기록을 쓴다',
   const {app, page} = await launch(newUserData());
   try {
     await expect.poll(() => page.evaluate(() => (globalThis as any).prismEditor.mcpStatus())).toBe('open');
-    await expect(page.locator('.pr-toolbar')).toContainText('MCP 연결됨');
+    await expect(page.locator('.pr-titlebar .pr-pill')).toContainText('AI 연결됨');
     const tools = (await rpc('tools/list')).result.tools.map((t: {name: string}) => t.name);
     expect(tools).toContain('scene_create');
     expect(tools).not.toContain('mcp_set');  // 사람만 부르는 명령은 도구가 아니다
@@ -44,12 +44,12 @@ test('MCP 도구가 켜진 에디터의 같은 명령·같은 기록을 쓴다',
     expect(hist.entries.at(-1)!.origin).toBe('mcp');
 
     // 사람이 되돌리면 AI가 한 것이 돌아간다(같은 기록)
-    await page.locator('.pr-menubar').click({position: {x: 400, y: 5}});
+    await page.locator('.pr-status').click({position: {x: 5, y: 5}});
     await page.keyboard.press('Control+z');
     await expect(page.locator('.pr-vrow:visible', {hasText: 'AI 상자'})).toHaveCount(0);
 
     // 읽기만: 바꾸는 도구가 목록에서 빠지고, 불러도 막힌다
-    await page.locator('.pr-toolbar button', {hasText: '읽기만'}).click();
+    await page.locator('.pr-titlebar button[aria-label^="AI가 읽기만"]').click();
     await expect.poll(async () => (await rpc('tools/list')).result.tools.some((t: {name: string}) => t.name === 'scene_create')).toBe(false);
     const blocked = await rpc('tools/call', {name: 'scene_create', arguments: {name: '막힘', shape: 'box'}});
     expect(blocked.result.isError).toBe(true);

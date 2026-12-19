@@ -451,8 +451,66 @@ const char* EditorUi::tr(const char* ko) const {
   return it == english().end() ? ko : it->second;
 }
 
+namespace {
+ImVec4 hex(uint32_t rgb, float a = 1.0f) {
+  return {float((rgb >> 16) & 255) / 255.0f, float((rgb >> 8) & 255) / 255.0f, float(rgb & 255) / 255.0f, a};
+}
+}  // namespace
+
+// tokens.css와 같은 값 (바깥 에디터와 3D 뷰 위 창이 한 모양으로 보이게). 값을 바꾸면 두 곳을 같이 바꾼다.
+void EditorUi::apply_prism_colors(ImGuiStyle& s) {
+  ImVec4* c = s.Colors;
+  c[ImGuiCol_Text] = hex(0xe6e7ea);
+  c[ImGuiCol_TextDisabled] = hex(0x8b8f98);
+  c[ImGuiCol_WindowBg] = hex(0x222328, 0.96f);
+  c[ImGuiCol_PopupBg] = hex(0x26272d, 0.98f);
+  c[ImGuiCol_ChildBg] = hex(0x000000, 0.0f);
+  c[ImGuiCol_Border] = hex(0x34363d);
+  c[ImGuiCol_BorderShadow] = hex(0x000000, 0.0f);
+  c[ImGuiCol_FrameBg] = hex(0x17181b);
+  c[ImGuiCol_FrameBgHovered] = hex(0x1d1e22);
+  c[ImGuiCol_FrameBgActive] = hex(0x1d1e22);
+  c[ImGuiCol_TitleBg] = hex(0x1b1c20);
+  c[ImGuiCol_TitleBgActive] = hex(0x1b1c20);
+  c[ImGuiCol_MenuBarBg] = hex(0x1b1c20);
+  c[ImGuiCol_ScrollbarBg] = hex(0x000000, 0.0f);
+  c[ImGuiCol_ScrollbarGrab] = hex(0x3a3c44);
+  c[ImGuiCol_ScrollbarGrabHovered] = hex(0x4a4d57);
+  c[ImGuiCol_ScrollbarGrabActive] = hex(0x5a5e6a);
+  c[ImGuiCol_CheckMark] = hex(0x7b93ff);
+  c[ImGuiCol_SliderGrab] = hex(0x7b93ff);
+  c[ImGuiCol_SliderGrabActive] = hex(0x96a9ff);
+  c[ImGuiCol_Button] = hex(0x2e3036);
+  c[ImGuiCol_ButtonHovered] = hex(0x383a42);
+  c[ImGuiCol_ButtonActive] = hex(0x3d4a7a);
+  c[ImGuiCol_Header] = hex(0x7b93ff, 0.22f);
+  c[ImGuiCol_HeaderHovered] = hex(0x383a42);
+  c[ImGuiCol_HeaderActive] = hex(0x7b93ff, 0.32f);
+  c[ImGuiCol_Separator] = hex(0x34363d);
+  c[ImGuiCol_SeparatorHovered] = hex(0x7b93ff);
+  c[ImGuiCol_SeparatorActive] = hex(0x7b93ff);
+  c[ImGuiCol_ResizeGrip] = hex(0x000000, 0.0f);
+  c[ImGuiCol_Tab] = hex(0x1b1c20);
+  c[ImGuiCol_TabHovered] = hex(0x2a2b31);
+  c[ImGuiCol_TextSelectedBg] = hex(0x7b93ff, 0.35f);
+  c[ImGuiCol_ModalWindowDimBg] = hex(0x000000, 0.45f);
+  s.WindowRounding = 6.0f;
+  s.PopupRounding = 6.0f;
+  s.FrameRounding = 4.0f;
+  s.GrabRounding = 4.0f;
+  s.ScrollbarRounding = 4.0f;
+  s.WindowBorderSize = 1.0f;
+  s.PopupBorderSize = 1.0f;
+  s.FrameBorderSize = 0.0f;
+  s.ScrollbarSize = 8.0f;
+  s.WindowPadding = {10.0f, 8.0f};
+  s.FramePadding = {8.0f, 4.0f};
+  s.ItemSpacing = {6.0f, 6.0f};
+}
+
 void EditorUi::apply_style() {
-  const std::string theme = ed_.settings().str("theme", "dark");
+  // 바깥 HTML 에디터 안에서는 그 화면 색(editor-app/src/app/theme/tokens.css)에 맞춘 "prism" 모양을 쓴다
+  const std::string theme = host_mode ? std::string("prism") : ed_.settings().str("theme", "dark");
   const double scale = std::clamp(ed_.settings().num("ui_scale", 1.0), 0.5, 3.0);
   english_ = ed_.settings().str("language", "ko") == "en";
   if (!style_ready_) {
@@ -472,6 +530,7 @@ void EditorUi::apply_style() {
   else if (theme == "classic") ImGui::StyleColorsClassic(&s);
   else ImGui::StyleColorsDark(&s);
   s.Colors[ImGuiCol_WindowBg].w = theme == "light" ? 0.98f : 0.96f;
+  if (theme == "prism") apply_prism_colors(s);
   const float k = float(scale / base_scale_);
   if (std::fabs(k - 1.0f) > 1e-3f) s.ScaleAllSizes(k);
 #if IMGUI_VERSION_NUM >= 19200

@@ -43,6 +43,9 @@ public:
   // ImGui::NewFrame() 뒤, EditorUi::draw() 다음에 부른다. view는 3D 뷰 자리, hovered는 마우스가 패널 밖 뷰 위에 있는지.
   // display는 그림 전체 크기(논리 픽셀).
   void update(ViewRect view, bool hovered, float display_w, float display_h);
+  // 바깥 HTML 에디터가 3D 뷰 도구 줄·플레이 막대·좌표를 그릴 때 켠다 (EditorUi::host_mode와 같이).
+  // 켜면 ImGui 도구 줄과 플레이 막대, 오른쪽 아래 좌표를 그리지 않는다. 요소 편집 중에는 그 도구 창만 작게 띄운다.
+  bool html_chrome = false;
   // EditorUi가 단축키를 명령으로 보내기 전에 묻는다. 참이면 뷰가 그 키를 썼다(G/R/S 중 X·숫자, 날기 WASD, 책갈피 1~9).
   bool key_filter(const std::string& key);
   // 오른쪽 클릭 메뉴를 막을 때 (G/R/S 취소, 날기, 3D 커서 놓기)
@@ -183,6 +186,7 @@ private:
   void handle_mouse(bool hovered);
   void draw_overlays();
   void draw_toolbar();
+  void draw_elem_window();  // html_chrome일 때: 요소 편집 중에만 그 도구 창
   void draw_goto_popup();
   void draw_line(ImDrawList* dl, DVec3 a, DVec3 b, ImU32 color, float thickness) const;
   bool to_screen(DVec3 p, ImVec2* out) const;

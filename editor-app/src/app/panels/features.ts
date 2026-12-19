@@ -6,6 +6,7 @@
 import {buildForm} from '../../../../editor/forms.js';
 import type {ObjectSchema} from '../../../../kernel/schema.js';
 import type {PanelDef} from '../dock.js';
+import {icon} from '../icons.js';
 import {h, panelFrame, subscribe, type PanelContext} from './common.js';
 import type {EditorTopics} from '../topics.js';
 
@@ -44,6 +45,47 @@ export function summarize(v: unknown): string {
   return `{${Object.keys(v as object).length}칸}`;
 }
 
+type Schemaish = {title?: string; description?: string; properties?: Record<string, Schemaish>; items?: Schemaish};
+
+/** 키 이름을 읽기 좋게: 스키마 제목이 있으면 그것, 없으면 밑줄을 띄어쓰기로 */
+export function labelFor(key: string, schema?: Schemaish): string {
+  return schema?.properties?.[key]?.title ?? key.replace(/_/g, ' ');
+}
+
+/** 결과 값을 이름·값 표로. 객체와 객체 배열은 접힌 줄로 두고 누르면 펼친다 */
+export function kvTable(value: unknown, schema?: Schemaish): HTMLElement {
+  const dl = h('dl', {class: 'pr-kv'});
+  const entries: [string, unknown][] = Array.isArray(value)
+    ? value.map((v, i) => [String(i + 1), v])
+    : value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>) : [['값', value]];
+  if (!entries.length) dl.append(h('dd', {class: 'pr-kv-more off'}, '비어 있음'));
+  for (const [k, v] of entries) {
+    const sub = Array.isArray(value) ? schema?.items : schema?.properties?.[k];
+    const label = Array.isArray(value) ? k : labelFor(k, schema);
+    const nested = v !== null && typeof v === 'object' && !(Array.isArray(v) && v.length <= 4 && v.every((x) => typeof x === 'number'));
+    if (!nested) {
+      const dd = h('dd', {}, typeof v === 'boolean' ? (v ? '켜짐' : '꺼짐') : summarize(v));
+      if (typeof v === 'boolean') dd.className = v ? 'on' : 'off';
+      dl.append(h('dt', {title: sub?.description ?? k}, label), dd);
+      continue;
+    }
+    const n = Array.isArray(v) ? v.length : Object.keys(v as object).length;
+    const btn = h('button', {class: 'pr-disclosure'}, icon('chevron', 12), h('span', {}, label));
+    btn.setAttribute('aria-expanded', 'false');
+    const count = h('dd', {class: 'off'}, Array.isArray(v) ? `${n}개` : `값 ${n}개`);
+    const dt = h('dt', {title: sub?.description ?? k}, btn);
+    let open: HTMLElement | null = null;
+    btn.addEventListener('click', () => {
+      if (open) {open.remove(); open = null; btn.setAttribute('aria-expanded', 'false'); return;}
+      open = kvTable(v, sub);
+      count.after(open);
+      btn.setAttribute('aria-expanded', 'true');
+    });
+    dl.append(dt, count);
+  }
+  return dl;
+}
+
 export function featurePanel(def: FeatureDef, ctx: PanelContext): PanelDef {
   return {
     component: def.id, title: def.title,
@@ -55,17 +97,15 @@ export function featurePanel(def: FeatureDef, ctx: PanelContext): PanelDef {
       const renderStatus = () => {
         const engine = ctx.engine();
         if (!engine) return;
+        const meta = new Map(engine.list().map((c) => [c.name, c]));
         statusBox.replaceChildren(...def.status.map((name) => {
-          const block = h('section', {class: 'pr-component'}, h('div', {class: 'pr-component-header'}, h('span', {}, name)));
+          const schema = meta.get(name)?.schema as (Schemaish & {'x-result'?: Schemaish}) | undefined;
+          const title = schema?.title ?? name;
+          const block = h('section', {class: 'pr-feature-block'}, h('div', {class: 'pr-section-title', title: name}, title));
+          block.dataset.command = name;
           const r = engine.tryCall(name, {});
           if (!r.ok) block.append(h('div', {class: 'pr-empty'}, r.error));
-          else if (r.result && typeof r.result === 'object' && !Array.isArray(r.result)) {
-            for (const [k, v] of Object.entries(r.result as Record<string, unknown>)) {
-              const val = h('span', {class: 'pr-field'}, summarize(v));
-              if (typeof v === 'object' && v !== null) val.title = JSON.stringify(v).slice(0, 2000);
-              block.append(h('div', {class: 'pr-field-row'}, h('span', {class: 'pr-label'}, k), val));
-            }
-          } else block.append(h('div', {class: 'pr-field-row'}, h('span', {}, '값'), h('span', {class: 'pr-field'}, summarize(r.result))));
+          else block.append(kvTable(r.result, schema?.['x-result']));
           return block;
         }));
       };
@@ -74,27 +114,30 @@ export function featurePanel(def: FeatureDef, ctx: PanelContext): PanelDef {
         if (!engine) return;
         const cmds = engine.list().filter((c) => def.prefixes.some((p) => c.name.startsWith(p)))
           .sort((a, b) => a.name.localeCompare(b.name));
-        actions.replaceChildren(...cmds.map((c) => {
+        actions.replaceChildren(h('div', {class: 'pr-section-title'}, '할 수 있는 일'), ...cmds.map((c) => {
           const title = String((c.schema as {title?: string}).title ?? c.name);
-          const head = h('button', {class: 'pr-feature-cmd', title: c.description},
-            h('span', {}, title), h('span', {class: 'pr-badge'}, c.name));
+          const head = h('button', {class: 'pr-feature-cmd', title: `${c.description}\n(${c.name})`}, icon('chevron', 12), h('span', {}, title));
           const wrap = h('div', {class: 'pr-feature-item'}, head);
           wrap.dataset.command = c.name;
           head.addEventListener('click', () => {
             const open = wrap.querySelector('.pr-feature-form');
-            if (open) return open.remove();
+            if (open) {open.remove(); wrap.classList.remove('open'); return;}
+            wrap.classList.add('open');
             const schema = Object.fromEntries(Object.entries(c.schema).filter(([k]) => !k.startsWith('x-'))) as unknown as ObjectSchema;
             const form = buildForm({...schema, properties: schema.properties ?? {}});
-            const run = h('button', {textContent: c.schema['x-readonly'] ? '보기' : '실행'});
-            const out = h('pre', {class: 'pr-feature-out'});
+            const run = h('button', {class: 'primary', textContent: c.schema['x-readonly'] ? '보기' : '실행'});
+            const out = h('div', {class: 'pr-feature-out', hidden: true});
             run.addEventListener('click', () => {
               const r = ctx.engine()?.tryCall(c.name, form.value());
               if (!r) return;
+              out.hidden = false;
               out.classList.toggle('error', !r.ok);
-              out.textContent = r.ok ? JSON.stringify(r.result, null, 1).slice(0, 4000) : r.error;
+              const xr = (c.schema as {'x-result'?: Schemaish})['x-result'];
+              if (r.ok) out.replaceChildren(r.result === null || r.result === undefined ? h('div', {class: 'pr-empty'}, '끝났습니다') : kvTable(r.result, xr));
+              else out.replaceChildren(r.error);
               renderStatus();
             });
-            wrap.append(h('div', {class: 'pr-feature-form'}, h('div', {class: 'pr-empty'}, c.description), form.el, run, out));
+            wrap.append(h('div', {class: 'pr-feature-form'}, h('div', {class: 'pr-help'}, c.description), form.el, run, out));
           });
           return wrap;
         }));

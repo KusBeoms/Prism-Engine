@@ -12,7 +12,9 @@
 | preload: 페이지에 정해 둔 함수만 내보냄(contextIsolation·sandbox 켬, nodeIntegration 끔) | `src/main/preload.ts` |
 | Platform 접점: Electron 판과 브라우저 판이 같은 창 코드를 씀 | `src/app/platform.ts` |
 | 도킹·탭·배치 저장(dockview-core, MIT) | `src/app/dock.ts` |
-| 디자인 토큰(Unity 2022.3 사진에서 잰 색·크기) | `src/app/theme/tokens.css` |
+| 디자인 토큰: 회색 단계, 강조색 하나, 글자 크기·간격·모서리·높이 한 벌. 3D 뷰 위 엔진 창(ImGui)도 같은 색(`apply_prism_colors`) | `src/app/theme/tokens.css` |
+| 위 띠 한 줄(로고·메뉴·작업 공간 / 플레이 / AI 연결·명령 찾기), 아이콘(직접 그린 SVG) | `src/app/shell.ts`, `src/app/icons.ts` |
+| 3D 뷰 도구 줄(HTML): 기즈모, 축·중심, 붙이기, 고르기, 재기·요소 편집, 도시 도구, 보기 방식, 셀·치수·충돌체·평면도·고른 것만, 가기·화면 저장. 엔진은 이 줄을 숨긴다(`Viewport::html_chrome`) | `src/app/panels/viewtools.ts` |
 | WASM+WebGPU 엔진을 3D 뷰 캔버스에 띄우기(`prism_viewer --host`) | `src/app/engine.ts` |
 | 명령 다리와 변경 토픽(엔진이 프레임마다 한 번 묶어 보내는 `prism_changes()`) | `src/app/engine.ts`, `topics.ts` |
 | 파일 메뉴(새로·열기·저장·다른 이름으로 저장), 되돌리기·다시 하기 | `src/app/documents.ts`, `shell.ts` |

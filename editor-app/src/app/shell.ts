@@ -1,4 +1,5 @@
-// 위 띠(메뉴 줄, 메인 툴바, 작업 공간 탭)와 아래 상태 줄. 버튼은 모두 명령이나 파일 일을 부른다.
+// 위 띠 한 줄(로고·메뉴·작업 공간 | 플레이 | AI·명령 찾기)과 아래 상태 줄. 버튼은 모두 명령이나 파일 일을 부른다.
+import {icon} from './icons.js';
 import {h} from './panels/common.js';
 import type {MenuAction} from './platform.js';
 
@@ -42,46 +43,64 @@ export function menuBar(menus: {title: string; items: MenuItem[]}[]): HTMLElemen
 }
 
 export interface Toolbar {
-  el: HTMLElement;
+  /** 위 띠 가운데(플레이 묶음) */
+  center: HTMLElement;
+  /** 위 띠 오른쪽(AI 연결, 읽기만, 명령 찾기) */
+  right: HTMLElement;
   setPlay(state: {playing: boolean; paused: boolean}): void;
   setMcp(state: {status: string; readOnly: boolean}): void;
 }
 
-const MCP_TEXT: Record<string, string> = {off: 'MCP 꺼짐', connecting: 'MCP 기다림', closed: 'MCP 기다림', open: 'MCP 연결됨'};
+const MCP_TEXT: Record<string, string> = {off: 'AI 꺼짐', connecting: 'AI 기다림', closed: 'AI 기다림', open: 'AI 연결됨'};
 
-export function toolbar(call: (name: string) => void, toggleReadOnly: () => void, onPalette: () => void): Toolbar {
-  const play = h('button', {title: '플레이 (Ctrl+P)', textContent: '▶'});
-  const pause = h('button', {title: '멈춤', textContent: '❚❚'});
-  const step = h('button', {title: '한 프레임', textContent: '▶❚'});
-  play.addEventListener('click', () => call(play.getAttribute('aria-pressed') === 'true' ? 'play.stop' : 'play.start'));
+function iconButton(name: string, title: string, cls = 'pr-ibtn'): HTMLButtonElement {
+  const b = h('button', {class: cls, title});
+  b.setAttribute('aria-label', title);
+  b.append(icon(name));
+  return b;
+}
+
+export function toolbar(call: (name: string, args?: Record<string, unknown>) => void, toggleReadOnly: () => void, onPalette: () => void): Toolbar {
+  const play = iconButton('play', '플레이 (Ctrl+P)');
+  const pause = iconButton('pause', '멈춤');
+  const step = iconButton('step', '한 프레임');
+  const playMode = h('select', {class: 'pr-select', title: '플레이 방식'},
+    h('option', {value: 'walk', textContent: '걷기'}), h('option', {value: 'fly', textContent: '날기'}), h('option', {value: 'none', textContent: '몸체만'}));
+  play.addEventListener('click', () => play.getAttribute('aria-pressed') === 'true' ? call('play.stop') : call('play.start', {mode: playMode.value}));
   pause.addEventListener('click', () => call('play.pause'));
   step.addEventListener('click', () => call('play.step'));
-  const mcp = h('span', {class: 'pr-badge', title: 'AI(MCP) 연결 상태. mcp/server.mjs --token-file ~/.prism/mcp-token 이 켜져 있으면 붙는다', textContent: MCP_TEXT.off});
-  const ro = h('button', {title: 'AI가 읽기만 하게(바꾸는 도구를 막음)', textContent: '읽기만'});
+  const center = h('div', {class: 'pr-titlebar-center'}, h('div', {class: 'pr-seg pr-play'}, play, pause, step), playMode);
+  const dot = h('span', {class: 'pr-dot'});
+  const mcpText = h('span', {}, MCP_TEXT.off);
+  const mcp = h('span', {class: 'pr-pill', title: 'AI(MCP) 연결 상태. mcp/server.mjs --token-file ~/.prism/mcp-token 이 켜져 있으면 붙는다'}, dot, mcpText);
+  const ro = iconButton('lock', 'AI가 읽기만 하게 (바꾸는 도구를 막음)');
   ro.addEventListener('click', toggleReadOnly);
-  const search = h('button', {title: '명령 찾기 (Ctrl+K)', textContent: '명령 찾기'});
+  const search = h('button', {class: 'pr-searchbtn', title: '명령 찾기 (Ctrl+K)'}, icon('search'), h('span', {}, '명령 찾기'), h('kbd', {}, 'Ctrl K'));
   search.addEventListener('click', onPalette);
-  const el = h('div', {class: 'pr-toolbar'},
-    h('div', {class: 'pr-toolbar-left'}, mcp, ro),
-    h('div', {class: 'pr-toolbar-center'}, play, pause, step),
-    h('div', {class: 'pr-toolbar-right'}, search));
+  const right = h('div', {class: 'pr-titlebar-right'}, mcp, ro, search);
   return {
-    el,
+    center, right,
     setPlay({playing, paused}) {
       play.setAttribute('aria-pressed', String(playing));
+      play.replaceChildren(icon(playing ? 'stop' : 'play'));
+      play.title = playing ? '플레이 끝 (Esc)' : '플레이 (Ctrl+P)';
       pause.setAttribute('aria-pressed', String(paused));
+      pause.disabled = !playing;
+      playMode.disabled = playing;
+      step.disabled = !playing || !paused;
     },
     setMcp({status, readOnly}) {
-      mcp.textContent = MCP_TEXT[status] ?? status;
+      mcpText.textContent = MCP_TEXT[status] ?? status;
       mcp.dataset.status = status;
       ro.setAttribute('aria-pressed', String(readOnly));
+      ro.title = readOnly ? 'AI 읽기만 켜짐 (누르면 끔)' : 'AI가 읽기만 하게 (바꾸는 도구를 막음)';
     },
   };
 }
 
 /** 작업 공간 탭(편집·도시·조명·애니메이션·성능). 탭마다 배치를 따로 남긴다. */
 export function workspaceTabs(list: {id: string; title: string}[], current: () => string, onPick: (id: string) => void): HTMLElement {
-  const bar = h('div', {class: 'pr-workspaces', role: 'tablist'});
+  const bar = h('div', {class: 'pr-seg pr-workspaces', role: 'tablist'});
   const mark = () => bar.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ws === current())));
   for (const w of list) {
     const b = h('button', {textContent: w.title, role: 'tab'});
@@ -92,6 +111,15 @@ export function workspaceTabs(list: {id: string; title: string}[], current: () =
   return Object.assign(bar, {mark});
 }
 
+/** 위 띠 한 줄: 왼쪽 로고·메뉴·작업 공간, 가운데 플레이, 오른쪽 AI·찾기 */
+export function titleBar(menu: HTMLElement, workspaces: HTMLElement, bar: Toolbar): HTMLElement {
+  const brand = h('div', {class: 'pr-brand', title: 'Prism Engine'}, h('span', {class: 'pr-brand-mark'}), h('span', {}, 'Prism'));
+  return h('header', {class: 'pr-titlebar'},
+    h('div', {class: 'pr-titlebar-left'}, brand, menu, h('span', {class: 'pr-vsep'}), workspaces),
+    bar.center,
+    bar.right);
+}
+
 export interface StatusBar {
   el: HTMLElement;
   set(info: {scene: string; dirty: boolean; nodes?: number; log?: {level: string; message: string}}): void;
@@ -100,7 +128,13 @@ export interface StatusBar {
 export function statusBar(): StatusBar {
   const log = h('span', {class: 'pr-status-log'});
   const scene = h('span', {});
-  const el = h('footer', {class: 'pr-status'}, log, scene);
+  const cam = h('span', {class: 'pr-status-cam', title: '3D 뷰 카메라가 보는 자리'});
+  window.addEventListener('prism:camera', (e) => {
+    const s = (e as CustomEvent<{cell?: string; world?: number[]; ortho?: boolean}>).detail;
+    if (!s?.world) return;
+    cam.textContent = `${s.ortho ? '평면도 · ' : ''}셀 ${s.cell ?? '?'} · ${s.world.map((v) => v.toFixed(1)).join(', ')}`;
+  });
+  const el = h('footer', {class: 'pr-status'}, log, cam, scene);
   return {
     el,
     set(info) {
