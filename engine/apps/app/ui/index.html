@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- prism_app 표본 2D 화면. 3D 화면 위에 투명하게 겹친다.
+     window.prism.call(명령, 인자) → Promise, window.prism.on(토픽, fn) → 끊는 함수 (타입은 prism.d.ts).
+     단추·입력 칸과 data-prism-ui가 붙은 요소만 마우스를 받고, 나머지 자리는 3D 화면이 받는다. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Prism App</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="hud" data-prism-ui>
+    <div class="title">Prism App</div>
+    <div class="row"><span>FPS</span><b id="fps">-</b></div>
+    <div class="row"><span>프레임</span><b id="ms">-</b></div>
+    <div class="row"><span>크기</span><b id="size">-</b></div>
+  </div>
+  <div class="bar">
+    <button id="reset">카메라 처음으로</button>
+    <button id="stats">엔진 통계</button>
+  </div>
+  <pre id="out" class="out" hidden data-prism-ui></pre>
+  <script src="app.js"></script>
+</body>
+</html>
