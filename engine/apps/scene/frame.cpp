@@ -165,6 +165,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
     return true;
   }
   if (name == "particles") return particles_.set_shader(device, shader, error);
+  if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -210,7 +211,8 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
-      !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error))
+      !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
+      !clouds_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -295,6 +297,7 @@ void FrameRenderer::release(gpu::Device& device) {
   drop(hdr_);
   drop(depth_);
   drop(fog_tex_);
+  drop(cloud_tex_);
   drop(ldr_.tex);
   for (auto& h : history_) drop(h.tex);
   for (auto& p : pt_) {
@@ -318,6 +321,7 @@ void FrameRenderer::release(gpu::Device& device) {
 
 void FrameRenderer::shutdown(gpu::Device& device) {
   particles_.shutdown(device);
+  clouds_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -364,13 +368,14 @@ bool FrameRenderer::ensure(gpu::Device& device, uint32_t w, uint32_t h, int bloo
     hdr_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
     depth_ = device.create_texture({w, h, gpu::Format::Depth32Float});
     fog_tex_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
+    cloud_tex_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
     ldr_ = {device.create_texture({w, h, gpu::Format::RGBA8Unorm}), w, h};
     for (int s = kLumSize; s >= 1; s >>= 1)
       lum_.push_back({device.create_texture({uint32_t(s), uint32_t(s), gpu::Format::RGBA16Float}), uint32_t(s), uint32_t(s)});
     width_ = w;
     height_ = h;
     history_valid_ = false;
-    if (!hdr_.id || !depth_.id || !ldr_.tex.id || !fog_tex_.id) return false;
+    if (!hdr_.id || !depth_.id || !ldr_.tex.id || !fog_tex_.id || !cloud_tex_.id) return false;
   }
   if (bloom_levels != bloom_levels_) {
     for (auto& b : bloom_)
@@ -711,6 +716,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
                    (s.fog || (sky_mode_ == 1 && s.atmo_aerial > 0));
   info_.sky_mode = pbr ? sky_mode_ : 0;
   info_.clouds = pbr && s.clouds;
+  // 볼륨 구름 (자연현상 3단계): 원근 빛 보기에서. 그리는 프레임에는 하늘의 판 구름을 끈다
+  const bool vclouds = pbr && s.clouds && s.cloud_volumetric && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 &&
+                       !path && s.cloud_cover > 0.001;
+  info_.clouds_volumetric = vclouds;
   info_.fog = fog && s.fog;
   info_.aerial = fog && sky_mode_ == 1 && s.atmo_aerial > 0;
   info_.direct = pbr ? std::array<double, 3>{direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}
@@ -790,7 +799,9 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   uint32_t sky_slot = 0;
   if (pbr) {
     SkyUniforms su{};
-    const std::vector<uint8_t> sb = sky_uniform_bytes(s, inv_view_proj, rect_full(w, h), in.camera.eye);
+    gfx::RenderSettings sky_look = s;
+    if (vclouds) sky_look.clouds = false;
+    const std::vector<uint8_t> sb = sky_uniform_bytes(sky_look, inv_view_proj, rect_full(w, h), in.camera.eye);
     std::memcpy(&su, sb.data(), sizeof su);
     sky_slot = slot(su);
   }
@@ -1025,7 +1036,26 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     const Vec4 sun_color = pbr ? light.sun_color : Vec4{0.6f, 0.6f, 0.6f, 1};
     particles_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient);
   }
+  // 3⅓. 볼륨 구름: 반 해상도로 진행하고 장면에 합친다
   gpu::TextureHandle scene = hdr_;
+  if (vclouds) {
+    CloudFrame cf;
+    cf.inv_view_proj = inv_view_proj;
+    cf.prev_view_proj = prev_view_proj_ * Mat4::translation(to_float(eye - prev_eye_));
+    cf.eye_y = eye.y;
+    const double period = 100.0 * std::max(200.0, s.cloud_scale * 2000.0);  // 잡음 되풀이의 정수 배
+    cf.noise_x = std::fmod(eye.x + wind_off_[0], period);
+    cf.noise_z = std::fmod(eye.z + wind_off_[1], period);
+    cf.sun_dir = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2])};
+    cf.sun_color = {float(direct_[0]), float(direct_[1]), float(direct_[2])};
+    const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
+    cf.amb_top = {float(env_sh_[0] * amb), float(env_sh_[1] * amb), float(env_sh_[2] * amb)};
+    const double g = 0.35;  // 밑은 땅에서 튄 빛 (하늘빛의 일부)
+    cf.amb_bottom = {float(env_sh_[0] * amb * g), float(env_sh_[1] * amb * g), float(env_sh_[2] * amb * g)};
+    cf.reset = !clouds_prev_;
+    if (clouds_.render(device, s, cf, hdr_, cloud_tex_, w, h)) scene = cloud_tex_;
+  }
+  clouds_prev_ = vclouds;
   // 3½. 안개·공기 원근
   if (fog) {
     full(fog_tex_, fog_, fog_slot, scene, atmo_lut_, {}, "prism.render/fog");

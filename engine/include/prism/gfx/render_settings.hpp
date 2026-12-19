@@ -17,6 +17,9 @@ inline constexpr std::array<std::string_view, 2> kRenderPathNames{"classic", "pb
 inline constexpr std::array<std::string_view, 4> kPostViewNames{"final", "hdr", "bloom", "luminance"};
 inline constexpr std::array<std::string_view, 4> kQualityNames{"low", "medium", "high", "web"};
 inline constexpr std::array<std::string_view, 3> kSkyModeNames{"simple", "physical", "image"};
+// 구름 종류 (자연현상 3단계): 적운, 층적운, 층운, 적란운, 고적운, 권운. 날씨(WeatherState::cloud_type)와 같은 번호
+inline constexpr std::array<std::string_view, 6> kCloudTypeNames{"cumulus",      "stratocumulus", "stratus",
+                                                                 "cumulonimbus", "altocumulus",   "cirrus"};
 
 /// 그리기 방식. 게임 코드가 고르는 세 가지다 (공개 API: 명령 `render.mode`, 또는 `render.settings`의 `mode`).
 /// - Raster: 래스터만. 그림자 지도·프로브 GI·환경 지도. 가장 빠르고 모든 품질 단계에서 쓴다.
@@ -85,6 +88,13 @@ struct RenderSettings {
   double cloud_scale = 2;       // 구름 덩어리 크기 (km)
   double cloud_speed = 10;      // 바람 (m/s)
   double cloud_wind = 45;       // 바람 방향 (도, +z에서 +x 쪽으로)
+  // 볼륨 구름 (자연현상 3단계): PBR·원근에서 구름 층(밑 cloud_height, 두께 cloud_thickness)을 광선으로 진행한다.
+  // 끄거나 품질 단계가 막으면(low) 예전 판 구름. 해가 구름 속을 비추고, 구름 가장자리가 밝게 빛난다
+  bool cloud_volumetric = true;
+  double cloud_thickness = 1500; // m
+  int cloud_type = 0;            // kCloudTypeNames 번호
+  double cloud_detail = 0.35;    // 가장자리 침식 세기 0..1
+  int cloud_steps = 64;          // 시선 걸음 수 (16..128, 품질 단계의 최대를 넘지 않는다)
   // 안개 (C4a 219): 거리 안개(시작 거리부터 고르게)와 높이 안개(기준 높이에서 위로 옅어짐)
   bool fog = false;
   double fog_distance_density = 0.05; // 거리 안개 소광 (1/km)
@@ -130,6 +140,7 @@ struct QualityProfile {
   bool pbr = true;                // 거짓이면 classic 경로로 그린다
   int shadow_max = 2048;          // 그림자 아틀라스 한 칸의 최대 (px)
   bool raytracing = true;         // 거짓이면 그리기 방식을 Raster로 내린다 (레이트레이싱·경로 추적 끔)
+  int cloud_steps_max = 96;       // 볼륨 구름 시선 걸음 최대 (0이면 판 구름만)
 };
 
 /// 레이트레이싱 광선을 쓰는가 (RayTraced와 PathTraced)

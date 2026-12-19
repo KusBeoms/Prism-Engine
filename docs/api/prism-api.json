@@ -8378,6 +8378,12 @@
             "title": "구름 짙기",
             "type": "number"
           },
+          "cloud_detail": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "구름 가장자리 침식",
+            "type": "number"
+          },
           "cloud_height": {
             "maximum": 20000,
             "minimum": 100,
@@ -8396,6 +8402,35 @@
             "minimum": 0,
             "title": "바람 빠르기(m/s)",
             "type": "number"
+          },
+          "cloud_steps": {
+            "maximum": 128,
+            "minimum": 16,
+            "title": "볼륨 구름 걸음 수 (품질 단계 최대까지)",
+            "type": "integer"
+          },
+          "cloud_thickness": {
+            "maximum": 15000,
+            "minimum": 50,
+            "title": "구름 두께(m)",
+            "type": "number",
+            "x-unit": "length"
+          },
+          "cloud_type": {
+            "enum": [
+              "cumulus",
+              "stratocumulus",
+              "stratus",
+              "cumulonimbus",
+              "altocumulus",
+              "cirrus"
+            ],
+            "title": "구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운)",
+            "type": "string"
+          },
+          "cloud_volumetric": {
+            "title": "볼륨 구름 (끄면 판 구름, 품질 low는 늘 판)",
+            "type": "boolean"
           },
           "cloud_wind": {
             "maximum": 360,

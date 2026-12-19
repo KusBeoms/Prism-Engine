@@ -2215,9 +2215,14 @@ MCP 도구 `render_settings`
 | `bloom_radius` | number |  | 블룸 퍼짐, 0~2 |
 | `cloud_cover` | number |  | 구름 양 (0 맑음, 1 흐림), 0~1 |
 | `cloud_density` | number |  | 구름 짙기, 0~1 |
+| `cloud_detail` | number |  | 구름 가장자리 침식, 0~1 |
 | `cloud_height` | number |  | 구름 높이(m), 100~20000, 단위 length |
 | `cloud_scale` | number |  | 구름 덩어리 크기(km), 0.1~50 |
 | `cloud_speed` | number |  | 바람 빠르기(m/s), 0~200 |
+| `cloud_steps` | integer |  | 볼륨 구름 걸음 수 (품질 단계 최대까지), 16~128 |
+| `cloud_thickness` | number |  | 구름 두께(m), 50~15000, 단위 length |
+| `cloud_type` | `"cumulus"` \\| `"stratocumulus"` \\| `"stratus"` \\| `"cumulonimbus"` \\| `"altocumulus"` \\| `"cirrus"` |  | 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) |
+| `cloud_volumetric` | boolean |  | 볼륨 구름 (끄면 판 구름, 품질 low는 늘 판) |
 | `cloud_wind` | number |  | 바람 방향(도), -360~360 |
 | `clouds` | boolean |  | 구름 |
 | `env_intensity` | number |  | 하늘 환경광 세기, 0~10 |
