@@ -2,7 +2,8 @@ import {describe, expect, it} from 'vitest';
 import {changedTopics, Topics, type ChangeStamp} from '../src/app/topics.js';
 import {isInside, resolveAppUrl, sceneWriteTargets} from '../src/main/paths.js';
 import {collectSaved, makeEngine, openFileSet, save, saveAs, type EngineFs} from '../src/app/engine.js';
-import {browserPlatform, LAYOUT_KEY} from '../src/app/platform.js';
+import {browserPlatform, LAYOUT_KEY, type Platform} from '../src/app/platform.js';
+import {Documents} from '../src/app/documents.js';
 import {defaultSizes} from '../src/app/dock.js';
 import {shortcutFor} from '../src/app/shell.js';
 import type {NativeCommandApi} from '../../editor/native-bridge.js';
@@ -127,5 +128,56 @@ describe('브라우저 판 Platform과 기본 배치', () => {
     expect(k('Z', {metaKey: true, shiftKey: true})).toBe('edit.redo');
     expect(k('s', {ctrlKey: true, shiftKey: true})).toBe('file.saveAs');
     expect(k('s')).toBeNull();
+  });
+});
+
+describe('누가 저장해도 운영체제 파일에 쓴다 (Documents.syncSaved)', () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const setup = () => {
+    const fs = fakeFs();
+    let body = '{"v":1}';
+    const api: NativeCommandApi = {
+      list: () => [],
+      call(name, args) {
+        if (name === 'scene.tree') return {ok: true, result: {scene: 'city'}};
+        const path = (args as {path?: string}).path;
+        if (name === 'file.save' && path) fs.writeFile(path, enc(body));
+        return {ok: true, result: {}};
+      },
+    };
+    const engine = makeEngine(api, fs, () => '');
+    const writes: {target: string; rels: string[]}[] = [];
+    const set = {path: '/home/me/city.pscene', name: 'city.pscene', files: [{rel: 'city.pscene', bytes: enc('{"v":0}')}]};
+    const platform = {
+      pickOpen: async () => set,
+      writeFiles: async (target: string, files: {rel: string}[]) => {writes.push({target, rels: files.map((f) => f.rel)});},
+    } as unknown as Platform;
+    const docs = new Documents(engine, platform, () => {});
+    return {fs, engine, docs, writes, setBody: (b: string) => {body = b;}};
+  };
+
+  it('메뉴 밖(MCP, 명령 찾기)에서 엔진이 거울에 저장하면 한 번만 디스크에 쓴다', async () => {
+    const {engine, docs, writes, setBody} = setup();
+    await docs.open();
+    expect(await docs.syncSaved()).toBeNull();
+    expect(writes).toEqual([]);  // 열자마자는 쓸 것이 없다
+    const path = docs.current()!.enginePath;
+    setBody('{"v":2}');
+    engine.callAs('file.save', {path}, 'mcp');
+    expect(await docs.syncSaved()).toBeNull();
+    expect(writes).toEqual([{target: '/home/me/city.pscene', rels: ['city.pscene']}]);
+    expect(await docs.syncSaved()).toBeNull();
+    expect(writes).toHaveLength(1);
+  });
+
+  it('MCP의 file.* 는 사람이 연 씬을 경로 없이 저장하는 것만 통과', async () => {
+    const {docs} = setup();
+    expect(docs.mcpGuard('file.save', {})).toContain('다른 이름으로 저장');  // 아직 연 파일이 없다
+    expect(docs.mcpGuard('scene.create', {})).toBeNull();
+    await docs.open();
+    expect(docs.mcpGuard('file.save', {})).toBeNull();
+    expect(docs.mcpGuard('file.save', {path: '/home/me/other.pscene'})).toContain('파일 메뉴');
+    expect(docs.mcpGuard('file.open', {path: '/home/me/city.pscene'})).toContain('파일 메뉴');
+    expect(docs.mcpGuard('file.import', {path: '/home/me/a.glb'})).toContain('파일 메뉴');
   });
 });

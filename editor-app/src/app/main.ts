@@ -171,7 +171,11 @@ async function boot() {
     viewMessage.remove();
     topics.emit('engine', {ready: true});
     if (platform.mcp?.token)
-      mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();}});
+      mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();},
+        hooks: {
+          guard: (command, args) => docs!.mcpGuard(command, args),
+          after: (command) => (command === 'file.save' ? docs!.syncSaved() : Promise.resolve(null)),
+        }});
     syncMcp();
   } catch (e) {
     const why = (e as Error).message;
@@ -188,6 +192,8 @@ async function boot() {
     if (stamp) {
       for (const t of changedTopics(last, stamp)) topics.emit(t, stamp);
       if (!last || last.dirty !== stamp.dirty || last.active !== stamp.active) platform.setTitle(docs!.title(stamp.dirty));
+      // 명령 찾기 등 파일 메뉴 밖에서 file.save를 불러도 사람이 고른 운영체제 파일에 쓴다
+      if (last && last.dirty && !stamp.dirty) void docs!.syncSaved();
       if (!last || last.log !== stamp.log) {
         const r = engine!.tryCall('log.list', {limit: 1});
         const e = r.ok ? (r.result as {entries: {level: string; message: string}[]}).entries.at(-1) : undefined;

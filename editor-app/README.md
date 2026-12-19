@@ -61,6 +61,10 @@ claude mcp add prism -- node <저장소>/mcp/server.mjs --token-file ~/.prism/mc
 
 그다음 에디터를 켜면 툴바에 "MCP 연결됨"이 뜬다. 토큰 파일 자리는 `PRISM_MCP_TOKEN_FILE`, 포트는 `PRISM_MCP_PORT`(기본 7357)로 바꾼다.
 
+AI와 파일: 디스크 파일은 사람이 파일 메뉴(대화 상자)로 고른다. AI는 사람이 연 씬을 `file_save`(경로 없이)로 저장할 수 있고,
+그러면 에디터가 그 운영체제 파일에 바로 쓴다(명령 찾기로 부른 `file.save`도 같다). 경로를 주는 `file_open`·`file_save_as`·
+`file_import`·`file_export`는 이 앱에서 막힌다. 경로가 엔진 안 가상 파일이라 디스크에 남지 않기 때문이다.
+
 ## 검사
 
 ```sh
