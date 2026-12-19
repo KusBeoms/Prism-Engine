@@ -61,7 +61,8 @@ export const FEATURES: FeatureDef[] = [
   {id: 'f-mcp', title: 'MCP', prefixes: ['mcp.'], status: ['mcp.status', 'mcp.activity'], refresh: ['nodes', 'history', 'log'], extra: mcpPendingBox},
   {id: 'f-edit', title: '편집 도구', prefixes: ['transform.', 'align.', 'array.', 'layout.', 'mesh.', 'prefab.', 'selection.', 'cursor.', 'measure.'],
     status: ['selection.get', 'cursor.get']},
-  {id: 'f-settings', title: '설정·단축키', prefixes: ['settings.', 'keymap.', 'help.'], status: ['settings.get']},
+  {id: 'f-settings', title: '설정·단축키·복구', prefixes: ['settings.', 'keymap.', 'help.', 'file.status', 'file.autosave', 'file.recover'],
+    status: ['settings.get', 'file.status']},
 ];
 
 /** 상태 값 하나를 짧게: 숫자·글은 그대로, 배열은 길이, 객체는 칸 수 */

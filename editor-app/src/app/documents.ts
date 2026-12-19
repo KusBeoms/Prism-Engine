@@ -56,6 +56,19 @@ export class Documents {
     return true;
   }
 
+  /** 모델 내보내기: 고른 노드(없으면 씬 전체)를 엔진 FS에 내보낸 뒤 대화 상자로 고른 파일에 쓴다 */
+  async exportModel(): Promise<boolean> {
+    const target = await this.platform.pickExport(`${this.active() || 'model'}.glb`);
+    if (!target) return false;
+    const name = baseName(target);
+    const dir = `/export/${++this.importSeq}`;
+    this.engine.fs.mkdirTree(dir);
+    this.engine.call('file.export', {path: `${dir}/${name}`});
+    await this.platform.writeFiles(target, [{rel: name, bytes: this.engine.fs.readFile(`${dir}/${name}`)}]);
+    this.notify('info', `내보냄: ${target}`);
+    return true;
+  }
+
   async save(): Promise<boolean> {
     const doc = this.current();
     if (!doc) return this.saveAs();

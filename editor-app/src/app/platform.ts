@@ -12,7 +12,7 @@ export interface FileSet {
 }
 
 export type MenuAction =
-  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.import'
+  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.import' | 'file.export'
   | 'edit.undo' | 'edit.redo' | 'layout.reset' | 'ui.palette';
 
 /** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
@@ -25,6 +25,8 @@ export interface PrismHost {
   pickSave(suggested: string): Promise<string | null>;
   /** 가져올 모델 파일들(glTF와 그 .bin·그림처럼 함께 쓰는 파일을 같이 고른다). 고르지 않으면 null */
   pickImport(): Promise<FileSet | null>;
+  /** 내보낼 모델 파일 자리(.glb·.gltf·.fbx·.obj·.usda·.stl·.ply·.dae·.3ds). 브라우저는 내려받을 파일 이름 */
+  pickExport(suggested: string): Promise<string | null>;
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
@@ -45,6 +47,8 @@ export interface Platform {
   pickSave(suggested: string): Promise<string | null>;
   /** 가져올 모델 파일들. name은 가져올 주 파일(glTF·FBX 등), files는 같은 폴더에 둘 것 모두 */
   pickImport(): Promise<FileSet | null>;
+  /** 내보낼 모델 파일 자리(.glb·.gltf·.fbx·.obj·.usda·.stl·.ply·.dae·.3ds). 브라우저는 내려받을 파일 이름 */
+  pickExport(suggested: string): Promise<string | null>;
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
@@ -70,6 +74,7 @@ export function electronPlatform(host: PrismHost): Platform {
     pickOpen: () => host.pickOpen(),
     pickSave: (s) => host.pickSave(s),
     pickImport: () => host.pickImport(),
+    pickExport: (s) => host.pickExport(s),
     writeFiles: (t, f) => host.writeFiles(t, f),
     onMenu: (fn) => host.onMenu(fn),
     setTitle: (t) => host.setTitle(t),
@@ -113,6 +118,7 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
       });
     },
     async pickSave(suggested) {return suggested || 'scene.pscene';},
+    async pickExport(suggested) {return suggested || 'model.glb';},
     pickImport() {
       return new Promise((resolve) => {
         const input = doc.createElement('input');

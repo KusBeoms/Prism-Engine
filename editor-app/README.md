@@ -23,7 +23,7 @@
 | 메뉴(파일·편집·만들기·창), 명령 찾기(Ctrl+K, 입력이 필요한 명령은 스키마 칸), 3D 뷰 밖에서도 엔진 키맵의 Ctrl 단축키(Ctrl+D 복제 등) | `src/app/shell.ts`, `palette.ts`, `main.ts` |
 | 기능 창 14개(광원·그리기, 물리, 애니메이션, 소리, 길 찾기·군중, 도시·지형, 월드 셀, 성능, 셰이더·재질, 플러그인, 레이어, MCP, 편집 도구, 설정·단축키): 위에는 상태 명령 값, 아래에는 그 기능의 명령과 스키마 칸. 창 메뉴에서 연다. MCP 창에는 사람 확인을 켰을 때 기다리는 AI 요청마다 승인·거절 단추 | `src/app/panels/features.ts` |
 | 아웃라이너 오른쪽 클릭 메뉴: 3D 뷰와 같은 `context.commands` 목록, 인자가 필요한 명령은 스키마 칸 | `src/app/panels/context-menu.ts` |
-| 파일 > 모델 가져오기: glTF·FBX·OBJ·USD 등을 함께 쓰는 .bin·그림과 같이 골라 `file.import` | `src/app/documents.ts`, `src/main/main.ts` |
+| 파일 > 모델 가져오기·내보내기: glTF·FBX·OBJ·USD 등을 함께 쓰는 .bin·그림과 같이 골라 `file.import`, 대화 상자로 고른 파일 하나에 `file.export`. 패널에서도 F·T·Shift+H(3D 뷰 보기)가 먹는다 | `src/app/documents.ts`, `src/main/main.ts` |
 | 작업 공간 탭(편집·도시·조명·애니메이션·성능): 공간마다 기능 창을 더한 기본 배치, 배치는 공간마다 따로 남음 | `src/app/dock.ts` |
 | 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 기록·알림(누르면 원인 노드를 고름), 되돌리기 기록 | `src/app/panels/panels.ts` |
 
