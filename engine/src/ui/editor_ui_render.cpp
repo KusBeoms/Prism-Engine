@@ -74,12 +74,13 @@ void EditorUi::draw_render() {
     if (k == "surface_wetness" || k.rfind("puddle", 0) == 0 || k.rfind("rain", 0) == 0 || k == "precip_kind" ||
         k == "snow_cover" || k == "vegetation_wind")
       return 8;
+    if (k.rfind("water", 0) == 0 || k == "underwater") return 9;
     if (k == "mode" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
     return 0;
   };
-  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사", "비·눈·바람"};
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사", "비·눈·바람", "물"};
   const Json& sky = info["sky"];
-  for (int sec = 0; sec < 9; ++sec) {
+  for (int sec = 0; sec < 10; ++sec) {
     const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;
     if (!ImGui::CollapsingHeader(tr(kSections[sec]), open)) continue;
     if (sec == 1) {

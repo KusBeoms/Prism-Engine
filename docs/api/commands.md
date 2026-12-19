@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 297개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 301개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2295,9 +2295,12 @@ MCP 도구 `render_settings`
 | `taa` | boolean |  | TAA 시간 계단 줄이기 (원근만) |
 | `taa_feedback` | number |  | TAA 이전 프레임 비율, 0~0.98 |
 | `tonemap` | `"aces"` \\| `"agx"` \\| `"neutral"` \\| `"reinhard"` \\| `"none"` |  | 톤매핑 방법 |
+| `underwater` | boolean |  | 물 밑 안개 (카메라가 바다 밑일 때) |
 | `vegetation_wind` | boolean |  | 바람에 흔들림 (메시의 wind_sway) |
 | `view` | `"final"` \\| `"hdr"` \\| `"bloom"` \\| `"luminance"` |  | 후처리 보기 (최종, HDR, 블룸만, 휘도) |
 | `vignette` | number |  | 비네트 (가장자리 어둡게), 0~1 |
+| `water` | boolean |  | 물 그리기 (바다·호수·강·폭포) |
+| `water_caustics` | boolean |  | 물빛 무늬 (바다 밑 면) |
 
 ## scene
 
@@ -2346,7 +2349,7 @@ MCP 도구 `scene_create`
 | `parent` | integer |  | 부모 id(0이면 맨 위), 0~ |
 | `position` | number[] |  | 위치, 3개 |
 | `select` | boolean |  | 만든 뒤 고르기, 기본 true |
-| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` |  | 종류, 기본 "box" |
+| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` \\| `"water"` |  | 종류, 기본 "box" |
 
 ### `scene.delete` — 지우기
 
@@ -3580,6 +3583,71 @@ MCP 도구 `viewer_stats` · 읽기만
 뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수)
 
 인자 없음.
+
+## water
+
+### `water.height` — 수면 높이
+
+MCP 도구 `water_height` · 읽기만
+
+점 (x, z)(에디터 좌표, m)의 수면 높이. 3D 뷰가 그리는 수면과 같은 파도 식(바람·시각)을 CPU에서 푼다. time을 주지 않으면 지금 장면 시각. 물이 덮지 않으면 found가 거짓
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `time` | number |  | 장면 시각 (초, 없으면 지금), 0~ |
+| `x` | number | 예 | x (m) |
+| `z` | number | 예 | z (m) |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `found` | boolean |  |
+| `height` | number | 수면 높이 (m) |
+| `id` | integer | 덮는 물 노드 |
+| `level` | number | 파도 없는 수면 높이 (m) |
+| `time` | number |  |
+
+### `water.info` — 물 정보
+
+MCP 도구 `water_info` · 읽기만
+
+씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 판 크기(바다는 없음), 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `bodies` | object[] |  |
+| `count` | integer |  |
+| `drawn` | object | 지난 프레임에 3D 뷰가 그린 값 |
+| `ocean` | boolean | 바다가 있다 |
+| `wind` | object |  |
+
+### `water.preset` — 물 미리 설정
+
+MCP 도구 `water_preset`
+
+노드(ids, 없으면 고른 것)의 물을 미리 설정 값으로 바꾼다. 물이 없으면 붙인다. ocean 맑은 바다(끝없는 수면), lake 녹색 호수, river 흙탕 강(흐름 1.5 m/s), waterfall 폭포(흰 물살, 흐름 6 m/s). 켜짐 여부는 그대로 둔다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | integer[] |  |  |
+| `name` | `"ocean"` \\| `"lake"` \\| `"river"` \\| `"waterfall"` | 예 | 미리 설정 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ids` | integer[] |  |
+
+### `water.presets` — 물 미리 설정 목록
+
+MCP 도구 `water_presets` · 읽기만
+
+물 미리 설정 목록과 각 값 (water 컴포넌트 값 모양)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `presets` | object[] |  |
 
 ## weather
 

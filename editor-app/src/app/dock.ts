@@ -39,7 +39,7 @@ export const WORKSPACES: WorkspaceDef[] = [
   {id: 'edit', title: '편집'},
   {id: 'city', title: '도시', right: ['f-city', 'f-world'], bottom: ['v-cells']},
   {id: 'light', title: '조명', right: ['f-light', 'f-env', 'f-material']},
-  {id: 'anim', title: '애니메이션', right: ['f-socket'], bottom: ['v-timeline', 'f-anim', 'f-audio', 'f-fx']},
+  {id: 'anim', title: '애니메이션', right: ['f-socket'], bottom: ['v-timeline', 'f-anim', 'f-audio', 'f-fx', 'f-water']},
   {id: 'perf', title: '성능', right: ['v-perf', 'f-perf', 'f-mcp']},
   {id: 'ui', title: '2D 화면', center: ['ui-bench'], right: ['f-ui'], hide: ['outliner', 'project', 'console', 'history', 'inspector']},
 ];

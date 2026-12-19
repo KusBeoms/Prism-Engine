@@ -8874,6 +8874,10 @@
             "title": "톤매핑 방법",
             "type": "string"
           },
+          "underwater": {
+            "title": "물 밑 안개 (카메라가 바다 밑일 때)",
+            "type": "boolean"
+          },
           "vegetation_wind": {
             "title": "바람에 흔들림 (메시의 wind_sway)",
             "type": "boolean"
@@ -8893,6 +8897,14 @@
             "minimum": 0,
             "title": "비네트 (가장자리 어둡게)",
             "type": "number"
+          },
+          "water": {
+            "title": "물 그리기 (바다·호수·강·폭포)",
+            "type": "boolean"
+          },
+          "water_caustics": {
+            "title": "물빛 무늬 (바다 밑 면)",
+            "type": "boolean"
           }
         },
         "title": "그리기 설정",
@@ -9060,7 +9072,8 @@
               "post_volume",
               "probe_volume",
               "weather_zone",
-              "particle_emitter"
+              "particle_emitter",
+              "water"
             ],
             "title": "종류",
             "type": "string"
@@ -13090,6 +13103,260 @@
       },
       "title": "viewer.stats",
       "tool": "viewer_stats"
+    },
+    {
+      "description": "점 (x, z)(에디터 좌표, m)의 수면 높이. 3D 뷰가 그리는 수면과 같은 파도 식(바람·시각)을 CPU에서 푼다. time을 주지 않으면 지금 장면 시각. 물이 덮지 않으면 found가 거짓",
+      "group": "water",
+      "history": true,
+      "human_only": false,
+      "name": "water.height",
+      "plugin": "prism.water",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "time": {
+            "minimum": 0,
+            "title": "장면 시각 (초, 없으면 지금)",
+            "type": "number"
+          },
+          "x": {
+            "title": "x (m)",
+            "type": "number"
+          },
+          "z": {
+            "title": "z (m)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "z"
+        ],
+        "title": "수면 높이",
+        "type": "object",
+        "x-group": "water",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "found": {
+              "type": "boolean"
+            },
+            "height": {
+              "description": "수면 높이 (m)",
+              "type": "number"
+            },
+            "id": {
+              "description": "덮는 물 노드",
+              "type": "integer"
+            },
+            "level": {
+              "description": "파도 없는 수면 높이 (m)",
+              "type": "number"
+            },
+            "time": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "found"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "수면 높이",
+      "tool": "water_height"
+    },
+    {
+      "description": "씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 판 크기(바다는 없음), 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)",
+      "group": "water",
+      "history": true,
+      "human_only": false,
+      "name": "water.info",
+      "plugin": "prism.water",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "물 정보",
+        "type": "object",
+        "x-group": "water",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "bodies": {
+              "items": {
+                "properties": {
+                  "flow_speed": {
+                    "type": "number"
+                  },
+                  "id": {
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "level": {
+                    "type": "number"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "preset": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "wave_height": {
+                    "description": "유의 파고 (m)",
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "drawn": {
+              "description": "지난 프레임에 3D 뷰가 그린 값",
+              "properties": {
+                "bodies": {
+                  "type": "integer"
+                },
+                "underwater": {
+                  "type": "boolean"
+                },
+                "vertices": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "ocean": {
+              "description": "바다가 있다",
+              "type": "boolean"
+            },
+            "wind": {
+              "properties": {
+                "direction": {
+                  "type": "number"
+                },
+                "speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "bodies",
+            "count"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "물 정보",
+      "tool": "water_info"
+    },
+    {
+      "description": "노드(ids, 없으면 고른 것)의 물을 미리 설정 값으로 바꾼다. 물이 없으면 붙인다. ocean 맑은 바다(끝없는 수면), lake 녹색 호수, river 흙탕 강(흐름 1.5 m/s), waterfall 폭포(흰 물살, 흐름 6 m/s). 켜짐 여부는 그대로 둔다",
+      "group": "water",
+      "history": true,
+      "human_only": false,
+      "name": "water.preset",
+      "plugin": "prism.water",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "name": {
+            "enum": [
+              "ocean",
+              "lake",
+              "river",
+              "waterfall"
+            ],
+            "title": "미리 설정",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "물 미리 설정",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-group": "water",
+        "x-result": {
+          "properties": {
+            "ids": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "물 미리 설정",
+      "tool": "water_preset"
+    },
+    {
+      "description": "물 미리 설정 목록과 각 값 (water 컴포넌트 값 모양)",
+      "group": "water",
+      "history": true,
+      "human_only": false,
+      "name": "water.presets",
+      "plugin": "prism.water",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "물 미리 설정 목록",
+        "type": "object",
+        "x-group": "water",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "presets": {
+              "items": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "presets"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "물 미리 설정 목록",
+      "tool": "water_presets"
     },
     {
       "description": "날씨를 읽는다: 설정한 값(state), 지금 값(current: 바뀌는 중이면 섞는 중, 쌓인 젖음·웅덩이·눈), 카메라 자리의 값(at_view: 날씨 구역을 섞은 값), 바뀌는 진행, 날씨 구역 목록",
