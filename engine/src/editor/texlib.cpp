@@ -12,6 +12,7 @@
 #include "prism/editor/scene.hpp"
 
 #if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
 #include <emscripten/fetch.h>
 #else
 #include <condition_variable>
@@ -180,7 +181,11 @@ void fetch_done(emscripten_fetch_t* f) {
 
 Downloader::Downloader() : state_(std::make_shared<State>()) {}
 Downloader::~Downloader() = default;
-bool Downloader::available() { return true; }
+// 브라우저에서만 받는다 (node로 도는 테스트에는 XMLHttpRequest가 없다)
+bool Downloader::available() {
+  static const bool ok = emscripten_run_script_int("typeof XMLHttpRequest !== 'undefined' ? 1 : 0") != 0;
+  return ok;
+}
 
 uint64_t Downloader::start(const std::string& url, const std::string& dest) {
   uint64_t ticket;
