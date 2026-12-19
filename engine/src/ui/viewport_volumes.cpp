@@ -1,11 +1,12 @@
 // 3D 뷰의 구역 표시 (C4b 221·C4c 186): 후처리 구역은 상자 선으로 그린다 (고르면 밝게, 섞이는 거리는 바깥 옅은 상자).
 // 카메라가 들어간 구역은 노랗게. 프로브 볼륨은 청록 상자, 고르면 프로브 자리마다 작은 십자.
-// 날씨 구역(자연현상 1단계)은 하늘색 상자, 카메라가 들어가면 노랗게.
+// 날씨 구역(자연현상 1단계)은 하늘색 상자, 카메라가 들어가면 노랗게. 입자 방출기(2단계)는 주황 모양과 나오는 쪽 선.
 // 값 고치기는 인스펙터(scene.set post_volume·probe_volume)와 MCP가 같은 길이다.
 #include <algorithm>
 #include <array>
 
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/particles.hpp"
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/probe_volumes.hpp"
 #include "prism/editor/weather_zones.hpp"
@@ -21,6 +22,8 @@ constexpr ImU32 kProbe = IM_COL32(80, 210, 200, 140);
 constexpr ImU32 kProbeSel = IM_COL32(120, 240, 230, 255);
 constexpr ImU32 kWeather = IM_COL32(110, 170, 255, 120);
 constexpr ImU32 kWeatherSel = IM_COL32(150, 200, 255, 255);
+constexpr ImU32 kEmitter = IM_COL32(255, 160, 70, 150);
+constexpr ImU32 kEmitterSel = IM_COL32(255, 190, 110, 255);
 constexpr int kProbeMarksMax = 1024;  // 이보다 많으면 프로브 자리 십자는 안 그린다
 
 }  // namespace
@@ -71,6 +74,27 @@ void Viewport::volume_draw(ImDrawList* dl) {
       draw_box_lines(dl, w, {z.half.x + z.blend / sx, z.half.y + z.blend / sy, z.half.z + z.blend / sz},
                      (kWeatherSel & 0x00FFFFFF) | 0x50000000, 1.0f);
     }
+  }
+  // 입자 방출기: 나오는 자리 모양과 나오는 쪽 (빠르기 × 1초 길이)
+  for (const editor::ParticleEmitter& e : editor::particle_emitters(ed_.scene())) {
+    if (!node_visible(e.id)) continue;
+    const bool on = std::find(sel.begin(), sel.end(), e.id) != sel.end();
+    const ImU32 col = on ? kEmitterSel : kEmitter;
+    const float th = on ? 2.0f : 1.2f;
+    const gfx::ParticleParams& p = e.params;
+    const DVec3 half{std::max(0.05, p.shape_size[0] * 0.5), std::max(0.05, p.shape_size[1] * 0.5),
+                     std::max(0.05, p.shape_size[2] * 0.5)};
+    if (p.shape == gfx::EmitShape::Point) {
+      draw_box_lines(dl, e.world, {0.1, 0.1, 0.1}, col, th);
+    } else if (p.shape == gfx::EmitShape::Disc) {
+      draw_box_lines(dl, e.world, {half.x, 0.01, half.z}, col, th);
+    } else {
+      draw_box_lines(dl, e.world, half, col, th);
+    }
+    const DVec3 d{p.direction[0], p.direction[1], p.direction[2]};
+    const double len = std::max(0.5, std::min(20.0, p.speed));
+    const DVec3 tip = e.world.point(d * (len / std::max(1e-9, xf::length(d))));
+    draw_line(dl, e.world.t, tip, col, th);
   }
   // 프로브 볼륨 (186): 범위 상자, 고르면 프로브 자리
   const std::vector<editor::ProbeVolume> probes = editor::probe_volumes(ed_.scene());

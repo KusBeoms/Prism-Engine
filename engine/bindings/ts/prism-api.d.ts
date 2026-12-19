@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 269개.
+// 엔진 API 2, 명령 274개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -3167,6 +3167,125 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 입자 한꺼번에 내기
+   *
+   * 방출기(ids, 없으면 고른 것)에서 다음 프레임에 입자를 한꺼번에 더 낸다 (최대 수까지). 되돌리기 기록에 남지 않는다
+   *
+   * MCP 도구 `particles_burst` · 묶음 particles
+   */
+  "particles.burst": {
+    args: {
+      /** 수 — 1~65536, 기본 100 */
+      count?: number;
+      ids?: number[];
+    };
+    result: {
+      ids?: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 입자 정보
+   *
+   * 씬의 입자 방출기 목록: id, 이름, 미리 설정, 내는 중인지, 1초 수, 수명, 최대 수, 산 입자 어림(1초 수 × 수명, 최대 수까지), GPU 버퍼 크기(최대 수 × 48바이트)와 합계
+   *
+   * MCP 도구 `particles_info` · 묶음 particles · 읽기만
+   */
+  "particles.info": {
+    args: Record<string, never>;
+    result: {
+      count: number;
+      /** 지난 프레임에 3D 뷰가 그린 값 (그리기가 없으면 0) */
+      drawn?: {
+        bytes?: number;
+        capacity?: number;
+        emitters?: number;
+        spawned?: number;
+        [key: string]: unknown;
+      };
+      emitters: {
+        blend?: string;
+        emitting?: boolean;
+        estimate?: number;
+        id?: number;
+        lifetime?: number;
+        max_particles?: number;
+        name?: string;
+        position?: number[];
+        preset?: string;
+        rate?: number;
+        [key: string]: unknown;
+      }[];
+      /** 입자 버퍼 합 (바이트) */
+      gpu_bytes: number;
+      /** 산 입자 어림 합 */
+      particles_estimate: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 입자 미리 설정
+   *
+   * 노드(ids, 없으면 고른 것)의 입자 방출기를 미리 설정 값으로 바꾼다. 방출기가 없으면 붙인다. smoke 연기, fire 불, sparks 불꽃(땅에 튐), dust 먼지(상자), steam 김, fountain 분수, leaves 낙엽, embers 불티. 켜짐 여부는 그대로 둔다
+   *
+   * MCP 도구 `particles_preset` · 묶음 particles
+   */
+  "particles.preset": {
+    args: {
+      ids?: number[];
+      /** 미리 설정 */
+      name: "smoke" | "fire" | "sparks" | "dust" | "steam" | "fountain" | "leaves" | "embers";
+    };
+    result: {
+      ids?: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 입자 미리 설정 목록
+   *
+   * 입자 미리 설정 목록과 각 값 (particle_emitter 컴포넌트 값 모양)
+   *
+   * MCP 도구 `particles_presets` · 묶음 particles · 읽기만
+   */
+  "particles.presets": {
+    args: Record<string, never>;
+    result: {
+      presets: {
+        name?: string;
+        value?: Record<string, unknown>;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 입자 처음부터
+   *
+   * 방출기(ids, 없으면 씬의 모두)의 산 입자를 지우고 처음부터 낸다. 되돌리기 기록에 남지 않는다
+   *
+   * MCP 도구 `particles_restart` · 묶음 particles
+   */
+  "particles.restart": {
+    args: {
+      ids?: number[];
+    };
+    result: {
+      ids?: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
    * 프레임 시간
    *
    * 최근 프레임 시간(ms)과 예산: 평균·최대·95%·예산을 넘은 프레임 수. count는 최근 몇 개(기본 모두)
@@ -3912,7 +4031,7 @@ export interface PrismCommands {
       /** 만든 뒤 고르기 — 기본 true */
       select?: boolean;
       /** 종류 — 기본 "box" */
-      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone";
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter";
     };
     result: unknown;
     argsRequired: false;

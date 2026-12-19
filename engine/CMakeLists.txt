@@ -36,7 +36,8 @@ add_library(prism_gfx STATIC
   src/gfx/culling.cpp
   src/gfx/probes.cpp
   src/gfx/raytrace.cpp
-  src/gfx/environment.cpp)
+  src/gfx/environment.cpp
+  src/gfx/particles.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_gfx PRIVATE prism_warnings)
 
@@ -80,6 +81,7 @@ add_library(prism_editor STATIC
   src/editor/lights.cpp
   src/editor/post_volumes.cpp
   src/editor/weather_zones.cpp
+  src/editor/particles.cpp
   src/editor/probe_volumes.cpp src/editor/physics.cpp
   src/editor/colliders.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
   src/editor/editor_light_commands.cpp
@@ -108,6 +110,7 @@ add_library(prism_editor STATIC
   src/editor/simplify.cpp
   src/editor/editor_render_commands.cpp
   src/editor/editor_environment_commands.cpp
+  src/editor/editor_particle_commands.cpp
   src/editor/editor_material_commands.cpp
   src/editor/editor_texlib_commands.cpp
   src/editor/texlib.cpp
@@ -170,6 +173,7 @@ prism_add_shaders(prism_shaders SHADERS
   fog=shaders/fog.wgsl
   post=shaders/post.wgsl
   compute_check=shaders/compute_check.wgsl
+  particles=shaders/particles.wgsl
   compute_draw=shaders/compute_draw.wgsl)
 
 # 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.

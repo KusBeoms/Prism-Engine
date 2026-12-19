@@ -11,6 +11,7 @@
 #include "prism/editor/colliders.hpp"
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/weather_zones.hpp"
+#include "prism/editor/particles.hpp"
 #include "prism/editor/state.hpp"
 #include "prism/editor/probe_volumes.hpp"
 #include "prism/editor/state.hpp"
@@ -251,6 +252,8 @@ void Editor::Impl::register_builtin_components() {
   add("weather_zone", "날씨 구역", "상자 안(밖으로 섞이는 거리까지)에서 전체 날씨 대신 이 구역의 미리 설정 날씨를 쓴다 "
       "(산 위만 눈, 사막만 모래바람). 우선순위가 높은 구역이 나중에 덮는다. 전체 날씨는 weather.* 명령",
       weather_zone_schema());
+  add("particle_emitter", "입자 방출기", "노드 자리에서 GPU 입자(연기·불·불꽃·먼지·김·분수·낙엽·불티)를 낸다. 바람(wind.*)을 따른다. "
+      "미리 설정은 particles.preset, 한꺼번에 내기는 particles.burst", particle_emitter_schema());
   add("probe_volume", "프로브 볼륨", "상자(노드 위치 가운데, 축에 맞춤) 안에 축마다 counts개씩 프로브를 놓고, 프로브마다 둘레를 그려 "
       "조도를 굽는다. 상자 안 표면은 하늘 환경광 대신 이 조도를 쓴다 (가림·튕긴 빛). 켜진 것 중 첫째만 쓴다. 다시 굽기는 probe.bake",
       probe_volume_schema());
@@ -458,7 +461,7 @@ void Editor::Impl::register_commands() {
       R"J({"type":"object","title":"노드 만들기","x-context":["scene"],"additionalProperties":false,
           "properties":{
             "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
-            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone"],"default":"box","title":"종류"},
+            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone","particle_emitter"],"default":"box","title":"종류"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"위치"},
             "components":{"type":"object","title":"더 넣을 컴포넌트"},
@@ -469,7 +472,7 @@ void Editor::Impl::register_commands() {
             {"empty", "빈 노드"}, {"box", "상자"},   {"sphere", "구"},     {"plane", "판"},
             {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"stairs", "계단"}, {"ramp", "경사로"},
             {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"}, {"sound", "소리"}, {"curve", "곡선"}, {"decal", "데칼"},
-            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}};
+            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}};
         Json comps = Json::object();
         Json tr = schema_defaults(E.component_types_.at("transform").schema);
         if (a["position"].is_arr()) tr.set("position", a["position"]);
@@ -482,6 +485,7 @@ void Editor::Impl::register_commands() {
         else if (shape == "post_volume") comps.set("post_volume", schema_defaults(E.component_types_.at("post_volume").schema));
         else if (shape == "probe_volume") comps.set("probe_volume", schema_defaults(E.component_types_.at("probe_volume").schema));
         else if (shape == "weather_zone") comps.set("weather_zone", schema_defaults(E.component_types_.at("weather_zone").schema));
+        else if (shape == "particle_emitter") comps.set("particle_emitter", schema_defaults(E.component_types_.at("particle_emitter").schema));
         else if (shape != "empty") {
           Json m = schema_defaults(E.component_types_.at("mesh").schema);
           m.set("shape", shape == "block" ? "box" : shape);
@@ -1523,6 +1527,7 @@ void Editor::Impl::register_commands() {
   register_nav_commands();
   register_render_commands();
   register_environment_commands();
+  register_particle_commands();
   register_material_commands();
   register_texlib_commands();
   register_light_commands();

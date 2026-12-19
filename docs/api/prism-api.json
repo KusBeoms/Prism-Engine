@@ -6888,6 +6888,290 @@
       "tool": "palette_search"
     },
     {
+      "description": "방출기(ids, 없으면 고른 것)에서 다음 프레임에 입자를 한꺼번에 더 낸다 (최대 수까지). 되돌리기 기록에 남지 않는다",
+      "group": "particles",
+      "history": false,
+      "human_only": false,
+      "name": "particles.burst",
+      "plugin": "prism.particles",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "default": 100,
+            "maximum": 65536,
+            "minimum": 1,
+            "title": "수",
+            "type": "integer"
+          },
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "title": "입자 한꺼번에 내기",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-group": "particles",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "ids": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "입자 한꺼번에 내기",
+      "tool": "particles_burst"
+    },
+    {
+      "description": "씬의 입자 방출기 목록: id, 이름, 미리 설정, 내는 중인지, 1초 수, 수명, 최대 수, 산 입자 어림(1초 수 × 수명, 최대 수까지), GPU 버퍼 크기(최대 수 × 48바이트)와 합계",
+      "group": "particles",
+      "history": true,
+      "human_only": false,
+      "name": "particles.info",
+      "plugin": "prism.particles",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "입자 정보",
+        "type": "object",
+        "x-group": "particles",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "drawn": {
+              "description": "지난 프레임에 3D 뷰가 그린 값 (그리기가 없으면 0)",
+              "properties": {
+                "bytes": {
+                  "type": "integer"
+                },
+                "capacity": {
+                  "type": "integer"
+                },
+                "emitters": {
+                  "type": "integer"
+                },
+                "spawned": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "emitters": {
+              "items": {
+                "properties": {
+                  "blend": {
+                    "type": "string"
+                  },
+                  "emitting": {
+                    "type": "boolean"
+                  },
+                  "estimate": {
+                    "type": "integer"
+                  },
+                  "id": {
+                    "type": "integer"
+                  },
+                  "lifetime": {
+                    "type": "number"
+                  },
+                  "max_particles": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "position": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "preset": {
+                    "type": "string"
+                  },
+                  "rate": {
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "gpu_bytes": {
+              "description": "입자 버퍼 합 (바이트)",
+              "type": "integer"
+            },
+            "particles_estimate": {
+              "description": "산 입자 어림 합",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "emitters",
+            "count",
+            "particles_estimate",
+            "gpu_bytes"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "입자 정보",
+      "tool": "particles_info"
+    },
+    {
+      "description": "노드(ids, 없으면 고른 것)의 입자 방출기를 미리 설정 값으로 바꾼다. 방출기가 없으면 붙인다. smoke 연기, fire 불, sparks 불꽃(땅에 튐), dust 먼지(상자), steam 김, fountain 분수, leaves 낙엽, embers 불티. 켜짐 여부는 그대로 둔다",
+      "group": "particles",
+      "history": true,
+      "human_only": false,
+      "name": "particles.preset",
+      "plugin": "prism.particles",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "name": {
+            "enum": [
+              "smoke",
+              "fire",
+              "sparks",
+              "dust",
+              "steam",
+              "fountain",
+              "leaves",
+              "embers"
+            ],
+            "title": "미리 설정",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "입자 미리 설정",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-group": "particles",
+        "x-result": {
+          "properties": {
+            "ids": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "입자 미리 설정",
+      "tool": "particles_preset"
+    },
+    {
+      "description": "입자 미리 설정 목록과 각 값 (particle_emitter 컴포넌트 값 모양)",
+      "group": "particles",
+      "history": true,
+      "human_only": false,
+      "name": "particles.presets",
+      "plugin": "prism.particles",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "입자 미리 설정 목록",
+        "type": "object",
+        "x-group": "particles",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "presets": {
+              "items": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "presets"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "입자 미리 설정 목록",
+      "tool": "particles_presets"
+    },
+    {
+      "description": "방출기(ids, 없으면 씬의 모두)의 산 입자를 지우고 처음부터 낸다. 되돌리기 기록에 남지 않는다",
+      "group": "particles",
+      "history": false,
+      "human_only": false,
+      "name": "particles.restart",
+      "plugin": "prism.particles",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "title": "입자 처음부터",
+        "type": "object",
+        "x-group": "particles",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "ids": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "입자 처음부터",
+      "tool": "particles_restart"
+    },
+    {
       "description": "최근 프레임 시간(ms)과 예산: 평균·최대·95%·예산을 넘은 프레임 수. count는 최근 몇 개(기본 모두)",
       "group": "view",
       "history": true,
@@ -8496,7 +8780,8 @@
               "decal",
               "post_volume",
               "probe_volume",
-              "weather_zone"
+              "weather_zone",
+              "particle_emitter"
             ],
             "title": "종류",
             "type": "string"

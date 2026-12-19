@@ -15,6 +15,7 @@
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/lights.hpp"
+#include "prism/editor/particles.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::viewer {
@@ -60,15 +61,15 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     return false;
   }
   // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
-  // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기
+  // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기, particles는 입자
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
-                                    &shaders::raytrace})
+                                    &shaders::raytrace, &shaders::particles})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace"}) shader_revs_[n] = editor.shaders().revision(n);
+  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -319,6 +320,35 @@ std::shared_ptr<const gfx::SkyImage> EditorView::sky_image() {
   return sky_image_;
 }
 
+scene::ParticleFrameInput EditorView::particle_input() {
+  // 입자 방출기 (자연현상 2단계): 노드 월드 자리·축과 바람 (카메라 자리의 날씨)
+  scene::ParticleFrameInput pi;
+  const editor::Editor::EnvironmentRuntime& env = editor_->environment();
+  pi.weather = editor_->weather_at(editor_->view_eye);
+  pi.wind_seed = editor_->environment_settings().seed;
+  pi.time = env.seconds;
+  const DVec3 o = viewport_->world_origin;
+  for (const editor::ParticleEmitter& e : editor::particle_emitters(editor_->scene())) {
+    if (!node_drawn(e.id)) continue;
+    scene::ParticleEmitterInput pe;
+    pe.id = e.id;
+    pe.params = e.params;
+    pe.emitting = e.emitting;
+    const DVec3 p = e.world.t + o;
+    const DVec3 ax = e.world.vector({1, 0, 0}), ay = e.world.vector({0, 1, 0}), az = e.world.vector({0, 0, 1});
+    pe.frame.position = {p.x, p.y, p.z};
+    pe.frame.axis_x = {ax.x, ax.y, ax.z};
+    pe.frame.axis_y = {ay.x, ay.y, ay.z};
+    pe.frame.axis_z = {az.x, az.y, az.z};
+    if (auto it = editor_->particle_runtime.find(e.id); it != editor_->particle_runtime.end()) {
+      pe.restart = it->second.restart;
+      pe.burst = it->second.burst;
+    }
+    pi.emitters.push_back(std::move(pe));
+  }
+  return pi;
+}
+
 scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
                                           uint32_t height, gpu::Rect view, float dt) {
   scene::FrameInput in;
@@ -337,6 +367,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.city_lod = city_lod();
   in.lights = scene_lights();
   in.sky_image = sky_image();
+  in.particles = particle_input();
   build_culler(camera, height > 0 ? float(width) / float(height) : 1.0f);
   if (culler_.active()) in.city_cull = {&culler_, cull_show_};
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
@@ -422,6 +453,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   device_->reset_stats();
   last_nodes_ = 0;
   frame_.render(*device_, *city_, frame_input(viewport_->render_camera(), targets.color, targets.width, targets.height, clip, dt_));
+  // 한꺼번에 내기(particles.burst)는 본 3D 뷰가 한 번 썼다
+  for (auto& [id, rt] : editor_->particle_runtime) rt.burst = 0;
   // 화면 통계 (3D 뷰 패스만, UI는 뺀다)
   editor::Editor::ViewStats& st = editor_->view();
   st.draw_calls = device_->stats().draws;
@@ -440,6 +473,10 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.probes_total = fi.probes_total;
   st.probes_baked = fi.probes_baked;
   st.probes_active = fi.probes_active;
+  st.particle_emitters = fi.particles.emitters;
+  st.particle_capacity = fi.particles.capacity;
+  st.particle_bytes = fi.particles.bytes;
+  st.particle_spawned = fi.particles.spawned;
   st.probe_bakes = fi.probe_bakes;
   st.probe_bake_ms = fi.probe_bake_ms;
   st.rt_active = fi.rt;

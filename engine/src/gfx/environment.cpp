@@ -104,16 +104,19 @@ double lerp_angle(double a, double b, double t) {
   return a + d * t;
 }
 
-// 정수 격자 해시 → 0..1
+// 정수 격자 해시 → 0..1. 32비트 정수 해시라 GPU 셰이더(particles.wgsl의 hash01)와 같은 값이다.
+uint32_t hash_u32(uint32_t x) {
+  x ^= x >> 16;
+  x *= 0x7feb352du;
+  x ^= x >> 15;
+  x *= 0x846ca68bu;
+  x ^= x >> 16;
+  return x;
+}
+
 double hash01(int64_t x, int64_t y, int64_t z, uint32_t seed) {
-  uint64_t h = uint64_t(x) * 0x8da6b343u ^ uint64_t(y) * 0xd8163841u ^ uint64_t(z) * 0xcb1ab31fu ^
-               uint64_t(seed) * 0x9e3779b97f4a7c15ull;
-  h ^= h >> 33;
-  h *= 0xff51afd7ed558ccdull;
-  h ^= h >> 33;
-  h *= 0xc4ceb9fe1a85ec53ull;
-  h ^= h >> 33;
-  return double(h >> 11) * (1.0 / 9007199254740992.0);
+  const uint32_t h = hash_u32(uint32_t(x) ^ hash_u32(uint32_t(y) ^ hash_u32(uint32_t(z) ^ hash_u32(seed))));
+  return double(h) * (1.0 / 4294967296.0);
 }
 
 // 값 잡음 −1..1 (세 겹 부드럽게 섞기)

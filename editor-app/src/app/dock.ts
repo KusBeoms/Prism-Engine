@@ -35,7 +35,7 @@ export const WORKSPACES: WorkspaceDef[] = [
   {id: 'edit', title: '편집'},
   {id: 'city', title: '도시', right: ['f-city', 'f-world']},
   {id: 'light', title: '조명', right: ['f-light', 'f-env', 'f-material']},
-  {id: 'anim', title: '애니메이션', bottom: ['f-anim', 'f-audio']},
+  {id: 'anim', title: '애니메이션', bottom: ['f-anim', 'f-audio', 'f-fx']},
   {id: 'perf', title: '성능', right: ['f-perf', 'f-mcp']},
 ];
 

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "image.hpp"
+#include "prism/gfx/particles.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::compute_check {
@@ -19,9 +20,77 @@ struct State {
   gpu::BufferHandle samples, args, corners;
   gpu::TextureHandle target;
   Done done;
+  gpu::Device* device = nullptr;
+  std::vector<uint8_t> image;
 };
 
+// 입자 계산 셰이더를 몇 걸음 돌리고 읽어 CPU 판과 견준다
+void run_particles(gpu::Device& device, std::shared_ptr<State> st);
+
+// 입자 검사 (자연현상 2단계): 같은 시뮬레이션 블록으로 GPU(particles.wgsl cs_main)와 CPU(gfx::particle_step)를 돌려 견준다
+constexpr uint32_t kParticles = 256;
+constexpr int kParticleSteps = 6;
+
+std::vector<gfx::ParticleSimBlock> particle_blocks() {
+  gfx::ParticleParams p;
+  gfx::particle_preset("sparks", p);  // 중력·땅 부딪힘·튐
+  p.max_particles = int(kParticles);
+  p.shape = gfx::EmitShape::Sphere;
+  p.shape_size = {1, 1, 1};
+  p.wind = 0.6;
+  gfx::WeatherState w;
+  w.wind_speed = 6;
+  w.gust = 0.8;
+  w.wind_direction = 70;
+  gfx::EmitterFrame f;
+  f.position = {1003.5, 2.0, -2001.25};
+  const std::array<double, 3> anchor{1000, 0, -2000};
+  std::vector<gfx::ParticleSimBlock> out;
+  uint32_t cursor = 0;
+  for (int k = 0; k < kParticleSteps; ++k) {
+    const uint32_t count = k < 4 ? 70u : 0u;  // 넷째에 한 바퀴 돌아 앞 칸을 다시 낸다
+    out.push_back(gfx::particle_sim_block(p, f, anchor, w, 12.5 + k / 30.0, 1.0f / 30.0f, cursor, count, kParticles,
+                                          0x1234u + uint32_t(k), 7));
+    cursor = (cursor + count) % kParticles;
+  }
+  return out;
+}
+
+std::vector<gfx::GpuParticle> particles_initial() {
+  std::vector<gfx::GpuParticle> v(kParticles);
+  for (auto& q : v) {
+    std::memset(&q, 0, sizeof q);
+    q.p[3] = -1;
+  }
+  return v;
+}
+
 }  // namespace
+
+std::string check_particles(std::span<const gfx::GpuParticle> gpu_values) {
+  if (gpu_values.size() < kParticles) return "입자 수가 모자람";
+  std::vector<gfx::GpuParticle> cpu = particles_initial();
+  for (const gfx::ParticleSimBlock& b : particle_blocks())
+    for (uint32_t i = 0; i < kParticles; ++i) gfx::particle_step(b, i, cpu[i]);
+  int alive = 0;
+  for (uint32_t i = 0; i < kParticles; ++i) {
+    const gfx::GpuParticle& g = gpu_values[i];
+    const gfx::GpuParticle& c = cpu[i];
+    if ((g.p[3] < 0) != (c.p[3] < 0))
+      return "입자 " + std::to_string(i) + "의 삶이 다름 (GPU 나이 " + std::to_string(g.p[3]) + ", CPU " + std::to_string(c.p[3]) + ")";
+    if (c.p[3] < 0) continue;
+    ++alive;
+    for (int k = 0; k < 4; ++k) {
+      const float tol_p = 2e-3f + 1e-4f * std::fabs(c.p[k]);
+      const float tol_v = 2e-3f + 1e-3f * std::fabs(c.v[k]);
+      if (std::fabs(g.p[k] - c.p[k]) > tol_p || std::fabs(g.v[k] - c.v[k]) > tol_v)
+        return "입자 " + std::to_string(i) + "의 값이 다름 (칸 " + std::to_string(k) + ": GPU 자리 " + std::to_string(g.p[k]) +
+               " 속도 " + std::to_string(g.v[k]) + ", CPU 자리 " + std::to_string(c.p[k]) + " 속도 " + std::to_string(c.v[k]) + ")";
+    }
+  }
+  if (alive < 200) return "산 입자가 너무 적음: " + std::to_string(alive);
+  return {};
+}
 
 std::string check_samples(std::span<const float> v) {
   if (v.size() < size_t(kSamples) * 4) return "읽은 값 수가 모자람";
@@ -55,6 +124,7 @@ std::string check_image(std::span<const uint8_t> rgba, uint32_t width, uint32_t 
 void run(gpu::Device& device, Done done) {
   auto st = std::make_shared<State>();
   st->done = std::move(done);
+  st->device = &device;
   auto fail = [&](const std::string& why) { st->done(why + ": " + device.last_error(), {}); };
   // 3D 텍스처 둘: 계산 셰이더가 채우는 것, CPU가 채우는 것 (아래 판 검정, 위 판 빨강)
   gpu::TextureHandle filled = device.create_texture({.width = N, .height = N, .format = gpu::Format::RGBA16Float,
@@ -142,9 +212,57 @@ void run(gpu::Device& device, Done done) {
         return;
       }
       std::string w = why.empty() ? check_image(rgba, kWidth, kHeight) : why;
-      st->done(w, rgba);
+      if (!w.empty()) {
+        st->done(w, rgba);
+        return;
+      }
+      st->image.assign(rgba.begin(), rgba.end());
+      run_particles(*st->device, st);
     });
   });
 }
+
+namespace {
+void run_particles(gpu::Device& device, std::shared_ptr<State> st) {
+  gpu::ComputePipelineDesc cd;
+  cd.shader = &shaders::particles;
+  cd.uniform_size = sizeof(gfx::ParticleSimBlock);
+  cd.buffers = 1;
+  const gpu::PipelineHandle pipe = device.create_compute_pipeline(cd);
+  const std::vector<gfx::GpuParticle> init = particles_initial();
+  const gpu::BufferHandle buf = device.create_buffer(
+      {uint64_t(kParticles) * sizeof(gfx::GpuParticle), gpu::BufferUsage::Storage},
+      std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(init.data()), init.size() * sizeof(gfx::GpuParticle)));
+  const std::vector<gfx::ParticleSimBlock> blocks = particle_blocks();
+  const gpu::BufferHandle uni = device.create_buffer({uint64_t(blocks.size()) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+  if (!pipe.id || !buf.id || !uni.id) {
+    st->done("입자 계산을 준비하지 못함: " + device.last_error(), st->image);
+    return;
+  }
+  std::vector<uint8_t> staging(blocks.size() * gpu::kUniformAlign, 0);
+  for (size_t i = 0; i < blocks.size(); ++i) std::memcpy(staging.data() + i * gpu::kUniformAlign, &blocks[i], sizeof blocks[i]);
+  device.write_buffer(uni, 0, staging);
+  // 걸음마다 따로 부른다 (앞 걸음이 쓴 것을 다음 걸음이 읽는다)
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    gpu::Dispatch d;
+    d.pipeline = pipe;
+    d.x = (kParticles + 63) / 64;
+    d.uniforms = uni;
+    d.uniform_offset = uint32_t(i * gpu::kUniformAlign);
+    d.buffers[0] = buf;
+    device.compute(std::span(&d, 1), "compute check particles");
+  }
+  gpu::Device* dev = &device;
+  device.read_buffer(buf, 0, uint64_t(kParticles) * sizeof(gfx::GpuParticle), [st, dev](bool ok, std::span<const uint8_t> raw) {
+    if (!ok) {
+      st->done("입자 버퍼를 읽지 못함: " + dev->last_error(), st->image);
+      return;
+    }
+    std::vector<gfx::GpuParticle> v(raw.size() / sizeof(gfx::GpuParticle));
+    std::memcpy(v.data(), raw.data(), v.size() * sizeof(gfx::GpuParticle));
+    st->done(check_particles(v), st->image);
+  });
+}
+}  // namespace
 
 }  // namespace prism::compute_check

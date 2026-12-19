@@ -164,6 +164,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
     fog_ = h;
     return true;
   }
+  if (name == "particles") return particles_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -209,7 +210,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
-      !make_post_pipelines(device, shaders::post, error))
+      !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -316,6 +317,7 @@ void FrameRenderer::release(gpu::Device& device) {
 }
 
 void FrameRenderer::shutdown(gpu::Device& device) {
+  particles_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -1009,10 +1011,20 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       device.render(pass, nodes);
     }
   }
-  // 3½. 안개·공기 원근
+  // 3¼. 입자: 계산 셰이더로 움직이고 (경로 추적 중에도 시간은 흐른다) 장면 깊이로 가려 그린다
+  particles_.simulate(device, in.particles, in.dt);
+  info_.particles = particles_.stats();
+  if (!path && !particles_.empty()) {
+    const double amb = pbr ? 0.282095 / gfx::kPiD * s.env_intensity : 0.0;
+    const Vec3 ambient = pbr ? Vec3{float(env_sh_[0] * amb), float(env_sh_[1] * amb), float(env_sh_[2] * amb)}
+                             : Vec3{0.6f, 0.6f, 0.6f};
+    const Vec4 sun_color = pbr ? light.sun_color : Vec4{0.6f, 0.6f, 0.6f, 1};
+    particles_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient);
+  }
   gpu::TextureHandle scene = hdr_;
+  // 3½. 안개·공기 원근
   if (fog) {
-    full(fog_tex_, fog_, fog_slot, hdr_, atmo_lut_, {}, "prism.render/fog");
+    full(fog_tex_, fog_, fog_slot, scene, atmo_lut_, {}, "prism.render/fog");
     scene = fog_tex_;
   }
   // 4. TAA

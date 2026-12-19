@@ -130,6 +130,7 @@ async function boot() {
         {label: '소리', action: create('sound', '소리'), enabled: ready},
         {label: '데칼', action: create('decal', '데칼'), enabled: ready},
         {label: '날씨 구역', action: create('weather_zone', '날씨 구역'), enabled: ready},
+        {label: '입자 방출기', action: create('particle_emitter', '입자 방출기'), enabled: ready},
       ]},
       {title: '창', items: [
         ...panelTitles.map(([id, title]) => ({label: title, action: showPanel(id, title)})),
