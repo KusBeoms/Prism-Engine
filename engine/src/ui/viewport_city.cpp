@@ -334,6 +334,12 @@ void Viewport::city_mouse(bool hovered) {
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
           city_road_dragging_ = false;
           const auto pts = city_road_points(city_road_pick_);
+          // 끝점은 놓을 때 다른 도로 가운데 선에 가까우면 거기 붙인다 (교차로가 저절로 생긴다)
+          const bool end_point = city_road_point_ == 0 || size_t(city_road_point_) + 1 == pts.size();
+          if (end_point) {
+            const city::SnapHit h = model.snap(city_road_drag_at_.x, city_road_drag_at_.z, "center", reach);
+            if (h.ok && h.road != city_road_pick_) city_road_drag_at_ = {h.x, city_road_drag_at_.y, h.z};
+          }
           if (city_road_point_ >= 0 && size_t(city_road_point_) < pts.size() &&
               std::hypot(city_road_drag_at_.x - pts[size_t(city_road_point_)].x, city_road_drag_at_.z - pts[size_t(city_road_point_)].z) > 0.05) {
             Json a = Json::object();
@@ -357,6 +363,32 @@ void Viewport::city_mouse(bool hovered) {
           city_road_hover_.clear();
           city_road_hover_point_ = -1;
         }
+      }
+      // Shift+누르기: 고른 도로의 선 위에 점을 끼운다 (가장 가까운 구간 사이)
+      if (hovered && io.KeyShift && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && city_hover_ && !city_road_pick_.empty() &&
+          city_road_hover_ == city_road_pick_ && city_road_hover_point_ < 0) {
+        const auto pts = city_road_points(city_road_pick_);
+        size_t best = 0;
+        double best_d = 1e300;
+        for (size_t i = 1; i < pts.size(); ++i) {
+          const DVec3 a = pts[i - 1], b = pts[i];
+          const double dx = b.x - a.x, dz = b.z - a.z, len2 = dx * dx + dz * dz;
+          const double t = len2 > 0 ? std::clamp(((city_hover_->x - a.x) * dx + (city_hover_->z - a.z) * dz) / len2, 0.0, 1.0) : 0.0;
+          const double d = std::hypot(a.x + dx * t - city_hover_->x, a.z + dz * t - city_hover_->z);
+          if (d < best_d) {
+            best_d = d;
+            best = i;
+          }
+        }
+        if (best > 0) {
+          Json a = Json::object();
+          a.set("road", city_road_pick_);
+          a.set("index", double(best));
+          a.set("op", "insert");
+          a.set("at", at2(*city_hover_));
+          if (city_run("city.road.point", std::move(a))) city_road_point_ = int(best);
+        }
+        break;
       }
       if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         city_road_pick_ = city_road_hover_;
@@ -589,7 +621,7 @@ void Viewport::city_draw(ImDrawList* dl) {
     case CityTool::Parcels: help = "필지: 도로로 둘러싸인 블록 안을 누른다"; break;
     case CityTool::Building: help = "건물: 눌러 고르기 · 끌어 옮기기 · R 15도 돌리기 · Delete 없애기"; break;
     case CityTool::Snap: help = "붙이기: 도로 가운데·차로·가장자리·보도에 3D 커서를 놓는다"; break;
-    case CityTool::RoadEdit: help = "도로 고치기: 도로를 눌러 고르기 · 점을 끌어 옮기기 · I 점 끼우기 · Delete 점(또는 도로) 지우기 · 단면은 도시 패널"; break;
+    case CityTool::RoadEdit: help = "도로 고치기: 눌러 고르기 · 점 끌기(끝점은 다른 도로에 붙음) · Shift+누르기나 I로 점 끼우기 · Delete 점(또는 도로) 지우기 · 단면은 도시 패널"; break;
     case CityTool::Terrain:
       {
         const std::string tm = st.str("terrain_mode", "raise");

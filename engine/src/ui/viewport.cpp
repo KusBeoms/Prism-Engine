@@ -217,8 +217,10 @@ void Viewport::register_commands() {
         r.set("slot", double(slot));
         return r;
       });
-  add("view.screenshot", "지금 카메라 그림을 정한 크기로 PNG에 남긴다 (웹은 내려받기). samples를 늘리면 프레임을 쌓아 경로 추적 잡음이 준다",
-      R"J({"type":"object","title":"화면 저장","x-history":false,"x-group":"view","additionalProperties":false,
+  add("view.screenshot",
+      "지금 카메라 그림을 정한 크기로 PNG에 남긴다 (웹은 내려받기). samples를 늘리면 프레임을 쌓아 경로 추적 잡음이 준다. MCP로 부르면 그림이 써질 때까지 기다려 그림(image)으로 돌려준다",
+      R"J({"type":"object","title":"화면 저장","x-readonly":true,"x-group":"view","additionalProperties":false,
+          "x-follow":{"command":"view.screenshot.get","args":{"path":"path"},"until":"ready","frames":240},
           "properties":{"width":{"type":"integer","minimum":16,"maximum":8192,"default":1920,"title":"가로(픽셀)"},
                         "height":{"type":"integer","minimum":16,"maximum":8192,"default":1080,"title":"세로(픽셀)"},
                         "samples":{"type":"integer","minimum":1,"maximum":4096,"default":1,"title":"표본 수 (같은 카메라로 쌓을 프레임: 경로 추적·TAA·픽셀 GI)"},
