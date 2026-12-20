@@ -8496,11 +8496,34 @@
             "type": "number",
             "x-unit": "length"
           },
+          "fog_light_scatter": {
+            "maximum": 10,
+            "minimum": 0,
+            "title": "광원 안개 빛 세기",
+            "type": "number"
+          },
+          "fog_lights": {
+            "title": "광원이 안개에 빛을 남김 (가로등·스포트 빛 원뿔)",
+            "type": "boolean"
+          },
           "fog_max": {
             "maximum": 1,
             "minimum": 0,
             "title": "안개가 가장 짙어도 가리는 정도",
             "type": "number"
+          },
+          "fog_noise": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "안개 덩어리 세기",
+            "type": "number"
+          },
+          "fog_noise_size": {
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "안개 덩어리 크기(m)",
+            "type": "number",
+            "x-unit": "length"
           },
           "fog_start": {
             "maximum": 100000,
@@ -8509,11 +8532,28 @@
             "type": "number",
             "x-unit": "length"
           },
+          "fog_steps": {
+            "maximum": 64,
+            "minimum": 8,
+            "title": "볼륨 안개 걸음 수 (품질 단계 최대까지)",
+            "type": "integer"
+          },
           "fog_sun_scatter": {
             "maximum": 0.95,
             "minimum": 0,
             "title": "안개 해 쪽 빛무리 (0 고르게)",
             "type": "number"
+          },
+          "fog_vol_distance": {
+            "maximum": 5000,
+            "minimum": 10,
+            "title": "볼륨 안개 거리(m, 그 뒤는 닫힌 식)",
+            "type": "number",
+            "x-unit": "length"
+          },
+          "fog_volumetric": {
+            "title": "볼륨 안개 (빛줄기·광원 빛 원뿔, 끄면 닫힌 식, 품질 low는 늘 닫힌 식)",
+            "type": "boolean"
           },
           "fxaa": {
             "title": "FXAA 계단 줄이기",

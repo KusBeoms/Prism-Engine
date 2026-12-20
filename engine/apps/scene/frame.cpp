@@ -56,8 +56,9 @@ static_assert(sizeof(SkyUniforms) == 256 && sizeof(SkyUniforms) <= gpu::kUniform
 struct FogUniforms {
   Mat4 inv_view_proj;
   Vec4 rect, sun_dir, sun_color, ambient, albedo, dens, aerial, atmo_e;
+  Vec4 vol, vol2, vol3;  // 볼륨 안개 (자연현상 4단계): fog.wgsl 머리말
 };
-static_assert(sizeof(FogUniforms) == 192 && sizeof(FogUniforms) <= gpu::kUniformAlign);
+static_assert(sizeof(FogUniforms) == 240 && sizeof(FogUniforms) <= gpu::kUniformAlign);
 
 constexpr double kSunDiscCos = 0.99995487;  // cos(0.0095): 해 원반 반지름
 constexpr double kSunDiscGain = 30;         // 해 원반 휘도 = 직사광 × 이것
@@ -156,7 +157,9 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
                                std::string* error) {
   if (name == "post") return make_post_pipelines(device, shader, error);
   if (name == "fog") {
-    gpu::PipelineDesc pd = full_screen(&shader, "fs_fog", gpu::Format::RGBA16Float, 2, sizeof(FogUniforms));
+    // 장면, 하늘 LUT, 해 그림자 아틀라스 + 프레임 유니폼 (볼륨 안개의 그림자 단계·광원)
+    gpu::PipelineDesc pd = full_screen(&shader, "fs_fog", gpu::Format::RGBA16Float, 3, sizeof(FogUniforms));
+    pd.frame_uniform_size = sizeof(FrameLightBlock);
     const gpu::PipelineHandle h = device.create_pipeline(pd);
     if (!h.id) {
       if (error) *error = "안개 파이프라인: " + device.last_error();
@@ -802,6 +805,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     const double wa = s.cloud_wind * gfx::kPiD / 180, step = s.cloud_speed * std::clamp(double(in.dt), 0.0, 0.25);
     wind_off_[0] = std::fmod(wind_off_[0] + std::sin(wa) * step, period);
     wind_off_[1] = std::fmod(wind_off_[1] + std::cos(wa) * step, period);
+    // 안개 덩어리는 땅 가까운 바람 (구름 높이 바람의 반)으로 흐른다. 잡음 되풀이 길이로 접는다
+    const double fog_period = 256.0 * std::max(1.0, s.fog_noise_size);
+    fog_wind_[0] = std::fmod(fog_wind_[0] + std::sin(wa) * step * 0.5, fog_period);
+    fog_wind_[1] = std::fmod(fog_wind_[1] + std::cos(wa) * step * 0.5, fog_period);
   }
   const bool fog = pbr && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 &&
                    (s.fog || (sky_mode_ == 1 && s.atmo_aerial > 0));
@@ -812,6 +819,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
                        !path && s.cloud_cover > 0.001;
   info_.clouds_volumetric = vclouds;
   info_.fog = fog && s.fog;
+  info_.fog_volumetric = false;
   info_.aerial = fog && sky_mode_ == 1 && s.atmo_aerial > 0;
   info_.direct = pbr ? std::array<double, 3>{direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}
                      : std::array<double, 3>{0, 0, 0};
@@ -977,6 +985,18 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     }
     fu.atmo_e = v4({atmo_.E[0] * s.env_intensity, atmo_.E[1] * s.env_intensity, atmo_.E[2] * s.env_intensity},
                    kFogSkyDistance);
+    // 볼륨 안개: 해 그림자 지도를 읽어 빛줄기, 앞쪽 광원 빛, 바람에 흐르는 덩어리
+    if (s.fog && s.fog_volumetric && s.fog_steps > 0) {
+      const int nl = s.fog_lights ? std::min(info_.lights, 32) : 0;
+      fu.vol = {1, float(s.fog_steps), float(s.fog_vol_distance), float(nl)};
+      const double size = std::max(1.0, s.fog_noise_size);
+      fu.vol2 = {float(taa_frame_ % 64), float(s.fog_noise), float(1.0 / size), shadow_active_ ? 1.0f : 0.0f};
+      const double period = 256.0 * size;  // 잡음이 되풀이되는 길이 (m)
+      auto fold = [&](double v) { return float(std::fmod(std::fmod(v, period) + period, period) / size); };
+      fu.vol3 = {fold(in.camera.eye.x + fog_wind_[0]), fold(in.camera.eye.y), fold(in.camera.eye.z + fog_wind_[1]),
+                 float(s.fog_light_scatter)};
+      info_.fog_volumetric = true;
+    }
     fog_slot = slot(fu);
   }
 
@@ -1249,7 +1269,19 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   clouds_prev_ = vclouds;
   // 3½. 안개·공기 원근
   if (fog) {
-    full(fog_tex_, fog_, fog_slot, scene, atmo_lut_, {}, "prism.render/fog");
+    gpu::Draw d;
+    d.pipeline = fog_;
+    d.count = 3;
+    d.uniforms = uniforms_;
+    d.uniform_offset = fog_slot;
+    d.texture = scene;
+    d.more[0] = atmo_lut_;
+    d.more[1] = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
+    d.frame_uniforms = frame_block_;
+    gpu::PassDesc pass;
+    pass.color = fog_tex_;
+    pass.label = "prism.render/fog";
+    device.render(pass, std::span<const gpu::Draw>(&d, 1));
     scene = fog_tex_;
   }
   // 4. TAA
