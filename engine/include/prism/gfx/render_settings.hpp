@@ -49,6 +49,7 @@ struct RenderSettings {
   double auto_key = 0.18;    // 평균 휘도를 맞출 중간 회색
   double auto_min_ev = -4;   // 자동 노출 범위(노출 배율의 log2)
   double auto_max_ev = 6;
+  double night_key = 0.3;    // 밤 (평균 휘도가 박명보다 어두울 때) 맞출 회색 배율 (자연현상 8단계, 1이면 낮과 같다)
   double adapt_up = 3;       // 눈 적응 속도(초당): 밝아질 때
   double adapt_down = 1;     //                     어두워질 때
   double bloom = 0.04;       // 블룸 세기(0 끔)
@@ -124,6 +125,17 @@ struct RenderSettings {
   // 눈·바람 (자연현상 6단계)
   double snow_cover = 0;              // 눈 덮임 0..1 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)
   bool vegetation_wind = true;        // 메시의 wind_sway만큼 바람에 흔들린다
+  // 밤하늘·무지개·오로라 (자연현상 8단계)
+  bool stars = true;                  // 별·은하수·달 위상을 그린다
+  double star_brightness = 1;         // 별 밝기 배율 (0..4)
+  double light_pollution = 0.3;       // 도시 빛 공해 0..1 (흐린 별부터 사라진다)
+  double milky_way = 1;               // 은하수 세기 (0..2)
+  double rainbow = 0;                 // 무지개 0..1 (날씨가 더 크면 날씨 값: 해가 낮고 비가 오며 하늘이 열렸을 때)
+  double aurora = 0;                  // 오로라 0..1
+  // 시간대가 매 프레임 정하는 값 (저장하지 않음): 지방 항성시·위도·북쪽, 진짜 달 자리·위상
+  double sky_lst = 0, sky_latitude = 37.5665, sky_north = 0;
+  bool moon_real = false;             // 참이면 아래 달 자리를 쓴다 (거짓이면 달은 해 반대쪽, 보름)
+  double moon_elevation = 0, moon_azimuth = 0, moon_phase = 0.5;
   // 물 (자연현상 7단계)
   bool water = true;                  // 물(water 컴포넌트)을 그린다
   bool water_caustics = true;         // 바다 밑 면에 물빛 무늬

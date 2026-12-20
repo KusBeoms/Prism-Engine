@@ -2207,6 +2207,7 @@ MCP 도구 `render_settings`
 | `atmo_aerial` | number |  | 물리 하늘: 먼 곳이 하늘빛으로 바래는 정도 (실제 공기의 배수, 0 끔), 0~1000 |
 | `atmo_mie` | number |  | 물리 하늘: 뿌연 정도 (미 배율), 0~50 |
 | `atmo_rayleigh` | number |  | 물리 하늘: 파란 정도 (레일리 배율), 0~10 |
+| `aurora` | number |  | 오로라, 0~1 |
 | `auto_exposure` | boolean |  | 자동 노출 |
 | `auto_key` | number |  | 자동 노출이 맞출 중간 회색, 0.01~1 |
 | `auto_max_ev` | number |  | 자동 노출 범위: 가장 밝게(EV), -16~16 |
@@ -2248,7 +2249,10 @@ MCP 도구 `render_settings`
 | `grade_saturation` | number |  | 채도 (0 흑백, 1 그대로), 0~2 |
 | `grade_temperature` | number |  | 색온도 (−1 차갑게, 1 따뜻하게), -1~1 |
 | `grade_tint` | number[] |  | 색 곱하기, 3개 |
+| `light_pollution` | number |  | 빛 공해 (도시 불빛에 흐린 별부터 사라진다), 0~1 |
+| `milky_way` | number |  | 은하수 세기, 0~2 |
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
+| `night_key` | number |  | 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다), 0.05~1 |
 | `path` | `"classic"` \\| `"pbr"` |  | 그리기 경로 (예전 모습, PBR) |
 | `path_bounces` | integer |  | 경로 추적 튕김 수, 1~8 |
 | `path_mirror_bounces` | integer |  | 경로 추적: 거울 튕김 수 (보통 튕김과 따로), 0~32 |
@@ -2259,6 +2263,7 @@ MCP 도구 `render_settings`
 | `puddles` | number |  | 웅덩이 물 높이 (평평한 위 면에 고인다), 0~1 |
 | `rain` | number |  | 내리는 것 세기 (빗줄기·눈송이·물결), 0~1 |
 | `rain_streaks` | boolean |  | 빗줄기·눈송이 그리기 |
+| `rainbow` | number |  | 무지개 (날씨가 더 크면 날씨 값), 0~1 |
 | `reset` | boolean |  | 모두 기본값으로 |
 | `rt_ao` | boolean |  | 레이트레이싱 가림 (구석 어둡게) |
 | `rt_ao_radius` | number |  | 가림 반지름(m), 0.05~100, 단위 length |
@@ -2284,6 +2289,8 @@ MCP 도구 `render_settings`
 | `ssr` | boolean |  | 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) |
 | `ssr_roughness` | number |  | 화면 반사를 하는 거칠기 한계, 0~1 |
 | `ssr_steps` | integer |  | 화면 반사 걸음 수 (품질 단계 최대까지), 8~64 |
+| `star_brightness` | number |  | 별 밝기 배율, 0~4 |
+| `stars` | boolean |  | 밤하늘 (별·은하수·달 위상) |
 | `street_light_kelvin` | number |  | 가로등 색온도(K), 1000~20000 |
 | `street_light_lm` | number |  | 가로등 하나 밝기(lm), 0~200000 |
 | `street_lights` | boolean |  | 도시 가로등 모두 켜기 |

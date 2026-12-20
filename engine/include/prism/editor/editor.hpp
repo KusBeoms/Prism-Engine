@@ -265,6 +265,9 @@ public:
     bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
     uint32_t precip_drops = 0;       // 그린 빗줄기·눈송이 수 (5단계)
     double lightning = 0;            // 번개 밝기 (5단계)
+    bool night_sky = false;          // 밤하늘 패스를 그렸는가 (8단계)
+    double star_limit = 0;           // 보이는 가장 흐린 별 등급 (별을 안 그리면 0)
+    double rainbow = 0;              // 무지개 세기
     // 반사 (자연현상 4R)
     bool reflect_ssr = false;        // 화면 반사를 했는가
     int64_t planar_mirror = -1;      // 평면 반사로 그린 거울 노드 id (없으면 -1)

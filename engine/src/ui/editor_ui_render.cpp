@@ -64,6 +64,9 @@ void EditorUi::draw_render() {
   const Json& eff = info["effective"];
   // 묶음: 하늘(218)·구름·안개(219)는 따로 접는다
   auto section_of = [](const std::string& k) -> int {
+    if (k == "night_key" || k == "stars" || k == "star_brightness" || k == "light_pollution" || k == "milky_way" || k == "rainbow" ||
+        k == "aurora")
+      return 1;  // 밤하늘·무지개·오로라 (자연현상 8단계)
     if (k == "sky_mode" || k.rfind("atmo_", 0) == 0 || k.rfind("sky_image", 0) == 0) return 1;
     if (k == "clouds" || k.rfind("cloud_", 0) == 0) return 2;
     if (k == "fog" || k.rfind("fog_", 0) == 0) return 3;

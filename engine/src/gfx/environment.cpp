@@ -182,6 +182,38 @@ double julian_day(int year, int month, int day, double hour_utc) {
   return 2440587.5 + double(days_from_civil(year, month, day)) + hour_utc / 24.0;
 }
 
+double local_sidereal_time(const TimeOfDay& t) {
+  const double jd = julian_day(t.year, t.month, t.day, t.hour - t.utc_offset);
+  const double T = (jd - 2451545.0) / 36525.0;
+  const double gmst =
+      wrap360(280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * T * T - T * T * T / 38710000.0);
+  return wrap360(gmst + t.longitude);
+}
+
+std::array<double, 9> equatorial_from_world(double lst_deg, double latitude_deg, double north_azimuth_deg) {
+  // 적도 좌표로 본 천정 Z, 북 N, 동 E와 월드의 북·동·위를 짝짓는다: 적도 = N·(북·w) + E·(동·w) + Z·(위·w)
+  const double th = lst_deg * kDeg, ph = latitude_deg * kDeg, na = north_azimuth_deg * kDeg;
+  const double Z[3] = {std::cos(ph) * std::cos(th), std::cos(ph) * std::sin(th), std::sin(ph)};
+  const double N[3] = {-std::sin(ph) * std::cos(th), -std::sin(ph) * std::sin(th), std::cos(ph)};
+  const double E[3] = {-std::sin(th), std::cos(th), 0};
+  const double north[3] = {std::sin(na), 0, std::cos(na)}, east[3] = {std::cos(na), 0, -std::sin(na)}, up[3] = {0, 1, 0};
+  std::array<double, 9> r{};
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) r[size_t(i * 3 + j)] = N[i] * north[j] + E[i] * east[j] + Z[i] * up[j];
+  return r;
+}
+
+double star_limiting_magnitude(double sun_elevation, double light_pollution, double moon_elevation, double moon_illumination) {
+  auto ss = [](double a, double b, double x) {
+    const double t = std::clamp((x - a) / (b - a), 0.0, 1.0);
+    return t * t * (3 - 2 * t);
+  };
+  double m = 6.5 - 3.5 * std::clamp(light_pollution, 0.0, 1.0);
+  m -= 1.5 * std::clamp(moon_illumination, 0.0, 1.0) * ss(-2, 10, moon_elevation);
+  m -= 5.0 * ss(-18, -6, sun_elevation);  // 천문 박명 → 시민 박명: 밝은 별만 남는다
+  return m;
+}
+
 SkyBodies sky_bodies(const TimeOfDay& t) {
   SkyBodies b;
   b.julian_day = julian_day(t.year, t.month, t.day, t.hour - t.utc_offset);
@@ -357,6 +389,14 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
     r.sun_elevation = std::clamp(b.sun_elevation, -90.0, 90.0);
     r.sun_azimuth = b.sun_azimuth;
     if (env.auto_street_lights && b.sun_elevation < 2) r.street_lights = true;
+    // 밤하늘 (자연현상 8단계): 별이 항성시로 돌고, 달은 진짜 자리·위상
+    r.sky_lst = local_sidereal_time(now);
+    r.sky_latitude = now.latitude;
+    r.sky_north = now.north_azimuth;
+    r.moon_real = true;
+    r.moon_elevation = b.moon_elevation;
+    r.moon_azimuth = b.moon_azimuth;
+    r.moon_phase = b.moon_phase;
   }
   if (env.weather) {
     const double cover = std::clamp(w.cloud_cover, 0.0, 1.0);
@@ -388,6 +428,17 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
     r.surface_wetness = std::max(look.surface_wetness, std::clamp(w.wetness, 0.0, 1.0));
     r.puddles = std::max(look.puddles, std::clamp(w.puddles, 0.0, 1.0));
     r.snow_cover = std::max(look.snow_cover, std::clamp(w.snow_cover, 0.0, 1.0));
+    // 무지개 (자연현상 8단계): 비가 오고 하늘이 아주 덮이지 않았고 해가 낮게(42도 아래) 떠 있을 때
+    {
+      auto ss = [](double a, double b, double x) {
+        const double t = std::clamp((x - a) / (b - a), 0.0, 1.0);
+        return t * t * (3 - 2 * t);
+      };
+      const double e = r.sun_elevation;
+      const double rb = (w.precip_kind == PrecipKind::Rain ? ss(0.05, 0.3, p) : 0.0) * (1 - ss(0.6, 0.92, cover)) *
+                        ss(0, 4, e) * (1 - ss(36, 42, e));
+      r.rainbow = std::max(look.rainbow, rb);
+    }
     if (p > look.rain) {
       r.rain = p;
       r.precip_kind = int(w.precip_kind);

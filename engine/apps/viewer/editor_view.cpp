@@ -573,6 +573,9 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.fog_volumetric = fi.fog_volumetric;
   st.precip_drops = fi.precip_drops;
   st.lightning = fi.lightning;
+  st.night_sky = fi.night.drawn;
+  st.star_limit = fi.night.limiting_magnitude;
+  st.rainbow = fi.night.rainbow;
   st.reflect_ssr = fi.ssr;
   st.planar_mirror = fi.planar_mirror;
   st.planar_width = fi.planar_width;

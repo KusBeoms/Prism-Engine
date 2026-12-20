@@ -172,6 +172,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
   if (name == "precip") return precip_.set_shader(device, shader, error);
   if (name == "water") return water_.set_shader(device, shader, error);
+  if (name == "night_sky") return night_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -218,7 +219,8 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
       !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
-      !clouds_.init(device, error) || !precip_.init(device, error) || !water_.init(device, error))
+      !clouds_.init(device, error) || !precip_.init(device, error) || !water_.init(device, error) ||
+      !night_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -336,6 +338,7 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   clouds_.shutdown(device);
   precip_.shutdown(device);
   water_.shutdown(device);
+  night_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -434,7 +437,19 @@ void FrameRenderer::upload_sky_image(gpu::Device& device, const std::shared_ptr<
 }
 
 void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky) {
-  const gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
+  gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
+  // 달빛 (자연현상 8단계): 시간대가 진짜 달 자리를 주면 그쪽에서, 위상(비치는 몫)과 달 높이만큼
+  auto moon_scale = [&s]() {
+    const double illum = (1 - std::cos(s.moon_phase * 2 * gfx::kPiD)) / 2;
+    const double up = std::clamp((s.moon_elevation + 2) / 6, 0.0, 1.0);
+    return (0.08 + 0.92 * illum) * up * up * (3 - 2 * up);
+  };
+  if (dl.moon && s.moon_real) {
+    dl.dir = gfx::sun_direction(std::max(s.moon_elevation, 1.0), s.moon_azimuth);
+    const double k = moon_scale();
+    for (double& c : dl.color) c *= k;
+  }
+  light_is_moon_ = dl.moon;
   light_dir_ = dl.dir;
   direct_ = {dl.color[0] * s.sun_intensity, dl.color[1] * s.sun_intensity, dl.color[2] * s.sun_intensity};
   int mode = std::clamp(s.sky_mode, 0, 2);
@@ -447,8 +462,19 @@ void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, 
   std::string key;
   gfx::RadianceFn radiance;
   gfx::SkyParams p = gfx::sky_for_sun(s.sun_elevation, s.sun_azimuth);
+  if (dl.moon && s.moon_real) {  // 달무리도 진짜 달 둘레에, 위상만큼
+    p.sun_dir = dl.dir;
+    const double k = moon_scale();
+    for (double& c : p.halo) c *= k;
+  }
   if (mode == 1) {
-    const gfx::PhysicalLight pl = gfx::physical_light(s.sun_elevation, s.sun_azimuth, s.sun_intensity);
+    gfx::PhysicalLight pl = gfx::physical_light(s.sun_elevation, s.sun_azimuth, s.sun_intensity);
+    if (pl.moon && s.moon_real) {
+      pl.dir = gfx::sun_direction(std::max(s.moon_elevation, 1.0), s.moon_azimuth);
+      const double k = moon_scale();
+      for (double& c : pl.E) c *= k;
+    }
+    light_is_moon_ = pl.moon;
     const gfx::AtmoParams ap{s.atmo_rayleigh, s.atmo_mie, 0.2};
     const std::string ak = key_of({pl.dir[0], pl.dir[1], pl.dir[2], pl.E[0], pl.E[1], pl.E[2], ap.rayleigh, ap.mie});
     if (ak != atmo_key_ || atmo_.lut.empty()) {
@@ -513,7 +539,9 @@ std::vector<uint8_t> FrameRenderer::sky_uniform_bytes(const gfx::RenderSettings&
     su.zenith = v4(atmo_.E, 0);
     su.ground = v4(ground_, 0);
     // 프로브 굽기는 해 원반을 빼고 하늘만 본다 (해는 직사광으로 따로 들어온다)
-    if (sun_disc) su.disc = v4({direct_[0] * kSunDiscGain, direct_[1] * kSunDiscGain, direct_[2] * kSunDiscGain}, kSunDiscCos);
+    // 밤하늘이 켜져 있으면 달 원반은 밤하늘 패스가 위상과 함께 그린다
+    if (sun_disc && !(light_is_moon_ && s.stars))
+      su.disc = v4({direct_[0] * kSunDiscGain, direct_[1] * kSunDiscGain, direct_[2] * kSunDiscGain}, kSunDiscCos);
   } else if (sky_mode_ == 2) {
     su.sun_dir = v4(light_dir_, s.env_intensity);
   }
@@ -1098,7 +1126,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     }
     PostUniforms pu;
     pu.a = {std::clamp(in.dt, 0.0f, 0.25f), float(s.auto_key), float(s.auto_min_ev), float(s.auto_max_ev)};
-    pu.b = {float(s.adapt_up), float(s.adapt_down), expo_valid_ ? 0.0f : 1.0f, 0};
+    pu.b = {float(s.adapt_up), float(s.adapt_down), expo_valid_ ? 0.0f : 1.0f, float(s.night_key)};
     pu.rect = {0, 0, 1, 1};
     adapt_slot = slot(pu);
   }
@@ -1159,6 +1187,24 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     for (int i = 0; i < 3; ++i) pass.clear[i] = kSkyClear[i];
     pass.clear[3] = kSkyDistance;
     device.render(pass, {});
+  }
+  // 1½. 밤하늘·무지개·오로라 (자연현상 8단계): 하늘 위에 더한다. 장면이 그 뒤에 덮는다
+  info_.night = {};
+  if (pbr && !path && in.mode == 0 && !in.camera.ortho) {
+    NightSkyFrame nf;
+    nf.inv_view_proj = inv_view_proj;
+    nf.rect = rect_full(w, h);
+    nf.sun_dir = gfx::sun_direction(s.sun_elevation, s.sun_azimuth);
+    nf.moon_dir = s.moon_real ? gfx::sun_direction(s.moon_elevation, s.moon_azimuth)
+                              : gfx::sun_direction(-s.sun_elevation, s.sun_azimuth + 180);
+    nf.moon_phase = s.moon_real ? s.moon_phase : 0.5;
+    const double mk = 0.6 * s.sun_intensity;  // 보름달 원반 휘도 (달빛 = 해 직사광의 2% × 해 원반 배율)
+    nf.moon_color = {mk * 1.0, mk * 0.97, mk * 0.9};
+    const double rk = 0.035 * cloud_dim_;
+    nf.rainbow_light = {direct_[0] * rk, direct_[1] * rk, direct_[2] * rk};
+    nf.clear_sky = s.clouds ? 1 - 0.95 * std::clamp(s.cloud_cover, 0.0, 1.0) * std::clamp(s.cloud_density, 0.0, 1.0) : 1.0;
+    nf.time = precip_time_;
+    info_.night = night_.draw(device, hdr_, s, nf);
   }
   // 2. 도시 (경로 추적 레퍼런스면 도시·노드를 래스터 대신 광선으로)
   if (path) {

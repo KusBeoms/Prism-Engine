@@ -29,6 +29,7 @@
 #include "clouds.hpp"
 #include "particles.hpp"
 #include "precip.hpp"
+#include "night_sky.hpp"
 #include "water.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/probes.hpp"
@@ -152,6 +153,8 @@ struct FrameInfo {
   uint32_t planar_width = 0, planar_height = 0;
   // 물 (자연현상 7단계)
   WaterStats water;
+  // 밤하늘·무지개·오로라 (자연현상 8단계)
+  NightSkyStats night;
 };
 
 class FrameRenderer {
@@ -308,6 +311,8 @@ private:
   CloudRenderer clouds_;
   PrecipRenderer precip_;
   WaterRenderer water_;
+  NightSkyRenderer night_;
+  bool light_is_moon_ = false;  // 직사광이 달빛인가 (밤하늘이 달 원반을 그리면 하늘 패스는 그리지 않는다)
   gpu::TextureHandle cloud_tex_;  // 구름을 합친 HDR 장면 (장면 크기)
   bool clouds_prev_ = false;      // 앞 프레임에 볼륨 구름을 그렸는가
   // 반사 (자연현상 4R)
