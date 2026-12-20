@@ -2,6 +2,7 @@
 //   1. 하늘 (PBR 경로: 환경광과 같은 하늘(간단·물리·그림) + 구름 / classic: 예전 하늘색)  prism.render/sky
 //   2. 도시 칸들 (HDR 타깃, 깊이 지움)                                                   prism.city/cells
 //   3. 에디터 노드 (같은 색·깊이에 이어서)                                               prism.editor/nodes
+//   3¼. 입자 (계산으로 움직이고 네모로 그린다)                                        prism.fx/particles
 //   3½. 안개·공기 원근 (켜면, PBR·원근·빛 보기만)                                        prism.render/fog
 //   4. TAA (켜면, 원근만)                                                                prism.post/taa
 //   5. 블룸 다운·업 사슬                                                                 prism.post/bloom
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "city_renderer.hpp"
+#include "particles.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/probes.hpp"
 #include "prism/gfx/raytrace.hpp"
@@ -79,6 +81,8 @@ struct FrameInput {
   std::function<void(const Camera& camera, std::vector<gfx::RtInstance>& out)> rt_instances;
   // 광선 그림 아틀라스 (rt_instances가 칸을 채운다). 없으면 그림 없이 삼각형 색만
   const gfx::RtAtlas* rt_atlas = nullptr;
+  // GPU 입자 (자연현상 2단계): 방출기와 바람. 이번 프레임에 없는 방출기의 입자는 버린다
+  ParticleFrameInput particles;
 };
 
 struct FrameInfo {
@@ -114,6 +118,8 @@ struct FrameInfo {
   bool probes_rt = false;          // 프로브 GI를 광선으로 굽는가
   bool pixel_gi = false;           // 픽셀 GI를 썼는가 (C6b)
   uint32_t gi_width = 0, gi_height = 0;
+  // GPU 입자 (자연현상 2단계)
+  ParticleStats particles;
 };
 
 class FrameRenderer {
@@ -127,6 +133,7 @@ public:
   bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
 
   const FrameInfo& info() const { return info_; }
+  ParticleRenderer& particles() { return particles_; }
   gpu::TextureHandle hdr() const { return hdr_; }  // 마지막 HDR 장면(TAA 전)
   gpu::TextureHandle env() const { return env_; }
   const FrameLightBlock& light_block() const { return block_; }
@@ -257,6 +264,7 @@ private:
   int pt_ping_ = 0;
   uint64_t pt_samples_ = 0;
   std::string pt_key_;
+  ParticleRenderer particles_;
   FrameInfo info_;
 };
 

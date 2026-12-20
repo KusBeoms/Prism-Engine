@@ -1,5 +1,5 @@
-// 그리기 패널 안 환경·날씨 묶음 (자연현상 1단계, ImGui 판). 새 에디터(Electron)는 환경·날씨 창이 같은 명령을 부른다.
-// 값은 time.get·weather.get·wind.get에서 읽고, 칸은 time.set·weather.set·wind.set 스키마로 만든다.
+// 그리기 패널 안 환경·날씨(자연현상 1단계)와 입자(2단계) 묶음 (ImGui 판). 새 에디터(Electron)는 환경·날씨·입자 창이 같은 명령을 부른다.
+// 값은 time.get·weather.get·wind.get·particles.info에서 읽고, 칸은 time.set·weather.set·wind.set 스키마로 만든다.
 #include <cstdio>
 #include <string>
 
@@ -95,6 +95,38 @@ void EditorUi::draw_environment() {
     const Json wd = ed_.run("wind.get", Json::object());
     if (wd.is_obj())
       if (auto m = ed_.meta("wind.set")) fields_table("##wind", m->schema["properties"], wd, {"direction", "speed", "gust"}, "wind.set", trf, call);
+  }
+  if (ImGui::CollapsingHeader(tr("입자"))) {
+    const Json info = ed_.run("particles.info", Json::object());
+    if (info.is_obj()) {
+      const Json& d = info["drawn"];
+      std::snprintf(line, sizeof(line), "%s %d · %s %d · GPU %.1f MB", tr("방출기"), int(info.num("count", 0)), tr("산 입자 어림"),
+                    int(info.num("particles_estimate", 0)), d.num("bytes", 0) / 1048576.0);
+      ImGui::TextColored(kDim, "%s", line);
+      for (const Json& e : items(info["emitters"])) {
+        const std::string id = std::to_string(int(e.num("id", 0)));
+        ImGui::PushID(id.c_str());
+        ImGui::Text("%s (%s)", e.str("name").c_str(), e.str("preset").c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("한꺼번에 내기"))) {
+          Json a = Json::object();
+          Json ids = Json::array();
+          ids.push(e.num("id", 0));
+          a.set("ids", ids);
+          a.set("count", 100);
+          run("particles.burst", a);
+        }
+        ImGui::PopID();
+      }
+      if (ImGui::SmallButton(tr("입자 방출기 만들기"))) {
+        Json a = Json::object();
+        a.set("shape", "particle_emitter");
+        run("scene.create", a);
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("모두 처음부터"))) run("particles.restart", Json::object());
+      help_marker(tr("고른 노드의 미리 설정은 오른쪽 클릭 메뉴(입자 미리 설정), 값은 인스펙터의 입자 방출기 칸에서 바꾼다"));
+    }
   }
 }
 

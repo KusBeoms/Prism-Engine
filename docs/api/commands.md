@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 282개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 287개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1909,6 +1909,80 @@ MCP 도구 `scene_find` · 기록 안 남김
 | `query` | string | 예 | 찾을 말 |
 | `select` | boolean |  | 찾은 것 고르기, 기본 false |
 
+## particles
+
+### `particles.burst` — 입자 한꺼번에 내기
+
+MCP 도구 `particles_burst` · 기록 안 남김
+
+방출기(ids, 없으면 고른 것)에서 다음 프레임에 입자를 한꺼번에 더 낸다 (최대 수까지). 되돌리기 기록에 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `count` | integer |  | 수, 1~65536, 기본 100 |
+| `ids` | integer[] |  |  |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ids` | integer[] |  |
+
+### `particles.info` — 입자 정보
+
+MCP 도구 `particles_info` · 읽기만
+
+씬의 입자 방출기 목록: id, 이름, 미리 설정, 내는 중인지, 1초 수, 수명, 최대 수, 산 입자 어림(1초 수 × 수명, 최대 수까지), GPU 버퍼 크기(최대 수 × 48바이트)와 합계
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `count` | integer |  |
+| `drawn` | object | 지난 프레임에 3D 뷰가 그린 값 (그리기가 없으면 0) |
+| `emitters` | object[] |  |
+| `gpu_bytes` | integer | 입자 버퍼 합 (바이트) |
+| `particles_estimate` | integer | 산 입자 어림 합 |
+
+### `particles.preset` — 입자 미리 설정
+
+MCP 도구 `particles_preset`
+
+노드(ids, 없으면 고른 것)의 입자 방출기를 미리 설정 값으로 바꾼다. 방출기가 없으면 붙인다. smoke 연기, fire 불, sparks 불꽃(땅에 튐), dust 먼지(상자), steam 김, fountain 분수, leaves 낙엽, embers 불티. 켜짐 여부는 그대로 둔다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | integer[] |  |  |
+| `name` | `"smoke"` \\| `"fire"` \\| `"sparks"` \\| `"dust"` \\| `"steam"` \\| `"fountain"` \\| `"leaves"` \\| `"embers"` | 예 | 미리 설정 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ids` | integer[] |  |
+
+### `particles.presets` — 입자 미리 설정 목록
+
+MCP 도구 `particles_presets` · 읽기만
+
+입자 미리 설정 목록과 각 값 (particle_emitter 컴포넌트 값 모양)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `presets` | object[] |  |
+
+### `particles.restart` — 입자 처음부터
+
+MCP 도구 `particles_restart` · 기록 안 남김
+
+방출기(ids, 없으면 씬의 모두)의 산 입자를 지우고 처음부터 낸다. 되돌리기 기록에 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | integer[] |  |  |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ids` | integer[] |  |
+
 ## physics
 
 ### `physics.collider.fit` — 충돌체 맞추기
@@ -2245,7 +2319,7 @@ MCP 도구 `scene_create`
 | `parent` | integer |  | 부모 id(0이면 맨 위), 0~ |
 | `position` | number[] |  | 위치, 3개 |
 | `select` | boolean |  | 만든 뒤 고르기, 기본 true |
-| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` |  | 종류, 기본 "box" |
+| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` |  | 종류, 기본 "box" |
 
 ### `scene.delete` — 지우기
 

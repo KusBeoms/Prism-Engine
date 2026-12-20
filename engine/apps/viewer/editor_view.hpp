@@ -63,6 +63,7 @@ private:
   scene::CityDrawOptions::Lod city_lod() const;
   bool screenshot(int width, int height, int samples, const std::string& path, std::string* error);
   void apply_shaders();
+  scene::ParticleFrameInput particle_input();
   scene::FrameInput frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width, uint32_t height,
                                 gpu::Rect view, float dt);
   void sync_city();

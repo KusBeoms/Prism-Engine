@@ -68,6 +68,11 @@ int main(int argc, char** argv) {
     ed.run("scene.create", editor::Json::parse(R"({"name":"상자","shape":"box"})"));
     ed.run("scene.create", editor::Json::parse(R"({"name":"광원","shape":"light"})"));
     ed.run("scene.create", editor::Json::parse(R"({"name":"카메라","shape":"camera"})"));
+    // 입자 방출기 둘 (알파 섞기 연기, 더하기 불꽃): 계산 셰이더·그리기가 검증 오류 없이 돌아야 한다
+    ed.run("scene.create", editor::Json::parse(R"({"name":"연기","shape":"particle_emitter","position":[2,0,-3]})"));
+    const editor::Json sparks = ed.run("scene.create", editor::Json::parse(R"({"name":"불꽃","shape":"particle_emitter","position":[-2,0,-3]})"));
+    ed.run("particles.preset", editor::Json::parse("{\"name\":\"sparks\",\"ids\":[" + std::to_string(int(sparks["id"].as_num())) + "]}"));
+    ed.run("particles.burst", editor::Json::parse("{\"count\":200,\"ids\":[" + std::to_string(int(sparks["id"].as_num())) + "]}"));
     ed.run("mcp.set", editor::Json::parse(R"({"approval":true})"));
     ed.call("scene.create", R"({"name":"AI 나무"})", "mcp");
     ed.notify("warn", "시험 경고", "editor_check");
@@ -127,6 +132,11 @@ int main(int argc, char** argv) {
     });
     if (!saved) {
       std::fprintf(stderr, "화면 저장이 안 됨: %s\n", shot_error.c_str());
+      code = 1;
+    }
+    if (ed.view().particle_emitters != 2 || ed.view().particle_capacity == 0) {
+      std::fprintf(stderr, "입자 방출기가 그려지지 않음 (방출기 %d, 칸 %llu)\n", ed.view().particle_emitters,
+                   static_cast<unsigned long long>(ed.view().particle_capacity));
       code = 1;
     }
     if (ed.pending().size() != 1) {
