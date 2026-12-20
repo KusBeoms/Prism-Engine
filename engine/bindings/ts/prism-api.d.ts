@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 277개.
+// 엔진 API 2, 명령 282개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -600,6 +600,52 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: true;
     readonly: true;
+  };
+  /**
+   * 소켓에서 떼기
+   *
+   * 소켓에서 떼어 낸다. 기본은 월드 자리를 두고 소켓 노드의 부모 아래로 옮긴다. keep_parent면 자식으로 둔 채 따라가기만 멈춘다
+   *
+   * MCP 도구 `attach_clear` · 묶음 sockets
+   */
+  "attach.clear": {
+    args: {
+      /** 뗄 노드 */
+      ids?: number[];
+      /** 부모 그대로 두기 — 기본 false */
+      keep_parent?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 소켓에 붙이기
+   *
+   * 노드를 다른 노드(target)의 소켓에 붙인다. 붙은 노드는 target의 자식이 되고 소켓 자리(겉면)를 따라간다. position·rotation은 소켓 자리에서 덧붙인 위치(m)·회전(도). ids가 없으면 고른 노드 (target은 뺀다)
+   *
+   * MCP 도구 `attach_set` · 묶음 sockets
+   */
+  "attach.set": {
+    args: {
+      /** 붙일 노드 */
+      ids?: number[];
+      /** 덧붙인 위치 — 3개, 기본 [0,0,0], 단위 length */
+      position?: [number, number, number];
+      /** 덧붙인 회전(도) — 3개, 기본 [0,0,0] */
+      rotation?: [number, number, number];
+      /** 소켓 이름 */
+      socket: string;
+      /** 소켓 노드 — 1~ */
+      target: number;
+    };
+    result: {
+      /** 붙인 노드 */
+      ids?: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
   };
   /**
    * 지금 바탕 소리
@@ -4551,6 +4597,118 @@ export interface PrismCommands {
       name: string;
       /** WGSL 원문 */
       source: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 소켓 두기
+   *
+   * 노드 메시 겉면에 소켓을 둔다. point(월드, 없으면 3D 커서)에 가장 가까운 겉면 점이나 vertex(정점 번호)에. 같은 이름이 있으면 바꾼다. 뼈대 메시면 지금 포즈에서 찾고, 그 뒤로 포즈를 따라간다
+   *
+   * MCP 도구 `socket_add` · 묶음 sockets
+   */
+  "socket.add": {
+    args: {
+      /** 겉면 따라 돌리기 — 기본 true */
+      align?: boolean;
+      /** 노드 (없으면 고른 것) — 1~ */
+      id?: number;
+      /** 이름 */
+      name: string;
+      /** 띄움(m) — -100~100, 기본 0, 단위 length */
+      offset?: number;
+      /** 월드 자리 (없으면 3D 커서) — 3개, 단위 length */
+      point?: [number, number, number];
+      /** 정점 번호 (point 대신) — 0~ */
+      vertex?: number;
+    };
+    result: {
+      /** 겉면 따라 돌리기 */
+      align?: boolean;
+      /** 붙은 노드 */
+      attached?: number[];
+      /** 무게중심 좌표 */
+      bary?: number[];
+      /** 이름 */
+      name?: string;
+      /** 법선 */
+      normal?: number[];
+      /** 띄움(m) */
+      offset?: number;
+      /** 월드 자리 */
+      point?: number[];
+      /** 삼각형 */
+      triangle?: number;
+      /** 메시 위에 있음 */
+      valid?: boolean;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 소켓 목록
+   *
+   * 소켓 목록. id를 주면 그 노드만, 없으면 씬에서 소켓이 있는 모든 노드. 소켓마다 월드 자리·법선·붙은 노드
+   *
+   * MCP 도구 `socket_list` · 묶음 sockets · 읽기만
+   */
+  "socket.list": {
+    args: {
+      /** 노드 — 1~ */
+      id?: number;
+    };
+    result: {
+      /** 소켓 노드 */
+      nodes?: {
+        /** 노드 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        /** 소켓 */
+        sockets?: {
+          /** 겉면 따라 돌리기 */
+          align?: boolean;
+          /** 붙은 노드 */
+          attached?: number[];
+          /** 무게중심 좌표 */
+          bary?: number[];
+          /** 이름 */
+          name?: string;
+          /** 법선 */
+          normal?: number[];
+          /** 띄움(m) */
+          offset?: number;
+          /** 월드 자리 */
+          point?: number[];
+          /** 삼각형 */
+          triangle?: number;
+          /** 메시 위에 있음 */
+          valid?: boolean;
+          [key: string]: unknown;
+        }[];
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 소켓 지우기
+   *
+   * 노드의 소켓을 지운다. 거기 붙은 노드는 그 자리에 남고 attach가 떨어진다
+   *
+   * MCP 도구 `socket_remove` · 묶음 sockets
+   */
+  "socket.remove": {
+    args: {
+      /** 노드 (없으면 고른 것) — 1~ */
+      id?: number;
+      /** 이름 */
+      name: string;
     };
     result: unknown;
     argsRequired: true;

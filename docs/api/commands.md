@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 277개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 282개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2621,6 +2621,89 @@ MCP 도구 `shader_write` · 기록 안 남김
 |---|---|---|---|
 | `name` | string | 예 | 셰이더 이름 |
 | `source` | string | 예 | WGSL 원문 |
+
+## sockets
+
+### `attach.clear` — 소켓에서 떼기
+
+MCP 도구 `attach_clear`
+
+소켓에서 떼어 낸다. 기본은 월드 자리를 두고 소켓 노드의 부모 아래로 옮긴다. keep_parent면 자식으로 둔 채 따라가기만 멈춘다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | integer[] |  | 뗄 노드 |
+| `keep_parent` | boolean |  | 부모 그대로 두기, 기본 false |
+
+### `attach.set` — 소켓에 붙이기
+
+MCP 도구 `attach_set`
+
+노드를 다른 노드(target)의 소켓에 붙인다. 붙은 노드는 target의 자식이 되고 소켓 자리(겉면)를 따라간다. position·rotation은 소켓 자리에서 덧붙인 위치(m)·회전(도). ids가 없으면 고른 노드 (target은 뺀다)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | integer[] |  | 붙일 노드 |
+| `position` | number[] |  | 덧붙인 위치, 3개, 기본 [0,0,0], 단위 length |
+| `rotation` | number[] |  | 덧붙인 회전(도), 3개, 기본 [0,0,0] |
+| `socket` | string | 예 | 소켓 이름 |
+| `target` | integer | 예 | 소켓 노드, 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ids` | integer[] | 붙인 노드 |
+
+### `socket.add` — 소켓 두기
+
+MCP 도구 `socket_add`
+
+노드 메시 겉면에 소켓을 둔다. point(월드, 없으면 3D 커서)에 가장 가까운 겉면 점이나 vertex(정점 번호)에. 같은 이름이 있으면 바꾼다. 뼈대 메시면 지금 포즈에서 찾고, 그 뒤로 포즈를 따라간다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `align` | boolean |  | 겉면 따라 돌리기, 기본 true |
+| `id` | integer |  | 노드 (없으면 고른 것), 1~ |
+| `name` | string | 예 | 이름 |
+| `offset` | number |  | 띄움(m), -100~100, 기본 0, 단위 length |
+| `point` | number[] |  | 월드 자리 (없으면 3D 커서), 3개, 단위 length |
+| `vertex` | integer |  | 정점 번호 (point 대신), 0~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `align` | boolean | 겉면 따라 돌리기 |
+| `attached` | integer[] | 붙은 노드 |
+| `bary` | number[] | 무게중심 좌표 |
+| `name` | string | 이름 |
+| `normal` | number[] | 법선 |
+| `offset` | number | 띄움(m) |
+| `point` | number[] | 월드 자리 |
+| `triangle` | integer | 삼각형 |
+| `valid` | boolean | 메시 위에 있음 |
+
+### `socket.list` — 소켓 목록
+
+MCP 도구 `socket_list` · 읽기만
+
+소켓 목록. id를 주면 그 노드만, 없으면 씬에서 소켓이 있는 모든 노드. 소켓마다 월드 자리·법선·붙은 노드
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 노드, 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `nodes` | object[] | 소켓 노드 |
+
+### `socket.remove` — 소켓 지우기
+
+MCP 도구 `socket_remove`
+
+노드의 소켓을 지운다. 거기 붙은 노드는 그 자리에 남고 attach가 떨어진다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 노드 (없으면 고른 것), 1~ |
+| `name` | string | 예 | 이름 |
 
 ## terrain
 

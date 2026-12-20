@@ -1520,6 +1520,7 @@ void Editor::Impl::register_commands() {
   register_physics_commands();
   register_anim_commands();
   register_audio_commands();
+  register_socket_commands();
   register_nav_commands();
   register_render_commands();
   register_environment_commands();
