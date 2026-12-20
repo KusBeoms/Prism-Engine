@@ -44,7 +44,10 @@ std::string UiBridge::on_message(std::string_view text) {
     if (r.size() < 2 || r.front() != '{') return to_page(reply + "\"ok\":false,\"error\":\"명령 결과를 읽을 수 없음\"}");
     return to_page(reply + r.substr(1));
   }
-  if (type == "subscribe") topics_.insert(m.str("topic"));
+  if (type == "subscribe") {
+    topics_.insert(m.str("topic"));
+    if (m.str("topic") == "state") send_all_ = true;
+  }
   else if (type == "unsubscribe") topics_.erase(m.str("topic"));
   else if (type == "hit") {
     rects_.clear();
@@ -66,6 +69,37 @@ std::string UiBridge::frame_topic(double now, const FrameInfo& f) {
   if (payload == last_payload_) return {};
   last_payload_ = payload;
   return to_page("{\"type\":\"topic\",\"topic\":\"frame\",\"data\":" + payload + "}");
+}
+
+void UiBridge::on_state(std::string_view text) {
+  const std::string body(text);
+  if (!Json::valid(body)) return;
+  const Json m = Json::parse(body);
+  const std::string key = m.str("key");
+  if (key.empty()) return;
+  values_[key] = m["value"].stringify();
+  changed_.insert(key);
+}
+
+std::string UiBridge::state_topic() {
+  if (!topics_.count("state") || (changed_.empty() && !send_all_)) return {};
+  std::string data = "{";
+  bool first = true;
+  auto add = [&](const std::string& k) {
+    const auto it = values_.find(k);
+    if (it == values_.end()) return;
+    if (!first) data += ',';
+    first = false;
+    data += Json(k).stringify() + ":" + it->second;
+  };
+  if (send_all_)
+    for (const auto& [k, v] : values_) add(k);
+  else
+    for (const auto& k : changed_) add(k);
+  data += "}";
+  changed_.clear();
+  send_all_ = false;
+  return to_page("{\"type\":\"topic\",\"topic\":\"state\",\"data\":" + data + "}");
 }
 
 bool UiBridge::hit(double x, double y) const {

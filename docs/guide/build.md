@@ -62,7 +62,8 @@ AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_und
 ./build/mac/engine/apps/app/prism_app --ui ~/my-ui/index.html
 ```
 
-페이지에서는 `window.prism.call('viewer.camera.reset')`으로 에디터·MCP와 같은 엔진 명령을 부르고, `window.prism.on('frame', fn)`으로 FPS 같은 프레임 정보를 받는다(타입은 `engine/apps/app/ui/prism.d.ts`).
+페이지에서는 `prism.call('viewer.camera.reset')`으로 에디터·MCP와 같은 엔진 명령을 부르고(이름·인자 자동완성, 타입은 `engine/apps/app/ui/prism.d.ts`), `prism.on('frame', fn)`으로 FPS 같은 프레임 정보를, `prism.on('state', fn)`으로 게임 상태 값(`ui.state.set`)을 받는다.
+2D 화면 목록은 `ui` 플러그인([`engine/plugins/ui`](../../engine/plugins/ui/README.md))이 들고 있다. 앱은 `--ui` 페이지를 "main" 화면으로 더하고, 보이는 화면을 웹뷰에 띄운다. 에디터의 "2D 화면" 창과 MCP(`ui_screen_add`, `ui_screen_show` 등)가 같은 명령으로 화면을 더하고 보이거나 숨긴다.
 단추·입력 칸과 `data-prism-ui`가 붙은 요소만 마우스를 받고, 나머지 자리는 3D 화면이 받는다(끌어서 돌리기, 휠로 당기기).
 투명 배경은 애플의 비공개 설정(`drawsBackground`)을 쓴다. 앞으로 macOS가 바뀌면 배경이 흰색이 될 수 있다. 윈도·리눅스는 아직 3D 화면만 뜬다.
 

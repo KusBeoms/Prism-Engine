@@ -63,14 +63,23 @@ public:
     [view.configuration.userContentController removeScriptMessageHandlerForName:@"prism"];
     [view removeFromSuperview];
   }
+  NSURL* root = nil;
+  UiBridge* bridge = nullptr;
+
   void eval(const std::string& js) override {
     [view evaluateJavaScript:[NSString stringWithUTF8String:js.c_str()] completionHandler:nil];
   }
+  void navigate(const std::string& file) override {
+    bridge->on_message(R"({"type":"hit","rects":[]})");  // 새 페이지가 UI 영역을 다시 알릴 때까지 3D 화면이 받는다
+    NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:file.c_str()]];
+    [view loadFileURL:url allowingReadAccessToURL:root];
+  }
+  void set_visible(bool visible) override { view.hidden = !visible; }
 };
 
 }  // namespace
 
-std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* sdl_window, const std::string& index_html,
+std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* sdl_window, const std::string& root_dir,
                                                        UiBridge& bridge, std::string* why) {
   auto fail = [&](const std::string& reason) {
     if (why) *why = reason;
@@ -79,8 +88,9 @@ std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* sdl_window, const s
   NSWindow* window = (__bridge NSWindow*)SDL_GetPointerProperty(
       SDL_GetWindowProperties(static_cast<SDL_Window*>(sdl_window)), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr);
   if (!window || !window.contentView) return fail("SDL 창에서 NSWindow를 얻지 못함");
-  NSString* path = [NSString stringWithUTF8String:index_html.c_str()];
-  if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return fail("페이지 파일이 없음: " + index_html);
+  NSString* path = [NSString stringWithUTF8String:root_dir.c_str()];
+  BOOL dir = NO;
+  if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&dir] || !dir) return fail("화면 폴더가 없음: " + root_dir);
 
   WKWebViewConfiguration* config = [[WKWebViewConfiguration alloc] init];
   PrismScriptHandler* handler = [[PrismScriptHandler alloc] init];
@@ -103,14 +113,15 @@ std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* sdl_window, const s
   web.bridge = &bridge;
   web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   handler.webView = web;
+  web.hidden = YES;
   // Vulkan(MoltenVK) 표면 뷰보다 위에 둔다
   [content addSubview:web positioned:NSWindowAbove relativeTo:nil];
-  NSURL* url = [NSURL fileURLWithPath:path];
-  [web loadFileURL:url allowingReadAccessToURL:[url URLByDeletingLastPathComponent]];
 
   auto overlay = std::make_unique<MacOverlay>();
   overlay->view = web;
   overlay->handler = handler;
+  overlay->root = [NSURL fileURLWithPath:path isDirectory:YES];
+  overlay->bridge = &bridge;
   return overlay;
 }
 

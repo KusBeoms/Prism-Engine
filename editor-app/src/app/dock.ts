@@ -37,6 +37,7 @@ export const WORKSPACES: WorkspaceDef[] = [
   {id: 'light', title: '조명', right: ['f-light', 'f-env', 'f-material']},
   {id: 'anim', title: '애니메이션', bottom: ['f-anim', 'f-audio', 'f-fx']},
   {id: 'perf', title: '성능', right: ['f-perf', 'f-mcp']},
+  {id: 'ui', title: '2D 화면', right: ['f-ui']},
 ];
 
 /** 기본 배치: 사진 3(Unity 2022.3)에서 잰 비율. 왼쪽 23%, 오른쪽 28%(위에서 아래까지), 아래 26%(왼쪽+가운데 밑) */

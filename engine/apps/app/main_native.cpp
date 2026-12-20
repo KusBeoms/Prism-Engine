@@ -3,6 +3,9 @@
 //   겹친다. 화면은 앱 이름 창 하나로 보인다. 페이지는 window.prism.call(명령, 인자)로 엔진 명령을 부르고,
 //   window.prism.on("frame", fn)으로 프레임 정보를 받는다. 3D 프레임은 페이지를 거치지 않는다.
 //   웹뷰는 지금 맥만 있다. 다른 운영체제에서는 3D 화면만 뜨고 이유를 알린다.
+//   2D 화면 목록은 ui 플러그인(ui.screen.*)에 있다. 앱은 시작할 때 --ui 페이지를 "main" 화면으로 더하고,
+//   "ui.screen" 토픽을 받아 보이는 화면을 웹뷰에 띄운다. 게임 상태 값(ui.state.set)은 "ui.state" 토픽으로 받아
+//   프레임마다 바뀐 것만 페이지에 한 번 보낸다(prism.on('state')).
 // 조작: 3D 화면에서 왼쪽 끌기 = 돌기, 휠 = 당기기. 단추 등 UI 영역은 웹뷰가 받는다.
 // 실행: prism_app [--ui 페이지.html]  (기본: 실행 파일 옆 ui/index.html)
 // 검사: prism_app --frames N [--expect-ui]
@@ -19,6 +22,7 @@
 #include <string>
 
 #include "city_renderer.hpp"
+#include "prism/city/json.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "prism/plugin_abi.h"
 #include "ui_bridge.hpp"
@@ -112,10 +116,45 @@ int main(int argc, char** argv) {
     prism_string_free(out);
     return r;
   });
+  // 화면 폴더 = --ui 페이지가 있는 폴더. 페이지는 이 폴더 안 파일만 읽는다
+  const size_t slash = args.ui.find_last_of("/\\");
+  const std::string root = slash == std::string::npos ? std::string(".") : args.ui.substr(0, slash);
+  const std::string entry = slash == std::string::npos ? args.ui : args.ui.substr(slash + 1);
   std::string why;
-  auto overlay = app::WebviewOverlay::create(window, args.ui, bridge, &why);
-  if (overlay) std::printf("2D 화면: %s\n", args.ui.c_str());
+  auto overlay = app::WebviewOverlay::create(window, root, bridge, &why);
+  if (overlay) std::printf("2D 화면 폴더: %s\n", root.c_str());
   else std::printf("2D 화면 없음: %s\n", why.c_str());
+  // 엔진 버스 → 다리·웹뷰. 메시지는 kernel.frame()에서 한 번에 온다
+  struct Screens {
+    app::WebviewOverlay* overlay;
+    std::string root, shown;
+  } screens{overlay.get(), root, {}};
+  kernel.bus().subscribe(kernel.bus().topic("ui.state"), [](void* user, const void* msg, uint32_t size) {
+    static_cast<app::UiBridge*>(user)->on_state(std::string_view(static_cast<const char*>(msg), size));
+  }, &bridge);
+  kernel.bus().subscribe(kernel.bus().topic("ui.screen"), [](void* user, const void* msg, uint32_t size) {
+    auto* sc = static_cast<Screens*>(user);
+    const std::string text(static_cast<const char*>(msg), size);
+    if (!sc->overlay || !city::Json::valid(text)) return;
+    const city::Json m = city::Json::parse(text);
+    const std::string name = m.str("name");
+    if (m["visible"].is_bool() && m["visible"].as_bool() && !m.has("removed")) {
+      if (sc->shown != name) sc->overlay->navigate(sc->root + "/" + m.str("entry"));  // 한 번에 한 화면 (가장 최근에 보인 것)
+      sc->shown = name;
+      sc->overlay->set_visible(true);
+    } else if (sc->shown == name) {
+      sc->overlay->set_visible(false);
+      sc->shown.clear();
+    }
+  }, &screens);
+  {
+    city::Json a = city::Json::object();
+    a.set("name", "main");
+    a.set("entry", entry);
+    char* out = prism_command_call_as("ui.screen.add", a.stringify().c_str(), "app");
+    std::printf("ui.screen.add main: %s\n", out ? out : "(null)");
+    prism_string_free(out);
+  }
 
   scene::RenderTargets targets;
   bool running = true, ok = true, dragging = false;
@@ -165,6 +204,8 @@ int main(int argc, char** argv) {
       const std::string js =
           bridge.frame_topic(double(now - start) * 1e-9, {uint64_t(frame), frame_ms, targets.width, targets.height});
       if (!js.empty()) overlay->eval(js);
+      const std::string values = bridge.state_topic();
+      if (!values.empty()) overlay->eval(values);
     }
     page_spoke = page_spoke || bridge.messages() > 0;
     if (args.frames > 0 && frame >= args.frames) {
