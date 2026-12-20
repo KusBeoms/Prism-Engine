@@ -171,6 +171,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "particles") return particles_.set_shader(device, shader, error);
   if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
   if (name == "precip") return precip_.set_shader(device, shader, error);
+  if (name == "water") return water_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -217,7 +218,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
       !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
-      !clouds_.init(device, error) || !precip_.init(device, error))
+      !clouds_.init(device, error) || !precip_.init(device, error) || !water_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -334,6 +335,7 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   particles_.shutdown(device);
   clouds_.shutdown(device);
   precip_.shutdown(device);
+  water_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -939,6 +941,21 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       block_.wind[0] = block_.wind[1] = block_.wind[2] = 0;
     }
     block_.wind[3] = float(std::fmod(precip_time_, 1000.0));
+    // 물빛 무늬 (자연현상 7단계): 바다가 있으면 그 수면 아래 면에
+    block_.water[0] = block_.water[1] = block_.water[2] = block_.water[3] = 0;
+    if (s.water)
+      for (const WaterBodyInput& b : in.water.bodies)
+        if (b.params.kind == gfx::WaterKind::Ocean) {
+          block_.water[0] = float(b.position[1] - in.camera.eye.y);
+          block_.water[1] = 1;
+          block_.water[2] = float(std::fmod(in.water.time, 3600.0));
+          block_.water[3] = s.water_caustics ? 1.0f : 0.0f;
+          auto fold = [](double v) { return float(v - 1024.0 * std::floor(v / 1024.0)); };
+          block_.water2[0] = fold(in.camera.eye.x);
+          block_.water2[1] = fold(in.camera.eye.z);
+          block_.water2[2] = float(1.5 / std::max(0.2, b.params.clarity));
+          break;
+        }
     block_.refl1[0] = float(w);
     block_.refl1[1] = float(h);
     block_.refl1[2] = mirror >= 0 ? 1.0f : 0.0f;
@@ -991,7 +1008,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     planar_sky_slot = slot(su);
   }
   const bool keep_scene = refl_ok && s.ssr && s.ssr_steps > 0;
-  if (keep_scene) {
+  const bool water_on = !path && pbr && s.water && !in.water.bodies.empty() && in.mode == 0 && !in.camera.ortho;
+  if (keep_scene || water_on) {
     PostUniforms pu;
     pu.rect = rect_full(w, h);
     copy_slot = slot(pu);
@@ -1266,6 +1284,22 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       pass.label = "prism.editor/nodes";
       device.render(pass, nodes);
     }
+  }
+  // 3⅛. 물 (자연현상 7단계): 지금 장면(불투명까지)을 복사해 굴절·물 두께·화면 반사로 읽고 수면을 그린다.
+  // 카메라가 바다 밑이면 물 밑 안개가 먼저 장면을 물빛으로 덮는다. 복사본은 아래 3⅕가 다음 프레임 반사용으로 다시 채운다
+  info_.water = {};
+  if (water_on) {
+    full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/water");
+    WaterLook wl;
+    wl.sun_dir = light.sun_dir;
+    wl.sun_color = light.sun_color;
+    wl.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
+              float(s.env_intensity * block_.sky[2])};
+    wl.rain = s.precip_kind == 2 ? 0.0 : s.rain;
+    wl.ssr_steps = s.ssr ? std::min(s.ssr_steps, 32) : 0;
+    wl.rings = in.quality.water_rings;
+    wl.underwater = s.underwater;
+    info_.water = water_.draw(device, hdr_, depth_, prev_scene_, env_, w, h, in.camera, cam.view_proj(aspect), in.water, wl);
   }
   // 3¼. 입자: 계산 셰이더로 움직이고 (경로 추적 중에도 시간은 흐른다) 장면 깊이로 가려 그린다
   particles_.simulate(device, in.particles, in.dt);

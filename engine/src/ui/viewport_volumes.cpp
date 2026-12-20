@@ -9,6 +9,7 @@
 #include "prism/editor/particles.hpp"
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/probe_volumes.hpp"
+#include "prism/editor/water.hpp"
 #include "prism/editor/weather_zones.hpp"
 #include "prism/ui/viewport.hpp"
 
@@ -24,6 +25,8 @@ constexpr ImU32 kWeather = IM_COL32(110, 170, 255, 120);
 constexpr ImU32 kWeatherSel = IM_COL32(150, 200, 255, 255);
 constexpr ImU32 kEmitter = IM_COL32(255, 160, 70, 150);
 constexpr ImU32 kEmitterSel = IM_COL32(255, 190, 110, 255);
+constexpr ImU32 kWater = IM_COL32(80, 170, 255, 150);
+constexpr ImU32 kWaterSel = IM_COL32(130, 200, 255, 255);
 constexpr int kProbeMarksMax = 1024;  // 이보다 많으면 프로브 자리 십자는 안 그린다
 
 }  // namespace
@@ -95,6 +98,21 @@ void Viewport::volume_draw(ImDrawList* dl) {
     const double len = std::max(0.5, std::min(20.0, p.speed));
     const DVec3 tip = e.world.point(d * (len / std::max(1e-9, xf::length(d))));
     draw_line(dl, e.world.t, tip, col, th);
+  }
+  // 물 (자연현상 7단계): 판 물의 테두리와 흐름 쪽 (바다는 끝이 없어 고를 때만 노드 둘레 10 m 표시)
+  for (const editor::WaterBody& b : editor::water_bodies(ed_.scene())) {
+    if (!node_visible(b.id)) continue;
+    const bool on = std::find(sel.begin(), sel.end(), b.id) != sel.end();
+    const ImU32 col = on ? kWaterSel : kWater;
+    if (b.params.kind == gfx::WaterKind::Ocean) {
+      if (!on) continue;
+      xf::Affine flat;
+      flat.t = b.world.t;
+      draw_box_lines(dl, flat, {10, 0.01, 10}, col, 2.0f);
+      continue;
+    }
+    draw_box_lines(dl, b.world, {0.5, 0.005, 0.5}, col, on ? 2.0f : 1.2f);
+    if (b.params.flow_speed > 0) draw_line(dl, b.world.t, b.world.point({0, 0, -0.45}), col, on ? 2.0f : 1.2f);
   }
   // 프로브 볼륨 (186): 범위 상자, 고르면 프로브 자리
   const std::vector<editor::ProbeVolume> probes = editor::probe_volumes(ed_.scene());

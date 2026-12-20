@@ -17,6 +17,7 @@
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/lights.hpp"
 #include "prism/editor/particles.hpp"
+#include "prism/editor/water.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::viewer {
@@ -333,6 +334,30 @@ std::shared_ptr<const gfx::SkyImage> EditorView::sky_image() {
   return sky_image_;
 }
 
+scene::WaterFrameInput EditorView::water_input() {
+  // 물 (자연현상 7단계): 노드 월드 자리·축과 파도를 정하는 바람 (날씨 전체 값: water.height와 같은 식)
+  scene::WaterFrameInput wi;
+  const editor::Editor::EnvironmentRuntime& env = editor_->environment();
+  wi.wind_speed = env.weather.current.wind_speed;
+  wi.wind_direction = env.weather.current.wind_direction;
+  wi.seed = editor_->environment_settings().seed;
+  wi.time = env.seconds;
+  const DVec3 o = viewport_->world_origin;
+  for (const editor::WaterBody& b : editor::water_bodies(editor_->scene())) {
+    scene::WaterBodyInput wb;
+    wb.id = b.id;
+    wb.params = b.params;
+    const DVec3 p = b.world.t + o;
+    const DVec3 ax = b.world.vector({1, 0, 0}), ay = b.world.vector({0, 1, 0}), az = b.world.vector({0, 0, 1});
+    wb.position = {p.x, p.y, p.z};
+    wb.axis_x = {ax.x, ax.y, ax.z};
+    wb.axis_y = {ay.x, ay.y, ay.z};
+    wb.axis_z = {az.x, az.y, az.z};
+    wi.bodies.push_back(std::move(wb));
+  }
+  return wi;
+}
+
 scene::ParticleFrameInput EditorView::particle_input() {
   // 입자 방출기 (자연현상 2단계): 노드 월드 자리·축과 바람 (카메라 자리의 날씨)
   scene::ParticleFrameInput pi;
@@ -381,6 +406,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.lights = scene_lights();
   in.sky_image = sky_image();
   in.particles = particle_input();
+  in.water = water_input();
   build_culler(camera, height > 0 ? float(width) / float(height) : 1.0f);
   if (culler_.active()) in.city_cull = {&culler_, cull_show_};
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
@@ -516,6 +542,9 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.particle_capacity = fi.particles.capacity;
   st.particle_bytes = fi.particles.bytes;
   st.particle_spawned = fi.particles.spawned;
+  st.water_bodies = fi.water.bodies;
+  st.water_vertices = fi.water.vertices;
+  st.underwater = fi.water.underwater;
   st.probe_bakes = fi.probe_bakes;
   st.probe_bake_ms = fi.probe_bake_ms;
   st.rt_active = fi.rt;

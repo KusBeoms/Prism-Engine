@@ -128,6 +128,39 @@ void EditorUi::draw_environment() {
       help_marker(tr("고른 노드의 미리 설정은 오른쪽 클릭 메뉴(입자 미리 설정), 값은 인스펙터의 입자 방출기 칸에서 바꾼다"));
     }
   }
+  if (ImGui::CollapsingHeader(tr("물"))) {
+    // 물 (자연현상 7단계): 씬의 물과 바람이 정한 파고, 미리 설정으로 만들기
+    const Json info = ed_.run("water.info", Json::object());
+    if (info.is_obj()) {
+      const Json& d = info["drawn"];
+      std::snprintf(line, sizeof(line), "%s %d · %s %.1f m/s · %s %d", tr("물"), int(info.num("count", 0)), tr("바람"),
+                    info["wind"].num("speed", 0), tr("수면 정점"), int(d.num("vertices", 0)));
+      ImGui::TextColored(kDim, "%s", line);
+      if (d.flag("underwater", false)) ImGui::TextColored(kAmber, "%s", tr("물 밑"));
+      for (const Json& b : items(info["bodies"])) {
+        std::snprintf(line, sizeof(line), "%s (%s) · %s %.2f m", b.str("name").c_str(), b.str("kind").c_str(), tr("유의 파고"),
+                      b.num("wave_height", 0));
+        ImGui::TextUnformatted(line);
+      }
+      static const std::pair<const char*, const char*> kKinds[] = {{"ocean", "바다"}, {"lake", "호수"}, {"river", "강"}, {"waterfall", "폭포"}};
+      bool first = true;
+      for (auto& [name, label] : kKinds) {
+        if (!first) ImGui::SameLine();
+        first = false;
+        if (ImGui::SmallButton(tr(label))) {
+          // 물 노드를 만들고 그 미리 설정을 입힌다 (만든 노드가 골라져 있다)
+          Json a = Json::object();
+          a.set("shape", "water");
+          a.set("name", tr(label));
+          run("scene.create", a);
+          Json p = Json::object();
+          p.set("name", name);
+          run("water.preset", p);
+        }
+      }
+      help_marker(tr("파도는 바람(위 바람 칸)을 따른다. 값은 인스펙터의 물 칸, 그리기 켜고 끄기는 그리기 설정의 물 묶음에서 바꾼다"));
+    }
+  }
 }
 
 }  // namespace prism::ui

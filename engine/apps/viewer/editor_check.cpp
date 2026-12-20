@@ -80,6 +80,9 @@ int main(int argc, char** argv) {
     ed.run("scene.create", editor::Json::parse(R"({"name":"거울 바닥","shape":"plane","components":{"transform":{"position":[0,0.2,0],"scale":[60,1,60]},"mesh":{"shape":"plane","mirror":true}}})"));
     // 눈 덮임·바람 (6단계): 바람에 흔들리는 원뿔 하나 (정점 셰이더가 frame.wind로 민다)
     ed.run("scene.create", editor::Json::parse(R"({"name":"나무","shape":"cone","components":{"transform":{"position":[4,0,-4]},"mesh":{"shape":"cone","wind_sway":0.8}}})"));
+    // 물 (7단계): 바다 하나와 호수 하나. 수면 그리기(장면 복사·굴절·화면 반사)가 검증 오류 없이 돌아야 한다
+    ed.run("scene.create", editor::Json::parse(R"({"name":"바다","shape":"water","components":{"transform":{"position":[0,-1,0]},"water":{"kind":"ocean"}}})"));
+    ed.run("scene.create", editor::Json::parse(R"({"name":"호수","shape":"water","position":[-6,0.1,-6]})"));
     ed.run("mcp.set", editor::Json::parse(R"({"approval":true})"));
     ed.call("scene.create", R"({"name":"AI 나무"})", "mcp");
     ed.notify("warn", "시험 경고", "editor_check");

@@ -214,7 +214,7 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
     } else if (frame.sky.w > 0.5) {
       sh = sun_shadow(in.rel, n, l);
     }
-    color += sun * sh;
+    color += sun * sh * water_light(in.rel, n);
   }
   // 점·스포트·방향·면광 (C3a)
   color += local_lights(in.rel, n, v, r, NoV, a, f0, diffuse_color, comp);
@@ -277,6 +277,8 @@ struct Frame {
   wet2: vec4<f32>,   // xz 눈 자리 (웅덩이 되풀이 길이로 접음), w 시각 (초)
   snow: vec4<f32>,   // 눈 덮임 (자연현상 6단계): x 덮임 0..1
   wind: vec4<f32>,   // xyz 땅 가까운 바람 (m/s), w 시각 (초, 흔들림)
+  water: vec4<f32>,  // 물 (자연현상 7단계): x 바다 수면 높이 (카메라 상대), y 바다 있음, z 시각, w 물빛 무늬 세기
+  water2: vec4<f32>, // xy 눈 xz (1024 m로 접음), z 해빛이 1 m에 줄어드는 정도
 }
 // ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
 struct WetSurface {
@@ -365,6 +367,24 @@ fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
 
 
 @group(0) @binding(8) var<uniform> frame: Frame;
+
+// 물빛 무늬 (자연현상 7단계): 바다 밑 면에 해빛이 물결로 모이는 밝은 선. 휘어진 사인 격자를 세 번 겹친다.
+// 반환은 해빛에 곱할 값 (물 위면 1). 깊을수록 해빛이 줄고 무늬가 흐려진다
+fn water_light(p: vec3<f32>, n: vec3<f32>) -> f32 {
+  if (frame.water.y < 0.5 || p.y >= frame.water.x) { return 1.0; }
+  let depth = frame.water.x - p.y;
+  let t = frame.water.z;
+  var q = (p.xz + frame.water2.xy) * 1.6;
+  var c = 0.0;
+  for (var i = 0; i < 3; i = i + 1) {
+    let fi = f32(i);
+    q = q + vec2<f32>(sin(q.y * 1.3 + t * 0.7 + fi * 1.7), cos(q.x * 1.1 - t * 0.6 + fi * 2.3)) * 0.45;
+    c = c + abs(sin(q.x * 1.7 + q.y * 1.3) * cos(q.y * 1.9 - q.x * 0.7));
+  }
+  let lines = pow(clamp(1.0 - c / 3.0, 0.0, 1.0), 6.0) * 2.5;
+  let k = frame.water.w * smoothstep(0.0, 0.3, depth) * exp(-depth * 0.08) * max(n.y, 0.0);
+  return exp(-depth * frame.water2.z) * (1.0 - 0.35 * k + lines * k);
+}
 @group(0) @binding(12) var prev_scene: texture_2d<f32>;  // 앞 프레임 HDR 장면 (알파 = 거리, 화면 반사)
 @group(0) @binding(13) var planar_map: texture_2d<f32>;  // 평면 반사 그림 (거울 하나, 좌우 뒤집힘)
 

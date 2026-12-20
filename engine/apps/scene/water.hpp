@@ -1,0 +1,71 @@
+// 물 그리기 (자연현상 7단계, shaders/water.wgsl, 패스 prism.render/water):
+//   바다  카메라 둘레 동심 고리 격자 (가까이 촘촘, 수평선까지). 고리 수는 품질 단계 water_rings
+//   호수·강·폭포  노드 로컬 XZ 판의 격자 (한 변 칸 수 ≤ water_rings)
+// 수면은 Gerstner 파도(gfx::water_waves)로 정점을 옮기고, 조각 셰이더가 반사(화면 반사 + 하늘 지도), 굴절(지금 장면을
+// 비틀어 읽기), 물 두께만큼 흡수·산란, 해 반짝임, 거품(파도 꼭대기·얕은 곳·흐름)을 칠한다. 장면 알파(거리)와 깊이를 쓴다.
+// 카메라가 바다 밑이면 먼저 물 밑 안개(prism.render/underwater)로 장면을 물빛으로 덮고, 수면은 밑에서 본 모습으로 그린다.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "prism/gfx/water.hpp"
+#include "prism/gpu/device.hpp"
+#include "prism/math.hpp"
+#include "prism/world/camera.hpp"
+
+namespace prism::scene {
+
+inline constexpr int kMaxWaterBodies = 16;
+
+struct WaterBodyInput {
+  uint64_t id = 0;
+  gfx::WaterParams params;
+  // 노드 월드 변형 (camera.eye와 같은 공간): 자리와 축 (축 길이 = 노드 크기, 판은 로컬 x·z −0.5..0.5)
+  std::array<double, 3> position{0, 0, 0};
+  std::array<double, 3> axis_x{1, 0, 0}, axis_y{0, 1, 0}, axis_z{0, 0, 1};
+};
+
+struct WaterFrameInput {
+  std::vector<WaterBodyInput> bodies;
+  double wind_speed = 0, wind_direction = 0;  // 파도를 정하는 바람 (날씨 전체 값, 돌풍 없이)
+  uint32_t seed = 1;
+  double time = 0;                            // 장면 초 (water.height와 같은 시각)
+};
+
+struct WaterLook {
+  Vec4 sun_dir{0, 1, 0, 0};   // xyz 빛이 오는 쪽
+  Vec4 sun_color{0, 0, 0, 0}; // rgb 해 휘도
+  Vec3 env{1, 1, 1};          // 환경광 배율 (하늘 광원 색 × 세기)
+  double rain = 0;            // 빗방울 고리
+  int ssr_steps = 24;         // 화면 반사 걸음 (0이면 하늘 지도만)
+  int rings = 192;            // 품질 단계
+  bool underwater = true;     // 물 밑 안개를 쓴다
+};
+
+struct WaterStats {
+  int bodies = 0;
+  uint64_t vertices = 0;
+  bool underwater = false;
+};
+
+class WaterRenderer {
+public:
+  bool init(gpu::Device& device, std::string* error);
+  void shutdown(gpu::Device& device);
+  bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
+  // 카메라가 바다 밑인지 (파도 포함). 그리기 전에 물 밑 패스를 고를 때 쓴다
+  bool underwater(const WaterFrameInput& in, const Camera& cam) const;
+  // scene_copy: 지금 장면(불투명까지)의 복사본 (알파 = 거리). env: PBR 환경 텍스처
+  WaterStats draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, gpu::TextureHandle scene_copy,
+                  gpu::TextureHandle env, uint32_t w, uint32_t h, const Camera& cam, const Mat4& view_proj,
+                  const WaterFrameInput& in, const WaterLook& look);
+
+private:
+  gpu::PipelineHandle surface_, under_;
+  gpu::BufferHandle uniforms_, frame_;
+};
+
+}  // namespace prism::scene

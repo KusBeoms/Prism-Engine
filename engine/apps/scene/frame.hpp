@@ -29,6 +29,7 @@
 #include "clouds.hpp"
 #include "particles.hpp"
 #include "precip.hpp"
+#include "water.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/probes.hpp"
 #include "prism/gfx/raytrace.hpp"
@@ -102,6 +103,8 @@ struct FrameInput {
   // 반사 카메라로 그릴 노드 (보기 컬링 없이). reflect_extra가 비면 노드는 반사에 안 나온다
   std::vector<PlanarMirror> mirrors;
   ExtraDraws reflect_extra;
+  // 물 (자연현상 7단계): 바다·호수·강·폭포와 파도를 정하는 바람·시각
+  WaterFrameInput water;
 };
 
 struct FrameInfo {
@@ -147,6 +150,8 @@ struct FrameInfo {
   bool ssr = false;                // 화면 반사를 했는가
   int planar_mirror = -1;          // 평면 반사로 그린 거울 id (없으면 -1)
   uint32_t planar_width = 0, planar_height = 0;
+  // 물 (자연현상 7단계)
+  WaterStats water;
 };
 
 class FrameRenderer {
@@ -302,6 +307,7 @@ private:
   ParticleRenderer particles_;
   CloudRenderer clouds_;
   PrecipRenderer precip_;
+  WaterRenderer water_;
   gpu::TextureHandle cloud_tex_;  // 구름을 합친 HDR 장면 (장면 크기)
   bool clouds_prev_ = false;      // 앞 프레임에 볼륨 구름을 그렸는가
   // 반사 (자연현상 4R)

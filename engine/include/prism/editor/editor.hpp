@@ -284,6 +284,10 @@ public:
     // GPU 입자 (자연현상 2단계): 그린 방출기 수, 풀 칸 합, 버퍼 바이트, 지난 프레임에 낸 수
     int particle_emitters = 0;
     uint64_t particle_capacity = 0, particle_bytes = 0, particle_spawned = 0;
+    // 물 (자연현상 7단계): 그린 물 수, 수면 정점 수, 카메라가 바다 밑인지
+    int water_bodies = 0;
+    uint64_t water_vertices = 0;
+    bool underwater = false;
     uint64_t probe_bakes = 0;
     double probe_bake_ms = 0;
     // 레이트레이싱 (C6): 켰는지, BVH에 든 삼각형·인스턴스·메시, GPU 바이트, 위층 짓기 시간, 경로 추적 표본 수

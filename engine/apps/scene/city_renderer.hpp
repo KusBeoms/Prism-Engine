@@ -92,6 +92,9 @@ struct FrameLightBlock {
   // 눈·바람 (자연현상 6단계)
   float snow[4]{0, 0, 0, 0};         // x 눈 덮임
   float wind[4]{0, 0, 0, 0};         // xyz 땅 가까운 바람 (m/s), w 시각 (초, 흔들림)
+  // 물 (자연현상 7단계): 바다 밑 면의 물빛 무늬
+  float water[4]{0, 0, 0, 0};        // x 바다 수면 높이 (카메라 상대, m), y 바다 있음, z 시각 (초), w 물빛 무늬 세기
+  float water2[4]{0, 0, 0, 0};       // xy 눈 xz (1024 m로 접음), z 해빛이 1 m에 줄어드는 정도
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 

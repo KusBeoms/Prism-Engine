@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 297개.
+// 엔진 API 2, 명령 301개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -4050,12 +4050,18 @@ export interface PrismCommands {
       taa_feedback?: number;
       /** 톤매핑 방법 */
       tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
+      /** 물 밑 안개 (카메라가 바다 밑일 때) */
+      underwater?: boolean;
       /** 바람에 흔들림 (메시의 wind_sway) */
       vegetation_wind?: boolean;
       /** 후처리 보기 (최종, HDR, 블룸만, 휘도) */
       view?: "final" | "hdr" | "bloom" | "luminance";
       /** 비네트 (가장자리 어둡게) — 0~1 */
       vignette?: number;
+      /** 물 그리기 (바다·호수·강·폭포) */
+      water?: boolean;
+      /** 물빛 무늬 (바다 밑 면) */
+      water_caustics?: boolean;
     };
     result: unknown;
     argsRequired: false;
@@ -4131,7 +4137,7 @@ export interface PrismCommands {
       /** 만든 뒤 고르기 — 기본 true */
       select?: boolean;
       /** 종류 — 기본 "box" */
-      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter";
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water";
     };
     result: unknown;
     argsRequired: false;
@@ -5927,6 +5933,118 @@ export interface PrismCommands {
   "viewer.stats": {
     args: Record<string, never>;
     result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 수면 높이
+   *
+   * 점 (x, z)(에디터 좌표, m)의 수면 높이. 3D 뷰가 그리는 수면과 같은 파도 식(바람·시각)을 CPU에서 푼다. time을 주지 않으면 지금 장면 시각. 물이 덮지 않으면 found가 거짓
+   *
+   * MCP 도구 `water_height` · 묶음 water · 읽기만
+   */
+  "water.height": {
+    args: {
+      /** 장면 시각 (초, 없으면 지금) — 0~ */
+      time?: number;
+      /** x (m) */
+      x: number;
+      /** z (m) */
+      z: number;
+    };
+    result: {
+      found: boolean;
+      /** 수면 높이 (m) */
+      height?: number;
+      /** 덮는 물 노드 */
+      id?: number;
+      /** 파도 없는 수면 높이 (m) */
+      level?: number;
+      time?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 물 정보
+   *
+   * 씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 판 크기(바다는 없음), 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)
+   *
+   * MCP 도구 `water_info` · 묶음 water · 읽기만
+   */
+  "water.info": {
+    args: Record<string, never>;
+    result: {
+      bodies: {
+        flow_speed?: number;
+        id?: number;
+        kind?: string;
+        level?: number;
+        name?: string;
+        preset?: string;
+        size?: number[];
+        /** 유의 파고 (m) */
+        wave_height?: number;
+        [key: string]: unknown;
+      }[];
+      count: number;
+      /** 지난 프레임에 3D 뷰가 그린 값 */
+      drawn?: {
+        bodies?: number;
+        underwater?: boolean;
+        vertices?: number;
+        [key: string]: unknown;
+      };
+      /** 바다가 있다 */
+      ocean?: boolean;
+      wind?: {
+        direction?: number;
+        speed?: number;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 물 미리 설정
+   *
+   * 노드(ids, 없으면 고른 것)의 물을 미리 설정 값으로 바꾼다. 물이 없으면 붙인다. ocean 맑은 바다(끝없는 수면), lake 녹색 호수, river 흙탕 강(흐름 1.5 m/s), waterfall 폭포(흰 물살, 흐름 6 m/s). 켜짐 여부는 그대로 둔다
+   *
+   * MCP 도구 `water_preset` · 묶음 water
+   */
+  "water.preset": {
+    args: {
+      ids?: number[];
+      /** 미리 설정 */
+      name: "ocean" | "lake" | "river" | "waterfall";
+    };
+    result: {
+      ids?: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 물 미리 설정 목록
+   *
+   * 물 미리 설정 목록과 각 값 (water 컴포넌트 값 모양)
+   *
+   * MCP 도구 `water_presets` · 묶음 water · 읽기만
+   */
+  "water.presets": {
+    args: Record<string, never>;
+    result: {
+      presets: {
+        name?: string;
+        value?: Record<string, unknown>;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };

@@ -12,6 +12,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.cloud_steps_max = 0;
     q.fog_steps_max = 0;
     q.precip_max = 3000;
+    q.water_rings = 64;
     q.ssr_steps_max = 0;
     q.planar = false;
   } else if (name == "medium") {
@@ -20,6 +21,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.cloud_steps_max = 48;
     q.fog_steps_max = 24;
     q.precip_max = 9000;
+    q.water_rings = 128;
     q.ssr_steps_max = 24;
   } else if (name == "web") {
     // 브라우저: 해상도를 조금 낮추고 블룸 단계를 줄인다. TAA는 쓸 수 있다.
@@ -29,6 +31,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.cloud_steps_max = 32;
     q.fog_steps_max = 12;
     q.precip_max = 5000;
+    q.water_rings = 96;
     q.ssr_steps_max = 16;
   }
   return q;
