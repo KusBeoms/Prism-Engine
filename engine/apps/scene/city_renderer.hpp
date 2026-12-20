@@ -79,6 +79,13 @@ struct FrameLightBlock {
   float rt1[4]{2, 2, 0.5f, 0};
   Mat4 cascades[4];             // 카메라 상대 위치 → (아틀라스 x·y 픽셀, 깊이 0..1 해에 가까울수록 큼)
   gfx::PackedLight lights[gfx::kMaxFrameLights];
+  // 반사 (자연현상 4R)
+  Mat4 refl_view_proj;               // 카메라 상대 지금 자리 → 앞 프레임 장면 클립 (화면 반사)
+  float refl0[4]{0, 24, 0.35f, 0.5f};  // x 화면 반사 켬, y 걸음 수, z 거칠기 한계, w 걸음 길이에 더하는 두께 비율
+  float refl1[4]{0, 0, 0, 0};        // xy 장면 크기(px), z 평면 반사 켬
+  float refl2[4]{0, 0, 0, 0};        // xyz 눈 이동 (지금 눈 - 앞 눈)
+  float clip[4]{0, 0, 0, 0};         // 반사 그리기에서 버릴 면 (xyz 0이면 끔)
+  float refl3[4]{0, 0, 0, 0};        // x 화면 반사 잡음 씨앗
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 
@@ -92,6 +99,8 @@ struct SceneLighting {
   gpu::BufferHandle frame;           // FrameLightBlock
   gpu::TextureHandle probes;         // 프로브 조도 SH (RGBA16F, 가로 9·nx, 세로 ny·nz). 끄면 1×1 (C4 186)
   gpu::BufferHandle rt[gpu::kStorageBuffers];  // 레이트레이싱 BVH (C6): 마디·삼각형·위층. 끄면 빈 BVH
+  gpu::TextureHandle prev_scene;     // 앞 프레임 HDR 장면 (화면 반사). 끄면 1×1
+  gpu::TextureHandle planar;         // 평면 반사 그림 (거울 하나). 끄면 1×1
   // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
   void bind(gpu::Draw& d) const {
     d.frame_uniforms = frame;

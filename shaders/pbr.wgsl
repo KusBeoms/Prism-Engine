@@ -7,7 +7,8 @@
 //       binding(1) 환경 텍스처(RGBA16F, 32 × 193): 거칠기 6단계의 팔면체 지도를 세로로 쌓고, 맨 아래 줄 x 0..8에 조도 SH.
 //       binding(2) 샘플러(선형, 가장자리 고정), binding(3) DFG LUT(32×32, rg = x, y; u = NoV, v = 거칠기).
 //       binding(4) 해 그림자 아틀라스(C3a, 지금은 비어 있음 = 모두 밝음), binding(8) 프레임 유니폼(FrameLightBlock 10560바이트:
-//         info·splits·texel·sky·cascades[4]·광원 128개 × 80바이트, 카메라 상대 위치).
+//         info·splits·texel·sky·cascades[4]·광원 128개 × 80바이트, 카메라 상대 위치, 뒤에 반사 칸).
+//       binding(6) 앞 프레임 HDR 장면(화면 반사, 알파 = 거리), binding(7) 평면 반사 그림(거울 하나).
 // 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m).
 // 좌표: model은 카메라 상대 행렬(카메라가 원점). 그래서 보는 방향은 -자리다.
 
@@ -18,7 +19,7 @@ struct Uniforms {
   tint: vec4<f32>,       // rgb: 바탕색에 곱한다, a: classic 하늘빛 세기
   params: vec4<f32>,     // x: 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), y: 1이면 정점색 대신 tint만
   sun_color: vec4<f32>,  // rgb: 해 복사 휘도(세기를 곱한 값), w: 환경광 세기
-  material: vec4<f32>,   // x: 거칠기, y: 금속도, z: 비금속 반사율(0.5 → f0 0.04)
+  material: vec4<f32>,   // x: 거칠기, y: 금속도, z: 비금속 반사율(0.5 → f0 0.04), w: 평면 반사 거울 번호 + 1 (0 아님)
   emissive: vec4<f32>,   // rgb: 스스로 내는 빛(선형)
 }
 
@@ -136,9 +137,83 @@ struct Frame {
   rt1: vec4<f32>,     // x 가림 반지름(m), y 가림 광선 수, z 반사하는 거칠기 한계, w 픽셀 GI 해상도 배율 (켬 비트 8)
   cascades: array<mat4x4<f32>, 4>,
   lights: array<Light, 128>,
+  // 반사 (자연현상 4R)
+  refl_view_proj: mat4x4<f32>,  // 카메라 상대 지금 자리 → 앞 프레임 장면 클립
+  refl0: vec4<f32>,  // x 화면 반사 켬(1), y 걸음 수, z 거칠기 한계, w 두께 비율
+  refl1: vec4<f32>,  // xy 장면 크기(px), z 평면 반사 켬(1), w 반사 그림을 그린 거울 번호 + 1
+  refl2: vec4<f32>,  // xyz 눈 이동 (지금 눈 - 앞 눈), w 레이트레이싱 반사를 이어 가는 수 (1..16)
+  clip: vec4<f32>,   // 반사 그리기에서 버릴 면: dot(xyz, p) + w < 0 (xyz가 0이면 끔)
+  refl3: vec4<f32>,  // x 화면 반사 잡음 씨앗 (프레임마다 바뀐다), yzw 0
 }
 
 @group(0) @binding(8) var<uniform> frame: Frame;
+@group(0) @binding(6) var prev_scene: texture_2d<f32>;  // 앞 프레임 HDR 장면 (알파 = 거리, 화면 반사)
+@group(0) @binding(7) var planar_map: texture_2d<f32>;  // 평면 반사 그림 (거울 하나, 좌우 뒤집힘)
+
+// ── 반사 (자연현상 4R): 화면 반사(앞 프레임 장면을 광선으로 걷기)와 평면 반사(거울 하나) ──
+// 화면 반사: 거칠기 한계 아래 면은 반사 광선을 따라 걸으며 앞 프레임 장면의 거리(알파)를 넘는 곳을 찾는다.
+// 찾으면 그 색을, 못 찾으면(화면 밖, 하늘) 환경 지도를 쓴다. 가장자리와 먼 곳은 환경 지도로 서서히 넘어간다.
+fn ssr_trace(p: vec3<f32>, r: vec3<f32>, roughness: f32, frag: vec2<f32>) -> vec4<f32> {
+  if (frame.refl0.x < 0.5 || roughness > frame.refl0.z) { return vec4<f32>(0.0); }
+  let size = frame.refl1.xy;
+  if (size.x < 1.0) { return vec4<f32>(0.0); }
+  let steps = i32(frame.refl0.y);
+  let dist0 = length(p);
+  // 화소마다 첫 걸음을 흔든다 (걸음 사이 줄무늬를 TAA가 고르게 편다): interleaved gradient noise
+  let jit = fract(52.9829189 * fract(dot(frag + vec2<f32>(5.588238 * frame.refl3.x), vec2<f32>(0.06711056, 0.00583715))));
+  var t = (0.05 + dist0 * 0.004) * (0.5 + jit);
+  var prev_t = 0.0;
+  for (var i = 0; i < 64; i = i + 1) {
+    if (i >= steps) { break; }
+    let q = p + r * t;
+    let c = frame.refl_view_proj * vec4<f32>(q, 1.0);
+    if (c.w <= 1e-4) { break; }
+    let ndc = c.xy / c.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { break; }
+    let s = textureLoad(prev_scene, clamp(vec2<i32>(uv * size), vec2<i32>(0), vec2<i32>(size) - 1), 0);
+    let qd = length(q + frame.refl2.xyz);  // 앞 프레임 눈에서 거리
+    // 이번 걸음에 장면 면을 넘었는가: 걸음 길이만큼의 두께 안에서 뒤로 넘었으면 닿음
+    let thick = (t - prev_t) * (1.0 + frame.refl0.w) + 0.05 + qd * 0.004;
+    if (s.a < 59000.0 && qd > s.a && qd - s.a < thick) {
+      // 거꾸로 반을 여러 번 나눠 닿은 곳을 다듬는다
+      var lo = prev_t;
+      var hi = t;
+      var hit_uv = uv;
+      for (var k = 0; k < 6; k = k + 1) {
+        let mid = 0.5 * (lo + hi);
+        let qm = p + r * mid;
+        let cm = frame.refl_view_proj * vec4<f32>(qm, 1.0);
+        let um = vec2<f32>(cm.x / cm.w * 0.5 + 0.5, 0.5 - cm.y / cm.w * 0.5);
+        let sm = textureLoad(prev_scene, clamp(vec2<i32>(um * size), vec2<i32>(0), vec2<i32>(size) - 1), 0);
+        if (length(qm + frame.refl2.xyz) > sm.a) { hi = mid; hit_uv = um; } else { lo = mid; }
+      }
+      let col = textureLoad(prev_scene, clamp(vec2<i32>(hit_uv * size), vec2<i32>(0), vec2<i32>(size) - 1), 0).rgb;
+      let edge = min(min(hit_uv.x, 1.0 - hit_uv.x), min(hit_uv.y, 1.0 - hit_uv.y));
+      var w = smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.7, 1.0, f32(i) / f32(max(steps, 1))));
+      w = w * (1.0 - smoothstep(frame.refl0.z * 0.6, frame.refl0.z, roughness));
+      return vec4<f32>(col, w);
+    }
+    prev_t = t;
+    t = t * 1.18 + 0.05;
+  }
+  return vec4<f32>(0.0);
+}
+
+// 평면 반사: 이 면이 이번 프레임에 반사 그림을 그린 거울(material.w = refl1.w = 거울 번호 + 1)이면
+// 화면 자리의 반사 그림 (반사 카메라로 그려 좌우가 뒤집혀 있다)
+fn planar_reflection(frag: vec2<f32>) -> vec4<f32> {
+  if (frame.refl1.z < 0.5 || frame.refl1.w < 0.5 || abs(u.material.w - frame.refl1.w) > 0.5) { return vec4<f32>(0.0); }
+  let size = vec2<f32>(textureDimensions(planar_map));
+  let uv = frag / frame.refl1.xy;
+  let px = vec2<i32>(vec2<f32>(1.0 - uv.x, uv.y) * size);
+  return vec4<f32>(textureLoad(planar_map, clamp(px, vec2<i32>(0), vec2<i32>(size) - 1), 0).rgb, 1.0);
+}
+
+// 반사 그리기(거울 뒤 장면)에서 거울 앞쪽 것은 버린다
+fn clipped(p: vec3<f32>) -> bool {
+  return dot(frame.clip.xyz, frame.clip.xyz) > 0.5 && dot(frame.clip.xyz, p) + frame.clip.w < 0.0;
+}
 @group(0) @binding(5) var probe_map: texture_2d<f32>;  // 프로브 조도 SH (가로 9·nx, 세로 ny·nz)
 
 // ── SH 프로브 GI (C4 186): 볼륨 안이면 둘레 프로브 8개의 조도를 섞는다 (gfx::sample_probes와 같은 식) ──
@@ -358,9 +433,18 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     irr = gi.rgb;
   }
   let spec_k = mix(vec3<f32>(dfg.x), vec3<f32>(dfg.y), f0) * comp;
+  // 반사 (4R): 거울이면 평면 반사 그림, 아니면 화면 반사. 레이트레이싱 반사가 켜져 있으면 rt_ambient가 다시 정한다
+  let pr = planar_reflection(in.position.xy);
+  if (pr.w > 0.5) {
+    spec_env = pr.rgb * spec_k;
+  } else {
+    let ss = ssr_trace(in.rel, r, roughness, in.position.xy);
+    spec_env = mix(spec_env, ss.rgb * spec_k, ss.w);
+  }
   let rta = rt_ambient(in.rel, n, r, in.position.xy, roughness, spec_k, irr, spec_env, l, u.sun_color.rgb, env_k);
   color += rta.spec + diffuse_color * rta.irr / PI;
   color += u.emissive.rgb;
+  if (clipped(in.rel)) { discard; }
   return vec4<f32>(color, dist);
 }
 
@@ -448,14 +532,42 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
       let g = normalize(mix(r, rt_cosine(r, uu), roughness * roughness));
       rd = select(r, g, dot(g, n) > 0.0);
     }
-    let h = rt_trace(o, rd, frame.rt0.y, false);
-    if (h.hit) {
-      let hp = o + rd * h.t;
+    // 반사를 따라간다 (4R): 매끈한 금속(거울)에 닿으면 그 면에서 다시 비춰 이어 간다 (refl2.w번까지).
+    // 닿을 때마다 그 면 색(반사율 × 거울 색)을 곱하니, 마주 본 거울 속 겹은 갈수록 어둡고 짙은 색이 된다
+    let bounces = clamp(u32(frame.refl2.w + 0.5), 1u, 16u);
+    var ro = o;
+    var through = vec3<f32>(1.0);
+    var acc = vec3<f32>(0.0);
+    var got = false;
+    for (var b = 0u; b < 16u; b = b + 1u) {
+      if (b >= bounces) { break; }
+      let h = rt_trace(ro, rd, frame.rt0.y, false);
+      if (!h.hit) {
+        if (b > 0u) {  // 거울 속에서 하늘로 나갔다 (첫 광선이 못 닿으면 앞에서 구한 환경 반사를 그대로 둔다)
+          acc += through * env_radiance(rd, 0.0) * env_k;
+          got = true;
+        }
+        break;
+      }
+      let hp = ro + rd * h.t;
       var hirr = max(sh_irradiance(h.n), vec3<f32>(0.0)) * env_k;
       let pg = probe_irradiance(hp, h.n);
       if (pg.w > 0.5) { hirr = pg.rgb; }
+      acc += through * rt_shade_hit(hp, h, l, sun, hirr);
+      got = true;
+      let hr = reflect(rd, h.n);
+      if (h.metal < 0.5 || h.rough > 0.15 || b + 1u >= bounces) {
+        // 여기서 끝: 금속 면은 환경을 비춘 것으로 마무리한다 (마지막 겹도 까맣지 않게)
+        acc += through * h.albedo * h.metal * env_radiance(hr, h.rough) * env_k;
+        break;
+      }
+      through = through * h.albedo;
+      rd = hr;
+      ro = hp + h.n * rt_bias(hp);
+    }
+    if (got) {
       let w = 1.0 - smoothstep(frame.rt1.z * 0.5, frame.rt1.z, roughness);
-      out.spec = mix(out.spec, rt_shade_hit(hp, h, l, sun, hirr) * spec_k, w);
+      out.spec = mix(out.spec, acc * spec_k, w);
     }
   }
   return out;

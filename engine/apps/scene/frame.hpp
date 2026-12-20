@@ -1,8 +1,10 @@
 // 한 프레임 그리기 (C2 렌더 경로): 3D 뷰를 HDR 장면 타깃에 그리고 후처리해 화면 그림의 뷰 자리에 낸다.
 //   1. 하늘 (PBR 경로: 환경광과 같은 하늘(간단·물리·그림) + 구름 / classic: 예전 하늘색)  prism.render/sky
 //   2. 도시 칸들 (HDR 타깃, 깊이 지움)                                                   prism.city/cells
+//   2½. 평면 반사 (켜면): 거울 하나를 반사 카메라로 하늘·도시·노드를 다시 그린다           prism.render/reflections
 //   3. 에디터 노드 (같은 색·깊이에 이어서)                                               prism.editor/nodes
 //   3¼. 입자 (계산으로 움직이고 네모로 그린다)                                        prism.fx/particles
+//   3⅕. 화면 반사용으로 장면을 옮겨 둔다 (다음 프레임이 읽는다)                         prism.render/reflections
 //   3⅓. 볼륨 구름 (켜면, PBR·원근·빛 보기만): 반 해상도 진행 → 장면에 합치기         prism.render/clouds
 //   3½. 안개·공기 원근 (켜면, PBR·원근·빛 보기만)                                        prism.render/fog
 //   4. TAA (켜면, 원근만)                                                                prism.post/taa
@@ -52,6 +54,15 @@ struct ProbeVolumeInput {
   uint64_t request = 0;                    // 바뀌면 다시 굽는다 (다시 굽기 명령)
 };
 
+// 평면 반사 거울 하나 (자연현상 4R): 월드 자리. 노드 그리기가 material.w = id + 1로 이 거울임을 알린다.
+struct PlanarMirror {
+  DVec3 point;          // 거울 면 위 한 점 (가운데)
+  Vec3 normal{0, 0, 1};  // 비추는 쪽 (정규화)
+  float radius = 1;     // 감싸는 구 반지름 (m)
+  Vec3 half_u, half_v;  // 판의 반 가로·반 세로 (월드, m). 0이면 radius로 어림한다
+  int id = 0;           // 노드 id (그리기의 material.w = id + 1)
+};
+
 struct FrameInput {
   // 3D 뷰 카메라. NDC 옮기기(ndc_*)는 무시한다: 뷰 크기 내부 타깃에 그린 뒤 뷰 자리에 낸다.
   Camera camera;
@@ -85,6 +96,10 @@ struct FrameInput {
   const gfx::RtAtlas* rt_atlas = nullptr;
   // GPU 입자 (자연현상 2단계): 방출기와 바람. 이번 프레임에 없는 방출기의 입자는 버린다
   ParticleFrameInput particles;
+  // 반사 (자연현상 4R): 평면 반사를 할 수 있는 거울들 (가깝고 이쪽을 보는 하나를 그린다)과
+  // 반사 카메라로 그릴 노드 (보기 컬링 없이). reflect_extra가 비면 노드는 반사에 안 나온다
+  std::vector<PlanarMirror> mirrors;
+  ExtraDraws reflect_extra;
 };
 
 struct FrameInfo {
@@ -123,6 +138,10 @@ struct FrameInfo {
   uint32_t gi_width = 0, gi_height = 0;
   // GPU 입자 (자연현상 2단계)
   ParticleStats particles;
+  // 반사 (자연현상 4R)
+  bool ssr = false;                // 화면 반사를 했는가
+  int planar_mirror = -1;          // 평면 반사로 그린 거울 id (없으면 -1)
+  uint32_t planar_width = 0, planar_height = 0;
 };
 
 class FrameRenderer {
@@ -167,6 +186,10 @@ private:
   void trace_probes(gpu::Device& device, const FrameInput& in, const gfx::RenderSettings& s, int k);
   // 본 화면 블록에 다 구운 프로브 격자를 적는다 (카메라 상대)
   void write_probe_fields(FrameLightBlock& b, const FrameInput& in) const;
+  // 다른 눈에서 본 프레임 블록: 광원·그림자 단계·프로브를 그 눈 상대로 옮기고 광선·반사는 끈다 (반사 그리기)
+  FrameLightBlock shifted_block(const FrameInput& in, const DVec3& eye) const;
+  // 평면 반사할 거울을 고르고 반사 카메라를 만든다 (없으면 -1)
+  int pick_mirror(const FrameInput& in, const gfx::RenderSettings& s, Camera& reflected, Vec4& plane) const;
 
   // 파이프라인
   gpu::PipelineHandle sky_, fog_, taa_, down_karis_, down_, up_, lum_first_, lum_pass_, adapt_, composite_, fxaa_;
@@ -271,6 +294,12 @@ private:
   CloudRenderer clouds_;
   gpu::TextureHandle cloud_tex_;  // 구름을 합친 HDR 장면 (장면 크기)
   bool clouds_prev_ = false;      // 앞 프레임에 볼륨 구름을 그렸는가
+  // 반사 (자연현상 4R)
+  gpu::TextureHandle prev_scene_;    // 앞 프레임 HDR 장면 (화면 반사, 장면 크기)
+  bool prev_scene_valid_ = false;
+  gpu::TextureHandle planar_tex_, planar_depth_;
+  uint32_t planar_w_ = 0, planar_h_ = 0;
+  gpu::BufferHandle planar_frame_;   // 반사 카메라에서 본 FrameLightBlock
   FrameInfo info_;
 };
 

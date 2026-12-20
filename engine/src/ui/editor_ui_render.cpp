@@ -68,12 +68,15 @@ void EditorUi::draw_render() {
     if (k == "clouds" || k.rfind("cloud_", 0) == 0) return 2;
     if (k == "fog" || k.rfind("fog_", 0) == 0) return 3;
     if (k == "vignette" || k.rfind("grade_", 0) == 0) return 4;
+    if (k == "ssr" || k.rfind("ssr_", 0) == 0 || k.rfind("planar_", 0) == 0 || k == "rt_reflection_bounces" ||
+        k == "path_mirror_bounces")
+      return 7;
     if (k == "mode" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
     return 0;
   };
-  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱"};
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사"};
   const Json& sky = info["sky"];
-  for (int sec = 0; sec < 7; ++sec) {
+  for (int sec = 0; sec < 8; ++sec) {
     const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;
     if (!ImGui::CollapsingHeader(tr(kSections[sec]), open)) continue;
     if (sec == 1) {
@@ -119,6 +122,25 @@ void EditorUi::draw_render() {
         ImGui::TextColored(kDim, "%s", tr("꺼짐 (PBR 경로와 품질 high·medium에서 켤 수 있다)"));
       }
       help_marker(tr("그림자·반사·가림·프로브 GI를 광선으로 계산한다. 하드웨어 광선 추적이 없는 맥(MoltenVK)·웹에서도 같은 셰이더로 돈다"));
+    }
+    if (sec == 7) {
+      // 반사 (자연현상 4R): 화면 반사, 판 거울 평면 반사, 레이트레이싱·경로 추적 거울 겹
+      const Json& rf = info["reflections"];
+      std::snprintf(line, sizeof(line), "%s %s · %s %d", tr("화면 반사"), rf.flag("ssr", false) ? tr("켬") : tr("끔"),
+                    tr("판 거울"), int(rf.num("mirrors", 0)));
+      ImGui::TextColored(kDim, "%s", line);
+      if (rf.has("planar_mirror")) {
+        std::snprintf(line, sizeof(line), "%s #%d · %dx%d", tr("평면 반사로 그린 거울"), int(rf.num("planar_mirror", 0)),
+                      int(rf.num("planar_width", 0)), int(rf.num("planar_height", 0)));
+        ImGui::TextColored(kAmber, "%s", line);
+      }
+      if (ImGui::SmallButton(tr("거울 만들기"))) {
+        // 서 있는 판 거울 (노드 +Y가 비추는 쪽이라 X로 90도 세운다)
+        run("scene.create", Json::parse(kMirrorCreate));
+      }
+      ImGui::SameLine();
+      help_marker(tr("메시의 거울을 켜면 매끈한 금속으로 비춘다. 판 거울은 래스터에서도 가장 크게 보이는 하나가 장면을 다시 그려 비춘다. "
+                     "레이트레이싱은 마주 본 거울을 반사 이어 가기 수만큼 겹겹이 비추고, 비칠 때마다 반사율과 거울 색이 곱해진다"));
     }
     if (sec == 5) {
       // 프로브 GI (186): 볼륨 상자 안 표면은 구운 조도(가림·튕긴 빛)를 하늘 환경광 대신 쓴다

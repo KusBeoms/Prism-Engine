@@ -1054,6 +1054,7 @@ void EditorUi::draw_menu() {
         a.set("shape", shape);
         invoke("scene.create", a);
       }
+    if (ImGui::MenuItem(tr("거울"))) invoke("scene.create", Json::parse(kMirrorCreate));
     ImGui::Separator();
     command_item("scene.create", tr("이름과 함께 만들기..."));
     command_item("file.import", tr("파일에서 가져오기..."));

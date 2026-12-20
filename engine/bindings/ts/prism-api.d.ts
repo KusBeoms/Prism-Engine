@@ -3948,6 +3948,12 @@ export interface PrismCommands {
       path?: "classic" | "pbr";
       /** 경로 추적 튕김 수 — 1~8 */
       path_bounces?: number;
+      /** 경로 추적: 거울 튕김 수 (보통 튕김과 따로) — 0~32 */
+      path_mirror_bounces?: number;
+      /** 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) */
+      planar_reflections?: boolean;
+      /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
+      planar_resolution?: number;
       /** 모두 기본값으로 */
       reset?: boolean;
       /** 레이트레이싱 가림 (구석 어둡게) */
@@ -3962,6 +3968,8 @@ export interface PrismCommands {
       rt_gi_history?: number;
       /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
       rt_gi_resolution?: number;
+      /** 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수) — 1~16 */
+      rt_reflection_bounces?: number;
       /** 반사 광선 거리(m) — 1~100000, 단위 length */
       rt_reflection_distance?: number;
       /** 반사하는 거칠기 한계 — 0~1 */
@@ -3988,6 +3996,12 @@ export interface PrismCommands {
       sky_image_rotation?: number;
       /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
       sky_mode?: "simple" | "physical" | "image";
+      /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */
+      ssr?: boolean;
+      /** 화면 반사를 하는 거칠기 한계 — 0~1 */
+      ssr_roughness?: number;
+      /** 화면 반사 걸음 수 (품질 단계 최대까지) — 8~64 */
+      ssr_steps?: number;
       /** 가로등 색온도(K) — 1000~20000 */
       street_light_kelvin?: number;
       /** 가로등 하나 밝기(lm) — 0~200000 */

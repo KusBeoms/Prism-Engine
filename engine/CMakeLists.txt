@@ -79,6 +79,7 @@ add_library(prism_editor STATIC
   src/editor/geometry.cpp
   src/editor/decal.cpp
   src/editor/lights.cpp
+  src/editor/mirrors.cpp
   src/editor/post_volumes.cpp
   src/editor/weather_zones.cpp
   src/editor/particles.cpp

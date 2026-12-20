@@ -165,7 +165,11 @@ void Editor::Impl::register_builtin_components() {
       "metallic":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"금속도"},
       "emissive":{"type":"array","items":{"type":"number","minimum":0,"maximum":100},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"스스로 내는 빛","x-widget":"color"},
       "materials":{"type":"array","items":{"type":"string","maxLength":64},"maxItems":256,"default":[],"title":"슬롯 재질","x-asset":"material"},
-      "cast_shadow":{"type":"boolean","default":true,"title":"그림자 드리우기"}
+      "cast_shadow":{"type":"boolean","default":true,"title":"그림자 드리우기"},
+      "mirror":{"type":"boolean","default":false,"title":"거울 (매끈한 금속으로 비춘다. 판이면 평면 반사)"},
+      "mirror_reflectance":{"type":"number","minimum":0,"maximum":1,"default":0.9,"title":"거울 반사율 (비칠 때마다 남는 빛)"},
+      "mirror_tint":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[0.92,0.97,0.93],"title":"거울 색 (겹겹이 비칠수록 짙어진다)","x-widget":"color"},
+      "mirror_roughness":{"type":"number","minimum":0,"maximum":0.2,"default":0.02,"title":"거울 거칠기"}
     }})J");
   add("light", "광원", "점·스포트·방향·사각 면광·원판 면광·하늘 광원. 노드의 -Y로 비추고 +X가 면광의 가로다", R"J({
     "type":"object","additionalProperties":false,

@@ -262,6 +262,10 @@ public:
     uint64_t atmo_builds = 0;
     bool clouds = false, fog = false, aerial = false;
     bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
+    // 반사 (자연현상 4R)
+    bool reflect_ssr = false;        // 화면 반사를 했는가
+    int64_t planar_mirror = -1;      // 평면 반사로 그린 거울 노드 id (없으면 -1)
+    uint32_t planar_width = 0, planar_height = 0;
     std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기
     std::string sky_image_error;   // HDR 하늘 그림을 못 읽은 까닭
     // GPU 메모리 (424): 재질 그림, 노드 메시(모양·데칼), 도시 칸, 합친 메시 (바이트)
