@@ -56,10 +56,12 @@ public:
   void shadow_casters(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                       const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out);
   // 레이트레이싱 인스턴스 (C6, 카메라 상대): 그림자를 드리우는 메시 노드마다 하나. BVH는 (모양, 재질)마다 한 번 짓는다.
-  // 바탕색은 삼각형마다 하나 (정점색·재질 색·재질 그림의 삼각형 가운데 색). 뼈대 메시는 묶음 자세로 본다.
+  // 바탕색은 삼각형마다 하나 (정점색·재질 색). 재질 그림은 광선 아틀라스 칸과 꼭짓점 UV로 (칸이 모자라면 가운데 색).
+  // 뼈대 메시는 묶음 자세로 본다.
   void rt_instances(const editor::Scene& scene, const Camera& camera, const NodeDrawOptions& options,
                     std::vector<gfx::RtInstance>& out);
   size_t rt_mesh_count() const { return rt_meshes_.size(); }
+  const gfx::RtAtlas& rt_atlas() const { return rt_atlas_; }
   // 재질 그림 (바뀐 파일은 poll로 다시 올린다)
   TextureCache& textures() { return textures_; }
   // 마지막 prepare에서 그린 데칼 수와 그 삼각형 수 (시험·통계)
@@ -122,6 +124,7 @@ private:
     std::vector<float> rgb;
   };
   std::map<std::string, RtThumb> rt_thumbs_;
+  gfx::RtAtlas rt_atlas_;  // 광선 그림 아틀라스 (경로 추적·GI가 닿은 곳 그림 색)
   const RtThumb& rt_thumb(const std::string& path);
   std::vector<uint8_t> staging_;
   TextureCache textures_;

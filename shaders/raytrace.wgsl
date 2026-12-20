@@ -3,7 +3,8 @@
 //              결과는 래스터로 굽던 것과 같은 큐브 면 아틀라스라 CPU가 같은 식(gfx::cube_irradiance_sh)으로 SH로 줄인다.
 //              params.w가 1이면 닿은 곳에서 앞서 구운 프로브 조도를 읽어 여러 번 튕긴 빛이 된다.
 //   fs_path    경로 추적 레퍼런스 (정답 비교용): 화소마다 경로 하나를 쏘아 지난 결과와 평균낸다 (카메라·빛이 그대로면 쌓인다).
-//              재질은 Lambert(바탕색 × (1 − 금속도))만 보고, 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
+//              재질: 확산(바탕색 × (1 − 금속도) × (1 − F))과 GGX 반사(F, 금속은 바탕색)를 F 무게로 골라 튕긴다.
+//              바탕색은 광선 그림 아틀라스(binding 7)에서 닿은 곳 색을 읽는다. 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
 //   fs_resolve 쌓은 경로 추적 결과를 HDR 장면에 쓴다 (하늘에 닿은 화소는 버려 하늘 패스 그림을 남긴다).
 //   픽셀 GI (C6b): 화소마다 간접광을 광선으로 구한다 (반 해상도, 경로 추적의 첫 튕김과 같은 식)
 //   fs_gi_gbuf     첫 닿음의 법선·거리 (광선으로, 래스터 G-버퍼 없이)
@@ -12,7 +13,7 @@
 //   fs_gi_filter   à-trous 공간 필터 (법선·거리로 가장자리를 지킨다)
 // 입력: binding(0) RtPass(동적 오프셋), binding(1) 환경 텍스처(pbr.wgsl과 같음), binding(2) 샘플러,
 //       binding(3) 프로브 조도 SH (pbr.wgsl의 probe_map과 같음), binding(4) 지난 경로 추적 결과(RGBA16F) 또는 GI 입력,
-//       binding(5)·(6) GI 입력 (지난 쌓음, G-버퍼),
+//       binding(5)·(6) GI 입력 (지난 쌓음, G-버퍼), binding(7) 광선 그림 아틀라스 (gfx::RtAtlas, sRGB 8비트, 칸 64², 밉 7단),
 //       binding(8) 프레임 유니폼(FrameLightBlock), binding(9~11) BVH.
 // 출력: fs_probe 휘도(rgb), fs_path 평균 휘도(rgb) + 첫 닿음 거리(a, 하늘은 0), fs_resolve 휘도 + 거리.
 
@@ -34,6 +35,7 @@ struct RtPass {
 @group(0) @binding(4) var accum: texture_2d<f32>;
 @group(0) @binding(5) var tex_b: texture_2d<f32>;
 @group(0) @binding(6) var tex_c: texture_2d<f32>;
+@group(0) @binding(7) var rt_atlas: texture_2d<f32>;
 
 const PI: f32 = 3.14159265359;
 const ENV_SIZE: f32 = 32.0;
@@ -156,6 +158,28 @@ fn bounce_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
   return max(sh_irradiance(n), vec3<f32>(0.0)) * u.env.rgb;
 }
 
+fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
+  return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+// 닿은 곳 그림 색: 아틀라스 칸(32×32칸, 칸마다 64²)에서 읽고 칸 평균(밉 6단 한 화소)으로 나눠 바탕색(평균을 곱한 값)에 곱한다
+fn rt_textured(h: RtHit) -> RtHit {
+  var r = h;
+  if (h.hit && h.tile != 0xffffu) {
+    let cell = vec2<f32>(f32(h.tile % 32u), f32(h.tile / 32u));
+    let f = fract(h.uv);
+    let at = (cell + (vec2<f32>(0.5) + f * 63.0) / 64.0) / 32.0;
+    let c = srgb_decode(textureSampleLevel(rt_atlas, lin, at, 0.0).rgb);
+    let m = srgb_decode(textureSampleLevel(rt_atlas, lin, (cell + vec2<f32>(0.5)) / 32.0, 6.0).rgb);
+    r.albedo = clamp(h.albedo * c / max(m, vec3<f32>(1e-3)), vec3<f32>(0.0), vec3<f32>(1.0));
+  }
+  return r;
+}
+
+fn rt_trace_tex(o: vec3<f32>, d: vec3<f32>, tmax: f32) -> RtHit {
+  return rt_textured(rt_trace(o, d, tmax, false));
+}
+
 @fragment
 fn fs_probe(in: VsOut) -> @location(0) vec4<f32> {
   let px = vec2<i32>(in.position.xy - u.rect.xy);
@@ -166,7 +190,7 @@ fn fs_probe(in: VsOut) -> @location(0) vec4<f32> {
   let uv = vec2<f32>(2.0 * (t.x + 0.5) / f32(size) - 1.0, 1.0 - 2.0 * (t.y + 0.5) / f32(size));
   let d = normalize(u.faces[f * 3].xyz + u.faces[f * 3 + 1].xyz * uv.x + u.faces[f * 3 + 2].xyz * uv.y);
   let o = u.probes[j].xyz;
-  let h = rt_trace(o, d, 1e6, false);
+  let h = rt_trace_tex(o, d, 1e6);
   if (!h.hit) {
     return vec4<f32>(env_radiance(d, 0.0) * u.env.rgb, 1.0);
   }
@@ -206,23 +230,45 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   var first = 0.0;
   let bounces = u32(u.params.y + 0.5);
   let l = u.sun_dir.xyz;
+  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
   for (var b = 0u; b <= bounces; b = b + 1u) {
-    let h = rt_trace(o, d, 1e6, false);
+    let h = rt_trace_tex(o, d, 1e6);
     if (!h.hit) {
       if (b > 0u) { radiance += thr * env_radiance(d, 0.0) * u.env.rgb; }
       break;
     }
     let p = o + d * h.t;
     if (b == 0u) { first = h.t; }
-    let albedo = h.albedo * (1.0 - h.metal);
+    // 반사(F, 금속은 바탕색)와 확산을 무게로 나눈다
+    let nv = clamp(dot(h.n, -d), 1e-4, 1.0);
+    let f0 = mix(vec3<f32>(0.04), h.albedo, h.metal);
+    let fr = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - nv, 5.0);
+    let kd = h.albedo * (1.0 - h.metal) * (vec3<f32>(1.0) - fr);
+    let ls = dot(fr, lum);
+    let ps = clamp(ls / max(ls + dot(kd, lum), 1e-4), 0.0, 1.0);
     let nl = dot(h.n, l);
     if (nl > 0.0) {
       let vis = rt_sun_visible(p, h.n, l, u.sun_dir.w, vec2<f32>(rnd(&rng), rnd(&rng)));
-      radiance += thr * albedo / PI * u.sun_color.rgb * nl * vis;
+      radiance += thr * kd / PI * u.sun_color.rgb * nl * vis;
     }
-    thr = thr * albedo;
+    if (rnd(&rng) < ps) {
+      // GGX 반쪽 벡터 고르기 (α = 거칠기²). 무게 F / 고를 확률 (G·D 비는 1로 어림)
+      let a = max(h.rough * h.rough, 1e-3);
+      let u1 = rnd(&rng);
+      let u2 = rnd(&rng);
+      let ct = sqrt((1.0 - u2) / (1.0 + (a * a - 1.0) * u2));
+      let st = sqrt(max(1.0 - ct * ct, 0.0));
+      let ph = 6.28318530718 * u1;
+      let hv = normalize(rt_basis(h.n) * vec3<f32>(st * cos(ph), st * sin(ph), ct));
+      let r = reflect(d, hv);
+      if (dot(r, h.n) <= 0.0) { break; }
+      thr = thr * fr / max(ps, 1e-4);
+      d = r;
+    } else {
+      thr = thr * kd / max(1.0 - ps, 1e-4);
+      d = rt_cosine(h.n, vec2<f32>(rnd(&rng), rnd(&rng)));
+    }
     if (max(max(thr.x, thr.y), thr.z) < 1e-3) { break; }
-    d = rt_cosine(h.n, vec2<f32>(rnd(&rng), rnd(&rng)));
     o = p + h.n * rt_bias(p);
   }
   if (first <= 0.0) { return vec4<f32>(0.0); }
@@ -263,7 +309,7 @@ fn fs_gi_trace(in: VsOut) -> @location(0) vec4<f32> {
   let n = normalize(g.xyz);
   let o = p + n * rt_bias(p);
   let d = rt_cosine(n, vec2<f32>(rnd(&rng), rnd(&rng)));
-  let h = rt_trace(o, d, 1e6, false);
+  let h = rt_trace_tex(o, d, 1e6);
   var l = vec3<f32>(0.0);
   if (!h.hit) {
     l = env_radiance(d, 0.6) * u.env.rgb;  // 조금 흐린 하늘 (표본 하나의 잡티를 줄인다)
@@ -273,7 +319,7 @@ fn fs_gi_trace(in: VsOut) -> @location(0) vec4<f32> {
     let q = o + d * h.t;
     let o2 = q + h.n * rt_bias(q);
     let d2 = rt_cosine(h.n, vec2<f32>(rnd(&rng), rnd(&rng)));
-    let h2 = rt_trace(o2, d2, 1e6, false);
+    let h2 = rt_trace_tex(o2, d2, 1e6);
     var e2 = vec3<f32>(0.0);
     if (!h2.hit) {
       e2 = env_radiance(d2, 0.6) * u.env.rgb * PI;
@@ -359,9 +405,11 @@ struct RtHit {
   hit: bool,
   t: f32,
   n: vec3<f32>,       // 월드 법선 (광선 쪽으로 뒤집음)
-  albedo: vec3<f32>,  // 선형 바탕색
+  albedo: vec3<f32>,  // 선형 바탕색 (그림이 있으면 그 칸 평균을 곱한 값)
   rough: f32,
   metal: f32,
+  uv: vec2<f32>,      // 닿은 곳의 그림 좌표 (재질 되풀이 곱함)
+  tile: u32,          // 광선 그림 아틀라스 칸 (0xffff 없음)
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -389,6 +437,8 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.albedo = vec3<f32>(0.0);
   h.rough = 1.0;
   h.metal = 0.0;
+  h.uv = vec2<f32>(0.0);
+  h.tile = 0xffffu;
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -396,6 +446,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   let inv = rt_inv(d);
   var best_tri = 0u;
   var best_inst = 0u;
+  var best_b = vec2<f32>(0.0);
   var st: array<u32, 24>;
   var sp = 1u;
   st[0] = 0u;
@@ -448,9 +499,9 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
           continue;
         }
         for (var ti = ba; ti < ba + bc; ti = ti + 1u) {
-          let v0 = rt_tris[ti * 3u];
-          let e1 = rt_tris[ti * 3u + 1u].xyz;
-          let e2 = rt_tris[ti * 3u + 2u].xyz;
+          let v0 = rt_tris[ti * 4u];
+          let e1 = rt_tris[ti * 4u + 1u].xyz;
+          let e2 = rt_tris[ti * 4u + 2u].xyz;
           // Möller–Trumbore (양면)
           let p = cross(ld, e2);
           let det = dot(e1, p);
@@ -468,6 +519,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
             h.hit = true;
             best_tri = ti;
             best_inst = ib;
+            best_b = vec2<f32>(bu, bv);
             if (any_hit) { return h; }
           }
         }
@@ -475,9 +527,10 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     }
   }
   if (h.hit) {
-    let v0 = rt_tris[best_tri * 3u];
-    let e1 = rt_tris[best_tri * 3u + 1u];
-    let e2 = rt_tris[best_tri * 3u + 2u];
+    let v0 = rt_tris[best_tri * 4u];
+    let e1 = rt_tris[best_tri * 4u + 1u];
+    let e2 = rt_tris[best_tri * 4u + 2u];
+    let tx = rt_tris[best_tri * 4u + 3u];
     let no = cross(e1.xyz, e2.xyz);
     let r0 = rt_top[best_inst].xyz;
     let r1 = rt_top[best_inst + 1u].xyz;
@@ -489,6 +542,12 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let m = unpack4x8unorm(bitcast<u32>(e1.w));
     h.metal = m.x;
     h.rough = m.y;
+    h.tile = bitcast<u32>(tx.w);
+    if (h.tile != 0xffffu) {
+      let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
+      h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
+             unpack2x16float(bitcast<u32>(tx.z)) * w.z;
+    }
   }
   return h;
 }

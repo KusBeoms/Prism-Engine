@@ -8,7 +8,8 @@
 // GPU 배치 (모두 vec4<f32> 배열, 정수는 비트 그대로 bitcast):
 //   nodes  (binding 9):  마디 하나 = vec4 둘. [lo.xyz, a] [hi.xyz, count]
 //                        count = 0이면 속 마디, 자식은 a와 a+1. count > 0이면 잎, 삼각형 a..a+count-1.
-//   tris   (binding 10): 삼각형 하나 = vec4 셋. [v0.xyz, 바탕색 RGBA8(선형)] [e1.xyz, 재질 RGBA8(거칠기, 금속도)] [e2.xyz, 0]
+//   tris   (binding 10): 삼각형 하나 = vec4 넷. [v0.xyz, 바탕색 RGBA8(선형)] [e1.xyz, 재질 RGBA8(거칠기, 금속도)] [e2.xyz, 0]
+//                        [uv0, uv1, uv2 (pack2x16float), 그림 아틀라스 칸 (0xffff 없음)]
 //   top    (binding 11): [위층 마디 수, 인스턴스 수, 인스턴스 시작(vec4 번호), 0]
 //                        위층 마디(vec4 둘씩, 1번부터, 잎의 a는 인스턴스 번호)
 //                        인스턴스 하나 = vec4 넷: 월드→물체 3×4 행 셋, [아래층 뿌리 마디 번호, 0, 0, 0]
@@ -19,14 +20,42 @@
 #include <map>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace prism::gfx {
 
+constexpr uint32_t kRtNoTile = 0xffffu;
+constexpr size_t kRtTriFloats = 16;  // 삼각형 하나의 float 수 (vec4 넷)
+
 struct RtTriangle {
   std::array<float, 3> v[3];
-  uint32_t albedo = 0xffc0c0c0u;  // RGBA8 선형 (r가 낮은 바이트)
+  uint32_t albedo = 0xffc0c0c0u;  // RGBA8 선형 (r가 낮은 바이트). 그림이 있으면 바탕색 × 그 칸 평균
   uint32_t material = 0x0000cc00u;  // r 금속도·255, g 거칠기·255 (기본 거칠기 0.8)
+  std::array<float, 2> uv[3]{};     // 그림 좌표 (재질 되풀이를 곱한 값)
+  uint32_t tile = kRtNoTile;        // RtAtlas 칸
+};
+
+// 광선 그림 아틀라스: 바탕색 그림마다 64×64 칸 하나 (2048×2048에 1024칸, sRGB 8비트).
+// 밉 7단(64 → 1)을 선형으로 평균해 두어 6단의 한 화소가 칸 평균이다. 경로 추적·픽셀 GI·프로브 광선이
+// 닿은 곳의 그림 색을 읽고(raytrace.wgsl), 칸 평균으로 나눠 바탕색(평균을 곱한 값)에 곱한다.
+class RtAtlas {
+public:
+  static constexpr uint32_t kTile = 64, kSize = 2048, kPerRow = kSize / kTile, kLevels = 7;
+  // 선형 RGB w×h 그림(w·h ≥ 1)을 칸에 넣는다. 같은 key면 같은 칸. 가득 찼으면 kRtNoTile
+  uint32_t add(const std::string& key, uint32_t w, uint32_t h, std::span<const float> rgb);
+  // 칸의 선형 평균 색
+  std::array<float, 3> average(uint32_t tile) const;
+  uint64_t version() const { return version_; }
+  uint32_t tiles() const { return uint32_t(keys_.size()); }
+  // 밉 단마다 RGBA8 (sRGB로 담은 색). 처음 add 전에는 빈다
+  const std::vector<std::vector<uint8_t>>& levels() const { return levels_; }
+
+private:
+  std::map<std::string, uint32_t> keys_;
+  std::vector<std::array<float, 3>> averages_;
+  std::vector<std::vector<uint8_t>> levels_;
+  uint64_t version_ = 0;
 };
 
 // RGBA8로 묶기 (0..1을 넘으면 자른다)
@@ -36,10 +65,10 @@ uint32_t rt_pack_material(float roughness, float metallic);
 // 아래층 BVH 하나 (물체 공간)
 struct RtMesh {
   std::vector<float> nodes;  // 마디마다 8
-  std::vector<float> tris;   // 삼각형마다 12
+  std::vector<float> tris;   // 삼각형마다 kRtTriFloats
   std::array<float, 3> lo{0, 0, 0}, hi{0, 0, 0};
   uint32_t node_count() const { return uint32_t(nodes.size() / 8); }
-  uint32_t triangle_count() const { return uint32_t(tris.size() / 12); }
+  uint32_t triangle_count() const { return uint32_t(tris.size() / kRtTriFloats); }
 };
 
 // 삼각형으로 BVH를 짓는다 (SAH 칸 나누기, 잎에 4개 이하). 삼각형이 없으면 nullptr.
@@ -56,6 +85,8 @@ struct RtHit {
   float t = 0;
   std::array<float, 3> normal{0, 1, 0};  // 월드, 정규화 (광선 쪽을 향하도록 뒤집지는 않는다)
   uint32_t albedo = 0, material = 0;
+  std::array<float, 2> uv{0, 0};
+  uint32_t tile = kRtNoTile;
 };
 
 struct RtStats {

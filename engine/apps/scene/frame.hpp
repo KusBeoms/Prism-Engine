@@ -79,6 +79,8 @@ struct FrameInput {
   ExtraDraws probe_extra;
   // 레이트레이싱 (C6): 도시 칸 말고 BVH에 넣을 것 (에디터 메시 노드, 카메라 상대). 비면 도시만.
   std::function<void(const Camera& camera, std::vector<gfx::RtInstance>& out)> rt_instances;
+  // 광선 그림 아틀라스 (rt_instances가 칸을 채운다). 없으면 그림 없이 삼각형 색만
+  const gfx::RtAtlas* rt_atlas = nullptr;
   // GPU 입자 (자연현상 2단계): 방출기와 바람. 이번 프레임에 없는 방출기의 입자는 버린다
   ParticleFrameInput particles;
 };
@@ -237,6 +239,8 @@ private:
   uint32_t probe_tex_w_ = 0, probe_tex_h_ = 0;
   // 레이트레이싱 (C6)
   gfx::RtScene rt_;
+  gpu::TextureHandle rt_atlas_tex_;  // 광선 그림 아틀라스 (gfx::RtAtlas, 밉 7단)
+  uint64_t rt_atlas_version_ = 0;
   gpu::BufferHandle rt_buf_[gpu::kStorageBuffers];
   uint64_t rt_cap_[gpu::kStorageBuffers] = {0, 0, 0};
   uint64_t rt_uploaded_ = 0;      // 올린 아래층 묶음 판

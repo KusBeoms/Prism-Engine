@@ -1,5 +1,7 @@
 #include "prism/gfx/raytrace.hpp"
 
+#include "prism/gpu/half.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -160,7 +162,7 @@ float box_enter(const float* n, const F3& o, const F3& inv, float tmax) {
 }
 
 // 셰이더의 rt_tri와 같다 (양면, Möller–Trumbore). 닿지 않으면 -1.
-float tri_hit(const float* t, const F3& o, const F3& d) {
+float tri_hit(const float* t, const F3& o, const F3& d, float* bu = nullptr, float* bv = nullptr) {
   const F3 v0{t[0], t[1], t[2]}, e1{t[4], t[5], t[6]}, e2{t[8], t[9], t[10]};
   const F3 p = cross(d, e2);
   const float det = dot(e1, p);
@@ -172,7 +174,17 @@ float tri_hit(const float* t, const F3& o, const F3& d) {
   const F3 q = cross(s, e1);
   const float v = dot(d, q) * inv;
   if (v < 0 || u + v > 1) return -1;
+  if (bu) *bu = u;
+  if (bv) *bv = v;
   return dot(e2, q) * inv;
+}
+
+// pack2x16float과 같은 꼴 (x가 낮은 16비트)
+uint32_t pack_uv(const std::array<float, 2>& uv) {
+  return uint32_t(gpu::to_half(uv[0])) | (uint32_t(gpu::to_half(uv[1])) << 16);
+}
+std::array<float, 2> unpack_uv(uint32_t v) {
+  return {gpu::from_half(uint16_t(v & 0xffffu)), gpu::from_half(uint16_t(v >> 16))};
 }
 
 F3 inv_dir(const F3& d) {
@@ -228,10 +240,10 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
   auto mesh = std::make_shared<RtMesh>();
   std::vector<uint32_t> order;
   mesh->nodes = build_bvh(items, order);
-  mesh->tris.resize(order.size() * 12);
+  mesh->tris.resize(order.size() * kRtTriFloats);
   for (size_t i = 0; i < order.size(); ++i) {
     const RtTriangle& t = triangles[order[i]];
-    float* o = mesh->tris.data() + i * 12;
+    float* o = mesh->tris.data() + i * kRtTriFloats;
     const F3 e1 = sub(t.v[1], t.v[0]), e2 = sub(t.v[2], t.v[0]);
     o[0] = t.v[0][0];
     o[1] = t.v[0][1];
@@ -245,6 +257,10 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[9] = e2[1];
     o[10] = e2[2];
     o[11] = 0;
+    o[12] = bits(pack_uv(t.uv[0]));
+    o[13] = bits(pack_uv(t.uv[1]));
+    o[14] = bits(pack_uv(t.uv[2]));
+    o[15] = bits(t.tile);
   }
   mesh->lo = {mesh->nodes[0], mesh->nodes[1], mesh->nodes[2]};
   mesh->hi = {mesh->nodes[4], mesh->nodes[5], mesh->nodes[6]};
@@ -275,7 +291,7 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
     nodes_.clear();
     tris_.clear();
     for (const auto& [ptr, mesh] : held_) {
-      const uint32_t node_base = uint32_t(nodes_.size() / 8), tri_base = uint32_t(tris_.size() / 12);
+      const uint32_t node_base = uint32_t(nodes_.size() / 8), tri_base = uint32_t(tris_.size() / kRtTriFloats);
       root_[ptr] = node_base;
       const size_t at = nodes_.size();
       nodes_.insert(nodes_.end(), mesh->nodes.begin(), mesh->nodes.end());
@@ -286,7 +302,10 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
       tris_.insert(tris_.end(), mesh->tris.begin(), mesh->tris.end());
     }
     if (nodes_.empty()) nodes_.assign(8, 0.0f);
-    if (tris_.empty()) tris_.assign(12, 0.0f);
+    if (tris_.empty()) {
+      tris_.assign(kRtTriFloats, 0.0f);
+      tris_[15] = bits(kRtNoTile);
+    }
   }
   // 위층: 인스턴스 월드 상자
   std::vector<Item> items;
@@ -324,7 +343,7 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
   }
   stats_.meshes = uint32_t(held_.size());
   stats_.instances = uint32_t(order.size());
-  stats_.triangles = held_.empty() ? 0 : uint32_t(tris_.size() / 12);
+  stats_.triangles = held_.empty() ? 0 : uint32_t(tris_.size() / kRtTriFloats);
   stats_.nodes = held_.empty() ? 0 : uint32_t(nodes_.size() / 8);
   stats_.top_nodes = tlas_nodes;
   stats_.bytes = (nodes_.size() + tris_.size() + top_.size()) * sizeof(float);
@@ -371,14 +390,18 @@ RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax,
           continue;
         }
         for (uint32_t ti = ba; ti < ba + bc; ++ti) {
-          const float* t = tris_.data() + size_t(ti) * 12;
-          const float th = tri_hit(t, lo, ld);
+          const float* t = tris_.data() + size_t(ti) * kRtTriFloats;
+          float bu = 0, bv = 0;
+          const float th = tri_hit(t, lo, ld, &bu, &bv);
           if (th > 0 && th < best_t) {
             best_t = th;
             best.hit = true;
             best.t = th;
             best.albedo = ubits(t[3]);
             best.material = ubits(t[7]);
+            best.tile = ubits(t[15]);
+            const auto a0 = unpack_uv(ubits(t[12])), a1 = unpack_uv(ubits(t[13])), a2 = unpack_uv(ubits(t[14]));
+            for (size_t c = 0; c < 2; ++c) best.uv[c] = a0[c] * (1 - bu - bv) + a1[c] * bu + a2[c] * bv;
             const F3 nn = cross(F3{t[4], t[5], t[6]}, F3{t[8], t[9], t[10]});
             F3 w{m[0] * nn[0] + m[4] * nn[1] + m[8] * nn[2], m[1] * nn[0] + m[5] * nn[1] + m[9] * nn[2],
                  m[2] * nn[0] + m[6] * nn[1] + m[10] * nn[2]};
@@ -401,7 +424,7 @@ RtHit rt_brute_force(std::span<const RtTriangle> triangles, std::array<float, 3>
   RtHit best;
   float best_t = tmax;
   for (const RtTriangle& tri : triangles) {
-    float t[12];
+    float t[kRtTriFloats];
     const F3 e1 = sub(tri.v[1], tri.v[0]), e2 = sub(tri.v[2], tri.v[0]);
     t[0] = tri.v[0][0];
     t[1] = tri.v[0][1];
@@ -419,6 +442,7 @@ RtHit rt_brute_force(std::span<const RtTriangle> triangles, std::array<float, 3>
       best.t = th;
       best.albedo = tri.albedo;
       best.material = tri.material;
+      best.tile = tri.tile;
       F3 nn = cross(e1, e2);
       const float len = std::sqrt(dot(nn, nn));
       if (len > 0)
@@ -427,6 +451,58 @@ RtHit rt_brute_force(std::span<const RtTriangle> triangles, std::array<float, 3>
     }
   }
   return best;
+}
+
+namespace {
+float to_srgb(float c) {
+  c = std::clamp(c, 0.0f, 1.0f);
+  return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+}
+}  // namespace
+
+uint32_t RtAtlas::add(const std::string& key, uint32_t w, uint32_t h, std::span<const float> rgb) {
+  if (auto it = keys_.find(key); it != keys_.end()) return it->second;
+  if (!w || !h || rgb.size() < size_t(w) * h * 3) return kRtNoTile;
+  const uint32_t tile = uint32_t(keys_.size());
+  if (tile >= kPerRow * kPerRow) return kRtNoTile;
+  if (levels_.empty())
+    for (uint32_t l = 0; l < kLevels; ++l) levels_.emplace_back(size_t(kSize >> l) * (kSize >> l) * 4, uint8_t(0));
+  // 칸 크기로 (가장 가까운 화소, 그림이 작으면 되풀이) 선형 값을 모으고 단마다 상자 평균
+  std::vector<float> cur(size_t(kTile) * kTile * 3);
+  for (uint32_t y = 0; y < kTile; ++y)
+    for (uint32_t x = 0; x < kTile; ++x) {
+      const uint32_t sx = std::min(w - 1, x * w / kTile), sy = std::min(h - 1, y * h / kTile);
+      for (size_t c = 0; c < 3; ++c) cur[(size_t(y) * kTile + x) * 3 + c] = rgb[(size_t(sy) * w + sx) * 3 + c];
+    }
+  const uint32_t tx = tile % kPerRow, ty = tile / kPerRow;
+  for (uint32_t l = 0, n = kTile; l < kLevels; ++l, n /= 2) {
+    std::vector<uint8_t>& lv = levels_[l];
+    const uint32_t row = kSize >> l;
+    for (uint32_t y = 0; y < n; ++y)
+      for (uint32_t x = 0; x < n; ++x) {
+        uint8_t* o = &lv[((size_t(ty) * n + y) * row + size_t(tx) * n + x) * 4];
+        for (size_t c = 0; c < 3; ++c) o[c] = uint8_t(std::lround(to_srgb(cur[(size_t(y) * n + x) * 3 + c]) * 255.0f));
+        o[3] = 255;
+      }
+    if (n > 1) {
+      std::vector<float> next(size_t(n / 2) * (n / 2) * 3);
+      for (uint32_t y = 0; y < n / 2; ++y)
+        for (uint32_t x = 0; x < n / 2; ++x)
+          for (size_t c = 0; c < 3; ++c)
+            next[(size_t(y) * (n / 2) + x) * 3 + c] =
+                0.25f * (cur[((size_t(2 * y) * n) + 2 * x) * 3 + c] + cur[((size_t(2 * y) * n) + 2 * x + 1) * 3 + c] +
+                         cur[((size_t(2 * y + 1) * n) + 2 * x) * 3 + c] + cur[((size_t(2 * y + 1) * n) + 2 * x + 1) * 3 + c]);
+      cur.swap(next);
+    }
+  }
+  averages_.push_back({cur[0], cur[1], cur[2]});
+  keys_.emplace(key, tile);
+  ++version_;
+  return tile;
+}
+
+std::array<float, 3> RtAtlas::average(uint32_t tile) const {
+  return tile < averages_.size() ? averages_[tile] : std::array<float, 3>{1, 1, 1};
 }
 
 }  // namespace prism::gfx

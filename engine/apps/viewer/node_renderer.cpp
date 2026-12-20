@@ -384,20 +384,35 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         const std::array<float, 3> base = m ? m->base_color : tint;
         for (size_t k = 0; k < 3; ++k) c[k] *= base[k];
         if (m && !m->base_map.empty()) {
-          const RtThumb& th = rt_thumb(mats.resolve_map(*m, m->base_map));
+          const std::string map = mats.resolve_map(*m, m->base_map);
+          const RtThumb& th = rt_thumb(map);
           if (th.w) {
             // 그리개와 같은 UV: 메시에 있으면 그것, 없으면 상자 투영
             std::array<float, 2> uvs[3];
-            for (size_t k = 0; k < 3; ++k)
+            for (size_t k = 0; k < 3; ++k) {
               uvs[k] = i + k < p.uvs.size() ? p.uvs[i + k]
                                              : editor::box_uv(p.positions[i + k], i + k < p.normals.size() ? p.normals[i + k]
                                                                                                           : DVec3{0, 1, 0});
-            float u = (uvs[0][0] + uvs[1][0] + uvs[2][0]) / 3 * m->uv_scale[0];
-            float v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3 * m->uv_scale[1];
-            u -= std::floor(u);
-            v -= std::floor(v);
-            const uint32_t x = std::min(th.w - 1, uint32_t(u * float(th.w))), y = std::min(th.h - 1, uint32_t(v * float(th.h)));
-            for (size_t k = 0; k < 3; ++k) c[k] *= th.rgb[(size_t(y) * th.w + x) * 3 + k];
+              uvs[k] = {uvs[k][0] * m->uv_scale[0], uvs[k][1] * m->uv_scale[1]};
+            }
+            const uint32_t tile = rt_atlas_.add(map, th.w, th.h, th.rgb);
+            if (tile != gfx::kRtNoTile) {
+              // 광선 아틀라스: 바탕색 × 칸 평균을 두고, 경로 추적·GI가 닿은 곳 그림 ÷ 평균을 곱한다
+              const std::array<float, 3> avg = rt_atlas_.average(tile);
+              for (size_t k = 0; k < 3; ++k) c[k] *= avg[k];
+              t.tile = tile;
+              // 되풀이가 큰 UV는 반정밀(half)로 담을 때 잃지 않게 삼각형마다 정수 부분을 뺀다
+              const float su = std::floor(std::min({uvs[0][0], uvs[1][0], uvs[2][0]}));
+              const float sv = std::floor(std::min({uvs[0][1], uvs[1][1], uvs[2][1]}));
+              for (size_t k = 0; k < 3; ++k) t.uv[k] = {uvs[k][0] - su, uvs[k][1] - sv};
+            } else {
+              float u = (uvs[0][0] + uvs[1][0] + uvs[2][0]) / 3;
+              float v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3;
+              u -= std::floor(u);
+              v -= std::floor(v);
+              const uint32_t x = std::min(th.w - 1, uint32_t(u * float(th.w))), y = std::min(th.h - 1, uint32_t(v * float(th.h)));
+              for (size_t k = 0; k < 3; ++k) c[k] *= th.rgb[(size_t(y) * th.w + x) * 3 + k];
+            }
           }
         }
         t.albedo = gfx::rt_pack_color(c[0], c[1], c[2]);
