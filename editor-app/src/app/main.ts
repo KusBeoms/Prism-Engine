@@ -17,6 +17,7 @@ import {detectPlatform, type MenuAction} from './platform.js';
 import {keyString, menuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs} from './shell.js';
 import {connectMcp, type McpStatus} from './mcp.js';
 import {openPalette} from './palette.js';
+import {loadNativeEngine} from './native-engine.js';
 import {changedTopics, Topics, type ChangeStamp, type EditorTopics} from './topics.js';
 import {uiBenchPanel} from './panels/uibench.js';
 import {UiService} from './uibench/service.js';
@@ -36,6 +37,7 @@ async function boot() {
 
   const run = async (action: MenuAction) => {
     if (action === 'layout.reset') return dock.resetLayout();
+    if (action === 'engine.native' || action === 'engine.wasm') return platform.switchEngine?.(action === 'engine.native' ? 'native' : 'wasm');
     if (!engine || !docs) return;
     if (action === 'ui.palette') return openPalette(engine, notify);
     try {
@@ -141,6 +143,11 @@ async function boot() {
         ...panelTitles.map(([id, title]) => ({label: title, action: showPanel(id, title)})),
         {sep: true, label: ''},
         {label: '배치 되돌리기', action: act('layout.reset')},
+        ...(platform.switchEngine ? [
+          {sep: true, label: ''},
+          {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브(Vulkan)로 다시 켜기',
+            action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
+        ] : []),
       ]},
     ]), workspaces, bar),
     dockRoot,
@@ -179,7 +186,11 @@ async function boot() {
   window.addEventListener('beforeunload', () => void dock.flush());
 
   try {
-    engine = await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`));
+    const choice = platform.engine;
+    engine = choice?.kind === 'native' && platform.nativeHost
+      ? loadNativeEngine(platform.nativeHost, choice.root, canvas, (line) => console.log(`[engine] ${line}`))
+      : await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`));
+    if (choice?.kind === 'wasm' && choice.note) notify('warn', choice.note);
     docs = new Documents(engine, platform, notify);
     viewMessage.hidden = true;  // 작업 공간을 바꾸면 3D 뷰 창을 다시 만들며 이 요소를 다시 붙인다. 지우지 않고 숨긴다
     topics.emit('engine', {ready: true});

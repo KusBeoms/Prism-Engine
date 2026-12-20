@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 
+#include "change_stamp.hpp"
 #include "city_renderer.hpp"
 #include "editor_view.hpp"
 #include "image.hpp"
@@ -438,38 +439,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void prism_audio_ready(int rate) {
   if (g_app) g_app->editor.audio().set_device(true, rate);
 }
 
-// 변경 토픽(editor-app): 페이지가 프레임마다 한 번 부른다. 바뀐 것이 없으면 빈 문자열이라 JSON을 만들지 않는다.
-// 바뀌면 지금 상태를 한 번에 묶어 낸다: 씬 고침 번호, 연 씬, 씬 목록, 고른 노드, 되돌리기 위치·길이, 마지막 알림 번호, 저장 안 함.
+// 변경 토픽(editor-app): 페이지가 프레임마다 한 번 부른다. 바뀐 것이 없으면 빈 문자열이라 JSON을 만들지 않는다 (change_stamp.hpp).
 extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_changes() {
-  struct Stamp {
-    uint64_t revision = ~0ull, log = 0;
-    size_t pos = 0, size = 0;
-    std::string active, scenes;
-    std::vector<prism::editor::NodeId> selection;
-    bool dirty = false;
-    bool operator==(const Stamp&) const = default;
-  };
-  static Stamp last;
-  static std::string out;
+  static prism::viewer::ChangeStamp stamp;
   if (!g_app) return "";
-  auto& ed = g_app->editor;
-  Stamp now;
-  now.active = ed.active_scene();
-  if (auto* sc = ed.scene(now.active)) now.revision = sc->revision();
-  for (const auto& n : ed.scene_order()) now.scenes += n + '\n';
-  now.selection = ed.selection();
-  now.pos = ed.history_pos();
-  now.size = ed.history().size();
-  now.log = ed.log().empty() ? 0 : ed.log().back().seq;
-  now.dirty = ed.dirty();
-  if (now == last) return "";
-  out = "{\"revision\":" + std::to_string(now.revision) + ",\"active\":" + prism::json_quote(now.active) +
-        ",\"scenes\":" + std::to_string(ed.scene_order().size()) + ",\"selection\":[";
-  for (size_t i = 0; i < now.selection.size(); ++i) out += (i ? "," : "") + std::to_string(now.selection[i]);
-  out += "],\"history\":{\"position\":" + std::to_string(now.pos) + ",\"size\":" + std::to_string(now.size) +
-         "},\"log\":" + std::to_string(now.log) + ",\"dirty\":" + (now.dirty ? "true" : "false") + "}";
-  last = std::move(now);
-  return out.c_str();
+  return stamp.next(g_app->editor).c_str();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_app ? g_app->result.c_str() : ""; }

@@ -19,4 +19,11 @@ contextBridge.exposeInMainWorld('prismHost', {
   setTitle: (title: string) => ipcRenderer.send('window:title', title),
   mcp: {port: Number(mcpPort) || 7357, token: mcpToken.join(':')},
   mcpReachable: () => ipcRenderer.invoke('mcp:reachable'),
+  // 엔진 고르기(4단계): main이 정한 엔진. 네이티브면 호스트에 막고 묻는 길과 그림 받기
+  engineChoice: () => ipcRenderer.sendSync('engine:choice'),
+  switchEngine: (kind: 'wasm' | 'native') => ipcRenderer.send('engine:switch', kind),
+  nativeHost: {
+    sync: (op: string, ...args: unknown[]) => ipcRenderer.sendSync('host:sync', op, ...args),
+    frame: (w: number, h: number, ratio: number, dt: number, input: unknown[]) => ipcRenderer.invoke('host:frame', w, h, ratio, dt, input),
+  },
 });

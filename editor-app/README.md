@@ -16,6 +16,7 @@
 | 위 띠 한 줄(로고·메뉴·작업 공간 / 플레이 / AI 연결·명령 찾기), 아이콘(직접 그린 SVG) | `src/app/shell.ts`, `src/app/icons.ts` |
 | 3D 뷰 도구 줄(HTML): 기즈모, 축·중심, 붙이기, 고르기, 재기·요소 편집, 도시 도구, 보기 방식, 셀·치수·충돌체·평면도·고른 것만, 가기·화면 저장. 엔진은 이 줄을 숨긴다(`Viewport::html_chrome`) | `src/app/panels/viewtools.ts` |
 | WASM+WebGPU 엔진을 3D 뷰 캔버스에 띄우기(`prism_viewer --host`) | `src/app/engine.ts` |
+| 네이티브 엔진(4단계): 창 > 엔진에서 고르면 `prism_editor_host`(Vulkan, 창 없이 그림)를 띄워 같은 Engine 접점으로 붙는다. 명령은 이름 있는 관(FIFO)으로 한 줄 JSON을 막고 묻고, 3D 뷰는 그림 파일 복사(방식 B)로 받아 캔버스에 놓는다. 마우스·휠·키는 프레임마다 묶어 보낸다. 리눅스·맥만(윈도는 웹 엔진) | `src/main/host.ts`, `src/app/native-engine.ts`, `engine/apps/host/` |
 | 명령 다리와 변경 토픽(엔진이 프레임마다 한 번 묶어 보내는 `prism_changes()`) | `src/app/engine.ts`, `topics.ts` |
 | 파일 메뉴(새로·열기·저장·다른 이름으로 저장), 되돌리기·다시 하기 | `src/app/documents.ts`, `shell.ts` |
 | 켜진 에디터에 MCP 잇기: `mcp/server.mjs`의 127.0.0.1 웹소켓에 토큰 파일(`~/.prism/mcp-token`)로 붙어 엔진 명령을 도구로 내놓음. AI가 한 것도 같은 되돌리기 기록. 툴바의 연결 표시와 "읽기만"(`mcp.set`) | `src/app/mcp.ts`, `src/main/mcp-token.ts` |
