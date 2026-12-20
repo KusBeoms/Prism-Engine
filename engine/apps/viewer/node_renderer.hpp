@@ -119,9 +119,10 @@ private:
   size_t capacity_ = 0;  // 유니폼 칸 수
   std::map<std::string, Shape> shapes_;
   std::map<std::string, std::shared_ptr<const gfx::RtMesh>> rt_meshes_;  // (모양, 재질) 열쇠마다 BVH
-  struct RtThumb {  // 레이트레이싱 바탕색을 읽는 작은 그림 (선형 RGB, 64×64 이하)
+  struct RtThumb {  // 레이트레이싱 바탕색을 읽는 작은 그림 (선형 RGB와 덮임 알파, 64×64 이하)
     uint32_t w = 0, h = 0;
     std::vector<float> rgb;
+    std::vector<float> alpha;
   };
   std::map<std::string, RtThumb> rt_thumbs_;
   gfx::RtAtlas rt_atlas_;  // 광선 그림 아틀라스 (경로 추적·GI가 닿은 곳 그림 색)

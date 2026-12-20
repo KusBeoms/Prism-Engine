@@ -260,7 +260,7 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[12] = bits(pack_uv(t.uv[0]));
     o[13] = bits(pack_uv(t.uv[1]));
     o[14] = bits(pack_uv(t.uv[2]));
-    o[15] = bits(t.tile);
+    o[15] = bits(t.tile == kRtNoTile ? t.tile : t.tile | (uint32_t(t.alpha_cutoff) << 16));
   }
   mesh->lo = {mesh->nodes[0], mesh->nodes[1], mesh->nodes[2]};
   mesh->hi = {mesh->nodes[4], mesh->nodes[5], mesh->nodes[6]};
@@ -399,7 +399,7 @@ RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax,
             best.t = th;
             best.albedo = ubits(t[3]);
             best.material = ubits(t[7]);
-            best.tile = ubits(t[15]);
+            best.tile = ubits(t[15]) & 0xffffu;
             const auto a0 = unpack_uv(ubits(t[12])), a1 = unpack_uv(ubits(t[13])), a2 = unpack_uv(ubits(t[14]));
             for (size_t c = 0; c < 2; ++c) best.uv[c] = a0[c] * (1 - bu - bv) + a1[c] * bu + a2[c] * bv;
             const F3 nn = cross(F3{t[4], t[5], t[6]}, F3{t[8], t[9], t[10]});
@@ -460,19 +460,22 @@ float to_srgb(float c) {
 }
 }  // namespace
 
-uint32_t RtAtlas::add(const std::string& key, uint32_t w, uint32_t h, std::span<const float> rgb) {
+uint32_t RtAtlas::add(const std::string& key, uint32_t w, uint32_t h, std::span<const float> rgb,
+                      std::span<const float> alpha) {
   if (auto it = keys_.find(key); it != keys_.end()) return it->second;
   if (!w || !h || rgb.size() < size_t(w) * h * 3) return kRtNoTile;
+  const bool has_alpha = alpha.size() >= size_t(w) * h;
   const uint32_t tile = uint32_t(keys_.size());
   if (tile >= kPerRow * kPerRow) return kRtNoTile;
   if (levels_.empty())
     for (uint32_t l = 0; l < kLevels; ++l) levels_.emplace_back(size_t(kSize >> l) * (kSize >> l) * 4, uint8_t(0));
   // 칸 크기로 (가장 가까운 화소, 그림이 작으면 되풀이) 선형 값을 모으고 단마다 상자 평균
-  std::vector<float> cur(size_t(kTile) * kTile * 3);
+  std::vector<float> cur(size_t(kTile) * kTile * 3), cov(size_t(kTile) * kTile, 1.0f);
   for (uint32_t y = 0; y < kTile; ++y)
     for (uint32_t x = 0; x < kTile; ++x) {
       const uint32_t sx = std::min(w - 1, x * w / kTile), sy = std::min(h - 1, y * h / kTile);
       for (size_t c = 0; c < 3; ++c) cur[(size_t(y) * kTile + x) * 3 + c] = rgb[(size_t(sy) * w + sx) * 3 + c];
+      if (has_alpha) cov[size_t(y) * kTile + x] = std::clamp(alpha[size_t(sy) * w + sx], 0.0f, 1.0f);
     }
   const uint32_t tx = tile % kPerRow, ty = tile / kPerRow;
   for (uint32_t l = 0, n = kTile; l < kLevels; ++l, n /= 2) {
@@ -482,9 +485,15 @@ uint32_t RtAtlas::add(const std::string& key, uint32_t w, uint32_t h, std::span<
       for (uint32_t x = 0; x < n; ++x) {
         uint8_t* o = &lv[((size_t(ty) * n + y) * row + size_t(tx) * n + x) * 4];
         for (size_t c = 0; c < 3; ++c) o[c] = uint8_t(std::lround(to_srgb(cur[(size_t(y) * n + x) * 3 + c]) * 255.0f));
-        o[3] = 255;
+        o[3] = uint8_t(std::lround(cov[size_t(y) * n + x] * 255.0f));
       }
     if (n > 1) {
+      std::vector<float> nc(size_t(n / 2) * (n / 2));
+      for (uint32_t y = 0; y < n / 2; ++y)
+        for (uint32_t x = 0; x < n / 2; ++x)
+          nc[size_t(y) * (n / 2) + x] = 0.25f * (cov[size_t(2 * y) * n + 2 * x] + cov[size_t(2 * y) * n + 2 * x + 1] +
+                                                 cov[size_t(2 * y + 1) * n + 2 * x] + cov[size_t(2 * y + 1) * n + 2 * x + 1]);
+      cov.swap(nc);
       std::vector<float> next(size_t(n / 2) * (n / 2) * 3);
       for (uint32_t y = 0; y < n / 2; ++y)
         for (uint32_t x = 0; x < n / 2; ++x)

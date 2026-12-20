@@ -9,7 +9,7 @@
 //   nodes  (binding 9):  마디 하나 = vec4 둘. [lo.xyz, a] [hi.xyz, count]
 //                        count = 0이면 속 마디, 자식은 a와 a+1. count > 0이면 잎, 삼각형 a..a+count-1.
 //   tris   (binding 10): 삼각형 하나 = vec4 넷. [v0.xyz, 바탕색 RGBA8(선형)] [e1.xyz, 재질 RGBA8(거칠기, 금속도)] [e2.xyz, 0]
-//                        [uv0, uv1, uv2 (pack2x16float), 그림 아틀라스 칸 (0xffff 없음)]
+//                        [uv0, uv1, uv2 (pack2x16float), 그림 아틀라스 칸 (아래 16비트, 0xffff 없음) | 오려 내기 문턱·255 << 16]
 //   top    (binding 11): [위층 마디 수, 인스턴스 수, 인스턴스 시작(vec4 번호), 0]
 //                        위층 마디(vec4 둘씩, 1번부터, 잎의 a는 인스턴스 번호)
 //                        인스턴스 하나 = vec4 넷: 월드→물체 3×4 행 셋, [아래층 뿌리 마디 번호, 0, 0, 0]
@@ -34,16 +34,19 @@ struct RtTriangle {
   uint32_t material = 0x0000cc00u;  // r 금속도·255, g 거칠기·255 (기본 거칠기 0.8)
   std::array<float, 2> uv[3]{};     // 그림 좌표 (재질 되풀이를 곱한 값)
   uint32_t tile = kRtNoTile;        // RtAtlas 칸
+  uint8_t alpha_cutoff = 0;         // 오려 내기 문턱·255 (0 끔). 칸 알파가 이보다 작은 곳은 광선이 지나간다 (GPU만)
 };
 
-// 광선 그림 아틀라스: 바탕색 그림마다 64×64 칸 하나 (2048×2048에 1024칸, sRGB 8비트).
+// 광선 그림 아틀라스: 바탕색 그림마다 64×64 칸 하나 (2048×2048에 1024칸, sRGB 8비트, 알파는 덮임).
 // 밉 7단(64 → 1)을 선형으로 평균해 두어 6단의 한 화소가 칸 평균이다. 경로 추적·픽셀 GI·프로브 광선이
 // 닿은 곳의 그림 색을 읽고(raytrace.wgsl), 칸 평균으로 나눠 바탕색(평균을 곱한 값)에 곱한다.
 class RtAtlas {
 public:
   static constexpr uint32_t kTile = 64, kSize = 2048, kPerRow = kSize / kTile, kLevels = 7;
-  // 선형 RGB w×h 그림(w·h ≥ 1)을 칸에 넣는다. 같은 key면 같은 칸. 가득 찼으면 kRtNoTile
-  uint32_t add(const std::string& key, uint32_t w, uint32_t h, std::span<const float> rgb);
+  // 선형 RGB w×h 그림(w·h ≥ 1)을 칸에 넣는다. alpha(w·h개, 0..1)가 있으면 칸 알파로 (오려 내기), 없으면 1.
+  // 같은 key면 같은 칸. 가득 찼으면 kRtNoTile
+  uint32_t add(const std::string& key, uint32_t w, uint32_t h, std::span<const float> rgb,
+               std::span<const float> alpha = {});
   // 칸의 선형 평균 색
   std::array<float, 3> average(uint32_t tile) const;
   uint64_t version() const { return version_; }
