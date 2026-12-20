@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 301개.
+// 엔진 API 2, 명령 307개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -1910,6 +1910,156 @@ export interface PrismCommands {
       cells?: boolean;
     };
     result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 불 끄기
+   *
+   * 불 영역(ids, 없으면 씬의 모두)의 타는 칸을 모두 끈다 (다 탄 칸은 그대로)
+   *
+   * MCP 도구 `fire_extinguish` · 묶음 fire
+   */
+  "fire.extinguish": {
+    args: {
+      ids?: number[];
+    };
+    result: {
+      extinguished?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 불 붙이기
+   *
+   * 불 영역(ids, 없으면 고른 것)에 불을 붙인다. position(에디터 좌표)을 주면 그 칸, 아니면 가운데 칸. 씬에 남지 않는다
+   *
+   * MCP 도구 `fire_ignite` · 묶음 fire
+   */
+  "fire.ignite": {
+    args: {
+      ids?: number[];
+      /** 자리 — 3개 */
+      position?: [number, number, number];
+    };
+    result: {
+      ignited?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 불·폭발·자국 지우기
+   *
+   * 폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다
+   *
+   * MCP 도구 `fx_clear` · 묶음 fx
+   */
+  "fx.clear": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 자국 찍기
+   *
+   * 자리(position)에 GPU 자국 하나를 찍는다. normal 쪽 면에 붙는다 (자국 상자 안 장면 면에 칠해진다). kind는 scorch 그을음, soot 검댕, wet 젖은 자국, crack 금, leaves 낙엽, paint 물감. lifetime초 뒤 사라지고(0이면 fx.clear까지), 2048개가 넘으면 오래된 것부터 버린다
+   *
+   * MCP 도구 `fx_decal` · 묶음 fx
+   */
+  "fx.decal": {
+    args: {
+      /** 돌림 (도) — -360~360, 기본 0 */
+      angle?: number;
+      /** 종류 — 기본 "scorch" */
+      kind?: "scorch" | "soot" | "wet" | "crack" | "leaves" | "paint";
+      /** 수명 (초, 0이면 지울 때까지) — 0~86400, 기본 120 */
+      lifetime?: number;
+      /** 붙는 면의 법선 — 3개, 기본 [0,1,0] */
+      normal?: [number, number, number];
+      /** 자리 — 3개 */
+      position: [number, number, number];
+      /** 크기 (m) — 0.05~50, 기본 1 */
+      size?: number;
+    };
+    result: {
+      /** 지금 자국 수 */
+      count?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 폭발
+   *
+   * 자리(position, 에디터 좌표)에서 폭발한다: 불덩이·연기·불꽃 입자, 번쩍이는 빛, 그을음 자국(scorch), 화면 흔들림, 열 아지랑이. ignite가 참이면 둘레(크기 × 1.5) 불 영역 칸에 불이 붙는다. size는 불덩이 반지름 어림(m). 씬에 남지 않고 되돌리기 기록에도 남지 않는다
+   *
+   * MCP 도구 `fx_explode` · 묶음 fx
+   */
+  "fx.explode": {
+    args: {
+      /** 둘레 불 영역에 불 붙이기 — 기본 true */
+      ignite?: boolean;
+      /** 자리 — 3개 */
+      position: [number, number, number];
+      /** 그을음 자국 — 기본 true */
+      scorch?: boolean;
+      /** 크기 (m) — 0.5~50, 기본 4 */
+      size?: number;
+    };
+    result: {
+      /** 불이 붙은 칸 수 */
+      ignited?: number;
+      serial?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 불·폭발·자국 정보
+   *
+   * 지금 폭발(자리·크기·지난 시간), 자국 수(종류별), 불 영역(칸 수, 타는 칸, 다 탄 칸)
+   *
+   * MCP 도구 `fx_info` · 묶음 fx · 읽기만
+   */
+  "fx.info": {
+    args: Record<string, never>;
+    result: {
+      decals: {
+        by_kind?: Record<string, unknown>;
+        count?: number;
+        [key: string]: unknown;
+      };
+      /** 지난 3D 뷰 프레임에 그린 것 */
+      drawn?: {
+        decals?: number;
+        heat_haze?: boolean;
+        [key: string]: unknown;
+      };
+      explosions: {
+        age?: number;
+        position?: number[];
+        serial?: number;
+        size?: number;
+        [key: string]: unknown;
+      }[];
+      fires: {
+        burning?: number;
+        burnt?: number;
+        cells?: number;
+        grid?: number[];
+        id?: number;
+        name?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3888,6 +4038,10 @@ export interface PrismCommands {
       bloom?: number;
       /** 블룸 퍼짐 — 0~2 */
       bloom_radius?: number;
+      /** 가까운 폭발에 화면 흔들림 */
+      camera_shake?: boolean;
+      /** 색수차 (가장자리 색 번짐) — 0~1 */
+      chromatic_aberration?: number;
       /** 구름 양 (0 맑음, 1 흐림) — 0~1 */
       cloud_cover?: number;
       /** 구름 짙기 — 0~1 */
@@ -3958,6 +4112,14 @@ export interface PrismCommands {
       grade_temperature?: number;
       /** 색 곱하기 — 3개 */
       grade_tint?: [number, number, number];
+      /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
+      heat_haze?: number;
+      /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
+      lens_dirt?: number;
+      /** 렌즈 플레어 (해) — 0~2 */
+      lens_flare?: number;
+      /** 렌즈에 빗방울 (비가 올 때) */
+      lens_rain?: boolean;
       /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
       light_pollution?: number;
       /** 은하수 세기 — 0~2 */
@@ -4151,7 +4313,7 @@ export interface PrismCommands {
       /** 만든 뒤 고르기 — 기본 true */
       select?: boolean;
       /** 종류 — 기본 "box" */
-      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water";
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water" | "fire";
     };
     result: unknown;
     argsRequired: false;

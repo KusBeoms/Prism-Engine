@@ -4219,6 +4219,364 @@
       "tool": "file_status"
     },
     {
+      "description": "불 영역(ids, 없으면 씬의 모두)의 타는 칸을 모두 끈다 (다 탄 칸은 그대로)",
+      "group": "fire",
+      "history": false,
+      "human_only": false,
+      "name": "fire.extinguish",
+      "plugin": "prism.fx",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "title": "불 끄기",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-group": "fire",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "extinguished": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "불 끄기",
+      "tool": "fire_extinguish"
+    },
+    {
+      "description": "불 영역(ids, 없으면 고른 것)에 불을 붙인다. position(에디터 좌표)을 주면 그 칸, 아니면 가운데 칸. 씬에 남지 않는다",
+      "group": "fire",
+      "history": false,
+      "human_only": false,
+      "name": "fire.ignite",
+      "plugin": "prism.fx",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "position": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리",
+            "type": "array"
+          }
+        },
+        "title": "불 붙이기",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-group": "fire",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "ignited": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "불 붙이기",
+      "tool": "fire_ignite"
+    },
+    {
+      "description": "폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다",
+      "group": "fx",
+      "history": false,
+      "human_only": false,
+      "name": "fx.clear",
+      "plugin": "prism.fx",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "불·폭발·자국 지우기",
+        "type": "object",
+        "x-group": "fx",
+        "x-history": false
+      },
+      "title": "불·폭발·자국 지우기",
+      "tool": "fx_clear"
+    },
+    {
+      "description": "자리(position)에 GPU 자국 하나를 찍는다. normal 쪽 면에 붙는다 (자국 상자 안 장면 면에 칠해진다). kind는 scorch 그을음, soot 검댕, wet 젖은 자국, crack 금, leaves 낙엽, paint 물감. lifetime초 뒤 사라지고(0이면 fx.clear까지), 2048개가 넘으면 오래된 것부터 버린다",
+      "group": "fx",
+      "history": false,
+      "human_only": false,
+      "name": "fx.decal",
+      "plugin": "prism.fx",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "angle": {
+            "default": 0,
+            "maximum": 360,
+            "minimum": -360,
+            "title": "돌림 (도)",
+            "type": "number"
+          },
+          "kind": {
+            "default": "scorch",
+            "enum": [
+              "scorch",
+              "soot",
+              "wet",
+              "crack",
+              "leaves",
+              "paint"
+            ],
+            "title": "종류",
+            "type": "string"
+          },
+          "lifetime": {
+            "default": 120,
+            "maximum": 86400,
+            "minimum": 0,
+            "title": "수명 (초, 0이면 지울 때까지)",
+            "type": "number"
+          },
+          "normal": {
+            "default": [
+              0,
+              1,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "붙는 면의 법선",
+            "type": "array"
+          },
+          "position": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리",
+            "type": "array"
+          },
+          "size": {
+            "default": 1,
+            "maximum": 50,
+            "minimum": 0.05,
+            "title": "크기 (m)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "자국 찍기",
+        "type": "object",
+        "x-group": "fx",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "count": {
+              "description": "지금 자국 수",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "자국 찍기",
+      "tool": "fx_decal"
+    },
+    {
+      "description": "자리(position, 에디터 좌표)에서 폭발한다: 불덩이·연기·불꽃 입자, 번쩍이는 빛, 그을음 자국(scorch), 화면 흔들림, 열 아지랑이. ignite가 참이면 둘레(크기 × 1.5) 불 영역 칸에 불이 붙는다. size는 불덩이 반지름 어림(m). 씬에 남지 않고 되돌리기 기록에도 남지 않는다",
+      "group": "fx",
+      "history": false,
+      "human_only": false,
+      "name": "fx.explode",
+      "plugin": "prism.fx",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ignite": {
+            "default": true,
+            "title": "둘레 불 영역에 불 붙이기",
+            "type": "boolean"
+          },
+          "position": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리",
+            "type": "array"
+          },
+          "scorch": {
+            "default": true,
+            "title": "그을음 자국",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 4,
+            "maximum": 50,
+            "minimum": 0.5,
+            "title": "크기 (m)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "폭발",
+        "type": "object",
+        "x-group": "fx",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "ignited": {
+              "description": "불이 붙은 칸 수",
+              "type": "integer"
+            },
+            "serial": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "폭발",
+      "tool": "fx_explode"
+    },
+    {
+      "description": "지금 폭발(자리·크기·지난 시간), 자국 수(종류별), 불 영역(칸 수, 타는 칸, 다 탄 칸)",
+      "group": "fx",
+      "history": true,
+      "human_only": false,
+      "name": "fx.info",
+      "plugin": "prism.fx",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "불·폭발·자국 정보",
+        "type": "object",
+        "x-group": "fx",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "decals": {
+              "properties": {
+                "by_kind": {
+                  "type": "object"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "drawn": {
+              "description": "지난 3D 뷰 프레임에 그린 것",
+              "properties": {
+                "decals": {
+                  "type": "integer"
+                },
+                "heat_haze": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "explosions": {
+              "items": {
+                "properties": {
+                  "age": {
+                    "type": "number"
+                  },
+                  "position": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "serial": {
+                    "type": "integer"
+                  },
+                  "size": {
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "fires": {
+              "items": {
+                "properties": {
+                  "burning": {
+                    "type": "integer"
+                  },
+                  "burnt": {
+                    "type": "integer"
+                  },
+                  "cells": {
+                    "type": "integer"
+                  },
+                  "grid": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "id": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "explosions",
+            "decals",
+            "fires"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "불·폭발·자국 정보",
+      "tool": "fx_info"
+    },
+    {
       "description": "명령 하나의 도움말: 제목, 설명, 단축키, 인자 표 (에디터 도움말과 MCP 도구 설명이 같은 글)",
       "group": "help",
       "history": true,
@@ -8372,6 +8730,16 @@
             "title": "블룸 퍼짐",
             "type": "number"
           },
+          "camera_shake": {
+            "title": "가까운 폭발에 화면 흔들림",
+            "type": "boolean"
+          },
+          "chromatic_aberration": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "색수차 (가장자리 색 번짐)",
+            "type": "number"
+          },
           "cloud_cover": {
             "maximum": 1,
             "minimum": 0,
@@ -8594,6 +8962,28 @@
             "title": "색 곱하기",
             "type": "array",
             "x-widget": "color"
+          },
+          "heat_haze": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)",
+            "type": "number"
+          },
+          "lens_dirt": {
+            "maximum": 2,
+            "minimum": 0,
+            "title": "렌즈 먼지 (밝은 빛에 뜬다)",
+            "type": "number"
+          },
+          "lens_flare": {
+            "maximum": 2,
+            "minimum": 0,
+            "title": "렌즈 플레어 (해)",
+            "type": "number"
+          },
+          "lens_rain": {
+            "title": "렌즈에 빗방울 (비가 올 때)",
+            "type": "boolean"
           },
           "light_pollution": {
             "maximum": 1,
@@ -9113,7 +9503,8 @@
               "probe_volume",
               "weather_zone",
               "particle_emitter",
-              "water"
+              "water",
+              "fire"
             ],
             "title": "종류",
             "type": "string"

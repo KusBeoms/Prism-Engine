@@ -161,6 +161,73 @@ void EditorUi::draw_environment() {
       help_marker(tr("파도는 바람(위 바람 칸)을 따른다. 값은 인스펙터의 물 칸, 그리기 켜고 끄기는 그리기 설정의 물 묶음에서 바꾼다"));
     }
   }
+  if (ImGui::CollapsingHeader(tr("불·폭발·자국"))) {
+    // 불·폭발·자국 (자연현상 9단계): 3D 커서 자리에서 폭발·자국, 불 영역에 불 붙이기·끄기
+    const Json info = ed_.run("fx.info", Json::object());
+    if (info.is_obj()) {
+      std::snprintf(line, sizeof(line), "%s %d · %s %d", tr("폭발"), int(info["explosions"].size()), tr("자국"),
+                    int(info["decals"].num("count", 0)));
+      ImGui::TextColored(kDim, "%s", line);
+      const Json cur = ed_.run("cursor.get", Json::object());
+      static float size = 4;
+      ImGui::SetNextItemWidth(120);
+      ImGui::SliderFloat(tr("폭발 크기 (m)"), &size, 0.5f, 20.0f, "%.1f");
+      if (ImGui::SmallButton(tr("3D 커서에서 폭발"))) {
+        Json a = Json::object();
+        a.set("position", cur["position"]);
+        a.set("size", double(size));
+        run("fx.explode", a);
+      }
+      static int kind = 0;
+      static const char* kKinds[] = {"scorch", "soot", "wet", "crack", "leaves", "paint"};
+      static const char* kKindLabels[] = {"그을음", "검댕", "젖은 자국", "금", "낙엽", "물감"};
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(100);
+      if (ImGui::BeginCombo("##decal_kind", tr(kKindLabels[kind]))) {
+        for (int i = 0; i < 6; ++i)
+          if (ImGui::Selectable(tr(kKindLabels[i]), i == kind)) kind = i;
+        ImGui::EndCombo();
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("3D 커서에 자국"))) {
+        Json a = Json::object();
+        a.set("position", cur["position"]);
+        a.set("kind", kKinds[kind]);
+        a.set("size", 2);
+        run("fx.decal", a);
+      }
+      for (const Json& f : items(info["fires"])) {
+        const std::string id = std::to_string(int(f.num("id", 0)));
+        ImGui::PushID(id.c_str());
+        std::snprintf(line, sizeof(line), "%s · %s %d / %d · %s %d", f.str("name").c_str(), tr("타는 칸"), int(f.num("burning", 0)),
+                      int(f.num("cells", 0)), tr("다 탄 칸"), int(f.num("burnt", 0)));
+        ImGui::TextUnformatted(line);
+        ImGui::SameLine();
+        Json ids = Json::array();
+        ids.push(f.num("id", 0));
+        if (ImGui::SmallButton(tr("불 붙이기"))) {
+          Json a = Json::object();
+          a.set("ids", ids);
+          run("fire.ignite", a);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("불 끄기"))) {
+          Json a = Json::object();
+          a.set("ids", ids);
+          run("fire.extinguish", a);
+        }
+        ImGui::PopID();
+      }
+      if (ImGui::SmallButton(tr("불 영역 만들기"))) {
+        Json a = Json::object();
+        a.set("shape", "fire");
+        run("scene.create", a);
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("모두 지우기"))) run("fx.clear", Json::object());
+      help_marker(tr("불은 바람을 따라 번지고 비에 꺼진다. 불 영역 값은 인스펙터의 불 칸, 렌즈·열 아지랑이·흔들림은 그리기 설정의 색 보정·렌즈 묶음에서 바꾼다"));
+    }
+  }
 }
 
 }  // namespace prism::ui

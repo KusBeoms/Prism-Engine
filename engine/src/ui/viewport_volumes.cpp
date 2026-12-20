@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 
+#include "prism/editor/fx.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/particles.hpp"
 #include "prism/editor/post_volumes.hpp"
@@ -27,6 +28,8 @@ constexpr ImU32 kEmitter = IM_COL32(255, 160, 70, 150);
 constexpr ImU32 kEmitterSel = IM_COL32(255, 190, 110, 255);
 constexpr ImU32 kWater = IM_COL32(80, 170, 255, 150);
 constexpr ImU32 kWaterSel = IM_COL32(130, 200, 255, 255);
+constexpr ImU32 kFire = IM_COL32(255, 90, 60, 150);
+constexpr ImU32 kFireSel = IM_COL32(255, 130, 100, 255);
 constexpr int kProbeMarksMax = 1024;  // 이보다 많으면 프로브 자리 십자는 안 그린다
 
 }  // namespace
@@ -113,6 +116,25 @@ void Viewport::volume_draw(ImDrawList* dl) {
     }
     draw_box_lines(dl, b.world, {0.5, 0.005, 0.5}, col, on ? 2.0f : 1.2f);
     if (b.params.flow_speed > 0) draw_line(dl, b.world.t, b.world.point({0, 0, -0.45}), col, on ? 2.0f : 1.2f);
+  }
+  // 불 영역 (자연현상 9단계): 판 테두리, 고르면 타는 칸을 작은 네모로
+  for (const editor::FireArea& a : editor::fire_areas(ed_.scene())) {
+    if (!node_visible(a.id)) continue;
+    const bool on = std::find(sel.begin(), sel.end(), a.id) != sel.end();
+    draw_box_lines(dl, a.world, {0.5, 0.005, 0.5}, on ? kFireSel : kFire, on ? 2.0f : 1.2f);
+    if (!on) continue;
+    auto it = ed_.fx.fires.find(a.id);
+    if (it == ed_.fx.fires.end()) continue;
+    const gfx::FireGrid& g = it->second.grid;
+    int drawn = 0;
+    for (int z = 0; z < g.nz() && drawn < 512; ++z)
+      for (int x = 0; x < g.nx() && drawn < 512; ++x)
+        if (g.state(x, z) == gfx::FireGrid::kBurning) {
+          xf::Affine c;
+          c.t = editor::fire_cell_center(a, x, z);
+          draw_box_lines(dl, c, {a.cell_size * 0.3, 0.01, a.cell_size * 0.3}, IM_COL32(255, 200, 60, 230), 1.0f);
+          ++drawn;
+        }
   }
   // 프로브 볼륨 (186): 범위 상자, 고르면 프로브 자리
   const std::vector<editor::ProbeVolume> probes = editor::probe_volumes(ed_.scene());

@@ -33,6 +33,7 @@
 
 #include "prism/editor/audio.hpp"
 #include "prism/editor/audio_space.hpp"
+#include "prism/editor/fx.hpp"
 #include "prism/editor/nav.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
@@ -191,6 +192,8 @@ public:
     uint32_t burst = 0;
   };
   std::map<NodeId, ParticleRuntime> particle_runtime;
+  // 불·폭발·자국 (자연현상 9단계, 저장 안 함): fx.*·fire.* 명령이 적고 environment_tick이 진행하며 앱이 그린다
+  FxRuntime fx;
   DVec3 view_eye{0, 10, 10};
   DVec3 view_right{1, 0, 0};  // 소리 좌우 (듣는 자리의 오른쪽)
   DVec3 view_forward{0, 0, -1};  // 소리 앞뒤 (머리 전달 함수가 앞·뒤·위·아래를 가른다)
@@ -291,6 +294,9 @@ public:
     int water_bodies = 0;
     uint64_t water_vertices = 0;
     bool underwater = false;
+    // 불·폭발·자국 (자연현상 9단계): 그린 자국 수, 열 아지랑이를 그렸는지
+    int fx_decals = 0;
+    bool heat_haze = false;
     uint64_t probe_bakes = 0;
     double probe_bake_ms = 0;
     // 레이트레이싱 (C6): 켰는지, BVH에 든 삼각형·인스턴스·메시, GPU 바이트, 위층 짓기 시간, 경로 추적 표본 수
@@ -338,6 +344,8 @@ public:
   const EnvironmentRuntime& environment();
   // 앱이 매 프레임 부른다: 시간이 흐르면(running) 장면 시각을 넘기고, 날씨 바뀜과 쌓이는 값을 dt만큼 진행한다
   void environment_tick(double dt);
+  // 불 번짐을 dt초 걷고 끝난 폭발·자국을 버린다 (environment_tick이 부른다, editor_fx_commands.cpp)
+  void fx_tick(double dt);
   // 점 p(에디터 좌표)의 날씨: 전체 날씨 위에 날씨 구역(weather_zone 컴포넌트)을 섞는다
   gfx::WeatherState weather_at(DVec3 p);
   // 그리기가 쓰는 값: 그리기 설정에 시간대(해 자리·가로등)와 view_eye의 날씨(구름·안개·해 세기)를 덮는다

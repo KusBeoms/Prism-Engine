@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 301개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 307개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1185,6 +1185,99 @@ MCP 도구 `file_status` · 읽기만
 |---|---|---|---|
 | `cells` | boolean |  | 지금 씬의 셀마다 상태, 기본 false |
 
+## fire
+
+### `fire.extinguish` — 불 끄기
+
+MCP 도구 `fire_extinguish` · 기록 안 남김
+
+불 영역(ids, 없으면 씬의 모두)의 타는 칸을 모두 끈다 (다 탄 칸은 그대로)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | integer[] |  |  |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `extinguished` | integer |  |
+
+### `fire.ignite` — 불 붙이기
+
+MCP 도구 `fire_ignite` · 기록 안 남김
+
+불 영역(ids, 없으면 고른 것)에 불을 붙인다. position(에디터 좌표)을 주면 그 칸, 아니면 가운데 칸. 씬에 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | integer[] |  |  |
+| `position` | number[] |  | 자리, 3개 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ignited` | integer |  |
+
+## fx
+
+### `fx.clear` — 불·폭발·자국 지우기
+
+MCP 도구 `fx_clear` · 기록 안 남김
+
+폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다
+
+인자 없음.
+
+### `fx.decal` — 자국 찍기
+
+MCP 도구 `fx_decal` · 기록 안 남김
+
+자리(position)에 GPU 자국 하나를 찍는다. normal 쪽 면에 붙는다 (자국 상자 안 장면 면에 칠해진다). kind는 scorch 그을음, soot 검댕, wet 젖은 자국, crack 금, leaves 낙엽, paint 물감. lifetime초 뒤 사라지고(0이면 fx.clear까지), 2048개가 넘으면 오래된 것부터 버린다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `angle` | number |  | 돌림 (도), -360~360, 기본 0 |
+| `kind` | `"scorch"` \\| `"soot"` \\| `"wet"` \\| `"crack"` \\| `"leaves"` \\| `"paint"` |  | 종류, 기본 "scorch" |
+| `lifetime` | number |  | 수명 (초, 0이면 지울 때까지), 0~86400, 기본 120 |
+| `normal` | number[] |  | 붙는 면의 법선, 3개, 기본 [0,1,0] |
+| `position` | number[] | 예 | 자리, 3개 |
+| `size` | number |  | 크기 (m), 0.05~50, 기본 1 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `count` | integer | 지금 자국 수 |
+
+### `fx.explode` — 폭발
+
+MCP 도구 `fx_explode` · 기록 안 남김
+
+자리(position, 에디터 좌표)에서 폭발한다: 불덩이·연기·불꽃 입자, 번쩍이는 빛, 그을음 자국(scorch), 화면 흔들림, 열 아지랑이. ignite가 참이면 둘레(크기 × 1.5) 불 영역 칸에 불이 붙는다. size는 불덩이 반지름 어림(m). 씬에 남지 않고 되돌리기 기록에도 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ignite` | boolean |  | 둘레 불 영역에 불 붙이기, 기본 true |
+| `position` | number[] | 예 | 자리, 3개 |
+| `scorch` | boolean |  | 그을음 자국, 기본 true |
+| `size` | number |  | 크기 (m), 0.5~50, 기본 4 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ignited` | integer | 불이 붙은 칸 수 |
+| `serial` | integer |  |
+
+### `fx.info` — 불·폭발·자국 정보
+
+MCP 도구 `fx_info` · 읽기만
+
+지금 폭발(자리·크기·지난 시간), 자국 수(종류별), 불 영역(칸 수, 타는 칸, 다 탄 칸)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `decals` | object |  |
+| `drawn` | object | 지난 3D 뷰 프레임에 그린 것 |
+| `explosions` | object[] |  |
+| `fires` | object[] |  |
+
 ## help
 
 ### `help.command` — 명령 도움말
@@ -2214,6 +2307,8 @@ MCP 도구 `render_settings`
 | `auto_min_ev` | number |  | 자동 노출 범위: 가장 어둡게(EV), -16~16 |
 | `bloom` | number |  | 블룸 세기 (0이면 끔), 0~1 |
 | `bloom_radius` | number |  | 블룸 퍼짐, 0~2 |
+| `camera_shake` | boolean |  | 가까운 폭발에 화면 흔들림 |
+| `chromatic_aberration` | number |  | 색수차 (가장자리 색 번짐), 0~1 |
 | `cloud_cover` | number |  | 구름 양 (0 맑음, 1 흐림), 0~1 |
 | `cloud_density` | number |  | 구름 짙기, 0~1 |
 | `cloud_detail` | number |  | 구름 가장자리 침식, 0~1 |
@@ -2249,6 +2344,10 @@ MCP 도구 `render_settings`
 | `grade_saturation` | number |  | 채도 (0 흑백, 1 그대로), 0~2 |
 | `grade_temperature` | number |  | 색온도 (−1 차갑게, 1 따뜻하게), -1~1 |
 | `grade_tint` | number[] |  | 색 곱하기, 3개 |
+| `heat_haze` | number |  | 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로), 0~1 |
+| `lens_dirt` | number |  | 렌즈 먼지 (밝은 빛에 뜬다), 0~2 |
+| `lens_flare` | number |  | 렌즈 플레어 (해), 0~2 |
+| `lens_rain` | boolean |  | 렌즈에 빗방울 (비가 올 때) |
 | `light_pollution` | number |  | 빛 공해 (도시 불빛에 흐린 별부터 사라진다), 0~1 |
 | `milky_way` | number |  | 은하수 세기, 0~2 |
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
@@ -2356,7 +2455,7 @@ MCP 도구 `scene_create`
 | `parent` | integer |  | 부모 id(0이면 맨 위), 0~ |
 | `position` | number[] |  | 위치, 3개 |
 | `select` | boolean |  | 만든 뒤 고르기, 기본 true |
-| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` \\| `"water"` |  | 종류, 기본 "box" |
+| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` \\| `"water"` \\| `"fire"` |  | 종류, 기본 "box" |
 
 ### `scene.delete` — 지우기
 

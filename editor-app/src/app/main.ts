@@ -139,6 +139,7 @@ async function boot() {
         {label: '날씨 구역', action: create('weather_zone', '날씨 구역'), enabled: ready},
         {label: '입자 방출기', action: create('particle_emitter', '입자 방출기'), enabled: ready},
         {label: '물', action: create('water', '물'), enabled: ready},
+        {label: '불 영역', action: create('fire', '불 영역'), enabled: ready},
         // 서 있는 판 거울: 노드 +Y가 비추는 쪽이라 X로 90도 세운다 (자연현상 4R)
         {label: '거울', action: cmd('scene.create', {name: '거울', shape: 'plane', components: {
           transform: {rotation: [90, 0, 0], scale: [2, 1, 3]}, mesh: {shape: 'plane', mirror: true}}}), enabled: ready},

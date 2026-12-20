@@ -173,6 +173,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "precip") return precip_.set_shader(device, shader, error);
   if (name == "water") return water_.set_shader(device, shader, error);
   if (name == "night_sky") return night_.set_shader(device, shader, error);
+  if (name == "fx") return fx_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -220,7 +221,7 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
       !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
       !clouds_.init(device, error) || !precip_.init(device, error) || !water_.init(device, error) ||
-      !night_.init(device, error))
+      !night_.init(device, error) || !fx_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -339,6 +340,7 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   precip_.shutdown(device);
   water_.shutdown(device);
   night_.shutdown(device);
+  fx_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -1037,7 +1039,9 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   }
   const bool keep_scene = refl_ok && s.ssr && s.ssr_steps > 0;
   const bool water_on = !path && pbr && s.water && !in.water.bodies.empty() && in.mode == 0 && !in.camera.ortho;
-  if (keep_scene || water_on) {
+  const bool decals_on = !path && pbr && !in.fx.decals.empty() && in.mode == 0;
+  const bool haze_on = !path && pbr && FxRenderer::haze_wanted(in.fx) && in.mode == 0 && !in.camera.ortho;
+  if (keep_scene || water_on || decals_on || haze_on) {
     PostUniforms pu;
     pu.rect = rect_full(w, h);
     copy_slot = slot(pu);
@@ -1143,6 +1147,32 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pu.rect = fxaa ? rect_full(w, h) : out_rect;
     pu.grade = {float(s.grade_saturation), float(s.grade_contrast), float(s.grade_temperature), float(s.vignette)};
     pu.tint = {float(s.grade_tint[0]), float(s.grade_tint[1]), float(s.grade_tint[2]), 0};
+    // 렌즈 (자연현상 9단계): 합치기는 투영을 안 쓰므로 inv_view_proj 칸에 싣는다 (shaders/post.wgsl의 Post 주석)
+    pu.inv_view_proj = Mat4{};
+    for (float& v : pu.inv_view_proj.m) v = 0;
+    if (pbr && in.mode == 0) {
+      const bool lens = !in.camera.ortho;
+      // 해 화면 자리: 카메라 상대 방향 (w = 0)을 투영한다
+      const float dx = float(light_dir_[0]), dy = float(light_dir_[1]), dz = float(light_dir_[2]);
+      float clip[4];
+      for (int r = 0; r < 4; ++r)
+        clip[r] = view_proj.at(r, 0) * dx + view_proj.at(r, 1) * dy + view_proj.at(r, 2) * dz;
+      const double sun_lum = 0.2126 * direct_[0] + 0.7152 * direct_[1] + 0.0722 * direct_[2];
+      if (lens && clip[3] > 1e-4 && sun_lum > 1e-6 && s.lens_flare > 0) {
+        const float sx = clip[0] / clip[3], sy = clip[1] / clip[3];
+        pu.inv_view_proj.m[0] = sx * 0.5f + 0.5f;
+        pu.inv_view_proj.m[1] = 0.5f - sy * 0.5f;
+        pu.inv_view_proj.m[2] = (std::abs(sx) < 1.3f && std::abs(sy) < 1.3f) ? 1.0f : 0.0f;
+        pu.inv_view_proj.m[3] = float(std::clamp(s.lens_flare, 0.0, 2.0) * cloud_dim_);
+      }
+      for (int c = 0; c < 3; ++c) pu.inv_view_proj.m[4 + c] = sun_lum > 1e-6 ? float(direct_[size_t(c)] / sun_lum) : 1.0f;
+      pu.inv_view_proj.m[7] = lens ? float(std::clamp(s.lens_dirt, 0.0, 2.0)) : 0.0f;
+      pu.inv_view_proj.m[8] = lens ? float(std::clamp(s.chromatic_aberration, 0.0, 1.0)) : 0.0f;
+      const bool raining = s.lens_rain && s.precip_kind != 2 && s.rain > 0.01;  // 눈은 렌즈에 맺히지 않는다
+      pu.inv_view_proj.m[9] = lens && raining ? float(std::clamp(s.rain * 0.3, 0.0, 0.3)) : 0.0f;
+      pu.inv_view_proj.m[10] = float(std::fmod(precip_time_, 3600.0));
+      pu.inv_view_proj.m[11] = float(w) / float(std::max(1u, h));
+    }
     composite_slot = slot(pu);
     if (fxaa) {
       PostUniforms fu;
@@ -1331,6 +1361,12 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       device.render(pass, nodes);
     }
   }
+  // 3⅙. 자국 (자연현상 9단계): 불투명한 것까지 그린 장면을 복사하고 자국 상자마다 장면 면에 무늬를 곱한다
+  info_.fx_decals = 0;
+  if (decals_on) {
+    full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.fx/decals");
+    info_.fx_decals = fx_.draw_decals(device, hdr_, prev_scene_, w, h, in.camera, cam.view_proj(aspect), in.fx);
+  }
   // 3⅛. 물 (자연현상 7단계): 지금 장면(불투명까지)을 복사해 굴절·물 두께·화면 반사로 읽고 수면을 그린다.
   // 카메라가 바다 밑이면 물 밑 안개가 먼저 장면을 물빛으로 덮는다. 복사본은 아래 3⅕가 다음 프레임 반사용으로 다시 채운다
   info_.water = {};
@@ -1358,8 +1394,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     particles_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient);
   }
   // 3⅕. 다음 프레임의 화면 반사가 읽을 장면 (구름·안개 앞, 알파 = 거리)
-  if (keep_scene) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
+  if (keep_scene || haze_on) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
   prev_scene_valid_ = keep_scene;
+  // 3¼". 열 아지랑이 (자연현상 9단계): 방금 복사한 장면을 뜨거운 공·먼 땅 위 공기만큼 비틀어 다시 쓴다
+  info_.heat_haze = haze_on && fx_.draw_haze(device, hdr_, prev_scene_, w, h, in.camera, inv_view_proj, in.fx);
   // 3¼'. 비·진눈깨비·눈: 카메라 둘레 상자 안 방울. 하늘빛·해빛·번개를 받는다
   info_.precip_drops = 0;
   info_.lightning = pbr ? s.lightning : 0.0;

@@ -70,7 +70,9 @@ void EditorUi::draw_render() {
     if (k == "sky_mode" || k.rfind("atmo_", 0) == 0 || k.rfind("sky_image", 0) == 0) return 1;
     if (k == "clouds" || k.rfind("cloud_", 0) == 0) return 2;
     if (k == "fog" || k.rfind("fog_", 0) == 0) return 3;
-    if (k == "vignette" || k.rfind("grade_", 0) == 0) return 4;
+    if (k == "vignette" || k.rfind("grade_", 0) == 0 || k.rfind("lens_", 0) == 0 || k == "chromatic_aberration" ||
+        k == "heat_haze" || k == "camera_shake")
+      return 4;  // 색 보정·렌즈 (렌즈·아지랑이·흔들림은 자연현상 9단계)
     if (k == "ssr" || k.rfind("ssr_", 0) == 0 || k.rfind("planar_", 0) == 0 || k == "rt_reflection_bounces" ||
         k == "path_mirror_bounces")
       return 7;
@@ -81,7 +83,7 @@ void EditorUi::draw_render() {
     if (k == "mode" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
     return 0;
   };
-  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사", "비·눈·바람", "물"};
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정·렌즈", "프로브 GI", "레이트레이싱", "반사", "비·눈·바람", "물"};
   const Json& sky = info["sky"];
   for (int sec = 0; sec < 10; ++sec) {
     const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;

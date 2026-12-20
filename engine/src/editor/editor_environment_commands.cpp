@@ -380,6 +380,7 @@ void Editor::environment_tick(double dt) {
   } else if (weather_sound_active()) {
     clear_weather_sound();
   }
+  fx_tick(dt);  // 불 번짐·폭발·자국 (자연현상 9단계)
 }
 
 gfx::WeatherState Editor::weather_at(DVec3 p) {

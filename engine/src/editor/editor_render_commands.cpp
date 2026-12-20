@@ -121,6 +121,12 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("milky_way", s.milky_way);
   j.set("rainbow", s.rainbow);
   j.set("aurora", s.aurora);
+  j.set("lens_flare", s.lens_flare);
+  j.set("lens_dirt", s.lens_dirt);
+  j.set("chromatic_aberration", s.chromatic_aberration);
+  j.set("lens_rain", s.lens_rain);
+  j.set("heat_haze", s.heat_haze);
+  j.set("camera_shake", s.camera_shake);
   j.set("water", s.water);
   j.set("water_caustics", s.water_caustics);
   j.set("underwater", s.underwater);
@@ -237,6 +243,12 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.milky_way = std::clamp(j.num("milky_way", s.milky_way), 0.0, 2.0);
   s.rainbow = std::clamp(j.num("rainbow", s.rainbow), 0.0, 1.0);
   s.aurora = std::clamp(j.num("aurora", s.aurora), 0.0, 1.0);
+  s.lens_flare = std::clamp(j.num("lens_flare", s.lens_flare), 0.0, 2.0);
+  s.lens_dirt = std::clamp(j.num("lens_dirt", s.lens_dirt), 0.0, 2.0);
+  s.chromatic_aberration = std::clamp(j.num("chromatic_aberration", s.chromatic_aberration), 0.0, 1.0);
+  s.lens_rain = j.flag("lens_rain", s.lens_rain);
+  s.heat_haze = std::clamp(j.num("heat_haze", s.heat_haze), 0.0, 1.0);
+  s.camera_shake = j.flag("camera_shake", s.camera_shake);
   s.water = j.flag("water", s.water);
   s.water_caustics = j.flag("water_caustics", s.water_caustics);
   s.underwater = j.flag("underwater", s.underwater);
@@ -375,6 +387,12 @@ constexpr const char* kSettingsProps = R"J(
   "milky_way":{"type":"number","minimum":0,"maximum":2,"title":"은하수 세기"},
   "rainbow":{"type":"number","minimum":0,"maximum":1,"title":"무지개 (날씨가 더 크면 날씨 값)"},
   "aurora":{"type":"number","minimum":0,"maximum":1,"title":"오로라"},
+  "lens_flare":{"type":"number","minimum":0,"maximum":2,"title":"렌즈 플레어 (해)"},
+  "lens_dirt":{"type":"number","minimum":0,"maximum":2,"title":"렌즈 먼지 (밝은 빛에 뜬다)"},
+  "chromatic_aberration":{"type":"number","minimum":0,"maximum":1,"title":"색수차 (가장자리 색 번짐)"},
+  "lens_rain":{"type":"boolean","title":"렌즈에 빗방울 (비가 올 때)"},
+  "heat_haze":{"type":"number","minimum":0,"maximum":1,"title":"먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)"},
+  "camera_shake":{"type":"boolean","title":"가까운 폭발에 화면 흔들림"},
   "water":{"type":"boolean","title":"물 그리기 (바다·호수·강·폭포)"},
   "water_caustics":{"type":"boolean","title":"물빛 무늬 (바다 밑 면)"},
   "underwater":{"type":"boolean","title":"물 밑 안개 (카메라가 바다 밑일 때)"},
