@@ -37,8 +37,9 @@ struct RtPassUniforms {
   Vec4 params{0, 0, 0, 0};     // x 쌓은 표본 수, y 튕김 수(경로) 또는 큐브 면 크기(프로브), z 잡음 씨앗, w 여러 번 튕김
   Vec4 faces[18];
   Vec4 probes[8];
+  Vec4 extra{0, 0, 0, 0};      // x 경로 추적 거울 튕김 수 (자연현상 4R)
 };
-static_assert(sizeof(RtPassUniforms) == 560);
+static_assert(sizeof(RtPassUniforms) == 576);
 constexpr uint32_t kRtSlot = 3 * gpu::kUniformAlign;  // RtPass 칸 하나 (768바이트)
 // 칸: 0 경로 추적, 2 프로브, 3~8 픽셀 GI (G-버퍼·표본·시간·필터 셋)
 constexpr uint32_t kRtSlots = 9;
@@ -165,6 +166,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
     return true;
   }
   if (name == "particles") return particles_.set_shader(device, shader, error);
+  if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -210,7 +212,8 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
-      !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error))
+      !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
+      !clouds_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -236,8 +239,9 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   env_ = device.create_texture({uint32_t(gfx::kEnvSize), uint32_t(gfx::kEnvHeight), gpu::Format::RGBA16Float});
   for (auto& e : expo_) e = device.create_texture({1, 1, gpu::Format::RGBA16Float});
   frame_block_ = device.create_buffer({sizeof(FrameLightBlock), gpu::BufferUsage::Uniform});
+  planar_frame_ = device.create_buffer({sizeof(FrameLightBlock), gpu::BufferUsage::Uniform});
   no_shadow_ = device.create_texture({1, 1, gpu::Format::RGBA16Float});
-  if (!frame_block_.id || !no_shadow_.id) {
+  if (!frame_block_.id || !planar_frame_.id || !no_shadow_.id) {
     if (error) *error = "광원 자원: " + device.last_error();
     return false;
   }
@@ -295,6 +299,12 @@ void FrameRenderer::release(gpu::Device& device) {
   drop(hdr_);
   drop(depth_);
   drop(fog_tex_);
+  drop(cloud_tex_);
+  drop(prev_scene_);
+  prev_scene_valid_ = false;
+  drop(planar_tex_);
+  drop(planar_depth_);
+  planar_w_ = planar_h_ = 0;
   drop(ldr_.tex);
   for (auto& h : history_) drop(h.tex);
   for (auto& p : pt_) {
@@ -318,6 +328,7 @@ void FrameRenderer::release(gpu::Device& device) {
 
 void FrameRenderer::shutdown(gpu::Device& device) {
   particles_.shutdown(device);
+  clouds_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -336,6 +347,8 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
   if (frame_block_.id) device.destroy_buffer(frame_block_);
+  if (planar_frame_.id) device.destroy_buffer(planar_frame_);
+  planar_frame_ = {};
   for (gpu::BufferHandle& b : rt_buf_) {
     if (b.id) device.destroy_buffer(b);
     b = {};
@@ -364,13 +377,15 @@ bool FrameRenderer::ensure(gpu::Device& device, uint32_t w, uint32_t h, int bloo
     hdr_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
     depth_ = device.create_texture({w, h, gpu::Format::Depth32Float});
     fog_tex_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
+    cloud_tex_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
+    prev_scene_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
     ldr_ = {device.create_texture({w, h, gpu::Format::RGBA8Unorm}), w, h};
     for (int s = kLumSize; s >= 1; s >>= 1)
       lum_.push_back({device.create_texture({uint32_t(s), uint32_t(s), gpu::Format::RGBA16Float}), uint32_t(s), uint32_t(s)});
     width_ = w;
     height_ = h;
     history_valid_ = false;
-    if (!hdr_.id || !depth_.id || !ldr_.tex.id || !fog_tex_.id) return false;
+    if (!hdr_.id || !depth_.id || !ldr_.tex.id || !fog_tex_.id || !cloud_tex_.id || !prev_scene_.id) return false;
   }
   if (bloom_levels != bloom_levels_) {
     for (auto& b : bloom_)
@@ -522,8 +537,89 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   l.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
   l.frame = frame_block_;
   l.probes = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
+  l.prev_scene = l.planar = no_shadow_;  // 반사 그림은 render()가 그 프레임에 묶는다
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) l.rt[i] = rt_buf_[i];
   return l;
+}
+
+FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& eye) const {
+  FrameLightBlock b = block_;
+  const std::array<double, 3> e3{eye.x, eye.y, eye.z};
+  for (size_t i = 0; i < pick_.size(); ++i) b.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
+  const Vec3 shift = to_float(eye - in.camera.eye);
+  // 그림자: 본 카메라의 가장 넓은 단계만 (반사 카메라 거리로 단계를 고르면 본 화면 밖을 짚는다)
+  const int cc = std::clamp(int(b.info[1] + 0.5f), 0, 4);
+  if (cc > 0) {
+    for (int c = 0; c < cc; ++c) b.cascades[c] = b.cascades[c] * Mat4::translation(shift);
+    for (int c = 0; c + 1 < cc; ++c) b.splits[c] = -1;
+    b.splits[cc - 1] = 1e9f;
+  }
+  if (b.probe0[3] > 0.5f) {
+    b.probe0[0] -= shift.x;
+    b.probe0[1] -= shift.y;
+    b.probe0[2] -= shift.z;
+  }
+  b.rt0[0] = 0;  // BVH는 본 카메라 상대라 반사 그리기에서는 광선을 쓰지 않는다
+  b.refl0[0] = 0;
+  b.refl1[2] = b.refl1[3] = 0;
+  for (float& c : b.clip) c = 0;
+  return b;
+}
+
+int FrameRenderer::pick_mirror(const FrameInput& in, const gfx::RenderSettings& s, Camera& reflected,
+                               Vec4& plane) const {
+  if (!s.planar_reflections || in.mirrors.empty() || in.camera.ortho) return -1;
+  const DVec3 eye = in.camera.eye;
+  // 이쪽을 보는 거울 가운데 화면에 가장 많이 보이는 것: 판 위 7×7 점 가운데 시야 안에 드는 점 수로 고른다
+  const float aspect = in.camera.view_aspect > 0 ? in.camera.view_aspect : 16.0f / 9.0f;
+  Camera c0 = in.camera;
+  c0.ndc_sx = c0.ndc_sy = 1;
+  c0.ndc_tx = c0.ndc_ty = 0;
+  const Mat4 vp = c0.view_proj(aspect);
+  const PlanarMirror* best = nullptr;
+  int best_count = 0;
+  for (const PlanarMirror& m : in.mirrors) {
+    const Vec3 n = normalize(m.normal);
+    const Vec3 rel = to_float(m.point - eye);
+    if (dot(n, rel) > -0.01f) continue;  // 뒷면을 본다
+    Vec3 hu = m.half_u, hv = m.half_v;
+    if (dot(hu, hu) < 1e-12f || dot(hv, hv) < 1e-12f) {  // 축이 없으면 법선에 수직인 두 축으로 어림
+      const Vec3 a = std::abs(n.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+      hu = normalize(cross(a, n)) * (m.radius * 0.7071f);
+      hv = normalize(cross(n, hu)) * (m.radius * 0.7071f);
+    }
+    int count = 0;
+    for (int i = 0; i < 7; ++i)
+      for (int j = 0; j < 7; ++j) {
+        const Vec3 q = rel + hu * (float(i) / 3.0f - 1.0f) + hv * (float(j) / 3.0f - 1.0f);
+        const float cx = vp.at(0, 0) * q.x + vp.at(0, 1) * q.y + vp.at(0, 2) * q.z + vp.at(0, 3);
+        const float cy = vp.at(1, 0) * q.x + vp.at(1, 1) * q.y + vp.at(1, 2) * q.z + vp.at(1, 3);
+        const float cw = vp.at(3, 0) * q.x + vp.at(3, 1) * q.y + vp.at(3, 2) * q.z + vp.at(3, 3);
+        if (cw > 1e-3f && std::abs(cx) <= cw && std::abs(cy) <= cw) ++count;
+      }
+    if (count > best_count) {
+      best_count = count;
+      best = &m;
+    }
+  }
+  if (!best) return -1;
+  const Vec3 nf = normalize(best->normal);
+  const DVec3 n{nf.x, nf.y, nf.z};
+  auto ddot = [](DVec3 a, DVec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+  auto reflect_point = [&](DVec3 x) {
+    const double k = 2 * ddot(n, x - best->point);
+    return DVec3{x.x - k * n.x, x.y - k * n.y, x.z - k * n.z};
+  };
+  reflected = in.camera;
+  reflected.eye = reflect_point(in.camera.eye);
+  reflected.target = reflect_point(in.camera.target);
+  const Vec3 u = in.camera.up;
+  reflected.up = u - nf * (2 * dot(nf, u));
+  reflected.ndc_sx = reflected.ndc_sy = 1;
+  reflected.ndc_tx = reflected.ndc_ty = 0;
+  // 반사 카메라 상대 p에서 dot(n, p) + w < 0이면 거울 뒤(본 눈 쪽이 아님)라 버린다. 거울 면도 버린다
+  plane = {nf.x, nf.y, nf.z, float(ddot(n, reflected.eye - best->point)) - 0.005f};
+  return best->id;
 }
 
 void FrameRenderer::fill_lights(const FrameInput& in, bool pbr) {
@@ -711,6 +807,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
                    (s.fog || (sky_mode_ == 1 && s.atmo_aerial > 0));
   info_.sky_mode = pbr ? sky_mode_ : 0;
   info_.clouds = pbr && s.clouds;
+  // 볼륨 구름 (자연현상 3단계): 원근 빛 보기에서. 그리는 프레임에는 하늘의 판 구름을 끈다
+  const bool vclouds = pbr && s.clouds && s.cloud_volumetric && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 &&
+                       !path && s.cloud_cover > 0.001;
+  info_.clouds_volumetric = vclouds;
   info_.fog = fog && s.fog;
   info_.aerial = fog && sky_mode_ == 1 && s.atmo_aerial > 0;
   info_.direct = pbr ? std::array<double, 3>{direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}
@@ -771,6 +871,50 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     info_.probes_active = false;
   }
   SceneLighting light = lighting(s);
+  // 반사 (자연현상 4R): 화면 반사는 앞 프레임 장면을 거슬러 읽고, 평면 반사는 거울 하나를 반사 카메라로 다시 그린다
+  const bool refl_ok = pbr && in.mode == 0 && !path && !in.camera.ortho;
+  const bool ssr = refl_ok && s.ssr && s.ssr_steps > 0 && prev_scene_valid_;
+  Camera rcam;
+  Vec4 rplane;
+  int mirror = refl_ok ? pick_mirror(in, s, rcam, rplane) : -1;
+  if (mirror >= 0) {
+    const double rs = std::clamp(s.planar_resolution, 0.25, 1.0);
+    const uint32_t pw = std::max(1u, uint32_t(std::lround(double(w) * rs)));
+    const uint32_t ph = std::max(1u, uint32_t(std::lround(double(h) * rs)));
+    if (pw != planar_w_ || ph != planar_h_) {
+      if (planar_tex_.id) device.destroy_texture(planar_tex_);
+      if (planar_depth_.id) device.destroy_texture(planar_depth_);
+      planar_tex_ = device.create_texture({pw, ph, gpu::Format::RGBA16Float});
+      planar_depth_ = device.create_texture({pw, ph, gpu::Format::Depth32Float});
+      planar_w_ = pw;
+      planar_h_ = ph;
+    }
+    if (!planar_tex_.id || !planar_depth_.id) mirror = -1;
+  }
+  if (pbr) {
+    block_.refl_view_proj = prev_view_proj_ * Mat4::translation(to_float(in.camera.eye - prev_eye_));
+    const float rough = float(s.ssr_roughness);
+    block_.refl0[0] = ssr ? 1.0f : 0.0f;
+    block_.refl0[1] = float(s.ssr_steps);
+    block_.refl0[2] = rough;
+    block_.refl0[3] = 0.5f;
+    block_.refl3[0] = float(taa_frame_ % 64);
+    block_.refl1[0] = float(w);
+    block_.refl1[1] = float(h);
+    block_.refl1[2] = mirror >= 0 ? 1.0f : 0.0f;
+    block_.refl1[3] = mirror >= 0 ? float(mirror + 1) : 0.0f;
+    const Vec3 mv = to_float(in.camera.eye - prev_eye_);
+    block_.refl2[0] = mv.x;
+    block_.refl2[1] = mv.y;
+    block_.refl2[2] = mv.z;
+    block_.refl2[3] = float(std::clamp(s.rt_reflection_bounces, 1, 16));
+    if (ssr) light.prev_scene = prev_scene_;
+  }
+  info_.ssr = ssr;
+
+  info_.planar_mirror = mirror;
+  info_.planar_width = mirror >= 0 ? planar_w_ : 0;
+  info_.planar_height = mirror >= 0 ? planar_h_ : 0;
   if (pbr) device.write_buffer(frame_block_, 0, gpu::as_bytes(block_));
   // 픽셀 GI (C6b): 장면을 그리기 전에 광선으로 간접광을 구하고 걸러, 그림자 칸에 묶는다 (해 그림자는 광선으로)
   info_.pixel_gi = false;
@@ -790,9 +934,27 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   uint32_t sky_slot = 0;
   if (pbr) {
     SkyUniforms su{};
-    const std::vector<uint8_t> sb = sky_uniform_bytes(s, inv_view_proj, rect_full(w, h), in.camera.eye);
+    gfx::RenderSettings sky_look = s;
+    if (vclouds) sky_look.clouds = false;
+    const std::vector<uint8_t> sb = sky_uniform_bytes(sky_look, inv_view_proj, rect_full(w, h), in.camera.eye);
     std::memcpy(&su, sb.data(), sizeof su);
     sky_slot = slot(su);
+  }
+  uint32_t planar_sky_slot = 0, copy_slot = 0;
+  if (mirror >= 0) {
+    gfx::RenderSettings sky_look = s;
+    if (vclouds) sky_look.clouds = false;  // 반사에는 볼륨 구름 대신 하늘만 (판 구름도 끈다: 볼륨과 모양이 달라 튄다)
+    const std::vector<uint8_t> sb =
+        sky_uniform_bytes(sky_look, inverse(rcam.view_proj(aspect)), rect_full(planar_w_, planar_h_), rcam.eye);
+    SkyUniforms su{};
+    std::memcpy(&su, sb.data(), sizeof su);
+    planar_sky_slot = slot(su);
+  }
+  const bool keep_scene = refl_ok && s.ssr && s.ssr_steps > 0;
+  if (keep_scene) {
+    PostUniforms pu;
+    pu.rect = rect_full(w, h);
+    copy_slot = slot(pu);
   }
 
   // 안개·공기 원근
@@ -948,7 +1110,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     std::snprintf(buf, sizeof buf, "|%.4f,%.4f,%.4f", eye.x, eye.y, eye.z);
     key += buf;
     for (double v : {light_dir_[0], light_dir_[1], light_dir_[2], direct_[0] * cloud_dim_, s.env_intensity,
-                     s.rt_sun_angle, double(s.path_bounces), double(rt_.geometry_version()), double(rt_.stats().instances)}) {
+                     s.rt_sun_angle, double(s.path_bounces), double(s.path_mirror_bounces), double(rt_.geometry_version()),
+                     double(rt_.stats().instances)}) {
       std::snprintf(buf, sizeof buf, "|%.5g", v);
       key += buf;
     }
@@ -964,6 +1127,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pu.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
               float(s.env_intensity * block_.sky[2]), 0};
     pu.params = {float(pt_samples_), float(s.path_bounces), float(rt_frame_), 0};
+    pu.extra = {float(std::clamp(s.path_mirror_bounces, 0, 32)), 0, 0, 0};
     device.write_buffer(rt_uniforms_, 0, gpu::as_bytes(pu));
     const int next = 1 - pt_ping_;
     auto rt_draw = [&](gpu::PipelineHandle p, gpu::TextureHandle target, gpu::TextureHandle accum, bool load,
@@ -993,6 +1157,41 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   }
   info_.path_trace = path;
   if (!path) pt_key_.clear();
+  // 2½. 평면 반사: 반사 카메라로 하늘·도시·노드를 거울 그림에 그린다 (본 도시보다 먼저: 본 그리기가 이 그림을 읽는다)
+  if (mirror >= 0) {
+    FrameLightBlock pb = shifted_block(in, rcam.eye);
+    pb.clip[0] = rplane.x;
+    pb.clip[1] = rplane.y;
+    pb.clip[2] = rplane.z;
+    pb.clip[3] = rplane.w;
+    device.write_buffer(planar_frame_, 0, gpu::as_bytes(pb));
+    SceneLighting pl = light;
+    pl.frame = planar_frame_;
+    pl.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
+    pl.prev_scene = pl.planar = no_shadow_;
+    full(planar_tex_, sky_, planar_sky_slot, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, {}, "prism.render/reflections");
+    CityDrawOptions ro;
+    ro.mode = 0;
+    ro.city = in.city;
+    ro.lod = in.city_lod;
+    ro.target = DrawTarget::HdrPbr;
+    ro.light = pl;
+    ro.load = true;
+    city.draw(device, planar_tex_, planar_depth_, planar_w_, planar_h_, rcam, ro);
+    if (in.reflect_extra) {
+      const std::vector<gpu::Draw> nodes = in.reflect_extra(rcam, aspect, DrawTarget::HdrPbr, pl);
+      if (!nodes.empty()) {
+        gpu::PassDesc pass;
+        pass.color = planar_tex_;
+        pass.depth = planar_depth_;
+        pass.load = true;
+        pass.load_depth = true;
+        pass.label = "prism.render/reflections";
+        device.render(pass, nodes);
+      }
+    }
+    light.planar = planar_tex_;
+  }
   CityDrawOptions co;
   co.mode = in.mode;
   co.city = in.city;
@@ -1025,7 +1224,29 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     const Vec4 sun_color = pbr ? light.sun_color : Vec4{0.6f, 0.6f, 0.6f, 1};
     particles_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient);
   }
+  // 3⅕. 다음 프레임의 화면 반사가 읽을 장면 (구름·안개 앞, 알파 = 거리)
+  if (keep_scene) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
+  prev_scene_valid_ = keep_scene;
+  // 3⅓. 볼륨 구름: 반 해상도로 진행하고 장면에 합친다
   gpu::TextureHandle scene = hdr_;
+  if (vclouds) {
+    CloudFrame cf;
+    cf.inv_view_proj = inv_view_proj;
+    cf.prev_view_proj = prev_view_proj_ * Mat4::translation(to_float(eye - prev_eye_));
+    cf.eye_y = eye.y;
+    const double period = 100.0 * std::max(200.0, s.cloud_scale * 2000.0);  // 잡음 되풀이의 정수 배
+    cf.noise_x = std::fmod(eye.x + wind_off_[0], period);
+    cf.noise_z = std::fmod(eye.z + wind_off_[1], period);
+    cf.sun_dir = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2])};
+    cf.sun_color = {float(direct_[0]), float(direct_[1]), float(direct_[2])};
+    const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
+    cf.amb_top = {float(env_sh_[0] * amb), float(env_sh_[1] * amb), float(env_sh_[2] * amb)};
+    const double g = 0.35;  // 밑은 땅에서 튄 빛 (하늘빛의 일부)
+    cf.amb_bottom = {float(env_sh_[0] * amb * g), float(env_sh_[1] * amb * g), float(env_sh_[2] * amb * g)};
+    cf.reset = !clouds_prev_;
+    if (clouds_.render(device, s, cf, hdr_, cloud_tex_, w, h)) scene = cloud_tex_;
+  }
+  clouds_prev_ = vclouds;
   // 3½. 안개·공기 원근
   if (fog) {
     full(fog_tex_, fog_, fog_slot, scene, atmo_lut_, {}, "prism.render/fog");
@@ -1248,6 +1469,9 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     for (size_t i = 0; i < pick_.size(); ++i) pb.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
     pb.probe0[3] = 0;  // 굽는 동안에는 프로브를 읽지 않는다 (한 번 튕긴 빛)
     pb.rt0[0] = 0;     // 래스터 굽기는 프로브 자리에서 보니 본 카메라 상대 BVH를 쓰지 않는다
+    pb.refl0[0] = 0;   // 화면·평면 반사도 본 카메라 것이라 굽기에서는 끈다
+    pb.refl1[2] = 0;
+    pb.clip[0] = pb.clip[1] = pb.clip[2] = pb.clip[3] = 0;
     const int cc = std::clamp(int(pb.info[1] + 0.5f), 0, 4);
     if (cc > 0) {
       const Mat4 shift = Mat4::translation(to_float(eye - in.camera.eye));
@@ -1259,6 +1483,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     SceneLighting pl = light;
     pl.frame = probe_frame_;
     pl.probes = no_shadow_;
+    pl.prev_scene = pl.planar = no_shadow_;
     for (size_t f = 0; f < 6; ++f) {
       const Camera c = face_camera(eye, f);
       const uint32_t off = uint32_t((size_t(j) * 6 + f) * 2) * gpu::kUniformAlign;

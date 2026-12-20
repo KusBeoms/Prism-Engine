@@ -66,7 +66,10 @@ struct BufferHandle { uint32_t id = 0; };
 // 유니폼 동적 오프셋은 이 값의 배수여야 한다 (두 백엔드 공통 하한).
 inline constexpr uint32_t kUniformAlign = 256;
 // 파이프라인 하나가 쓰는 텍스처 수 상한, 프레임 유니폼 블록 크기 상한
-inline constexpr uint32_t kMaxTextures = 6;
+inline constexpr uint32_t kMaxTextures = 8;
+// 그리기 파이프라인의 i번째 텍스처 binding: 첫째 1, 둘째~여섯째 3~7, 일곱째·여덟째 12·13
+// (2는 샘플러, 8은 프레임 유니폼, 9~11은 저장 버퍼). 일곱째·여덟째는 반사(자연현상 4R단계)가 쓴다.
+constexpr uint32_t texture_binding(uint32_t i) { return i == 0 ? 1 : i < 6 ? 2 + i : 6 + i; }
 inline constexpr uint32_t kMaxFrameUniform = 16384;
 // 파이프라인 하나가 읽는 저장 버퍼 수 (binding 9, 10, 11)
 inline constexpr uint32_t kStorageBuffers = 3;
@@ -167,7 +170,8 @@ struct PipelineDesc {
   uint32_t uniform_size = 0;
   // group(0) binding(1) 텍스처와 binding(2) 샘플러를 쓴다. 유니폼도 있어야 한다(uniform_size > 0).
   bool texture = false;
-  // 텍스처를 여럿 쓸 때 그 수(1~6). binding(1)이 첫째, binding(3)~(7)이 둘째~여섯째, 샘플러는 binding(2) 하나.
+  // 텍스처를 여럿 쓸 때 그 수(1~8). binding(1)이 첫째, binding(3)~(7)이 둘째~여섯째, (12)·(13)이 일곱째·여덟째,
+  // 샘플러는 binding(2) 하나 (texture_binding).
   // 0이면 texture가 참일 때 1이다.
   uint32_t textures = 0;
   // group(0) binding(8) 프레임 유니폼 블록(바이트, 동적 오프셋 없음): 그리기마다 같은 큰 자료(광원 목록·그림자 행렬).
@@ -203,7 +207,7 @@ struct Draw {
   uint32_t uniform_offset = 0;  // kUniformAlign의 배수
   uint32_t instances = 1;
   TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (색 텍스처, 이 패스의 색 타깃이면 안 됨)
-  TextureHandle more[5];       // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~여섯째 (binding 3~7)
+  TextureHandle more[7];       // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~여덟째 (binding 3~7, 12, 13)
   BufferHandle frame_uniforms;  // 파이프라인에 frame_uniform_size가 있으면 필요 (binding 8, 앞에서부터)
   BufferHandle storage[kStorageBuffers];  // 파이프라인이 storage를 쓰면 필요 (binding 9~11, BufferUsage::Storage, 통째로)
   uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스

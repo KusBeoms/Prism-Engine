@@ -335,16 +335,42 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
     r.cloud_cover = cover;
     r.cloud_density = std::clamp(0.55 + 0.25 * cover + 0.2 * p, 0.0, 1.0);
     r.cloud_speed = std::clamp(w.wind_speed * 2.0, 0.0, 200.0);  // 구름 높이의 바람은 땅보다 빠르다
+    // 구름 종류마다 높이·두께·덩어리 크기 (볼륨 구름, 자연현상 3단계)
+    struct Layer {
+      double bottom, thickness, scale, detail;
+    };
+    static constexpr Layer kLayers[] = {
+        {1200, 1500, 2.0, 0.35},  // 적운
+        {900, 700, 3.0, 0.3},     // 층적운
+        {500, 450, 5.0, 0.15},    // 층운
+        {900, 7000, 4.0, 0.3},    // 적란운
+        {3500, 600, 1.2, 0.45},   // 고적운
+        {8000, 400, 6.0, 0.6},    // 권운
+    };
+    const Layer& L = kLayers[std::clamp(int(w.cloud_type), 0, 5)];
+    r.cloud_type = int(w.cloud_type);
+    r.cloud_height = L.bottom;
+    r.cloud_thickness = L.thickness;
+    r.cloud_scale = L.scale;
+    r.cloud_detail = L.detail;
     r.cloud_wind = w.wind_direction;
-    // 비·눈·안개·먼지는 공기를 뿌옇게 한다 (1/km)
+    // 비·눈·안개·먼지는 땅 가까운 공기를 뿌옇게 한다 (1/km). 거의 다 높이 안개로 넣어 위를 보면 구름이 보이게 한다:
+    // 안개는 얇게(150 m), 먼지는 300 m, 비·눈은 구름 밑까지(800 m) 옅어진다. 거리 안개는 조금만
     const double snowy = w.precip_kind == PrecipKind::Rain ? 0.0 : 1.0;
-    const double extra_distance = w.fog * 8 + p * (1.5 + 2.5 * snowy) + w.dust * 15;
-    const double extra_height = w.fog * 20 + w.dust * 10;
+    const double h_fog = w.fog * 40, h_rain = p * (2.5 + 4.0 * snowy), h_dust = w.dust * 30;
+    const double extra_height = h_fog + h_rain + h_dust;
+    const double extra_distance = w.fog * 0.6 + p * 0.3 * (1 + snowy) + w.dust * 1.5;
     if (extra_distance + extra_height > 1e-4) {
+      const double falloff = (h_fog * 150 + h_rain * 800 + h_dust * 300) / std::max(1e-9, extra_height);
       if (!r.fog) {
         r.fog = true;
         r.fog_distance_density = 0;
         r.fog_height_density = 0;
+        r.fog_height_falloff = falloff;
+      } else {
+        // 장면 안개와 섞는다 (짙은 쪽의 두께를 따른다)
+        const double base = r.fog_height_density;
+        r.fog_height_falloff = (base * r.fog_height_falloff + extra_height * falloff) / std::max(1e-9, base + extra_height);
       }
       r.fog_distance_density += extra_distance;
       r.fog_height_density += extra_height;

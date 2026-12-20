@@ -49,8 +49,7 @@ TimeOfDay advance(const TimeOfDay& t, double hours);
 // ---- 날씨 ----
 
 enum class CloudType { Cumulus = 0, Stratocumulus, Stratus, Cumulonimbus, Altocumulus, Cirrus };
-inline constexpr std::array<std::string_view, 6> kCloudTypeNames{"cumulus",      "stratocumulus", "stratus",
-                                                                 "cumulonimbus", "altocumulus",   "cirrus"};
+// 이름은 render_settings.hpp의 kCloudTypeNames (그리기 설정 cloud_type과 같은 번호)
 enum class PrecipKind { Rain = 0, Sleet, Snow };
 inline constexpr std::array<std::string_view, 3> kPrecipKindNames{"rain", "sleet", "snow"};
 

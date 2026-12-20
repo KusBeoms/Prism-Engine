@@ -3890,12 +3890,22 @@ export interface PrismCommands {
       cloud_cover?: number;
       /** 구름 짙기 — 0~1 */
       cloud_density?: number;
+      /** 구름 가장자리 침식 — 0~1 */
+      cloud_detail?: number;
       /** 구름 높이(m) — 100~20000, 단위 length */
       cloud_height?: number;
       /** 구름 덩어리 크기(km) — 0.1~50 */
       cloud_scale?: number;
       /** 바람 빠르기(m/s) — 0~200 */
       cloud_speed?: number;
+      /** 볼륨 구름 걸음 수 (품질 단계 최대까지) — 16~128 */
+      cloud_steps?: number;
+      /** 구름 두께(m) — 50~15000, 단위 length */
+      cloud_thickness?: number;
+      /** 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) */
+      cloud_type?: "cumulus" | "stratocumulus" | "stratus" | "cumulonimbus" | "altocumulus" | "cirrus";
+      /** 볼륨 구름 (끄면 판 구름, 품질 low는 늘 판) */
+      cloud_volumetric?: boolean;
       /** 바람 방향(도) — -360~360 */
       cloud_wind?: number;
       /** 구름 */
@@ -3938,6 +3948,12 @@ export interface PrismCommands {
       path?: "classic" | "pbr";
       /** 경로 추적 튕김 수 — 1~8 */
       path_bounces?: number;
+      /** 경로 추적: 거울 튕김 수 (보통 튕김과 따로) — 0~32 */
+      path_mirror_bounces?: number;
+      /** 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) */
+      planar_reflections?: boolean;
+      /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
+      planar_resolution?: number;
       /** 모두 기본값으로 */
       reset?: boolean;
       /** 레이트레이싱 가림 (구석 어둡게) */
@@ -3952,6 +3968,8 @@ export interface PrismCommands {
       rt_gi_history?: number;
       /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
       rt_gi_resolution?: number;
+      /** 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수) — 1~16 */
+      rt_reflection_bounces?: number;
       /** 반사 광선 거리(m) — 1~100000, 단위 length */
       rt_reflection_distance?: number;
       /** 반사하는 거칠기 한계 — 0~1 */
@@ -3978,6 +3996,12 @@ export interface PrismCommands {
       sky_image_rotation?: number;
       /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
       sky_mode?: "simple" | "physical" | "image";
+      /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */
+      ssr?: boolean;
+      /** 화면 반사를 하는 거칠기 한계 — 0~1 */
+      ssr_roughness?: number;
+      /** 화면 반사 걸음 수 (품질 단계 최대까지) — 8~64 */
+      ssr_steps?: number;
       /** 가로등 색온도(K) — 1000~20000 */
       street_light_kelvin?: number;
       /** 가로등 하나 밝기(lm) — 0~200000 */

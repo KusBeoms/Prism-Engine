@@ -79,6 +79,7 @@ add_library(prism_editor STATIC
   src/editor/geometry.cpp
   src/editor/decal.cpp
   src/editor/lights.cpp
+  src/editor/mirrors.cpp
   src/editor/post_volumes.cpp
   src/editor/weather_zones.cpp
   src/editor/particles.cpp
@@ -174,6 +175,8 @@ prism_add_shaders(prism_shaders SHADERS
   post=shaders/post.wgsl
   compute_check=shaders/compute_check.wgsl
   particles=shaders/particles.wgsl
+  clouds=shaders/clouds.wgsl
+  clouds_noise=shaders/clouds_noise.wgsl
   compute_draw=shaders/compute_draw.wgsl)
 
 # 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.

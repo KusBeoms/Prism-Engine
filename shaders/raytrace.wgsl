@@ -26,6 +26,7 @@ struct RtPass {
   params: vec4<f32>,     // x 쌓은 표본 수, y 튕김 수, z 잡음 씨앗, w 1이면 프로브 조도로 여러 번 튕김
   faces: array<vec4<f32>, 18>,  // 큐브 면마다 dir, right, up (gfx::cube_faces)
   probes: array<vec4<f32>, 8>,  // 이번에 굽는 프로브 자리 (카메라 상대)
+  extra: vec4<f32>,      // x 경로 추적 거울 튕김 수 (보통 튕김과 따로 센다)
 }
 
 @group(0) @binding(0) var<uniform> u: RtPass;
@@ -245,16 +246,29 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   var radiance = vec3<f32>(0.0);
   var first = 0.0;
   let bounces = u32(u.params.y + 0.5);
+  let mirror_max = u32(u.extra.x + 0.5);
   let l = u.sun_dir.xyz;
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
-  for (var b = 0u; b <= bounces; b = b + 1u) {
+  var b = 0u;        // 보통 튕김
+  var mirrors = 0u;  // 거울 튕김 (매끈한 금속): 따로 세어 마주 본 거울 속 겹을 깊이 따라간다
+  loop {
+    if (b > bounces) { break; }
     let h = rt_trace_tex(o, d, 1e6);
     if (!h.hit) {
-      if (b > 0u) { radiance += thr * env_radiance(d, 0.0) * u.env.rgb; }
+      if (b > 0u || mirrors > 0u) { radiance += thr * env_radiance(d, 0.0) * u.env.rgb; }
       break;
     }
     let p = o + d * h.t;
-    if (b == 0u) { first = h.t; }
+    if (b == 0u && mirrors == 0u) { first = h.t; }
+    if (h.metal > 0.5 && h.rough < 0.15 && mirrors < mirror_max) {
+      // 거울: 닿을 때마다 면 색(반사율 × 거울 색)을 곱하고 그대로 비춘다
+      thr = thr * h.albedo;
+      mirrors = mirrors + 1u;
+      if (max(max(thr.x, thr.y), thr.z) < 1e-3) { break; }
+      d = reflect(d, h.n);
+      o = p + h.n * rt_bias(p);
+      continue;
+    }
     // 반사(F, 금속은 바탕색)와 확산을 무게로 나눈다
     let nv = clamp(dot(h.n, -d), 1e-4, 1.0);
     let f0 = mix(vec3<f32>(0.04), h.albedo, h.metal);
@@ -286,6 +300,7 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
     }
     if (max(max(thr.x, thr.y), thr.z) < 1e-3) { break; }
     o = p + h.n * rt_bias(p);
+    b = b + 1u;
   }
   if (first <= 0.0) { return vec4<f32>(0.0); }
   let prev = textureLoad(accum, vec2<i32>(local), 0);

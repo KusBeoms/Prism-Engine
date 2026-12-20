@@ -9,6 +9,7 @@
 #include "prism/editor/anim.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/editor/mirrors.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/simplify.hpp"
 #include "prism/image/image.hpp"
@@ -54,7 +55,7 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
   if (pbr) {
     pd.vertex.attribute_count = 4;
     pd.vertex.attributes[3] = {3, gpu::VertexFormat::Float32x2, offsetof(NodeVertex, u)};
-    pd.textures = 6;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브
+    pd.textures = 8;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브, 12 앞 장면, 13 평면 반사
     pd.frame_uniform_size = sizeof(scene::FrameLightBlock);  // 8 광원·그림자 단계
     pd.storage = true;  // 9~11 레이트레이싱 BVH (C6)
     pd.repeat = true;
@@ -355,15 +356,22 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
     std::array<float, 3> tint{0.8f, 0.8f, 0.8f};
     if (const Json& c = mesh["color"]; c.is_arr() && c.size() == 3)
       for (size_t i = 0; i < 3; ++i) tint[i] = float(c[i].as_num());
-    const float rough = float(mesh["roughness"].is_num() ? mesh["roughness"].as_num() : 0.5);
-    const float metal = float(mesh["metallic"].is_num() ? mesh["metallic"].as_num() : 0.0);
+    float rough = float(mesh["roughness"].is_num() ? mesh["roughness"].as_num() : 0.5);
+    float metal = float(mesh["metallic"].is_num() ? mesh["metallic"].as_num() : 0.0);
+    const editor::MirrorSettings ms = editor::mirror_settings(mesh);
+    if (ms.mirror) {  // 거울: 매끈한 금속, 색 = 반사율 × 거울 색 (광선이 비칠 때마다 곱한다)
+      const DVec3 mc = editor::mirror_color(ms);
+      tint = {float(mc.x), float(mc.y), float(mc.z)};
+      rough = float(ms.roughness);
+      metal = 1.0f;
+    }
     std::string key = name;
     char buf[128];
     std::snprintf(buf, sizeof buf, "|%.3f,%.3f,%.3f,%.3f,%.3f", double(tint[0]), double(tint[1]), double(tint[2]),
                   double(rough), double(metal));
     key += buf;
     std::vector<const editor::Material*> slot_mats;
-    if (const Json& list = mesh["materials"]; list.is_arr())
+    if (const Json& list = mesh["materials"]; list.is_arr() && !ms.mirror)
       for (size_t i = 0; i < list.size(); ++i) {
         const editor::Material* m = list[i].is_str() && !list[i].as_str().empty() ? mats.resolve(list[i].as_str()) : nullptr;
         slot_mats.push_back(m);
@@ -380,7 +388,7 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         const uint32_t slot = p.slot_of(i);
         const editor::Material* m = slot < slot_mats.size() ? slot_mats[slot] : nullptr;
         std::array<float, 3> c{1, 1, 1};
-        if (!m && i + 2 < p.colors.size()) {  // 재질이 없으면 정점색 × 노드 색 (재질 색은 정점색을 대신한다)
+        if (!m && !ms.mirror && i + 2 < p.colors.size()) {  // 재질이 없으면 정점색 × 노드 색 (재질 색은 정점색을 대신한다)
           const DVec3 avg = (p.colors[i] + p.colors[i + 1] + p.colors[i + 2]) * (1.0 / 3.0);
           c = {float(avg.x), float(avg.y), float(avg.z)};
         }
@@ -507,6 +515,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     int mode = options.mode;
     const Json* color = nullptr;
     const Json* mesh = nullptr;
+    bool mirror_node = false;
     if (node.components["mesh"].is_obj()) {
       mesh = &node.components["mesh"];
       const Json& m = *mesh;
@@ -515,6 +524,15 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       u.material = {float(m["roughness"].is_num() ? m["roughness"].as_num() : 0.5),
                     float(m["metallic"].is_num() ? m["metallic"].as_num() : 0.0), 0.5f, 0};
       u.emissive = vec3_of(m["emissive"], {0, 0, 0, 0});
+      if (const editor::MirrorSettings ms = editor::mirror_settings(m); ms.mirror) {
+        // 거울: 매끈한 금속, 색 = 반사율 × 거울 색. 판 거울은 평면 반사 그림을 찾을 수 있게 노드 id + 1을 적는다
+        mirror_node = true;
+        const DVec3 mc = editor::mirror_color(ms);
+        color = nullptr;
+        tint = {float(mc.x), float(mc.y), float(mc.z), 0.6f};
+        u.material = {float(ms.roughness), 1.0f, 0.5f, editor::node_shape(node) == "plane" ? float(id + 1) : 0.0f};
+        u.emissive = {0, 0, 0, 0};
+      }
     } else if (node.components["light"].is_obj()) {
       color = &node.components["light"]["color"];
       mode = mode == 2 || mode == 3 ? mode : 1;
@@ -528,7 +546,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     if (color && color->is_arr() && color->size() == 3)
       tint = {float((*color)[0].as_num()), float((*color)[1].as_num()), float((*color)[2].as_num()), 0.6f};
     u.tint = tint;
-    u.params = {float(mode), s->vertex_colors ? 0.0f : 1.0f, 0, 0};
+    u.params = {float(mode), s->vertex_colors && !mirror_node ? 0.0f : 1.0f, 0, 0};
     if (cull_tint.w > 0) {
       // 컬링 보기: 뺄 것을 그 색으로 빛 없이
       u.tint = cull_tint;
@@ -545,7 +563,10 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     }
 
     // 슬롯마다 재질 (없으면 노드 값). 모두 노드 값이면 한 번에 그린다.
-    const Json* list = mesh && (*mesh)["materials"].is_arr() && (*mesh)["materials"].size() ? &(*mesh)["materials"] : nullptr;
+    // 거울은 슬롯 재질을 쓰지 않는다 (거울 값이 재질을 대신한다)
+    const Json* list = !mirror_node && mesh && (*mesh)["materials"].is_arr() && (*mesh)["materials"].size()
+                           ? &(*mesh)["materials"]
+                           : nullptr;
     auto material_of = [&](uint32_t slot) -> const editor::Material* {
       if (!list || slot >= list->size() || !(*list)[slot].is_str() || (*list)[slot].as_str().empty()) return nullptr;
       return mats.resolve((*list)[slot].as_str());
@@ -644,6 +665,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.more[2] = it.normal.id ? it.normal : flat;
       d.more[3] = options.light.shadow;
       d.more[4] = options.light.probes;
+      d.more[5] = options.light.prev_scene;
+      d.more[6] = options.light.planar;
       options.light.bind(d);
     }
     if (it.decal) {

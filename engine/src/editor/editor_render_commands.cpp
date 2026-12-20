@@ -10,6 +10,7 @@
 #include <map>
 
 #include "editor_impl.hpp"
+#include "prism/editor/mirrors.hpp"
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/probe_volumes.hpp"
 #include "prism/gfx/atmosphere.hpp"
@@ -76,6 +77,18 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("cloud_scale", s.cloud_scale);
   j.set("cloud_speed", s.cloud_speed);
   j.set("cloud_wind", s.cloud_wind);
+  j.set("cloud_volumetric", s.cloud_volumetric);
+  j.set("cloud_thickness", s.cloud_thickness);
+  j.set("cloud_type", std::string(gfx::kCloudTypeNames[size_t(std::clamp(s.cloud_type, 0, 5))]));
+  j.set("cloud_detail", s.cloud_detail);
+  j.set("cloud_steps", double(s.cloud_steps));
+  j.set("ssr", s.ssr);
+  j.set("ssr_steps", double(s.ssr_steps));
+  j.set("ssr_roughness", s.ssr_roughness);
+  j.set("planar_reflections", s.planar_reflections);
+  j.set("planar_resolution", s.planar_resolution);
+  j.set("rt_reflection_bounces", double(s.rt_reflection_bounces));
+  j.set("path_mirror_bounces", double(s.path_mirror_bounces));
   j.set("fog", s.fog);
   j.set("fog_distance_density", s.fog_distance_density);
   j.set("fog_start", s.fog_start);
@@ -150,6 +163,20 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.cloud_scale = std::clamp(j.num("cloud_scale", s.cloud_scale), 0.1, 50.0);
   s.cloud_speed = std::clamp(j.num("cloud_speed", s.cloud_speed), 0.0, 200.0);
   s.cloud_wind = j.num("cloud_wind", s.cloud_wind);
+  s.cloud_volumetric = j.flag("cloud_volumetric", s.cloud_volumetric);
+  s.cloud_thickness = std::clamp(j.num("cloud_thickness", s.cloud_thickness), 50.0, 15000.0);
+  if (j["cloud_type"].is_str())
+    for (size_t i = 0; i < gfx::kCloudTypeNames.size(); ++i)
+      if (gfx::kCloudTypeNames[i] == j.str("cloud_type")) s.cloud_type = int(i);
+  s.cloud_detail = std::clamp(j.num("cloud_detail", s.cloud_detail), 0.0, 1.0);
+  s.cloud_steps = int(std::clamp(j.num("cloud_steps", s.cloud_steps), 16.0, 128.0));
+  s.ssr = j.flag("ssr", s.ssr);
+  s.ssr_steps = int(std::clamp(j.num("ssr_steps", s.ssr_steps), 8.0, 64.0));
+  s.ssr_roughness = std::clamp(j.num("ssr_roughness", s.ssr_roughness), 0.0, 1.0);
+  s.planar_reflections = j.flag("planar_reflections", s.planar_reflections);
+  s.planar_resolution = std::clamp(j.num("planar_resolution", s.planar_resolution), 0.25, 1.0);
+  s.rt_reflection_bounces = int(std::clamp(j.num("rt_reflection_bounces", s.rt_reflection_bounces), 1.0, 16.0));
+  s.path_mirror_bounces = int(std::clamp(j.num("path_mirror_bounces", s.path_mirror_bounces), 0.0, 32.0));
   s.fog = j.flag("fog", s.fog);
   s.fog_distance_density = std::clamp(j.num("fog_distance_density", s.fog_distance_density), 0.0, 1000.0);
   s.fog_start = std::clamp(j.num("fog_start", s.fog_start), 0.0, 100000.0);
@@ -252,6 +279,18 @@ constexpr const char* kSettingsProps = R"J(
   "cloud_scale":{"type":"number","minimum":0.1,"maximum":50,"title":"구름 덩어리 크기(km)"},
   "cloud_speed":{"type":"number","minimum":0,"maximum":200,"title":"바람 빠르기(m/s)"},
   "cloud_wind":{"type":"number","minimum":-360,"maximum":360,"title":"바람 방향(도)"},
+  "cloud_volumetric":{"type":"boolean","title":"볼륨 구름 (끄면 판 구름, 품질 low는 늘 판)"},
+  "cloud_thickness":{"type":"number","minimum":50,"maximum":15000,"title":"구름 두께(m)","x-unit":"length"},
+  "cloud_type":{"type":"string","enum":["cumulus","stratocumulus","stratus","cumulonimbus","altocumulus","cirrus"],"title":"구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운)"},
+  "cloud_detail":{"type":"number","minimum":0,"maximum":1,"title":"구름 가장자리 침식"},
+  "cloud_steps":{"type":"integer","minimum":16,"maximum":128,"title":"볼륨 구름 걸음 수 (품질 단계 최대까지)"},
+  "ssr":{"type":"boolean","title":"화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)"},
+  "ssr_steps":{"type":"integer","minimum":8,"maximum":64,"title":"화면 반사 걸음 수 (품질 단계 최대까지)"},
+  "ssr_roughness":{"type":"number","minimum":0,"maximum":1,"title":"화면 반사를 하는 거칠기 한계"},
+  "planar_reflections":{"type":"boolean","title":"평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다)"},
+  "planar_resolution":{"type":"number","minimum":0.25,"maximum":1,"title":"평면 반사 해상도 (장면 대비)"},
+  "rt_reflection_bounces":{"type":"integer","minimum":1,"maximum":16,"title":"레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수)"},
+  "path_mirror_bounces":{"type":"integer","minimum":0,"maximum":32,"title":"경로 추적: 거울 튕김 수 (보통 튕김과 따로)"},
   "fog":{"type":"boolean","title":"안개"},
   "fog_distance_density":{"type":"number","minimum":0,"maximum":1000,"title":"거리 안개 짙기 (1 km당 소광)"},
   "fog_start":{"type":"number","minimum":0,"maximum":100000,"title":"거리 안개 시작 거리(m)","x-unit":"length"},
@@ -526,6 +565,7 @@ void Editor::Impl::register_render_commands() {
         sky.set("atmosphere_ms", r3(v.atmo_ms));
         sky.set("atmosphere_builds", double(v.atmo_builds));
         sky.set("clouds", v.clouds);
+        sky.set("clouds_volumetric", v.clouds_volumetric);
         sky.set("fog", v.fog);
         sky.set("aerial", v.aerial);
         std::array<double, 3> dc{};
@@ -537,6 +577,18 @@ void Editor::Impl::register_render_commands() {
         r.set("post", post_json(E, E.view_eye));
         // 프로브 GI (186)
         r.set("probes", probe_json(E));
+        // 반사 (자연현상 4R): 화면 반사를 했는지, 평면 반사로 그린 거울과 그 그림 크기
+        {
+          Json rf = Json::object();
+          rf.set("ssr", v.reflect_ssr);
+          rf.set("mirrors", double(editor::scene_mirrors(E.scene()).size()));
+          if (v.planar_mirror >= 0) {
+            rf.set("planar_mirror", double(v.planar_mirror));
+            rf.set("planar_width", double(v.planar_width));
+            rf.set("planar_height", double(v.planar_height));
+          }
+          r.set("reflections", std::move(rf));
+        }
         // 레이트레이싱 (C6)
         {
           Json rt = Json::object();

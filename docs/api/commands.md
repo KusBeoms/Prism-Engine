@@ -2215,9 +2215,14 @@ MCP 도구 `render_settings`
 | `bloom_radius` | number |  | 블룸 퍼짐, 0~2 |
 | `cloud_cover` | number |  | 구름 양 (0 맑음, 1 흐림), 0~1 |
 | `cloud_density` | number |  | 구름 짙기, 0~1 |
+| `cloud_detail` | number |  | 구름 가장자리 침식, 0~1 |
 | `cloud_height` | number |  | 구름 높이(m), 100~20000, 단위 length |
 | `cloud_scale` | number |  | 구름 덩어리 크기(km), 0.1~50 |
 | `cloud_speed` | number |  | 바람 빠르기(m/s), 0~200 |
+| `cloud_steps` | integer |  | 볼륨 구름 걸음 수 (품질 단계 최대까지), 16~128 |
+| `cloud_thickness` | number |  | 구름 두께(m), 50~15000, 단위 length |
+| `cloud_type` | `"cumulus"` \\| `"stratocumulus"` \\| `"stratus"` \\| `"cumulonimbus"` \\| `"altocumulus"` \\| `"cirrus"` |  | 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) |
+| `cloud_volumetric` | boolean |  | 볼륨 구름 (끄면 판 구름, 품질 low는 늘 판) |
 | `cloud_wind` | number |  | 바람 방향(도), -360~360 |
 | `clouds` | boolean |  | 구름 |
 | `env_intensity` | number |  | 하늘 환경광 세기, 0~10 |
@@ -2239,6 +2244,9 @@ MCP 도구 `render_settings`
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
 | `path` | `"classic"` \\| `"pbr"` |  | 그리기 경로 (예전 모습, PBR) |
 | `path_bounces` | integer |  | 경로 추적 튕김 수, 1~8 |
+| `path_mirror_bounces` | integer |  | 경로 추적: 거울 튕김 수 (보통 튕김과 따로), 0~32 |
+| `planar_reflections` | boolean |  | 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) |
+| `planar_resolution` | number |  | 평면 반사 해상도 (장면 대비), 0.25~1 |
 | `reset` | boolean |  | 모두 기본값으로 |
 | `rt_ao` | boolean |  | 레이트레이싱 가림 (구석 어둡게) |
 | `rt_ao_radius` | number |  | 가림 반지름(m), 0.05~100, 단위 length |
@@ -2246,6 +2254,7 @@ MCP 도구 `render_settings`
 | `rt_gi` | boolean |  | 프로브 GI를 광선으로 굽기 (여러 번 튕김) |
 | `rt_gi_history` | integer |  | 픽셀 GI 시간 쌓기 프레임 수, 1~128 |
 | `rt_gi_resolution` | number |  | 픽셀 GI 해상도 (장면 대비), 0.25~1 |
+| `rt_reflection_bounces` | integer |  | 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수), 1~16 |
 | `rt_reflection_distance` | number |  | 반사 광선 거리(m), 1~100000, 단위 length |
 | `rt_reflection_roughness` | number |  | 반사하는 거칠기 한계, 0~1 |
 | `rt_reflections` | boolean |  | 레이트레이싱 반사 |
@@ -2259,6 +2268,9 @@ MCP 도구 `render_settings`
 | `sky_image_intensity` | number |  | HDR 하늘 밝기 배율, 0~1000 |
 | `sky_image_rotation` | number |  | HDR 하늘 돌리기(도), -360~360 |
 | `sky_mode` | `"simple"` \\| `"physical"` \\| `"image"` |  | 하늘 (간단, 물리 대기 산란, HDR 그림) |
+| `ssr` | boolean |  | 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) |
+| `ssr_roughness` | number |  | 화면 반사를 하는 거칠기 한계, 0~1 |
+| `ssr_steps` | integer |  | 화면 반사 걸음 수 (품질 단계 최대까지), 8~64 |
 | `street_light_kelvin` | number |  | 가로등 색온도(K), 1000~20000 |
 | `street_light_lm` | number |  | 가로등 하나 밝기(lm), 0~200000 |
 | `street_lights` | boolean |  | 도시 가로등 모두 켜기 |
