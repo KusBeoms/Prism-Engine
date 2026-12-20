@@ -184,6 +184,13 @@ public:
   // 에디터 좌표 (0,0,0)의 월드 자리 (셀 번호, 셀별 저장)
   DVec3 world_origin{0, 0, 0};
   // 3D 뷰 카메라 눈 자리 (에디터 좌표). 뷰포트가 매 프레임 넣는다 (플레이를 여기서 시작)
+  // 입자 방출기의 프레임 일 (자연현상 2단계, 저장 안 함): particles.burst·restart가 적고 앱이 그리기에 넘긴다.
+  // 앱은 burst를 넘긴 뒤 0으로 한다
+  struct ParticleRuntime {
+    uint64_t restart = 0;
+    uint32_t burst = 0;
+  };
+  std::map<NodeId, ParticleRuntime> particle_runtime;
   DVec3 view_eye{0, 10, 10};
   DVec3 view_right{1, 0, 0};  // 소리 좌우 (듣는 자리의 오른쪽)
   DVec3 view_forward{0, 0, -1};  // 소리 앞뒤 (머리 전달 함수가 앞·뒤·위·아래를 가른다)
@@ -266,6 +273,9 @@ public:
     // 프로브 GI (C4c 186): 굽는 격자의 프로브 수, 이번 굽기에서 받은 수, 셰이더가 쓰는지, 다 구운 횟수·시간
     int probes_total = 0, probes_baked = 0;
     bool probes_active = false;
+    // GPU 입자 (자연현상 2단계): 그린 방출기 수, 풀 칸 합, 버퍼 바이트, 지난 프레임에 낸 수
+    int particle_emitters = 0;
+    uint64_t particle_capacity = 0, particle_bytes = 0, particle_spawned = 0;
     uint64_t probe_bakes = 0;
     double probe_bake_ms = 0;
     // 레이트레이싱 (C6): 켰는지, BVH에 든 삼각형·인스턴스·메시, GPU 바이트, 위층 짓기 시간, 경로 추적 표본 수

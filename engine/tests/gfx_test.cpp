@@ -1,6 +1,7 @@
 // 그리기 수식의 CPU 판 검사: BRDF 백색로, DFG LUT, SH 조도, 환경 아틀라스, 톤매핑, 품질 단계.
 // GPU 셰이더(pbr.wgsl·post.wgsl)는 같은 식을 쓰고, GPU 시험(prism_editor_check)이 셰이더 결과를 이 값과 비교한다.
 #include <cmath>
+#include <cstring>
 #include <string>
 
 #include "check.hpp"
@@ -704,4 +705,29 @@ TEST_CASE("raytrace: 그림 아틀라스 칸과 닿은 곳 UV (경로 추적·GI
   const auto h = scene.trace({0.25f, 0.5f, -1}, {0, 0, 1}, 10);
   CHECK(h.hit && h.tile == 1);
   CHECK(std::fabs(h.uv[0] - 1.0f) < 1e-3f && std::fabs(h.uv[1] - 1.0f) < 1e-3f);
+
+  // 오려 내기: 문턱은 칸 말 위 8비트에 담기고 칸 번호는 그대로 나온다
+  t.alpha_cutoff = 128;
+  inst.mesh = build_rt_mesh(std::span<const RtTriangle>(&t, 1));
+  uint32_t word = 0;
+  std::memcpy(&word, &inst.mesh->tris[15], 4);
+  CHECK((word >> 16) == 128u);
+  scene.pack(std::span<const RtInstance>(&inst, 1));
+  CHECK(scene.trace({0.25f, 0.5f, -1}, {0, 0, 1}, 10).tile == 1);
+}
+
+TEST_CASE("raytrace: 그림 아틀라스 알파는 덮임 (잎 오려 내기)") {
+  using prism::gfx::RtAtlas;
+  RtAtlas atlas;
+  // 2×1 그림: 왼쪽 비고(0) 오른쪽 덮임(1) → 0단 알파 0/255, 6단 평균 128
+  const std::vector<float> img{0, 1, 0, 0, 1, 0};
+  const std::vector<float> cover{0, 1};
+  CHECK(atlas.add("leaf.png", 2, 1, img, cover) == 0);
+  CHECK(atlas.levels()[0][3] == 0);
+  CHECK(atlas.levels()[0][(RtAtlas::kTile - 1) * 4 + 3] == 255);
+  CHECK(std::abs(int(atlas.levels()[6][3]) - 128) <= 1);
+  // 알파 없이 넣으면 덮임 1
+  const std::vector<float> red{1, 0, 0};
+  CHECK(atlas.add("b.png", 1, 1, red) == 1);
+  CHECK(atlas.levels()[0][RtAtlas::kTile * 4 + 3] == 255);
 }
