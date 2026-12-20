@@ -108,6 +108,19 @@ struct WeatherSim {
 // 위치 p(m)와 시각 t(초)의 바람 속도 (m/s, 엔진 좌표 x·y·z). 돌풍은 바람 방향으로 흘러가는 잡음이다.
 std::array<double, 3> wind_at(const WeatherState& w, std::array<double, 3> p, double t, uint32_t seed = 1);
 
+// ---- 번개 ----
+
+// 번개 한 번 (자연현상 5단계): 시각 seconds에 번쩍이는 밝기 0..1과 쪽. rate는 1분에 번개 수.
+// 같은 seed와 시각이면 늘 같은 값이다 (결정적). 번개는 두세 번 깜박이며 0.4초쯤 간다.
+struct LightningFlash {
+  double intensity = 0;     // 0..1
+  double azimuth = 0;       // 도 (엔진 방위)
+  double elevation = 30;    // 도
+  double distance = 3000;   // m (천둥 늦음: 소리 쪽이 쓴다)
+  double started = -1;      // 이 번개가 시작한 시각 (초, 없으면 -1)
+};
+LightningFlash lightning_flash(double seconds, double rate_per_minute, uint32_t seed = 1);
+
 // ---- 그리기 설정에 덮기 ----
 
 // 환경 설정 (씬에 저장): 시간대와 날씨를 켤지, 그리기 설정에 무엇을 덮을지

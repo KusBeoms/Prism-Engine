@@ -65,13 +65,13 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기, particles는 입자
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
                                     &shaders::raytrace, &shaders::particles, &shaders::clouds,
-                                    &shaders::clouds_noise})
+                                    &shaders::clouds_noise, &shaders::precip})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "clouds", "clouds_noise"}) shader_revs_[n] = editor.shaders().revision(n);
+  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "clouds", "clouds_noise", "precip"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -204,6 +204,17 @@ std::vector<gfx::Light> EditorView::scene_lights() {
     }
     std::vector<gfx::Light> street = editor::street_lights(lamps_, rs, viewport_->world_origin);
     out.insert(out.end(), street.begin(), street.end());
+  }
+  // 번개 (자연현상 5단계): 번쩍이는 동안 그 쪽에서 오는 푸르스름한 방향광 하나 (그림자 없음)
+  if (rs.lightning > 0.001) {
+    const double az = rs.lightning_azimuth * gfx::kPiD / 180, el = rs.lightning_elevation * gfx::kPiD / 180;
+    gfx::Light l;
+    l.type = gfx::LightType::Directional;
+    l.forward = {-std::sin(az) * std::cos(el), -std::sin(el), -std::cos(az) * std::cos(el)};
+    l.color = {0.78, 0.84, 1.0};
+    l.candela = gfx::to_candela(gfx::LightType::Directional, 60.0 * rs.lightning, gfx::LightUnit::Lux);
+    l.cast_shadow = false;
+    out.insert(out.begin(), l);  // 가장 앞에 (광원 수가 넘쳐도 빠지지 않게)
   }
   return out;
 }
@@ -531,6 +542,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.clouds = fi.clouds;
   st.clouds_volumetric = fi.clouds_volumetric;
   st.fog_volumetric = fi.fog_volumetric;
+  st.precip_drops = fi.precip_drops;
+  st.lightning = fi.lightning;
   st.reflect_ssr = fi.ssr;
   st.planar_mirror = fi.planar_mirror;
   st.planar_width = fi.planar_width;

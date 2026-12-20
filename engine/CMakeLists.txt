@@ -177,6 +177,7 @@ prism_add_shaders(prism_shaders SHADERS
   particles=shaders/particles.wgsl
   clouds=shaders/clouds.wgsl
   clouds_noise=shaders/clouds_noise.wgsl
+  precip=shaders/precip.wgsl
   compute_draw=shaders/compute_draw.wgsl)
 
 # 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.

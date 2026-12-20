@@ -3968,6 +3968,16 @@ export interface PrismCommands {
       planar_reflections?: boolean;
       /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
       planar_resolution?: number;
+      /** 내리는 것 (비, 진눈깨비, 눈) */
+      precip_kind?: "rain" | "sleet" | "snow";
+      /** 웅덩이 크기(m) — 0.2~50, 단위 length */
+      puddle_size?: number;
+      /** 웅덩이 물 높이 (평평한 위 면에 고인다) — 0~1 */
+      puddles?: number;
+      /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
+      rain?: number;
+      /** 빗줄기·눈송이 그리기 */
+      rain_streaks?: boolean;
       /** 모두 기본값으로 */
       reset?: boolean;
       /** 레이트레이싱 가림 (구석 어둡게) */
@@ -4030,6 +4040,8 @@ export interface PrismCommands {
       sun_intensity?: number;
       /** 해 그림자 */
       sun_shadows?: boolean;
+      /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
+      surface_wetness?: number;
       /** TAA 시간 계단 줄이기 (원근만) */
       taa?: boolean;
       /** TAA 이전 프레임 비율 — 0~0.98 */

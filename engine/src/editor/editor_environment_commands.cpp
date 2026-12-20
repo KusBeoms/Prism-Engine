@@ -365,6 +365,21 @@ void Editor::environment_tick(double dt) {
   if (s.clock && s.running) env_.now = gfx::advance(env_.now, scene_hours);
   if (s.weather) env_.weather.step(dt, scene_hours, s.accumulation);
   env_.seconds += dt;
+  // 소리 고리 (소리 개편 4단계의 Editor::set_weather_sound): 듣는 자리(카메라 눈)의 날씨를 바탕 소리에 넣는다
+  if (s.weather) {
+    const gfx::WeatherState w = weather_at(view_eye);
+    const float p = float(std::clamp(w.precipitation, 0.0, 1.0));
+    audio::WeatherSound ws;
+    ws.rain = w.precip_kind == gfx::PrecipKind::Rain ? p : w.precip_kind == gfx::PrecipKind::Sleet ? p * 0.5f : 0.0f;
+    ws.snow = w.precip_kind == gfx::PrecipKind::Snow ? p : w.precip_kind == gfx::PrecipKind::Sleet ? p * 0.5f : 0.0f;
+    ws.wind = float(std::max(0.0, w.wind_speed));
+    ws.gust = float(std::clamp(w.gust, 0.0, 1.0));
+    ws.thunder = float(std::max(0.0, w.lightning_rate));
+    ws.wet = float(std::clamp(w.wetness, 0.0, 1.0));
+    set_weather_sound(ws);
+  } else if (weather_sound_active()) {
+    clear_weather_sound();
+  }
 }
 
 gfx::WeatherState Editor::weather_at(DVec3 p) {
@@ -376,7 +391,16 @@ gfx::RenderSettings Editor::look_settings() {
   environment_sync();
   const gfx::RenderSettings look = render_settings();
   if (!env_synced_.clock && !env_synced_.weather) return look;
-  return gfx::apply_environment(look, env_synced_, env_.now, weather_at(view_eye));
+  const gfx::WeatherState w = weather_at(view_eye);
+  gfx::RenderSettings r = gfx::apply_environment(look, env_synced_, env_.now, w);
+  // 번개 (자연현상 5단계): 실제 흐른 시간으로 깜박인다 (장면 시간 배율과 상관없이)
+  if (env_synced_.weather && w.lightning_rate > 0) {
+    const gfx::LightningFlash f = gfx::lightning_flash(env_.seconds, w.lightning_rate, env_synced_.seed);
+    r.lightning = f.intensity;
+    r.lightning_azimuth = f.azimuth;
+    r.lightning_elevation = f.elevation;
+  }
+  return r;
 }
 
 // ---- 명령 ----

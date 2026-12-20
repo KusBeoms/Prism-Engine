@@ -170,6 +170,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   }
   if (name == "particles") return particles_.set_shader(device, shader, error);
   if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
+  if (name == "precip") return precip_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -216,7 +217,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
       !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
-      !clouds_.init(device, error))
+      !clouds_.init(device, error) || !precip_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -332,6 +333,7 @@ void FrameRenderer::release(gpu::Device& device) {
 void FrameRenderer::shutdown(gpu::Device& device) {
   particles_.shutdown(device);
   clouds_.shutdown(device);
+  precip_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -545,8 +547,19 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   return l;
 }
 
+void FrameRenderer::write_wet_eye(FrameLightBlock& b, const DVec3& eye, const gfx::RenderSettings& s) const {
+  const double size = std::max(0.2, s.puddle_size);
+  const double period = 256.0 * size;  // 웅덩이 잡음 되풀이 (m). 물결 칸(0.4 m)도 이 길이에 맞게 접는다
+  auto fold = [&](double v) { return float(std::fmod(std::fmod(v, period) + period, period)); };
+  b.wet2[0] = fold(eye.x);
+  b.wet2[1] = 0;
+  b.wet2[2] = fold(eye.z);
+  b.wet2[3] = float(std::fmod(precip_time_, 1000.0));
+}
+
 FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& eye) const {
   FrameLightBlock b = block_;
+  write_wet_eye(b, eye, gfx::effective(in.look, in.quality));
   const std::array<double, 3> e3{eye.x, eye.y, eye.z};
   for (size_t i = 0; i < pick_.size(); ++i) b.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
   const Vec3 shift = to_float(eye - in.camera.eye);
@@ -803,6 +816,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     // 구름은 바람을 따라 흐른다 (덩어리 256개마다 되풀이되니 그 길이로 접는다)
     const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
     const double wa = s.cloud_wind * gfx::kPiD / 180, step = s.cloud_speed * std::clamp(double(in.dt), 0.0, 0.25);
+    precip_time_ += std::clamp(double(in.dt), 0.0, 0.25);
     wind_off_[0] = std::fmod(wind_off_[0] + std::sin(wa) * step, period);
     wind_off_[1] = std::fmod(wind_off_[1] + std::cos(wa) * step, period);
     // 안개 덩어리는 땅 가까운 바람 (구름 높이 바람의 반)으로 흐른다. 잡음 되풀이 길이로 접는다
@@ -907,6 +921,12 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     block_.refl0[2] = rough;
     block_.refl0[3] = 0.5f;
     block_.refl3[0] = float(taa_frame_ % 64);
+    // 젖음 (자연현상 5단계): 웅덩이 잡음 자리는 눈 자리를 되풀이 길이로 접어 넘긴다 (먼 곳에서도 떨리지 않게)
+    block_.wet[0] = float(s.surface_wetness);
+    block_.wet[1] = float(s.puddles);
+    block_.wet[2] = float(1.0 / std::max(0.2, s.puddle_size));
+    block_.wet[3] = s.precip_kind == 2 ? 0.0f : float(s.rain);  // 눈은 물결이 없다
+    write_wet_eye(block_, in.camera.eye, s);
     block_.refl1[0] = float(w);
     block_.refl1[1] = float(h);
     block_.refl1[2] = mirror >= 0 ? 1.0f : 0.0f;
@@ -974,7 +994,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     fu.sun_dir = v4(light_dir_, s.fog_sun_scatter);
     fu.sun_color = v4({direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}, s.fog_max);
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
-    fu.ambient = v4({env_sh_[0] * amb, env_sh_[1] * amb, env_sh_[2] * amb}, s.fog_start);
+    const double fl = s.lightning * 2.0;  // 번개가 안개를 비춘다 (5단계)
+    fu.ambient = v4({env_sh_[0] * amb + fl * 0.8, env_sh_[1] * amb + fl * 0.85, env_sh_[2] * amb + fl}, s.fog_start);
     fu.albedo = v4({s.fog_color[0], s.fog_color[1], s.fog_color[2]}, s.fog ? 1 : 0);
     fu.dens = {float(s.fog_distance_density / 1000), float(s.fog_height_density / 1000),
                float(in.camera.eye.y - s.fog_height), float(s.fog_height_falloff)};
@@ -1247,6 +1268,24 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   // 3⅕. 다음 프레임의 화면 반사가 읽을 장면 (구름·안개 앞, 알파 = 거리)
   if (keep_scene) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
   prev_scene_valid_ = keep_scene;
+  // 3¼'. 비·진눈깨비·눈: 카메라 둘레 상자 안 방울. 하늘빛·해빛·번개를 받는다
+  info_.precip_drops = 0;
+  info_.lightning = pbr ? s.lightning : 0.0;
+  if (!path && pbr && s.rain_streaks && s.rain > 0.001 && in.mode == 0 && !in.camera.ortho) {
+    PrecipFrame pf;
+    pf.intensity = s.rain;
+    pf.kind = s.precip_kind;
+    const double wa = s.cloud_wind * gfx::kPiD / 180, ws = s.cloud_speed * 0.5;  // 땅 가까운 바람은 구름 높이의 반
+    pf.wind = {float(std::sin(wa) * ws), 0, float(std::cos(wa) * ws)};
+    const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
+    const double flash = s.lightning * 4.0;
+    pf.light = {float(env_sh_[0] * amb + direct_[0] * cloud_dim_ * 0.15 + flash * 0.8),
+                float(env_sh_[1] * amb + direct_[1] * cloud_dim_ * 0.15 + flash * 0.85),
+                float(env_sh_[2] * amb + direct_[2] * cloud_dim_ * 0.15 + flash)};
+    pf.time = precip_time_;
+    pf.max_drops = uint32_t(std::max(0, in.quality.precip_max));
+    info_.precip_drops = precip_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), pf);
+  }
   // 3⅓. 볼륨 구름: 반 해상도로 진행하고 장면에 합친다
   gpu::TextureHandle scene = hdr_;
   if (vclouds) {
@@ -1260,9 +1299,12 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     cf.sun_dir = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2])};
     cf.sun_color = {float(direct_[0]), float(direct_[1]), float(direct_[2])};
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
-    cf.amb_top = {float(env_sh_[0] * amb), float(env_sh_[1] * amb), float(env_sh_[2] * amb)};
+    // 번개 (5단계): 구름 속에서 번쩍여 구름 전체가 밝아진다
+    const double fl = s.lightning * 6.0;
+    cf.amb_top = {float(env_sh_[0] * amb + fl * 0.8), float(env_sh_[1] * amb + fl * 0.85), float(env_sh_[2] * amb + fl)};
     const double g = 0.35;  // 밑은 땅에서 튄 빛 (하늘빛의 일부)
-    cf.amb_bottom = {float(env_sh_[0] * amb * g), float(env_sh_[1] * amb * g), float(env_sh_[2] * amb * g)};
+    cf.amb_bottom = {float(env_sh_[0] * amb * g + fl * 0.5), float(env_sh_[1] * amb * g + fl * 0.5),
+                     float(env_sh_[2] * amb * g + fl * 0.6)};
     cf.reset = !clouds_prev_;
     if (clouds_.render(device, s, cf, hdr_, cloud_tex_, w, h)) scene = cloud_tex_;
   }
@@ -1504,6 +1546,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     pb.refl0[0] = 0;   // 화면·평면 반사도 본 카메라 것이라 굽기에서는 끈다
     pb.refl1[2] = 0;
     pb.clip[0] = pb.clip[1] = pb.clip[2] = pb.clip[3] = 0;
+    pb.wet[0] = pb.wet[1] = 0;  // 프로브 굽기는 젖음 없이 (눈 자리가 달라 웅덩이가 어긋난다)
     const int cc = std::clamp(int(pb.info[1] + 0.5f), 0, 4);
     if (cc > 0) {
       const Mat4 shift = Mat4::translation(to_float(eye - in.camera.eye));
