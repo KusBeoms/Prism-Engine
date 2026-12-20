@@ -333,3 +333,10 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
   padding: 1px var(--pr-sp-4); color: var(--pr-fg-2); }
 .pr-ui-field .pr-input, .pr-ui-field .pr-select { width: 100%; min-width: 0; }
 .pr-ui-style { padding-bottom: var(--pr-sp-4); }
+
+/* 도움말 창 */
+.pr-help-panel { user-select: text; }
+.pr-help-panel section { margin: 0 0 12px; }
+.pr-help-panel h3 { margin: 0 0 4px; font-size: var(--pr-fs-sm, 12px); font-weight: 600; color: var(--pr-fg); }
+.pr-help-panel ul { margin: 0; padding-left: 16px; }
+.pr-help-panel li { margin: 2px 0; line-height: 1.5; color: var(--pr-fg-2); }

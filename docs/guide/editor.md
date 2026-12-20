@@ -1,9 +1,11 @@
-# 에디터 쓰는 법 (C++ 판 `prism_viewer`)
+# 3D 뷰와 명령 (두 화면이 같이 쓰는 것)
 
-새 Electron 에디터(`editor-app/`)는 [editor-app/README.md](../../editor-app/README.md)에 따로 적혀 있다. 아래는 C++ Dear ImGui 판 에디터와, 두 판이 같이 쓰는 3D 뷰·명령이다.
+에디터는 Electron 창(`editor-app/`)이다. 쓰는 법과 창 목록은 [editor-app/README.md](../../editor-app/README.md)에 있고, 에디터 안 `도움말 > 에디터 도움말`에도 간추려 있다.
+같은 코드를 브라우저 판으로 낼 수 있다(`cd editor-app && npm run build:web`, 시험은 `npm run serve:web`).
 
-지금 C++ 판에서 써 볼 수 있는 것은 에디터 뷰어(`prism_viewer`)다. 표본 도시 위에 에디터 화면을 겹쳐 그린다.
-창(네이티브)과 크롬 캔버스(웹)가 같은 C++ 코드다. 에디터 화면은 Dear ImGui(MIT)를 우리 RHI(Vulkan·WebGPU)로 직접 그린다.
+엔진의 C++ Dear ImGui 화면(`prism_viewer`)은 성능·알림 창과 프로파일러 오버레이만 그리는 런타임 디버그 화면이다.
+예전 편집 패널(아웃라이너·인스펙터·메뉴 등 아래 "패널" 항목)은 `prism_viewer --edit-panels`(웹 뷰어 페이지는 주소 끝 `?edit-panels`)로만 켠다.
+아래 3D 뷰 조작과 명령은 Electron 에디터의 3D 뷰와 디버그 화면이 같이 쓰는 C++ 코드다. Dear ImGui(MIT)는 우리 RHI(Vulkan·WebGPU)로 직접 그린다.
 
 - 3D 뷰(가운데) 카메라: `Alt`+왼쪽 끌기 돌리기, 가운데 끌기(또는 `Alt+Shift`+왼쪽) 옮기기, 휠(또는 `Alt+Ctrl`+왼쪽) 마우스 쪽으로 확대·축소,
   오른쪽 버튼을 누른 채 마우스로 둘러보고 `WASD`·`QE`로 날기(`Shift` 빠르게, 날 때 휠은 빠르기). 높이·거리에 따라 빠르기가 바뀐다.

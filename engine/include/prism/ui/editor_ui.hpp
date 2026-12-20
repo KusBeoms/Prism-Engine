@@ -61,6 +61,9 @@ public:
   // 바깥 에디터(Electron·브라우저의 HTML 창)가 메뉴·패널·상태 줄을 그릴 때 켠다.
   // 켜면 캔버스 전체가 3D 뷰이고, 뷰 위 손잡이·오버레이·오른쪽 메뉴·입력 창만 그린다.
   bool host_mode = false;
+  // 런타임 디버그 화면만 (에디터 재구성 5단계): 편집 패널은 끄고 3D 뷰 위에 성능·알림 창만 띄운다.
+  // 편집은 새 에디터(editor-app)가 한다. 독립 실행 뷰어가 켜고, --edit-panels면 예전 ImGui 편집 화면.
+  bool debug_only = false;
   // 패널이 덮지 않은 가운데 3D 뷰 자리 (draw 뒤에 맞는 값)
   ViewRect view() const { return view_; }
   // 3D 뷰의 오른쪽 클릭·끌기를 UI가 쓰지 않을 때 true (앱이 카메라를 돌려도 됨)
@@ -246,6 +249,7 @@ private:
   void draw_confirm();
   void draw_context_menu();
   void draw_toasts();
+  void draw_debug();  // debug_only일 때 성능·알림 창
   void draw_ai_overlay();
   void draw_assets();
   void draw_material();  // editor_ui_material.cpp

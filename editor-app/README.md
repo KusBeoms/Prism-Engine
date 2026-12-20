@@ -28,10 +28,9 @@
 | 아웃라이너 오른쪽 클릭 메뉴: 3D 뷰와 같은 `context.commands` 목록, 인자가 필요한 명령은 스키마 칸 | `src/app/panels/context-menu.ts` |
 | 파일 > 모델 가져오기·내보내기: glTF·FBX·OBJ·USD 등을 함께 쓰는 .bin·그림과 같이 골라 `file.import`, 대화 상자로 고른 파일 하나에 `file.export`. 패널에서도 F·T·Shift+H(3D 뷰 보기)가 먹는다 | `src/app/documents.ts`, `src/main/main.ts` |
 | 작업 공간 탭(편집·도시·조명·애니메이션·성능): 공간마다 기능 창을 더한 기본 배치, 배치는 공간마다 따로 남음 | `src/app/dock.ts` |
-| 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 기록·알림(누르면 원인 노드를 고름), 되돌리기 기록 | `src/app/panels/panels.ts` |
+| 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 기록·알림(누르면 원인 노드를 고름), 되돌리기 기록, 도움말(도움말 메뉴) | `src/app/panels/panels.ts` |
 | 2D 화면 작업대(8단계, "2D 화면" 작업 공간): 화면·파일·요소 나무, 게임 화면(3D 뷰 카메라) 위 미리보기(1280×720·1920×1080·폰), 고른 요소의 스타일 칸(CSS 규칙 고치기), 코드 칸(HTML·CSS·TS). TS는 sucrase(MIT)로 타입만 지운 JS를 함께 넣는다. 미리보기는 격리된 iframe(`ui-preview.html`). AI의 `ui_preview_capture`도 여기서 그린다. 화면 파일은 씬 옆 `<씬>.assets/ui`에 씬과 같이 저장 | `src/app/panels/uibench.ts`, `src/app/uibench/` |
 
-다음 단계: 3단계 나머지(타임라인·월드 셀 지도·성능 그래프 같은 전용 화면), 4단계 Vulkan 네이티브 호스트, 5단계 정리, 6~8단계 빌드 앱 런타임과 HTML·CSS·TS 2D 화면.
 
 ## 실행하기
 
@@ -59,6 +58,17 @@ npm start
 - 배치는 바뀔 때마다 사용자 데이터 폴더의 `layout.json`에 남는다. 창 > 배치 되돌리기로 기본 배치(왼쪽 23%, 오른쪽 28%, 아래 26%)로 돌아간다.
 - 열기·저장은 대화 상자로 고른 `.pscene` 파일과 그 옆 `<이름>.assets/` 폴더만 읽고 쓴다.
 
+## 브라우저 판
+
+Electron 창과 같은 코드를 크롬(WebGPU)에서 연다. 파일 열기는 파일 고르기(씬 `.pscene`과 에셋 파일을 함께 고른다), 저장은 내려받기이고, 배치는 브라우저 저장소에 남는다.
+
+```sh
+npm run build:web    # dist/web: 페이지 + engine/(prism_viewer.js·.wasm). 아무 정적 서버로 올린다
+npm run serve:web    # 시험 서버 http://127.0.0.1:8040/ (엔진 폴더: 인자나 PRISM_ENGINE_DIR)
+```
+
+AI를 잇을 때는 주소 끝에 `?mcpToken=<토큰>&mcpPort=7357`을 붙인다.
+
 ## AI(MCP) 붙이기
 
 ```sh
@@ -77,6 +87,7 @@ AI와 파일: 디스크 파일은 사람이 파일 메뉴(대화 상자)로 고�
 npm run check                        # tsc + vitest (경로 규칙, 변경 토픽, 열기·저장 거울, 배치 저장, 단축키)
 npm run build
 xvfb-run -a npx playwright test      # 리눅스. 맥·윈도는 npx playwright test
+PRISM_E2E_TARGET=browser xvfb-run -a npx playwright test   # 같은 검사 묶음을 브라우저 판(Chromium WebGPU)으로
 ```
 
 창 검사(`e2e/editor.spec.ts`)는 실제 Electron 창을 띄워 1단계 통과 기준을 본다: 기본 배치 비율, 엔진이 3D 뷰를 그림,

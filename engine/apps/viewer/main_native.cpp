@@ -2,6 +2,7 @@
 //   3D 뷰 조작(고르기·기즈모·카메라)은 웹과 같은 코드(ui::Viewport)가 한다. 조작 표는 docs/guide/editor.md.
 //   단축키는 에디터 키맵을 따른다(맥은 Cmd가 Ctrl). 화면 저장 PNG는 실행한 폴더에 생긴다.
 //   창을 닫으면 끝난다 (Esc는 선택 해제).
+// 편집 화면: 기본은 런타임 디버그 화면(성능·알림)만 (에디터 재구성 5단계). --edit-panels면 예전 ImGui 편집 화면.
 // 검사용: prism_viewer --frames N [--png 출력.png]
 //   N 프레임을 그리고 끝낸다. 마지막 프레임을 읽어 3D 뷰에 도시가, 옆에 패널이 그려졌는지 보고,
 //   검증 오류가 있으면 실패한다.
@@ -34,6 +35,7 @@ namespace {
 struct Args {
   int frames = 0;  // 0이면 창을 닫을 때까지
   std::string png;
+  bool edit_panels = false;  // 예전 ImGui 편집 화면 (기본은 디버그 화면만, 편집은 editor-app)
 };
 
 Args parse(int argc, char** argv) {
@@ -42,6 +44,7 @@ Args parse(int argc, char** argv) {
     std::string s = argv[i];
     if (s == "--frames" && i + 1 < argc) a.frames = std::atoi(argv[++i]);
     else if (s == "--png" && i + 1 < argc) a.png = argv[++i];
+    else if (s == "--edit-panels") a.edit_panels = true;
   }
   return a;
 }
@@ -170,6 +173,8 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
+    // 편집은 새 에디터(editor-app)가 한다: 창으로 띄우면 런타임 디버그 화면만. 검사(--frames)는 패널까지 본다
+    view.ui().debug_only = !args.edit_panels && args.frames == 0;
     // "찾기" 단추: 운영체제 파일 창 (답은 나중에 올 수 있다)
     ui::set_file_dialog([window](bool save, const std::string& current, std::function<void(std::string)> done) {
       auto* box = new std::function<void(std::string)>(std::move(done));

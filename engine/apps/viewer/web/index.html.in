@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Prism 웹 뷰어(@PRISM_APP_SCRIPT@). 크롬 등 WebGPU가 켜진 브라우저에서 연다.
-     ?check 를 붙이면 30프레임 뒤 검사 결과를 낸다(engine/tests/web/run_viewer_check.mjs). -->
+     ?check 를 붙이면 30프레임 뒤 검사 결과를 낸다(engine/tests/web/run_viewer_check.mjs).
+     편집은 Prism 에디터(editor-app)에서 한다. 이 페이지는 디버그 화면이고, ?edit-panels 로 예전 편집 패널을 켠다. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prism Viewer (WebGPU)</title>
@@ -18,7 +19,9 @@
   const canvas = document.getElementById('canvas');
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());  // 오른쪽 끌기로 옮긴다
   if (!navigator.gpu) log('이 브라우저는 WebGPU를 지원하지 않습니다. 최신 크롬에서 열어 주세요.');
-  const args = new URLSearchParams(location.search).has('check') ? ['--check'] : [];
+  // ?check: 검사 모드. ?edit-panels: 예전 ImGui 편집 패널(기본은 성능·알림 디버그 화면만)
+  const q = new URLSearchParams(location.search);
+  const args = [...(q.has('check') ? ['--check'] : []), ...(q.has('edit-panels') ? ['--edit-panels'] : [])];
   @PRISM_APP_FACTORY@({print: log, printErr: log, arguments: args, canvas}).then((m) => {
     window.prismModule = m;
   });

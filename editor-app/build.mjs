@@ -1,12 +1,30 @@
 // 묶기: 페이지(src/app → dist/app), main·preload(src/main → dist/main, CommonJS)
+//   node build.mjs              Electron 판과 브라우저 판이 같이 쓰는 dist/app, Electron main
+//   node build.mjs --web [엔진]  브라우저 판 올릴 폴더 dist/web(페이지 + engine/에 WASM 엔진)
 import * as esbuild from 'esbuild';
-import {cpSync, mkdirSync} from 'node:fs';
+import {cpSync, existsSync, mkdirSync, readdirSync, rmSync} from 'node:fs';
+import * as path from 'node:path';
 
 mkdirSync('dist/app', {recursive: true});
 cpSync('src/app/index.html', 'dist/app/index.html');
 cpSync('src/app/ui-preview.html', 'dist/app/ui-preview.html');
 const common = {bundle: true, sourcemap: true, logLevel: 'warning', target: 'es2022'};
 await esbuild.build({...common, entryPoints: {app: 'src/app/main.ts'}, outdir: 'dist/app', platform: 'browser', format: 'iife'});
-await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts'}, outdir: 'dist/main',
-  platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']});
+await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts'},
+  outdir: 'dist/main', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']});
 console.log('editor-app: dist/ 묶음 완료');
+
+const web = process.argv.indexOf('--web');
+if (web >= 0) {
+  const engineDir = path.resolve(process.argv[web + 1] ?? process.env.PRISM_ENGINE_DIR ?? '../build/web/engine/apps/viewer');
+  if (!existsSync(path.join(engineDir, 'prism_viewer.js'))) {
+    console.error(`엔진이 없습니다: ${engineDir}/prism_viewer.js (먼저 웹 빌드: emcmake cmake --preset web 등)`);
+    process.exit(1);
+  }
+  rmSync('dist/web', {recursive: true, force: true});
+  cpSync('dist/app', 'dist/web', {recursive: true});
+  mkdirSync('dist/web/engine', {recursive: true});
+  for (const f of readdirSync(engineDir))
+    if (/^prism_viewer\.(js|wasm|data)$/.test(f)) cpSync(path.join(engineDir, f), path.join('dist/web/engine', f));
+  console.log('editor-app: dist/web/ 브라우저 판 완료 (정적 서버로 올린다. 시험: npm run serve:web)');
+}
