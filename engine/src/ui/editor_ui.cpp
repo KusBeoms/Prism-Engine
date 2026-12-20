@@ -1078,7 +1078,7 @@ void EditorUi::draw_menu() {
     static const std::pair<const char*, const char*> kShapes[] = {
         {"box", "상자"}, {"sphere", "구"}, {"cylinder", "원기둥"}, {"plane", "판"}, {"cone", "원뿔"},
         {"stairs", "계단"}, {"ramp", "경사로"}, {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"},
-        {"curve", "곡선"}, {"decal", "데칼"}, {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}};
+        {"curve", "곡선"}, {"decal", "데칼"}, {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}, {"fire", "불 영역"}};
     for (auto& [shape, label] : kShapes)
       if (ImGui::MenuItem(tr(label))) {
         Json a = Json::object();

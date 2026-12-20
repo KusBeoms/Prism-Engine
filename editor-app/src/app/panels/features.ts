@@ -52,6 +52,7 @@ export const FEATURES: FeatureDef[] = [
   {id: 'f-env', title: '환경·날씨', prefixes: ['time.', 'weather.', 'wind.', 'environment.'], status: ['time.get', 'weather.get', 'wind.get']},
   {id: 'f-fx', title: '입자', prefixes: ['particles.'], status: ['particles.info']},
   {id: 'f-water', title: '물', prefixes: ['water.'], status: ['water.info']},
+  {id: 'f-fire', title: '불·폭발·자국', prefixes: ['fx.', 'fire.'], status: ['fx.info']},
   {id: 'f-physics', title: '물리', prefixes: ['physics.', 'play.'], status: ['physics.info', 'play.state']},
   {id: 'f-anim', title: '애니메이션', prefixes: ['anim.'], status: ['anim.info']},
   {id: 'f-audio', title: '소리', prefixes: ['audio.'], status: ['audio.info', 'audio.contact.info', 'audio.env.info', 'audio.ambience.info']},

@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/lights.hpp"
+#include "prism/editor/fx.hpp"
 #include "prism/editor/particles.hpp"
 #include "prism/editor/water.hpp"
 #include "prism/shaders/prism_shaders.hpp"
@@ -387,6 +389,152 @@ scene::ParticleFrameInput EditorView::particle_input() {
   return pi;
 }
 
+namespace {
+
+// 폭발·불 칸의 방출기 열쇠 (노드 id와 겹치지 않게 위 두 비트를 쓴다)
+constexpr uint64_t kExplosionEmitter = 1ull << 63;
+constexpr uint64_t kFireEmitter = 1ull << 62;
+
+scene::ParticleEmitterInput fx_emitter(uint64_t id, const char* preset, DVec3 p) {
+  scene::ParticleEmitterInput e;
+  e.id = id;
+  gfx::particle_preset(preset, e.params);
+  e.frame.position = {p.x, p.y, p.z};
+  return e;
+}
+
+}  // namespace
+
+void EditorView::add_fx(scene::FrameInput& in) {
+  const editor::FxRuntime& fx = editor_->fx;
+  const gfx::RenderSettings rs = editor_->look_settings();
+  const double t = editor_->environment().seconds;
+  const DVec3 o = viewport_->world_origin;
+  in.fx.time = t;
+  in.fx.ground_haze = std::clamp(rs.heat_haze, 0.0, 1.0);
+  // 폭발: 첫 프레임에 불덩이·연기·불꽃을 한꺼번에 내고, 번쩍이는 빛과 뜨거운 공이 잦아든다
+  double shake = 0;
+  for (const editor::FxExplosion& x : fx.explosions) {
+    const double age = std::max(0.0, t - x.start), s = x.size;
+    const DVec3 p = x.position + o;
+    const bool first = !x.burst_sent;
+    scene::ParticleEmitterInput fire = fx_emitter(kExplosionEmitter | (x.serial << 2), "fire", p);
+    fire.params.shape = gfx::EmitShape::Sphere;
+    fire.params.shape_size = {s * 0.6, s * 0.6, s * 0.6};
+    fire.params.spread = 180, fire.params.speed = s * 1.4, fire.params.lifetime = 1.1, fire.params.drag = 2.5;
+    fire.params.size_start = s * 0.7, fire.params.size_end = s * 0.25, fire.params.max_particles = 400;
+    fire.emitting = false;
+    fire.burst = first ? 300 : 0;
+    scene::ParticleEmitterInput smoke = fx_emitter(kExplosionEmitter | (x.serial << 2) | 1, "smoke", p);
+    smoke.params.shape = gfx::EmitShape::Sphere;
+    smoke.params.shape_size = {s * 0.8, s * 0.8, s * 0.8};
+    smoke.params.spread = 180, smoke.params.speed = s * 0.6, smoke.params.lifetime = 6.5, smoke.params.drag = 1.0;
+    smoke.params.gravity = -0.12, smoke.params.size_start = s * 0.6, smoke.params.size_end = s * 1.6;
+    smoke.params.color_start = {0.32, 0.3, 0.28, 0.55}, smoke.params.color_end = {0.45, 0.44, 0.43, 0};
+    smoke.params.max_particles = 260;
+    smoke.emitting = false;
+    smoke.burst = !x.smoke_sent && age >= editor::kExplosionSmokeDelay ? 200 : 0;
+    scene::ParticleEmitterInput sparks = fx_emitter(kExplosionEmitter | (x.serial << 2) | 2, "sparks", p);
+    sparks.params.spread = 180, sparks.params.speed = 6 + s * 2.5, sparks.params.direction = {0, 1, 0};
+    sparks.params.lifetime = 1.8, sparks.params.max_particles = 300;
+    sparks.emitting = false;
+    sparks.burst = first ? 240 : 0;
+    in.particles.emitters.push_back(std::move(fire));
+    in.particles.emitters.push_back(std::move(smoke));
+    in.particles.emitters.push_back(std::move(sparks));
+    // 빛: 처음 0.1초 가장 밝고 1.5초에 걸쳐 잦아든다
+    const double flash = std::exp(-age * 2.5);
+    if (flash > 0.01) {
+      gfx::Light l;
+      l.type = gfx::LightType::Point;
+      l.position = {p.x, p.y + s * 0.3, p.z};
+      l.color = {1.0, 0.55, 0.22};
+      l.candela = gfx::to_candela(gfx::LightType::Point, 4.0e5 * s * flash, gfx::LightUnit::Lumen);
+      l.range = s * 12;
+      in.lights.insert(in.lights.begin(), l);
+    }
+    if (age < 3.0 && int(in.fx.hot.size()) < scene::kMaxHotSpheres)
+      in.fx.hot.push_back({p.x, p.y + s * (0.5 + age), p.z, s * (1.2 + age * 0.6)});
+    // 흔들림: 가까울수록, 클수록, 처음일수록 세다
+    const double dist = xf::length(p - in.camera.eye);
+    shake += s * 0.035 * std::exp(-age * 3.0) / (1.0 + dist / (s * 8.0));
+  }
+  // 불 영역: 타는 칸마다 불꽃 (영역당 32개까지 고르게), 영역마다 연기 하나와 깜박이는 빛 하나
+  for (const editor::FireArea& a : editor::fire_areas(editor_->scene())) {
+    if (!node_drawn(a.id)) continue;
+    auto it = fx.fires.find(a.id);
+    if (it == fx.fires.end()) continue;
+    const gfx::FireGrid& g = it->second.grid;
+    std::vector<int> burning;
+    for (int z = 0; z < g.nz(); ++z)
+      for (int x = 0; x < g.nx(); ++x)
+        if (g.state(x, z) == gfx::FireGrid::kBurning) burning.push_back(z * g.nx() + x);
+    if (burning.empty()) continue;
+    const size_t step = (burning.size() + 31) / 32;
+    DVec3 sum{0, 0, 0}, lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+    for (int c : burning) {
+      const DVec3 q = editor::fire_cell_center(a, c % g.nx(), c / g.nx()) + o;
+      sum = sum + q;
+      lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+      hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+    }
+    for (size_t i = 0; i < burning.size(); i += step) {
+      const int c = burning[i];
+      const DVec3 q = editor::fire_cell_center(a, c % g.nx(), c / g.nx()) + o;
+      scene::ParticleEmitterInput e = fx_emitter(kFireEmitter | (uint64_t(a.id) << 20) | uint64_t(c), "fire", q);
+      const double k = a.cell_size * std::sqrt(double(step));
+      e.params.shape_size = {k * 0.7, 0.1, k * 0.7};
+      e.params.size_start = std::max(0.3, k * 0.45), e.params.size_end = std::max(0.1, k * 0.12);
+      e.params.speed = 1.2 + k * 0.4, e.params.rate = 30 + 10 * k;
+      in.particles.emitters.push_back(std::move(e));
+    }
+    const DVec3 mid = sum * (1.0 / double(burning.size()));
+    const double extent = std::max({hi.x - lo.x, hi.z - lo.z, a.cell_size});
+    scene::ParticleEmitterInput smoke = fx_emitter(kFireEmitter | (uint64_t(a.id) << 20) | 0xFFFFF, "smoke", mid);
+    smoke.params.shape = gfx::EmitShape::Disc;
+    smoke.params.shape_size = {extent, 0.2, extent};
+    smoke.params.rate = std::min(120.0, 6.0 + 2.0 * double(burning.size()));
+    smoke.params.size_start = std::max(0.6, a.cell_size * 0.6), smoke.params.size_end = std::max(3.0, a.cell_size * 3.0);
+    smoke.params.color_start = {0.2, 0.19, 0.18, 0.6}, smoke.params.color_end = {0.35, 0.34, 0.33, 0};
+    smoke.params.lifetime = 9, smoke.params.max_particles = 1500;
+    in.particles.emitters.push_back(std::move(smoke));
+    const double flicker = 0.8 + 0.2 * std::sin(t * 13.0 + double(a.id)) * std::sin(t * 7.3);
+    gfx::Light l;
+    l.type = gfx::LightType::Point;
+    l.position = {mid.x, mid.y + a.cell_size, mid.z};
+    l.color = {1.0, 0.5, 0.18};
+    l.candela = gfx::to_candela(gfx::LightType::Point, 2.0e4 * std::sqrt(double(burning.size())) * flicker, gfx::LightUnit::Lumen);
+    l.range = extent + 25;
+    in.lights.insert(in.lights.begin(), l);
+    if (int(in.fx.hot.size()) < scene::kMaxHotSpheres)
+      in.fx.hot.push_back({mid.x, mid.y + extent * 0.3, mid.z, extent * 0.6 + a.cell_size * 2});
+  }
+  // 자국: 가까운 것부터 그리개가 가린다. 사라지기 앞 마지막 5초 (또는 수명의 1/4)에 옅어진다
+  in.fx.decals.reserve(fx.decals.size());
+  for (const editor::FxDecal& d : fx.decals) {
+    scene::FxDecalDraw dd;
+    const DVec3 p = d.position + o;
+    dd.position = {p.x, p.y, p.z};
+    dd.normal = {d.normal.x, d.normal.y, d.normal.z};
+    dd.size = d.size;
+    dd.kind = int(d.kind);
+    dd.angle = d.angle;
+    if (d.lifetime > 0) {
+      const double fade = std::min(5.0, d.lifetime * 0.25);
+      dd.alpha = std::clamp((d.lifetime - (t - d.start)) / std::max(1e-3, fade), 0.0, 1.0);
+    }
+    if (dd.alpha > 0.002) in.fx.decals.push_back(dd);
+  }
+  // 화면 흔들림: 눈과 보는 곳을 같이 옮긴다 (시각으로 만든 잡음, TAA 기록은 그대로)
+  if (rs.camera_shake && shake > 1e-4 && !in.camera.ortho) {
+    const double a = std::min(shake, 0.6);
+    const DVec3 off{a * std::sin(t * 41.0) * std::cos(t * 17.0), a * 0.7 * std::sin(t * 37.0 + 1.3),
+                    a * std::sin(t * 29.0 + 2.1) * std::cos(t * 11.0)};
+    in.camera.eye = in.camera.eye + off;
+    in.camera.target = in.camera.target + off * 0.6;
+  }
+}
+
 scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
                                           uint32_t height, gpu::Rect view, float dt) {
   scene::FrameInput in;
@@ -407,6 +555,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.sky_image = sky_image();
   in.particles = particle_input();
   in.water = water_input();
+  add_fx(in);
   build_culler(camera, height > 0 ? float(width) / float(height) : 1.0f);
   if (culler_.active()) in.city_cull = {&culler_, cull_show_};
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
@@ -520,6 +669,10 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   frame_.render(*device_, *city_, frame_input(viewport_->render_camera(), targets.color, targets.width, targets.height, clip, dt_));
   // 한꺼번에 내기(particles.burst)는 본 3D 뷰가 한 번 썼다
   for (auto& [id, rt] : editor_->particle_runtime) rt.burst = 0;
+  for (editor::FxExplosion& x : editor_->fx.explosions) {
+    x.burst_sent = true;
+    if (editor_->environment().seconds - x.start >= editor::kExplosionSmokeDelay) x.smoke_sent = true;
+  }
   // 화면 통계 (3D 뷰 패스만, UI는 뺀다)
   editor::Editor::ViewStats& st = editor_->view();
   st.draw_calls = device_->stats().draws;
@@ -545,6 +698,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.water_bodies = fi.water.bodies;
   st.water_vertices = fi.water.vertices;
   st.underwater = fi.water.underwater;
+  st.fx_decals = fi.fx_decals;
+  st.heat_haze = fi.heat_haze;
   st.probe_bakes = fi.probe_bakes;
   st.probe_bake_ms = fi.probe_bake_ms;
   st.rt_active = fi.rt;

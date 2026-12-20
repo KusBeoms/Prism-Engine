@@ -83,6 +83,14 @@ int main(int argc, char** argv) {
     // 물 (7단계): 바다 하나와 호수 하나. 수면 그리기(장면 복사·굴절·화면 반사)가 검증 오류 없이 돌아야 한다
     ed.run("scene.create", editor::Json::parse(R"({"name":"바다","shape":"water","components":{"transform":{"position":[0,-1,0]},"water":{"kind":"ocean"}}})"));
     ed.run("scene.create", editor::Json::parse(R"({"name":"호수","shape":"water","position":[-6,0.1,-6]})"));
+    // 불·폭발·자국·렌즈 (9단계): 폭발 하나(입자·빛·그을음·열 아지랑이), 타는 불 영역, 자국 종류 셋, 렌즈 값.
+    // 자국 패스(장면 복사·상자 그리기)·열 아지랑이·렌즈가 들어간 합치기가 검증 오류 없이 돌아야 한다
+    {
+      const editor::Json fire = ed.run("scene.create", editor::Json::parse(R"({"name":"풀밭","shape":"fire","position":[6,0,4]})"));
+      ed.run("fire.ignite", editor::Json::parse("{\"ids\":[" + std::to_string(int(fire["id"].as_num())) + "]}"));
+      ed.run("fx.explode", editor::Json::parse(R"({"position":[-4,0,2],"size":3})"));
+      ed.run("render.settings", editor::Json::parse(R"({"heat_haze":0.5,"chromatic_aberration":0.3,"lens_flare":1,"lens_dirt":0.5})"));
+    }
     ed.run("mcp.set", editor::Json::parse(R"({"approval":true})"));
     ed.call("scene.create", R"({"name":"AI 나무"})", "mcp");
     ed.notify("warn", "시험 경고", "editor_check");
@@ -100,6 +108,19 @@ int main(int argc, char** argv) {
     }
     for (int frame = 0; frame < 4; ++frame) {
       if (frame == 2) view.ui().open_palette("되돌");
+      if (frame == 1) {
+        // 자국 셋: 카메라 눈 아래 땅에 (그리개는 300 m 안의 자국만 그린다)
+        const DVec3 e = ed.view_eye;
+        const char* kinds[3] = {"paint", "leaves", "crack"};
+        for (int i = 0; i < 3; ++i) {
+          editor::Json d = editor::Json::object();
+          const double pos[3] = {e.x + i * 6.0, 0.0, e.z};
+          d.set("position", editor::Json::numbers(pos, pos + 3));
+          d.set("kind", kinds[i]);
+          d.set("size", 20);
+          ed.run("fx.decal", d);
+        }
+      }
       view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
       if (frame == 1) {
         editor::Json a = editor::Json::parse(R"({"width":320,"height":200,"path":"editor_shot.png"})");
@@ -162,9 +183,15 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "반사가 그려지지 않음\n");
       code = 1;
     }
-    if (ed.view().particle_emitters != 2 || ed.view().particle_capacity == 0) {
+    // 방출기 둘 + 폭발 셋 + 불 영역 (불꽃·연기)
+    if (ed.view().particle_emitters < 5 || ed.view().particle_capacity == 0) {
       std::fprintf(stderr, "입자 방출기가 그려지지 않음 (방출기 %d, 칸 %llu)\n", ed.view().particle_emitters,
                    static_cast<unsigned long long>(ed.view().particle_capacity));
+      code = 1;
+    }
+    std::printf("불·폭발: 자국 %d, 열 아지랑이 %s\n", ed.view().fx_decals, ed.view().heat_haze ? "그림" : "안 그림");
+    if (ed.view().fx_decals < 3 || !ed.view().heat_haze) {
+      std::fprintf(stderr, "자국·열 아지랑이가 그려지지 않음\n");
       code = 1;
     }
     if (ed.pending().size() != 1) {

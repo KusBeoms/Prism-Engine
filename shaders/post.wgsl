@@ -11,7 +11,11 @@
 // 셰이더는 균일 제어 흐름 규칙 때문에 모두 textureSampleLevel로 읽는다.
 
 struct Post {
-  inv_view_proj: mat4x4<f32>,   // TAA: 이번 프레임(흔들림 뺀) 카메라 상대 투영 × 보기의 역
+  // TAA: 이번 프레임(흔들림 뺀) 카메라 상대 투영 × 보기의 역.
+  // 합치기(fs_composite)는 투영을 안 쓰므로 렌즈 값을 싣는다 (자연현상 9단계):
+  //   [0] xy 해 화면 자리(uv), z 해가 앞에 있음(1), w 플레어 세기  [1] rgb 해 빛 색(휘도 1), w 렌즈 먼지 세기
+  //   [2] x 색수차, y 렌즈 빗방울 세기, z 시각(초), w 화면 가로/세로
+  inv_view_proj: mat4x4<f32>,
   prev_view_proj: mat4x4<f32>,  // TAA: 지난 프레임 투영 × 보기 × (이번 눈 - 지난 눈 이동)
   texel: vec4<f32>,             // xy: 읽는 그림의 1/크기, zw: 이번 흔들림(NDC)
   a: vec4<f32>,
@@ -232,10 +236,89 @@ fn vignette(uv: vec2<f32>) -> f32 {
 // src: HDR 장면, src2: 블룸 0단계, src3: 자동 노출(1×1)
 // a: (블룸 세기, 노출 EV, 1이면 자동 노출, 톤매핑 번호), b: (보기 번호, 1이면 알파에 휘도, 1이면 classic(그대로 내기), -)
 // texel.xy: 장면 1/크기. 출력 자리가 장면과 크기가 달라도 uv로 늘여 읽는다.
+// ---- 렌즈 (자연현상 9단계) ----
+fn lens_hash(p: vec2<f32>) -> f32 {
+  return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+}
+
+// 렌즈에 맺힌 빗방울: 칸마다 하나, 천천히 흘러내리고 사라졌다 다시 맺힌다. 돌려주는 것: xy 비틀림(uv), z 방울 덮임
+fn lens_drops(uv: vec2<f32>, amount: f32, t: f32, aspect: f32) -> vec3<f32> {
+  var off = vec2<f32>(0.0);
+  var cover = 0.0;
+  for (var layer = 0; layer < 2; layer = layer + 1) {
+    let scale = 9.0 + f32(layer) * 7.0;
+    let g = vec2<f32>(uv.x * aspect, uv.y) * scale;
+    let cell = floor(g);
+    let r = lens_hash(cell + f32(layer) * 17.0);
+    if (r > amount) { continue; }
+    let life = fract(t * (0.08 + 0.1 * r) + r * 7.0);
+    let center = vec2<f32>(0.25 + 0.5 * lens_hash(cell + 3.1), 0.2 + 0.6 * life);  // 아래로 흐른다
+    let d = g - cell - center;
+    let rad = 0.18 + 0.15 * lens_hash(cell + 9.7);
+    let q = length(d * vec2<f32>(1.0, 0.8)) / rad;
+    if (q < 1.0) {
+      let fade = smoothstep(1.0, 0.75, life) * smoothstep(0.0, 0.1, life);
+      off = off + d / scale * (1.0 - q * q) * -1.6 * fade;
+      cover = max(cover, (1.0 - q) * fade);
+    }
+  }
+  return vec3<f32>(off.x / aspect, off.y, cover);
+}
+
+// 렌즈 먼지 무늬 (밝은 빛이 지날 때만 보인다)
+fn lens_dirt_mask(uv: vec2<f32>) -> f32 {
+  var m = 0.0;
+  for (var i = 0; i < 3; i = i + 1) {
+    let s = 5.0 + f32(i) * 6.0;
+    let cell = floor(uv * s);
+    let h = lens_hash(cell + f32(i) * 31.0);
+    let c = vec2<f32>(0.3, 0.3) + 0.4 * vec2<f32>(lens_hash(cell + 1.7), lens_hash(cell + 5.3));
+    let d = length(fract(uv * s) - c);
+    m = m + smoothstep(0.28 * h, 0.0, d) * step(0.55, h);
+  }
+  return clamp(m, 0.0, 1.0);
+}
+
+// 해 렌즈 플레어: 해에서 화면 가운데를 지나는 줄에 색 고리(고스트)들과 해 둘레 빛무리
+fn lens_flare(uv: vec2<f32>, sun: vec2<f32>, aspect: f32) -> vec3<f32> {
+  var f = vec3<f32>(0.0);
+  let to_c = vec2<f32>(0.5) - sun;
+  var ks = array<f32, 5>(0.45, 0.8, 1.25, 1.55, 2.1);
+  var rs = array<f32, 5>(0.05, 0.03, 0.09, 0.04, 0.13);
+  var cs = array<vec3<f32>, 5>(vec3<f32>(1.0, 0.6, 0.3), vec3<f32>(0.4, 1.0, 0.5), vec3<f32>(0.5, 0.6, 1.0),
+                               vec3<f32>(1.0, 0.4, 0.8), vec3<f32>(0.6, 0.8, 1.0));
+  for (var i = 0; i < 5; i = i + 1) {
+    let p = sun + to_c * ks[i];
+    let d = length((uv - p) * vec2<f32>(aspect, 1.0));
+    let ring = smoothstep(rs[i], rs[i] * 0.7, d) * (0.6 + 0.4 * smoothstep(rs[i] * 0.4, rs[i], d));
+    f = f + cs[i] * ring * 0.06;
+  }
+  let ds = length((uv - sun) * vec2<f32>(aspect, 1.0));
+  f = f + vec3<f32>(1.0, 0.85, 0.7) * (0.25 * exp(-ds * 9.0) + 0.04 * exp(-ds * 2.5));
+  return f;
+}
+
 @fragment
 fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
-  let uv = uv_of(in.position);
+  var uv = uv_of(in.position);
+  let lens0 = u.inv_view_proj[0];
+  let lens1 = u.inv_view_proj[1];
+  let lens2 = u.inv_view_proj[2];
+  let aspect = max(lens2.w, 0.01);
+  // 렌즈 빗방울: 방울 아래는 장면을 굴절해 비틀어 읽는다
+  var drop_cover = 0.0;
+  if (lens2.y > 0.001) {
+    let dr = lens_drops(uv, lens2.y, lens2.z, aspect);
+    uv = uv + dr.xy;
+    drop_cover = dr.z;
+  }
   var c = textureSampleLevel(src, lin, uv, 0.0).rgb;
+  // 색수차: 가장자리로 갈수록 빨강·파랑을 반대로 민다
+  if (lens2.x > 0.001) {
+    let dir = (uv - 0.5) * lens2.x * 0.012;
+    c.r = textureSampleLevel(src, lin, uv + dir, 0.0).r;
+    c.b = textureSampleLevel(src, lin, uv - dir, 0.0).b;
+  }
   var outc: vec3<f32>;
   if (u.b.z > 0.5) {
     // classic 경로: 예전 화면과 같게 선형 값을 그대로 낸다(톤매핑·sRGB 없음)
@@ -247,6 +330,31 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     if (u.a.z > 0.5) {
       ev = ev + textureLoad(src3, vec2<i32>(0, 0), 0).r;
     }
+    // 렌즈 먼지: 번진 빛(블룸)이 지나는 자리에 먼지 무늬가 뜬다
+    if (lens1.w > 0.001) {
+      // 노출 뒤 흰색을 넘는 번진 빛만 (낮 하늘·땅 같은 보통 밝기에는 안 뜬다)
+      let over = max(lum(bl) * exp2(ev) - 3.0, 0.0);
+      c = c + bl * lens_dirt_mask(uv) * lens1.w * min(over, 4.0) * 0.25;
+    }
+    // 해 플레어: 해 자리 둘레 아홉 곳에서 아주 밝은지(가려지지 않았는지) 보고 그만큼 세게
+    if (lens0.w > 0.001 && lens0.z > 0.5) {
+      var vis = 0.0;
+      for (var i = -1; i <= 1; i = i + 1) {
+        for (var j = -1; j <= 1; j = j + 1) {
+          let q = lens0.xy + vec2<f32>(f32(i), f32(j)) * 0.006;
+          if (all(q > vec2<f32>(0.0)) && all(q < vec2<f32>(1.0))) {
+            let s = textureSampleLevel(src, lin, q, 0.0).rgb;
+            vis = vis + step(4.0, lum(s) * exp2(ev));
+          }
+        }
+      }
+      vis = vis / 9.0;
+      if (vis > 0.0) {
+        c = c + lens_flare(uv, lens0.xy, aspect) * lens1.rgb * lens0.w * vis * exp2(-ev);
+      }
+    }
+    // 렌즈 빗방울 가장자리를 살짝 밝게 (빛을 모은다)
+    c = c * (1.0 + drop_cover * 0.06);
     let view = i32(u.b.x + 0.5);
     if (view == 1) {
       outc = linear_to_srgb(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));

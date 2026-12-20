@@ -136,6 +136,13 @@ struct RenderSettings {
   double sky_lst = 0, sky_latitude = 37.5665, sky_north = 0;
   bool moon_real = false;             // 참이면 아래 달 자리를 쓴다 (거짓이면 달은 해 반대쪽, 보름)
   double moon_elevation = 0, moon_azimuth = 0, moon_phase = 0.5;
+  // 렌즈·열 아지랑이·흔들림 (자연현상 9단계)
+  double lens_flare = 0.6;            // 해 렌즈 플레어 (0..2)
+  double lens_dirt = 0.3;             // 렌즈 먼지 (밝은 빛에 뜬다, 0..2)
+  double chromatic_aberration = 0;    // 색수차 (화면 가장자리 색 번짐, 0..1)
+  bool lens_rain = true;              // 비가 오면 렌즈에 빗방울
+  double heat_haze = 0;               // 먼 땅 위 열 아지랑이 (0..1, 불·폭발 둘레는 따로 저절로)
+  bool camera_shake = true;           // 가까운 폭발에 화면이 흔들린다
   // 물 (자연현상 7단계)
   bool water = true;                  // 물(water 컴포넌트)을 그린다
   bool water_caustics = true;         // 바다 밑 면에 물빛 무늬

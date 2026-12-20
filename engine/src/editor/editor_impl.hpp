@@ -64,6 +64,7 @@ struct Editor::Impl {
   void register_library_commands();    // editor_library_commands.cpp: 에셋 목록·프리팹
   void register_perf_commands();       // editor_perf_commands.cpp: 프레임 시간·화면 통계·셰이더
   void register_environment_commands();  // editor_environment_commands.cpp: 시간대·날씨·바람 (자연현상 1단계)
+  void register_fx_commands();           // editor_fx_commands.cpp: 불·폭발·자국 (자연현상 9단계)
   void register_water_commands();        // editor_water_commands.cpp: 물 (자연현상 7단계)
   void register_particle_commands();     // editor_particle_commands.cpp: GPU 입자 방출기 (자연현상 2단계)
   void register_render_commands();     // editor_render_commands.cpp: 그리기 설정·품질·GPU 패스 시간·플러그인별 시간

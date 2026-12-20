@@ -260,6 +260,8 @@ void Editor::Impl::register_builtin_components() {
       weather_zone_schema());
   add("particle_emitter", "입자 방출기", "노드 자리에서 GPU 입자(연기·불·불꽃·먼지·김·분수·낙엽·불티)를 낸다. 바람(wind.*)을 따른다. "
       "미리 설정은 particles.preset, 한꺼번에 내기는 particles.burst", particle_emitter_schema());
+  add("fire", "불 영역", "노드 로컬 XZ 판(크기 = 노드 크기 x·z)을 칸으로 나눠 불이 바람·젖음을 따라 번지고 비에 꺼진다. "
+      "불은 fire.ignite·fx.explode가 붙이고 fire.extinguish가 끈다 (타는 상태는 저장하지 않는다)", fire_schema());
   add("water", "물", "바다(끝없는 수면, 노드 높이)·호수·강·폭포(노드 로컬 XZ 판, 크기 = 노드 크기 x·z, 흐름은 -Z 쪽). "
       "파도는 바람(wind.*)을 따른다. 미리 설정은 water.preset, 수면 높이는 water.height", water_schema());
   add("probe_volume", "프로브 볼륨", "상자(노드 위치 가운데, 축에 맞춤) 안에 축마다 counts개씩 프로브를 놓고, 프로브마다 둘레를 그려 "
@@ -469,7 +471,7 @@ void Editor::Impl::register_commands() {
       R"J({"type":"object","title":"노드 만들기","x-context":["scene"],"additionalProperties":false,
           "properties":{
             "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
-            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone","particle_emitter","water"],"default":"box","title":"종류"},
+            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone","particle_emitter","water","fire"],"default":"box","title":"종류"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"위치"},
             "components":{"type":"object","title":"더 넣을 컴포넌트"},
@@ -480,7 +482,7 @@ void Editor::Impl::register_commands() {
             {"empty", "빈 노드"}, {"box", "상자"},   {"sphere", "구"},     {"plane", "판"},
             {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"stairs", "계단"}, {"ramp", "경사로"},
             {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"}, {"sound", "소리"}, {"curve", "곡선"}, {"decal", "데칼"},
-            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}};
+            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}, {"fire", "불 영역"}};
         Json comps = Json::object();
         Json tr = schema_defaults(E.component_types_.at("transform").schema);
         if (a["position"].is_arr()) tr.set("position", a["position"]);
@@ -494,7 +496,13 @@ void Editor::Impl::register_commands() {
         else if (shape == "probe_volume") comps.set("probe_volume", schema_defaults(E.component_types_.at("probe_volume").schema));
         else if (shape == "weather_zone") comps.set("weather_zone", schema_defaults(E.component_types_.at("weather_zone").schema));
         else if (shape == "particle_emitter") comps.set("particle_emitter", schema_defaults(E.component_types_.at("particle_emitter").schema));
-        else if (shape == "water") {  // 물: 20 m 판 호수 (바다는 water.preset ocean이나 components.water.kind)
+        else if (shape == "fire") {  // 불 영역: 20 m 판
+          comps.set("fire", schema_defaults(E.component_types_.at("fire").schema));
+          Json t = comps["transform"];
+          static constexpr double kSize[3] = {20.0, 1.0, 20.0};
+          t.set("scale", Json::numbers(std::begin(kSize), std::end(kSize)));
+          comps.set("transform", std::move(t));
+        } else if (shape == "water") {  // 물: 20 m 판 호수 (바다는 water.preset ocean이나 components.water.kind)
           comps.set("water", schema_defaults(E.component_types_.at("water").schema));
           Json t = comps["transform"];
           static constexpr double kSize[3] = {20.0, 1.0, 20.0};
@@ -1545,6 +1553,7 @@ void Editor::Impl::register_commands() {
   register_environment_commands();
   register_particle_commands();
   register_water_commands();
+  register_fx_commands();
   register_material_commands();
   register_texlib_commands();
   register_light_commands();
