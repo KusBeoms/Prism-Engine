@@ -650,7 +650,7 @@ TEST_CASE("raytrace: 인스턴스 변환(돌림·늘림·옮김)을 거쳐도 �
   // 비어도 GPU 버퍼는 비지 않는다 (마디·삼각형 자리 하나씩)
   RtScene empty;
   empty.pack({});
-  CHECK(empty.nodes().size() == 8 && empty.tris().size() == 12 && !empty.trace({0, 0, 0}, {0, 0, 1}, 10).hit);
+  CHECK(empty.nodes().size() == 8 && empty.tris().size() == prism::gfx::kRtTriFloats && !empty.trace({0, 0, 0}, {0, 0, 1}, 10).hit);
 }
 
 TEST_CASE("raytrace: 셰이더 셋의 광선 추적 블록(rt begin … rt end)이 똑같다") {
@@ -665,4 +665,43 @@ TEST_CASE("raytrace: 셰이더 셋의 광선 추적 블록(rt begin … rt end)�
   CHECK(pbr.size() > 1000);
   CHECK(block(prism::shaders::material) == pbr);
   CHECK(block(prism::shaders::raytrace) == pbr);
+}
+
+TEST_CASE("raytrace: 그림 아틀라스 칸과 닿은 곳 UV (경로 추적·GI가 재질 그림을 읽는다)") {
+  using prism::gfx::RtAtlas;
+  RtAtlas atlas;
+  // 2×1 그림: 왼쪽 검정, 오른쪽 흰색 → 칸 평균 0.5
+  const std::vector<float> img{0, 0, 0, 1, 1, 1};
+  const uint32_t t0 = atlas.add("a.png", 2, 1, img);
+  CHECK(t0 == 0);
+  CHECK(atlas.add("a.png", 2, 1, img) == 0);  // 같은 그림은 같은 칸
+  const std::vector<float> red{1, 0, 0};
+  CHECK(atlas.add("b.png", 1, 1, red) == 1);
+  CHECK(atlas.tiles() == 2);
+  CHECK(std::fabs(atlas.average(0)[0] - 0.5f) < 1e-5f);
+  CHECK(atlas.levels().size() == RtAtlas::kLevels);
+  CHECK(atlas.levels()[0].size() == size_t(RtAtlas::kSize) * RtAtlas::kSize * 4);
+  // 0단: 칸 0 왼쪽 위는 검정, 오른쪽 끝은 흰색 (sRGB 255). 칸 1은 빨강
+  CHECK(atlas.levels()[0][0] == 0);
+  CHECK(atlas.levels()[0][(RtAtlas::kTile - 1) * 4] == 255);
+  CHECK(atlas.levels()[0][RtAtlas::kTile * 4] == 255 && atlas.levels()[0][RtAtlas::kTile * 4 + 1] == 0);
+  // 6단 한 화소가 칸 평균 (선형 0.5 → sRGB 188)
+  CHECK(std::abs(int(atlas.levels()[6][0]) - 188) <= 1);
+
+  // 삼각형 UV와 칸: 닿은 곳의 UV가 무게 중심으로 섞여 나온다
+  RtTriangle t;
+  t.v[0] = {0, 0, 0};
+  t.v[1] = {1, 0, 0};
+  t.v[2] = {0, 1, 0};
+  t.uv[0] = {0, 0};
+  t.uv[1] = {4, 0};
+  t.uv[2] = {0, 2};
+  t.tile = 1;
+  RtInstance inst;
+  inst.mesh = build_rt_mesh(std::span<const RtTriangle>(&t, 1));
+  RtScene scene;
+  scene.pack(std::span<const RtInstance>(&inst, 1));
+  const auto h = scene.trace({0.25f, 0.5f, -1}, {0, 0, 1}, 10);
+  CHECK(h.hit && h.tile == 1);
+  CHECK(std::fabs(h.uv[0] - 1.0f) < 1e-3f && std::fabs(h.uv[1] - 1.0f) < 1e-3f);
 }

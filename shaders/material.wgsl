@@ -528,9 +528,11 @@ struct RtHit {
   hit: bool,
   t: f32,
   n: vec3<f32>,       // 월드 법선 (광선 쪽으로 뒤집음)
-  albedo: vec3<f32>,  // 선형 바탕색
+  albedo: vec3<f32>,  // 선형 바탕색 (그림이 있으면 그 칸 평균을 곱한 값)
   rough: f32,
   metal: f32,
+  uv: vec2<f32>,      // 닿은 곳의 그림 좌표 (재질 되풀이 곱함)
+  tile: u32,          // 광선 그림 아틀라스 칸 (0xffff 없음)
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -558,6 +560,8 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.albedo = vec3<f32>(0.0);
   h.rough = 1.0;
   h.metal = 0.0;
+  h.uv = vec2<f32>(0.0);
+  h.tile = 0xffffu;
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -565,6 +569,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   let inv = rt_inv(d);
   var best_tri = 0u;
   var best_inst = 0u;
+  var best_b = vec2<f32>(0.0);
   var st: array<u32, 24>;
   var sp = 1u;
   st[0] = 0u;
@@ -617,9 +622,9 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
           continue;
         }
         for (var ti = ba; ti < ba + bc; ti = ti + 1u) {
-          let v0 = rt_tris[ti * 3u];
-          let e1 = rt_tris[ti * 3u + 1u].xyz;
-          let e2 = rt_tris[ti * 3u + 2u].xyz;
+          let v0 = rt_tris[ti * 4u];
+          let e1 = rt_tris[ti * 4u + 1u].xyz;
+          let e2 = rt_tris[ti * 4u + 2u].xyz;
           // Möller–Trumbore (양면)
           let p = cross(ld, e2);
           let det = dot(e1, p);
@@ -637,6 +642,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
             h.hit = true;
             best_tri = ti;
             best_inst = ib;
+            best_b = vec2<f32>(bu, bv);
             if (any_hit) { return h; }
           }
         }
@@ -644,9 +650,10 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     }
   }
   if (h.hit) {
-    let v0 = rt_tris[best_tri * 3u];
-    let e1 = rt_tris[best_tri * 3u + 1u];
-    let e2 = rt_tris[best_tri * 3u + 2u];
+    let v0 = rt_tris[best_tri * 4u];
+    let e1 = rt_tris[best_tri * 4u + 1u];
+    let e2 = rt_tris[best_tri * 4u + 2u];
+    let tx = rt_tris[best_tri * 4u + 3u];
     let no = cross(e1.xyz, e2.xyz);
     let r0 = rt_top[best_inst].xyz;
     let r1 = rt_top[best_inst + 1u].xyz;
@@ -658,6 +665,12 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let m = unpack4x8unorm(bitcast<u32>(e1.w));
     h.metal = m.x;
     h.rough = m.y;
+    h.tile = bitcast<u32>(tx.w);
+    if (h.tile != 0xffffu) {
+      let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
+      h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
+             unpack2x16float(bitcast<u32>(tx.z)) * w.z;
+    }
   }
   return h;
 }

@@ -389,6 +389,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     nodes_.shadow_casters(*device_, editor_->scene(), c, no, out);
   };
   // 레이트레이싱 (C6): 그림자를 드리우는 메시 노드를 BVH에 넣는다
+  in.rt_atlas = &nodes_.rt_atlas();
   in.rt_instances = [this](const Camera& c, std::vector<gfx::RtInstance>& out) {
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;

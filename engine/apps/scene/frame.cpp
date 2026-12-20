@@ -167,7 +167,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
-      gpu::PipelineDesc pd = full_screen(&shader, fs, gpu::Format::RGBA16Float, 5, sizeof(RtPassUniforms));
+      gpu::PipelineDesc pd = full_screen(&shader, fs, gpu::Format::RGBA16Float, 6, sizeof(RtPassUniforms));
       pd.frame_uniform_size = sizeof(FrameLightBlock);
       pd.storage = true;
       return device.create_pipeline(pd);
@@ -341,6 +341,9 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   if (rt_uniforms_.id) device.destroy_buffer(rt_uniforms_);
   rt_uniforms_ = {};
   if (no_shadow_.id) device.destroy_texture(no_shadow_);
+  if (rt_atlas_tex_.id) device.destroy_texture(rt_atlas_tex_);
+  rt_atlas_tex_ = {};
+  rt_atlas_version_ = 0;
   if (shadow_atlas_.id) device.destroy_texture(shadow_atlas_);
   if (shadow_depth_.id) device.destroy_texture(shadow_depth_);
   if (shadow_uniforms_.id) device.destroy_buffer(shadow_uniforms_);
@@ -972,6 +975,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       d.more[0] = light.probes;
       d.more[1] = accum;
       d.more[2] = d.more[3] = no_shadow_;
+      d.more[4] = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
       light.bind(d);
       gpu::PassDesc pass;
       pass.color = target;
@@ -1356,6 +1360,16 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
     }
   }
   rt_uploaded_ = rt_.geometry_version();
+  // 그림 아틀라스: 칸이 늘면 통째로 다시 올린다 (2048² RGBA8 밉 7단, 약 22 MB)
+  if (in.rt_atlas && in.rt_atlas->version() != rt_atlas_version_ && !in.rt_atlas->levels().empty()) {
+    const auto& lv = in.rt_atlas->levels();
+    if (!rt_atlas_tex_.id)
+      rt_atlas_tex_ = device.create_texture({gfx::RtAtlas::kSize, gfx::RtAtlas::kSize, gpu::Format::RGBA8Unorm,
+                                             uint32_t(lv.size())});
+    std::vector<std::span<const uint8_t>> spans;
+    for (const auto& l : lv) spans.emplace_back(l);
+    if (rt_atlas_tex_.id && device.upload_texture(rt_atlas_tex_, spans)) rt_atlas_version_ = in.rt_atlas->version();
+  }
   const gfx::RtStats& st = rt_.stats();
   info_.rt_triangles = st.triangles;
   info_.rt_instances = st.instances;
@@ -1412,6 +1426,7 @@ void FrameRenderer::trace_probes(gpu::Device& device, const FrameInput& in, cons
   d.texture = env_;
   d.more[0] = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
   d.more[1] = d.more[2] = d.more[3] = no_shadow_;
+  d.more[4] = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
   d.frame_uniforms = probe_frame_;
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) d.storage[i] = rt_buf_[i];
   gpu::PassDesc pass;
@@ -1476,6 +1491,7 @@ gpu::TextureHandle FrameRenderer::render_gi(gpu::Device& device, const gfx::Rend
     d.more[1] = a.id ? a : no_shadow_;
     d.more[2] = b.id ? b : no_shadow_;
     d.more[3] = c.id ? c : no_shadow_;
+    d.more[4] = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
     light.bind(d);
     gpu::PassDesc pd;
     pd.color = target;
