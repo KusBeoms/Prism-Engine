@@ -13,7 +13,8 @@ test('작업 공간 탭과 기능 창', async () => {
     await page.locator('.pr-workspaces button', {hasText: ws}).click();
     await expect(page.locator('.dv-tab', {hasText: panel}).first()).toBeVisible();
   }
-  // 성능 창의 상태(perf.stats)가 보인다
+  // 성능 창의 상태(perf.stats)가 보인다. 성능 공간은 성능 그래프가 앞에 있어 성능 탭을 누른다
+  await page.locator('.dv-tab').filter({hasText: /^성능$/}).first().click();
   await expect(page.locator('.pr-feature-status .pr-feature-block[data-command="perf.stats"] .pr-kv')).toBeVisible();
   // 공간을 바꿔도 3D 뷰가 계속 그린다
   const canvasOk = await page.evaluate(() => !!document.querySelector('#canvas') && (document.querySelector('#canvas') as HTMLCanvasElement).width > 0);

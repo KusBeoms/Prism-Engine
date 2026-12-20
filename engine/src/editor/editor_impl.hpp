@@ -76,6 +76,7 @@ struct Editor::Impl {
   void register_anim_commands();       // editor_anim.cpp: prism.anim 플러그인 — 키·클립·타임라인·포즈·IK·내보내기 (C5-1 327–329, 486–491)
   void register_nav_commands();        // editor_nav.cpp: prism.nav 플러그인 — 걸을 수 있는 곳·차로·군중 (C5-1 300–303)
   void register_audio_commands();      // editor_audio.cpp: prism.audio 플러그인 — 소리 놓기·재생·멈춤 (C5-1 343·344)
+  void register_socket_commands();     // editor_socket_commands.cpp: 메시 소켓·붙이기 (socket.*, attach.*)
   void register_physics_commands();    // editor_physics.cpp: 충돌체 맞추기·물리 상태 (C5-1 315–319)
   void register_play_commands();       // editor_play.cpp: 플레이·멈춤·한 단계·남길 값 (C3d)
   void register_city_commands();       // editor_city_commands.cpp: 도시 편집 (도로·구역·필지·소품·가져오기·손으로 고친 것)

@@ -86,7 +86,12 @@ struct Editor::Impl::Texlib {
 // 캐시 폴더: 작업 폴더의 assets/texlib (작업 폴더가 없으면 임시 폴더)
 static std::string texlib_cache(Editor::Impl& I) {
   const std::string lib = I.library_dir();
-  return lib.empty() ? s8(fs::temp_directory_path() / "prism-texlib") : s8(u8(lib) / "texlib");
+  if (!lib.empty()) return s8(u8(lib) / "texlib");
+  // 웹(WASM)은 예외를 끄고 빌드하므로 던지는 판을 쓰면 엔진이 멈춘다. 임시 폴더를 못 찾으면 /tmp
+  std::error_code ec;
+  fs::path tmp = fs::temp_directory_path(ec);
+  if (ec || tmp.empty()) tmp = "/tmp";
+  return s8(tmp / "prism-texlib");
 }
 
 // 다 받은 재질의 그림으로 .pmat을 만든다 (이미 만들었으면 그것). 결과 {material, name, path}

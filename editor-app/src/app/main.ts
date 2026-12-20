@@ -8,6 +8,7 @@ import {FEATURES, featurePanel} from './panels/features.js';
 import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
 import {h} from './panels/common.js';
+import {cellMapPanel, perfGraphPanel, timelinePanel} from './panels/views.js';
 import {consolePanel, historyPanel, playPanel, scenePanel} from './panels/panels.js';
 import {assetsPanel} from './panels/assets.js';
 import {inspectorPanel} from './panels/inspector.js';
@@ -59,7 +60,8 @@ async function boot() {
     return !!r?.ok && ((r.result as {ids?: number[]}).ids?.length ?? 0) > 0;
   };
   const panelTitles: [string, string][] = [['scene', '3D 뷰'], ['play', '플레이 뷰'], ['outliner', '아웃라이너'], ['inspector', '인스펙터'],
-    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록'], ...FEATURES.map((f): [string, string] => [f.id, f.title])];
+    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록'], ['v-timeline', '타임라인'], ['v-cells', '셀 지도'], ['v-perf', '성능 그래프'],
+    ...FEATURES.map((f): [string, string] => [f.id, f.title])];
   const showPanel = (id: string, title: string) => () => {
     const p = dock.api.getPanel(id);
     if (p) p.api.setActive();
@@ -142,7 +144,8 @@ async function boot() {
   );
   const dock = await createDock(dockRoot, [
     scenePanel(ctx, canvas, viewMessage), playPanel(), outlinerPanel(ctx), inspectorPanel(ctx),
-    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), ...FEATURES.map((f) => featurePanel(f, ctx)),
+    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), timelinePanel(ctx), cellMapPanel(ctx), perfGraphPanel(ctx),
+    ...FEATURES.map((f) => featurePanel(f, ctx)),
   ], platform);
   (workspaces as HTMLElement & {mark(): void}).mark();
   platform.onMenu((a) => void run(a));
