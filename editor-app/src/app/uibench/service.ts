@@ -87,7 +87,9 @@ export class UiService {
       for (const q of reqs) {
         const screen = readScreens(this.engine).find((s) => s.name === q.name);
         if (!screen) continue;
-        const png = await capture(this.engine, screen, q.width, q.height, await grabGame(this.engine, Math.min(q.width, 640), Math.round(q.height * Math.min(1, 640 / q.width)), 4000));  // 배경이 늦으면 회색 위에
+        // 배경: 작업대가 받아 둔 게임 화면이 있으면 그것(소프트웨어 렌더에서 새로 받으면 몇 초 걸린다), 없으면 새로 받고 늦으면 회색 위에
+        const bg = lastGame ?? await grabGame(this.engine, Math.min(q.width, 640), Math.round(q.height * Math.min(1, 640 / q.width)), 4000);
+        const png = await capture(this.engine, screen, q.width, q.height, bg);
         const put = this.engine.tryCall('ui.preview.put', {id: q.id, data: png});
         if (!put.ok) this.notify('warn', put.error);
       }
@@ -101,6 +103,9 @@ export class UiService {
 
 /** 게임 화면(3D 뷰 카메라)을 정한 크기로 뜬다: view.screenshot은 다음 프레임에 화면 밖에서 그려 엔진 FS에 PNG로 쓴다 */
 let gameShots = 0;
+/** 마지막으로 받은 게임 화면(3D 뷰 카메라). 미리보기 그림 요청이 다시 받지 않고 쓴다 */
+let lastGame: HTMLImageElement | null = null;
+
 export async function grabGame(engine: Engine, width: number, height: number, timeoutMs = 15000): Promise<HTMLImageElement | null> {
   const path = `/tmp/prism-ui-backdrop-${++gameShots % 4}.png`;
   // 3D 뷰 명령은 뷰가 처음 그려진 뒤에 생긴다: 잠깐 기다렸다 다시 부른다
@@ -122,6 +127,7 @@ export async function grabGame(engine: Engine, width: number, height: number, ti
       } catch {
         return null;
       }
+      lastGame = img;
       return img;
     }
   }

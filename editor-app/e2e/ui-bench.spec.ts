@@ -49,11 +49,14 @@ test('2D 화면 작업대와 MCP 미리보기 그림', async () => {
   expect((await mcp(page, 'ui.screen.add', {name: 'menu'})).ok).toBe(true);
   expect((await mcp(page, 'ui.preview.capture', {name: 'menu', width: 640, height: 360})).ok).toBe(true);
   let got: {ready?: boolean; data?: string; mimeType?: string} = {};
+  // 에디터가 게임 화면(소프트웨어 렌더)을 받아 그 위에 그린다. CI 러너는 로컬보다 몇 배 느려 넉넉히 기다린다
+  const t0 = Date.now();
   await expect.poll(async () => {
     const r = await mcp(page, 'ui.preview.get', {name: 'menu'});
     got = r.result;
     return !!got.ready;
-  }, {timeout: 15000}).toBe(true);
+  }, {timeout: 60_000}).toBe(true);
+  console.log('미리보기 그림까지 ms', Date.now() - t0);
   expect(got.mimeType).toBe('image/png');
   const [w, h, bright] = await page.evaluate(async (b64) => {
     const img = new Image();
