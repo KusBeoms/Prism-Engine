@@ -13,7 +13,7 @@
     "verbatimModuleSyntax": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["kernel", "plugins", "gfx", "collision", "city", "kit", "editor", "world", "demo", "engine/bindings/ts"],
+  "include": ["kernel", "plugins", "gfx", "collision", "city", "kit", "editor", "world", "demo", "engine/bindings/ts", "engine/apps/app/ui"],
   "files": [".typecheck/globals.d.ts"],
   "exclude": ["node_modules", "tests", "mcp"]
 }

@@ -61,3 +61,22 @@ TEST_CASE("앱 다리: 페이지로 보내는 글에서 U+2028을 바꾼다") {
   CHECK(js.find("\xE2\x80\xA8") == std::string::npos);
   CHECK(!UiBridge::bootstrap_js() || std::string(UiBridge::bootstrap_js()).find("window.prism") != std::string::npos);
 }
+
+TEST_CASE("앱 다리: 게임 상태 값은 구독하면 전부, 그다음은 바뀐 것만 프레임마다 한 번") {
+  UiBridge b([](const std::string&, const std::string&) { return std::string(); });
+  b.on_state(R"({"key":"score","value":10})");
+  b.on_state(R"({"key":"name","value":"하나"})");
+  CHECK(b.state_topic().empty());  // 구독 전
+  b.on_message(R"({"type":"subscribe","topic":"state"})");
+  const std::string all = b.state_topic();
+  CHECK(all.find("\"score\":10") != std::string::npos);
+  CHECK(all.find("\"name\":\"하나\"") != std::string::npos);
+  CHECK(b.state_topic().empty());  // 바뀐 것 없음
+  b.on_state(R"({"key":"score","value":11})");
+  b.on_state(R"({"key":"score","value":12})");  // 한 프레임에 두 번 → 마지막 값 하나
+  const std::string one = b.state_topic();
+  CHECK(one.find("\"score\":12") != std::string::npos);
+  CHECK(one.find("name") == std::string::npos);
+  b.on_state("깨진 글");
+  CHECK(b.state_topic().empty());
+}

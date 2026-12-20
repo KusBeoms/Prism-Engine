@@ -7,6 +7,8 @@
 // 엔진 → 페이지: window.__prism.receive({...}) 로 부른다
 //   {"type":"result","id":1,"ok":true,"result":...} / {"type":"result","id":1,"ok":false,"error":"..."}
 //   {"type":"topic","topic":"frame","data":{...}}
+//   {"type":"topic","topic":"state","data":{"키":값,...}}   게임 상태 값(ui.state.set). 바뀐 키만, 프레임마다 한 번까지.
+//                                                        구독하면 그때까지의 값 전부를 한 번 보낸다
 //
 // 핫 패스 규칙(CLAUDE.md): 토픽은 프레임마다 보내지 않는다. 구독이 있고, 값이 바뀌었고, 최소 간격이 지났을 때만
 // 한 묶음을 만든다. 3D 프레임 자체는 페이지를 거치지 않는다(웹뷰는 운영체제가 3D 창 위에 겹친다).
@@ -14,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -37,6 +40,10 @@ public:
   std::string on_message(std::string_view json);
   /** 프레임 끝에 부른다. 보낼 것이 있으면 JS 식, 없으면 빈 글 */
   std::string frame_topic(double now_seconds, const FrameInfo& info);
+  /** 엔진 버스의 "ui.state" 메시지({"key","value"})를 받는다. 페이지로는 state_topic이 묶어 보낸다 */
+  void on_state(std::string_view json);
+  /** 프레임 끝에 부른다. 바뀐 상태 값이 있고 "state"를 구독했으면 JS 식 하나, 없으면 빈 글 */
+  std::string state_topic();
   /** 이 점(CSS 픽셀)이 UI 영역 위인가. 영역을 받기 전에는 아무 데도 아니다(3D 화면이 받는다) */
   bool hit(double x, double y) const;
   bool subscribed(const std::string& topic) const { return topics_.count(topic) > 0; }
@@ -55,6 +62,9 @@ private:
   double last_sent_ = -1e9;
   std::string last_payload_;
   size_t messages_ = 0, calls_ = 0;
+  std::map<std::string, std::string> values_;  // 키 → 값 JSON 글 (지금까지 전부)
+  std::set<std::string> changed_;              // 아직 안 보낸 키
+  bool send_all_ = false;                      // 막 구독했다: 다음 state_topic에서 전부
 };
 
 /** 엔진 → 페이지로 보낼 JS 식 */

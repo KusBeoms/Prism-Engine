@@ -536,7 +536,7 @@ void Editor::Impl::register_audio_commands() {
   def("audio.material.set",
       "재질의 소리 값을 바꾼다 (준 칸만, reset이면 먼저 프리셋으로). material.set {acoustic}과 같은 일을 칸 하나씩 고르기 쉽게 한 것. "
       "그 재질을 쓰는 모든 물체의 부딪힘·반사·투과가 바로 바뀐다. 되돌릴 수 있다",
-      (std::string(R"J({"type":"object","title":"재질 소리 값 바꾸기","x-group":"audio","x-undo":{"read":"material.state","write":"material.restore"},
+      (std::string(R"J({"type":"object","title":"재질 소리 값 바꾸기","x-group":"audio","x-panel":"재질 소리 값","x-undo":{"read":"material.state","write":"material.restore"},
           "additionalProperties":false,"required":["material"],"properties":{
           "material":{"type":"string","minLength":1,"maxLength":64,"title":"재질","x-asset":"material"},)J") +
        acoustics::overrides_properties() + "}}")

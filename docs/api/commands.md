@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 269개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 277개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -3014,6 +3014,121 @@ MCP 도구 `status_get` · 읽기만
 상태 막대 값: 선택 수, 노드·폴리곤 수, 셀, 프레임 시간, 저장 상태, 경고·오류 수, MCP
 
 인자 없음.
+
+### `ui.get` — 2D 화면 표 읽기
+
+MCP 도구 `ui_get` · 읽기만
+
+2D 화면 표 전체 (되돌리기용 날것)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `screens` | object[] | 화면 |
+
+### `ui.put` — 2D 화면 표 쓰기
+
+MCP 도구 `ui_put` · 기록 안 남김
+
+2D 화면 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `screens` | object[] | 예 | 화면 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `screens` | object[] | 화면 |
+
+### `ui.screen.add` — 2D 화면 만들기
+
+MCP 도구 `ui_screen_add`
+
+2D 화면을 목록에 더한다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `entry` | string |  | 진입 파일, 기본 "index.html" |
+| `name` | string | 예 | 이름 |
+| `visible` | boolean |  | 바로 보이기, 기본 true |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `screens` | object[] | 화면 |
+
+### `ui.screen.list` — 2D 화면 목록
+
+MCP 도구 `ui_screen_list` · 읽기만
+
+게임의 2D 화면(HTML·CSS·TS 페이지) 목록: 이름, 진입 파일, 보이는지
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `screens` | object[] | 화면 |
+
+### `ui.screen.remove` — 2D 화면 빼기
+
+MCP 도구 `ui_screen_remove`
+
+2D 화면을 목록에서 뺀다 (파일은 지우지 않는다)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `screens` | object[] | 화면 |
+
+### `ui.screen.show` — 2D 화면 보이기·숨기기
+
+MCP 도구 `ui_screen_show`
+
+2D 화면을 보이거나 숨긴다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+| `visible` | boolean |  | 보이기, 기본 true |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `screens` | object[] | 화면 |
+
+### `ui.state.get` — 게임 상태 값 읽기
+
+MCP 도구 `ui_state_get` · 읽기만
+
+게임 상태 값을 읽는다 (key가 없으면 전부)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `key` | string |  | 키 (비우면 전부) |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `key` | string | 키 |
+| `value` | any | 값 |
+| `values` | object | 값 전부 |
+
+### `ui.state.set` — 게임 상태 값 넣기
+
+MCP 도구 `ui_state_set` · 기록 안 남김
+
+게임 상태 값을 넣는다. 2D 화면은 prism.on('state')로 바뀐 값을 프레임마다 한 번 묶어 받는다 (되돌리기 기록 없음)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `key` | string | 예 | 키 |
+| `value` | any |  | 값 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `key` | string |  |
+| `value` | any |  |
 
 ## view
 
