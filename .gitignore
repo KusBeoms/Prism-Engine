@@ -14,3 +14,4 @@ playwright-report/
 .vscode/
 .omc/
 .claude/
+__pycache__/

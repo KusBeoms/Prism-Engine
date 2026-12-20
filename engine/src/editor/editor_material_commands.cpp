@@ -31,7 +31,8 @@ constexpr const char* kMaterialProps = R"J(
   "base_map":{"type":"string","maxLength":1000,"title":"바탕색 그림 파일","x-widget":"file"},
   "normal_map":{"type":"string","maxLength":1000,"title":"법선 그림 파일","x-widget":"file"},
   "normal_strength":{"type":"number","minimum":0,"maximum":4,"title":"법선 세기"},
-  "uv_scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":1000},"minItems":2,"maxItems":2,"title":"되풀이 (가로·세로)"})J";
+  "uv_scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":1000},"minItems":2,"maxItems":2,"title":"되풀이 (가로·세로)"},
+  "alpha_cutoff":{"type":"number","minimum":0,"maximum":1,"title":"오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)"})J";
 
 // 노드 메시의 슬롯 수와 이름 (기본 도형은 슬롯 하나)
 std::vector<std::pair<std::string, uint32_t>> slot_names(const Node& n) {

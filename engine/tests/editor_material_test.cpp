@@ -220,3 +220,77 @@ TEST_CASE("재질: 밖에서 고친 파일 다시 읽기, 에셋 목록·이름 
   CHECK(f.last_error.empty());
   CHECK(f.run("material.get", "{\"id\":" + q(id) + "}").str("name") == "맑은 유리");
 }
+
+TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다 (그림·거칠기·금속도·빛·오려 내기)") {
+  Fx f("mat_gltf");
+  // 2×2 TGA (BGRA, 위에서 아래로): 거칠기·금속도 그림. G 128 → 거칠기 절반, B 255 → 금속도 그대로
+  std::string tga(18, '\0');
+  tga[2] = 2;
+  tga[12] = 2;
+  tga[14] = 2;
+  tga[16] = 32;
+  tga[17] = 0x28;
+  for (int i = 0; i < 4; ++i) tga += std::string{'\xff', '\x80', '\0', '\xff'};
+  spit(f.dir / "orm.tga", tga);
+  spit(f.dir / "wood.png", "not decoded at import");
+  // 삼각형 하나: 위치 3개(float) + 인덱스 3개(uint32)
+  std::string bin;
+  const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 0, 1};
+  const uint32_t idx[3] = {0, 1, 2};
+  bin.append(reinterpret_cast<const char*>(pos), sizeof pos);
+  bin.append(reinterpret_cast<const char*>(idx), sizeof idx);
+  const std::string uri = "data:application/octet-stream;base64," + prism::editor::base64_encode(bin);
+  const std::string embedded = "data:image/png;base64," + prism::editor::base64_encode("png bytes");
+  spit(f.dir / "room.gltf", R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
+    "nodes":[{"name":"바닥","mesh":0},{"name":"잎","mesh":1}],
+    "buffers":[{"uri":")" + uri + R"(","byteLength":48}],
+    "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,0,1]},
+                 {"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
+    "images":[{"uri":"wood.png"},{"uri":"orm.tga"},{"uri":")" + embedded + R"("}],
+    "textures":[{"source":0},{"source":1},{"source":2}],
+    "materials":[
+      {"name":"나무 바닥","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.6,"roughnessFactor":0.8,
+        "metallicRoughnessTexture":{"index":1}},"normalTexture":{"index":0,"scale":0.5},
+        "emissiveFactor":[0.5,0.25,0],"extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4}}},
+      {"name":"잎","alphaMode":"MASK","alphaCutoff":0.4,"pbrMetallicRoughness":{"baseColorTexture":{"index":2},"metallicFactor":0}}],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]},
+              {"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":1}]}]})");
+  Json r = f.run("file.import", "{\"path\":" + q((f.dir / "room.gltf").generic_string()) + "}");
+  CHECK(f.last_error.empty());
+  CHECK(r["materials"].size() == 2);
+  const NodeId floor = NodeId(r["nodes"][0].as_num()), leaf = NodeId(r["nodes"][1].as_num());
+  const std::string wood = f.slot(floor, 0), leaves = f.slot(leaf, 0);
+  CHECK(wood.size() == 32);
+  CHECK(leaves.size() == 32);
+  Json m = f.run("material.get", "{\"id\":" + q(wood) + "}");
+  CHECK(m.str("name") == "나무 바닥");
+  CHECK(std::fabs(m.num("roughness", 0) - 0.8 * 128 / 255) < 0.01);
+  CHECK(std::fabs(m.num("metallic", 0) - 0.6) < 0.01);
+  CHECK(std::fabs(m.num("normal_strength", 0) - 0.5) < 1e-6);
+  CHECK(std::fabs(m.num("emissive_strength", 0) - 2.0) < 1e-6);  // 가장 큰 칸 0.5 × 세기 4
+  CHECK(std::fabs(m["emissive"][1].as_num() - 0.5) < 1e-6);
+  // 그림 경로는 재질 파일 기준으로 풀려 원래 파일을 가리킨다
+  const prism::editor::Material* wm = prism::editor::material_store().resolve(wood);
+  CHECK(wm != nullptr);
+  if (wm) {
+    CHECK(fs::equivalent(prism::editor::material_store().resolve_map(*wm, wm->base_map), f.dir / "wood.png"));
+    CHECK(fs::equivalent(prism::editor::material_store().resolve_map(*wm, wm->normal_map), f.dir / "wood.png"));
+  }
+  // 파일 안 그림은 에셋 폴더의 <이름>_textures/로 꺼낸다. 오려 내기 문턱도 온다
+  const prism::editor::Material* lm = prism::editor::material_store().resolve(leaves);
+  CHECK(lm != nullptr);
+  if (lm) {
+    CHECK(std::fabs(lm->alpha_cutoff - 0.4f) < 1e-6f);
+    const std::string img = prism::editor::material_store().resolve_map(*lm, lm->base_map);
+    CHECK(img.find("room_textures") != std::string::npos);
+    std::ifstream in(img, std::ios::binary);
+    std::string got((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(got == "png bytes");
+  }
+  // 재질 만들기를 끄면 슬롯은 비고 재질도 안 생긴다
+  Json r2 = f.run("file.import", "{\"path\":" + q((f.dir / "room.gltf").generic_string()) + ",\"materials\":false}");
+  CHECK(f.last_error.empty());
+  CHECK(r2["materials"].size() == 0);
+  CHECK(f.slot(NodeId(r2["nodes"][0].as_num()), 0).empty());
+}

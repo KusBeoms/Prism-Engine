@@ -18,7 +18,7 @@ struct Uniforms {
   sun_color: vec4<f32>,  // rgb: 해 복사 휘도(세기를 곱한 값), w: 환경광 세기
   material: vec4<f32>,   // x: 거칠기, y: 금속도, z: 비금속 반사율(0.5 → f0 0.04)
   emissive: vec4<f32>,   // rgb: 스스로 내는 빛(선형)
-  maps: vec4<f32>,       // x: 바탕색 그림 쓰기(0/1), y: 법선 그림 쓰기(0/1), z: 법선 세기
+  maps: vec4<f32>,       // x: 바탕색 그림 쓰기(0/1), y: 법선 그림 쓰기(0/1), z: 법선 세기, w: 오려 내기 문턱(0 끔)
   uv: vec4<f32>,         // xy: 되풀이 배수, zw: 밀기
 }
 
@@ -405,6 +405,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   // 그림 읽기와 미분은 갈래 앞에서 (늘 같은 흐름)
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
+  // 오려 내기 (잎·철망): 바탕색 그림 알파가 문턱보다 작으면 버린다
+  if (u.maps.w > 0.0 && u.maps.x > 0.5 && base_tex.a < u.maps.w) { discard; }
   return shade(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv));
 }
 

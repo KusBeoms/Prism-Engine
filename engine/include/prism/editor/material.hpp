@@ -29,6 +29,8 @@ struct Material {
   float normal_strength = 1.0f;
   std::array<float, 2> uv_scale{1, 1};  // 그림을 몇 번 되풀이하나
   Json acoustic = Json::object();       // 소리 값 중 바꾼 칸 (acoustics.hpp). 비면 이름·PBR로 프리셋을 짐작
+  // 오려 내기: 0보다 크면 바탕색 그림 알파가 이 값보다 작은 곳을 그리지 않는다 (잎·철망·발). 0이면 불투명
+  float alpha_cutoff = 0.0f;
   uint64_t version = 1;
 };
 
