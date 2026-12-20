@@ -61,7 +61,7 @@ public:
 private:
   bool node_drawn(editor::NodeId id) const;   // 보이고, 합친 메시가 대신 그리지 않는 노드
   scene::CityDrawOptions::Lod city_lod() const;
-  bool screenshot(int width, int height, const std::string& path, std::string* error);
+  bool screenshot(int width, int height, int samples, const std::string& path, std::string* error);
   void apply_shaders();
   scene::FrameInput frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width, uint32_t height,
                                 gpu::Rect view, float dt);

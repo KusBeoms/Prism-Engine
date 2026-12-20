@@ -1,0 +1,114 @@
+// prism_render <대본.json>: 창 없이 Vulkan으로 에디터를 띄워 대본의 명령을 차례로 돌린다.
+//   명령은 에디터·MCP와 같은 것이다(file.open, file.import, render.settings, viewer.camera.set, view.screenshot …).
+//   씬을 만들고 사진을 찍는 일을 사람 손 없이 되풀이할 때 쓴다 (예: docs/guide/showcase.md의 실사 장면).
+// 대본: {"width":1280,"height":720,"commands":[{"command":"이름","args":{...}}, {"frames":10}, …]}
+//   {"frames":N}은 에디터 화면을 N 프레임 그린다 (프로브 굽기·셀 올리기처럼 프레임이 돌아야 끝나는 일).
+//   명령 결과는 한 줄에 하나씩 stdout에 JSON으로 찍는다. 명령이 실패하면 바로 멈추고 1로 끝난다.
+//   대본의 상대 경로는 실행한 폴더 기준이다.
+// 종료 코드: 0 다 함, 1 실패, 2 Vulkan 장치 없음.
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "city_renderer.hpp"
+#include "editor_view.hpp"
+#include "prism/editor/editor.hpp"
+#include "prism/kernel/kernel.hpp"
+#include "viewer_commands.hpp"
+
+int main(int argc, char** argv) {
+  using namespace prism;
+  if (argc < 2) {
+    std::fprintf(stderr, "쓰는 법: prism_render 대본.json\n");
+    return 1;
+  }
+  std::ifstream in(argv[1], std::ios::binary);
+  std::stringstream text;
+  text << in.rdbuf();
+  if (!in || !editor::Json::valid(text.str())) {
+    std::fprintf(stderr, "대본을 읽지 못함 (JSON이 아님): %s\n", argv[1]);
+    return 1;
+  }
+  const editor::Json script = editor::Json::parse(text.str());
+  const auto width = uint32_t(script.num("width", 1280)), height = uint32_t(script.num("height", 720));
+
+  std::string error;
+  auto device = gpu::create_vulkan_device({.validation = std::getenv("PRISM_VALIDATION") != nullptr}, &error);
+  if (!device) {
+    std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
+    return 2;
+  }
+  scene::CityRenderer city;
+  if (!city.init(*device, &error)) {
+    std::fprintf(stderr, "도시 준비 실패: %s\n", error.c_str());
+    return 1;
+  }
+  Kernel kernel;
+  kernel.log().set_sink([](const LogRecord& r) { std::fprintf(stderr, "[%s] %s\n", r.plugin.c_str(), r.message.c_str()); });
+  viewer::ViewerState state;
+  state.city = &city;
+  viewer::register_commands(kernel, state);
+  editor::Editor ed(kernel);
+  std::string plugin_error;
+  if (!kernel.plugins().add_builtin(&plugin_error) || !kernel.plugins().start(&plugin_error)) {
+    std::fprintf(stderr, "플러그인을 올리지 못함: %s\n", plugin_error.c_str());
+    return 1;
+  }
+
+  viewer::EditorView view;
+  if (!view.init(*device, ed, state.orbit, scene::kCityBase, city, &error)) {
+    std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
+    return 1;
+  }
+  scene::RenderTargets targets;
+  if (!targets.ensure(*device, width, height)) {
+    std::fprintf(stderr, "타깃: %s\n", device->last_error().c_str());
+    return 1;
+  }
+  auto frames = [&](int n) {
+    for (int f = 0; f < n; ++f) {
+      view.begin_frame(float(width), float(height), 1.0f, 1.0f / 60.0f);
+      view.draw_scene(targets);
+      if (!view.render(targets.color)) {
+        std::fprintf(stderr, "그리기 실패: %s\n", view.error().c_str());
+        return false;
+      }
+    }
+    return true;
+  };
+  if (!frames(2)) return 1;
+
+  int code = 0;
+  const editor::Json& list = script["commands"];
+  for (size_t i = 0; list.is_arr() && i < list.size(); ++i) {
+    const editor::Json& step = list[i];
+    if (step["frames"].is_num()) {
+      if (!frames(int(step.num("frames", 1)))) return 1;
+      continue;
+    }
+    const std::string name = step.str("command");
+    if (name.empty()) continue;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::string err;
+    const editor::Json r = ed.run(name, step["args"].is_obj() ? step["args"] : editor::Json::object(), "editor", &err);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (!err.empty()) {
+      std::fprintf(stderr, "%s 실패: %s\n", name.c_str(), err.c_str());
+      code = 1;
+      break;
+    }
+    editor::Json line = editor::Json::object();
+    line.set("command", name);
+    line.set("ms", ms);
+    line.set("result", r);
+    std::printf("%s\n", line.stringify().c_str());
+    std::fflush(stdout);
+    // 화면 저장은 다음 프레임에 그림을 쓴다
+    if (name == "view.screenshot" && !frames(1)) return 1;
+  }
+  view.shutdown();
+  return code;
+}

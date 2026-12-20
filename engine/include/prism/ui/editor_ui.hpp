@@ -259,6 +259,7 @@ private:
   int fly_path_ = 0;
   float fly_seconds_ = 20.0f;
   void draw_render();  // editor_ui_render.cpp
+  void draw_environment();  // editor_ui_environment.cpp: 환경·날씨 (그리기 패널 안)
   void draw_city();
   void draw_world();  // editor_ui_world.cpp
   void draw_frame_graph(float height);

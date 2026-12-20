@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 266개.
+// 엔진 API 2, 명령 277개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -1654,6 +1654,35 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 환경 설정 원본 읽기
+   *
+   * 지금 씬의 환경 설정 원본 (되돌리기용 날것). 없으면 environment는 null
+   *
+   * MCP 도구 `environment_get` · 묶음 environment · 읽기만
+   */
+  "environment.get": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 환경 설정 원본 쓰기
+   *
+   * 씬의 환경 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). environment가 null이면 기본값으로
+   *
+   * MCP 도구 `environment_put` · 묶음 environment
+   */
+  "environment.put": {
+    args: {
+      environment: unknown;
+      scene: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
    * 지금 자동 저장
    *
    * 지금 모든 씬을 복구 파일에 써 둔다 (자동 저장과 같은 것)
@@ -1710,7 +1739,7 @@ export interface PrismCommands {
   /**
    * 파일에서 가져오기
    *
-   * 모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다
+   * 모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도, 빛, 오려 내기)
    *
    * MCP 도구 `file_import` · 묶음 file
    */
@@ -1718,6 +1747,8 @@ export interface PrismCommands {
     args: {
       /** 뒤집힌 법선 바로잡기 — 기본 false */
       flip_flipped?: boolean;
+      /** 파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기) — 기본 true */
+      materials?: boolean;
       /** 부모 id(0이면 맨 위) — 0~ */
       parent?: number;
       /** 파일 경로 */
@@ -2279,6 +2310,8 @@ export interface PrismCommands {
         /** 단단함 (영률, Pa) — 1000~1000000000000 */
         young?: number;
       };
+      /** 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
+      alpha_cutoff?: number;
       /** 바탕색 — 3개 */
       base_color?: [number, number, number];
       /** 바탕색 그림 파일 */
@@ -2418,6 +2451,8 @@ export interface PrismCommands {
         /** 단단함 (영률, Pa) — 1000~1000000000000 */
         young?: number;
       };
+      /** 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
+      alpha_cutoff?: number;
       /** 바탕색 — 3개 */
       base_color?: [number, number, number];
       /** 바탕색 그림 파일 */
@@ -3877,7 +3912,7 @@ export interface PrismCommands {
       /** 만든 뒤 고르기 — 기본 true */
       select?: boolean;
       /** 종류 — 기본 "box" */
-      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume";
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone";
     };
     result: unknown;
     argsRequired: false;
@@ -4791,6 +4826,135 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 시간대 읽기
+   *
+   * 시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지
+   *
+   * MCP 도구 `time_get` · 묶음 time · 읽기만
+   */
+  "time.get": {
+    args: Record<string, never>;
+    result: {
+      auto_street_lights?: boolean;
+      /** 시간대가 해 자리를 정하는가 */
+      clock: boolean;
+      /** 설정한 날짜 YYYY-MM-DD */
+      date: string;
+      /** 설정한 시각 (0..24) */
+      hour: number;
+      latitude?: number;
+      longitude?: number;
+      moon: {
+        azimuth?: number;
+        elevation?: number;
+        /** 비치는 쪽 비율 */
+        illumination?: number;
+        /** 0 삭, 0.5 보름 */
+        phase?: number;
+        [key: string]: unknown;
+      };
+      /** 해가 지평선 6도 아래 */
+      night: boolean;
+      north_azimuth?: number;
+      /** 지금 장면 시각 (흐르는 중이면 설정과 다르다) */
+      now: {
+        date?: string;
+        hour?: number;
+        [key: string]: unknown;
+      };
+      /** 시간이 흐르는가 */
+      running: boolean;
+      sun: {
+        /** 도 (엔진 방위) */
+        azimuth?: number;
+        /** 도 */
+        elevation?: number;
+        [key: string]: unknown;
+      };
+      /** 실제 1초에 흐르는 장면 초 */
+      time_scale?: number;
+      utc_offset?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 시간대 바꾸기
+   *
+   * 시간대를 바꾼다 (준 칸만): 날짜·시각·위도·경도·시차로 해와 달 자리를 정하고(clock), 시간을 흐르게 한다(running, time_scale). 시각이나 날짜를 주면 흐르던 장면 시각도 거기서 다시 시작한다. 결과는 time.get과 같다
+   *
+   * MCP 도구 `time_set` · 묶음 time
+   */
+  "time.set": {
+    args: {
+      /** 해가 지면 가로등 켜기 */
+      auto_street_lights?: boolean;
+      /** 시간대가 해 자리를 정하기 (끄면 그리기 설정의 해 높이·방위) */
+      clock?: boolean;
+      /** 날짜 (YYYY-MM-DD) */
+      date?: string;
+      /** 시각 (0~24, 소수는 분) — 0~24 */
+      hour?: number;
+      /** 위도(도, 북 +) — -90~90 */
+      latitude?: number;
+      /** 경도(도, 동 +) — -180~180 */
+      longitude?: number;
+      /** 북쪽 방향 (엔진 방위, 도) — -360~360 */
+      north_azimuth?: number;
+      /** 시간 흐르기 */
+      running?: boolean;
+      /** 실제 1초에 흐르는 장면 초 (60이면 1분) — 0~86400 */
+      time_scale?: number;
+      /** UTC와의 시차(시간) — -14~14 */
+      utc_offset?: number;
+    };
+    result: {
+      auto_street_lights?: boolean;
+      /** 시간대가 해 자리를 정하는가 */
+      clock: boolean;
+      /** 설정한 날짜 YYYY-MM-DD */
+      date: string;
+      /** 설정한 시각 (0..24) */
+      hour: number;
+      latitude?: number;
+      longitude?: number;
+      moon: {
+        azimuth?: number;
+        elevation?: number;
+        /** 비치는 쪽 비율 */
+        illumination?: number;
+        /** 0 삭, 0.5 보름 */
+        phase?: number;
+        [key: string]: unknown;
+      };
+      /** 해가 지평선 6도 아래 */
+      night: boolean;
+      north_azimuth?: number;
+      /** 지금 장면 시각 (흐르는 중이면 설정과 다르다) */
+      now: {
+        date?: string;
+        hour?: number;
+        [key: string]: unknown;
+      };
+      /** 시간이 흐르는가 */
+      running: boolean;
+      sun: {
+        /** 도 (엔진 방위) */
+        azimuth?: number;
+        /** 도 */
+        elevation?: number;
+        [key: string]: unknown;
+      };
+      /** 실제 1초에 흐르는 장면 초 */
+      time_scale?: number;
+      utc_offset?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
    * 바닥에 떨어뜨리기
    *
    * 고른 것을 바로 아래 바닥·지형·다른 물체 위까지 떨어뜨린다 (모양의 바닥이 닿게)
@@ -5134,11 +5298,13 @@ export interface PrismCommands {
    */
   "viewer.camera.set": {
     args: {
-      /** 거리(m) — 5~3000 */
+      /** 거리(m) — 0.5~3000 */
       distance?: number;
+      /** 눈 자리(m, 도시 기준). 주면 눈에서 target을 보도록 방위·각·거리를 잰다 — 3개 */
+      eye?: [number, number, number];
       /** 화각(도) — 10~120 */
       fov?: number;
-      /** 올려본 각(도) — 2~89 */
+      /** 올려본 각(도) — -89~89 */
       pitch?: number;
       /** 바라보는 점(m, 도시 기준) — 3개 */
       target?: [number, number, number];
@@ -5161,6 +5327,445 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: false;
     readonly: true;
+  };
+  /**
+   * 날씨 읽기
+   *
+   * 날씨를 읽는다: 설정한 값(state), 지금 값(current: 바뀌는 중이면 섞는 중, 쌓인 젖음·웅덩이·눈), 카메라 자리의 값(at_view: 날씨 구역을 섞은 값), 바뀌는 진행, 날씨 구역 목록
+   *
+   * MCP 도구 `weather_get` · 묶음 weather · 읽기만
+   */
+  "weather.get": {
+    args: Record<string, never>;
+    result: {
+      accumulation?: Record<string, unknown>;
+      at_view?: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      /** 날씨가 바뀌는 중 */
+      changing: boolean;
+      current: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      /** 날씨가 그리기에 들어가는가 */
+      enabled: boolean;
+      /** 고른 미리 설정 (값을 손으로 고치면 custom) */
+      preset: string;
+      progress?: number;
+      seconds_left?: number;
+      seed?: number;
+      state: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      zones?: {
+        id?: number;
+        name?: string;
+        preset?: string;
+        weight_at_view?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 날씨 미리 설정
+   *
+   * 미리 설정으로 날씨를 바꾼다: clear 맑음, partly_cloudy 구름 조금, overcast 흐림, fog 안개, drizzle 이슬비, rain 비, shower 소나기, thunderstorm 뇌우, snow 눈, blizzard 눈보라, sandstorm 모래바람. seconds에 걸쳐 바뀐다 (0이면 바로). 바람 방향은 그대로 둔다 (keep_wind가 거짓이면 미리 설정의 방향). 날씨를 켠다
+   *
+   * MCP 도구 `weather_preset` · 묶음 weather
+   */
+  "weather.preset": {
+    args: {
+      /** 바람 방향 그대로 — 기본 true */
+      keep_wind?: boolean;
+      /** 날씨 */
+      name: "clear" | "partly_cloudy" | "overcast" | "fog" | "drizzle" | "rain" | "shower" | "thunderstorm" | "snow" | "blizzard" | "sandstorm";
+      /** 바뀌는 데 걸리는 시간(초) — 0~3600, 기본 10 */
+      seconds?: number;
+    };
+    result: {
+      accumulation?: Record<string, unknown>;
+      at_view?: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      /** 날씨가 바뀌는 중 */
+      changing: boolean;
+      current: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      /** 날씨가 그리기에 들어가는가 */
+      enabled: boolean;
+      /** 고른 미리 설정 (값을 손으로 고치면 custom) */
+      preset: string;
+      progress?: number;
+      seconds_left?: number;
+      seed?: number;
+      state: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      zones?: {
+        id?: number;
+        name?: string;
+        preset?: string;
+        weight_at_view?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 날씨 미리 설정 목록
+   *
+   * 날씨 미리 설정 목록과 각 값
+   *
+   * MCP 도구 `weather_presets` · 묶음 weather · 읽기만
+   */
+  "weather.presets": {
+    args: Record<string, never>;
+    result: {
+      presets: {
+        name?: string;
+        state?: {
+          cloud_cover?: number;
+          cloud_type?: string;
+          dust?: number;
+          fog?: number;
+          gust?: number;
+          humidity?: number;
+          lightning_rate?: number;
+          precip_kind?: string;
+          precipitation?: number;
+          puddles?: number;
+          snow_cover?: number;
+          temperature?: number;
+          wetness?: number;
+          wind_direction?: number;
+          wind_speed?: number;
+          [key: string]: unknown;
+        };
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 날씨 바꾸기
+   *
+   * 날씨 값을 바꾼다 (준 칸만). 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다
+   *
+   * MCP 도구 `weather_set` · 묶음 weather
+   */
+  "weather.set": {
+    args: {
+      /** 쌓이는 빠르기 (장면 1시간당) */
+      accumulation?: {
+        /** 0~1000 */
+        dry_per_hour?: number;
+        /** 0~1000 */
+        melt_per_hour?: number;
+        /** 0~1000 */
+        puddle_dry_per_hour?: number;
+        /** 0~1000 */
+        puddle_per_hour?: number;
+        /** 0~1000 */
+        snow_per_hour?: number;
+        /** 0~1000 */
+        wet_per_hour?: number;
+      };
+      /** 구름 덮임 (0 맑음, 1 흐림) — 0~1 */
+      cloud_cover?: number;
+      /** 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) */
+      cloud_type?: "cumulus" | "stratocumulus" | "stratus" | "cumulonimbus" | "altocumulus" | "cirrus";
+      /** 먼지·모래 짙기 — 0~1 */
+      dust?: number;
+      /** 날씨 켜기 (구름·안개·해 세기에 들어간다) */
+      enabled?: boolean;
+      /** 안개 짙기 — 0~1 */
+      fog?: number;
+      /** 돌풍 세기 (바람 대비) — 0~1 */
+      gust?: number;
+      /** 습도 — 0~1 */
+      humidity?: number;
+      /** 번개 (1분에 몇 번) — 0~120 */
+      lightning_rate?: number;
+      /** 내리는 것 (비, 진눈깨비, 눈) */
+      precip_kind?: "rain" | "sleet" | "snow";
+      /** 비·눈 세기 — 0~1 */
+      precipitation?: number;
+      /** 웅덩이 물 높이 (비가 오면 쌓인다) — 0~1 */
+      puddles?: number;
+      /** 바뀌는 데 걸리는 시간(초) — 0~3600, 기본 0 */
+      seconds?: number;
+      /** 씨앗 (돌풍 잡음) — 0~4294967295 */
+      seed?: number;
+      /** 눈 덮임 (영하에 눈이 오면 쌓인다) — 0~1 */
+      snow_cover?: number;
+      /** 기온(°C) — -60~60 */
+      temperature?: number;
+      /** 땅 젖음 (비가 오면 쌓인다) — 0~1 */
+      wetness?: number;
+      /** 바람이 불어 가는 쪽(도) — -360~360 */
+      wind_direction?: number;
+      /** 바람 세기(m/s) — 0~100 */
+      wind_speed?: number;
+    };
+    result: {
+      accumulation?: Record<string, unknown>;
+      at_view?: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      /** 날씨가 바뀌는 중 */
+      changing: boolean;
+      current: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      /** 날씨가 그리기에 들어가는가 */
+      enabled: boolean;
+      /** 고른 미리 설정 (값을 손으로 고치면 custom) */
+      preset: string;
+      progress?: number;
+      seconds_left?: number;
+      seed?: number;
+      state: {
+        cloud_cover?: number;
+        cloud_type?: string;
+        dust?: number;
+        fog?: number;
+        gust?: number;
+        humidity?: number;
+        lightning_rate?: number;
+        precip_kind?: string;
+        precipitation?: number;
+        puddles?: number;
+        snow_cover?: number;
+        temperature?: number;
+        wetness?: number;
+        wind_direction?: number;
+        wind_speed?: number;
+        [key: string]: unknown;
+      };
+      zones?: {
+        id?: number;
+        name?: string;
+        preset?: string;
+        weight_at_view?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 바람 읽기
+   *
+   * 바람 방향·세기·돌풍을 읽는다 (날씨의 바람 값)
+   *
+   * MCP 도구 `wind_get` · 묶음 wind · 읽기만
+   */
+  "wind.get": {
+    args: Record<string, never>;
+    result: {
+      /** 카메라 자리 (날씨 구역을 섞은 값) */
+      at_view?: Record<string, unknown>;
+      /** 바람이 불어 가는 쪽 (엔진 방위, 도) */
+      direction: number;
+      /** 날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다) */
+      enabled: boolean;
+      /** 돌풍 세기 0..1 */
+      gust: number;
+      /** m/s */
+      speed: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 바람 재기
+   *
+   * 한 점의 바람 속도(m/s, x·y·z)를 읽는다. 돌풍 잡음까지 넣은 값으로, 그리기(풀·입자)가 쓰는 식과 같다. time을 안 주면 지금 시각
+   *
+   * MCP 도구 `wind_sample` · 묶음 wind · 읽기만
+   */
+  "wind.sample": {
+    args: {
+      /** 자리 (에디터 좌표, m) — 3개 */
+      position: [number, number, number];
+      /** 시각(초) */
+      time?: number;
+    };
+    result: {
+      /** 수평 방향 (엔진 방위, 도) */
+      direction?: number;
+      /** m/s */
+      speed: number;
+      /** m/s (x, y, z) */
+      velocity: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 바람 바꾸기
+   *
+   * 바람을 바꾼다 (준 칸만): 불어 가는 쪽(엔진 방위, 도), 세기(m/s), 돌풍 세기. 풀·나무·천·입자·비·구름이 같은 바람을 읽는다. seconds에 걸쳐 바뀐다
+   *
+   * MCP 도구 `wind_set` · 묶음 wind
+   */
+  "wind.set": {
+    args: {
+      /** 불어 가는 쪽(도) — -360~360 */
+      direction?: number;
+      /** 돌풍 세기 (바람 대비) — 0~1 */
+      gust?: number;
+      /** 바뀌는 데 걸리는 시간(초) — 0~3600, 기본 0 */
+      seconds?: number;
+      /** 세기(m/s) — 0~100 */
+      speed?: number;
+    };
+    result: {
+      /** 카메라 자리 (날씨 구역을 섞은 값) */
+      at_view?: Record<string, unknown>;
+      /** 바람이 불어 가는 쪽 (엔진 방위, 도) */
+      direction: number;
+      /** 날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다) */
+      enabled: boolean;
+      /** 돌풍 세기 0..1 */
+      gust: number;
+      /** m/s */
+      speed: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
   };
   /**
    * 셀 올리기

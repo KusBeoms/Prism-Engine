@@ -1,11 +1,13 @@
 // 에디터 파일 명령 (C1-7): 씬 저장·열기, 다른 이름으로 저장, 씬 복제, 형식 버전과 예전 파일 바꾸기(백업),
 // 셀 폴더 저장(바뀐 셀만 쓴다), 자동 저장과 비정상 종료 뒤 복구.
 //
-// 파일 꼴 (버전 2):
-//   한 파일   {"format":"prism.scene","version":2,"name","next_id","roots","layers","nodes":[...]}
-//   셀 폴더   <폴더>/scene.json {"format":"prism.world","version":2,"name","next_id","roots","layers","cells":["0_0",...]}
-//             <폴더>/cells/<cx>_<cz>.json {"format":"prism.cell","version":2,"cell":[cx,cz],"nodes":[...]}
-//   버전 1    {"name","next_id","roots","nodes"} (형식 이름 없음). 열면 2로 바꾸고 <파일>.v1.bak 백업을 남긴다.
+// 파일 꼴 (버전 3):
+//   한 파일   {"format":"prism.scene","version":3,"name","next_id","roots","layers","render","environment","audio","nodes":[...]}
+//   셀 폴더   <폴더>/scene.json {"format":"prism.world","version":3,"name","next_id","roots","layers","render","environment","audio","cells":["0_0",...]}
+//             <폴더>/cells/<cx>_<cz>.json {"format":"prism.cell","version":3,"cell":[cx,cz],"nodes":[...]}
+//   render(그리기 설정)·environment(시간대·날씨·바람)·audio(소리 설정)는 있을 때만 쓴다.
+//   버전 2    render·environment가 없다 (그 값은 기본값). 열면 3으로 바꾸고 <파일>.v2.bak 백업을 남긴다.
+//   버전 1    {"name","next_id","roots","nodes"} (형식 이름 없음). 열면 3으로 바꾸고 <파일>.v1.bak 백업을 남긴다.
 // 노드 꼴은 Scene::node_json 그대로다. 셀은 맨 위 노드의 월드 위치로 정하고, 그 아래는 함께 간다.
 #include <algorithm>
 #include <cstdlib>
@@ -35,7 +37,7 @@ using Out = Editor::Impl::Out;
 Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
 Out err(std::string why) { return {false, nullptr, std::move(why)}; }
 
-constexpr int kVersion = 2;
+constexpr int kVersion = 3;
 constexpr const char* kRecoveryFile = "recovery.json";
 
 bool read_text(const fs::path& path, std::string* out) {
@@ -90,6 +92,8 @@ Json head(const char* format, const Json& scene) {
   j.set("roots", scene["roots"]);
   j.set("layers", scene["layers"].is_arr() ? scene["layers"] : Json::array());
   if (scene["city"].is_obj()) j.set("city", scene["city"]);
+  if (scene["render"].is_obj()) j.set("render", scene["render"]);
+  if (scene["environment"].is_obj()) j.set("environment", scene["environment"]);
   if (scene["audio"].is_obj()) j.set("audio", scene["audio"]);
   return j;
 }
@@ -142,6 +146,8 @@ bool scene_from_file(const Json& j, Json* scene, int* from, std::string* error) 
   s.set("nodes", j["nodes"]);
   s.set("layers", j["layers"].is_arr() ? j["layers"] : Json::array());
   if (j["city"].is_obj()) s.set("city", j["city"]);
+  if (j["render"].is_obj()) s.set("render", j["render"]);
+  if (j["environment"].is_obj()) s.set("environment", j["environment"]);
   if (j["audio"].is_obj()) s.set("audio", j["audio"]);
   *scene = std::move(s);
   return true;
@@ -464,6 +470,8 @@ void Editor::Impl::register_file_commands() {
           scene.set("nodes", std::move(nodes));
           scene.set("layers", m["layers"].is_arr() ? m["layers"] : Json::array());
           if (m["city"].is_obj()) scene.set("city", m["city"]);
+          if (m["render"].is_obj()) scene.set("render", m["render"]);
+          if (m["environment"].is_obj()) scene.set("environment", m["environment"]);
           if (m["audio"].is_obj()) scene.set("audio", m["audio"]);
         } else {
           if (!read_text(path, &text)) return err("파일을 읽을 수 없음: " + path);

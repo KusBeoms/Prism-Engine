@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <set>
 
 #include "editor_impl.hpp"
 #include "prism/editor/anim.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/mesh_io.hpp"
 #include "prism/editor/state.hpp"
@@ -133,7 +135,7 @@ void Editor::Impl::register_asset_commands() {
         return ok(std::move(r));
       });
 
-  def("file.import", "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다",
+  def("file.import", "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도, 빛, 오려 내기)",
       R"J({"type":"object","title":"파일에서 가져오기","x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{
             "path":{"type":"string","minLength":1,"title":"파일 경로","x-widget":"file"},
@@ -142,6 +144,7 @@ void Editor::Impl::register_asset_commands() {
             "scale":{"type":"number","exclusiveMinimum":0,"maximum":100000,"default":1,"title":"크기 배율"},
             "recompute_normals":{"type":"boolean","default":false,"title":"법선 다시 계산"},
             "flip_flipped":{"type":"boolean","default":false,"title":"뒤집힌 법선 바로잡기"},
+            "materials":{"type":"boolean","default":true,"title":"파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"놓을 자리"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "select":{"type":"boolean","default":true,"title":"가져온 뒤 고르기"}}})J",
@@ -164,6 +167,60 @@ void Editor::Impl::register_asset_commands() {
           m.source = fs::path(path).filename().string();
           if (a.flag("flip_flipped", false) && fixed.count(m.name)) m.data.flip();
           ids.push_back(add_asset(std::move(m)));
+        }
+        // 재질 에셋: 슬롯이 쓰는 파일 재질마다 .pmat 하나. 파일 안 그림은 에셋 폴더의 <이름>_textures/로 꺼낸다
+        std::vector<std::string> mat_ids(res.materials.size());
+        size_t made_mats = 0;
+        if (a.flag("materials", true) && !res.materials.empty()) {
+          const std::string lib = library_dir();
+          std::vector<bool> used(res.materials.size(), false);
+          for (const auto& slots : res.mesh_materials)
+            for (int k : slots)
+              if (k >= 0 && size_t(k) < used.size()) used[size_t(k)] = true;
+          std::vector<std::string> image_paths(res.images.size());
+          auto map_path = [&](std::string ref) -> std::string {
+            if (ref.rfind("embedded:", 0) == 0) {
+              const size_t k = size_t(std::atoi(ref.c_str() + 9));
+              if (k >= res.images.size()) return {};
+              if (image_paths[k].empty()) {
+                const fs::path dir = fs::path(lib.empty() ? fs::path(path).parent_path().string() : lib) /
+                                     (fs::path(path).stem().string() + "_textures");
+                std::error_code ec;
+                fs::create_directories(dir, ec);
+                const fs::path file = dir / res.images[k].name;
+                std::ofstream f(file, std::ios::binary);
+                if (!f.write(res.images[k].bytes.data(), std::streamsize(res.images[k].bytes.size()))) return {};
+                image_paths[k] = file.string();
+              }
+              ref = image_paths[k];
+            }
+            if (ref.empty() || lib.empty()) return ref;
+            std::error_code ec;
+            const fs::path rel = fs::relative(ref, lib, ec);  // 에셋 폴더 안이면 상대 경로 (폴더째 옮겨도 남는다)
+            if (!ec && !rel.empty() && rel.generic_string().rfind("..", 0) != 0) return rel.generic_string();
+            return ref;
+          };
+          for (size_t i = 0; i < res.materials.size(); ++i) {
+            if (!used[i]) continue;
+            const ImportedMaterial& im = res.materials[i];
+            Material m;
+            m.name = im.name.empty() ? "재질 " + std::to_string(i) : im.name;
+            m.base_color = im.base_color;
+            m.roughness = im.roughness;
+            m.metallic = im.metallic;
+            m.emissive = im.emissive;
+            m.emissive_strength = im.emissive_strength;
+            m.base_map = map_path(im.base_map);
+            m.normal_map = map_path(im.normal_map);
+            m.normal_strength = im.normal_strength;
+            m.uv_scale = im.uv_scale;
+            m.alpha_cutoff = im.alpha_cutoff;
+            const Material* put = material_store().put(std::move(m));
+            std::string why;
+            if (!lib.empty() && !material_store().save(*put, lib, &why)) E.notify("warn", "재질을 저장하지 못함: " + why, "file.import");
+            mat_ids[i] = put->id;
+            ++made_mats;
+          }
         }
         // 노드: 뿌리가 여럿이면 파일 이름의 그룹 아래로
         Scene& sc = E.scene();
@@ -199,6 +256,16 @@ void Editor::Impl::register_asset_commands() {
             m.set("asset", ids[size_t(in.mesh)]);
             static constexpr double kWhite[3] = {1, 1, 1};
             m.set("color", Json::numbers(std::begin(kWhite), std::end(kWhite)));
+            if (size_t(in.mesh) < res.mesh_materials.size()) {
+              Json slots = Json::array();
+              bool any = false;
+              for (int k : res.mesh_materials[size_t(in.mesh)]) {
+                const std::string id = k >= 0 && size_t(k) < mat_ids.size() ? mat_ids[size_t(k)] : std::string();
+                any = any || !id.empty();
+                slots.push(id);
+              }
+              if (any) m.set("materials", std::move(slots));
+            }
             comps.set("mesh", std::move(m));
           }
           const NodeId p = in.parent >= 0 && size_t(in.parent) < i ? made[size_t(in.parent)] : under;
@@ -278,13 +345,18 @@ void Editor::Impl::register_asset_commands() {
           E.notify("warn", name + ": 삼각형 " + std::to_string(n) + "개로 많음", "file.import", top);
         for (auto& w : rp.warnings) E.notify("warn", w, "file.import", top);
         E.notify("info", "가져옴: " + fs::path(path).filename().string() + " (" + rp.format + ", 단위 " + rp.unit + ", 위쪽 " + rp.up +
-                             ", 삼각형 " + std::to_string(rp.triangles) + ")", "file.import", top);
+                             ", 삼각형 " + std::to_string(rp.triangles) +
+                             (made_mats ? ", 재질 " + std::to_string(made_mats) : std::string()) + ")", "file.import", top);
         Json r = Json::object();
         r.set("id", double(top));
         Json nodes = Json::array();
         for (NodeId id : made) nodes.push(double(id));
         r.set("nodes", nodes);
         r.set("assets", strings(ids));
+        Json mats = Json::array();
+        for (const std::string& id : mat_ids)
+          if (!id.empty()) mats.push(id);
+        r.set("materials", std::move(mats));
         r.set("skins", double(skinned));
         r.set("clips", double(res.clips.size()));
         r.set("report", report_json(rp));

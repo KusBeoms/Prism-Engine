@@ -2,6 +2,7 @@
 #include "prism/editor/mesh_io.hpp"
 
 #include "mesh_io_internal.hpp"
+#include "prism/image/image.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -690,6 +691,22 @@ bool load_uri(const std::string& uri, const std::string& base_dir, std::string* 
   return read_file(fs::path(base_dir) / path, out);
 }
 
+// glTF 그림 uri(%xx 풀기) → 절대 경로
+std::string gltf_image_path(const std::string& uri, const std::string& base_dir) {
+  std::string path;
+  for (size_t i = 0; i < uri.size(); ++i) {
+    if (uri[i] == '%' && i + 2 < uri.size()) {
+      path.push_back(char(std::strtol(uri.substr(i + 1, 2).c_str(), nullptr, 16)));
+      i += 2;
+    } else {
+      path.push_back(uri[i]);
+    }
+  }
+  std::error_code ec;
+  const fs::path abs = fs::absolute(fs::path(base_dir) / path, ec);
+  return (ec ? fs::path(base_dir) / path : abs).lexically_normal().string();
+}
+
 xf::Affine node_affine(const Json& n) {
   xf::Affine a;
   if (n["matrix"].is_arr() && n["matrix"].size() == 16) {
@@ -771,20 +788,130 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
       if (!uri.empty() && uri.rfind("data:", 0) != 0 && !fs::exists(fs::path(base_dir) / uri))
         out->report.missing_textures.push_back(uri);
     }
-  // 재질
-  struct Mat {
-    MeshMaterial m;
+  // 그림 참조: 밖 파일은 절대 경로, 안에 든 것(data URI·bufferView)은 out->images로 꺼내 "embedded:N"
+  std::vector<std::string> image_refs;
+  if (g.doc["images"].is_arr())
+    for (size_t ii = 0; ii < g.doc["images"].size(); ++ii) {
+      const Json& im = g.doc["images"][ii];
+      const std::string uri = im.str("uri");
+      std::string blob;
+      if (!uri.empty() && uri.rfind("data:", 0) != 0) {
+        image_refs.push_back(gltf_image_path(uri, base_dir));
+        continue;
+      }
+      if (!uri.empty()) {
+        load_uri(uri, base_dir, &blob);
+      } else if (im.has("bufferView") && g.doc["bufferViews"].is_arr()) {
+        const size_t bvi = size_t(im.num("bufferView", 0));
+        if (bvi < g.doc["bufferViews"].size()) {
+          const Json& bv = g.doc["bufferViews"][bvi];
+          const size_t buf = size_t(bv.num("buffer", 0)), off = size_t(bv.num("byteOffset", 0)), len = size_t(bv.num("byteLength", 0));
+          if (buf < g.buffers.size() && off + len <= g.buffers[buf].size()) blob = g.buffers[buf].substr(off, len);
+        }
+      }
+      if (blob.empty()) {
+        image_refs.push_back({});
+        continue;
+      }
+      std::string mime = im.str("mimeType");
+      if (mime.empty() && uri.rfind("data:", 0) == 0) mime = uri.substr(5, uri.find(';') == std::string::npos ? 0 : uri.find(';') - 5);
+      const std::string ext = mime == "image/jpeg" ? ".jpg" : mime == "image/ktx2" ? ".ktx2" : mime == "image/webp" ? ".webp" : ".png";
+      ImportedImage img;
+      img.name = name + "_" + std::to_string(ii) + ext;
+      img.bytes = std::move(blob);
+      image_refs.push_back("embedded:" + std::to_string(out->images.size()));
+      out->images.push_back(std::move(img));
+    }
+  // 텍스처 번호 → 그림 참조 (KHR_texture_basisu·EXT_texture_webp도 본다)
+  auto texture_ref = [&](const Json& info) -> std::string {
+    if (!info.is_obj()) return {};
+    const size_t ti = size_t(info.num("index", -1));
+    if (!g.doc["textures"].is_arr() || ti >= g.doc["textures"].size()) return {};
+    const Json& tex = g.doc["textures"][ti];
+    double src = tex.num("source", -1);
+    for (const char* ext : {"EXT_texture_webp", "KHR_texture_basisu"})
+      if (src < 0 && tex["extensions"][ext].is_obj()) src = tex["extensions"][ext].num("source", -1);
+    return src >= 0 && size_t(src) < image_refs.size() ? image_refs[size_t(src)] : std::string();
   };
+  // 그림 평균 (채널마다 0..1). 픽셀마다 쓰지 못하는 거칠기·금속도·빛 그림은 평균으로 바꾼다
+  auto image_average = [&](const std::string& ref, std::array<float, 4>* avg) {
+    image::Image pic;
+    std::string why;
+    bool ok = false;
+    if (ref.rfind("embedded:", 0) == 0) {
+      const size_t k = size_t(std::atoi(ref.c_str() + 9));
+      if (k < out->images.size()) {
+        const std::string& b = out->images[k].bytes;
+        ok = image::decode({reinterpret_cast<const uint8_t*>(b.data()), b.size()}, &pic, &why);
+      }
+    } else if (!ref.empty()) {
+      ok = image::load(ref, &pic, &why);
+    }
+    if (!ok) return false;
+    if (pic.hdr()) image::to_rgba8(pic);
+    if (!pic.blocks.empty() && !image::decompress_blocks(pic, &why)) return false;
+    const size_t n = size_t(pic.width) * pic.height;
+    if (!n || pic.rgba8.size() < n * 4) return false;
+    const size_t step = std::max<size_t>(1, n / 65536);  // 큰 그림은 건너뛰며 본다
+    double sum[4] = {0, 0, 0, 0};
+    size_t cnt = 0;
+    for (size_t i = 0; i < n; i += step, ++cnt)
+      for (size_t c = 0; c < 4; ++c) sum[c] += pic.rgba8[i * 4 + c] / 255.0;
+    for (size_t c = 0; c < 4; ++c) (*avg)[c] = float(sum[c] / double(cnt));
+    return true;
+  };
+  auto srgb_to_linear = [](float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+  // 재질 (PBR 값은 out->materials, 메시 안 이름·색은 mats)
   std::vector<MeshMaterial> mats;
   if (g.doc["materials"].is_arr())
     for (const Json& mj : g.doc["materials"].arr()) {
-      MeshMaterial m;
-      m.name = mj.str("name", "재질 " + std::to_string(mats.size()));
+      ImportedMaterial im;
+      im.name = mj.str("name", "재질 " + std::to_string(out->materials.size()));
       const Json& pbr = mj["pbrMetallicRoughness"];
+      if (pbr.is_obj()) {  // glTF 기본값: 금속도 1, 거칠기 1
+        im.metallic = float(std::clamp(pbr.num("metallicFactor", 1), 0.0, 1.0));
+        im.roughness = float(std::clamp(pbr.num("roughnessFactor", 1), 0.0, 1.0));
+      }
       if (pbr["baseColorFactor"].is_arr() && pbr["baseColorFactor"].size() >= 3)
-        for (size_t k = 0; k < 3; ++k) m.color[k] = float(pbr["baseColorFactor"][k].is_num() ? pbr["baseColorFactor"][k].as_num() : 1);
-      else
-        m.color = {1, 1, 1};
+        for (size_t k = 0; k < 3; ++k)
+          im.base_color[k] = float(std::clamp(pbr["baseColorFactor"][k].is_num() ? pbr["baseColorFactor"][k].as_num() : 1.0, 0.0, 1.0));
+      im.base_map = texture_ref(pbr["baseColorTexture"]);
+      if (const Json& tt = pbr["baseColorTexture"]["extensions"]["KHR_texture_transform"]; tt["scale"].is_arr() && tt["scale"].size() == 2)
+        im.uv_scale = {float(std::max(1e-3, tt["scale"][0].as_num())), float(std::max(1e-3, tt["scale"][1].as_num()))};
+      if (const std::string orm = texture_ref(pbr["metallicRoughnessTexture"]); !orm.empty()) {
+        std::array<float, 4> a{};
+        if (image_average(orm, &a)) {  // G 거칠기, B 금속도
+          im.roughness *= a[1];
+          im.metallic *= a[2];
+        }
+      }
+      im.normal_map = texture_ref(mj["normalTexture"]);
+      if (!im.normal_map.empty()) im.normal_strength = float(std::clamp(mj["normalTexture"].num("scale", 1), 0.0, 4.0));
+      std::array<float, 3> em{0, 0, 0};
+      if (mj["emissiveFactor"].is_arr() && mj["emissiveFactor"].size() == 3)
+        for (size_t k = 0; k < 3; ++k) em[k] = float(std::max(0.0, mj["emissiveFactor"][k].as_num()));
+      if (const std::string et = texture_ref(mj["emissiveTexture"]); !et.empty()) {
+        std::array<float, 4> a{};
+        if (image_average(et, &a))
+          for (size_t k = 0; k < 3; ++k) em[k] *= srgb_to_linear(a[k]);
+      }
+      const float strength = float(mj["extensions"]["KHR_materials_emissive_strength"].num("emissiveStrength", 1));
+      const float peak = std::max({em[0], em[1], em[2]});
+      if (peak > 0) {
+        for (size_t k = 0; k < 3; ++k) im.emissive[k] = em[k] / peak;
+        im.emissive_strength = peak * strength;
+      }
+      const std::string mode = mj.str("alphaMode", "OPAQUE");
+      if (mode == "MASK") im.alpha_cutoff = float(std::clamp(mj.num("alphaCutoff", 0.5), 0.001, 1.0));
+      if (mode == "BLEND") {
+        im.alpha_cutoff = 0.5f;
+        out->report.warnings.push_back(im.name + ": 반투명은 아직 못 그려 오려 내기(알파 0.5)로 바꿈");
+      }
+      if (mj["extensions"]["KHR_materials_transmission"].is_obj())
+        out->report.warnings.push_back(im.name + ": 빛 투과(유리)는 아직 못 그려 불투명으로 그림");
+      MeshMaterial m;
+      m.name = im.name;
+      m.color = im.base_color;
       if (pbr["baseColorTexture"].is_obj()) {
         const size_t ti = size_t(pbr["baseColorTexture"].num("index", 0));
         const Json& tex = g.doc["textures"].is_arr() && ti < g.doc["textures"].size() ? g.doc["textures"][ti] : Json();
@@ -792,6 +919,7 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
         if (tex.is_obj() && src < image_names.size()) m.texture = image_names[src];
       }
       mats.push_back(m);
+      out->materials.push_back(std::move(im));
     }
   // 메시
   std::vector<int> mesh_map;  // glTF 메시 → out 메시
@@ -801,6 +929,7 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
       MeshData m;
       bool file_normals = true, any_color = false;
       std::map<int, uint32_t> mat_slot;
+      std::vector<int> slot_material;  // 슬롯 → glTF 재질 번호
       for (const Json& pr : mj["primitives"].is_arr() ? mj["primitives"].arr() : Json::Array{}) {
         const int mode = int(pr.num("mode", 4));
         if (mode != 4 && mode != 5 && mode != 6) {
@@ -869,7 +998,11 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
         }
         const int mat = pr.has("material") ? int(pr.num("material", 0)) : -1;
         auto [it, fresh] = mat_slot.emplace(mat, uint32_t(m.materials.size()));
-        if (fresh) m.materials.push_back(mat >= 0 && size_t(mat) < mats.size() ? mats[size_t(mat)] : MeshMaterial{"기본", {1, 1, 1}, {}});
+        if (fresh) {
+          const bool known = mat >= 0 && size_t(mat) < mats.size();
+          m.materials.push_back(known ? mats[size_t(mat)] : MeshMaterial{"기본", {1, 1, 1}, {}});
+          slot_material.push_back(known ? mat : -1);
+        }
         MeshData::Sub s{uint32_t(m.indices.size()), 0, it->second};
         for (uint32_t v : tri)
           if (v < np) m.indices.push_back(base + v);
@@ -890,6 +1023,7 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
       if (looks_flipped(a.data, file_normals)) out->report.flipped.push_back(a.name);
       mesh_map.push_back(int(out->meshes.size()));
       out->meshes.push_back(std::move(a));
+      out->mesh_materials.push_back(std::move(slot_material));
     }
   // 노드: 장면의 뿌리부터 (부모 먼저)
   const Json& nodes = g.doc["nodes"];
@@ -1145,9 +1279,33 @@ bool import_model_bytes(std::string_view bytes, std::string_view format_in, cons
       for (auto& m : out->meshes) m.data.transform(conv);
     }
   }
-  for (auto& m : out->meshes) {
+  // 재질 슬롯 표: glTF가 아니면 바탕색 그림이 있는 재질만 재질 에셋 후보로 (같은 이름·그림은 하나)
+  if (out->mesh_materials.size() != out->meshes.size()) {
+    out->mesh_materials.assign(out->meshes.size(), {});
+    std::map<std::pair<std::string, std::string>, int> seen;
+    for (size_t i = 0; i < out->meshes.size(); ++i)
+      for (const MeshMaterial& mm : out->meshes[i].data.materials) {
+        int k = -1;
+        if (!mm.texture.empty()) {
+          const std::string path = gltf_image_path(mm.texture, base_dir);
+          auto [it, fresh] = seen.emplace(std::make_pair(mm.name, path), int(out->materials.size()));
+          if (fresh) {
+            ImportedMaterial im;
+            im.name = mm.name;
+            im.base_color = mm.color;
+            im.base_map = path;
+            out->materials.push_back(std::move(im));
+          }
+          k = it->second;
+        }
+        out->mesh_materials[i].push_back(k);
+      }
+  }
+  for (size_t i = 0; i < out->meshes.size(); ++i) {
+    MeshAsset& m = out->meshes[i];
     if (options.recompute_normals) m.data.compute_normals();
     m.data.normalize_subs();
+    out->mesh_materials[i].resize(std::max<size_t>(m.data.materials.size(), 1), -1);
     const size_t t = m.data.triangles();
     out->report.triangles += t;
     if (t > options.heavy_triangles) out->report.heavy.push_back({m.name, t});

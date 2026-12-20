@@ -81,8 +81,8 @@ TEST_CASE("저장·열기: 형식 버전, 저장 안 된 표시, 다른 이름�
   CHECK(!f.ed.scene_dirty(f.ed.active_scene()));
   Json saved = Json::parse(slurp(file));
   CHECK_EQ(saved.str("format"), std::string("prism.scene"));
-  CHECK_EQ(saved.num("version", 0), 2.0);
-  CHECK_EQ(f.run("file.status")["format_version"].as_num(), 2.0);
+  CHECK_EQ(saved.num("version", 0), 3.0);
+  CHECK_EQ(f.run("file.status")["format_version"].as_num(), 3.0);
 
   f.box("두 번째", {0, 0, 0});
   CHECK(f.ed.scene_dirty(f.ed.active_scene()));
@@ -96,7 +96,7 @@ TEST_CASE("저장·열기: 형식 버전, 저장 안 된 표시, 다른 이름�
   Fx g;
   r = g.run("file.open", "{\"path\":" + q(file) + "}");
   CHECK(g.last_error.empty());
-  CHECK_EQ(r.num("version", 0), 2.0);
+  CHECK_EQ(r.num("version", 0), 3.0);
   CHECK_EQ(g.ed.scene().size(), size_t(2));
   CHECK(!g.ed.scene_dirty(g.ed.active_scene()));
   // 같은 파일을 또 열면 그 씬으로 간다
@@ -123,7 +123,7 @@ TEST_CASE("예전(버전 1) 씬 파일은 열 때 새 형식으로 바꾸고 백
   CHECK_EQ(r.num("version", 0), 1.0);
   CHECK(r.flag("upgraded", false));
   CHECK(fs::exists(dir / "old.json.v1.bak"));
-  CHECK_EQ(Json::parse(slurp(file)).num("version", 0), 2.0);
+  CHECK_EQ(Json::parse(slurp(file)).num("version", 0), 3.0);
   CHECK_EQ(Json::parse(slurp(dir / "old.json.v1.bak")).str("format"), std::string(""));
   CHECK_EQ(f.ed.scene().size(), size_t(2));
   CHECK_EQ(f.ed.active_scene(), std::string("옛 씬"));
