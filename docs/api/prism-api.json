@@ -1307,6 +1307,123 @@
       "tool": "asset_usages"
     },
     {
+      "description": "소켓에서 떼어 낸다. 기본은 월드 자리를 두고 소켓 노드의 부모 아래로 옮긴다. keep_parent면 자식으로 둔 채 따라가기만 멈춘다",
+      "group": "sockets",
+      "history": true,
+      "human_only": false,
+      "name": "attach.clear",
+      "plugin": "prism.sockets",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "title": "뗄 노드",
+            "type": "array"
+          },
+          "keep_parent": {
+            "default": false,
+            "title": "부모 그대로 두기",
+            "type": "boolean"
+          }
+        },
+        "title": "소켓에서 떼기",
+        "type": "object",
+        "x-group": "sockets",
+        "x-panel": "소켓에서 떼기"
+      },
+      "title": "소켓에서 떼기",
+      "tool": "attach_clear"
+    },
+    {
+      "description": "노드를 다른 노드(target)의 소켓에 붙인다. 붙은 노드는 target의 자식이 되고 소켓 자리(겉면)를 따라간다. position·rotation은 소켓 자리에서 덧붙인 위치(m)·회전(도). ids가 없으면 고른 노드 (target은 뺀다)",
+      "group": "sockets",
+      "history": true,
+      "human_only": false,
+      "name": "attach.set",
+      "plugin": "prism.sockets",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "title": "붙일 노드",
+            "type": "array"
+          },
+          "position": {
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "덧붙인 위치",
+            "type": "array",
+            "x-unit": "length"
+          },
+          "rotation": {
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "덧붙인 회전(도)",
+            "type": "array"
+          },
+          "socket": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "소켓 이름",
+            "type": "string"
+          },
+          "target": {
+            "minimum": 1,
+            "title": "소켓 노드",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "socket"
+        ],
+        "title": "소켓에 붙이기",
+        "type": "object",
+        "x-group": "sockets",
+        "x-panel": "소켓에 붙이기",
+        "x-result": {
+          "properties": {
+            "ids": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "붙인 노드",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "소켓에 붙이기",
+      "tool": "attach_set"
+    },
+    {
       "description": "지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 설정",
       "group": "audio",
       "history": true,
@@ -10157,6 +10274,262 @@
       },
       "title": "셰이더 쓰기",
       "tool": "shader_write"
+    },
+    {
+      "description": "노드 메시 겉면에 소켓을 둔다. point(월드, 없으면 3D 커서)에 가장 가까운 겉면 점이나 vertex(정점 번호)에. 같은 이름이 있으면 바꾼다. 뼈대 메시면 지금 포즈에서 찾고, 그 뒤로 포즈를 따라간다",
+      "group": "sockets",
+      "history": true,
+      "human_only": false,
+      "name": "socket.add",
+      "plugin": "prism.sockets",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "align": {
+            "default": true,
+            "title": "겉면 따라 돌리기",
+            "type": "boolean"
+          },
+          "id": {
+            "minimum": 1,
+            "title": "노드 (없으면 고른 것)",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "이름",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 100,
+            "minimum": -100,
+            "title": "띄움(m)",
+            "type": "number",
+            "x-unit": "length"
+          },
+          "point": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "월드 자리 (없으면 3D 커서)",
+            "type": "array",
+            "x-unit": "length"
+          },
+          "vertex": {
+            "minimum": 0,
+            "title": "정점 번호 (point 대신)",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "소켓 두기",
+        "type": "object",
+        "x-group": "sockets",
+        "x-panel": "소켓 두기",
+        "x-result": {
+          "properties": {
+            "align": {
+              "title": "겉면 따라 돌리기",
+              "type": "boolean"
+            },
+            "attached": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "붙은 노드",
+              "type": "array"
+            },
+            "bary": {
+              "items": {
+                "type": "number"
+              },
+              "title": "무게중심 좌표",
+              "type": "array"
+            },
+            "name": {
+              "title": "이름",
+              "type": "string"
+            },
+            "normal": {
+              "items": {
+                "type": "number"
+              },
+              "title": "법선",
+              "type": "array"
+            },
+            "offset": {
+              "title": "띄움(m)",
+              "type": "number"
+            },
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "title": "월드 자리",
+              "type": "array"
+            },
+            "triangle": {
+              "title": "삼각형",
+              "type": "integer"
+            },
+            "valid": {
+              "title": "메시 위에 있음",
+              "type": "boolean"
+            }
+          },
+          "title": "소켓",
+          "type": "object"
+        }
+      },
+      "title": "소켓 두기",
+      "tool": "socket_add"
+    },
+    {
+      "description": "소켓 목록. id를 주면 그 노드만, 없으면 씬에서 소켓이 있는 모든 노드. 소켓마다 월드 자리·법선·붙은 노드",
+      "group": "sockets",
+      "history": true,
+      "human_only": false,
+      "name": "socket.list",
+      "plugin": "prism.sockets",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "노드",
+            "type": "integer"
+          }
+        },
+        "title": "소켓 목록",
+        "type": "object",
+        "x-group": "sockets",
+        "x-panel": "소켓",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "nodes": {
+              "items": {
+                "properties": {
+                  "id": {
+                    "title": "노드",
+                    "type": "integer"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "sockets": {
+                    "items": {
+                      "properties": {
+                        "align": {
+                          "title": "겉면 따라 돌리기",
+                          "type": "boolean"
+                        },
+                        "attached": {
+                          "items": {
+                            "type": "integer"
+                          },
+                          "title": "붙은 노드",
+                          "type": "array"
+                        },
+                        "bary": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "title": "무게중심 좌표",
+                          "type": "array"
+                        },
+                        "name": {
+                          "title": "이름",
+                          "type": "string"
+                        },
+                        "normal": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "title": "법선",
+                          "type": "array"
+                        },
+                        "offset": {
+                          "title": "띄움(m)",
+                          "type": "number"
+                        },
+                        "point": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "title": "월드 자리",
+                          "type": "array"
+                        },
+                        "triangle": {
+                          "title": "삼각형",
+                          "type": "integer"
+                        },
+                        "valid": {
+                          "title": "메시 위에 있음",
+                          "type": "boolean"
+                        }
+                      },
+                      "title": "소켓",
+                      "type": "object"
+                    },
+                    "title": "소켓",
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "소켓 노드",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "소켓 목록",
+      "tool": "socket_list"
+    },
+    {
+      "description": "노드의 소켓을 지운다. 거기 붙은 노드는 그 자리에 남고 attach가 떨어진다",
+      "group": "sockets",
+      "history": true,
+      "human_only": false,
+      "name": "socket.remove",
+      "plugin": "prism.sockets",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "노드 (없으면 고른 것)",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "소켓 지우기",
+        "type": "object",
+        "x-group": "sockets",
+        "x-panel": "소켓 지우기"
+      },
+      "title": "소켓 지우기",
+      "tool": "socket_remove"
     },
     {
       "description": "상태 막대 값: 선택 수, 노드·폴리곤 수, 셀, 프레임 시간, 저장 상태, 경고·오류 수, MCP",

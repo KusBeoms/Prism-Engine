@@ -181,9 +181,11 @@ void fetch_done(emscripten_fetch_t* f) {
 
 Downloader::Downloader() : state_(std::make_shared<State>()) {}
 Downloader::~Downloader() = default;
-// 브라우저에서만 받는다 (node로 도는 테스트에는 XMLHttpRequest가 없다)
+// 브라우저에서만 받는다 (node로 도는 테스트에는 XMLHttpRequest가 없다).
+// 글을 JS로 실행(eval)하지 않는다: Electron 에디터의 보안 정책(CSP)이 막아 엔진이 멈춘다.
+EM_JS(int, prism_has_xhr, (), { return typeof XMLHttpRequest !== 'undefined' ? 1 : 0; });
 bool Downloader::available() {
-  static const bool ok = emscripten_run_script_int("typeof XMLHttpRequest !== 'undefined' ? 1 : 0") != 0;
+  static const bool ok = prism_has_xhr() != 0;
   return ok;
 }
 

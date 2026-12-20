@@ -55,6 +55,9 @@ export function clamp(v: number, s?: FieldSchema): number {
   return x;
 }
 
+/** 칸에 보일 숫자: 소수 넷째 자리까지(0.4999999828 → 0.5). 고칠 때는 친 값을 그대로 쓴다 */
+const shown = (v: unknown) => typeof v === 'number' ? String(Math.round(v * 1e4) / 1e4) : String(v ?? '');
+
 export function inspectorPanel(ctx: PanelContext): PanelDef {
   return {
     component: 'inspector', title: '인스펙터',
@@ -114,7 +117,7 @@ export function inspectorPanel(ctx: PanelContext): PanelDef {
         } else if (kind === 'number') {
           const input = numberInput(s, () => Number(current.value) || 0, (v) => set(comp, f.key, v), label);
           cell.append(input);
-          update = (fi) => {if (document.activeElement !== input) {input.value = fi.mixed ? '' : String(fi.value ?? ''); input.placeholder = fi.mixed ? '—' : '';}};
+          update = (fi) => {if (document.activeElement !== input) {input.value = fi.mixed ? '' : shown(fi.value); input.placeholder = fi.mixed ? '—' : '';}};
         } else if (kind === 'enum') {
           const sel = h('select', {className: 'pr-input'});
           for (const o of s!.enum!) sel.append(h('option', {value: JSON.stringify(o), textContent: String(o)}));
@@ -126,7 +129,7 @@ export function inspectorPanel(ctx: PanelContext): PanelDef {
           input.addEventListener('change', () => set(comp, f.key, input.value));
           input.addEventListener('keydown', (e: Event) => {if ((e as KeyboardEvent).key === 'Enter' && kind === 'text') input.blur(); e.stopPropagation();});
           cell.append(input);
-          update = (fi) => {if (document.activeElement !== input) {input.value = fi.mixed ? '' : String(fi.value ?? ''); input.placeholder = fi.mixed ? '—' : '';}};
+          update = (fi) => {if (document.activeElement !== input) {input.value = fi.mixed ? '' : shown(fi.value); input.placeholder = fi.mixed ? '—' : '';}};
         } else if (kind === 'color') {
           const pick = h('input', {type: 'color', className: 'pr-color'});
           pick.addEventListener('input', () => set(comp, f.key, fromHex(pick.value, current.value)));
@@ -147,7 +150,7 @@ export function inspectorPanel(ctx: PanelContext): PanelDef {
           });
           cell.classList.add('pr-vector');
           update = (fi) => inputs.forEach((input, i) => {
-            if (document.activeElement !== input) input.value = fi.mixed ? '' : String((fi.value as number[])?.[i] ?? '');
+            if (document.activeElement !== input) input.value = fi.mixed ? '' : shown((fi.value as number[])?.[i]);
           });
         } else {
           const input = h('input', {className: 'pr-input pr-code'});

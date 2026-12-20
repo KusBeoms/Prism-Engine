@@ -3,6 +3,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--pr-bg-
   font: var(--pr-fs-sm)/1.4 var(--pr-font); user-select: none; -webkit-font-smoothing: antialiased; }
 #app { display: flex; flex-direction: column; height: 100%; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 /* ---------------- 스크롤 바: 어디서나 얇게 ---------------- */
 /* 표준 scrollbar-width·color를 쓰면 크롬이 ::-webkit-scrollbar를 무시하고 화살표 단추를 그린다. 그래서 웹킷 규칙만 쓴다 */
@@ -272,3 +273,22 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 /* AI(MCP)가 한 일: ImGui 에디터의 보라색과 같다 */
 .pr-row.ai { color: #b88cff; }
 .pr-row.ai.undone { color: #b88cff80; }
+/* 전용 창: 타임라인, 셀 지도, 성능 그래프 */
+.pr-graph-stage { position: relative; flex: 1; min-height: 120px; }
+.pr-graph { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pr-graph-tip { position: absolute; z-index: 5; max-width: 260px; padding: var(--pr-sp-3) var(--pr-sp-4); background: var(--pr-bg-3);
+  border-radius: var(--pr-r-sm); box-shadow: var(--pr-shadow); color: var(--pr-fg-2); font-size: var(--pr-fs-xs); white-space: pre-line;
+  pointer-events: none; left: 8px; top: 8px; }
+.pr-legend { display: flex; flex-wrap: wrap; gap: var(--pr-sp-4); padding: var(--pr-sp-3) var(--pr-sp-4); color: var(--pr-fg-3); font-size: var(--pr-fs-xs); }
+.pr-legend span { display: inline-flex; align-items: center; gap: var(--pr-sp-2); }
+.pr-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.pr-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--pr-sp-3); padding: var(--pr-sp-4); }
+.pr-tile { display: grid; gap: 2px; padding: var(--pr-sp-3) var(--pr-sp-4); background: var(--pr-bg-1); border: 1px solid var(--pr-line); border-radius: var(--pr-r-md); }
+.pr-tile b { font-size: var(--pr-fs-md); font-variant-numeric: tabular-nums; }
+.pr-tile span { color: var(--pr-fg-3); font-size: var(--pr-fs-xs); }
+.pr-tile.bad b { color: var(--pr-danger); } .pr-tile.ok b { color: var(--pr-ok); }
+.pr-bars { display: grid; gap: var(--pr-sp-2); padding: 0 var(--pr-sp-4) var(--pr-sp-4); }
+.pr-bar { display: grid; grid-template-columns: 110px 1fr 64px; align-items: center; gap: var(--pr-sp-3); height: 20px; }
+.pr-bar span { color: var(--pr-fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-bar i { height: 8px; border-radius: 4px; background: var(--pr-accent); display: block; min-width: 2px; }
+.pr-bar b { text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--pr-fg-2); }

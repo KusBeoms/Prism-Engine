@@ -381,6 +381,10 @@ public:
   void nav_tick(double dt);
   // 지금 씬의 길 찾기 설정 노드 (없으면 0)
   NodeId nav_node();
+
+  // --- 메시 소켓 (sockets.hpp, 명령 socket.*·attach.*). 3D 뷰가 매 프레임 부른다 ---
+  // 씬이 바뀌었으면(뼈대 포즈 포함) 소켓에 붙은 노드를 겉면 자리로 옮긴다. 되돌리기 기록에 남지 않는다
+  void sockets_tick();
   // 칸·차로를 지금 씬·도시에 맞춘다 (force면 모든 타일을 다시 잰다)
   const nav::BuildStats& nav_refresh(bool force = false);
 
@@ -480,6 +484,8 @@ private:
   audio::WeatherSound amb_manual_;
   bool amb_follow_ = true, amb_water_ = false;
   float amb_gain_ = 1, amb_hardness_ = 0.5f;
+  uint64_t sockets_revision_ = ~0ull;  // sockets_tick이 마지막으로 본 씬 수정 번호
+  const Scene* sockets_scene_ = nullptr;
   std::unique_ptr<nav::Runtime> nav_ = std::make_unique<nav::Runtime>();
   Json settings_;
   std::string settings_path_;

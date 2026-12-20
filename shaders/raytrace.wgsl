@@ -176,6 +176,22 @@ fn rt_textured(h: RtHit) -> RtHit {
   return r;
 }
 
+// 오려 내기 재질(잎·풀): 삼각형 칸 말(4번째 vec4의 w) 위 8비트가 문턱(0 끔). 닿은 곳 아틀라스 알파가 문턱보다
+// 작으면 광선이 지나간다 (래스터의 discard와 같은 모양으로 G-버퍼·GI·경로 추적이 잎 사이를 본다)
+fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
+  let tx = rt_tris[ti * 4u + 3u];
+  let word = bitcast<u32>(tx.w);
+  let cut = (word >> 16u) & 0xffu;
+  let tile = word & 0xffffu;
+  if (cut == 0u || tile == 0xffffu) { return true; }
+  let w = vec3<f32>(1.0 - b.x - b.y, b.x, b.y);
+  let uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
+           unpack2x16float(bitcast<u32>(tx.z)) * w.z;
+  let cell = vec2<f32>(f32(tile % 32u), f32(tile / 32u));
+  let at = (cell + (vec2<f32>(0.5) + fract(uv) * 63.0) / 64.0) / 32.0;
+  return textureSampleLevel(rt_atlas, lin, at, 0.0).a >= f32(cut) / 255.0;
+}
+
 fn rt_trace_tex(o: vec3<f32>, d: vec3<f32>, tmax: f32) -> RtHit {
   return rt_textured(rt_trace(o, d, tmax, false));
 }
@@ -514,7 +530,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
           let bv = dot(ld, q) * id;
           if (bv < 0.0 || bu + bv > 1.0) { continue; }
           let t = dot(e2, q) * id;
-          if (t > 0.0 && t < h.t) {
+          if (t > 0.0 && t < h.t && rt_alpha_ok(ti, vec2<f32>(bu, bv))) {
             h.t = t;
             h.hit = true;
             best_tri = ti;
@@ -542,7 +558,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let m = unpack4x8unorm(bitcast<u32>(e1.w));
     h.metal = m.x;
     h.rough = m.y;
-    h.tile = bitcast<u32>(tx.w);
+    h.tile = bitcast<u32>(tx.w) & 0xffffu;
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
       h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +

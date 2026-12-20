@@ -9,6 +9,7 @@
 
 #include "prism/editor/expr.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/sockets.hpp"
 #include "prism/editor/state.hpp"
 #include "prism/kernel/commands.hpp"
 #include "prism/world/origin.hpp"
@@ -1625,6 +1626,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   ed_.view_eye = camera_.eye();
   ed_.view_right = camera_.right();
   ed_.view_forward = camera_.forward();
+  ed_.sockets_tick();  // 소켓에 붙은 노드가 겉면(뼈대 포즈)을 따라간다
   ed_.audio_tick();  // 듣는 자리 = 카메라
   ed_.nav_tick(double(ImGui::GetIO().DeltaTime));  // 길 찾기 칸·군중 미리보기
   if (!person_driving) handle_mouse(hovered);
@@ -1670,6 +1672,23 @@ void Viewport::draw_overlays() {
   draw_cull_frustum(dl);
   const editor::Scene& sc = ed_.scene();
   const Json& st = ed_.settings();
+
+  // 고른 노드의 메시 소켓: 점, 법선 짧은 선, 이름
+  for (NodeId id : ed_.selection()) {
+    const editor::Node* n = sc.get(id);
+    if (!n || !n->components["sockets"].is_obj()) continue;
+    for (const auto& s : editor::sockets::world_sockets(sc, id)) {
+      if (!s.valid) continue;
+      const double len = std::max(0.05, camera_.distance * 0.04);
+      draw_line(dl, s.point, s.point + s.normal * len, IM_COL32(123, 147, 255, 230), 2.0f);
+      float sx, sy;
+      double depth = 0;
+      if (!camera_.project(s.point, view_, &sx, &sy, &depth)) continue;
+      dl->AddCircleFilled({sx, sy}, 4.0f, IM_COL32(123, 147, 255, 255));
+      dl->AddCircle({sx, sy}, 5.5f, IM_COL32(20, 22, 30, 200), 0, 1.5f);
+      dl->AddText({sx + 8, sy - 8}, IM_COL32(220, 226, 255, 240), s.name.c_str());
+    }
+  }
 
   // 셀 경계와 번호 (땅 위)
   if (st.flag("show_cells", false)) {
