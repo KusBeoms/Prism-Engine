@@ -217,7 +217,8 @@ void Editor::Impl::register_socket_commands() {
         if (!replaced) list.push_back(s);
         sc.set_component(id, "sockets", sockets::to_json(list));
         // 이 소켓에 이미 붙은 노드는 새 자리로
-        for (const Json& c2 : attached_to(sc, id, s.name).arr()) sockets::update_attached(sc, NodeId(c2.as_num()));
+        const Json already = attached_to(sc, id, s.name);  // arr()는 이 값 안을 가리키므로 값을 붙잡아 둔다
+        for (const Json& c2 : already.arr()) sockets::update_attached(sc, NodeId(c2.as_num()));
         E.set_label("소켓 " + s.name);
         const auto world = sockets::world_sockets(sc, id);
         const sockets::WorldSocket* w = nullptr;
