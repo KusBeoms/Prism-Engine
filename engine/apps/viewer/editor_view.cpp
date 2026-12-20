@@ -63,13 +63,14 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
   // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기, particles는 입자
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
-                                    &shaders::raytrace, &shaders::particles})
+                                    &shaders::raytrace, &shaders::particles, &shaders::clouds,
+                                    &shaders::clouds_noise})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles"}) shader_revs_[n] = editor.shaders().revision(n);
+  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "clouds", "clouds_noise"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -502,6 +503,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.atmo_ms = fi.atmo_ms;
   st.atmo_builds = fi.atmo_builds;
   st.clouds = fi.clouds;
+  st.clouds_volumetric = fi.clouds_volumetric;
   st.fog = fi.fog;
   st.aerial = fi.aerial;
   st.direct = fi.direct;

@@ -3890,12 +3890,22 @@ export interface PrismCommands {
       cloud_cover?: number;
       /** 구름 짙기 — 0~1 */
       cloud_density?: number;
+      /** 구름 가장자리 침식 — 0~1 */
+      cloud_detail?: number;
       /** 구름 높이(m) — 100~20000, 단위 length */
       cloud_height?: number;
       /** 구름 덩어리 크기(km) — 0.1~50 */
       cloud_scale?: number;
       /** 바람 빠르기(m/s) — 0~200 */
       cloud_speed?: number;
+      /** 볼륨 구름 걸음 수 (품질 단계 최대까지) — 16~128 */
+      cloud_steps?: number;
+      /** 구름 두께(m) — 50~15000, 단위 length */
+      cloud_thickness?: number;
+      /** 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) */
+      cloud_type?: "cumulus" | "stratocumulus" | "stratus" | "cumulonimbus" | "altocumulus" | "cirrus";
+      /** 볼륨 구름 (끄면 판 구름, 품질 low는 늘 판) */
+      cloud_volumetric?: boolean;
       /** 바람 방향(도) — -360~360 */
       cloud_wind?: number;
       /** 구름 */

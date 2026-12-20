@@ -3,6 +3,7 @@
 //   2. 도시 칸들 (HDR 타깃, 깊이 지움)                                                   prism.city/cells
 //   3. 에디터 노드 (같은 색·깊이에 이어서)                                               prism.editor/nodes
 //   3¼. 입자 (계산으로 움직이고 네모로 그린다)                                        prism.fx/particles
+//   3⅓. 볼륨 구름 (켜면, PBR·원근·빛 보기만): 반 해상도 진행 → 장면에 합치기         prism.render/clouds
 //   3½. 안개·공기 원근 (켜면, PBR·원근·빛 보기만)                                        prism.render/fog
 //   4. TAA (켜면, 원근만)                                                                prism.post/taa
 //   5. 블룸 다운·업 사슬                                                                 prism.post/bloom
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "city_renderer.hpp"
+#include "clouds.hpp"
 #include "particles.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/probes.hpp"
@@ -102,6 +104,7 @@ struct FrameInfo {
   double atmo_ms = 0;              // 마지막 물리 하늘 LUT 만들기 시간
   uint64_t atmo_builds = 0;        // 물리 하늘 LUT를 만든 횟수
   bool clouds = false, fog = false, aerial = false;
+  bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
   std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기 (구름 가림 포함)
   // 프로브 GI (C4 186)
   int probes_total = 0;            // 굽는(구운) 격자의 프로브 수 (끄면 0)
@@ -265,6 +268,9 @@ private:
   uint64_t pt_samples_ = 0;
   std::string pt_key_;
   ParticleRenderer particles_;
+  CloudRenderer clouds_;
+  gpu::TextureHandle cloud_tex_;  // 구름을 합친 HDR 장면 (장면 크기)
+  bool clouds_prev_ = false;      // 앞 프레임에 볼륨 구름을 그렸는가
   FrameInfo info_;
 };
 

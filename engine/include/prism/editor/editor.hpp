@@ -261,6 +261,7 @@ public:
     double atmo_ms = 0;            // 마지막 물리 하늘 LUT 만들기 시간
     uint64_t atmo_builds = 0;
     bool clouds = false, fog = false, aerial = false;
+    bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
     std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기
     std::string sky_image_error;   // HDR 하늘 그림을 못 읽은 까닭
     // GPU 메모리 (424): 재질 그림, 노드 메시(모양·데칼), 도시 칸, 합친 메시 (바이트)
