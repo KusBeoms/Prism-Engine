@@ -60,6 +60,7 @@ AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_und
 ```sh
 ./build/mac/engine/apps/app/prism_app                    # 실행 파일 옆 ui/index.html을 띄운다
 ./build/mac/engine/apps/app/prism_app --ui ~/my-ui/index.html
+./build/mac/engine/apps/app/prism_app --screens ~/game/city.assets/ui   # 에디터 2D 화면 작업대가 씬 옆에 저장한 화면들
 ```
 
 페이지에서는 `prism.call('viewer.camera.reset')`으로 에디터·MCP와 같은 엔진 명령을 부르고(이름·인자 자동완성, 타입은 `engine/apps/app/ui/prism.d.ts`), `prism.on('frame', fn)`으로 FPS 같은 프레임 정보를, `prism.on('state', fn)`으로 게임 상태 값(`ui.state.set`)을 받는다.

@@ -7,7 +7,8 @@
 //   "ui.screen" 토픽을 받아 보이는 화면을 웹뷰에 띄운다. 게임 상태 값(ui.state.set)은 "ui.state" 토픽으로 받아
 //   프레임마다 바뀐 것만 페이지에 한 번 보낸다(prism.on('state')).
 // 조작: 3D 화면에서 왼쪽 끌기 = 돌기, 휠 = 당기기. 단추 등 UI 영역은 웹뷰가 받는다.
-// 실행: prism_app [--ui 페이지.html]  (기본: 실행 파일 옆 ui/index.html)
+// 실행: prism_app [--ui 페이지.html | --screens 화면폴더]  (기본: 실행 파일 옆 ui/index.html)
+//   --screens: 에디터가 씬 옆 <씬>.assets/ui에 저장한 2D 화면 폴더 (screens.json과 <화면>/<파일>)
 // 검사: prism_app --frames N [--expect-ui]
 //   --expect-ui: 웹뷰를 띄웠다면 페이지가 엔진에 첫 메시지를 보낼 때까지(최대 20초) 기다리고, 안 오면 실패한다.
 // 종료 코드: 0 통과, 1 실패, 2 창이나 Vulkan 장치를 못 만듦(테스트는 건너뜀).
@@ -35,6 +36,7 @@ struct Args {
   int frames = 0;
   bool expect_ui = false;
   std::string ui;
+  std::string screens;  // 2D 화면 폴더 (에디터가 씬 옆 <씬>.assets/ui에 저장한 것). 있으면 --ui 대신
 };
 
 Args parse(int argc, char** argv) {
@@ -43,6 +45,7 @@ Args parse(int argc, char** argv) {
     const std::string s = argv[i];
     if (s == "--frames" && i + 1 < argc) a.frames = std::atoi(argv[++i]);
     else if (s == "--ui" && i + 1 < argc) a.ui = argv[++i];
+    else if (s == "--screens" && i + 1 < argc) a.screens = argv[++i];
     else if (s == "--expect-ui") a.expect_ui = true;
   }
   if (a.ui.empty()) {
@@ -116,9 +119,10 @@ int main(int argc, char** argv) {
     prism_string_free(out);
     return r;
   });
-  // 화면 폴더 = --ui 페이지가 있는 폴더. 페이지는 이 폴더 안 파일만 읽는다
+  // 화면 폴더 = --screens 폴더(화면마다 <폴더>/<이름>/), 없으면 --ui 페이지가 있는 폴더. 페이지는 이 폴더 안 파일만 읽는다
+  const bool per_screen = !args.screens.empty();
   const size_t slash = args.ui.find_last_of("/\\");
-  const std::string root = slash == std::string::npos ? std::string(".") : args.ui.substr(0, slash);
+  const std::string root = per_screen ? args.screens : slash == std::string::npos ? std::string(".") : args.ui.substr(0, slash);
   const std::string entry = slash == std::string::npos ? args.ui : args.ui.substr(slash + 1);
   std::string why;
   auto overlay = app::WebviewOverlay::create(window, root, bridge, &why);
@@ -128,7 +132,8 @@ int main(int argc, char** argv) {
   struct Screens {
     app::WebviewOverlay* overlay;
     std::string root, shown;
-  } screens{overlay.get(), root, {}};
+    bool per_screen;
+  } screens{overlay.get(), root, {}, per_screen};
   kernel.bus().subscribe(kernel.bus().topic("ui.state"), [](void* user, const void* msg, uint32_t size) {
     static_cast<app::UiBridge*>(user)->on_state(std::string_view(static_cast<const char*>(msg), size));
   }, &bridge);
@@ -139,7 +144,10 @@ int main(int argc, char** argv) {
     const city::Json m = city::Json::parse(text);
     const std::string name = m.str("name");
     if (m["visible"].is_bool() && m["visible"].as_bool() && !m.has("removed")) {
-      if (sc->shown != name) sc->overlay->navigate(sc->root + "/" + m.str("entry"));  // 한 번에 한 화면 (가장 최근에 보인 것)
+      // 한 번에 한 화면 (가장 최근에 보인 것). 보이는 화면의 파일이 바뀌면(에디터·AI가 고침) 다시 읽는다
+      const bool changed = m["changed"].is_bool() && m["changed"].as_bool();
+      if (sc->shown != name || changed)
+        sc->overlay->navigate(sc->root + "/" + (sc->per_screen ? name + "/" : std::string()) + m.str("entry"));
       sc->shown = name;
       sc->overlay->set_visible(true);
     } else if (sc->shown == name) {
@@ -147,10 +155,19 @@ int main(int argc, char** argv) {
       sc->shown.clear();
     }
   }, &screens);
-  {
+  if (per_screen) {
+    // 폴더의 screens.json과 파일을 읽는다 (보이는 화면이 "ui.screen" 토픽으로 와서 웹뷰에 뜬다)
+    city::Json a = city::Json::object();
+    a.set("path", root);
+    a.set("load", true);
+    char* out = prism_command_call_as("ui.root.set", a.stringify().c_str(), "app");
+    std::printf("ui.root.set %s: %s\n", root.c_str(), out ? out : "(null)");
+    prism_string_free(out);
+  } else {
     city::Json a = city::Json::object();
     a.set("name", "main");
     a.set("entry", entry);
+    a.set("template", false);  // 페이지는 --ui 폴더에 이미 있다
     char* out = prism_command_call_as("ui.screen.add", a.stringify().c_str(), "app");
     std::printf("ui.screen.add main: %s\n", out ? out : "(null)");
     prism_string_free(out);

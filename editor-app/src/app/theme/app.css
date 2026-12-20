@@ -292,3 +292,44 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-bar span { color: var(--pr-fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-bar i { height: 8px; border-radius: 4px; background: var(--pr-accent); display: block; min-width: 2px; }
 .pr-bar b { text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--pr-fg-2); }
+/* 2D 화면 작업대: 왼쪽 화면·파일·요소, 가운데 미리보기, 오른쪽 스타일, 아래 코드 */
+.pr-ui-bench { display: grid; height: 100%; min-height: 0; background: var(--pr-bg-2);
+  grid-template-columns: 220px minmax(0, 1fr) 260px; grid-template-rows: minmax(0, 1fr) minmax(140px, 34%);
+  grid-template-areas: "left center right" "left bottom right"; }
+.pr-ui-left { grid-area: left; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--pr-line); }
+.pr-ui-right { grid-area: right; display: flex; flex-direction: column; min-height: 0; overflow: auto; border-left: 1px solid var(--pr-line); }
+.pr-ui-center { grid-area: center; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pr-ui-bottom { grid-area: bottom; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--pr-line); }
+.pr-ui-head { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 var(--pr-sp-3) 0 var(--pr-sp-4);
+  color: var(--pr-fg-2); font-size: var(--pr-fs-sm); font-weight: var(--pr-fw-strong); background: var(--pr-bg-2); flex: none; }
+.pr-ui-list { flex: none; max-height: 30%; overflow: auto; padding-bottom: var(--pr-sp-2); }
+.pr-ui-tree { flex: 1; min-height: 0; overflow: auto; }
+.pr-ui-row, .pr-ui-node { display: flex; justify-content: space-between; gap: var(--pr-sp-3); align-items: center; height: var(--pr-row-h);
+  padding: 0 var(--pr-sp-4); cursor: default; white-space: nowrap; overflow: hidden; }
+.pr-ui-row:hover, .pr-ui-node:hover { background: var(--pr-bg-3); }
+.pr-ui-row.sel, .pr-ui-node.sel { background: var(--pr-accent-soft); color: var(--pr-accent-hover); }
+.pr-ui-dim { color: var(--pr-fg-3); font-size: var(--pr-fs-xs); overflow: hidden; text-overflow: ellipsis; }
+.pr-ui-empty { padding: var(--pr-sp-3) var(--pr-sp-4); color: var(--pr-fg-3); }
+.pr-ui-toolbar { display: flex; align-items: center; gap: var(--pr-sp-3); height: var(--pr-toolbar-h); padding: 0 var(--pr-sp-3);
+  border-bottom: 1px solid var(--pr-line); flex: none; overflow: hidden; }
+.pr-ui-stage { position: relative; flex: 1; min-height: 0; overflow: hidden;
+  background: repeating-conic-gradient(var(--pr-bg-1) 0 25%, var(--pr-bg-2) 0 50%) 0 0 / 16px 16px; }
+.pr-ui-stage-inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: var(--pr-shadow);
+  background: repeating-conic-gradient(#2a2d36 0 25%, #23262e 0 50%) 0 0 / 24px 24px; }
+.pr-ui-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pr-ui-backdrop:not([src]) { display: none; }
+.pr-ui-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.pr-ui-codebar { display: flex; align-items: center; justify-content: space-between; gap: var(--pr-sp-4); height: var(--pr-tab-h);
+  background: var(--pr-bg-1); flex: none; }
+.pr-ui-tabs { display: flex; height: 100%; overflow: auto hidden; }
+.pr-ui-tab { height: 100%; border-radius: 0; background: transparent; color: var(--pr-fg-2); padding: 0 var(--pr-sp-4); }
+.pr-ui-tab.on { background: var(--pr-bg-2); color: var(--pr-fg); box-shadow: inset 0 -2px 0 var(--pr-accent); }
+.pr-ui-status { color: var(--pr-fg-3); font-size: var(--pr-fs-xs); padding-right: var(--pr-sp-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-ui-status.bad { color: var(--pr-warn); }
+.pr-ui-code { flex: 1; min-height: 0; resize: none; border: 0; outline: none; padding: var(--pr-sp-3) var(--pr-sp-4); tab-size: 2;
+  background: var(--pr-field-bg); color: var(--pr-fg); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.pr-ui-code[readonly] { color: var(--pr-fg-2); }
+.pr-ui-field { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: var(--pr-sp-3); min-height: 26px;
+  padding: 1px var(--pr-sp-4); color: var(--pr-fg-2); }
+.pr-ui-field .pr-input, .pr-ui-field .pr-select { width: 100%; min-width: 0; }
+.pr-ui-style { padding-bottom: var(--pr-sp-4); }

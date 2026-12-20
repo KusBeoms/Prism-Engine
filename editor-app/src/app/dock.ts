@@ -29,6 +29,10 @@ export interface WorkspaceDef {
   right?: string[];
   /** 아래 독에 탭으로 더할 창(앞 것이 보임) */
   bottom?: string[];
+  /** 3D 뷰 왼쪽에 나란히 둘 창 (3D 뷰는 오른쪽에 작게 남아 계속 그린다). 앞 것이 보인다 */
+  center?: string[];
+  /** 이 공간에서 닫아 둘 기본 창 (자리를 넓힌다. 창 메뉴로 다시 연다) */
+  hide?: string[];
 }
 
 export const WORKSPACES: WorkspaceDef[] = [
@@ -37,7 +41,7 @@ export const WORKSPACES: WorkspaceDef[] = [
   {id: 'light', title: '조명', right: ['f-light', 'f-env', 'f-material']},
   {id: 'anim', title: '애니메이션', right: ['f-socket'], bottom: ['v-timeline', 'f-anim', 'f-audio']},
   {id: 'perf', title: '성능', right: ['v-perf', 'f-perf', 'f-mcp']},
-  {id: 'ui', title: '2D 화면', right: ['f-ui']},
+  {id: 'ui', title: '2D 화면', center: ['ui-bench'], right: ['f-ui'], hide: ['outliner', 'project', 'console', 'history', 'inspector']},
 ];
 
 /** 기본 배치: 사진 3(Unity 2022.3)에서 잰 비율. 왼쪽 23%, 오른쪽 28%(위에서 아래까지), 아래 26%(왼쪽+가운데 밑) */
@@ -76,6 +80,18 @@ export function applyDefaultLayout(api: DockviewApi, width: number, height: numb
   });
   add(ws.right, 'inspector');
   add(ws.bottom, 'project');
+  for (const id of ws.hide ?? []) {
+    const p = api.getPanel(id);
+    if (p) api.removePanel(p);
+  }
+  const center = (ws.center ?? []).filter((id) => titles.has(id));
+  if (center.length) {
+    const first = center[0];
+    api.addPanel({id: first, component: first, title: titles.get(first)!, position: {referencePanel: 'scene', direction: 'left'}});
+    add(center.slice(1), first);
+    api.getPanel(first)?.group.api.setSize({width: Math.round((width - s.right) * 0.74)});
+    api.getPanel(first)?.api.setActive();
+  }
   api.getPanel('scene')?.api.setActive();
 }
 

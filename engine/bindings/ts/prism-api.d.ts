@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 282개.
+// 엔진 API 2, 명령 292개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -5214,9 +5214,125 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * TS를 바꾼 JS 넣기
+   *
+   * TS를 바꾼 JS를 넣는다 (짝 .ts가 있는 .js만, 기록 안 함)
+   *
+   * MCP 도구 `ui_file_compiled` · 묶음 ui · 사람만 (MCP 불가)
+   */
+  "ui.file.compiled": {
+    args: {
+      /** 이름 */
+      name: string;
+      /** 파일 */
+      path: string;
+      /** 글 */
+      text: string;
+    };
+    result: {
+      /** 바뀜 */
+      changed?: boolean;
+      /** 화면 */
+      name?: string;
+      /** 파일 */
+      path?: string;
+      /** 크기(바이트) */
+      size?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 2D 화면 파일 읽기
+   *
+   * 2D 화면 파일의 글을 읽는다
+   *
+   * MCP 도구 `ui_file_get` · 묶음 ui · 읽기만
+   */
+  "ui.file.get": {
+    args: {
+      /** 이름 */
+      name: string;
+      /** 파일 */
+      path: string;
+    };
+    result: {
+      /** 화면 */
+      name?: string;
+      /** 파일 */
+      path?: string;
+      /** 글 */
+      text?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 2D 화면 파일 목록
+   *
+   * 2D 화면의 파일 목록 (경로, 크기)
+   *
+   * MCP 도구 `ui_file_list` · 묶음 ui · 읽기만
+   */
+  "ui.file.list": {
+    args: {
+      /** 이름 */
+      name: string;
+    };
+    result: {
+      /** 진입 파일 */
+      entry?: string;
+      /** 파일 */
+      files?: {
+        /** 파일 */
+        path?: string;
+        /** 크기(바이트) */
+        size?: number;
+        [key: string]: unknown;
+      }[];
+      /** 화면 */
+      name?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 2D 화면 파일 쓰기
+   *
+   * 2D 화면 파일을 쓴다 (없으면 만든다). html·css·ts·js·json·svg·txt·md, 512KB까지. 에디터는 .ts를 고치면 같은 이름 .js로 바꿔 넣는다. 앱은 보이는 화면을 다시 읽는다
+   *
+   * MCP 도구 `ui_file_set` · 묶음 ui
+   */
+  "ui.file.set": {
+    args: {
+      /** 이름 */
+      name: string;
+      /** 파일 */
+      path: string;
+      /** 글 */
+      text: string;
+    };
+    result: {
+      /** 바뀜 */
+      changed?: boolean;
+      /** 화면 */
+      name?: string;
+      /** 파일 */
+      path?: string;
+      /** 크기(바이트) */
+      size?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
    * 2D 화면 표 읽기
    *
-   * 2D 화면 표 전체 (되돌리기용 날것)
+   * 2D 화면 표 전체와 파일 글 (되돌리기용 날것)
    *
    * MCP 도구 `ui_get` · 묶음 ui · 읽기만
    */
@@ -5227,6 +5343,8 @@ export interface PrismCommands {
       screens: {
         /** 진입 파일 */
         entry: string;
+        /** 파일 (경로 → 글) */
+        files?: Record<string, string>;
         /** 이름 */
         name: string;
         /** 보이기 */
@@ -5237,9 +5355,108 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 2D 화면 미리보기 그림 뜨기
+   *
+   * 2D 화면 미리보기 그림을 요청한다. 에디터가 그리면 ui.preview.get으로 PNG를 받는다 (AI가 화면을 본다)
+   *
+   * MCP 도구 `ui_preview_capture` · 묶음 ui
+   */
+  "ui.preview.capture": {
+    args: {
+      /** 높이 — 64~2160, 기본 720 */
+      height?: number;
+      /** 이름 */
+      name: string;
+      /** 너비 — 64~3840, 기본 1280 */
+      width?: number;
+    };
+    result: {
+      /** 요청 */
+      id?: number;
+      /** 화면 */
+      name?: string;
+      /** 안내 */
+      note?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 2D 화면 미리보기 그림 받기
+   *
+   * 2D 화면 미리보기 그림 (PNG). ready가 거짓이면 조금 뒤 다시 부른다
+   *
+   * MCP 도구 `ui_preview_get` · 묶음 ui · 읽기만
+   */
+  "ui.preview.get": {
+    args: {
+      /** 이름 */
+      name: string;
+    };
+    result: {
+      /** PNG (base64) */
+      data?: string;
+      height?: number;
+      /** 요청 */
+      id?: number;
+      mimeType?: string;
+      /** 화면 */
+      name?: string;
+      /** 안내 */
+      note?: string;
+      /** 그림 있음 */
+      ready?: boolean;
+      width?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 미리보기 그림 요청
+   *
+   * 에디터가 그릴 미리보기 요청
+   *
+   * MCP 도구 `ui_preview_pending` · 묶음 ui · 읽기만 · 사람만 (MCP 불가)
+   */
+  "ui.preview.pending": {
+    args: Record<string, never>;
+    result: {
+      requests?: {
+        height?: number;
+        id?: number;
+        name?: string;
+        width?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 미리보기 그림 넣기
+   *
+   * 에디터가 그린 미리보기 그림을 넣는다
+   *
+   * MCP 도구 `ui_preview_put` · 묶음 ui · 사람만 (MCP 불가)
+   */
+  "ui.preview.put": {
+    args: {
+      /** PNG (base64) */
+      data: string;
+      /** 요청 — 1~ */
+      id: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
    * 2D 화면 표 쓰기
    *
-   * 2D 화면 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+   * 2D 화면 표를 파일 글까지 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
    *
    * MCP 도구 `ui_put` · 묶음 ui
    */
@@ -5249,6 +5466,8 @@ export interface PrismCommands {
       screens: {
         /** 진입 파일 */
         entry: string;
+        /** 파일 (경로 → 글) */
+        files?: Record<string, string>;
         /** 이름 */
         name: string;
         /** 보이기 */
@@ -5260,6 +5479,8 @@ export interface PrismCommands {
       screens: {
         /** 진입 파일 */
         entry: string;
+        /** 파일 (경로 → 글) */
+        files?: Record<string, string>;
         /** 이름 */
         name: string;
         /** 보이기 */
@@ -5270,9 +5491,49 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 2D 화면 폴더 읽기
+   *
+   * 2D 화면 폴더
+   *
+   * MCP 도구 `ui_root_get` · 묶음 ui · 읽기만
+   */
+  "ui.root.get": {
+    args: Record<string, never>;
+    result: {
+      /** 폴더 */
+      path?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 2D 화면 폴더
+   *
+   * 2D 화면 폴더를 정한다. load(기본)면 폴더의 screens.json과 파일을 읽고(없으면 빈 표), 아니면 지금 화면을 폴더에 쓴다. 빈 글이면 메모리에만 둔다
+   *
+   * MCP 도구 `ui_root_set` · 묶음 ui · 사람만 (MCP 불가)
+   */
+  "ui.root.set": {
+    args: {
+      /** 폴더에서 읽기 — 기본 true */
+      load?: boolean;
+      /** 폴더 */
+      path: string;
+    };
+    result: {
+      loaded?: boolean;
+      path?: string;
+      screens?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
    * 2D 화면 만들기
    *
-   * 2D 화면을 목록에 더한다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+   * 2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
    *
    * MCP 도구 `ui_screen_add` · 묶음 ui
    */
@@ -5282,6 +5543,8 @@ export interface PrismCommands {
       entry?: string;
       /** 이름 */
       name: string;
+      /** 처음 파일 만들기 — 기본 true */
+      template?: boolean;
       /** 바로 보이기 — 기본 true */
       visible?: boolean;
     };
@@ -5290,6 +5553,8 @@ export interface PrismCommands {
       screens: {
         /** 진입 파일 */
         entry: string;
+        /** 파일 (경로 → 글) */
+        files?: Record<string, string>;
         /** 이름 */
         name: string;
         /** 보이기 */
@@ -5313,6 +5578,8 @@ export interface PrismCommands {
       screens: {
         /** 진입 파일 */
         entry: string;
+        /** 파일 (경로 → 글) */
+        files?: Record<string, string>;
         /** 이름 */
         name: string;
         /** 보이기 */
@@ -5325,7 +5592,7 @@ export interface PrismCommands {
   /**
    * 2D 화면 빼기
    *
-   * 2D 화면을 목록에서 뺀다 (파일은 지우지 않는다)
+   * 2D 화면을 목록에서 뺀다 (폴더의 파일은 지우지 않는다)
    *
    * MCP 도구 `ui_screen_remove` · 묶음 ui
    */
@@ -5339,6 +5606,8 @@ export interface PrismCommands {
       screens: {
         /** 진입 파일 */
         entry: string;
+        /** 파일 (경로 → 글) */
+        files?: Record<string, string>;
         /** 이름 */
         name: string;
         /** 보이기 */
@@ -5367,6 +5636,8 @@ export interface PrismCommands {
       screens: {
         /** 진입 파일 */
         entry: string;
+        /** 파일 (경로 → 글) */
+        files?: Record<string, string>;
         /** 이름 */
         name: string;
         /** 보이기 */

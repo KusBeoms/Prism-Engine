@@ -18,11 +18,14 @@ import {keyString, menuBar, shortcutFor, statusBar, titleBar, toolbar, workspace
 import {connectMcp, type McpStatus} from './mcp.js';
 import {openPalette} from './palette.js';
 import {changedTopics, Topics, type ChangeStamp, type EditorTopics} from './topics.js';
+import {uiBenchPanel} from './panels/uibench.js';
+import {UiService} from './uibench/service.js';
 
 async function boot() {
   const platform = detectPlatform();
   const topics = new Topics<EditorTopics>();
   let engine: Engine | null = null;
+  let uiService: UiService | null = null;
   let docs: Documents | null = null;
   const ctx = {engine: () => engine, topics};
 
@@ -60,7 +63,7 @@ async function boot() {
     return !!r?.ok && ((r.result as {ids?: number[]}).ids?.length ?? 0) > 0;
   };
   const panelTitles: [string, string][] = [['scene', '3D 뷰'], ['play', '플레이 뷰'], ['outliner', '아웃라이너'], ['inspector', '인스펙터'],
-    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록'], ['v-timeline', '타임라인'], ['v-cells', '셀 지도'], ['v-perf', '성능 그래프'],
+    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록'], ['v-timeline', '타임라인'], ['v-cells', '셀 지도'], ['v-perf', '성능 그래프'], ['ui-bench', '2D 화면 작업대'],
     ...FEATURES.map((f): [string, string] => [f.id, f.title])];
   const showPanel = (id: string, title: string) => () => {
     const p = dock.api.getPanel(id);
@@ -144,7 +147,7 @@ async function boot() {
   );
   const dock = await createDock(dockRoot, [
     scenePanel(ctx, canvas, viewMessage), playPanel(), outlinerPanel(ctx), inspectorPanel(ctx),
-    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), timelinePanel(ctx), cellMapPanel(ctx), perfGraphPanel(ctx),
+    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), timelinePanel(ctx), cellMapPanel(ctx), perfGraphPanel(ctx), uiBenchPanel(ctx),
     ...FEATURES.map((f) => featurePanel(f, ctx)),
   ], platform);
   (workspaces as HTMLElement & {mark(): void}).mark();
@@ -179,6 +182,10 @@ async function boot() {
     docs = new Documents(engine, platform, notify);
     viewMessage.hidden = true;  // 작업 공간을 바꾸면 3D 뷰 창을 다시 만들며 이 요소를 다시 붙인다. 지우지 않고 숨긴다
     topics.emit('engine', {ready: true});
+    // 2D 화면 뒷일: .ts → .js, 화면 파일을 씬과 같이 디스크에, AI가 부른 미리보기 그림
+    uiService = new UiService(engine, () => docs!.syncSaved(), notify);
+    uiService.start();
+    topics.on('history', () => uiService?.onHistory());
     if (platform.mcp?.token)
       mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();},
         hooks: {

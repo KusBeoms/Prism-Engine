@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<!-- 2D 화면 미리보기 틀. 에디터는 이 문서를 sandbox="allow-scripts" iframe(다른 출처)으로 열고, 화면 파일로 만든 문서를 보낸다.
+     화면의 인라인 스크립트·스타일이 돌도록 이 문서만 unsafe-inline을 허락한다. 밖으로 나가는 요청은 막는다. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">
+<title>2D 화면 미리보기</title>
+<script>
+  window.addEventListener('message', function once(e) {
+    var m = e.data || {};
+    if (m.prism !== 'load' || typeof m.html !== 'string') return;
+    window.removeEventListener('message', once);
+    document.open();
+    document.write(m.html);
+    document.close();
+  });
+  parent.postMessage({prism: 'ready'}, '*');
+</script>
+</head>
+<body></body>
+</html>
