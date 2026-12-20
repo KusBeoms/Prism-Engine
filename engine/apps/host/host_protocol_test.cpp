@@ -73,8 +73,11 @@ TEST_CASE("host: 프레임 요청은 입력을 넣고 그림 파일을 쓴다") 
   CHECK_EQ(a["reply"]["height"].as_num(), 4.0);
   CHECK_EQ(r.inputs.size(), size_t(2));
   CHECK_EQ(ticks, 1);
-  std::ifstream in(file, std::ios::binary);
-  std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::vector<unsigned char> bytes;
+  {
+    std::ifstream in(file, std::ios::binary);  // 지우기 전에 닫는다 (윈도는 열린 파일을 못 지운다)
+    bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
   CHECK_EQ(bytes.size(), size_t(16 + 8 * 4 * 4));
   CHECK(bytes[0] == 'P' && bytes[1] == 'R' && bytes[2] == 'F' && bytes[3] == 'M');
   CHECK_EQ(int(bytes[4]), 1);   // 차례
@@ -82,7 +85,20 @@ TEST_CASE("host: 프레임 요청은 입력을 넣고 그림 파일을 쓴다") 
   CHECK_EQ(int(bytes[12]), 4);  // 세로
   CHECK_EQ(int(bytes[16]), 255);
   CHECK(!Json::parse(h.handle(R"({"id":6,"frame":{"width":0,"height":2}})"))["reply"]["ok"].as_bool());
-  fs::remove(file);
+  std::error_code ec;
+  fs::remove(file, ec);
+}
+
+TEST_CASE("host: 답은 한 줄이다 (스키마 글에 줄바꿈이 있어도)") {
+  std::vector<std::string> calls;
+  int ticks = 0;
+  auto e = fake_engine(&calls, &ticks);
+  e.list = [] { return std::string("[{\"name\":\"a.b\",\n  \"schema\":{\"type\":\"object\",\n\"title\":\"줄\\n바꿈\"}}]"); };
+  FakeRenderer r;
+  Host h(e, &r, "");
+  const std::string out = h.handle(R"({"id":2,"list":true})");
+  CHECK(out.find('\n') == std::string::npos);
+  CHECK_EQ(Json::parse(out)["reply"][0]["schema"].str("title"), std::string("줄\n바꿈"));
 }
 
 TEST_CASE("host: 장치가 없으면 프레임은 까닭을, 명령은 그대로. quit로 끝") {

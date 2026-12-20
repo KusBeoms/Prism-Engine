@@ -5,7 +5,12 @@
 namespace prism::host {
 namespace {
 
-std::string reply(const Json& id, const std::string& body) { return "{\"id\":" + id.stringify() + ",\"reply\":" + body + "}"; }
+// 한 줄 JSON 프로토콜이라 답에 줄바꿈이 있으면 안 된다. 명령 스키마 글(원시 문자열)에는 줄바꿈이 있으므로 다시 쓴다
+std::string one_line(const std::string& body) {
+  if (body.find_first_of("\r\n") == std::string::npos) return body;
+  return Json::valid(body) ? Json::parse(body).stringify() : Json(body).stringify();
+}
+std::string reply(const Json& id, const std::string& body) { return "{\"id\":" + id.stringify() + ",\"reply\":" + one_line(body) + "}"; }
 std::string fail(const Json& id, const std::string& why) {
   Json r = Json::object();
   r.set("ok", false);
