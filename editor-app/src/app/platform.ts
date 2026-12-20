@@ -13,7 +13,17 @@ export interface FileSet {
 
 export type MenuAction =
   | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.import' | 'file.export'
-  | 'edit.undo' | 'edit.redo' | 'layout.reset' | 'ui.palette';
+  | 'edit.undo' | 'edit.redo' | 'layout.reset' | 'ui.palette' | 'engine.native' | 'engine.wasm';
+
+/** 어느 엔진으로 켰는가. native면 root는 엔진이 쓰는 파일 자리(진짜 디스크, 엔진 FS 대신) */
+export type EngineChoice = {kind: 'wasm'; note?: string} | {kind: 'native'; root: string};
+
+/** 네이티브 엔진 호스트(prism_editor_host)에 닿는 길. sync는 막고 답을 받는다(명령은 웹 판처럼 동기) */
+export interface NativeHostApi {
+  sync(op: string, ...args: unknown[]): {ok: true; value: unknown} | {ok: false; error: string};
+  frame(width: number, height: number, ratio: number, dt: number, input: unknown[]):
+    Promise<{seq: number; width: number; height: number; pixels: Uint8Array} | {error: string}>;
+}
 
 /** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
 export interface PrismHost {
@@ -34,6 +44,11 @@ export interface PrismHost {
   mcp: {port: number; token: string};
   /** 그 포트에 서버가 떠 있는가(없을 때 웹소켓 연결 실패가 콘솔을 채우지 않게 main이 먼저 본다) */
   mcpReachable(): Promise<boolean>;
+  /** 이번 실행의 엔진 (main이 정한다: 설정과 호스트 실행 파일이 있는지) */
+  engineChoice?(): EngineChoice;
+  nativeHost?: NativeHostApi;
+  /** 엔진을 바꿔 앱을 다시 켠다 */
+  switchEngine?(kind: 'wasm' | 'native'): void;
 }
 
 export interface Platform {
@@ -56,6 +71,12 @@ export interface Platform {
   mcp: {port: number; token: string} | null;
   /** 서버가 떠 있는지 미리 볼 수 있으면 본다(Electron). 브라우저 판은 늘 true */
   mcpReachable(): Promise<boolean>;
+  /** 이번 실행의 엔진. 브라우저 판은 늘 웹(WASM) */
+  engine?: EngineChoice;
+  /** 네이티브 엔진일 때만 */
+  nativeHost?: NativeHostApi;
+  /** 엔진을 바꿔 다시 켠다 (Electron만) */
+  switchEngine?(kind: 'wasm' | 'native'): void;
 }
 
 export const LAYOUT_KEY = 'prism.editor.layout';
@@ -80,6 +101,9 @@ export function electronPlatform(host: PrismHost): Platform {
     setTitle: (t) => host.setTitle(t),
     mcp: host.mcp,
     mcpReachable: () => host.mcpReachable(),
+    engine: host.engineChoice ? host.engineChoice() : {kind: 'wasm'},
+    nativeHost: host.nativeHost,
+    switchEngine: host.switchEngine ? (k) => host.switchEngine!(k) : undefined,
   };
 }
 

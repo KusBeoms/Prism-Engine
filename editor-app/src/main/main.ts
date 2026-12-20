@@ -2,12 +2,13 @@
 // 페이지는 contextIsolation·sandbox를 켜고 nodeIntegration을 끈 채로 띄운다. 파일은 사용자가 대화 상자에서 고른
 // 씬 파일과 그 옆 <이름>.assets/ 폴더만 다룬다.
 import {app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, type MenuItemConstructorOptions} from 'electron';
-import {promises as fsp, existsSync} from 'node:fs';
+import {promises as fsp, existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync} from 'node:fs';
 import * as path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {connect} from 'node:net';
 import {isInside, resolveAppUrl, sceneWriteTargets} from './paths.js';
 import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
+import {findHostExe, HostProcess} from './host.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
 const pageDir = path.join(appRoot, 'dist', 'app');
@@ -31,11 +32,49 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const layoutFile = () => path.join(app.getPath('userData'), 'layout.json');
+const engineFile = () => path.join(app.getPath('userData'), 'engine.json');
+
+// 엔진 고르기 (4단계): 웹(WASM·WebGPU, 기본) 또는 네이티브(Vulkan 호스트). PRISM_ENGINE이 설정보다 앞선다.
+function wantedEngine(): 'wasm' | 'native' {
+  if (process.env.PRISM_ENGINE === 'native' || process.env.PRISM_ENGINE === 'wasm') return process.env.PRISM_ENGINE;
+  try {
+    return (JSON.parse(readFileSync(engineFile(), 'utf8')) as {engine?: string}).engine === 'native' ? 'native' : 'wasm';
+  } catch {
+    return 'wasm';
+  }
+}
+let host: HostProcess | null = null;
+let engineNote = '';
+function startHost(): HostProcess | null {
+  if (host?.alive) return host;
+  const exe = findHostExe(appRoot);
+  if (!exe) {
+    engineNote = '네이티브 엔진 호스트(prism_editor_host)를 찾지 못해 웹 엔진으로 켰다 (네이티브 빌드나 PRISM_HOST_EXE)';
+    return null;
+  }
+  try {
+    host = new HostProcess(exe);
+  } catch (e) {
+    engineNote = `네이티브 엔진을 띄우지 못해 웹 엔진으로 켰다: ${(e as Error).message}`;
+    host = null;
+  }
+  return host;
+}
+app.on('will-quit', () => host?.stop());
 /** 이번 실행에서 사용자가 대화 상자로 고른 씬 파일들. 여기 있는 곳에만 쓴다. */
 const chosen = new Set<string>();
 
 function send(win: BrowserWindow | null, action: string) {
   win?.webContents.send('menu', action);
+}
+
+/** 엔진을 바꿔 다시 켠다 (저장 안 한 것은 자동 저장·복구가 지킨다) */
+function switchEngine(kind: 'wasm' | 'native') {
+  if (kind === wantedEngine()) return;
+  mkdirSync(path.dirname(engineFile()), {recursive: true});
+  writeFileSync(engineFile(), JSON.stringify({engine: kind}));
+  app.relaunch();
+  app.exit(0);
 }
 
 function buildMenu(win: BrowserWindow) {
@@ -55,6 +94,10 @@ function buildMenu(win: BrowserWindow) {
       {role: 'cut', label: '잘라내기'}, {role: 'copy', label: '복사'}, {role: 'paste', label: '붙여넣기'},
     ]},
     {label: '창', submenu: [item('배치 되돌리기', 'layout.reset'), {type: 'separator'},
+      {label: '엔진', submenu: [
+        {label: '웹 (WASM·WebGPU)로 다시 켜기', type: 'radio', checked: wantedEngine() === 'wasm', click: () => switchEngine('wasm')},
+        {label: '네이티브 (Vulkan)로 다시 켜기', type: 'radio', checked: wantedEngine() === 'native', click: () => switchEngine('native')},
+      ]}, {type: 'separator'},
       {role: 'toggleDevTools', label: '개발자 도구'}, {role: 'minimize', label: '최소화'}]},
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -137,6 +180,43 @@ function registerIpc(win: BrowserWindow) {
     s.setTimeout(500, () => done(false));
   }));
   ipcMain.on('window:title', (_e, title: string) => win.setTitle(String(title)));
+  ipcMain.on('engine:switch', (_e, kind: string) => switchEngine(kind === 'native' ? 'native' : 'wasm'));
+  ipcMain.on('engine:choice', (e) => {
+    const h = wantedEngine() === 'native' ? startHost() : null;
+    e.returnValue = h ? {kind: 'native', root: h.root} : {kind: 'wasm', note: engineNote || undefined};
+  });
+  // 네이티브 호스트에 막고 묻기: 명령·목록·변경 묶음, 그리고 엔진 파일 자리 안 파일 읽기·쓰기
+  ipcMain.on('host:sync', (e, op: string, ...args: unknown[]) => {
+    try {
+      if (!host) throw new Error('네이티브 엔진이 켜져 있지 않음');
+      const h = host;
+      const p = () => h.resolve(String(args[0]));
+      let value: unknown;
+      switch (op) {
+        case 'call': value = h.call(String(args[0]), args[1], String(args[2] ?? 'editor')); break;
+        case 'list': value = h.request({list: true}); break;
+        case 'changes': value = h.request({changes: true}); break;
+        case 'fs.mkdirTree': mkdirSync(p(), {recursive: true}); break;
+        case 'fs.writeFile': writeFileSync(p(), args[1] as Uint8Array); break;
+        case 'fs.readFile': value = new Uint8Array(readFileSync(p())); break;
+        case 'fs.readdir': value = readdirSync(p()); break;
+        case 'fs.isDir': value = statSync(p()).isDirectory(); break;
+        case 'fs.exists': value = existsSync(p()); break;
+        default: throw new Error(`모르는 일: ${op}`);
+      }
+      e.returnValue = {ok: true, value};
+    } catch (err) {
+      e.returnValue = {ok: false, error: (err as Error).message};
+    }
+  });
+  ipcMain.handle('host:frame', (_e, w: number, h: number, ratio: number, dt: number, input: unknown[]) => {
+    if (!host) return {error: '네이티브 엔진이 켜져 있지 않음'};
+    try {
+      return host.frame(w, h, ratio, dt, input);
+    } catch (err) {
+      return {error: (err as Error).message};
+    }
+  });
 }
 
 async function createWindow() {

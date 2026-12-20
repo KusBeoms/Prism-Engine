@@ -29,10 +29,14 @@ export interface Engine {
   /** 지난번 뒤로 바뀐 것이 있으면 한 묶음, 없으면 null. 프레임마다 한 번만 부른다. */
   poll(): ChangeStamp | null;
   fs: EngineFs;
+  /** 엔진이 쓰는 파일 자리의 맨 앞. 웹은 ''(엔진 FS), 네이티브는 이번 실행의 임시 폴더(진짜 디스크) */
+  fsRoot: string;
+  /** 'wasm' 또는 'native' */
+  kind: 'wasm' | 'native';
 }
 
 /** 명령 API와 파일, 변경 묶음으로 Engine을 만든다(테스트는 가짜를 넣는다). */
-export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => string): Engine {
+export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => string, fsRoot = '', kind: 'wasm' | 'native' = 'wasm'): Engine {
   return {
     list: () => api.list(),
     call<T>(name: string, args?: unknown): T {
@@ -47,6 +51,8 @@ export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => s
       return s ? (JSON.parse(s) as ChangeStamp) : null;
     },
     fs,
+    fsRoot,
+    kind,
   };
 }
 
@@ -107,11 +113,11 @@ export interface OpenDoc {
 }
 
 let mirrorSeq = 0;
-const mirrorDir = () => `/work/${++mirrorSeq}`;
+const mirrorDir = (engine: Engine) => `${engine.fsRoot}/work/${++mirrorSeq}`;
 
 /** 고른 파일들을 엔진 FS에 내려 놓고 file.open으로 연다. */
 export function openFileSet(engine: Engine, set: FileSet): OpenDoc {
-  const dir = mirrorDir();
+  const dir = mirrorDir(engine);
   for (const f of set.files) {
     if (f.rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${f.rel}`);
     const path = `${dir}/${f.rel}`;
@@ -170,7 +176,7 @@ export function baseName(path: string): string {
 export function saveAs(engine: Engine, target: string): {doc: OpenDoc; files: {rel: string; bytes: Uint8Array}[]} {
   let name = baseName(target);
   if (!name.endsWith('.pscene')) name += '.pscene';
-  const dir = mirrorDir();
+  const dir = mirrorDir(engine);
   engine.fs.mkdirTree(dir);
   const enginePath = `${dir}/${name}`;
   engine.call('file.save.as', {path: enginePath});

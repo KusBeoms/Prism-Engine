@@ -75,3 +75,17 @@ AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_und
 
 
 [← 문서 목록](README.md) · [← 처음 화면](../../README.md)
+
+## 네이티브 엔진 호스트 (`prism_editor_host`)
+
+새 에디터(`editor-app/`)가 웹(WASM·WebGPU) 엔진 대신 띄울 수 있는 네이티브 엔진이다. 창 없이 Vulkan으로 3D 뷰(에디터 오버레이 포함)를 그리고, 웹 판과 같은 명령·같은 변경 묶음을 낸다. 네이티브에서만 되는 패스(광선 질의 등)가 에디터에 그대로 보인다.
+
+```sh
+cmake --build --preset native --target prism_editor_host
+cd editor-app && PRISM_ENGINE=native npm start      # 또는 에디터의 창 > 엔진 > 네이티브(Vulkan)로 다시 켜기
+```
+
+에디터는 `build/native/engine/apps/host/prism_editor_host`를 찾는다(다른 곳이면 `PRISM_HOST_EXE`). 찾지 못하면 웹 엔진으로 켜고 알림에 적는다.
+말은 한 줄에 JSON 하나다([`engine/apps/host/host_protocol.hpp`](../../engine/apps/host/host_protocol.hpp)): 명령(`call`), 목록(`list`), 변경 묶음(`changes`), 프레임(`frame` + 입력 사건). 그림은 머리 16바이트(`PRFM`, 차례, 가로, 세로) 뒤 RGBA8을 파일로 넘긴다(방식 B: 복사). GPU 공유(방식 C)는 다음 단계다.
+지금은 리눅스·맥에서 이름 있는 관(FIFO)으로 잇는다. 윈도는 웹 엔진을 쓴다.
+

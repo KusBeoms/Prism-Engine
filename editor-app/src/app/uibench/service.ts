@@ -107,7 +107,8 @@ let gameShots = 0;
 let lastGame: HTMLImageElement | null = null;
 
 export async function grabGame(engine: Engine, width: number, height: number, timeoutMs = 15000): Promise<HTMLImageElement | null> {
-  const path = `/tmp/prism-ui-backdrop-${++gameShots % 4}.png`;
+  // 엔진이 쓰는 자리: 웹 엔진은 가상 FS의 /tmp, 네이티브 엔진은 이번 실행의 임시 폴더(fsRoot) 안
+  const path = `${engine.kind === 'native' ? engine.fsRoot : '/tmp'}/prism-ui-backdrop-${++gameShots % 4}.png`;
   // 3D 뷰 명령은 뷰가 처음 그려진 뒤에 생긴다: 잠깐 기다렸다 다시 부른다
   for (let i = 0; ; ++i) {
     const r = engine.tryCall('view.screenshot', {width, height, path});

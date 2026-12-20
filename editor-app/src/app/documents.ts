@@ -45,7 +45,7 @@ export class Documents {
   async importModel(): Promise<boolean> {
     const set = await this.platform.pickImport();
     if (!set) return false;
-    const dir = `/import/${++this.importSeq}`;
+    const dir = `${this.engine.fsRoot}/import/${++this.importSeq}`;
     this.engine.fs.mkdirTree(dir);
     for (const f of set.files) {
       if (f.rel.includes('/') || f.rel.includes('\\') || f.rel === '..') throw new Error(`잘못된 파일 이름: ${f.rel}`);
@@ -61,7 +61,7 @@ export class Documents {
     const target = await this.platform.pickExport(`${this.active() || 'model'}.glb`);
     if (!target) return false;
     const name = baseName(target);
-    const dir = `/export/${++this.importSeq}`;
+    const dir = `${this.engine.fsRoot}/export/${++this.importSeq}`;
     this.engine.fs.mkdirTree(dir);
     this.engine.call('file.export', {path: `${dir}/${name}`});
     await this.platform.writeFiles(target, [{rel: name, bytes: this.engine.fs.readFile(`${dir}/${name}`)}]);
