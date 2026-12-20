@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 287개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 297개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -3184,11 +3184,82 @@ MCP 도구 `status_get` · 읽기만
 
 인자 없음.
 
+### `ui.file.compiled` — TS를 바꾼 JS 넣기
+
+MCP 도구 `ui_file_compiled` · 사람만 (MCP 불가) · 기록 안 남김
+
+TS를 바꾼 JS를 넣는다 (짝 .ts가 있는 .js만, 기록 안 함)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+| `path` | string | 예 | 파일 |
+| `text` | string | 예 | 글 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `changed` | boolean | 바뀜 |
+| `name` | string | 화면 |
+| `path` | string | 파일 |
+| `size` | integer | 크기(바이트) |
+
+### `ui.file.get` — 2D 화면 파일 읽기
+
+MCP 도구 `ui_file_get` · 읽기만
+
+2D 화면 파일의 글을 읽는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+| `path` | string | 예 | 파일 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `name` | string | 화면 |
+| `path` | string | 파일 |
+| `text` | string | 글 |
+
+### `ui.file.list` — 2D 화면 파일 목록
+
+MCP 도구 `ui_file_list` · 읽기만
+
+2D 화면의 파일 목록 (경로, 크기)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `entry` | string | 진입 파일 |
+| `files` | object[] | 파일 |
+| `name` | string | 화면 |
+
+### `ui.file.set` — 2D 화면 파일 쓰기
+
+MCP 도구 `ui_file_set`
+
+2D 화면 파일을 쓴다 (없으면 만든다). html·css·ts·js·json·svg·txt·md, 512KB까지. 에디터는 .ts를 고치면 같은 이름 .js로 바꿔 넣는다. 앱은 보이는 화면을 다시 읽는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+| `path` | string | 예 | 파일 |
+| `text` | string | 예 | 글 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `changed` | boolean | 바뀜 |
+| `name` | string | 화면 |
+| `path` | string | 파일 |
+| `size` | integer | 크기(바이트) |
+
 ### `ui.get` — 2D 화면 표 읽기
 
 MCP 도구 `ui_get` · 읽기만
 
-2D 화면 표 전체 (되돌리기용 날것)
+2D 화면 표 전체와 파일 글 (되돌리기용 날것)
 
 인자 없음.
 
@@ -3196,11 +3267,73 @@ MCP 도구 `ui_get` · 읽기만
 |---|---|---|
 | `screens` | object[] | 화면 |
 
+### `ui.preview.capture` — 2D 화면 미리보기 그림 뜨기
+
+MCP 도구 `ui_preview_capture` · 기록 안 남김
+
+2D 화면 미리보기 그림을 요청한다. 에디터가 그리면 ui.preview.get으로 PNG를 받는다 (AI가 화면을 본다)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `height` | integer |  | 높이, 64~2160, 기본 720 |
+| `name` | string | 예 | 이름 |
+| `width` | integer |  | 너비, 64~3840, 기본 1280 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 요청 |
+| `name` | string | 화면 |
+| `note` | string | 안내 |
+
+### `ui.preview.get` — 2D 화면 미리보기 그림 받기
+
+MCP 도구 `ui_preview_get` · 읽기만
+
+2D 화면 미리보기 그림 (PNG). ready가 거짓이면 조금 뒤 다시 부른다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `data` | string | PNG (base64) |
+| `height` | integer |  |
+| `id` | integer | 요청 |
+| `mimeType` | string |  |
+| `name` | string | 화면 |
+| `note` | string | 안내 |
+| `ready` | boolean | 그림 있음 |
+| `width` | integer |  |
+
+### `ui.preview.pending` — 미리보기 그림 요청
+
+MCP 도구 `ui_preview_pending` · 읽기만 · 사람만 (MCP 불가)
+
+에디터가 그릴 미리보기 요청
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `requests` | object[] |  |
+
+### `ui.preview.put` — 미리보기 그림 넣기
+
+MCP 도구 `ui_preview_put` · 사람만 (MCP 불가) · 기록 안 남김
+
+에디터가 그린 미리보기 그림을 넣는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `data` | string | 예 | PNG (base64) |
+| `id` | integer | 예 | 요청, 1~ |
+
 ### `ui.put` — 2D 화면 표 쓰기
 
 MCP 도구 `ui_put` · 기록 안 남김
 
-2D 화면 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+2D 화면 표를 파일 글까지 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -3210,16 +3343,46 @@ MCP 도구 `ui_put` · 기록 안 남김
 |---|---|---|
 | `screens` | object[] | 화면 |
 
+### `ui.root.get` — 2D 화면 폴더 읽기
+
+MCP 도구 `ui_root_get` · 읽기만
+
+2D 화면 폴더
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `path` | string | 폴더 |
+
+### `ui.root.set` — 2D 화면 폴더
+
+MCP 도구 `ui_root_set` · 사람만 (MCP 불가) · 기록 안 남김
+
+2D 화면 폴더를 정한다. load(기본)면 폴더의 screens.json과 파일을 읽고(없으면 빈 표), 아니면 지금 화면을 폴더에 쓴다. 빈 글이면 메모리에만 둔다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `load` | boolean |  | 폴더에서 읽기, 기본 true |
+| `path` | string | 예 | 폴더 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `loaded` | boolean |  |
+| `path` | string |  |
+| `screens` | integer |  |
+
 ### `ui.screen.add` — 2D 화면 만들기
 
 MCP 도구 `ui_screen_add`
 
-2D 화면을 목록에 더한다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `entry` | string |  | 진입 파일, 기본 "index.html" |
 | `name` | string | 예 | 이름 |
+| `template` | boolean |  | 처음 파일 만들기, 기본 true |
 | `visible` | boolean |  | 바로 보이기, 기본 true |
 
 | 결과 | 형식 | 설명 |
@@ -3242,7 +3405,7 @@ MCP 도구 `ui_screen_list` · 읽기만
 
 MCP 도구 `ui_screen_remove`
 
-2D 화면을 목록에서 뺀다 (파일은 지우지 않는다)
+2D 화면을 목록에서 뺀다 (폴더의 파일은 지우지 않는다)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|

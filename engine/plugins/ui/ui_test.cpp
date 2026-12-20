@@ -1,4 +1,7 @@
 // ui 플러그인 검사: 화면 목록 명령, 되돌리기(에디터와 MCP가 같은 기록), 토픽 묶음, 상태 값.
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -97,4 +100,89 @@ TEST_CASE("ui: 토픽은 명령이 불릴 때 쌓이고 프레임 끝에 한 번
   // 상태 값 읽기
   CHECK_EQ(f.run("ui.state.get", R"({"key":"score"})")["value"].as_num(), 3.0);
   CHECK_EQ(f.run("ui.state.get")["values"]["hp"]["max"].as_num(), 100.0);
+}
+
+TEST_CASE("ui: 화면 파일 — 처음 파일, 쓰기·읽기·되돌리기, TS를 바꾼 JS") {
+  Fixture f;
+  f.run("ui.screen.add", R"({"name":"hud"})");
+  Json files = f.run("ui.file.list", R"({"name":"hud"})")["files"];
+  CHECK_EQ(files.size(), size_t(4));  // index.html, style.css, app.ts, app.js
+  CHECK(f.run("ui.file.get", R"({"name":"hud","path":"index.html"})").str("text").find("style.css") != std::string::npos);
+  f.run("ui.file.set", R"({"name":"hud","path":"style.css","text":"body{color:red}"})");
+  CHECK_EQ(f.run("ui.file.get", R"({"name":"hud","path":"style.css"})").str("text"), std::string("body{color:red}"));
+  f.run("edit.undo");
+  CHECK(f.run("ui.file.get", R"({"name":"hud","path":"style.css"})").str("text").find("transparent") != std::string::npos);
+  f.run("edit.redo");
+  CHECK_EQ(f.run("ui.file.get", R"({"name":"hud","path":"style.css"})").str("text"), std::string("body{color:red}"));
+  // 새 파일, 같은 글은 바뀜 아님
+  CHECK(f.run("ui.file.set", R"({"name":"hud","path":"parts/menu.html","text":"<p>메뉴</p>"})")["changed"].as_bool());
+  CHECK(!f.run("ui.file.set", R"({"name":"hud","path":"parts/menu.html","text":"<p>메뉴</p>"})")["changed"].as_bool());
+  // 경로·종류 막기
+  std::string e;
+  f.run("ui.file.set", R"({"name":"hud","path":"../x.html","text":""})", "editor", &e);
+  CHECK(!e.empty());
+  f.run("ui.file.set", R"({"name":"hud","path":"a.exe","text":""})", "editor", &e);
+  CHECK(!e.empty());
+  // compiled: 짝 .ts가 있는 .js만, 기록에 안 남는다
+  const size_t before = f.ed.history().size();
+  f.run("ui.file.compiled", R"({"name":"hud","path":"app.js","text":"// js"})", "editor", &e);
+  CHECK(e.empty());
+  CHECK_EQ(f.ed.history().size(), before);
+  f.run("ui.file.compiled", R"({"name":"hud","path":"other.js","text":""})", "editor", &e);
+  CHECK(!e.empty());
+  // 파일이 바뀌면 앱이 다시 읽게 changed를 단다
+  f.screen_msgs.clear();
+  f.run("ui.file.set", R"({"name":"hud","path":"style.css","text":"body{}"})");
+  f.kernel.frame();
+  CHECK(!f.screen_msgs.empty() && f.screen_msgs.back().find("\"changed\":true") != std::string::npos);
+  // template:false는 빈 화면
+  f.run("ui.screen.add", R"({"name":"blank","template":false})");
+  CHECK_EQ(f.run("ui.file.list", R"({"name":"blank"})")["files"].size(), size_t(0));
+}
+
+TEST_CASE("ui: 화면 폴더에 쓰고 다시 읽는다") {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / "prism_ui_root_test";
+  fs::remove_all(dir);
+  {
+    Fixture f;
+    f.run("ui.screen.add", R"({"name":"hud"})");
+    f.run("ui.root.set", (R"({"path":")" + dir.generic_string() + R"(","load":false})").c_str());
+    CHECK(fs::exists(dir / "screens.json"));
+    CHECK(fs::exists(dir / "hud" / "index.html"));
+    f.run("ui.file.set", R"({"name":"hud","path":"style.css","text":"p{}"})");
+    std::ifstream in(dir / "hud" / "style.css");
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK_EQ(text, std::string("p{}"));
+  }
+  {
+    Fixture f;
+    Json r = f.run("ui.root.set", (R"({"path":")" + dir.generic_string() + R"("})").c_str());
+    CHECK(r["loaded"].as_bool());
+    CHECK_EQ(f.count(), size_t(1));
+    CHECK_EQ(f.run("ui.file.get", R"({"name":"hud","path":"style.css"})").str("text"), std::string("p{}"));
+    CHECK_EQ(f.run("ui.root.get").str("path"), dir.generic_string());
+  }
+  fs::remove_all(dir);
+}
+
+TEST_CASE("ui: 미리보기 그림 요청 → 에디터가 넣음 → 받기") {
+  Fixture f;
+  f.run("ui.screen.add", R"({"name":"hud"})");
+  std::string e;
+  f.run("ui.preview.get", R"({"name":"hud"})", "mcp", &e);
+  CHECK(!e.empty());  // 요청 전
+  const Json req = f.run("ui.preview.capture", R"({"name":"hud","width":640,"height":360})", "mcp");
+  CHECK(!f.run("ui.preview.get", R"({"name":"hud"})")["ready"].as_bool());
+  Json pending = f.run("ui.preview.pending")["requests"];
+  CHECK_EQ(pending.size(), size_t(1));
+  CHECK_EQ(pending[0]["width"].as_num(), 640.0);
+  f.run("ui.preview.put", R"({"id":1,"data":"not-png"})", "editor", &e);
+  CHECK(!e.empty());
+  const std::string put = R"({"id":)" + std::to_string(int(req["id"].as_num())) + R"(,"data":"iVBORw0KGgoAAAA"})";
+  f.run("ui.preview.put", put.c_str());
+  const Json got = f.run("ui.preview.get", R"({"name":"hud"})", "mcp");
+  CHECK(got["ready"].as_bool());
+  CHECK_EQ(got.str("mimeType"), std::string("image/png"));
+  CHECK_EQ(f.run("ui.preview.pending")["requests"].size(), size_t(0));
 }

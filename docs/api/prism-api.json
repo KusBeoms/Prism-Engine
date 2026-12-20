@@ -11773,7 +11773,261 @@
       "tool": "transform_set"
     },
     {
-      "description": "2D 화면 표 전체 (되돌리기용 날것)",
+      "description": "TS를 바꾼 JS를 넣는다 (짝 .ts가 있는 .js만, 기록 안 함)",
+      "group": "ui",
+      "history": false,
+      "human_only": true,
+      "name": "ui.file.compiled",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          },
+          "path": {
+            "description": "화면 폴더 안 상대 경로 (예: index.html, style.css, app.ts)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "파일",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 524288,
+            "title": "글",
+            "type": "string",
+            "x-multiline": true
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "text"
+        ],
+        "title": "TS를 바꾼 JS 넣기",
+        "type": "object",
+        "x-group": "ui",
+        "x-history": false,
+        "x-human-only": true,
+        "x-result": {
+          "properties": {
+            "changed": {
+              "title": "바뀜",
+              "type": "boolean"
+            },
+            "name": {
+              "title": "화면",
+              "type": "string"
+            },
+            "path": {
+              "title": "파일",
+              "type": "string"
+            },
+            "size": {
+              "title": "크기(바이트)",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "x-ui": "none",
+        "x-ui-why": "에디터가 .ts를 고칠 때 저절로 바꿔 넣는다"
+      },
+      "title": "TS를 바꾼 JS 넣기",
+      "tool": "ui_file_compiled"
+    },
+    {
+      "description": "2D 화면 파일의 글을 읽는다",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.file.get",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          },
+          "path": {
+            "description": "화면 폴더 안 상대 경로 (예: index.html, style.css, app.ts)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "파일",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "title": "2D 화면 파일 읽기",
+        "type": "object",
+        "x-group": "ui",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "name": {
+              "title": "화면",
+              "type": "string"
+            },
+            "path": {
+              "title": "파일",
+              "type": "string"
+            },
+            "text": {
+              "title": "글",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 파일 읽기",
+      "tool": "ui_file_get"
+    },
+    {
+      "description": "2D 화면의 파일 목록 (경로, 크기)",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.file.list",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "2D 화면 파일 목록",
+        "type": "object",
+        "x-group": "ui",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "entry": {
+              "title": "진입 파일",
+              "type": "string"
+            },
+            "files": {
+              "items": {
+                "properties": {
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  },
+                  "size": {
+                    "title": "크기(바이트)",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "파일",
+              "type": "array"
+            },
+            "name": {
+              "title": "화면",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 파일 목록",
+      "tool": "ui_file_list"
+    },
+    {
+      "description": "2D 화면 파일을 쓴다 (없으면 만든다). html·css·ts·js·json·svg·txt·md, 512KB까지. 에디터는 .ts를 고치면 같은 이름 .js로 바꿔 넣는다. 앱은 보이는 화면을 다시 읽는다",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.file.set",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          },
+          "path": {
+            "description": "화면 폴더 안 상대 경로 (예: index.html, style.css, app.ts)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "파일",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 524288,
+            "title": "글",
+            "type": "string",
+            "x-multiline": true
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "text"
+        ],
+        "title": "2D 화면 파일 쓰기",
+        "type": "object",
+        "x-group": "ui",
+        "x-panel": "2D 화면 파일",
+        "x-result": {
+          "properties": {
+            "changed": {
+              "title": "바뀜",
+              "type": "boolean"
+            },
+            "name": {
+              "title": "화면",
+              "type": "string"
+            },
+            "path": {
+              "title": "파일",
+              "type": "string"
+            },
+            "size": {
+              "title": "크기(바이트)",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "ui.get",
+          "write": "ui.put"
+        }
+      },
+      "title": "2D 화면 파일 쓰기",
+      "tool": "ui_file_set"
+    },
+    {
+      "description": "2D 화면 표 전체와 파일 글 (되돌리기용 날것)",
       "group": "ui",
       "history": true,
       "human_only": false,
@@ -11797,6 +12051,13 @@
                   "entry": {
                     "title": "진입 파일",
                     "type": "string"
+                  },
+                  "files": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "파일 (경로 → 글)",
+                    "type": "object"
                   },
                   "name": {
                     "title": "이름",
@@ -11828,7 +12089,217 @@
       "tool": "ui_get"
     },
     {
-      "description": "2D 화면 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)",
+      "description": "2D 화면 미리보기 그림을 요청한다. 에디터가 그리면 ui.preview.get으로 PNG를 받는다 (AI가 화면을 본다)",
+      "group": "ui",
+      "history": false,
+      "human_only": false,
+      "name": "ui.preview.capture",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "default": 720,
+            "maximum": 2160,
+            "minimum": 64,
+            "title": "높이",
+            "type": "integer"
+          },
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          },
+          "width": {
+            "default": 1280,
+            "maximum": 3840,
+            "minimum": 64,
+            "title": "너비",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "2D 화면 미리보기 그림 뜨기",
+        "type": "object",
+        "x-group": "ui",
+        "x-history": false,
+        "x-panel": "2D 화면 미리보기",
+        "x-result": {
+          "properties": {
+            "id": {
+              "title": "요청",
+              "type": "integer"
+            },
+            "name": {
+              "title": "화면",
+              "type": "string"
+            },
+            "note": {
+              "title": "안내",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 미리보기 그림 뜨기",
+      "tool": "ui_preview_capture"
+    },
+    {
+      "description": "2D 화면 미리보기 그림 (PNG). ready가 거짓이면 조금 뒤 다시 부른다",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.preview.get",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "소문자·숫자·- (예: hud, main-menu)",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "2D 화면 미리보기 그림 받기",
+        "type": "object",
+        "x-group": "ui",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "data": {
+              "title": "PNG (base64)",
+              "type": "string"
+            },
+            "height": {
+              "type": "integer"
+            },
+            "id": {
+              "title": "요청",
+              "type": "integer"
+            },
+            "mimeType": {
+              "type": "string"
+            },
+            "name": {
+              "title": "화면",
+              "type": "string"
+            },
+            "note": {
+              "title": "안내",
+              "type": "string"
+            },
+            "ready": {
+              "title": "그림 있음",
+              "type": "boolean"
+            },
+            "width": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 미리보기 그림 받기",
+      "tool": "ui_preview_get"
+    },
+    {
+      "description": "에디터가 그릴 미리보기 요청",
+      "group": "ui",
+      "history": true,
+      "human_only": true,
+      "name": "ui.preview.pending",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "미리보기 그림 요청",
+        "type": "object",
+        "x-group": "ui",
+        "x-human-only": true,
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "requests": {
+              "items": {
+                "properties": {
+                  "height": {
+                    "type": "integer"
+                  },
+                  "id": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "width": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-ui": "none",
+        "x-ui-why": "에디터가 그릴 그림 요청을 가져가는 길"
+      },
+      "title": "미리보기 그림 요청",
+      "tool": "ui_preview_pending"
+    },
+    {
+      "description": "에디터가 그린 미리보기 그림을 넣는다",
+      "group": "ui",
+      "history": false,
+      "human_only": true,
+      "name": "ui.preview.put",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "maxLength": 8388608,
+            "title": "PNG (base64)",
+            "type": "string"
+          },
+          "id": {
+            "minimum": 1,
+            "title": "요청",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "data"
+        ],
+        "title": "미리보기 그림 넣기",
+        "type": "object",
+        "x-group": "ui",
+        "x-history": false,
+        "x-human-only": true,
+        "x-ui": "none",
+        "x-ui-why": "에디터가 그린 그림을 돌려주는 길"
+      },
+      "title": "미리보기 그림 넣기",
+      "tool": "ui_preview_put"
+    },
+    {
+      "description": "2D 화면 표를 파일 글까지 통째로 쓴다 (되돌리기용 날것, 기록 안 함)",
       "group": "ui",
       "history": false,
       "human_only": false,
@@ -11845,6 +12316,13 @@
                 "entry": {
                   "title": "진입 파일",
                   "type": "string"
+                },
+                "files": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "파일 (경로 → 글)",
+                  "type": "object"
                 },
                 "name": {
                   "title": "이름",
@@ -11884,6 +12362,13 @@
                     "title": "진입 파일",
                     "type": "string"
                   },
+                  "files": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "파일 (경로 → 글)",
+                    "type": "object"
+                  },
                   "name": {
                     "title": "이름",
                     "type": "string"
@@ -11910,13 +12395,91 @@
           "type": "object"
         },
         "x-ui": "none",
-        "x-ui-why": "되돌리기 기록이 부르는 날것 쓰기 (사람은 만들기·빼기·보이기를 쓴다)"
+        "x-ui-why": "되돌리기 기록이 부르는 날것 쓰기 (사람은 만들기·빼기·보이기·파일 고치기를 쓴다)"
       },
       "title": "2D 화면 표 쓰기",
       "tool": "ui_put"
     },
     {
-      "description": "2D 화면을 목록에 더한다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
+      "description": "2D 화면 폴더",
+      "group": "ui",
+      "history": true,
+      "human_only": false,
+      "name": "ui.root.get",
+      "plugin": "prism.ui",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "2D 화면 폴더 읽기",
+        "type": "object",
+        "x-group": "ui",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "path": {
+              "title": "폴더",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "2D 화면 폴더 읽기",
+      "tool": "ui_root_get"
+    },
+    {
+      "description": "2D 화면 폴더를 정한다. load(기본)면 폴더의 screens.json과 파일을 읽고(없으면 빈 표), 아니면 지금 화면을 폴더에 쓴다. 빈 글이면 메모리에만 둔다",
+      "group": "ui",
+      "history": false,
+      "human_only": true,
+      "name": "ui.root.set",
+      "plugin": "prism.ui",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "load": {
+            "default": true,
+            "title": "폴더에서 읽기",
+            "type": "boolean"
+          },
+          "path": {
+            "maxLength": 1000,
+            "title": "폴더",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "2D 화면 폴더",
+        "type": "object",
+        "x-group": "ui",
+        "x-history": false,
+        "x-human-only": true,
+        "x-result": {
+          "properties": {
+            "loaded": {
+              "type": "boolean"
+            },
+            "path": {
+              "type": "string"
+            },
+            "screens": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "x-ui": "none",
+        "x-ui-why": "에디터가 씬을 열고 저장할 때 씬 옆 폴더로 정한다"
+      },
+      "title": "2D 화면 폴더",
+      "tool": "ui_root_set"
+    },
+    {
+      "description": "2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
       "group": "ui",
       "history": true,
       "human_only": false,
@@ -11939,6 +12502,12 @@
             "pattern": "^[a-z0-9-]{1,40}$",
             "title": "이름",
             "type": "string"
+          },
+          "template": {
+            "default": true,
+            "description": "진입 HTML·style.css·app.ts(와 바꾼 app.js)",
+            "title": "처음 파일 만들기",
+            "type": "boolean"
           },
           "visible": {
             "default": true,
@@ -11963,6 +12532,13 @@
                   "entry": {
                     "title": "진입 파일",
                     "type": "string"
+                  },
+                  "files": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "파일 (경로 → 글)",
+                    "type": "object"
                   },
                   "name": {
                     "title": "이름",
@@ -12024,6 +12600,13 @@
                     "title": "진입 파일",
                     "type": "string"
                   },
+                  "files": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "파일 (경로 → 글)",
+                    "type": "object"
+                  },
                   "name": {
                     "title": "이름",
                     "type": "string"
@@ -12054,7 +12637,7 @@
       "tool": "ui_screen_list"
     },
     {
-      "description": "2D 화면을 목록에서 뺀다 (파일은 지우지 않는다)",
+      "description": "2D 화면을 목록에서 뺀다 (폴더의 파일은 지우지 않는다)",
       "group": "ui",
       "history": true,
       "human_only": false,
@@ -12089,6 +12672,13 @@
                   "entry": {
                     "title": "진입 파일",
                     "type": "string"
+                  },
+                  "files": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "파일 (경로 → 글)",
+                    "type": "object"
                   },
                   "name": {
                     "title": "이름",
@@ -12164,6 +12754,13 @@
                   "entry": {
                     "title": "진입 파일",
                     "type": "string"
+                  },
+                  "files": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "title": "파일 (경로 → 글)",
+                    "type": "object"
                   },
                   "name": {
                     "title": "이름",

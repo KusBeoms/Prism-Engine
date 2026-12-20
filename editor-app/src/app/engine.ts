@@ -120,7 +120,13 @@ export function openFileSet(engine: Engine, set: FileSet): OpenDoc {
   }
   const enginePath = `${dir}/${set.name}`;
   engine.call('file.open', {path: enginePath});
+  engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: true});
   return {target: set.path, name: set.name, enginePath};
+}
+
+/** 씬의 2D 화면 폴더: <씬 폴더>/<이름>.assets/ui (씬과 같이 저장된다) */
+export function uiRoot(enginePath: string): string {
+  return `${enginePath.replace(/\.pscene$/, '')}.assets/ui`;
 }
 
 /** 씬 파일과 그 옆 <이름>.assets/ 폴더의 파일을 엔진 FS에서 모은다(씬 파일 폴더 기준 경로). */
@@ -168,6 +174,8 @@ export function saveAs(engine: Engine, target: string): {doc: OpenDoc; files: {r
   engine.fs.mkdirTree(dir);
   const enginePath = `${dir}/${name}`;
   engine.call('file.save.as', {path: enginePath});
+  // 2D 화면은 씬 옆 <씬>.assets/ui에 둔다: 지금 화면을 새 자리에 쓴다 (ui 플러그인이 없으면 넘어간다)
+  engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: false});
   return {doc: {target, name, enginePath}, files: collectSaved(engine, enginePath)};
 }
 
