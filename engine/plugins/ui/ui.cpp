@@ -419,9 +419,12 @@ int32_t root_set(void* user, const char* args, PrismCommandCtx* ctx) {
     std::ifstream in(list, std::ios::binary);
     std::stringstream ss;
     ss << in.rdbuf();
-    if (!Json::valid(ss.str()) || !Json::parse(ss.str()).is_arr()) return fail(u, ctx, "screens.json이 맞지 않음: " + list.generic_string());
+    if (!Json::valid(ss.str())) return fail(u, ctx, "screens.json이 맞지 않음: " + list.generic_string());
+    // arr()는 이 값 안을 가리킨다: 임시 값을 그대로 돌면 사라진 뒤를 읽는다(C++23 전 컴파일러)
+    const Json parsed = Json::parse(ss.str());
+    if (!parsed.is_arr()) return fail(u, ctx, "screens.json이 맞지 않음: " + list.generic_string());
     std::vector<Screen> next;
-    for (const auto& o : Json::parse(ss.str()).arr()) {
+    for (const auto& o : parsed.arr()) {
       if (!o.is_obj() || !valid_name(o.str("name")) || !valid_entry(o.str("entry"))) continue;
       Screen s{o.str("name"), o.str("entry"), o["visible"].is_bool() && o["visible"].as_bool(), {}};
       const fs::path dir = fs::path(path) / s.name;
