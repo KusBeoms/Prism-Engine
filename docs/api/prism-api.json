@@ -3686,6 +3686,55 @@
       "tool": "edit_undo"
     },
     {
+      "description": "지금 씬의 환경 설정 원본 (되돌리기용 날것). 없으면 environment는 null",
+      "group": "environment",
+      "history": true,
+      "human_only": false,
+      "name": "environment.get",
+      "plugin": "prism.environment",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "환경 설정 원본 읽기",
+        "type": "object",
+        "x-group": "environment",
+        "x-readonly": true
+      },
+      "title": "환경 설정 원본 읽기",
+      "tool": "environment_get"
+    },
+    {
+      "description": "씬의 환경 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). environment가 null이면 기본값으로",
+      "group": "environment",
+      "history": false,
+      "human_only": false,
+      "name": "environment.put",
+      "plugin": "prism.environment",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {},
+          "scene": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "environment"
+        ],
+        "title": "환경 설정 원본 쓰기",
+        "type": "object",
+        "x-group": "environment",
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기·다시 하기가 부르는 날것. 사람은 time.set·weather.set·wind.set으로 바꾼다"
+      },
+      "title": "환경 설정 원본 쓰기",
+      "tool": "environment_put"
+    },
+    {
       "description": "지금 모든 씬을 복구 파일에 써 둔다 (자동 저장과 같은 것)",
       "group": "file",
       "history": false,
@@ -8446,7 +8495,8 @@
               "curve",
               "decal",
               "post_volume",
-              "probe_volume"
+              "probe_volume",
+              "weather_zone"
             ],
             "title": "종류",
             "type": "string"
@@ -10441,6 +10491,297 @@
       "tool": "texlib_status"
     },
     {
+      "description": "시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지",
+      "group": "time",
+      "history": true,
+      "human_only": false,
+      "name": "time.get",
+      "plugin": "prism.time",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "시간대 읽기",
+        "type": "object",
+        "x-group": "time",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "auto_street_lights": {
+              "type": "boolean"
+            },
+            "clock": {
+              "description": "시간대가 해 자리를 정하는가",
+              "type": "boolean"
+            },
+            "date": {
+              "description": "설정한 날짜 YYYY-MM-DD",
+              "type": "string"
+            },
+            "hour": {
+              "description": "설정한 시각 (0..24)",
+              "type": "number"
+            },
+            "latitude": {
+              "type": "number"
+            },
+            "longitude": {
+              "type": "number"
+            },
+            "moon": {
+              "properties": {
+                "azimuth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "illumination": {
+                  "description": "비치는 쪽 비율",
+                  "type": "number"
+                },
+                "phase": {
+                  "description": "0 삭, 0.5 보름",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "night": {
+              "description": "해가 지평선 6도 아래",
+              "type": "boolean"
+            },
+            "north_azimuth": {
+              "type": "number"
+            },
+            "now": {
+              "description": "지금 장면 시각 (흐르는 중이면 설정과 다르다)",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "hour": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "running": {
+              "description": "시간이 흐르는가",
+              "type": "boolean"
+            },
+            "sun": {
+              "properties": {
+                "azimuth": {
+                  "description": "도 (엔진 방위)",
+                  "type": "number"
+                },
+                "elevation": {
+                  "description": "도",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "time_scale": {
+              "description": "실제 1초에 흐르는 장면 초",
+              "type": "number"
+            },
+            "utc_offset": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "clock",
+            "running",
+            "date",
+            "hour",
+            "now",
+            "sun",
+            "moon",
+            "night"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "시간대 읽기",
+      "tool": "time_get"
+    },
+    {
+      "description": "시간대를 바꾼다 (준 칸만): 날짜·시각·위도·경도·시차로 해와 달 자리를 정하고(clock), 시간을 흐르게 한다(running, time_scale). 시각이나 날짜를 주면 흐르던 장면 시각도 거기서 다시 시작한다. 결과는 time.get과 같다",
+      "group": "time",
+      "history": true,
+      "human_only": false,
+      "name": "time.set",
+      "plugin": "prism.time",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_street_lights": {
+            "title": "해가 지면 가로등 켜기",
+            "type": "boolean"
+          },
+          "clock": {
+            "title": "시간대가 해 자리를 정하기 (끄면 그리기 설정의 해 높이·방위)",
+            "type": "boolean"
+          },
+          "date": {
+            "pattern": "^-?[0-9]{1,4}-[0-9]{2}-[0-9]{2}$",
+            "title": "날짜 (YYYY-MM-DD)",
+            "type": "string"
+          },
+          "hour": {
+            "maximum": 24,
+            "minimum": 0,
+            "title": "시각 (0~24, 소수는 분)",
+            "type": "number"
+          },
+          "latitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "title": "위도(도, 북 +)",
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "title": "경도(도, 동 +)",
+            "type": "number"
+          },
+          "north_azimuth": {
+            "maximum": 360,
+            "minimum": -360,
+            "title": "북쪽 방향 (엔진 방위, 도)",
+            "type": "number"
+          },
+          "running": {
+            "title": "시간 흐르기",
+            "type": "boolean"
+          },
+          "time_scale": {
+            "maximum": 86400,
+            "minimum": 0,
+            "title": "실제 1초에 흐르는 장면 초 (60이면 1분)",
+            "type": "number"
+          },
+          "utc_offset": {
+            "maximum": 14,
+            "minimum": -14,
+            "title": "UTC와의 시차(시간)",
+            "type": "number"
+          }
+        },
+        "title": "시간대 바꾸기",
+        "type": "object",
+        "x-group": "time",
+        "x-result": {
+          "properties": {
+            "auto_street_lights": {
+              "type": "boolean"
+            },
+            "clock": {
+              "description": "시간대가 해 자리를 정하는가",
+              "type": "boolean"
+            },
+            "date": {
+              "description": "설정한 날짜 YYYY-MM-DD",
+              "type": "string"
+            },
+            "hour": {
+              "description": "설정한 시각 (0..24)",
+              "type": "number"
+            },
+            "latitude": {
+              "type": "number"
+            },
+            "longitude": {
+              "type": "number"
+            },
+            "moon": {
+              "properties": {
+                "azimuth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "illumination": {
+                  "description": "비치는 쪽 비율",
+                  "type": "number"
+                },
+                "phase": {
+                  "description": "0 삭, 0.5 보름",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "night": {
+              "description": "해가 지평선 6도 아래",
+              "type": "boolean"
+            },
+            "north_azimuth": {
+              "type": "number"
+            },
+            "now": {
+              "description": "지금 장면 시각 (흐르는 중이면 설정과 다르다)",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "hour": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "running": {
+              "description": "시간이 흐르는가",
+              "type": "boolean"
+            },
+            "sun": {
+              "properties": {
+                "azimuth": {
+                  "description": "도 (엔진 방위)",
+                  "type": "number"
+                },
+                "elevation": {
+                  "description": "도",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "time_scale": {
+              "description": "실제 1초에 흐르는 장면 초",
+              "type": "number"
+            },
+            "utc_offset": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "clock",
+            "running",
+            "date",
+            "hour",
+            "now",
+            "sun",
+            "moon",
+            "night"
+          ],
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "environment.get",
+          "write": "environment.put"
+        }
+      },
+      "title": "시간대 바꾸기",
+      "tool": "time_set"
+    },
+    {
       "description": "고른 것을 바로 아래 바닥·지형·다른 물체 위까지 떨어뜨린다 (모양의 바닥이 닿게)",
       "group": "transform",
       "history": true,
@@ -10818,6 +11159,1151 @@
       },
       "title": "viewer.stats",
       "tool": "viewer_stats"
+    },
+    {
+      "description": "날씨를 읽는다: 설정한 값(state), 지금 값(current: 바뀌는 중이면 섞는 중, 쌓인 젖음·웅덩이·눈), 카메라 자리의 값(at_view: 날씨 구역을 섞은 값), 바뀌는 진행, 날씨 구역 목록",
+      "group": "weather",
+      "history": true,
+      "human_only": false,
+      "name": "weather.get",
+      "plugin": "prism.weather",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "날씨 읽기",
+        "type": "object",
+        "x-group": "weather",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "accumulation": {
+              "type": "object"
+            },
+            "at_view": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "changing": {
+              "description": "날씨가 바뀌는 중",
+              "type": "boolean"
+            },
+            "current": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "enabled": {
+              "description": "날씨가 그리기에 들어가는가",
+              "type": "boolean"
+            },
+            "preset": {
+              "description": "고른 미리 설정 (값을 손으로 고치면 custom)",
+              "type": "string"
+            },
+            "progress": {
+              "type": "number"
+            },
+            "seconds_left": {
+              "type": "number"
+            },
+            "seed": {
+              "type": "number"
+            },
+            "state": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "zones": {
+              "items": {
+                "properties": {
+                  "id": {
+                    "type": "number"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "preset": {
+                    "type": "string"
+                  },
+                  "weight_at_view": {
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "enabled",
+            "preset",
+            "state",
+            "current",
+            "changing"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "날씨 읽기",
+      "tool": "weather_get"
+    },
+    {
+      "description": "미리 설정으로 날씨를 바꾼다: clear 맑음, partly_cloudy 구름 조금, overcast 흐림, fog 안개, drizzle 이슬비, rain 비, shower 소나기, thunderstorm 뇌우, snow 눈, blizzard 눈보라, sandstorm 모래바람. seconds에 걸쳐 바뀐다 (0이면 바로). 바람 방향은 그대로 둔다 (keep_wind가 거짓이면 미리 설정의 방향). 날씨를 켠다",
+      "group": "weather",
+      "history": true,
+      "human_only": false,
+      "name": "weather.preset",
+      "plugin": "prism.weather",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_wind": {
+            "default": true,
+            "title": "바람 방향 그대로",
+            "type": "boolean"
+          },
+          "name": {
+            "enum": [
+              "clear",
+              "partly_cloudy",
+              "overcast",
+              "fog",
+              "drizzle",
+              "rain",
+              "shower",
+              "thunderstorm",
+              "snow",
+              "blizzard",
+              "sandstorm"
+            ],
+            "title": "날씨",
+            "type": "string"
+          },
+          "seconds": {
+            "default": 10,
+            "maximum": 3600,
+            "minimum": 0,
+            "title": "바뀌는 데 걸리는 시간(초)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "날씨 미리 설정",
+        "type": "object",
+        "x-group": "weather",
+        "x-result": {
+          "properties": {
+            "accumulation": {
+              "type": "object"
+            },
+            "at_view": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "changing": {
+              "description": "날씨가 바뀌는 중",
+              "type": "boolean"
+            },
+            "current": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "enabled": {
+              "description": "날씨가 그리기에 들어가는가",
+              "type": "boolean"
+            },
+            "preset": {
+              "description": "고른 미리 설정 (값을 손으로 고치면 custom)",
+              "type": "string"
+            },
+            "progress": {
+              "type": "number"
+            },
+            "seconds_left": {
+              "type": "number"
+            },
+            "seed": {
+              "type": "number"
+            },
+            "state": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "zones": {
+              "items": {
+                "properties": {
+                  "id": {
+                    "type": "number"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "preset": {
+                    "type": "string"
+                  },
+                  "weight_at_view": {
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "enabled",
+            "preset",
+            "state",
+            "current",
+            "changing"
+          ],
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "environment.get",
+          "write": "environment.put"
+        }
+      },
+      "title": "날씨 미리 설정",
+      "tool": "weather_preset"
+    },
+    {
+      "description": "날씨 미리 설정 목록과 각 값",
+      "group": "weather",
+      "history": true,
+      "human_only": false,
+      "name": "weather.presets",
+      "plugin": "prism.weather",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "날씨 미리 설정 목록",
+        "type": "object",
+        "x-group": "weather",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "presets": {
+              "items": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "properties": {
+                      "cloud_cover": {
+                        "type": "number"
+                      },
+                      "cloud_type": {
+                        "type": "string"
+                      },
+                      "dust": {
+                        "type": "number"
+                      },
+                      "fog": {
+                        "type": "number"
+                      },
+                      "gust": {
+                        "type": "number"
+                      },
+                      "humidity": {
+                        "type": "number"
+                      },
+                      "lightning_rate": {
+                        "type": "number"
+                      },
+                      "precip_kind": {
+                        "type": "string"
+                      },
+                      "precipitation": {
+                        "type": "number"
+                      },
+                      "puddles": {
+                        "type": "number"
+                      },
+                      "snow_cover": {
+                        "type": "number"
+                      },
+                      "temperature": {
+                        "type": "number"
+                      },
+                      "wetness": {
+                        "type": "number"
+                      },
+                      "wind_direction": {
+                        "type": "number"
+                      },
+                      "wind_speed": {
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "presets"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "날씨 미리 설정 목록",
+      "tool": "weather_presets"
+    },
+    {
+      "description": "날씨 값을 바꾼다 (준 칸만). 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다",
+      "group": "weather",
+      "history": true,
+      "human_only": false,
+      "name": "weather.set",
+      "plugin": "prism.weather",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "accumulation": {
+            "additionalProperties": false,
+            "properties": {
+              "dry_per_hour": {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "melt_per_hour": {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "puddle_dry_per_hour": {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "puddle_per_hour": {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "snow_per_hour": {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "wet_per_hour": {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "title": "쌓이는 빠르기 (장면 1시간당)",
+            "type": "object"
+          },
+          "cloud_cover": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "구름 덮임 (0 맑음, 1 흐림)",
+            "type": "number"
+          },
+          "cloud_type": {
+            "enum": [
+              "cumulus",
+              "stratocumulus",
+              "stratus",
+              "cumulonimbus",
+              "altocumulus",
+              "cirrus"
+            ],
+            "title": "구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운)",
+            "type": "string"
+          },
+          "dust": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "먼지·모래 짙기",
+            "type": "number"
+          },
+          "enabled": {
+            "title": "날씨 켜기 (구름·안개·해 세기에 들어간다)",
+            "type": "boolean"
+          },
+          "fog": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "안개 짙기",
+            "type": "number"
+          },
+          "gust": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "돌풍 세기 (바람 대비)",
+            "type": "number"
+          },
+          "humidity": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "습도",
+            "type": "number"
+          },
+          "lightning_rate": {
+            "maximum": 120,
+            "minimum": 0,
+            "title": "번개 (1분에 몇 번)",
+            "type": "number"
+          },
+          "precip_kind": {
+            "enum": [
+              "rain",
+              "sleet",
+              "snow"
+            ],
+            "title": "내리는 것 (비, 진눈깨비, 눈)",
+            "type": "string"
+          },
+          "precipitation": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "비·눈 세기",
+            "type": "number"
+          },
+          "puddles": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "웅덩이 물 높이 (비가 오면 쌓인다)",
+            "type": "number"
+          },
+          "seconds": {
+            "default": 0,
+            "maximum": 3600,
+            "minimum": 0,
+            "title": "바뀌는 데 걸리는 시간(초)",
+            "type": "number"
+          },
+          "seed": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "title": "씨앗 (돌풍 잡음)",
+            "type": "integer"
+          },
+          "snow_cover": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "눈 덮임 (영하에 눈이 오면 쌓인다)",
+            "type": "number"
+          },
+          "temperature": {
+            "maximum": 60,
+            "minimum": -60,
+            "title": "기온(°C)",
+            "type": "number"
+          },
+          "wetness": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "땅 젖음 (비가 오면 쌓인다)",
+            "type": "number"
+          },
+          "wind_direction": {
+            "maximum": 360,
+            "minimum": -360,
+            "title": "바람이 불어 가는 쪽(도)",
+            "type": "number"
+          },
+          "wind_speed": {
+            "maximum": 100,
+            "minimum": 0,
+            "title": "바람 세기(m/s)",
+            "type": "number"
+          }
+        },
+        "title": "날씨 바꾸기",
+        "type": "object",
+        "x-group": "weather",
+        "x-result": {
+          "properties": {
+            "accumulation": {
+              "type": "object"
+            },
+            "at_view": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "changing": {
+              "description": "날씨가 바뀌는 중",
+              "type": "boolean"
+            },
+            "current": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "enabled": {
+              "description": "날씨가 그리기에 들어가는가",
+              "type": "boolean"
+            },
+            "preset": {
+              "description": "고른 미리 설정 (값을 손으로 고치면 custom)",
+              "type": "string"
+            },
+            "progress": {
+              "type": "number"
+            },
+            "seconds_left": {
+              "type": "number"
+            },
+            "seed": {
+              "type": "number"
+            },
+            "state": {
+              "properties": {
+                "cloud_cover": {
+                  "type": "number"
+                },
+                "cloud_type": {
+                  "type": "string"
+                },
+                "dust": {
+                  "type": "number"
+                },
+                "fog": {
+                  "type": "number"
+                },
+                "gust": {
+                  "type": "number"
+                },
+                "humidity": {
+                  "type": "number"
+                },
+                "lightning_rate": {
+                  "type": "number"
+                },
+                "precip_kind": {
+                  "type": "string"
+                },
+                "precipitation": {
+                  "type": "number"
+                },
+                "puddles": {
+                  "type": "number"
+                },
+                "snow_cover": {
+                  "type": "number"
+                },
+                "temperature": {
+                  "type": "number"
+                },
+                "wetness": {
+                  "type": "number"
+                },
+                "wind_direction": {
+                  "type": "number"
+                },
+                "wind_speed": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "zones": {
+              "items": {
+                "properties": {
+                  "id": {
+                    "type": "number"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "preset": {
+                    "type": "string"
+                  },
+                  "weight_at_view": {
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "enabled",
+            "preset",
+            "state",
+            "current",
+            "changing"
+          ],
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "environment.get",
+          "write": "environment.put"
+        }
+      },
+      "title": "날씨 바꾸기",
+      "tool": "weather_set"
+    },
+    {
+      "description": "바람 방향·세기·돌풍을 읽는다 (날씨의 바람 값)",
+      "group": "wind",
+      "history": true,
+      "human_only": false,
+      "name": "wind.get",
+      "plugin": "prism.wind",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "바람 읽기",
+        "type": "object",
+        "x-group": "wind",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "at_view": {
+              "description": "카메라 자리 (날씨 구역을 섞은 값)",
+              "type": "object"
+            },
+            "direction": {
+              "description": "바람이 불어 가는 쪽 (엔진 방위, 도)",
+              "type": "number"
+            },
+            "enabled": {
+              "description": "날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다)",
+              "type": "boolean"
+            },
+            "gust": {
+              "description": "돌풍 세기 0..1",
+              "type": "number"
+            },
+            "speed": {
+              "description": "m/s",
+              "type": "number"
+            }
+          },
+          "required": [
+            "enabled",
+            "direction",
+            "speed",
+            "gust"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "바람 읽기",
+      "tool": "wind_get"
+    },
+    {
+      "description": "한 점의 바람 속도(m/s, x·y·z)를 읽는다. 돌풍 잡음까지 넣은 값으로, 그리기(풀·입자)가 쓰는 식과 같다. time을 안 주면 지금 시각",
+      "group": "wind",
+      "history": true,
+      "human_only": false,
+      "name": "wind.sample",
+      "plugin": "prism.wind",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리 (에디터 좌표, m)",
+            "type": "array"
+          },
+          "time": {
+            "title": "시각(초)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "바람 재기",
+        "type": "object",
+        "x-group": "wind",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "direction": {
+              "description": "수평 방향 (엔진 방위, 도)",
+              "type": "number"
+            },
+            "speed": {
+              "description": "m/s",
+              "type": "number"
+            },
+            "velocity": {
+              "description": "m/s (x, y, z)",
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "velocity",
+            "speed"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "바람 재기",
+      "tool": "wind_sample"
+    },
+    {
+      "description": "바람을 바꾼다 (준 칸만): 불어 가는 쪽(엔진 방위, 도), 세기(m/s), 돌풍 세기. 풀·나무·천·입자·비·구름이 같은 바람을 읽는다. seconds에 걸쳐 바뀐다",
+      "group": "wind",
+      "history": true,
+      "human_only": false,
+      "name": "wind.set",
+      "plugin": "prism.wind",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "maximum": 360,
+            "minimum": -360,
+            "title": "불어 가는 쪽(도)",
+            "type": "number"
+          },
+          "gust": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "돌풍 세기 (바람 대비)",
+            "type": "number"
+          },
+          "seconds": {
+            "default": 0,
+            "maximum": 3600,
+            "minimum": 0,
+            "title": "바뀌는 데 걸리는 시간(초)",
+            "type": "number"
+          },
+          "speed": {
+            "maximum": 100,
+            "minimum": 0,
+            "title": "세기(m/s)",
+            "type": "number"
+          }
+        },
+        "title": "바람 바꾸기",
+        "type": "object",
+        "x-group": "wind",
+        "x-result": {
+          "properties": {
+            "at_view": {
+              "description": "카메라 자리 (날씨 구역을 섞은 값)",
+              "type": "object"
+            },
+            "direction": {
+              "description": "바람이 불어 가는 쪽 (엔진 방위, 도)",
+              "type": "number"
+            },
+            "enabled": {
+              "description": "날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다)",
+              "type": "boolean"
+            },
+            "gust": {
+              "description": "돌풍 세기 0..1",
+              "type": "number"
+            },
+            "speed": {
+              "description": "m/s",
+              "type": "number"
+            }
+          },
+          "required": [
+            "enabled",
+            "direction",
+            "speed",
+            "gust"
+          ],
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "environment.get",
+          "write": "environment.put"
+        }
+      },
+      "title": "바람 바꾸기",
+      "tool": "wind_set"
     },
     {
       "description": "사람이 내린 셀을 다시 올린다 (반경 밖이면 스트리밍이 다시 내릴 수 있다). cells는 \"x,z\" 셀 열쇠",

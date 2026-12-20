@@ -127,6 +127,8 @@ void EditorView::begin_frame(float width, float height, float pixel_ratio, float
   io.DisplayFramebufferScale = ImVec2(pixel_ratio, pixel_ratio);
   io.DeltaTime = dt > 0 ? dt : 1.0f / 60.0f;
   dt_ = io.DeltaTime;
+  // 시간대가 흐르고 날씨가 바뀐다 (자연현상 1단계)
+  editor_->environment_tick(double(dt_));
   // 셰이더 파일은 0.5초마다 본다
   shader_poll_ -= double(io.DeltaTime);
   if (shader_poll_ <= 0) {
@@ -189,7 +191,7 @@ std::vector<gfx::Light> EditorView::scene_lights() {
   // 씬 광원 (숨긴 노드는 빼고) + 도시가 보이면 가로등
   std::vector<gfx::Light> out = editor::scene_lights(editor_->scene(), viewport_->world_origin,
                                                      [this](editor::NodeId id) { return viewport_->node_visible(id); });
-  const gfx::RenderSettings rs = editor_->render_settings();
+  const gfx::RenderSettings rs = editor_->look_settings();  // 시간대가 밤이면 가로등을 켠다
   if (rs.street_lights && viewport_->city_visible()) {
     const city::CityModel& m = editor_->city_model();
     if (&m != lamps_model_ || m.revision() != lamps_rev_) {
@@ -327,7 +329,8 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.view = view;
   in.dt = dt;
   // 후처리 구역 (221): 카메라 눈이 들어간 구역의 색 보정·블룸·노출·비네트를 섞는다
-  in.look = editor::blend_post_volumes(editor_->render_settings(), editor_->scene(), camera.eye - viewport_->world_origin).settings;
+  // 그리기 설정 + 환경(시간대·날씨) + 후처리 구역
+  in.look = editor::blend_post_volumes(editor_->look_settings(), editor_->scene(), camera.eye - viewport_->world_origin).settings;
   in.quality = editor_->render_quality();
   in.mode = viewport_->render_mode();
   in.city = viewport_->city_visible();

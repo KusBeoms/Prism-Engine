@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 258개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 269개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (9) · [view](#view) (6) · [viewer](#viewer) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1051,6 +1051,27 @@ MCP 도구 `edit_undo` · 기록 안 남김
 마지막 기록 하나를 되돌린다. 에디터와 MCP가 같은 기록을 쓴다
 
 인자 없음.
+
+## environment
+
+### `environment.get` — 환경 설정 원본 읽기
+
+MCP 도구 `environment_get` · 읽기만
+
+지금 씬의 환경 설정 원본 (되돌리기용 날것). 없으면 environment는 null
+
+인자 없음.
+
+### `environment.put` — 환경 설정 원본 쓰기
+
+MCP 도구 `environment_put` · 기록 안 남김
+
+씬의 환경 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). environment가 null이면 기본값으로
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `environment` | any | 예 |  |
+| `scene` | string | 예 |  |
 
 ## file
 
@@ -2224,7 +2245,7 @@ MCP 도구 `scene_create`
 | `parent` | integer |  | 부모 id(0이면 맨 위), 0~ |
 | `position` | number[] |  | 위치, 3개 |
 | `select` | boolean |  | 만든 뒤 고르기, 기본 true |
-| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` |  | 종류, 기본 "box" |
+| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` |  | 종류, 기본 "box" |
 
 ### `scene.delete` — 지우기
 
@@ -2778,6 +2799,69 @@ MCP 도구 `texlib_status` · 읽기만
 
 인자 없음.
 
+## time
+
+### `time.get` — 시간대 읽기
+
+MCP 도구 `time_get` · 읽기만
+
+시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `auto_street_lights` | boolean |  |
+| `clock` | boolean | 시간대가 해 자리를 정하는가 |
+| `date` | string | 설정한 날짜 YYYY-MM-DD |
+| `hour` | number | 설정한 시각 (0..24) |
+| `latitude` | number |  |
+| `longitude` | number |  |
+| `moon` | object |  |
+| `night` | boolean | 해가 지평선 6도 아래 |
+| `north_azimuth` | number |  |
+| `now` | object | 지금 장면 시각 (흐르는 중이면 설정과 다르다) |
+| `running` | boolean | 시간이 흐르는가 |
+| `sun` | object |  |
+| `time_scale` | number | 실제 1초에 흐르는 장면 초 |
+| `utc_offset` | number |  |
+
+### `time.set` — 시간대 바꾸기
+
+MCP 도구 `time_set`
+
+시간대를 바꾼다 (준 칸만): 날짜·시각·위도·경도·시차로 해와 달 자리를 정하고(clock), 시간을 흐르게 한다(running, time_scale). 시각이나 날짜를 주면 흐르던 장면 시각도 거기서 다시 시작한다. 결과는 time.get과 같다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `auto_street_lights` | boolean |  | 해가 지면 가로등 켜기 |
+| `clock` | boolean |  | 시간대가 해 자리를 정하기 (끄면 그리기 설정의 해 높이·방위) |
+| `date` | string |  | 날짜 (YYYY-MM-DD) |
+| `hour` | number |  | 시각 (0~24, 소수는 분), 0~24 |
+| `latitude` | number |  | 위도(도, 북 +), -90~90 |
+| `longitude` | number |  | 경도(도, 동 +), -180~180 |
+| `north_azimuth` | number |  | 북쪽 방향 (엔진 방위, 도), -360~360 |
+| `running` | boolean |  | 시간 흐르기 |
+| `time_scale` | number |  | 실제 1초에 흐르는 장면 초 (60이면 1분), 0~86400 |
+| `utc_offset` | number |  | UTC와의 시차(시간), -14~14 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `auto_street_lights` | boolean |  |
+| `clock` | boolean | 시간대가 해 자리를 정하는가 |
+| `date` | string | 설정한 날짜 YYYY-MM-DD |
+| `hour` | number | 설정한 시각 (0..24) |
+| `latitude` | number |  |
+| `longitude` | number |  |
+| `moon` | object |  |
+| `night` | boolean | 해가 지평선 6도 아래 |
+| `north_azimuth` | number |  |
+| `now` | object | 지금 장면 시각 (흐르는 중이면 설정과 다르다) |
+| `running` | boolean | 시간이 흐르는가 |
+| `sun` | object |  |
+| `time_scale` | number | 실제 1초에 흐르는 장면 초 |
+| `utc_offset` | number |  |
+
 ## transform
 
 ### `transform.drop` — 바닥에 떨어뜨리기
@@ -3034,6 +3118,166 @@ MCP 도구 `viewer_stats` · 읽기만
 뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수)
 
 인자 없음.
+
+## weather
+
+### `weather.get` — 날씨 읽기
+
+MCP 도구 `weather_get` · 읽기만
+
+날씨를 읽는다: 설정한 값(state), 지금 값(current: 바뀌는 중이면 섞는 중, 쌓인 젖음·웅덩이·눈), 카메라 자리의 값(at_view: 날씨 구역을 섞은 값), 바뀌는 진행, 날씨 구역 목록
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `accumulation` | object |  |
+| `at_view` | object |  |
+| `changing` | boolean | 날씨가 바뀌는 중 |
+| `current` | object |  |
+| `enabled` | boolean | 날씨가 그리기에 들어가는가 |
+| `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
+| `progress` | number |  |
+| `seconds_left` | number |  |
+| `seed` | number |  |
+| `state` | object |  |
+| `zones` | object[] |  |
+
+### `weather.preset` — 날씨 미리 설정
+
+MCP 도구 `weather_preset`
+
+미리 설정으로 날씨를 바꾼다: clear 맑음, partly_cloudy 구름 조금, overcast 흐림, fog 안개, drizzle 이슬비, rain 비, shower 소나기, thunderstorm 뇌우, snow 눈, blizzard 눈보라, sandstorm 모래바람. seconds에 걸쳐 바뀐다 (0이면 바로). 바람 방향은 그대로 둔다 (keep_wind가 거짓이면 미리 설정의 방향). 날씨를 켠다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `keep_wind` | boolean |  | 바람 방향 그대로, 기본 true |
+| `name` | `"clear"` \\| `"partly_cloudy"` \\| `"overcast"` \\| `"fog"` \\| `"drizzle"` \\| `"rain"` \\| `"shower"` \\| `"thunderstorm"` \\| `"snow"` \\| `"blizzard"` \\| `"sandstorm"` | 예 | 날씨 |
+| `seconds` | number |  | 바뀌는 데 걸리는 시간(초), 0~3600, 기본 10 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `accumulation` | object |  |
+| `at_view` | object |  |
+| `changing` | boolean | 날씨가 바뀌는 중 |
+| `current` | object |  |
+| `enabled` | boolean | 날씨가 그리기에 들어가는가 |
+| `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
+| `progress` | number |  |
+| `seconds_left` | number |  |
+| `seed` | number |  |
+| `state` | object |  |
+| `zones` | object[] |  |
+
+### `weather.presets` — 날씨 미리 설정 목록
+
+MCP 도구 `weather_presets` · 읽기만
+
+날씨 미리 설정 목록과 각 값
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `presets` | object[] |  |
+
+### `weather.set` — 날씨 바꾸기
+
+MCP 도구 `weather_set`
+
+날씨 값을 바꾼다 (준 칸만). 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `accumulation` | object |  | 쌓이는 빠르기 (장면 1시간당) |
+| `cloud_cover` | number |  | 구름 덮임 (0 맑음, 1 흐림), 0~1 |
+| `cloud_type` | `"cumulus"` \\| `"stratocumulus"` \\| `"stratus"` \\| `"cumulonimbus"` \\| `"altocumulus"` \\| `"cirrus"` |  | 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) |
+| `dust` | number |  | 먼지·모래 짙기, 0~1 |
+| `enabled` | boolean |  | 날씨 켜기 (구름·안개·해 세기에 들어간다) |
+| `fog` | number |  | 안개 짙기, 0~1 |
+| `gust` | number |  | 돌풍 세기 (바람 대비), 0~1 |
+| `humidity` | number |  | 습도, 0~1 |
+| `lightning_rate` | number |  | 번개 (1분에 몇 번), 0~120 |
+| `precip_kind` | `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 (비, 진눈깨비, 눈) |
+| `precipitation` | number |  | 비·눈 세기, 0~1 |
+| `puddles` | number |  | 웅덩이 물 높이 (비가 오면 쌓인다), 0~1 |
+| `seconds` | number |  | 바뀌는 데 걸리는 시간(초), 0~3600, 기본 0 |
+| `seed` | integer |  | 씨앗 (돌풍 잡음), 0~4294967295 |
+| `snow_cover` | number |  | 눈 덮임 (영하에 눈이 오면 쌓인다), 0~1 |
+| `temperature` | number |  | 기온(°C), -60~60 |
+| `wetness` | number |  | 땅 젖음 (비가 오면 쌓인다), 0~1 |
+| `wind_direction` | number |  | 바람이 불어 가는 쪽(도), -360~360 |
+| `wind_speed` | number |  | 바람 세기(m/s), 0~100 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `accumulation` | object |  |
+| `at_view` | object |  |
+| `changing` | boolean | 날씨가 바뀌는 중 |
+| `current` | object |  |
+| `enabled` | boolean | 날씨가 그리기에 들어가는가 |
+| `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
+| `progress` | number |  |
+| `seconds_left` | number |  |
+| `seed` | number |  |
+| `state` | object |  |
+| `zones` | object[] |  |
+
+## wind
+
+### `wind.get` — 바람 읽기
+
+MCP 도구 `wind_get` · 읽기만
+
+바람 방향·세기·돌풍을 읽는다 (날씨의 바람 값)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `at_view` | object | 카메라 자리 (날씨 구역을 섞은 값) |
+| `direction` | number | 바람이 불어 가는 쪽 (엔진 방위, 도) |
+| `enabled` | boolean | 날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다) |
+| `gust` | number | 돌풍 세기 0..1 |
+| `speed` | number | m/s |
+
+### `wind.sample` — 바람 재기
+
+MCP 도구 `wind_sample` · 읽기만
+
+한 점의 바람 속도(m/s, x·y·z)를 읽는다. 돌풍 잡음까지 넣은 값으로, 그리기(풀·입자)가 쓰는 식과 같다. time을 안 주면 지금 시각
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `position` | number[] | 예 | 자리 (에디터 좌표, m), 3개 |
+| `time` | number |  | 시각(초) |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `direction` | number | 수평 방향 (엔진 방위, 도) |
+| `speed` | number | m/s |
+| `velocity` | number[] | m/s (x, y, z) |
+
+### `wind.set` — 바람 바꾸기
+
+MCP 도구 `wind_set`
+
+바람을 바꾼다 (준 칸만): 불어 가는 쪽(엔진 방위, 도), 세기(m/s), 돌풍 세기. 풀·나무·천·입자·비·구름이 같은 바람을 읽는다. seconds에 걸쳐 바뀐다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `direction` | number |  | 불어 가는 쪽(도), -360~360 |
+| `gust` | number |  | 돌풍 세기 (바람 대비), 0~1 |
+| `seconds` | number |  | 바뀌는 데 걸리는 시간(초), 0~3600, 기본 0 |
+| `speed` | number |  | 세기(m/s), 0~100 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `at_view` | object | 카메라 자리 (날씨 구역을 섞은 값) |
+| `direction` | number | 바람이 불어 가는 쪽 (엔진 방위, 도) |
+| `enabled` | boolean | 날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다) |
+| `gust` | number | 돌풍 세기 0..1 |
+| `speed` | number | m/s |
 
 ## world
 

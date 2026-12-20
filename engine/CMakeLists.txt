@@ -35,7 +35,8 @@ add_library(prism_gfx STATIC
   src/gfx/render_settings.cpp
   src/gfx/culling.cpp
   src/gfx/probes.cpp
-  src/gfx/raytrace.cpp)
+  src/gfx/raytrace.cpp
+  src/gfx/environment.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_gfx PRIVATE prism_warnings)
 
@@ -78,6 +79,7 @@ add_library(prism_editor STATIC
   src/editor/decal.cpp
   src/editor/lights.cpp
   src/editor/post_volumes.cpp
+  src/editor/weather_zones.cpp
   src/editor/probe_volumes.cpp src/editor/physics.cpp
   src/editor/colliders.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
   src/editor/editor_light_commands.cpp
@@ -105,6 +107,7 @@ add_library(prism_editor STATIC
   src/editor/world.cpp
   src/editor/simplify.cpp
   src/editor/editor_render_commands.cpp
+  src/editor/editor_environment_commands.cpp
   src/editor/editor_material_commands.cpp
   src/editor/editor_texlib_commands.cpp
   src/editor/texlib.cpp
@@ -187,6 +190,7 @@ add_library(prism_ui STATIC
   src/ui/editor_ui_perf.cpp
   src/ui/editor_ui_world.cpp
   src/ui/editor_ui_render.cpp
+  src/ui/editor_ui_environment.cpp
   src/ui/editor_ui_city.cpp
   src/ui/viewport.cpp
   src/ui/viewport_elements.cpp

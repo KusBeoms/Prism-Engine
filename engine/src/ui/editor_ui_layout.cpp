@@ -48,6 +48,7 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"후처리 구역 만들기", "Add post volume"},
       {"프로브 GI", "Probe GI"},
       {"프로브 볼륨", "Probe volume"},
+      {"날씨 구역", "Weather zone"},
       {"프로브", "probes"},
       {"굽는 중", "Baking"},
       {"구움", "Baked"},

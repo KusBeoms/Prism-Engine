@@ -180,6 +180,7 @@ void EditorUi::draw_render() {
     a.set("reset", true);
     run("render.settings", a);
   }
+  draw_environment();
 }
 
 }  // namespace prism::ui

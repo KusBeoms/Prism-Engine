@@ -1,4 +1,4 @@
-// 3단계 기능 창: 광원·그리기, 물리, 애니메이션, 소리, 길 찾기, 도시·지형, 월드 셀, 성능, 셰이더·재질, 플러그인, 레이어, MCP.
+// 3단계 기능 창: 광원·그리기, 환경·날씨, 물리, 애니메이션, 소리, 길 찾기, 도시·지형, 월드 셀, 성능, 셰이더·재질, 플러그인, 레이어, MCP.
 // 창마다 그 기능의 엔진 명령 묶음(이름 앞부분)을 보여 준다.
 // - 위: 상태 명령(읽기만)을 변경 토픽이 올 때마다 다시 불러 값을 보인다
 // - 아래: 그 묶음의 명령. 누르면 그 명령 스키마로 만든 칸(MCP 도구 입력과 같은 스키마)과 실행 단추가 열린다
@@ -49,6 +49,7 @@ export function mcpPendingBox(ctx: PanelContext, refresh: () => void): HTMLEleme
 
 export const FEATURES: FeatureDef[] = [
   {id: 'f-light', title: '광원·그리기', prefixes: ['light.', 'render.', 'probe.', 'post.'], status: ['render.mode', 'light.list', 'render.info', 'probe.info']},
+  {id: 'f-env', title: '환경·날씨', prefixes: ['time.', 'weather.', 'wind.', 'environment.'], status: ['time.get', 'weather.get', 'wind.get']},
   {id: 'f-physics', title: '물리', prefixes: ['physics.', 'play.'], status: ['physics.info', 'play.state']},
   {id: 'f-anim', title: '애니메이션', prefixes: ['anim.'], status: ['anim.info']},
   {id: 'f-audio', title: '소리', prefixes: ['audio.'], status: ['audio.info', 'audio.contact.info', 'audio.env.info', 'audio.ambience.info']},
