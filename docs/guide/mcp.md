@@ -9,6 +9,7 @@ C++ 판 화면 없는 MCP 서버(`prism_mcp`)는 [빌드하고 실행하기](bui
 
 새 에디터(Electron, `editor-app/`)에 붙이기: 에이전트 설정을 `claude mcp add prism -- node /경로/mcp/server.mjs --token-file ~/.prism/mcp-token`으로 하고 에디터를 켜면,
 에디터가 같은 토큰 파일을 읽어 붙는다(툴바에 "MCP 연결됨"). 도구는 C++ 엔진 명령 그대로이고 사람과 같은 되돌리기 기록에 쌓인다. 툴바의 "읽기만"을 누르면 바꾸는 도구가 막힌다.
+브라우저 판 에디터(`npm run serve:web` 또는 `dist/web`을 올린 곳)는 주소 끝에 `?mcpToken=<토큰>&mcpPort=7357`을 붙여 연다. 서버는 localhost 주소의 페이지만 받는다.
 
 서버는 127.0.0.1에서만 열고, 토큰과 Origin(localhost, 새 에디터의 `prism://app`)을 확인한다. 도구는 엔진 명령 그대로이고, 상태를 바꾼 도구는 `history_undo`로 되돌린다.
 
@@ -28,6 +29,9 @@ C++ 판 화면 없는 MCP 서버(`prism_mcp`)는 [빌드하고 실행하기](bui
 `node tools/check-ui-coverage.mjs`(CI의 check)는 상태를 바꾸는 명령마다 ImGui 에디터(메뉴·패널·3D 뷰 도구·오른쪽 클릭·단축키)와 Electron 에디터(기능 창·패널·오른쪽 클릭)에 사람이 부를 자리가 있는지, 읽는 이름의 명령에 `x-readonly`가 있는지 본다. 일부러 사람 화면을 두지 않는 명령은 스키마에 `"x-ui": "none"`과 까닭 `"x-ui-why"`를 단다. `--list`는 명령마다 어느 에디터에 자리가 있는지 찍는다.
 
 ## 도구 목록
+
+에디터(Electron·브라우저 판)와 `prism_mcp`가 내놓는 도구는 C++ 엔진 명령이다. 전체 목록과 입력·결과 형식은 [명령 문서](../api/commands.md)에 있고(도구 이름은 명령 이름의 점을 `_`로 바꾼 것, 사람만 부르는 `x-human-only` 명령은 도구가 아니다), 명령 정의에서 `node tools/gen-api.mjs`로 만든다.
+아래 표는 멈춘 TS 판(`?editor=1`로 여는 게임 페이지)의 도구다.
 
 | 플러그인 | 도구 |
 |---|---|

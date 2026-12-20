@@ -84,10 +84,22 @@ jobs:
           PRISM_ENGINE_DIR: ${{ github.workspace }}/build/web/engine/apps/viewer
           PRISM_SHOT_DIR: ${{ github.workspace }}/build/web
         run: xvfb-run -a -s '-screen 0 1920x1080x24' npx playwright test
+      - name: 에디터 앱 (브라우저 판, Chromium WebGPU) — 같은 검사 묶음
+        working-directory: editor-app
+        env:
+          PRISM_E2E_TARGET: browser
+          PRISM_ENGINE_DIR: ${{ github.workspace }}/build/web/engine/apps/viewer
+          PRISM_SHOT_DIR: ${{ github.workspace }}/build/web/browser
+        run: |
+          npx playwright install chromium
+          npm run build:web
+          xvfb-run -a -s '-screen 0 1920x1080x24' npx playwright test
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: web-images
-          path: build/web/*.png
+          path: |
+            build/web/*.png
+            build/web/browser/*.png
           if-no-files-found: ignore
           retention-days: 14

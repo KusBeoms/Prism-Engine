@@ -1,4 +1,4 @@
-// 2단계 나머지: 만들기 메뉴, 명령 찾기(Ctrl+K, 입력 칸이 있는 명령), 엔진 키맵 단축키(Ctrl+D), 창 메뉴로 닫은 창 다시 열기,
+// 2단계 나머지: 만들기 메뉴, 도움말 메뉴, 명령 찾기(Ctrl+K, 입력 칸이 있는 명령), 엔진 키맵 단축키(Ctrl+D), 창 메뉴로 닫은 창 다시 열기,
 // 에셋 브라우저(프리팹 타일, 두 번 눌러 놓기, 폴더로 옮기기, 재질을 아웃라이너 줄에 놓아 입히기).
 import {test, expect, type Page} from '@playwright/test';
 import {call, launch, newUserData, shot} from './helpers.js';
@@ -41,6 +41,11 @@ test('메뉴·명령 찾기·단축키·에셋 브라우저', async () => {
   await expect(page.locator('.dv-tab', {hasText: '인스펙터'})).toHaveCount(0);
   await menu(page, '창', '인스펙터');
   await expect(page.locator('.dv-tab', {hasText: '인스펙터'})).toBeVisible();
+
+  // 도움말 메뉴: 에디터 도움말 창이 뜨고 두 판(Electron·브라우저)과 디버그 화면을 설명한다
+  await menu(page, '도움말', '에디터 도움말');
+  await expect(page.locator('.pr-help-panel')).toContainText('브라우저 판');
+  await expect(page.locator('.pr-help-panel')).toContainText('--edit-panels');
 
   // 에셋: 상자로 프리팹을 만들면 타일이 생기고, 두 번 누르면 씬에 하나 더 놓인다
   await call(page, 'scene.create', {name: '에셋 상자', shape: 'box'});

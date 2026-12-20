@@ -8,10 +8,13 @@
   "main": "dist/main/main.cjs",
   "scripts": {
     "build": "node build.mjs",
+    "build:web": "node build.mjs --web",
     "start": "node build.mjs && electron .",
+    "serve:web": "node build.mjs && node dist/main/serve-web.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:web": "PRISM_E2E_TARGET=browser playwright test",
     "check": "npm run typecheck && npm test"
   },
   "devDependencies": {

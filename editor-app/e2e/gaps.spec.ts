@@ -2,11 +2,14 @@
 // 사람 확인 모드에서 MCP 창의 승인 단추로 AI 요청이 적용되고, 아웃라이너 오른쪽 클릭 메뉴가 3D 뷰와 같은 명령을 부른다.
 import {test, expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
-import {mkdtempSync, readFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 import {createInterface} from 'node:readline';
 import {call, launch, newUserData, root, shot, stubDialogs, treeNames} from './helpers.js';
+
+// 브라우저 판은 저장이 내려받기라 파일이 조금 늦게 생긴다: 없으면 빈 글로 보고 기다린다
+const fileText = (p: string) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
 
 test('AI 저장은 디스크 파일에 남고, 승인 단추와 오른쪽 클릭 메뉴가 같은 명령을 부른다', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'prism-gaps-'));
@@ -38,11 +41,11 @@ test('AI 저장은 디스크 파일에 남고, 승인 단추와 오른쪽 클릭
     // 사람이 다른 이름으로 저장 → AI가 고치고 file_save → 디스크 파일에 AI가 만든 노드가 있다
     await stubDialogs(app, null, scenePath);
     await page.evaluate(() => (globalThis as any).prismEditor.run('file.saveAs'));
-    await expect.poll(() => readFileSync(scenePath, 'utf8').length).toBeGreaterThan(0);
+    await expect.poll(() => fileText(scenePath).length).toBeGreaterThan(0);
     expect((await tool('scene_create', {name: 'AI가 저장한 상자', shape: 'box'})).isError ?? false).toBe(false);
     const saved = await tool('file_save');
     expect(saved.isError ?? false).toBe(false);
-    expect(readFileSync(scenePath, 'utf8')).toContain('AI가 저장한 상자');
+    await expect.poll(() => fileText(scenePath)).toContain('AI가 저장한 상자');
     // 디스크 경로를 주는 file 도구는 까닭과 함께 막힌다
     const blocked = await tool('file_open', {path: scenePath});
     expect(blocked.isError).toBe(true);

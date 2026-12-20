@@ -35,8 +35,18 @@ cmake --build build/web   # 다른 글꼴은 -DPRISM_WEB_FONT=<.ttf 경로>. 없
 python3 -m http.server 8080 --directory build/web/engine/apps/viewer
 ```
 
-크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시와 에디터 화면을 그린다.
-웹에서는 아직 한글 입력기(조합)로 칸에 글자를 칠 수 없다(영문·숫자는 된다). 창 판은 된다.
+크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시와 성능·알림 디버그 화면을 그린다.
+주소 끝에 `?edit-panels`를 붙이면 예전 ImGui 편집 패널이 뜬다(한글 입력기 조합은 안 된다).
+
+에디터 브라우저 판(편집은 여기서):
+
+```sh
+cd editor-app && npm install
+npm run build:web     # dist/web = 에디터 페이지 + engine/에 위 웹 빌드의 prism_viewer.js·.wasm (아무 정적 서버로 올린다)
+npm run serve:web     # 시험: http://127.0.0.1:8040/ (엔진 폴더는 인자나 PRISM_ENGINE_DIR)
+```
+
+Electron 창과 같은 코드라 창·명령·되돌리기·MCP가 같다. 파일 열기는 파일 고르기(씬과 에셋 파일을 함께), 저장은 내려받기이고, 배치는 브라우저에 남는다.
 페이지의 `window.prismModule`이 C++ 명령 API를 내보내고, `editor/native-bridge.ts`의 `registerNativeCommands`가 그 명령(`viewer.camera.get/set/reset`, `viewer.stats`)을 에디터 명령 등록부와 MCP 도구에 올린다.
 
 ## C++ MCP 서버 (`prism_mcp`)

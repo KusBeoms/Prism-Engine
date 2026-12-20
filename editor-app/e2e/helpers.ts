@@ -1,30 +1,79 @@
 // 창 검사 공용: 에디터 띄우기, 명령 부르기, 대화 상자 바꾸기, 화면 사진
-import {_electron as electron, type ElectronApplication, type Page} from '@playwright/test';
+// 같은 검사 묶음을 두 화면에서 돈다: PRISM_E2E_TARGET=electron(기본, Electron 창) 또는 browser(브라우저 판, Chromium WebGPU).
+// 브라우저 판에서는 파일 열기 = 파일 고르기, 저장 = 내려받기라서 stubDialogs가 그 둘을 디스크 경로로 잇는다.
+import {_electron as electron, chromium, type BrowserContext, type Download, type ElectronApplication, type FileChooser, type Page} from '@playwright/test';
 import {mkdirSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {defaultTokenFile, readOrCreateToken} from '../src/main/mcp-token.js';
+import {startWebServer, type WebServer} from '../src/main/web-server.js';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const engineDir = process.env.PRISM_ENGINE_DIR ?? path.resolve(root, '..', 'build', 'web', 'engine', 'apps', 'viewer');
 const shotDir = process.env.PRISM_SHOT_DIR;
+export const target: 'electron' | 'browser' = process.env.PRISM_E2E_TARGET === 'browser' ? 'browser' : 'electron';
+export const isBrowser = target === 'browser';
 
 export const newUserData = () => mkdtempSync(path.join(tmpdir(), 'prism-editor-'));
 
-export async function launch(userData: string): Promise<{app: ElectronApplication; page: Page}> {
-  const args = [path.join(root, 'dist', 'main', 'main.cjs')];
-  if (process.getuid?.() === 0) args.unshift('--no-sandbox');
-  const app = await electron.launch({
-    args, cwd: root,
-    env: {...process.env, PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
-      PRISM_MCP_TOKEN_FILE: process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'),
-      PRISM_WEBGPU_SWIFTSHADER: process.env.PRISM_WEBGPU_SWIFTSHADER ?? '1'},
-  });
-  const page = await app.firstWindow();
+/** 띄운 에디터 하나. electron은 Electron 판에서만 있다 */
+export interface Session {
+  page: Page;
+  electron?: ElectronApplication;
+  close(): Promise<void>;
+  /** 브라우저 판: 지금 잇는 파일 고르기·내려받기 처리 */
+  files?: {open: string | null; save: string | null};
+}
+
+let server: WebServer | null = null;
+// 브라우저 판 WebGPU: 소프트웨어(SwiftShader) Vulkan으로 돈다(engine/tests/web/run_viewer_check.mjs와 같은 깃발)
+const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
+  '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--disable-vulkan-surface'];
+
+async function launchBrowser(userData: string): Promise<{ctx: BrowserContext; page: Page}> {
+  server ??= await startWebServer(path.join(root, 'dist', 'app'), engineDir);
+  const port = Number(process.env.PRISM_MCP_PORT) || 7357;
+  const token = readOrCreateToken(process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'));
+  // 배치는 localStorage에 남으므로 userData 폴더를 브라우저 프로필로 써서 다시 켜도 남게 한다
+  const ctx = await chromium.launchPersistentContext(userData, {channel: 'chromium', args: WEBGPU_ARGS,
+    viewport: {width: 1600, height: 900}, acceptDownloads: true});
+  const page = ctx.pages()[0] ?? await ctx.newPage();
+  await page.goto(`${server.url}index.html?mcpToken=${encodeURIComponent(token)}&mcpPort=${port}`);
+  return {ctx, page};
+}
+
+export async function launch(userData: string): Promise<{app: Session; page: Page}> {
+  let session: Session;
+  if (isBrowser) {
+    const {ctx, page} = await launchBrowser(userData);
+    session = {page, close: () => ctx.close(), files: {open: null, save: null}};
+    page.on('filechooser', (fc: FileChooser) => {if (session.files!.open) void fc.setFiles(session.files!.open);});
+    page.on('download', async (d: Download) => {
+      const to = session.files!.save ?? session.files!.open;
+      if (!to) return;
+      // 씬 파일은 고른 경로로, 에셋은 그 옆 <이름>.assets/ 폴더로
+      const name = d.suggestedFilename();
+      const out = name.endsWith('.pscene') ? to : path.join(path.dirname(to), `${path.basename(to, '.pscene')}.assets`, name);
+      mkdirSync(path.dirname(out), {recursive: true});
+      await d.saveAs(out);
+    });
+  } else {
+    const args = [path.join(root, 'dist', 'main', 'main.cjs')];
+    if (process.getuid?.() === 0) args.unshift('--no-sandbox');
+    const app = await electron.launch({
+      args, cwd: root,
+      env: {...process.env, PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
+        PRISM_MCP_TOKEN_FILE: process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'),
+        PRISM_WEBGPU_SWIFTSHADER: process.env.PRISM_WEBGPU_SWIFTSHADER ?? '1'},
+    });
+    session = {page: await app.firstWindow(), electron: app, close: () => app.close()};
+  }
+  const page = session.page;
   page.on('console', (m) => {if (!m.text().startsWith('[engine]')) console.log(`[page] ${m.text()}`);});
   page.on('pageerror', (e) => console.log(`[page error] ${e.message}`));
   await page.waitForFunction(() => (globalThis as any).prismEditor?.lastStamp?.() != null, null, {timeout: 120_000});
-  return {app, page};
+  return {app: session, page};
 }
 
 export const call = (page: Page, name: string, args: unknown = {}) =>
@@ -38,8 +87,13 @@ export async function treeNames(page: Page): Promise<string[]> {
   return out;
 }
 
-export async function stubDialogs(app: ElectronApplication, open: string | null, save: string | null) {
-  await app.evaluate(({dialog}, [o, s]) => {
+/** 열기·저장 대화 상자가 고를 경로. 브라우저 판은 파일 고르기와 내려받기를 그 경로로 잇는다 */
+export async function stubDialogs(app: Session, open: string | null, save: string | null) {
+  if (!app.electron) {
+    app.files = {open, save};
+    return;
+  }
+  await app.electron.evaluate(({dialog}, [o, s]) => {
     dialog.showOpenDialog = (async () => ({canceled: !o, filePaths: o ? [o] : []})) as any;
     dialog.showSaveDialog = (async () => ({canceled: !s, filePath: s ?? undefined})) as any;
   }, [open, save] as const);

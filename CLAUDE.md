@@ -35,18 +35,20 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 - 에디터 UI(사람)와 MCP 도구(AI 에이전트)는 같은 명령을 부른다. 에디터나 MCP 쪽에 엔진 로직을 따로 쓰지 않는다.
 - 에디터의 속성 입력 칸과 MCP 도구의 입력 스키마는 같은 명령 스키마에서 만든다.
 - 되돌리기·다시 하기 기록은 하나이고, 에디터와 MCP가 같이 쓴다.
-- MCP 도구 이름과 스키마는 웹 판과 네이티브 판이 같다. 웹에서는 지금의 TS 에디터·MCP 다리가 WASM이 내보낸 `prism_command_call(name, json)`을 부르고, 네이티브는 stdio MCP 서버가 같은 함수를 부른다.
+- MCP 도구 이름과 스키마는 웹 판과 네이티브 판이 같다. 에디터(Electron 창과 그 브라우저 판)는 `mcp/server.mjs` 웹소켓 다리로 엔진의 `prism_command_call(name, json)`을 부르고, 창 없는 네이티브는 stdio MCP 서버(`prism_mcp`)가 같은 함수를 부른다.
 
-### 에디터를 옮기는 동안 어느 화면을 고치나
+### 에디터는 어느 화면인가
 
-에디터는 C++ Dear ImGui 판(`engine/src/ui/`, `prism_viewer`)에서 Electron 판(`editor-app/`)으로 옮기는 중이다.
+이 문서에서 "에디터"는 Electron 창(`editor-app/`)이다. 같은 코드를 브라우저 판으로도 낸다(`npm run build:web`, 파일은 고르기·내려받기).
+C++ Dear ImGui 화면(`engine/src/ui/`, `prism_viewer`)은 성능·알림 같은 런타임 디버그 화면으로 줄였다. 예전 편집 패널은 `prism_viewer --edit-panels`로만 켠다.
 
 | 바꾸는 것 | 고칠 곳 |
 |---|---|
-| 새 창(패널)이나 새 기능의 창 | `editor-app/`에만 더한다. 그 기능이 Electron 판에 아직 창이 없으면 ImGui 판에도 둔다 |
-| 이미 ImGui 판에만 있는 창의 고장 | ImGui 판을 고친다 |
-| 3D 뷰 안 손잡이·오버레이 | 엔진(`engine/src/ui/viewport*.cpp`). 두 판이 같이 쓴다(`EditorUi::host_mode`) |
-| 명령·스키마 | 엔진. 두 판과 MCP가 같은 명령을 부른다 |
+| 새 창(패널)이나 새 기능의 창 | `editor-app/`. ImGui 쪽 자리는 스키마 `x-panel`로 저절로 생기는 플러그인 패널이면 된다(`tools/check-ui-coverage.mjs`) |
+| 예전 ImGui 편집 패널의 고장 | 같은 기능이 `editor-app/`에 있으면 그쪽을 고친다. ImGui에만 남은 창은 고장만 고친다 |
+| 3D 뷰 안 손잡이·오버레이 | 엔진(`engine/src/ui/viewport*.cpp`). 두 화면이 같이 쓴다(`EditorUi::host_mode`) |
+| 런타임 디버그 화면(성능·알림) | ImGui(`EditorUi::draw_debug`). 게임 빌드(`prism_app`)에는 들어가지 않는다 |
+| 명령·스키마 | 엔진. 에디터, 디버그 화면, MCP가 같은 명령을 부른다 |
 
 ### 기능을 추가하거나 바꿀 때 체크리스트
 
@@ -83,7 +85,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 | `engine/tests/` | C++ 테스트(ctest). GPU 테스트는 `gpu` 라벨을 단다 |
 | `shaders/` | 공용 WGSL 셰이더. 네이티브 빌드가 SPIR-V로 바꾼다. 네이티브 전용 패스(광선 질의, 메시 셰이더)만 GLSL 4.60을 쓴다 |
 | `cmake/` | `prism_add_plugin`, `prism_add_shaders` 같은 빌드 함수 |
-| `editor-app/` | 새 에디터(Electron, HTML·CSS·TS). Unity식 화면 구조, WASM 엔진을 3D 뷰에 띄움. 브라우저 판도 같은 코드 |
+| `editor-app/` | 에디터(Electron, HTML·CSS·TS). Unity식 화면 구조, WASM 엔진이나 네이티브 엔진 호스트를 3D 뷰에 띄움. 브라우저 판(`dist/web`)도 같은 코드 |
 | `docs/guide/` | 기술 문서(빌드, 에디터 쓰는 법, MCP, 렌더링, TS 판). 상위 README는 여기로 잇는다 |
 | `docs/media/` | README 그림·움직이는 그림(GIF·SVG). 파일 하나 수 MB 안 |
 | `docs/api/` | 게임 코드용 공개 API 문서. `README.md`는 손으로 쓰고, `commands.md`·`prism-api.json`은 `tools/gen-api.mjs`가 명령 정의에서 만든다 |
@@ -97,7 +99,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 - C++ 빌드에는 CMake 3.25 이상, Ninja, clang 18 이상(또는 gcc 13 이상), Vulkan 헤더, `naga`(cargo install naga-cli), `spirv-val`이 필요하다. GPU 테스트는 GPU가 없으면 lavapipe(Mesa 소프트웨어 Vulkan)로 돌고, Vulkan 장치가 아예 없으면 건너뛴다.
 - 웹 빌드는 Emscripten(emdawnwebgpu)으로 CI에서 하고, 헤드리스 Chrome의 WebGPU로 같은 그림 검사(삼각형, 장면)를 돈다. 새 검사 앱은 `prism_web_check_app`으로 만들고 `engine/tests/web/run_web_check.mjs`로 돌린다.
 - GPU 테스트는 Vulkan 검증 레이어 오류가 0개여야 통과한다.
-- 새 에디터: `cd editor-app && npm install && npm run check`. 창 검사는 웹 엔진 빌드 뒤 `npm run build && xvfb-run -a npx playwright test`.
+- 새 에디터: `cd editor-app && npm install && npm run check`. 창 검사는 웹 엔진 빌드 뒤 `npm run build && xvfb-run -a npx playwright test`. 같은 검사 묶음을 브라우저 판으로도 돈다: `PRISM_E2E_TARGET=browser xvfb-run -a npx playwright test`.
 - TS 판: `npm install` 후 `npm run check`(타입 검사, vitest, 플러그인 매니페스트 검사). TS 파일을 고쳤을 때만 필요하다.
 - 실제 GPU가 필요한 측정(프레임 시간, 스크린샷)은 CI에서 못 돈다. 못 잰 값은 PR에 "측정 안 함"으로 적는다.
 - MCP 도구 이름은 명령 이름의 점을 `_`로 바꾼 것이다(`scene.list` ⇄ `scene_list`). 명령 이름에는 `_`를 쓰지 않는다.

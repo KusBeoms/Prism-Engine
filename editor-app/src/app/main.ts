@@ -9,7 +9,7 @@ import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
 import {h} from './panels/common.js';
 import {cellMapPanel, perfGraphPanel, timelinePanel} from './panels/views.js';
-import {consolePanel, historyPanel, playPanel, scenePanel} from './panels/panels.js';
+import {consolePanel, historyPanel, playPanel, helpPanel, scenePanel} from './panels/panels.js';
 import {assetsPanel} from './panels/assets.js';
 import {inspectorPanel} from './panels/inspector.js';
 import {outlinerPanel} from './panels/outliner.js';
@@ -153,13 +153,18 @@ async function boot() {
             action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
         ] : []),
       ]},
+      {title: '도움말', items: [
+        {label: '에디터 도움말', action: showPanel('help', '도움말')},
+        {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
+        {label: '설정·단축키', action: showPanel('f-settings', FEATURES.find((f) => f.id === 'f-settings')?.title ?? '설정')},
+      ]},
     ]), workspaces, bar),
     dockRoot,
     status.el,
   );
   const dock = await createDock(dockRoot, [
     scenePanel(ctx, canvas, viewMessage), playPanel(), outlinerPanel(ctx), inspectorPanel(ctx),
-    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), timelinePanel(ctx), cellMapPanel(ctx), perfGraphPanel(ctx), uiBenchPanel(ctx),
+    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), timelinePanel(ctx), cellMapPanel(ctx), perfGraphPanel(ctx), uiBenchPanel(ctx), helpPanel(),
     ...FEATURES.map((f) => featurePanel(f, ctx)),
   ], platform);
   (workspaces as HTMLElement & {mark(): void}).mark();

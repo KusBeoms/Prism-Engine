@@ -899,6 +899,15 @@ void EditorUi::draw() {
     draw_confirm();
     return;
   }
+  if (debug_only) {
+    // 런타임 디버그 화면: 캔버스 전체가 3D 뷰이고, 성능·알림 창만 띄운다 (편집은 editor-app)
+    view_ = {vp->WorkPos.x, vp->WorkPos.y, std::max(1.0f, vp->WorkSize.x), std::max(1.0f, vp->WorkSize.y)};
+    view_hovered_ = view_.contains(io.MousePos.x, io.MousePos.y) && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow);
+    draw_view_overlay();
+    draw_debug();
+    draw_toasts();
+    return;
+  }
   draw_menu();
   const float top = vp->WorkPos.y;
   const float status_h = panel_shown("status") ? ImGui::GetFrameHeight() + 6.0f : 0.0f;
@@ -933,6 +942,28 @@ void EditorUi::draw() {
   draw_confirm();
   draw_recovery();
   draw_toasts();
+}
+
+void EditorUi::draw_debug() {
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float w = std::min(380.0f, vp->WorkSize.x * 0.4f);
+  ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x - w - 8, vp->WorkPos.y + 8}, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize({w, 300}, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowBgAlpha(0.85f);
+  if (ImGui::Begin(tr("성능 (디버그)"), nullptr, ImGuiWindowFlags_NoSavedSettings)) draw_perf();
+  ImGui::End();
+  ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x - w - 8, vp->WorkPos.y + 316}, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize({w, 200}, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowBgAlpha(0.85f);
+  if (ImGui::Begin(tr("알림 (디버그)"), nullptr, ImGuiWindowFlags_NoSavedSettings)) draw_log();
+  ImGui::End();
+  ImGui::SetNextWindowPos({vp->WorkPos.x + 8, vp->WorkPos.y + vp->WorkSize.y - 34});
+  ImGui::SetNextWindowBgAlpha(0.6f);
+  if (ImGui::Begin("##debug_hint", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                                ImGuiWindowFlags_NoNav))
+    ImGui::TextDisabled("%s", tr("디버그 화면. 편집은 Prism 에디터(editor-app), 예전 편집 화면은 --edit-panels"));
+  ImGui::End();
 }
 
 void EditorUi::draw_menu() {
