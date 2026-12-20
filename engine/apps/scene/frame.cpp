@@ -927,6 +927,18 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     block_.wet[2] = float(1.0 / std::max(0.2, s.puddle_size));
     block_.wet[3] = s.precip_kind == 2 ? 0.0f : float(s.rain);  // 눈은 물결이 없다
     write_wet_eye(block_, in.camera.eye, s);
+    // 눈 덮임·바람 (자연현상 6단계): 바람은 눈 자리의 날씨 바람 (돌풍 포함)
+    block_.snow[0] = float(s.snow_cover);
+    if (s.vegetation_wind) {
+      const std::array<double, 3> wv = gfx::wind_at(in.particles.weather, {in.camera.eye.x, in.camera.eye.y, in.camera.eye.z},
+                                                    in.particles.time, in.particles.wind_seed);
+      block_.wind[0] = float(wv[0]);
+      block_.wind[1] = float(wv[1]);
+      block_.wind[2] = float(wv[2]);
+    } else {
+      block_.wind[0] = block_.wind[1] = block_.wind[2] = 0;
+    }
+    block_.wind[3] = float(std::fmod(precip_time_, 1000.0));
     block_.refl1[0] = float(w);
     block_.refl1[1] = float(h);
     block_.refl1[2] = mirror >= 0 ? 1.0f : 0.0f;

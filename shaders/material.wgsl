@@ -18,7 +18,7 @@ struct Uniforms {
   params: vec4<f32>,     // x: 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), y: 1이면 정점색 대신 tint만
   sun_color: vec4<f32>,  // rgb: 해 복사 휘도(세기를 곱한 값), w: 환경광 세기
   material: vec4<f32>,   // x: 거칠기, y: 금속도, z: 비금속 반사율(0.5 → f0 0.04), w: 평면 반사 거울 번호 + 1 (0 아님)
-  emissive: vec4<f32>,   // rgb: 스스로 내는 빛(선형)
+  emissive: vec4<f32>,   // rgb: 스스로 내는 빛(선형), w: 바람에 흔들림 세기 (자연현상 6단계, 0 끔)
   maps: vec4<f32>,       // x: 바탕색 그림 쓰기(0/1), y: 법선 그림 쓰기(0/1), z: 법선 세기, w: 오려 내기 문턱(0 끔)
   uv: vec4<f32>,         // xy: 되풀이 배수, zw: 밀기
 }
@@ -56,7 +56,23 @@ struct VsOut {
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
   var out: VsOut;
-  let world = u.model * vec4<f32>(in.position, 1.0);
+  var world = u.model * vec4<f32>(in.position, 1.0);
+  // 바람에 흔들림 (자연현상 6단계, emissive.w = 세기): 모양 밑(로컬 y -0.5)은 붙어 있고 위로 갈수록 제곱으로 더 움직인다.
+  // 바람 쪽으로 밀리고, 자리마다 다른 때로 흔들린다 (돌풍처럼 두 진동수)
+  if (u.emissive.w > 0.0) {
+    let wv = frame.wind.xyz;
+    let speed = length(wv);
+    if (speed > 0.01) {
+      let h = clamp(in.position.y + 0.5, 0.0, 1.0);
+      let tall = length(u.model[1].xyz);
+      let piv = u.model[3].xyz + frame.wet2.xyz * vec3<f32>(1.0, 0.0, 1.0);
+      let ph = dot(piv, vec3<f32>(0.37, 0.0, 0.61));
+      let t = frame.wind.w;
+      let sway = 0.6 + 0.3 * sin(t * 1.7 + ph) + 0.15 * sin(t * 4.3 + ph * 2.1 + in.position.x * 3.0);
+      let amp = u.emissive.w * min(speed / 12.0, 1.5) * 0.08 * tall * h * h;
+      world = vec4<f32>(world.xyz + wv / speed * amp * sway, 1.0);
+    }
+  }
   out.position = u.view_proj * world;
   out.rel = world.xyz;
   out.normal = (u.model * vec4<f32>(in.normal, 0.0)).xyz;
@@ -171,7 +187,7 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
   let v = -in.rel / max(dist, 1e-6);
   let metallic = clamp(u.material.y, 0.0, 1.0);
   // 젖음·웅덩이 (5단계): 바탕색·거칠기·법선을 바꾼다
-  let ws = wet_surface(in.rel, n, albedo, clamp(u.material.x, MIN_ROUGHNESS, 1.0), metallic);
+  let ws = snow_surface(in.rel, n, wet_surface(in.rel, n, albedo, clamp(u.material.x, MIN_ROUGHNESS, 1.0), metallic));
   n = ws.n;
   let base = ws.base;
   let roughness = clamp(ws.rough, MIN_ROUGHNESS, 1.0);
@@ -259,6 +275,8 @@ struct Frame {
   refl3: vec4<f32>,  // x 화면 반사 잡음 씨앗 (프레임마다 바뀐다), yzw 0
   wet: vec4<f32>,    // 젖음 (자연현상 5단계): x 젖음, y 웅덩이 물 높이, z 1/웅덩이 크기, w 내리는 것 세기
   wet2: vec4<f32>,   // xz 눈 자리 (웅덩이 되풀이 길이로 접음), w 시각 (초)
+  snow: vec4<f32>,   // 눈 덮임 (자연현상 6단계): x 덮임 0..1
+  wind: vec4<f32>,   // xyz 땅 가까운 바람 (m/s), w 시각 (초, 흔들림)
 }
 // ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
 struct WetSurface {
@@ -326,6 +344,22 @@ fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, rough: f32, metal: f
     }
     w.n = normalize(nn);
   }
+  return w;
+}
+
+// ── 눈 덮임 (자연현상 6단계): 위를 보는 면부터 하얗고 거칠게. 가장자리는 잡음으로 들쭉날쭉 ──
+fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
+  var w = s;
+  let cover = frame.snow.x;
+  if (cover <= 0.0) { return w; }
+  let q = (p.xz + frame.wet2.xz) * 1.7;
+  let h = wet_noise(q) * 0.6 + wet_noise(q * 3.1 + vec2<f32>(9.0, 4.0)) * 0.4;
+  // 덮임이 클수록 비스듬한 면까지 덮는다
+  let slope = smoothstep(1.0 - cover * 0.9, 1.0 - cover * 0.9 + 0.25, n.y + (h - 0.5) * 0.3);
+  let m = slope * smoothstep(0.0, 0.15, cover);
+  w.base = mix(w.base, vec3<f32>(0.9, 0.92, 0.95), m);
+  w.rough = mix(w.rough, 0.7, m);
+  w.puddle = w.puddle * (1.0 - m);
   return w;
 }
 

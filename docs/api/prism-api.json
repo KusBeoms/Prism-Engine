@@ -8787,6 +8787,12 @@
             "title": "하늘 (간단, 물리 대기 산란, HDR 그림)",
             "type": "string"
           },
+          "snow_cover": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)",
+            "type": "number"
+          },
           "ssr": {
             "title": "화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)",
             "type": "boolean"
@@ -8867,6 +8873,10 @@
             ],
             "title": "톤매핑 방법",
             "type": "string"
+          },
+          "vegetation_wind": {
+            "title": "바람에 흔들림 (메시의 wind_sway)",
+            "type": "boolean"
           },
           "view": {
             "enum": [
