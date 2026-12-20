@@ -1,5 +1,5 @@
 // 소리 패널 (C5-1 343·344): 소리 놓기, 모두 재생·멈춤, 전체 크기, 씬 소리 목록(▶·■, 거리·크기),
-// 고른 소리의 값(소리 파일·크기·되풀이·거리·저절로 재생), 접촉 소리 설정, 고른 물체의 소리 재질.
+// 고른 소리의 값(소리 파일·크기·되풀이·거리·저절로 재생), 접촉 소리·공간 음향·비바람 소리 설정, 고른 물체의 소리 재질.
 // 범위 손잡이는 3D 뷰(viewport_audio.cpp).
 // 모든 동작은 scene.create·scene.set·selection.set·settings.set·audio.* 명령을 부른다 (MCP와 같은 길).
 #include <algorithm>
@@ -63,7 +63,7 @@ void EditorUi::draw_audio() {
   }
   ImGui::Separator();
 
-  // 소리 개편 2단계: 접촉 소리 (씬에 남고 되돌려진다). Electron 판은 소리 창이 스키마로 만든다
+  // 소리 개편 2·3단계: 접촉 소리·공간 음향 (씬에 남고 되돌려진다). Electron 판은 소리 창이 스키마로 만든다
   static Json presets;
   if (!presets.is_obj()) presets = run("audio.material.presets", Json::object());
   auto preset_combo = [&](const char* id, std::string& cur) {
@@ -114,6 +114,65 @@ void EditorUi::draw_audio() {
       t.set("kind", kKinds[kind]);
       run("audio.contact.test", t);
     }
+  }
+  if (ImGui::CollapsingHeader(tr("공간 음향"))) {
+    static Json env;
+    static double env_at = -1;
+    if (!env.is_obj() || ImGui::GetTime() - env_at > 0.25) {
+      env = run("audio.env.info", Json::object());
+      env_at = ImGui::GetTime();
+    }
+    const Json& st = env.is_obj() ? env["settings"] : Json();
+    Json a = Json::object();
+    struct Flag {
+      const char* key;
+      const char* title;
+    };
+    static const Flag kFlags[] = {{"reverb", "잔향"}, {"reflections", "초기 반사"}, {"occlusion", "벽 너머 막힘"}, {"doppler", "도플러"}, {"hrtf", "머리 전달"}};
+    for (size_t i = 0; i < std::size(kFlags); ++i) {
+      bool v = st.flag(kFlags[i].key, true);
+      if (i % 3) ImGui::SameLine();
+      if (ImGui::Checkbox(tr(kFlags[i].title), &v)) a.set(kFlags[i].key, v);
+    }
+    float rg = float(st.num("reverb_gain", 1));
+    ImGui::SetNextItemWidth(110);
+    ImGui::SliderFloat(tr("잔향 크기"), &rg, 0.0f, 2.0f, "%.2f");
+    if (ImGui::IsItemDeactivatedAfterEdit()) a.set("reverb_gain", double(rg));
+    if (a.size()) {
+      run("audio.env.set", a);
+      env_at = -1;
+    }
+    if (env.is_obj() && env["rt60"].is_arr() && env["rt60"].size() == 3)
+      ImGui::TextColored(kDim, "%s %.1f m · %s %.0f%% · RT60 %.2f / %.2f / %.2f s", tr("방"), env.num("room", 0), tr("막힘"),
+                         env.num("enclosure", 0) * 100.0, env["rt60"][0].as_num(), env["rt60"][1].as_num(), env["rt60"][2].as_num());
+  }
+  if (ImGui::CollapsingHeader(tr("비·바람 소리"))) {
+    const Json ai = run("audio.ambience.info", Json::object());
+    const Json& st = ai.is_obj() ? ai["settings"] : Json();
+    Json a = Json::object();
+    bool follow = st.flag("follow_weather", true);
+    if (ImGui::Checkbox(tr("날씨 따르기"), &follow)) a.set("follow_weather", follow);
+    if (ai.is_obj()) {
+      ImGui::SameLine();
+      ImGui::TextColored(kDim, "%s", ai.str("source", "") == "weather" ? tr("(날씨를 따르는 중)") : tr("(손으로 준 값)"));
+    }
+    struct Field {
+      const char* key;
+      const char* title;
+      float lo, hi;
+    };
+    static const Field kFields[] = {{"rain", "비", 0, 1}, {"snow", "눈", 0, 1}, {"wind", "바람 m/s", 0, 40},
+                                    {"gust", "돌풍", 0, 1}, {"thunder", "천둥 /분", 0, 20}, {"wet", "땅 젖음", 0, 1}, {"gain", "크기", 0, 2}};
+    for (const Field& fd : kFields) {
+      float v = float(st.num(fd.key, fd.key == std::string("gain") ? 1.0 : fd.key == std::string("gust") ? 0.3 : 0.0));
+      ImGui::SetNextItemWidth(150);
+      ImGui::SliderFloat((std::string(tr(fd.title)) + "##amb_" + fd.key).c_str(), &v, fd.lo, fd.hi, "%.2f");
+      if (ImGui::IsItemDeactivatedAfterEdit()) a.set(fd.key, double(v));
+    }
+    if (a.size()) run("audio.ambience.set", a);
+    if (ai.is_obj())
+      ImGui::TextColored(kDim, "%s %.0f%% · %s %.2f · %s %.1f m/s", tr("하늘"), ai.num("sky", 1) * 100.0, tr("비"), ai.num("rain", 0), tr("바람"),
+                         ai.num("wind", 0));
   }
   // 고른 물체의 재질 소리 값
   if (!ed_.selection().empty() && ImGui::CollapsingHeader(tr("고른 물체의 소리 재질"))) {

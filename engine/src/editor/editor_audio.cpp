@@ -3,6 +3,7 @@
 //  - audio.play·audio.stop: 에디터 안에서 듣기 (기록에 남지 않는다). 플레이를 시작하면 autoplay 소리가 저절로 돈다.
 //  - audio.info: 소리 노드마다 재생 중인지, 지금 듣는 자리에서 크기·좌우·거리. audio.clip.check: 파일을 읽어 본다.
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <cmath>
 #include <map>
@@ -37,12 +38,106 @@ double r3(double v) { return std::round(v * 1000.0) / 1000.0; }
 
 static audio::ContactSettings contact_settings_of(const Json& audio_json);
 
+static audio::SpaceSettings space_settings_of(const Json& audio_json) {
+  audio::SpaceSettings s;
+  const Json& j = audio_json["space"];
+  if (!j.is_obj()) return s;
+  s.reverb = j.flag("reverb", s.reverb);
+  s.reflections = j.flag("reflections", s.reflections);
+  s.occlusion = j.flag("occlusion", s.occlusion);
+  s.doppler = j.flag("doppler", s.doppler);
+  s.hrtf = j.flag("hrtf", s.hrtf);
+  s.reverb_gain = std::clamp(j.num("reverb_gain", s.reverb_gain), 0.0, 4.0);
+  s.speed_of_sound = std::clamp(j.num("speed_of_sound", s.speed_of_sound), 50.0, 2000.0);
+  return s;
+}
+
+struct AmbienceSettings {
+  bool follow_weather = true;
+  audio::WeatherSound manual;
+  float gain = 1;
+};
+static AmbienceSettings ambience_settings_of(const Json& audio_json) {
+  AmbienceSettings s;
+  const Json& j = audio_json["ambience"];
+  if (!j.is_obj()) return s;
+  s.follow_weather = j.flag("follow_weather", s.follow_weather);
+  s.manual.rain = float(std::clamp(j.num("rain", 0), 0.0, 1.0));
+  s.manual.snow = float(std::clamp(j.num("snow", 0), 0.0, 1.0));
+  s.manual.wind = float(std::clamp(j.num("wind", 0), 0.0, 60.0));
+  s.manual.gust = float(std::clamp(j.num("gust", 0.3), 0.0, 1.0));
+  s.manual.thunder = float(std::clamp(j.num("thunder", 0), 0.0, 60.0));
+  s.manual.wet = float(std::clamp(j.num("wet", 0), 0.0, 1.0));
+  s.gain = float(std::clamp(j.num("gain", 1), 0.0, 4.0));
+  return s;
+}
+
+static double seconds_now() {
+  return double(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()) * 1e-6;
+}
+
 void Editor::audio_tick() {
-  audio_->set_contact_settings(contact_settings_of(scene().audio()));
+  // 씬 소리 설정은 씬이 바뀌었을 때만 다시 읽는다 (매 프레임 JSON·문자열 조회 없음)
+  if (audio_cfg_scene_ != active_scene() || audio_cfg_rev_ != scene().revision()) {
+    const Json& au = scene().audio();
+    audio_cfg_scene_ = active_scene();
+    audio_cfg_rev_ = scene().revision();
+    audio_->set_contact_settings(contact_settings_of(au));
+    audio_->set_space_settings(space_settings_of(au));
+    const AmbienceSettings as = ambience_settings_of(au);
+    amb_manual_ = as.manual;
+    amb_follow_ = as.follow_weather;
+    amb_gain_ = as.gain;
+    const std::string ground = contact_settings_of(au).ground;
+    amb_hardness_ = float(acoustics::preset_values(ground).hardness);
+    amb_water_ = ground == "water";
+  }
   audio::Listener l;
   l.pos = view_eye;
   l.right = xf::length(view_right) > 1e-9 ? view_right * (1.0 / xf::length(view_right)) : DVec3{1, 0, 0};
+  l.forward = xf::length(view_forward) > 1e-9 ? view_forward * (1.0 / xf::length(view_forward)) : DVec3{0, 0, -1};
   audio_->update(scene(), l);
+  audio_space_tick(false);
+  // 비·바람 바탕 소리: 날씨(있으면)나 손으로 준 값, 하늘이 열린 몫·지붕은 공간 살피기에서
+  const audio::Environment env = audio_->environment();
+  audio::Ambience a;
+  a.w = amb_follow_ && weather_sound_set_ ? weather_sound_ : amb_manual_;
+  a.gain = amb_gain_;
+  a.sky = env.sky;
+  a.roof = env.roof;
+  a.hardness = amb_hardness_;
+  a.water = amb_water_;
+  audio_->set_ambience(a);
+}
+
+void Editor::audio_space_tick(bool force) {
+  const double now = seconds_now();
+  const std::string ground = contact_settings_of(scene().audio()).ground;
+  const city::CityModel& cm = city_model(active_scene());
+  const bool changed = !space_built_ || space_scene_ != active_scene() || space_scene_rev_ != scene().revision() ||
+                       space_mat_rev_ != material_store().revision() || space_city_rev_ != cm.revision() || space_ground_ != ground;
+  bool rebuilt = false;
+  if (changed && (force || !space_built_ || now - space_built_at_ > 0.5)) {
+    std::function<double(double, double)> g;
+    if (ground_height) g = [this](double x, double z) { return ground_height(x, z, 1e9); };
+    space_->rebuild(scene(), cm.ok() ? cm.building_boxes() : std::vector<city::BuildingBox>{}, std::move(g), ground);
+    space_built_ = true;
+    space_built_at_ = now;
+    space_scene_ = active_scene();
+    space_scene_rev_ = scene().revision();
+    space_mat_rev_ = material_store().revision();
+    space_city_rev_ = cm.revision();
+    space_ground_ = ground;
+    rebuilt = true;
+  }
+  if (!(force || rebuilt || now - space_probed_at_ >= 0.1 || xf::length(view_eye - space_probed_eye_) > 1.0)) return;
+  space_probed_at_ = now;
+  space_probed_eye_ = view_eye;
+  const audio::SpaceSettings ss = audio_->space_settings();
+  audio_->set_environment(space_->probe(view_eye));
+  if (!ss.occlusion) return;
+  for (const audio::VoiceInfo& v : audio_->voices())
+    if (scene().get(v.id)) audio_->set_occlusion(v.id, space_->occlusion(node_world(scene(), v.id).t, view_eye));
 }
 
 namespace {
@@ -80,8 +175,13 @@ void Editor::play_contact_sounds() {
   PlayData& pd = *play_data_;
   Scene* sc = scene(play_info_.scene);
   if (!sc) return;
-  const audio::ContactSettings cs = contact_settings_of(sc->audio());
-  audio_->set_contact_settings(cs);
+  // 설정은 플레이 씬이 바뀌었을 때만 다시 읽는다 (물리 걸음마다 JSON을 읽지 않는다)
+  if (pd.contact_cfg_rev != sc->revision()) {
+    pd.contact_cfg = contact_settings_of(sc->audio());
+    pd.contact_cfg_rev = sc->revision();
+    audio_->set_contact_settings(pd.contact_cfg);
+  }
+  const audio::ContactSettings& cs = pd.contact_cfg;
   if (!cs.enabled) return;
   phys::World& w = pd.world;
   // 몸체마다 소리 재질 (월드를 다시 만들었거나 재질이 바뀌었을 때만)
@@ -130,6 +230,8 @@ void Editor::play_contact_sounds() {
   }
   const double now = play_info_.time;
   const DVec3 ear = view_eye;
+  if (!space_built_) audio_space_tick(true);
+  const bool occl = audio_->space_settings().occlusion;
   auto fill_surface = [](audio::Surface& s, const PlayData::BodySound& bs, audio::ContactKind kind) {
     s.modes = bs.modes;
     s.hardness = bs.values.hardness;
@@ -152,6 +254,10 @@ void Editor::play_contact_sounds() {
     audio::ContactEvent e;
     e.key = g.key;
     e.pos = p;
+    if (occl) {
+      const audio::Bands3 o = space_->occlusion(p, ear);
+      e.occlusion = {o[0], o[1], o[2]};
+    }
     // 부딪힘: 새로 닿았거나 세게 다가왔을 때. 같은 쌍은 50 ms에 한 번
     const bool hit = g.approach > 0.3 && g.impulse >= cs.min_impulse && (!was_touching || g.approach > 1.0);
     if (hit) {
@@ -198,6 +304,36 @@ void Editor::play_contact_sounds() {
     } else {
       ++it;
     }
+}
+
+// 바탕 소리 상태 (audio.ambience.set·info가 돌려준다)
+static Json ambience_json(Editor& E) {
+  const audio::Ambience a = E.audio().ambience();
+  const AmbienceSettings s = ambience_settings_of(E.scene().audio());
+  Json r = Json::object();
+  r.set("source", s.follow_weather && E.weather_sound_active() ? "weather" : "manual");
+  r.set("rain", r3(a.w.rain));
+  r.set("snow", r3(a.w.snow));
+  r.set("wind", r3(a.w.wind));
+  r.set("gust", r3(a.w.gust));
+  r.set("thunder", r3(a.w.thunder));
+  r.set("wet", r3(a.w.wet));
+  r.set("sky", r3(a.sky));
+  Json roof = Json::array();
+  for (float x : a.roof) roof.push(r3(double(x)));
+  r.set("roof", std::move(roof));
+  r.set("hardness", r3(a.hardness));
+  Json st = Json::object();
+  st.set("follow_weather", s.follow_weather);
+  st.set("rain", r3(s.manual.rain));
+  st.set("snow", r3(s.manual.snow));
+  st.set("wind", r3(s.manual.wind));
+  st.set("gust", r3(s.manual.gust));
+  st.set("thunder", r3(s.manual.thunder));
+  st.set("wet", r3(s.manual.wet));
+  st.set("gain", r3(s.gain));
+  r.set("settings", std::move(st));
+  return r;
 }
 
 void Editor::Impl::register_audio_commands() {
@@ -564,6 +700,132 @@ void Editor::Impl::register_audio_commands() {
           rec.push(std::move(j));
         }
         r.set("recent", std::move(rec));
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  // ---------------- 비·바람 바탕 소리 (4단계) ----------------
+  def("audio.ambience.set",
+      "비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 "
+      "손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. "
+      "지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다",
+      R"J({"type":"object","title":"비·바람 소리 설정","x-group":"audio","x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
+          "follow_weather":{"type":"boolean","default":true,"title":"날씨 따르기"},
+          "rain":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"비 (0..1)"},
+          "snow":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"눈 (0..1)"},
+          "wind":{"type":"number","minimum":0,"maximum":60,"default":0,"title":"바람 (m/s)"},
+          "gust":{"type":"number","minimum":0,"maximum":1,"default":0.3,"title":"돌풍 (0..1)"},
+          "thunder":{"type":"number","minimum":0,"maximum":60,"default":0,"title":"천둥 (1분 번개 수)"},
+          "wet":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"땅 젖음 (0..1)"},
+          "gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"바탕 소리 크기"}}})J",
+      [&E](const Json& a) -> Out {
+        Json au = E.scene().audio().is_obj() ? E.scene().audio() : Json::object();
+        Json c = au["ambience"].is_obj() ? au["ambience"] : Json::object();
+        for (const auto& [k, v] : a.obj()) c.set(k, v);
+        au.set("ambience", std::move(c));
+        E.scene().raw_set_audio(std::move(au));
+        E.set_label("비·바람 소리 설정");
+        E.audio_tick();
+        return ok(ambience_json(E));
+      },
+      kPlugin);
+  def("audio.ambience.info",
+      "지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), "
+      "지붕 너머 남는 몫(세 대역), 땅 단단함, 설정",
+      R"J({"type":"object","title":"지금 바탕 소리","x-readonly":true,"x-group":"audio","additionalProperties":false,"properties":{},
+          "x-result":{"type":"object","properties":{"source":{"type":"string","enum":["weather","manual"]},"rain":{"type":"number"},"snow":{"type":"number"},
+            "wind":{"type":"number"},"gust":{"type":"number"},"thunder":{"type":"number"},"wet":{"type":"number"},"sky":{"type":"number"},
+            "roof":{"type":"array","items":{"type":"number"}},"hardness":{"type":"number"},"settings":{"type":"object"}}}})J",
+      [&E](const Json&) -> Out {
+        E.audio_tick();
+        return ok(ambience_json(E));
+      },
+      kPlugin);
+
+  // ---------------- 공간 음향 (3단계) ----------------
+  def("audio.env.set",
+      "공간 음향 설정 (준 칸만): 잔향, 초기 반사, 벽 너머 막힘(투과 손실), 도플러, 머리 전달(HRTF, 끄면 좌우 크기만), 잔향 크기, 소리 빠르기(m/s). "
+      "씬에 남고 되돌릴 수 있다",
+      R"J({"type":"object","title":"공간 음향 설정","x-group":"audio","x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
+          "reverb":{"type":"boolean","default":true,"title":"잔향"},
+          "reflections":{"type":"boolean","default":true,"title":"초기 반사"},
+          "occlusion":{"type":"boolean","default":true,"title":"벽 너머 막힘"},
+          "doppler":{"type":"boolean","default":true,"title":"도플러"},
+          "hrtf":{"type":"boolean","default":true,"title":"머리 전달 (HRTF)"},
+          "reverb_gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"잔향 크기"},
+          "speed_of_sound":{"type":"number","minimum":50,"maximum":2000,"default":343,"title":"소리 빠르기 (m/s)"}}})J",
+      [&E](const Json& a) -> Out {
+        Json au = E.scene().audio().is_obj() ? E.scene().audio() : Json::object();
+        Json c = au["space"].is_obj() ? au["space"] : Json::object();
+        for (const auto& [k, v] : a.obj()) c.set(k, v);
+        au.set("space", std::move(c));
+        E.scene().raw_set_audio(std::move(au));
+        E.set_label("공간 음향 설정");
+        E.audio_tick();
+        const audio::SpaceSettings s = E.audio().space_settings();
+        Json r = Json::object();
+        r.set("reverb", s.reverb);
+        r.set("reflections", s.reflections);
+        r.set("occlusion", s.occlusion);
+        r.set("doppler", s.doppler);
+        r.set("hrtf", s.hrtf);
+        r.set("reverb_gain", s.reverb_gain);
+        r.set("speed_of_sound", s.speed_of_sound);
+        return ok(std::move(r));
+      },
+      kPlugin);
+
+  def("audio.env.info",
+      "듣는 자리의 공간: 방 크기(m), 막힌 정도(0 열린 들판 .. 1 닫힌 방), 잔향 시간 RT60(초, 낮음 <300 Hz·가운데·높음 >3 kHz), 잔향 크기, "
+      "초기 반사(반사점과 세 대역 크기), 모은 벽 상자 수, 소리마다 벽 너머 남는 몫(세 대역)·도플러 배율, 설정",
+      R"J({"type":"object","title":"지금 공간","x-readonly":true,"x-group":"audio","additionalProperties":false,"properties":{},
+          "x-result":{"type":"object","properties":{"room":{"type":"number"},"enclosure":{"type":"number"},
+            "rt60":{"type":"array","items":{"type":"number"}},"wet":{"type":"number"},"boxes":{"type":"number"},
+            "reflections":{"type":"array"},"voices":{"type":"array"},"settings":{"type":"object"}}}})J",
+      [&E](const Json&) -> Out {
+        E.audio_tick();
+        E.audio_space_tick(true);
+        const audio::Environment env = E.audio().environment();
+        auto bands = [](const audio::Bands3& b) {
+          Json j = Json::array();
+          for (float x : b) j.push(r3(double(x)));
+          return j;
+        };
+        Json r = Json::object();
+        r.set("room", r3(env.room));
+        r.set("enclosure", r3(env.enclosure));
+        r.set("rt60", bands(env.rt60));
+        r.set("wet", r3(env.wet));
+        r.set("boxes", double(E.audio_space().boxes()));
+        Json refl = Json::array();
+        for (int i = 0; i < env.refl_count; ++i) {
+          Json j = Json::object();
+          Json p = Json::array();
+          p.push(r3(env.refl[size_t(i)].point.x)), p.push(r3(env.refl[size_t(i)].point.y)), p.push(r3(env.refl[size_t(i)].point.z));
+          j.set("point", std::move(p));
+          j.set("gain", bands(env.refl[size_t(i)].gain));
+          refl.push(std::move(j));
+        }
+        r.set("reflections", std::move(refl));
+        Json vs = Json::array();
+        for (const audio::VoiceInfo& v : E.audio().voices()) {
+          Json j = Json::object();
+          j.set("id", double(v.id));
+          j.set("occlusion", bands(v.occlusion));
+          j.set("doppler", r3(v.doppler));
+          vs.push(std::move(j));
+        }
+        r.set("voices", std::move(vs));
+        const audio::SpaceSettings s = E.audio().space_settings();
+        Json st = Json::object();
+        st.set("reverb", s.reverb);
+        st.set("reflections", s.reflections);
+        st.set("occlusion", s.occlusion);
+        st.set("doppler", s.doppler);
+        st.set("hrtf", s.hrtf);
+        st.set("reverb_gain", s.reverb_gain);
+        st.set("speed_of_sound", s.speed_of_sound);
+        r.set("settings", std::move(st));
         return ok(std::move(r));
       },
       kPlugin);

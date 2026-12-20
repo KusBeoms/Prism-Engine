@@ -1,0 +1,274 @@
+// 공간 음향 살피기 (소리 개편 3단계). audio_space.hpp 설명 참고.
+#include "prism/editor/audio_space.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "prism/editor/colliders.hpp"
+#include "prism/editor/geometry.hpp"
+
+namespace prism::editor::audio {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kMaxRay = 100.0;  // 이보다 멀면 열린 공간으로 본다 (m)
+
+// 축 정렬 상자와 광선: [t0, t1]과 들어가는 면 법선
+bool slab(const DVec3& o, const DVec3& d, const DVec3& lo, const DVec3& hi, double& t0, double& t1, DVec3& n0, DVec3& n1) {
+  t0 = -std::numeric_limits<double>::infinity();
+  t1 = std::numeric_limits<double>::infinity();
+  const double oo[3] = {o.x, o.y, o.z}, dd[3] = {d.x, d.y, d.z}, ll[3] = {lo.x, lo.y, lo.z}, hh[3] = {hi.x, hi.y, hi.z};
+  for (int a = 0; a < 3; ++a) {
+    if (std::abs(dd[a]) < 1e-12) {
+      if (oo[a] < ll[a] || oo[a] > hh[a]) return false;
+      continue;
+    }
+    double ta = (ll[a] - oo[a]) / dd[a], tb = (hh[a] - oo[a]) / dd[a];
+    double sa = -1;  // 들어가는 면이 낮은 쪽
+    if (ta > tb) {
+      std::swap(ta, tb);
+      sa = 1;
+    }
+    if (ta > t0) {
+      t0 = ta;
+      n0 = {a == 0 ? sa : 0, a == 1 ? sa : 0, a == 2 ? sa : 0};
+    }
+    if (tb < t1) {
+      t1 = tb;
+      n1 = {a == 0 ? -sa : 0, a == 1 ? -sa : 0, a == 2 ? -sa : 0};
+    }
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+DVec3 rot_y(const DVec3& v, double a) {
+  const double c = std::cos(a), s = std::sin(a);
+  return {v.x * c + v.z * s, v.y, -v.x * s + v.z * c};
+}
+
+}  // namespace
+
+void Space::rebuild(const Scene& sc, const std::vector<city::BuildingBox>& buildings, std::function<double(double, double)> ground,
+                    const std::string& ground_preset) {
+  boxes_.clear();
+  mats_.clear();
+  auto mat_index = [this](const acoustics::Acoustic& a) {
+    for (size_t i = 0; i < mats_.size(); ++i)
+      if (mats_[i].preset == a.preset && mats_[i].absorption == a.absorption && mats_[i].transmission_db == a.transmission_db &&
+          mats_[i].scattering == a.scattering)
+        return int(i);
+    mats_.push_back(a);
+    return int(mats_.size() - 1);
+  };
+  ground_mat_ = mat_index(acoustics::preset_values(ground_preset));
+  for (const auto& [id, n] : sc.nodes()) {
+    if (!n.components["mesh"].is_obj() || n.components["sound"].is_obj()) continue;
+    const BodyKind k = body_kind(n);
+    if (k == BodyKind::Dynamic || k == BodyKind::Kinematic) continue;  // 움직이는 작은 물체는 방이 아니다
+    const xf::Box b = node_world_bounds(sc, id);
+    if (b.empty()) continue;
+    Box x;
+    x.lo = b.lo;
+    x.hi = b.hi;
+    x.mat = mat_index(acoustics::of_node(sc, id).values);
+    boxes_.push_back(x);
+  }
+  if (!buildings.empty()) {
+    const int concrete = mat_index(acoustics::preset_values("concrete"));
+    for (const city::BuildingBox& bb : buildings) {
+      Box x;
+      x.obb = true;
+      x.cx = bb.cx;
+      x.cz = bb.cz;
+      x.rot = bb.rot_deg * kPi / 180.0;
+      x.lo = {-bb.hw, bb.y0, -bb.hd};
+      x.hi = {bb.hw, bb.y1, bb.hd};
+      x.mat = concrete;
+      boxes_.push_back(x);
+    }
+  }
+  ground_ = std::move(ground);
+}
+
+bool Space::cast(const DVec3& from, const DVec3& dir, double max_t, Hit* hit) const {
+  double best = max_t;
+  bool any = false;
+  for (const Box& b : boxes_) {
+    DVec3 o = from, d = dir;
+    if (b.obb) {
+      o = rot_y({from.x - b.cx, from.y, from.z - b.cz}, b.rot);
+      d = rot_y(dir, b.rot);
+    }
+    double t0, t1;
+    DVec3 n0, n1;
+    if (!slab(o, d, b.lo, b.hi, t0, t1, n0, n1)) continue;
+    double t;
+    DVec3 n;
+    if (t0 > 1e-6) {
+      t = t0;
+      n = n0;
+    } else if (t1 > 1e-6) {  // 안에서 쏘면 나가는 면 (속이 빈 방으로 본다)
+      t = t1;
+      n = n1 * -1.0;
+    } else {
+      continue;
+    }
+    if (t >= best) continue;
+    best = t;
+    any = true;
+    if (hit) {
+      hit->t = t;
+      hit->normal = b.obb ? rot_y(n, -b.rot) : n;
+      hit->mat = b.mat;
+    }
+  }
+  // 땅
+  if (dir.y < -1e-6) {
+    double tg = -1;
+    if (!ground_) {
+      tg = -from.y / dir.y;
+    } else {
+      // 1 m 걸음으로 내려가며 땅 밑으로 들어가는 곳을 찾고 반으로 좁힌다
+      double prev = 0;
+      for (double t = 0.5; t <= best + 0.5; t += 1.0) {
+        const DVec3 p = from + dir * t;
+        const double g = ground_(p.x, p.z);
+        if (!std::isnan(g) && p.y < g) {
+          double lo = prev, hi = t;
+          for (int i = 0; i < 12; ++i) {
+            const double m = 0.5 * (lo + hi);
+            const DVec3 q = from + dir * m;
+            const double gm = ground_(q.x, q.z);
+            if (!std::isnan(gm) && q.y < gm) hi = m;
+            else lo = m;
+          }
+          tg = hi;
+          break;
+        }
+        prev = t;
+      }
+    }
+    if (tg > 1e-6 && tg < best) {
+      best = tg;
+      any = true;
+      if (hit) {
+        hit->t = tg;
+        hit->normal = {0, 1, 0};
+        hit->mat = ground_mat_;
+      }
+    }
+  }
+  return any;
+}
+
+Environment Space::probe(const DVec3& at, int rays) const {
+  Environment env;
+  rays = std::clamp(rays, 8, 512);
+  struct H {
+    DVec3 dir, point, normal;
+    double t;
+    int mat;
+  };
+  std::vector<H> hits;
+  hits.reserve(size_t(rays));
+  int up = 0, open_up = 0;
+  double roof[3] = {0, 0, 0};
+  const double golden = kPi * (3.0 - std::sqrt(5.0));
+  for (int i = 0; i < rays; ++i) {
+    const double y = 1.0 - 2.0 * (i + 0.5) / rays;
+    const double r = std::sqrt(std::max(0.0, 1.0 - y * y));
+    const double th = golden * i;
+    const DVec3 d{r * std::cos(th), y, r * std::sin(th)};
+    Hit h;
+    const bool hit = cast(at, d, kMaxRay, &h);
+    if (hit) hits.push_back({d, at + d * h.t, h.normal, h.t, h.mat});
+    // 위쪽 광선: 하늘이 열린 몫과 지붕이 남기는 몫 (비 소리, 4단계)
+    if (y > 0.3) {
+      ++up;
+      if (!hit) {
+        ++open_up;
+      } else {
+        const Bands3 tl = bands3(mats_[size_t(h.mat)].transmission_db);
+        for (int b = 0; b < 3; ++b) roof[b] += std::pow(10.0, -double(tl[size_t(b)]) / 20.0);
+      }
+    }
+  }
+  env.sky = up ? float(double(open_up) / up) : 1.0f;
+  for (int b = 0; b < 3; ++b) env.roof[size_t(b)] = up > open_up ? float(roof[b] / double(up - open_up)) : 1.0f;
+  env.enclosure = float(double(hits.size()) / rays);
+  if (hits.empty()) {
+    env.rt60 = {0.05f, 0.05f, 0.05f};
+    env.wet = 0;
+    env.room = float(kMaxRay);
+    return env;
+  }
+  double mean = 0;
+  for (const H& h : hits) mean += h.t;
+  mean /= double(hits.size());
+  env.room = float(mean);
+  const double V = 4.0 / 3.0 * kPi * mean * mean * mean, S = 4.0 * kPi * mean * mean;
+  for (int b = 0; b < 3; ++b) {
+    double a = double(rays - int(hits.size()));  // 열린 하늘 = 다 빨아들임
+    for (const H& h : hits) a += double(bands3(mats_[size_t(h.mat)].absorption)[size_t(b)]);
+    a = std::clamp(a / rays, 0.01, 0.99);
+    const double m = b == 2 ? 0.01 : b == 1 ? 0.001 : 0.0;  // 공기 흡수 (1/m)
+    const double rt = 0.161 * V / (-S * std::log(1.0 - a) + 4.0 * m * V);
+    env.rt60[size_t(b)] = float(std::clamp(rt, 0.05, 8.0));
+  }
+  env.wet = float(0.6 * double(env.enclosure) * double(env.enclosure));
+  // 초기 반사: 가까운 것부터, 서로 40° 넘게 떨어진 것
+  std::sort(hits.begin(), hits.end(), [](const H& a, const H& b) { return a.t < b.t; });
+  const double sep = std::cos(40.0 * kPi / 180.0);
+  for (const H& h : hits) {
+    if (env.refl_count >= int(env.refl.size()) || h.t > 50) break;
+    bool close = false;
+    for (int k = 0; k < env.refl_count; ++k) {
+      const DVec3 q = env.refl[size_t(k)].point - at;
+      if (xf::dot(xf::normalize(q), h.dir) > sep) close = true;
+    }
+    if (close) continue;
+    const acoustics::Acoustic& m = mats_[size_t(h.mat)];
+    const Bands3 a3 = bands3(m.absorption);
+    Environment::Reflection rf;
+    rf.point = h.point;
+    for (int b = 0; b < 3; ++b) rf.gain[size_t(b)] = float(std::sqrt(std::max(0.0f, 1.0f - a3[size_t(b)])) * (1.0f - m.scattering));
+    env.refl[size_t(env.refl_count++)] = rf;
+  }
+  return env;
+}
+
+Bands3 Space::occlusion(const DVec3& from, const DVec3& to) const {
+  const DVec3 seg = to - from;
+  const double len = xf::length(seg);
+  Bands3 g{1, 1, 1};
+  if (len < 1e-6) return g;
+  const DVec3 d = seg * (1.0 / len);
+  double tl[3] = {0, 0, 0};
+  auto add = [&](int mat) {
+    const Bands3 t3 = bands3(mats_[size_t(mat)].transmission_db);
+    for (int b = 0; b < 3; ++b) tl[b] += double(t3[size_t(b)]);
+  };
+  for (const Box& b : boxes_) {
+    DVec3 o = from, dd = d;
+    if (b.obb) {
+      o = rot_y({from.x - b.cx, from.y, from.z - b.cz}, b.rot);
+      dd = rot_y(d, b.rot);
+    }
+    double t0, t1;
+    DVec3 n0, n1;
+    if (!slab(o, dd, b.lo, b.hi, t0, t1, n0, n1)) continue;
+    if (t1 < 1e-6 || t0 > len - 1e-6) continue;  // 선분 밖
+    if (t0 < 1e-6 && t1 > len - 1e-6) continue;  // 둘 다 같은 상자 안 (같은 방)
+    add(b.mat);
+  }
+  // 땅 밑을 지나면 땅이 막는다
+  if (Hit h; d.y < -1e-6 || from.y < 0 || to.y < 0) {
+    if (cast(from, d, len, &h) && h.mat == ground_mat_ && h.t < len - 1e-3) add(ground_mat_);
+  }
+  for (int b = 0; b < 3; ++b) g[size_t(b)] = float(std::max(0.003, std::pow(10.0, -tl[b] / 20.0)));
+  return g;
+}
+
+}  // namespace prism::editor::audio

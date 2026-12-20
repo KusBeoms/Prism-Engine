@@ -13,11 +13,12 @@
 
 #include "prism/editor/audio.hpp"
 #include "prism/editor/xform.hpp"
+#include "audio_dsp.hpp"
 
 namespace prism::editor::audio {
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
+using dsp::kPi;
 constexpr int kImpactVoices = 32;
 constexpr int kContinuousVoices = 16;
 constexpr int kRing = 256;
@@ -130,9 +131,14 @@ struct Spatial {
   float l = 0, r = 0;          // 이번 블록 목표 크기
   float last_l = 0, last_r = 0;
   bool started = false;
+  bool binaural = false;
+  float send = 0;              // 잔향 보내기
+  dsp::Binaural bin;
+  dsp::ThreeBand tb;
+  Bands3 occ{1, 1, 1};
 };
 
-void spatial(const DVec3& pos, const Listener& l, double max_d, double gain, Spatial& sp) {
+void spatial(const DVec3& pos, const Listener& l, double max_d, double gain, const SpaceSettings& set, int rate, Spatial& sp) {
   const DVec3 to = pos - l.pos;
   const double d = xf::length(to);
   double att = 1.0;
@@ -140,14 +146,37 @@ void spatial(const DVec3& pos, const Listener& l, double max_d, double gain, Spa
     const double u = std::clamp((d - 1.0) / std::max(1e-3, max_d - 1.0), 0.0, 1.0);
     att = (1.0 - u) * (1.0 - u) / std::max(1.0, d * 0.25);
   }
-  const double pan = d > 1e-6 ? std::clamp(xf::dot(to * (1.0 / d), l.right), -1.0, 1.0) : 0.0;
-  const double ang = (pan + 1.0) * kPi * 0.25;
-  sp.l = float(gain * att * std::cos(ang));
-  sp.r = float(gain * att * std::sin(ang));
+  sp.binaural = set.hrtf;
+  if (sp.binaural) {
+    sp.bin.set(dsp::head_dir(to, l), rate, std::max(1.0, set.speed_of_sound));
+    sp.l = sp.r = float(gain * att);
+  } else {
+    const double pan = d > 1e-6 ? std::clamp(xf::dot(to * (1.0 / d), l.right), -1.0, 1.0) : 0.0;
+    const double ang = (pan + 1.0) * kPi * 0.25;
+    sp.l = float(gain * att * std::cos(ang));
+    sp.r = float(gain * att * std::sin(ang));
+  }
+  sp.send = float(gain * std::min(1.0, att * 2.0) * 0.5) * (set.occlusion ? sp.occ[1] : 1.0f);
   if (!sp.started) {
     sp.last_l = sp.l;
     sp.last_r = sp.r;
     sp.started = true;
+  }
+}
+
+// 한 표본을 3대역(벽 너머)·머리 전달 함수 거쳐 내보낸다
+inline void emit(Spatial& sp, float y, float k, float a_low, float a_high, bool occl, float* out, int i, float* send) {
+  send[i] += y * sp.send;
+  if (occl) y = sp.tb.run(y, sp.occ, a_low, a_high);
+  const float gl = sp.last_l + (sp.l - sp.last_l) * k, gr = sp.last_r + (sp.r - sp.last_r) * k;
+  if (sp.binaural) {
+    float l = 0, r = 0;
+    sp.bin.run(y, k, l, r);
+    out[2 * i] += l * gl;
+    out[2 * i + 1] += r * gr;
+  } else {
+    out[2 * i] += y * gl;
+    out[2 * i + 1] += y * gr;
   }
 }
 
@@ -225,6 +254,7 @@ struct Mixer::Contacts {
     *v = Impact{};
     v->active = true;
     v->pos = e.pos;
+    v->sp.occ = e.occlusion;
     // 두 재질의 단단함 조화 평균 → 힘 펄스 길이 (0.3 ms ~ 8 ms)
     const float h = 2.0f / (1.0f / std::max(0.02f, e.s[0].hardness) + 1.0f / std::max(0.02f, e.s[1].hardness));
     const float tau = 0.008f + (0.0003f - 0.008f) * std::clamp(h, 0.0f, 1.0f);
@@ -285,6 +315,7 @@ struct Mixer::Contacts {
       }
     }
     v->pos = e.pos;
+    v->sp.occ = e.occlusion;
     v->since_update = 0;
     v->hold = std::max(0.12, std::min(30.0, e.hold));
     v->speed = float(e.speed);
@@ -340,7 +371,7 @@ ModeSet make_modes(const acoustics::Acoustic& a, double size_m, uint32_t seed) {
   return m;
 }
 
-Mixer::Mixer() : contacts_(std::make_unique<Contacts>()) {}
+Mixer::Mixer() : space_(std::make_shared<SpaceState>()), contacts_(std::make_unique<Contacts>()) {}
 Mixer::~Mixer() = default;
 
 void Mixer::contact(const ContactEvent& e) {
@@ -394,8 +425,11 @@ std::shared_ptr<const Pcm> Mixer::clip(const std::string& path) {
 
 void Mixer::reset_contacts() { contacts_->clear(); }
 
-void Mixer::mix_contacts(float* out, int frames, int rate) {
+void Mixer::mix_contacts(float* out, int frames, int rate, float* send) {
   Contacts& C = *contacts_;
+  const SpaceSettings& set = space_->settings;
+  const float a_low = dsp::one_pole(300, rate), a_high = dsp::one_pole(3000, rate);
+  const bool occl = set.occlusion;
   // 사건 꺼내기
   while (C.count > 0) {
     const ContactEvent& e = C.ring[size_t(C.head)];
@@ -408,7 +442,7 @@ void Mixer::mix_contacts(float* out, int frames, int rate) {
   const double maxd = C.settings.max_distance;
   for (auto& v : C.impacts) {
     if (!v.active) continue;
-    spatial(v.pos, listener_, maxd, master_, v.sp);
+    spatial(v.pos, listener_, maxd, master_, set, rate, v.sp);
     float peak = 0;
     for (int i = 0; i < frames; ++i) {
       float y = v.bank[0].step(0) + v.bank[1].step(0);
@@ -418,10 +452,10 @@ void Mixer::mix_contacts(float* out, int frames, int rate) {
         v.click *= v.click_decay;
       }
       const float k = float(i + 1) / float(frames);
-      out[2 * i] += y * (v.sp.last_l + (v.sp.l - v.sp.last_l) * k);
-      out[2 * i + 1] += y * (v.sp.last_r + (v.sp.r - v.sp.last_r) * k);
+      emit(v.sp, y, k, a_low, a_high, occl, out, i, send);
       peak = std::max(peak, std::abs(y));
     }
+    v.sp.bin.end_block();
     v.sp.last_l = v.sp.l;
     v.sp.last_r = v.sp.r;
     v.age += block;
@@ -433,7 +467,7 @@ void Mixer::mix_contacts(float* out, int frames, int rate) {
     if (!v.active) continue;
     v.since_update += block;
     if (v.since_update > v.hold) v.amp_target = 0;  // 물리가 더 알려 주지 않으면 멈춘다
-    spatial(v.pos, listener_, maxd, master_, v.sp);
+    spatial(v.pos, listener_, maxd, master_, set, rate, v.sp);
     const float a0 = v.amp, a1 = v.amp_target;
     const float f0 = v.fc, f1 = v.fc_target;
     const float bump_p = v.bump_rate / float(rate);
@@ -458,9 +492,9 @@ void Mixer::mix_contacts(float* out, int frames, int rate) {
       }
       const float speed_gain = amp;
       y += (v.clip[0].next(rate) + v.clip[1].next(rate)) * speed_gain;
-      out[2 * i] += y * (v.sp.last_l + (v.sp.l - v.sp.last_l) * k);
-      out[2 * i + 1] += y * (v.sp.last_r + (v.sp.r - v.sp.last_r) * k);
+      emit(v.sp, y, k, a_low, a_high, occl, out, i, send);
     }
+    v.sp.bin.end_block();
     v.amp = a1;
     v.fc = f1;
     v.sp.last_l = v.sp.l;

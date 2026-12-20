@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 262개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 266개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (13) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [file](#file) (10) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [transform](#transform) (5) · [ui](#ui) (17) · [view](#view) (6) · [viewer](#viewer) (4) · [world](#world) (8)
 
 ## align
 
@@ -419,6 +419,45 @@ MCP 도구 `prefab_unpack`
 
 ## audio
 
+### `audio.ambience.info` — 지금 바탕 소리
+
+MCP 도구 `audio_ambience_info` · 읽기만
+
+지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 설정
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `gust` | number |  |
+| `hardness` | number |  |
+| `rain` | number |  |
+| `roof` | number[] |  |
+| `settings` | object |  |
+| `sky` | number |  |
+| `snow` | number |  |
+| `source` | `"weather"` \\| `"manual"` |  |
+| `thunder` | number |  |
+| `wet` | number |  |
+| `wind` | number |  |
+
+### `audio.ambience.set` — 비·바람 소리 설정
+
+MCP 도구 `audio_ambience_set`
+
+비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `follow_weather` | boolean |  | 날씨 따르기, 기본 true |
+| `gain` | number |  | 바탕 소리 크기, 0~4, 기본 1 |
+| `gust` | number |  | 돌풍 (0..1), 0~1, 기본 0.3 |
+| `rain` | number |  | 비 (0..1), 0~1, 기본 0 |
+| `snow` | number |  | 눈 (0..1), 0~1, 기본 0 |
+| `thunder` | number |  | 천둥 (1분 번개 수), 0~60, 기본 0 |
+| `wet` | number |  | 땅 젖음 (0..1), 0~1, 기본 0 |
+| `wind` | number |  | 바람 (m/s), 0~60, 기본 0 |
+
 ### `audio.clip.check` — 소리 파일 확인
 
 MCP 도구 `audio_clip_check` · 읽기만
@@ -467,6 +506,41 @@ MCP 도구 `audio_contact_test` · 기록 안 남김
 | `size_b` | number |  | B 크기 (m), 0.01~100, 기본 2 |
 | `speed` | number |  | 속도 (m/s), 0~50, 기본 2 |
 | `strength` | number |  | 세기 (N·s 또는 N), 0~10000, 기본 1 |
+
+### `audio.env.info` — 지금 공간
+
+MCP 도구 `audio_env_info` · 읽기만
+
+듣는 자리의 공간: 방 크기(m), 막힌 정도(0 열린 들판 .. 1 닫힌 방), 잔향 시간 RT60(초, 낮음 <300 Hz·가운데·높음 >3 kHz), 잔향 크기, 초기 반사(반사점과 세 대역 크기), 모은 벽 상자 수, 소리마다 벽 너머 남는 몫(세 대역)·도플러 배율, 설정
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `boxes` | number |  |
+| `enclosure` | number |  |
+| `reflections` | any[] |  |
+| `room` | number |  |
+| `rt60` | number[] |  |
+| `settings` | object |  |
+| `voices` | any[] |  |
+| `wet` | number |  |
+
+### `audio.env.set` — 공간 음향 설정
+
+MCP 도구 `audio_env_set`
+
+공간 음향 설정 (준 칸만): 잔향, 초기 반사, 벽 너머 막힘(투과 손실), 도플러, 머리 전달(HRTF, 끄면 좌우 크기만), 잔향 크기, 소리 빠르기(m/s). 씬에 남고 되돌릴 수 있다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `doppler` | boolean |  | 도플러, 기본 true |
+| `hrtf` | boolean |  | 머리 전달 (HRTF), 기본 true |
+| `occlusion` | boolean |  | 벽 너머 막힘, 기본 true |
+| `reflections` | boolean |  | 초기 반사, 기본 true |
+| `reverb` | boolean |  | 잔향, 기본 true |
+| `reverb_gain` | number |  | 잔향 크기, 0~4, 기본 1 |
+| `speed_of_sound` | number |  | 소리 빠르기 (m/s), 50~2000, 기본 343 |
 
 ### `audio.get` — 소리 설정 원본 읽기
 

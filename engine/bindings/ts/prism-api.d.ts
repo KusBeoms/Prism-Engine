@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 262개.
+// 엔진 API 2, 명령 266개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -602,6 +602,62 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 지금 바탕 소리
+   *
+   * 지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 설정
+   *
+   * MCP 도구 `audio_ambience_info` · 묶음 audio · 읽기만
+   */
+  "audio.ambience.info": {
+    args: Record<string, never>;
+    result: {
+      gust?: number;
+      hardness?: number;
+      rain?: number;
+      roof?: number[];
+      settings?: Record<string, unknown>;
+      sky?: number;
+      snow?: number;
+      source?: "weather" | "manual";
+      thunder?: number;
+      wet?: number;
+      wind?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 비·바람 소리 설정
+   *
+   * 비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다
+   *
+   * MCP 도구 `audio_ambience_set` · 묶음 audio
+   */
+  "audio.ambience.set": {
+    args: {
+      /** 날씨 따르기 — 기본 true */
+      follow_weather?: boolean;
+      /** 바탕 소리 크기 — 0~4, 기본 1 */
+      gain?: number;
+      /** 돌풍 (0..1) — 0~1, 기본 0.3 */
+      gust?: number;
+      /** 비 (0..1) — 0~1, 기본 0 */
+      rain?: number;
+      /** 눈 (0..1) — 0~1, 기본 0 */
+      snow?: number;
+      /** 천둥 (1분 번개 수) — 0~60, 기본 0 */
+      thunder?: number;
+      /** 땅 젖음 (0..1) — 0~1, 기본 0 */
+      wet?: number;
+      /** 바람 (m/s) — 0~60, 기본 0 */
+      wind?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
    * 소리 파일 확인
    *
    * 소리 파일(.wav)이나 내장 소리(tone:440·noise·hum·chime)를 읽어 본다: 길이·표본율·채널
@@ -682,6 +738,57 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 지금 공간
+   *
+   * 듣는 자리의 공간: 방 크기(m), 막힌 정도(0 열린 들판 .. 1 닫힌 방), 잔향 시간 RT60(초, 낮음 <300 Hz·가운데·높음 >3 kHz), 잔향 크기, 초기 반사(반사점과 세 대역 크기), 모은 벽 상자 수, 소리마다 벽 너머 남는 몫(세 대역)·도플러 배율, 설정
+   *
+   * MCP 도구 `audio_env_info` · 묶음 audio · 읽기만
+   */
+  "audio.env.info": {
+    args: Record<string, never>;
+    result: {
+      boxes?: number;
+      enclosure?: number;
+      reflections?: unknown[];
+      room?: number;
+      rt60?: number[];
+      settings?: Record<string, unknown>;
+      voices?: unknown[];
+      wet?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 공간 음향 설정
+   *
+   * 공간 음향 설정 (준 칸만): 잔향, 초기 반사, 벽 너머 막힘(투과 손실), 도플러, 머리 전달(HRTF, 끄면 좌우 크기만), 잔향 크기, 소리 빠르기(m/s). 씬에 남고 되돌릴 수 있다
+   *
+   * MCP 도구 `audio_env_set` · 묶음 audio
+   */
+  "audio.env.set": {
+    args: {
+      /** 도플러 — 기본 true */
+      doppler?: boolean;
+      /** 머리 전달 (HRTF) — 기본 true */
+      hrtf?: boolean;
+      /** 벽 너머 막힘 — 기본 true */
+      occlusion?: boolean;
+      /** 초기 반사 — 기본 true */
+      reflections?: boolean;
+      /** 잔향 — 기본 true */
+      reverb?: boolean;
+      /** 잔향 크기 — 0~4, 기본 1 */
+      reverb_gain?: number;
+      /** 소리 빠르기 (m/s) — 50~2000, 기본 343 */
+      speed_of_sound?: number;
+    };
+    result: unknown;
+    argsRequired: false;
     readonly: false;
   };
   /**
