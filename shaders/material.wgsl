@@ -517,6 +517,11 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
   return out;
 }
 
+// 광선이 오려 내기 재질(잎)의 빈 곳을 지나가는지: 이 셰이더엔 광선 그림 아틀라스가 없어 늘 닿음으로 본다
+fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
+  return true;
+}
+
 // ── rt begin: 레이트레이싱 (C6). pbr.wgsl·material.wgsl·raytrace.wgsl에 똑같이 들어 있다 (시험이 같은지 본다) ──
 // engine/include/prism/gfx/raytrace.hpp의 GPU 배치(두 층 BVH)를 읽어 광선을 소프트웨어로 추적한다.
 // 하드웨어 광선 추적 확장 없이 Vulkan(MoltenVK 포함)과 WebGPU에서 똑같이 돈다. 위치는 모두 카메라 상대.
@@ -637,7 +642,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
           let bv = dot(ld, q) * id;
           if (bv < 0.0 || bu + bv > 1.0) { continue; }
           let t = dot(e2, q) * id;
-          if (t > 0.0 && t < h.t) {
+          if (t > 0.0 && t < h.t && rt_alpha_ok(ti, vec2<f32>(bu, bv))) {
             h.t = t;
             h.hit = true;
             best_tri = ti;
@@ -665,7 +670,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let m = unpack4x8unorm(bitcast<u32>(e1.w));
     h.metal = m.x;
     h.rough = m.y;
-    h.tile = bitcast<u32>(tx.w);
+    h.tile = bitcast<u32>(tx.w) & 0xffffu;
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
       h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +

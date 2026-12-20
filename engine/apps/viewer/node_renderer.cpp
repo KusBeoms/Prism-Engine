@@ -320,20 +320,23 @@ const NodeRenderer::RtThumb& NodeRenderer::rt_thumb(const std::string& path) {
   t.w = std::max(1u, img.width / step);
   t.h = std::max(1u, img.height / step);
   t.rgb.assign(size_t(t.w) * t.h * 3, 0.0f);
+  t.alpha.assign(size_t(t.w) * t.h, 1.0f);
   auto lin = [&](uint8_t v) {
     const float c = float(v) / 255.0f;
     return img.srgb ? (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f)) : c;
   };
   for (uint32_t y = 0; y < t.h; ++y)
     for (uint32_t x = 0; x < t.w; ++x) {
-      float sum[3] = {0, 0, 0};
+      float sum[3] = {0, 0, 0}, cover = 0;
       uint32_t n = 0;
       for (uint32_t yy = y * step; yy < std::min(img.height, (y + 1) * step); ++yy)
         for (uint32_t xx = x * step; xx < std::min(img.width, (x + 1) * step); ++xx, ++n) {
           const size_t at = (size_t(yy) * img.width + xx) * 4;
           for (int c = 0; c < 3; ++c) sum[c] += img.hdr() ? img.rgbaf[at + size_t(c)] : lin(img.rgba8[at + size_t(c)]);
+          cover += img.hdr() ? img.rgbaf[at + 3] : float(img.rgba8[at + 3]) / 255.0f;
         }
       for (int c = 0; c < 3; ++c) t.rgb[(size_t(y) * t.w + x) * 3 + size_t(c)] = sum[c] / float(std::max(n, 1u));
+      t.alpha[size_t(y) * t.w + x] = cover / float(std::max(n, 1u));
     }
   return t;
 }
@@ -395,12 +398,13 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
                                                                                                           : DVec3{0, 1, 0});
               uvs[k] = {uvs[k][0] * m->uv_scale[0], uvs[k][1] * m->uv_scale[1]};
             }
-            const uint32_t tile = rt_atlas_.add(map, th.w, th.h, th.rgb);
+            const uint32_t tile = rt_atlas_.add(map, th.w, th.h, th.rgb, th.alpha);
             if (tile != gfx::kRtNoTile) {
               // 광선 아틀라스: 바탕색 × 칸 평균을 두고, 경로 추적·GI가 닿은 곳 그림 ÷ 평균을 곱한다
               const std::array<float, 3> avg = rt_atlas_.average(tile);
               for (size_t k = 0; k < 3; ++k) c[k] *= avg[k];
               t.tile = tile;
+              t.alpha_cutoff = uint8_t(std::lround(std::clamp(m->alpha_cutoff, 0.0f, 1.0f) * 255.0f));
               // 되풀이가 큰 UV는 반정밀(half)로 담을 때 잃지 않게 삼각형마다 정수 부분을 뺀다
               const float su = std::floor(std::min({uvs[0][0], uvs[1][0], uvs[2][0]}));
               const float sv = std::floor(std::min({uvs[0][1], uvs[1][1], uvs[2][1]}));
