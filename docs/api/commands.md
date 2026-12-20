@@ -2233,9 +2233,16 @@ MCP 도구 `render_settings`
 | `fog_height` | number |  | 높이 안개 기준 높이(m), -10000~10000, 단위 length |
 | `fog_height_density` | number |  | 높이 안개 짙기 (기준 높이에서 1 km당 소광), 0~1000 |
 | `fog_height_falloff` | number |  | 높이 안개가 옅어지는 높이(m), 0.5~10000, 단위 length |
+| `fog_light_scatter` | number |  | 광원 안개 빛 세기, 0~10 |
+| `fog_lights` | boolean |  | 광원이 안개에 빛을 남김 (가로등·스포트 빛 원뿔) |
 | `fog_max` | number |  | 안개가 가장 짙어도 가리는 정도, 0~1 |
+| `fog_noise` | number |  | 안개 덩어리 세기, 0~1 |
+| `fog_noise_size` | number |  | 안개 덩어리 크기(m), 1~1000, 단위 length |
 | `fog_start` | number |  | 거리 안개 시작 거리(m), 0~100000, 단위 length |
+| `fog_steps` | integer |  | 볼륨 안개 걸음 수 (품질 단계 최대까지), 8~64 |
 | `fog_sun_scatter` | number |  | 안개 해 쪽 빛무리 (0 고르게), 0~0.95 |
+| `fog_vol_distance` | number |  | 볼륨 안개 거리(m, 그 뒤는 닫힌 식), 10~5000, 단위 length |
+| `fog_volumetric` | boolean |  | 볼륨 안개 (빛줄기·광원 빛 원뿔, 끄면 닫힌 식, 품질 low는 늘 닫힌 식) |
 | `fxaa` | boolean |  | FXAA 계단 줄이기 |
 | `grade_contrast` | number |  | 대비 (1 그대로), 0.5~2 |
 | `grade_saturation` | number |  | 채도 (0 흑백, 1 그대로), 0~2 |
@@ -2247,6 +2254,11 @@ MCP 도구 `render_settings`
 | `path_mirror_bounces` | integer |  | 경로 추적: 거울 튕김 수 (보통 튕김과 따로), 0~32 |
 | `planar_reflections` | boolean |  | 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) |
 | `planar_resolution` | number |  | 평면 반사 해상도 (장면 대비), 0.25~1 |
+| `precip_kind` | `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 (비, 진눈깨비, 눈) |
+| `puddle_size` | number |  | 웅덩이 크기(m), 0.2~50, 단위 length |
+| `puddles` | number |  | 웅덩이 물 높이 (평평한 위 면에 고인다), 0~1 |
+| `rain` | number |  | 내리는 것 세기 (빗줄기·눈송이·물결), 0~1 |
+| `rain_streaks` | boolean |  | 빗줄기·눈송이 그리기 |
 | `reset` | boolean |  | 모두 기본값으로 |
 | `rt_ao` | boolean |  | 레이트레이싱 가림 (구석 어둡게) |
 | `rt_ao_radius` | number |  | 가림 반지름(m), 0.05~100, 단위 length |
@@ -2268,6 +2280,7 @@ MCP 도구 `render_settings`
 | `sky_image_intensity` | number |  | HDR 하늘 밝기 배율, 0~1000 |
 | `sky_image_rotation` | number |  | HDR 하늘 돌리기(도), -360~360 |
 | `sky_mode` | `"simple"` \\| `"physical"` \\| `"image"` |  | 하늘 (간단, 물리 대기 산란, HDR 그림) |
+| `snow_cover` | number |  | 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값), 0~1 |
 | `ssr` | boolean |  | 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) |
 | `ssr_roughness` | number |  | 화면 반사를 하는 거칠기 한계, 0~1 |
 | `ssr_steps` | integer |  | 화면 반사 걸음 수 (품질 단계 최대까지), 8~64 |
@@ -2278,9 +2291,11 @@ MCP 도구 `render_settings`
 | `sun_elevation` | number |  | 해 높이(도, 0 아래는 밤: 달이 뜬다), -90~90 |
 | `sun_intensity` | number |  | 해 세기, 0~100 |
 | `sun_shadows` | boolean |  | 해 그림자 |
+| `surface_wetness` | number |  | 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값), 0~1 |
 | `taa` | boolean |  | TAA 시간 계단 줄이기 (원근만) |
 | `taa_feedback` | number |  | TAA 이전 프레임 비율, 0~0.98 |
 | `tonemap` | `"aces"` \\| `"agx"` \\| `"neutral"` \\| `"reinhard"` \\| `"none"` |  | 톤매핑 방법 |
+| `vegetation_wind` | boolean |  | 바람에 흔들림 (메시의 wind_sway) |
 | `view` | `"final"` \\| `"hdr"` \\| `"bloom"` \\| `"luminance"` |  | 후처리 보기 (최종, HDR, 블룸만, 휘도) |
 | `vignette` | number |  | 비네트 (가장자리 어둡게), 0~1 |
 

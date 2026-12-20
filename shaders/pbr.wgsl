@@ -144,7 +144,96 @@ struct Frame {
   refl2: vec4<f32>,  // xyz 눈 이동 (지금 눈 - 앞 눈), w 레이트레이싱 반사를 이어 가는 수 (1..16)
   clip: vec4<f32>,   // 반사 그리기에서 버릴 면: dot(xyz, p) + w < 0 (xyz가 0이면 끔)
   refl3: vec4<f32>,  // x 화면 반사 잡음 씨앗 (프레임마다 바뀐다), yzw 0
+  wet: vec4<f32>,    // 젖음 (자연현상 5단계): x 젖음, y 웅덩이 물 높이, z 1/웅덩이 크기, w 내리는 것 세기
+  wet2: vec4<f32>,   // xz 눈 자리 (웅덩이 되풀이 길이로 접음), w 시각 (초)
+  snow: vec4<f32>,   // 눈 덮임 (자연현상 6단계): x 덮임 0..1
+  wind: vec4<f32>,   // xyz 땅 가까운 바람 (m/s), w 시각 (초, 흔들림)
 }
+// ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
+struct WetSurface {
+  base: vec3<f32>,
+  rough: f32,
+  n: vec3<f32>,
+  puddle: f32,
+}
+
+// 칸 번호를 256으로 접어 되풀이 (눈 자리를 그 길이로 접어도 이음매가 없다)
+fn wet_hash(c: vec2<f32>) -> f32 {
+  let p = c - 256.0 * floor(c / 256.0);
+  let q = fract(vec3<f32>(p.xyx) * 0.1031);
+  let r = q + dot(q, q.yzx + 33.33);
+  return fract((r.x + r.y) * r.z);
+}
+
+fn wet_noise(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wet_hash(i), wet_hash(i + vec2<f32>(1.0, 0.0)), w.x),
+             mix(wet_hash(i + vec2<f32>(0.0, 1.0)), wet_hash(i + vec2<f32>(1.0, 1.0)), w.x), w.y);
+}
+
+// 빗방울 물결: 0.4 m 칸마다 고리 하나가 퍼진다. 반환은 법선에 더할 xz
+fn wet_ripple(xz: vec2<f32>, t: f32) -> vec2<f32> {
+  let cell = floor(xz / 0.4);
+  let local = xz / 0.4 - cell;
+  let h = wet_hash(cell + vec2<f32>(3.0, 7.0));
+  let center = vec2<f32>(wet_hash(cell + vec2<f32>(11.0, 2.0)), wet_hash(cell + vec2<f32>(5.0, 13.0))) * 0.6 + 0.2;
+  let phase = fract(t * 1.3 + h);
+  let d = local - center;
+  let dl = max(length(d), 1e-4);
+  let x = dl - phase * 0.45;
+  let ring = sin(x * 50.0) * exp(-x * x * 300.0) * (1.0 - phase);
+  return d / dl * ring;
+}
+
+fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, rough: f32, metal: f32) -> WetSurface {
+  var w: WetSurface;
+  w.base = base;
+  w.rough = rough;
+  w.n = n;
+  w.puddle = 0.0;
+  let wet = frame.wet.x;
+  if (wet <= 0.0 && frame.wet.y <= 0.0) { return w; }
+  // 위를 볼수록 물이 오래 남는다. 쇠는 물을 머금지 않아 덜 어두워진다
+  let up = clamp((n.y - 0.2) / 0.7, 0.0, 1.0);
+  let k = wet * mix(0.6, 1.0, up);
+  w.base = base * mix(1.0, 0.5, k * (1.0 - metal));
+  w.rough = mix(rough, min(rough, 0.15), k);
+  if (frame.wet.y > 0.0 && n.y > 0.9) {
+    let q = (p.xz + frame.wet2.xz) * frame.wet.z;
+    let h = wet_noise(q) * 0.7 + wet_noise(q * 2.3 + vec2<f32>(7.0, 3.0)) * 0.3;
+    let lvl = 1.0 - frame.wet.y;
+    let m = smoothstep(lvl - 0.04, lvl + 0.04, h);
+    w.puddle = m;
+    w.base = mix(w.base, w.base * 0.3, m);
+    w.rough = mix(w.rough, 0.02, m);
+    var nn = mix(n, vec3<f32>(0.0, 1.0, 0.0), m);
+    if (frame.wet.w > 0.0) {
+      let rp = wet_ripple(p.xz + frame.wet2.xz, frame.wet2.w) * frame.wet.w * 0.35 * m;
+      nn = nn + vec3<f32>(rp.x, 0.0, rp.y);
+    }
+    w.n = normalize(nn);
+  }
+  return w;
+}
+
+// ── 눈 덮임 (자연현상 6단계): 위를 보는 면부터 하얗고 거칠게. 가장자리는 잡음으로 들쭉날쭉 ──
+fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
+  var w = s;
+  let cover = frame.snow.x;
+  if (cover <= 0.0) { return w; }
+  let q = (p.xz + frame.wet2.xz) * 1.7;
+  let h = wet_noise(q) * 0.6 + wet_noise(q * 3.1 + vec2<f32>(9.0, 4.0)) * 0.4;
+  // 덮임이 클수록 비스듬한 면까지 덮는다
+  let slope = smoothstep(1.0 - cover * 0.9, 1.0 - cover * 0.9 + 0.25, n.y + (h - 0.5) * 0.3);
+  let m = slope * smoothstep(0.0, 0.15, cover);
+  w.base = mix(w.base, vec3<f32>(0.9, 0.92, 0.95), m);
+  w.rough = mix(w.rough, 0.7, m);
+  w.puddle = w.puddle * (1.0 - m);
+  return w;
+}
+
 
 @group(0) @binding(8) var<uniform> frame: Frame;
 @group(0) @binding(6) var prev_scene: texture_2d<f32>;  // 앞 프레임 HDR 장면 (알파 = 거리, 화면 반사)
@@ -392,9 +481,12 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     return vec4<f32>(mix(in.color * 0.12, mix(in.color, vec3<f32>(1.0), 0.5), line), dist);
   }
   let v = -in.rel / max(dist, 1e-6);
-  let base = in.color;
   let metallic = clamp(u.material.y, 0.0, 1.0);
-  let roughness = clamp(u.material.x, MIN_ROUGHNESS, 1.0);
+  // 젖음·웅덩이 (5단계): 바탕색·거칠기·법선을 바꾼다
+  let ws = snow_surface(in.rel, n, wet_surface(in.rel, n, in.color, clamp(u.material.x, MIN_ROUGHNESS, 1.0), metallic));
+  n = ws.n;
+  let base = ws.base;
+  let roughness = clamp(ws.rough, MIN_ROUGHNESS, 1.0);
   let a = roughness * roughness;
   let reflectance = u.material.z;
   let diffuse_color = base * (1.0 - metallic);

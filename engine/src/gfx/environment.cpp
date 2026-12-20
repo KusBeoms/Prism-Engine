@@ -319,6 +319,36 @@ std::array<double, 3> wind_at(const WeatherState& w, std::array<double, 3> p, do
   return {vx * s, g * speed * 0.08 * n2, vz * s};
 }
 
+LightningFlash lightning_flash(double seconds, double rate, uint32_t seed) {
+  LightningFlash f;
+  if (rate <= 0) return f;
+  // 시간을 칸(초)으로 나누고 칸마다 번개가 있을 확률 = rate/60 × 칸 길이. 칸 안 시작 시각은 해시로
+  const double slot = 2.0;
+  const double p = std::clamp(rate / 60.0 * slot, 0.0, 1.0);
+  const int64_t k0 = int64_t(std::floor(seconds / slot));
+  for (int64_t k = k0; k >= k0 - 1; --k) {  // 앞 칸에서 시작한 번개가 아직 깜박일 수 있다
+    if (hash01(k, 7, 3, seed) >= p) continue;
+    const double start = (double(k) + hash01(k, 11, 5, seed) * 0.8) * slot;
+    const double t = seconds - start;
+    if (t < 0 || t > 0.6) continue;
+    // 깜박임 세 번 (밝기가 줄며)
+    double v = 0;
+    const double pulses[3][2] = {{0.0, 1.0}, {0.12 + 0.05 * hash01(k, 1, 1, seed), 0.7}, {0.3 + 0.08 * hash01(k, 2, 1, seed), 0.45}};
+    for (const auto& pl : pulses) {
+      const double dt = t - pl[0];
+      if (dt >= 0) v = std::max(v, pl[1] * std::exp(-dt * 18.0));
+    }
+    if (v > f.intensity) {
+      f.intensity = std::clamp(v, 0.0, 1.0);
+      f.azimuth = hash01(k, 13, 9, seed) * 360.0;
+      f.elevation = 15 + hash01(k, 17, 2, seed) * 45;
+      f.distance = 800 + hash01(k, 19, 4, seed) * 6000;
+      f.started = start;
+    }
+  }
+  return f;
+}
+
 RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSettings& env, const TimeOfDay& now,
                                  const WeatherState& w) {
   RenderSettings r = look;
@@ -354,6 +384,14 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
     r.cloud_scale = L.scale;
     r.cloud_detail = L.detail;
     r.cloud_wind = w.wind_direction;
+    // 젖음·웅덩이·내리는 것 (자연현상 5단계): 손 값보다 큰 쪽
+    r.surface_wetness = std::max(look.surface_wetness, std::clamp(w.wetness, 0.0, 1.0));
+    r.puddles = std::max(look.puddles, std::clamp(w.puddles, 0.0, 1.0));
+    r.snow_cover = std::max(look.snow_cover, std::clamp(w.snow_cover, 0.0, 1.0));
+    if (p > look.rain) {
+      r.rain = p;
+      r.precip_kind = int(w.precip_kind);
+    }
     // 비·눈·안개·먼지는 땅 가까운 공기를 뿌옇게 한다 (1/km). 거의 다 높이 안개로 넣어 위를 보면 구름이 보이게 한다:
     // 안개는 얇게(150 m), 먼지는 300 m, 비·눈은 구름 밑까지(800 m) 옅어진다. 거리 안개는 조금만
     const double snowy = w.precip_kind == PrecipKind::Rain ? 0.0 : 1.0;

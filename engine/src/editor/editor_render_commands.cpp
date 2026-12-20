@@ -14,6 +14,7 @@
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/probe_volumes.hpp"
 #include "prism/gfx/atmosphere.hpp"
+#include "prism/gfx/environment.hpp"
 #include "prism/gfx/sky.hpp"
 
 namespace prism::editor {
@@ -98,6 +99,21 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("fog_color", Json::numbers(s.fog_color.begin(), s.fog_color.end()));
   j.set("fog_sun_scatter", s.fog_sun_scatter);
   j.set("fog_max", s.fog_max);
+  j.set("fog_volumetric", s.fog_volumetric);
+  j.set("fog_steps", double(s.fog_steps));
+  j.set("fog_vol_distance", s.fog_vol_distance);
+  j.set("fog_noise", s.fog_noise);
+  j.set("fog_noise_size", s.fog_noise_size);
+  j.set("fog_lights", s.fog_lights);
+  j.set("fog_light_scatter", s.fog_light_scatter);
+  j.set("surface_wetness", s.surface_wetness);
+  j.set("puddles", s.puddles);
+  j.set("puddle_size", s.puddle_size);
+  j.set("rain", s.rain);
+  j.set("precip_kind", std::string(gfx::kPrecipKindNames[size_t(std::clamp(s.precip_kind, 0, 2))]));
+  j.set("rain_streaks", s.rain_streaks);
+  j.set("snow_cover", s.snow_cover);
+  j.set("vegetation_wind", s.vegetation_wind);
   j.set("grade_saturation", s.grade_saturation);
   j.set("grade_contrast", s.grade_contrast);
   j.set("grade_temperature", s.grade_temperature);
@@ -187,6 +203,23 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
     for (size_t i = 0; i < 3; ++i) s.fog_color[i] = std::clamp(c[i].as_num(), 0.0, 1.0);
   s.fog_sun_scatter = std::clamp(j.num("fog_sun_scatter", s.fog_sun_scatter), 0.0, 0.95);
   s.fog_max = std::clamp(j.num("fog_max", s.fog_max), 0.0, 1.0);
+  s.fog_volumetric = j.flag("fog_volumetric", s.fog_volumetric);
+  s.fog_steps = int(std::clamp(j.num("fog_steps", s.fog_steps), 8.0, 64.0));
+  s.fog_vol_distance = std::clamp(j.num("fog_vol_distance", s.fog_vol_distance), 10.0, 5000.0);
+  s.fog_noise = std::clamp(j.num("fog_noise", s.fog_noise), 0.0, 1.0);
+  s.fog_noise_size = std::clamp(j.num("fog_noise_size", s.fog_noise_size), 1.0, 1000.0);
+  s.fog_lights = j.flag("fog_lights", s.fog_lights);
+  s.fog_light_scatter = std::clamp(j.num("fog_light_scatter", s.fog_light_scatter), 0.0, 10.0);
+  s.surface_wetness = std::clamp(j.num("surface_wetness", s.surface_wetness), 0.0, 1.0);
+  s.puddles = std::clamp(j.num("puddles", s.puddles), 0.0, 1.0);
+  s.puddle_size = std::clamp(j.num("puddle_size", s.puddle_size), 0.2, 50.0);
+  s.rain = std::clamp(j.num("rain", s.rain), 0.0, 1.0);
+  if (j["precip_kind"].is_str())
+    for (size_t i = 0; i < gfx::kPrecipKindNames.size(); ++i)
+      if (gfx::kPrecipKindNames[i] == j.str("precip_kind")) s.precip_kind = int(i);
+  s.rain_streaks = j.flag("rain_streaks", s.rain_streaks);
+  s.snow_cover = std::clamp(j.num("snow_cover", s.snow_cover), 0.0, 1.0);
+  s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
   s.grade_saturation = std::clamp(j.num("grade_saturation", s.grade_saturation), 0.0, 2.0);
   s.grade_contrast = std::clamp(j.num("grade_contrast", s.grade_contrast), 0.5, 2.0);
   s.grade_temperature = std::clamp(j.num("grade_temperature", s.grade_temperature), -1.0, 1.0);
@@ -300,6 +333,21 @@ constexpr const char* kSettingsProps = R"J(
   "fog_color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"x-widget":"color","title":"안개 색"},
   "fog_sun_scatter":{"type":"number","minimum":0,"maximum":0.95,"title":"안개 해 쪽 빛무리 (0 고르게)"},
   "fog_max":{"type":"number","minimum":0,"maximum":1,"title":"안개가 가장 짙어도 가리는 정도"},
+  "fog_volumetric":{"type":"boolean","title":"볼륨 안개 (빛줄기·광원 빛 원뿔, 끄면 닫힌 식, 품질 low는 늘 닫힌 식)"},
+  "fog_steps":{"type":"integer","minimum":8,"maximum":64,"title":"볼륨 안개 걸음 수 (품질 단계 최대까지)"},
+  "fog_vol_distance":{"type":"number","minimum":10,"maximum":5000,"title":"볼륨 안개 거리(m, 그 뒤는 닫힌 식)","x-unit":"length"},
+  "fog_noise":{"type":"number","minimum":0,"maximum":1,"title":"안개 덩어리 세기"},
+  "fog_noise_size":{"type":"number","minimum":1,"maximum":1000,"title":"안개 덩어리 크기(m)","x-unit":"length"},
+  "fog_lights":{"type":"boolean","title":"광원이 안개에 빛을 남김 (가로등·스포트 빛 원뿔)"},
+  "fog_light_scatter":{"type":"number","minimum":0,"maximum":10,"title":"광원 안개 빛 세기"},
+  "surface_wetness":{"type":"number","minimum":0,"maximum":1,"title":"젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값)"},
+  "puddles":{"type":"number","minimum":0,"maximum":1,"title":"웅덩이 물 높이 (평평한 위 면에 고인다)"},
+  "puddle_size":{"type":"number","minimum":0.2,"maximum":50,"title":"웅덩이 크기(m)","x-unit":"length"},
+  "rain":{"type":"number","minimum":0,"maximum":1,"title":"내리는 것 세기 (빗줄기·눈송이·물결)"},
+  "precip_kind":{"type":"string","enum":["rain","sleet","snow"],"title":"내리는 것 (비, 진눈깨비, 눈)"},
+  "rain_streaks":{"type":"boolean","title":"빗줄기·눈송이 그리기"},
+  "snow_cover":{"type":"number","minimum":0,"maximum":1,"title":"눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)"},
+  "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
   "grade_saturation":{"type":"number","minimum":0,"maximum":2,"title":"채도 (0 흑백, 1 그대로)"},
   "grade_contrast":{"type":"number","minimum":0.5,"maximum":2,"title":"대비 (1 그대로)"},
   "grade_temperature":{"type":"number","minimum":-1,"maximum":1,"title":"색온도 (−1 차갑게, 1 따뜻하게)"},
@@ -567,6 +615,9 @@ void Editor::Impl::register_render_commands() {
         sky.set("clouds", v.clouds);
         sky.set("clouds_volumetric", v.clouds_volumetric);
         sky.set("fog", v.fog);
+        sky.set("fog_volumetric", v.fog_volumetric);
+        sky.set("precip_drops", double(v.precip_drops));
+        sky.set("lightning", r3(v.lightning));
         sky.set("aerial", v.aerial);
         std::array<double, 3> dc{};
         for (size_t i = 0; i < 3; ++i) dc[i] = r3(v.direct[i]);

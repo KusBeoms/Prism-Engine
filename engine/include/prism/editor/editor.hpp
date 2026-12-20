@@ -262,6 +262,9 @@ public:
     uint64_t atmo_builds = 0;
     bool clouds = false, fog = false, aerial = false;
     bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
+    bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
+    uint32_t precip_drops = 0;       // 그린 빗줄기·눈송이 수 (5단계)
+    double lightning = 0;            // 번개 밝기 (5단계)
     // 반사 (자연현상 4R)
     bool reflect_ssr = false;        // 화면 반사를 했는가
     int64_t planar_mirror = -1;      // 평면 반사로 그린 거울 노드 id (없으면 -1)

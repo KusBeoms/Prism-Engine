@@ -71,12 +71,15 @@ void EditorUi::draw_render() {
     if (k == "ssr" || k.rfind("ssr_", 0) == 0 || k.rfind("planar_", 0) == 0 || k == "rt_reflection_bounces" ||
         k == "path_mirror_bounces")
       return 7;
+    if (k == "surface_wetness" || k.rfind("puddle", 0) == 0 || k.rfind("rain", 0) == 0 || k == "precip_kind" ||
+        k == "snow_cover" || k == "vegetation_wind")
+      return 8;
     if (k == "mode" || k.rfind("rt_", 0) == 0 || k.rfind("path_", 0) == 0) return 6;
     return 0;
   };
-  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사"};
+  static const char* kSections[] = {"화면·빛", "하늘", "구름", "안개", "색 보정", "프로브 GI", "레이트레이싱", "반사", "비·눈·바람"};
   const Json& sky = info["sky"];
-  for (int sec = 0; sec < 8; ++sec) {
+  for (int sec = 0; sec < 9; ++sec) {
     const ImGuiTreeNodeFlags open = sec <= 1 ? ImGuiTreeNodeFlags_DefaultOpen : 0;
     if (!ImGui::CollapsingHeader(tr(kSections[sec]), open)) continue;
     if (sec == 1) {
@@ -141,6 +144,14 @@ void EditorUi::draw_render() {
       ImGui::SameLine();
       help_marker(tr("메시의 거울을 켜면 매끈한 금속으로 비춘다. 판 거울은 래스터에서도 가장 크게 보이는 하나가 장면을 다시 그려 비춘다. "
                      "레이트레이싱은 마주 본 거울을 반사 이어 가기 수만큼 겹겹이 비추고, 비칠 때마다 반사율과 거울 색이 곱해진다"));
+    }
+    if (sec == 8) {
+      // 비·젖음·번개 (자연현상 5단계): 날씨를 켜면 날씨 값이 손 값보다 크면 그것을 쓴다
+      std::snprintf(line, sizeof(line), "%s %d · %s %.2f", tr("빗줄기"), int(sky.num("precip_drops", 0)), tr("번개"),
+                    sky.num("lightning", 0));
+      ImGui::TextColored(kDim, "%s", line);
+      help_marker(tr("젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 비춘다. 비가 오면 웅덩이에 물결이 진다. "
+                     "날씨(weather.*)를 켜면 비·눈이 젖음과 웅덩이를 쌓고, 뇌우는 번개를 친다"));
     }
     if (sec == 5) {
       // 프로브 GI (186): 볼륨 상자 안 표면은 구운 조도(가림·튕긴 빛)를 하늘 환경광 대신 쓴다

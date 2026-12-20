@@ -8496,11 +8496,34 @@
             "type": "number",
             "x-unit": "length"
           },
+          "fog_light_scatter": {
+            "maximum": 10,
+            "minimum": 0,
+            "title": "광원 안개 빛 세기",
+            "type": "number"
+          },
+          "fog_lights": {
+            "title": "광원이 안개에 빛을 남김 (가로등·스포트 빛 원뿔)",
+            "type": "boolean"
+          },
           "fog_max": {
             "maximum": 1,
             "minimum": 0,
             "title": "안개가 가장 짙어도 가리는 정도",
             "type": "number"
+          },
+          "fog_noise": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "안개 덩어리 세기",
+            "type": "number"
+          },
+          "fog_noise_size": {
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "안개 덩어리 크기(m)",
+            "type": "number",
+            "x-unit": "length"
           },
           "fog_start": {
             "maximum": 100000,
@@ -8509,11 +8532,28 @@
             "type": "number",
             "x-unit": "length"
           },
+          "fog_steps": {
+            "maximum": 64,
+            "minimum": 8,
+            "title": "볼륨 안개 걸음 수 (품질 단계 최대까지)",
+            "type": "integer"
+          },
           "fog_sun_scatter": {
             "maximum": 0.95,
             "minimum": 0,
             "title": "안개 해 쪽 빛무리 (0 고르게)",
             "type": "number"
+          },
+          "fog_vol_distance": {
+            "maximum": 5000,
+            "minimum": 10,
+            "title": "볼륨 안개 거리(m, 그 뒤는 닫힌 식)",
+            "type": "number",
+            "x-unit": "length"
+          },
+          "fog_volumetric": {
+            "title": "볼륨 안개 (빛줄기·광원 빛 원뿔, 끄면 닫힌 식, 품질 low는 늘 닫힌 식)",
+            "type": "boolean"
           },
           "fxaa": {
             "title": "FXAA 계단 줄이기",
@@ -8587,6 +8627,38 @@
             "minimum": 0.25,
             "title": "평면 반사 해상도 (장면 대비)",
             "type": "number"
+          },
+          "precip_kind": {
+            "enum": [
+              "rain",
+              "sleet",
+              "snow"
+            ],
+            "title": "내리는 것 (비, 진눈깨비, 눈)",
+            "type": "string"
+          },
+          "puddle_size": {
+            "maximum": 50,
+            "minimum": 0.2,
+            "title": "웅덩이 크기(m)",
+            "type": "number",
+            "x-unit": "length"
+          },
+          "puddles": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "웅덩이 물 높이 (평평한 위 면에 고인다)",
+            "type": "number"
+          },
+          "rain": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "내리는 것 세기 (빗줄기·눈송이·물결)",
+            "type": "number"
+          },
+          "rain_streaks": {
+            "title": "빗줄기·눈송이 그리기",
+            "type": "boolean"
           },
           "reset": {
             "title": "모두 기본값으로",
@@ -8715,6 +8787,12 @@
             "title": "하늘 (간단, 물리 대기 산란, HDR 그림)",
             "type": "string"
           },
+          "snow_cover": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)",
+            "type": "number"
+          },
           "ssr": {
             "title": "화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)",
             "type": "boolean"
@@ -8769,6 +8847,12 @@
             "title": "해 그림자",
             "type": "boolean"
           },
+          "surface_wetness": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값)",
+            "type": "number"
+          },
           "taa": {
             "title": "TAA 시간 계단 줄이기 (원근만)",
             "type": "boolean"
@@ -8789,6 +8873,10 @@
             ],
             "title": "톤매핑 방법",
             "type": "string"
+          },
+          "vegetation_wind": {
+            "title": "바람에 흔들림 (메시의 wind_sway)",
+            "type": "boolean"
           },
           "view": {
             "enum": [
