@@ -2822,6 +2822,8 @@ MCP 도구 `render_settings`
 | `puddle_size` | number |  | 웅덩이 크기(m), 0.2~50, 단위 length |
 | `puddles` | number |  | 웅덩이 물 높이 (평평한 위 면에 고인다), 0~1 |
 | `rain` | number |  | 내리는 것 세기 (빗줄기·눈송이·물결), 0~1 |
+| `rain_cover` | boolean |  | 지붕 밑 비 가림 |
+| `rain_splashes` | boolean |  | 땅에 튀는 물방울 |
 | `rain_streaks` | boolean |  | 빗줄기·눈송이 그리기 |
 | `rainbow` | number |  | 무지개 (날씨가 더 크면 날씨 값), 0~1 |
 | `reset` | boolean |  | 모두 기본값으로 |

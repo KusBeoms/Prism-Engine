@@ -6,6 +6,7 @@
 
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
+#include "prism/gfx/rain_cover.hpp"
 #include "prism/gfx/environment.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/kernel/kernel.hpp"
@@ -115,4 +116,47 @@ TEST_CASE("비: render.settings로 바꾸고 끝값을 막고 되돌린다") {
   CHECK(info["settings"]["precip_kind"].as_str() == "rain");
   CHECK(info["sky"]["precip_drops"].is_num());
   CHECK(info["sky"]["lightning"].is_num());
+}
+
+TEST_CASE("비 가림: 같은 빗줄기 위의 점은 같은 칸을 읽고 높을수록 깊이가 크다") {
+  const gfx::RainCover r = gfx::rain_cover({1234.5, 40, -77.25}, {1.7, -8.5, -0.85}, 128, 1024);
+  const std::array<double, 3> roof{4, 10, -6};
+  const double t = 1.5;  // 지붕 자리에서 1.5초 더 떨어진 점
+  const std::array<double, 3> under{roof[0] + 1.7 * t, roof[1] - 8.5 * t, roof[2] - 0.85 * t};
+  const auto a = r.at(roof), b = r.at(under);
+  CHECK(std::abs(a[0] - b[0]) < 1e-9);
+  CHECK(std::abs(a[1] - b[1]) < 1e-9);
+  CHECK(a[2] > b[2]);
+  // 그리는 행렬도 같은 자리를 가리킨다 (v는 아래쪽이 +)
+  const prism::Vec4 c = r.clip() * prism::Vec4{float(under[0]), float(under[1]), float(under[2]), 1};
+  CHECK(std::abs(c.x * 0.5 + 0.5 - b[0]) < 1e-5);
+  CHECK(std::abs(0.5 - c.y * 0.5 - b[1]) < 1e-5);
+  CHECK(std::abs(c.z - b[2]) < 1e-5);
+}
+
+TEST_CASE("비 가림: 카메라가 움직여도 칸은 월드에 서 있다") {
+  const double texel = 128.0 / 1024;
+  const std::array<double, 3> e0{10, 2, 5}, e1{10.37, 2, 4.81}, world{12.2, 0, 7.7}, fall{0, -8.5, 0};
+  const auto a = gfx::rain_cover(e0, fall, 128, 1024).at({world[0] - e0[0], world[1] - e0[1], world[2] - e0[2]});
+  const auto b = gfx::rain_cover(e1, fall, 128, 1024).at({world[0] - e1[0], world[1] - e1[1], world[2] - e1[2]});
+  for (size_t i = 0; i < 2; ++i) {
+    const double steps = (a[i] - b[i]) * 128 / texel;
+    CHECK(std::abs(steps - std::round(steps)) < 1e-6);
+  }
+}
+
+TEST_CASE("비 가림·튀는 물방울: render.settings로 켜고 끄고 되돌린다") {
+  Fx f;
+  CHECK(f.ed.render_settings().rain_cover);
+  CHECK(f.ed.render_settings().rain_splashes);
+  f.run("render.settings", R"({"rain_cover":false,"rain_splashes":false})");
+  CHECK(f.last_error.empty());
+  CHECK(!f.ed.render_settings().rain_cover);
+  CHECK(!f.ed.render_settings().rain_splashes);
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().rain_cover);
+  const Json info = f.run("render.info");
+  CHECK(info["settings"]["rain_cover"].is_bool());
+  CHECK(info["sky"]["rain_cover"].is_bool());
+  CHECK(info["sky"]["rain_splashes"].is_num());
 }

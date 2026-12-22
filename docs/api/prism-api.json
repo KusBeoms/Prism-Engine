@@ -12444,6 +12444,14 @@
                   "title": "내리는 것 세기 (빗줄기·눈송이·물결)",
                   "type": "number"
                 },
+                "rain_cover": {
+                  "title": "지붕 밑 비 가림",
+                  "type": "boolean"
+                },
+                "rain_splashes": {
+                  "title": "땅에 튀는 물방울",
+                  "type": "boolean"
+                },
                 "rain_streaks": {
                   "title": "빗줄기·눈송이 그리기",
                   "type": "boolean"
@@ -13381,6 +13389,14 @@
                   "title": "내리는 것 세기 (빗줄기·눈송이·물결)",
                   "type": "number"
                 },
+                "rain_cover": {
+                  "title": "지붕 밑 비 가림",
+                  "type": "boolean"
+                },
+                "rain_splashes": {
+                  "title": "땅에 튀는 물방울",
+                  "type": "boolean"
+                },
                 "rain_streaks": {
                   "title": "빗줄기·눈송이 그리기",
                   "type": "boolean"
@@ -13733,6 +13749,14 @@
                 },
                 "precip_drops": {
                   "title": "빗방울·눈송이",
+                  "type": "integer"
+                },
+                "rain_cover": {
+                  "title": "비 가림",
+                  "type": "boolean"
+                },
+                "rain_splashes": {
+                  "title": "튀는 물방울",
                   "type": "integer"
                 },
                 "rainbow": {
@@ -14321,6 +14345,14 @@
             "minimum": 0,
             "title": "내리는 것 세기 (빗줄기·눈송이·물결)",
             "type": "number"
+          },
+          "rain_cover": {
+            "title": "지붕 밑 비 가림",
+            "type": "boolean"
+          },
+          "rain_splashes": {
+            "title": "땅에 튀는 물방울",
+            "type": "boolean"
           },
           "rain_streaks": {
             "title": "빗줄기·눈송이 그리기",

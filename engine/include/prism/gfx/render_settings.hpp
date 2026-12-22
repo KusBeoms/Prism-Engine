@@ -123,6 +123,8 @@ struct RenderSettings {
   double rain = 0;                    // 내리는 것 세기 0..1 (빗줄기·눈송이와 웅덩이 물결)
   int precip_kind = 0;                // 0 비, 1 진눈깨비, 2 눈 (gfx::kPrecipKindNames)
   bool rain_streaks = true;           // 빗줄기·눈송이를 그린다
+  bool rain_cover = true;             // 지붕·차양 밑에는 비·눈이 내리지 않고 젖지 않는다
+  bool rain_splashes = true;          // 비가 떨어진 자리에 튀는 물방울
   // 눈·바람 (자연현상 6단계)
   double snow_cover = 0;              // 눈 덮임 0..1 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)
   bool vegetation_wind = true;        // 메시의 wind_sway만큼 바람에 흔들린다

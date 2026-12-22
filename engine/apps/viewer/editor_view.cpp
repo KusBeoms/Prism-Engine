@@ -729,6 +729,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.cloud_shadow = fi.cloud_shadow;
   st.fog_volumetric = fi.fog_volumetric;
   st.precip_drops = fi.precip_drops;
+  st.rain_cover = fi.rain_cover;
+  st.rain_splashes = fi.rain_splashes;
   st.lightning = fi.lightning;
   st.night_sky = fi.night.drawn;
   st.star_limit = fi.night.limiting_magnitude;

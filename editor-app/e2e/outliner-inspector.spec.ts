@@ -47,7 +47,11 @@ test('아웃라이너·인스펙터로 기본 편집', async () => {
   // F2로 이름 바꾸기
   await outliner(page).focus();
   await page.keyboard.press('F2');
-  await page.keyboard.type('새 이름 구');
+  // 이름을 치는 동안 다른 곳(MCP)에서 씬이 바뀌어도 입력 칸은 남는다
+  await page.keyboard.type('새 이');
+  await call(page, 'scene.create', {name: '끼어든 상자', shape: 'box', select: false});
+  await page.waitForTimeout(500);
+  await page.keyboard.type('름 구');
   await page.keyboard.press('Enter');
   await expect(row(page, '새 이름 구')).toBeVisible();
 

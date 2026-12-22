@@ -98,7 +98,7 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
       weather('precipitation', {show: weatherOn}), weather('precip_kind', {show: weatherOn}),
       piled('wetness'), piled('puddles'), piled('snow_cover'),
       look('rain', {show: weatherOff}), look('precip_kind', {show: weatherOff}),
-      look('rain_streaks'), look('puddle_size', {max: 20}), look('lens_rain'))),
+      look('rain_streaks'), look('rain_cover'), look('rain_splashes'), look('puddle_size', {max: 20}), look('lens_rain'))),
     section('밤하늘', false, rows(
       look('stars'), look('star_brightness'), look('milky_way'), look('light_pollution'), look('aurora'), look('rainbow'), look('night_key'))));
 

@@ -131,6 +131,8 @@ struct FrameInfo {
   bool cloud_shadow = false;       // 구름 그림자 지도를 썼는가
   bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
   uint32_t precip_drops = 0;       // 그린 빗줄기·눈송이 수 (5단계)
+  bool rain_cover = false;         // 비 가림 지도를 썼는가
+  uint32_t rain_splashes = 0;      // 그린 튀는 물방울 수
   double lightning = 0;            // 이번 프레임 번개 밝기 (5단계)
   bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
   std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기 (구름 가림 포함)
@@ -234,6 +236,26 @@ private:
                       const Camera& cam);
   std::vector<size_t> pick_;  // 셰이더로 보낸 광원 (in.lights 번호)
   // 해 그림자 아틀라스 (2×2 칸) — 그림자를 쓰는 프레임에만 만든다
+  // 그림자·비 가림이 같이 쓰는 깊이 그리기 하나
+  struct CasterItem {
+    const ShadowCaster* caster;
+    Mat4 clip;
+    gpu::Rect rect;
+  };
+  // 이 프레임에 그림자를 드리우는 것들 (한 번만 모은다)
+  const std::vector<ShadowCaster>& frame_casters(CityRenderer& city, const FrameInput& in, const Camera& cam);
+  bool caster_draws(gpu::Device& device, std::span<const CasterItem> items, gpu::BufferHandle& uniforms, uint32_t& capacity,
+                    std::vector<gpu::Draw>& draws);
+  // 비 가림 지도 (패스 prism.render/rain_cover): 비가 떨어지는 쪽으로 기울여 위에서 본 깊이
+  bool render_rain_cover(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s,
+                         const Camera& cam);
+  static Vec3 ground_wind(const gfx::RenderSettings& s);
+  std::vector<ShadowCaster> casters_;
+  bool casters_ready_ = false;
+  gpu::TextureHandle rain_map_, rain_depth_;
+  gpu::BufferHandle rain_uniforms_;
+  uint32_t rain_n_ = 0, rain_capacity_ = 0;
+  gfx::RainCover rain_cover_;
   gpu::TextureHandle shadow_atlas_, shadow_depth_;
   uint32_t shadow_tile_ = 0;
   gpu::PipelineHandle shadow_city_, shadow_node_;  // 정점 stride 36, 44

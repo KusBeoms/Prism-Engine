@@ -113,6 +113,8 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rain", s.rain);
   j.set("precip_kind", std::string(gfx::kPrecipKindNames[size_t(std::clamp(s.precip_kind, 0, 2))]));
   j.set("rain_streaks", s.rain_streaks);
+  j.set("rain_cover", s.rain_cover);
+  j.set("rain_splashes", s.rain_splashes);
   j.set("snow_cover", s.snow_cover);
   j.set("vegetation_wind", s.vegetation_wind);
   j.set("night_key", s.night_key);
@@ -236,6 +238,8 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
     for (size_t i = 0; i < gfx::kPrecipKindNames.size(); ++i)
       if (gfx::kPrecipKindNames[i] == j.str("precip_kind")) s.precip_kind = int(i);
   s.rain_streaks = j.flag("rain_streaks", s.rain_streaks);
+  s.rain_cover = j.flag("rain_cover", s.rain_cover);
+  s.rain_splashes = j.flag("rain_splashes", s.rain_splashes);
   s.snow_cover = std::clamp(j.num("snow_cover", s.snow_cover), 0.0, 1.0);
   s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
   s.night_key = std::clamp(j.num("night_key", s.night_key), 0.05, 1.0);
@@ -381,6 +385,8 @@ constexpr const char* kSettingsProps = R"J(
   "rain":{"type":"number","minimum":0,"maximum":1,"title":"내리는 것 세기 (빗줄기·눈송이·물결)"},
   "precip_kind":{"type":"string","enum":["rain","sleet","snow"],"title":"내리는 것 (비, 진눈깨비, 눈)"},
   "rain_streaks":{"type":"boolean","title":"빗줄기·눈송이 그리기"},
+  "rain_cover":{"type":"boolean","title":"지붕 밑 비 가림"},
+  "rain_splashes":{"type":"boolean","title":"땅에 튀는 물방울"},
   "snow_cover":{"type":"number","minimum":0,"maximum":1,"title":"눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)"},
   "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
   "night_key":{"type":"number","minimum":0.05,"maximum":1,"title":"밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)"},
@@ -671,6 +677,8 @@ void Editor::Impl::register_render_commands() {
         sky.set("fog", v.fog);
         sky.set("fog_volumetric", v.fog_volumetric);
         sky.set("precip_drops", double(v.precip_drops));
+        sky.set("rain_cover", v.rain_cover);
+        sky.set("rain_splashes", double(v.rain_splashes));
         sky.set("lightning", r3(v.lightning));
         sky.set("night_sky", v.night_sky);
         sky.set("star_limit", r3(v.star_limit));

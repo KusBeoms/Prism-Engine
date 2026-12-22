@@ -5,6 +5,7 @@ import {call, launch, newUserData, shot} from './helpers.js';
 const selection = async (page: Page) => ((await call(page, 'selection.get')) as {ids: number[]}).ids;
 
 test('3D 뷰 오른쪽 클릭: 누른 노드의 명령 메뉴, 끌면 메뉴 없이 둘러본다', async () => {
+  test.setTimeout(420_000);
   const {app, page} = await launch(newUserData());
   await call(page, 'city.new', {from: 'empty', size: 200});
   const {id} = (await call(page, 'scene.create', {name: '메뉴 상자', shape: 'box'})) as {id: number};
@@ -15,15 +16,30 @@ test('3D 뷰 오른쪽 클릭: 누른 노드의 명령 메뉴, 끌면 메뉴 없
   const box = (await canvas.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   const menu = page.locator('.pr-context-menu');
-  // 카메라가 노드로 가고 마우스 아래 노드를 읽어야 한다. 소프트웨어 GPU는 한 장이 느려 될 때까지 다시 누른다
+  // 카메라가 노드로 가고 마우스 아래 노드를 읽어야 한다. 아직이면 다시 누른다.
+  // 누름 하나에 프레임이 여덟 장쯤 든다. 소프트웨어 GPU는 한 장이 몇 초일 수 있어 넉넉히 기다리고, 안 열리면 까닭을 가릴 값을 남긴다
+  await page.evaluate(() => {
+    const g = globalThis as any;
+    g.framesSeen = 0;
+    const count = () => {g.framesSeen++; requestAnimationFrame(count);};
+    requestAnimationFrame(count);
+  });
+  const state = () => page.evaluate(() => {
+    const g = globalThis as any;
+    return {frames: g.framesSeen as number, menu: g.prismEditor.engine.tryCall('view.state').result?.menu as number};
+  });
   const openMenu = () => expect(async () => {
+    const t = Date.now(), a = await state();
     await page.keyboard.press('Escape');
     await page.mouse.move(x, y);
     await page.waitForTimeout(600);
     await page.mouse.click(x, y, {button: 'right', delay: 60});
-    await expect(menu).toBeVisible({timeout: 5_000});
+    const open = await menu.waitFor({timeout: 45_000}).then(() => true, () => false);
+    const b = await state();
+    console.log(`메뉴 ${open ? '열림' : '안 열림'} ${Date.now() - t} ms, 프레임 ${b.frames - a.frames}장, 엔진 메뉴 ${a.menu}→${b.menu}, 고른 노드 ${await selection(page)}`);
+    expect(open).toBe(true);
     expect(await selection(page)).toEqual([id]);
-  }).toPass({timeout: 60_000});
+  }).toPass({timeout: 150_000});
   await openMenu();
   await shot(page, 'editor-view-menu.png');
   expect(await selection(page)).toEqual([id]);

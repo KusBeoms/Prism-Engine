@@ -169,6 +169,14 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "빗줄기가 그려지지 않음\n");
       code = 1;
     }
+    if (!ed.view().rain_cover || ed.view().rain_splashes == 0) {
+      std::fprintf(stderr, "비 가림 지도나 튀는 물방울이 그려지지 않음\n");
+      code = 1;
+    }
+    if (!ed.view().cloud_shadow) {
+      std::fprintf(stderr, "구름 그림자 지도가 만들어지지 않음\n");
+      code = 1;
+    }
     if (!ed.view().fog_volumetric) {
       std::fprintf(stderr, "볼륨 안개가 그려지지 않음\n");
       code = 1;

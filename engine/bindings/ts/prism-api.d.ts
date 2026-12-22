@@ -5730,6 +5730,10 @@ export interface PrismCommands {
         puddles?: number;
         /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
         rain?: number;
+        /** 지붕 밑 비 가림 */
+        rain_cover?: boolean;
+        /** 땅에 튀는 물방울 */
+        rain_splashes?: boolean;
         /** 빗줄기·눈송이 그리기 */
         rain_streaks?: boolean;
         /** 무지개 (날씨가 더 크면 날씨 값) — 0~1 */
@@ -6084,6 +6088,10 @@ export interface PrismCommands {
         puddles?: number;
         /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
         rain?: number;
+        /** 지붕 밑 비 가림 */
+        rain_cover?: boolean;
+        /** 땅에 튀는 물방울 */
+        rain_splashes?: boolean;
         /** 빗줄기·눈송이 그리기 */
         rain_streaks?: boolean;
         /** 무지개 (날씨가 더 크면 날씨 값) — 0~1 */
@@ -6218,6 +6226,10 @@ export interface PrismCommands {
         phase?: string;
         /** 빗방울·눈송이 */
         precip_drops?: number;
+        /** 비 가림 */
+        rain_cover?: boolean;
+        /** 튀는 물방울 */
+        rain_splashes?: number;
         /** 무지개 */
         rainbow?: number;
         /** 보이는 별 등급 */
@@ -6433,6 +6445,10 @@ export interface PrismCommands {
       puddles?: number;
       /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
       rain?: number;
+      /** 지붕 밑 비 가림 */
+      rain_cover?: boolean;
+      /** 땅에 튀는 물방울 */
+      rain_splashes?: boolean;
       /** 빗줄기·눈송이 그리기 */
       rain_streaks?: boolean;
       /** 무지개 (날씨가 더 크면 날씨 값) — 0~1 */

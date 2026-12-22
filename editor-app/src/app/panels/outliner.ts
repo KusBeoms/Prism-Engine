@@ -39,7 +39,10 @@ export function outlinerPanel(ctx: PanelContext): PanelDef {
       // 보이는 줄만 그린다. 줄 DOM은 재사용한다(스크롤할 때 새로 만들지 않음).
       const pool: HTMLElement[] = [];
       let drawMs = 0, reloadMs = 0;
+      // 이름을 고치는 동안에는 줄을 다시 그리지 않는다 (씬이 바뀌어도 치던 글자가 남게). 끝나면 밀린 것까지 그린다
+      let finishRename: ((ok: boolean) => void) | null = null;
       const draw = () => {
+        if (finishRename) return;
         const t0 = performance.now();
         drawRows();
         drawMs = performance.now() - t0;
@@ -131,7 +134,7 @@ export function outlinerPanel(ctx: PanelContext): PanelDef {
         else {call('selection.set', {ids: [id], mode: 'replace'}); anchor = id;}
       };
       const rowOf = (t: EventTarget | null) => (t as HTMLElement | null)?.closest<HTMLElement>('.pr-vrow');
-      body.addEventListener('scroll', draw);
+      body.addEventListener('scroll', () => {finishRename?.(true); draw();});
       // 오른쪽 클릭: 그 줄을 고르고(이미 골랐으면 그대로) 3D 뷰와 같은 명령 메뉴를 연다
       body.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -174,6 +177,7 @@ export function outlinerPanel(ctx: PanelContext): PanelDef {
         const finish = (ok: boolean) => {
           if (done) return;
           done = true;
+          finishRename = null;
           if (ok && input.value.trim() && input.value !== r.name) call('scene.rename', {id: r.id, name: input.value.trim()});
           draw();
           body.focus();
@@ -184,6 +188,7 @@ export function outlinerPanel(ctx: PanelContext): PanelDef {
           if (ev.key === 'Escape') finish(false);
         });
         input.addEventListener('blur', () => finish(true));
+        finishRename = finish;
       };
 
       body.addEventListener('keydown', (e) => {
