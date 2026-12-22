@@ -9222,6 +9222,8 @@ export interface PrismCommands {
           wind_speed?: number;
           [key: string]: unknown;
         };
+        /** 제목 */
+        title?: string;
         [key: string]: unknown;
       }[];
       [key: string]: unknown;

@@ -9,6 +9,8 @@ import type {PanelDef} from '../dock.js';
 import {icon} from '../icons.js';
 import {h, panelFrame, subscribe, type PanelContext} from './common.js';
 import type {EditorTopics} from '../topics.js';
+import {section} from './controls.js';
+import {environmentPanel, type CustomPanel} from './environment.js';
 
 export interface FeatureDef {
   id: string;
@@ -21,6 +23,8 @@ export interface FeatureDef {
   refresh?: (keyof EditorTopics)[];
   /** 상태와 명령 사이에 넣을 이 창만의 칸(예: MCP 승인 목록). 상태를 다시 읽을 때 함께 다시 그린다 */
   extra?: (ctx: PanelContext, refresh: () => void) => HTMLElement | null;
+  /** 사람이 바로 쓰는 칸(막대·단추). 있으면 이것이 앞에 오고, 상태 값과 명령 목록은 아래에 접어 둔다 */
+  panel?: (ctx: PanelContext) => CustomPanel;
 }
 
 /** MCP 사람 확인: 기다리는 AI 요청마다 승인·거절 단추 (ImGui MCP 패널과 같다) */
@@ -49,7 +53,7 @@ export function mcpPendingBox(ctx: PanelContext, refresh: () => void): HTMLEleme
 
 export const FEATURES: FeatureDef[] = [
   {id: 'f-light', title: '광원·그리기', prefixes: ['light.', 'render.', 'probe.', 'post.'], status: ['render.mode', 'light.list', 'render.info', 'probe.info']},
-  {id: 'f-env', title: '환경·날씨', prefixes: ['time.', 'weather.', 'wind.', 'environment.'], status: ['time.get', 'weather.get', 'wind.get']},
+  {id: 'f-env', title: '환경·날씨', prefixes: ['time.', 'weather.', 'wind.', 'environment.'], status: ['time.get', 'weather.get', 'wind.get'], panel: environmentPanel},
   {id: 'f-fx', title: '입자', prefixes: ['particles.'], status: ['particles.info']},
   {id: 'f-water', title: '물', prefixes: ['water.'], status: ['water.info']},
   {id: 'f-fire', title: '불·폭발·자국', prefixes: ['fx.', 'fire.'], status: ['fx.info']},
@@ -131,10 +135,18 @@ export function featurePanel(def: FeatureDef, ctx: PanelContext): PanelDef {
       const {root, body} = panelFrame();
       const statusBox = h('div', {class: 'pr-feature-status'});
       const actions = h('div', {class: 'pr-feature-actions'});
-      body.append(statusBox, actions);
+      const values = def.panel ? section('자세한 값', false, statusBox) : null;
+      const custom = h('div');
+      let panel: CustomPanel | null = null;
+      if (values) {
+        body.append(custom, values, section('모든 명령', false, actions));
+        values.addEventListener('toggle', () => renderStatus());
+      } else body.append(statusBox, actions);
       const renderStatus = () => {
         const engine = ctx.engine();
         if (!engine) return;
+        panel?.refresh();
+        if (values && !values.open) return;
         const meta = new Map(engine.list().map((c) => [c.name, c]));
         statusBox.replaceChildren(...def.status.map((name) => {
           const schema = meta.get(name)?.schema as (Schemaish & {'x-result'?: Schemaish}) | undefined;
@@ -152,6 +164,11 @@ export function featurePanel(def: FeatureDef, ctx: PanelContext): PanelDef {
       const renderActions = () => {
         const engine = ctx.engine();
         if (!engine) return;
+        if (def.panel) {
+          panel?.dispose();
+          panel = def.panel(ctx);
+          custom.replaceChildren(panel.el);
+        }
         const cmds = engine.list().filter((c) => def.prefixes.some((p) => c.name.startsWith(p)))
           .sort((a, b) => a.name.localeCompare(b.name));
         actions.replaceChildren(h('div', {class: 'pr-section-title'}, '할 수 있는 일'), ...cmds.map((c) => {
@@ -185,7 +202,7 @@ export function featurePanel(def: FeatureDef, ctx: PanelContext): PanelDef {
       const offs = [subscribe(ctx, def.refresh ?? ['nodes', 'history', 'selection'], renderStatus), subscribe(ctx, ['engine'], () => {renderStatus(); renderActions();})];
       renderStatus();
       renderActions();
-      return {element: root, dispose: () => offs.forEach((o) => o())};
+      return {element: root, dispose: () => {offs.forEach((o) => o()); panel?.dispose();}};
     },
   };
 }
