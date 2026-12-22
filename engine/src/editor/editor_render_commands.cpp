@@ -398,7 +398,7 @@ constexpr const char* kSettingsProps = R"J(
   "underwater":{"type":"boolean","title":"물 밑 안개 (카메라가 바다 밑일 때)"},
   "grade_saturation":{"type":"number","minimum":0,"maximum":2,"title":"채도 (0 흑백, 1 그대로)"},
   "grade_contrast":{"type":"number","minimum":0.5,"maximum":2,"title":"대비 (1 그대로)"},
-  "grade_temperature":{"type":"number","minimum":-1,"maximum":1,"title":"색온도 (−1 차갑게, 1 따뜻하게)"},
+  "grade_temperature":{"type":"number","minimum":-1,"maximum":1,"title":"색온도 (-1 차갑게, 1 따뜻하게)"},
   "grade_tint":{"type":"array","items":{"type":"number","minimum":0,"maximum":2},"minItems":3,"maxItems":3,"x-widget":"color","title":"색 곱하기"},
   "vignette":{"type":"number","minimum":0,"maximum":1,"title":"비네트 (가장자리 어둡게)"},
   "mode":{"type":"string","enum":["raster","raytracing","path_tracing"],"title":"그리기 방식 (래스터, 레이트레이싱, 경로 추적)"},

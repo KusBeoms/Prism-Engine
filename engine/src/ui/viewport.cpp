@@ -1,6 +1,7 @@
 #include "prism/ui/viewport.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -1770,10 +1771,22 @@ void Viewport::draw_overlays() {
     const xf::Box b = selection_bounds();
     if (!b.empty()) {
       const DVec3 s = b.size();
+      // 멀리서 보면 세 글자가 한자리에 모인다. 앞서 쓴 글자와 겹치면 그 아래 줄로 내린다
+      std::array<ImVec4, 3> used;
+      size_t used_n = 0;
       auto label = [&](DVec3 a, DVec3 c, const std::string& text) {
         draw_line(dl, a, c, IM_COL32(255, 255, 255, 120), 1.0f);
         ImVec2 p;
-        if (to_screen((a + c) * 0.5, &p)) text_shadowed(dl, {p.x + 3, p.y - 8}, kWhite, text);
+        if (!to_screen((a + c) * 0.5, &p)) return;
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        ImVec2 at{p.x + 3, p.y - 8};
+        for (size_t tries = 0; tries < used_n; ++tries)
+          for (size_t i = 0; i < used_n; ++i) {
+            const ImVec4& u = used[i];
+            if (at.x < u.z && at.x + size.x > u.x && at.y < u.w && at.y + size.y > u.y) at.y = u.w;
+          }
+        if (used_n < used.size()) used[used_n++] = {at.x, at.y, at.x + size.x, at.y + size.y};
+        text_shadowed(dl, at, kWhite, text);
       };
       label({b.lo.x, b.lo.y, b.hi.z}, {b.hi.x, b.lo.y, b.hi.z}, "가로 " + fmt("%.2f m", s.x));
       label({b.hi.x, b.lo.y, b.lo.z}, {b.hi.x, b.lo.y, b.hi.z}, "깊이 " + fmt("%.2f m", s.z));

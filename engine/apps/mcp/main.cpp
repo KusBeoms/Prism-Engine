@@ -38,6 +38,7 @@ struct Renderer {
     state.city = &city;
     prism::viewer::register_commands(kernel, state);
     if (!view.init(*device, ed, state.orbit, prism::scene::kCityBase, city, error)) return false;
+    state.view = &view;
     if (!targets.ensure(*device, kW, kH)) {
       *error = device->last_error();
       return false;

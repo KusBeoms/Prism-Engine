@@ -1009,7 +1009,7 @@
           "density": {
             "maximum": 100,
             "minimum": 0,
-            "title": "밀도(㎡당)",
+            "title": "밀도(m²당)",
             "type": "number"
           },
           "follow": {
@@ -2047,13 +2047,13 @@
           "damping_alpha": {
             "maximum": 10000,
             "minimum": 0,
-            "title": "감쇠 α (1/s)",
+            "title": "질량 감쇠 (1/s)",
             "type": "number"
           },
           "damping_beta": {
             "maximum": 0.001,
             "minimum": 0,
-            "title": "감쇠 β (s)",
+            "title": "강성 감쇠 (s)",
             "type": "number"
           },
           "density": {
@@ -5420,13 +5420,13 @@
               "damping_alpha": {
                 "maximum": 10000,
                 "minimum": 0,
-                "title": "감쇠 α (1/s)",
+                "title": "질량 감쇠 (1/s)",
                 "type": "number"
               },
               "damping_beta": {
                 "maximum": 0.001,
                 "minimum": 0,
-                "title": "감쇠 β (s)",
+                "title": "강성 감쇠 (s)",
                 "type": "number"
               },
               "density": {
@@ -5804,13 +5804,13 @@
               "damping_alpha": {
                 "maximum": 10000,
                 "minimum": 0,
-                "title": "감쇠 α (1/s)",
+                "title": "질량 감쇠 (1/s)",
                 "type": "number"
               },
               "damping_beta": {
                 "maximum": 0.001,
                 "minimum": 0,
-                "title": "감쇠 β (s)",
+                "title": "강성 감쇠 (s)",
                 "type": "number"
               },
               "density": {
@@ -8948,7 +8948,7 @@
           "grade_temperature": {
             "maximum": 1,
             "minimum": -1,
-            "title": "색온도 (−1 차갑게, 1 따뜻하게)",
+            "title": "색온도 (-1 차갑게, 1 따뜻하게)",
             "type": "number"
           },
           "grade_tint": {
@@ -13519,7 +13519,7 @@
       "tool": "viewer_camera_set"
     },
     {
-      "description": "뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수)",
+      "description": "뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)",
       "group": "viewer",
       "history": true,
       "human_only": false,
@@ -13530,7 +13530,58 @@
         "additionalProperties": false,
         "properties": {},
         "type": "object",
-        "x-readonly": true
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "adapter": {
+              "title": "그래픽 장치",
+              "type": "string"
+            },
+            "backend": {
+              "title": "그래픽 방식",
+              "type": "string"
+            },
+            "buildings": {
+              "title": "건물",
+              "type": "integer"
+            },
+            "frames": {
+              "title": "그린 프레임",
+              "type": "integer"
+            },
+            "height": {
+              "title": "세로(픽셀)",
+              "type": "integer"
+            },
+            "missing_glyphs": {
+              "description": "쓰려고 했지만 글꼴에 없어 ?로 보인 글자들",
+              "title": "글꼴에 없는 글자",
+              "type": "string"
+            },
+            "props": {
+              "title": "소품",
+              "type": "integer"
+            },
+            "trees": {
+              "title": "나무",
+              "type": "integer"
+            },
+            "triangles": {
+              "title": "도시 삼각형",
+              "type": "integer"
+            },
+            "ui_font": {
+              "description": "비어 있으면 영문만 있는 기본 글꼴",
+              "title": "3D 뷰 글꼴",
+              "type": "string"
+            },
+            "width": {
+              "title": "가로(픽셀)",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
       },
       "title": "viewer.stats",
       "tool": "viewer_stats"

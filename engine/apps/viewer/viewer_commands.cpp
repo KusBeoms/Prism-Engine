@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "editor_view.hpp"
 #include "prism/city/json.hpp"
 
 namespace prism::viewer {
@@ -111,13 +112,29 @@ int32_t stats(void* user, const char*, PrismCommandCtx* ctx) {
            std::to_string(m.buildings) + ",\"props\":" + std::to_string(m.props) + ",\"trees\":" +
            std::to_string(m.trees);
   }
-  out += "}";
+  out += ",\"ui_font\":" + json_quote(s->view ? s->view->font() : "") + ",\"missing_glyphs\":" +
+         json_quote(s->view ? s->view->missing_glyphs() : "") + "}";
   detail::command_result(ctx, out.c_str());
   return 0;
 }
 
 const char* kReadonlyEmpty =
     "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,\"x-readonly\":true}";
+const char* kStats =
+    "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,\"x-readonly\":true,"
+    "\"x-result\":{\"type\":\"object\",\"properties\":{"
+    "\"backend\":{\"type\":\"string\",\"title\":\"그래픽 방식\"},"
+    "\"adapter\":{\"type\":\"string\",\"title\":\"그래픽 장치\"},"
+    "\"width\":{\"type\":\"integer\",\"title\":\"가로(픽셀)\"},"
+    "\"height\":{\"type\":\"integer\",\"title\":\"세로(픽셀)\"},"
+    "\"frames\":{\"type\":\"integer\",\"title\":\"그린 프레임\"},"
+    "\"triangles\":{\"type\":\"integer\",\"title\":\"도시 삼각형\"},"
+    "\"buildings\":{\"type\":\"integer\",\"title\":\"건물\"},"
+    "\"props\":{\"type\":\"integer\",\"title\":\"소품\"},"
+    "\"trees\":{\"type\":\"integer\",\"title\":\"나무\"},"
+    "\"ui_font\":{\"type\":\"string\",\"title\":\"3D 뷰 글꼴\",\"description\":\"비어 있으면 영문만 있는 기본 글꼴\"},"
+    "\"missing_glyphs\":{\"type\":\"string\",\"title\":\"글꼴에 없는 글자\",\"description\":\"쓰려고 했지만 글꼴에 없어 ?로 보인 글자들\"}"
+    "}}}";
 // "x-undo": 에디터가 부르기 전에 read 결과를 받아 두고, 되돌릴 때 write로 다시 쓴다(editor/native-bridge.ts).
 const char* kReset =
     "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,"
@@ -146,8 +163,8 @@ void register_commands(Kernel& kernel, ViewerState& state) {
   kernel.commands().add({"viewer.camera.set", "뷰어 카메라를 바꾼다. 준 값만 바뀐다", kCameraSet, camera_set, &state},
                         plugin);
   kernel.commands().add({"viewer.camera.reset", "뷰어 카메라를 처음 자리로", kReset, camera_reset, &state}, plugin);
-  kernel.commands().add({"viewer.stats", "뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수)",
-                         kReadonlyEmpty, stats, &state},
+  kernel.commands().add({"viewer.stats", "뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)",
+                         kStats, stats, &state},
                         plugin);
 }
 

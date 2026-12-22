@@ -423,7 +423,7 @@ void Editor::Impl::register_layout_commands() {
                         "step":{"type":"number","minimum":0,"maximum":100000,"title":"경로 간격(m)","x-unit":"length"},
                         "follow":{"type":"boolean","title":"곡선 방향으로 돌리기"},
                         "area":{"type":"array","items":{"type":"number","minimum":0},"minItems":3,"maxItems":3,"title":"영역 (흩뿌리기)","x-unit":"length"},
-                        "density":{"type":"number","minimum":0,"maximum":100,"title":"밀도(㎡당)"},
+                        "density":{"type":"number","minimum":0,"maximum":100,"title":"밀도(m²당)"},
                         "seed":{"type":"integer","minimum":0,"maximum":2147483647,"title":"씨앗"},
                         "rotate_jitter":{"type":"number","minimum":0,"maximum":180,"title":"회전 흔들기(도)"},
                         "scale_jitter":{"type":"number","minimum":0,"maximum":0.95,"title":"크기 흔들기"}}})J",

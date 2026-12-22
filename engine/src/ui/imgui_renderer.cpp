@@ -1,12 +1,15 @@
 // Dear ImGui 그리개 (RHI 위). 설명은 prism/ui/imgui_renderer.hpp.
 #include "prism/ui/imgui_renderer.hpp"
 
+#include <imgui_internal.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
+#include <set>
 
 #include "prism/shaders/prism_ui_shaders.hpp"
 
@@ -282,6 +285,28 @@ std::string load_fonts(ImGuiIO& io, float size_px, const std::vector<std::string
   cfg.SizePixels = size_px;
   add_default_font(io.Fonts, &cfg);
   return {};
+}
+
+std::string missing_glyphs(const ImFontAtlas& atlas) {
+  std::string out;
+#if IMGUI_VERSION_NUM >= 19200
+  if (!atlas.Builder) return out;
+  constexpr ImU16 kNotFound = ImU16(-2);  // imgui_draw.cpp의 IM_FONTGLYPH_INDEX_NOT_FOUND
+  std::set<unsigned> codes;
+  for (int b = 0; b < atlas.Builder->BakedPool.Size; ++b) {
+    const ImFontBaked& baked = atlas.Builder->BakedPool[b];
+    for (int c = 0; c < baked.IndexLookup.Size; ++c)
+      if (baked.IndexLookup[c] == kNotFound && c >= 0x20) codes.insert(unsigned(c));
+  }
+  for (unsigned c : codes) {
+    char utf8[5];
+    ImTextCharToUtf8(utf8, c);
+    out += utf8;
+  }
+#else
+  (void)atlas;
+#endif
+  return out;
 }
 
 }  // namespace prism::ui

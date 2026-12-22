@@ -65,7 +65,7 @@ export async function launch(userData: string): Promise<{app: Session; page: Pag
       args, cwd: root,
       env: {...process.env, PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
         PRISM_MCP_TOKEN_FILE: process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'),
-        PRISM_WEBGPU_SWIFTSHADER: process.env.PRISM_WEBGPU_SWIFTSHADER ?? '1'},
+        PRISM_WEBGPU_SWIFTSHADER: process.env.PRISM_WEBGPU_SWIFTSHADER ?? (process.platform === 'darwin' ? '0' : '1')},
     });
     session = {page: await app.firstWindow(), electron: app, close: () => app.close()};
   }

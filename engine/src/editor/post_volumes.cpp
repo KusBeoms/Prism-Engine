@@ -27,7 +27,7 @@ const char* post_volume_schema() {
       "set_contrast":{"type":"boolean","default":false,"title":"대비 바꾸기"},
       "contrast":{"type":"number","minimum":0.5,"maximum":2,"default":1,"title":"대비"},
       "set_temperature":{"type":"boolean","default":false,"title":"색온도 바꾸기"},
-      "temperature":{"type":"number","minimum":-1,"maximum":1,"default":0,"title":"색온도 (−1 차갑게, 1 따뜻하게)"},
+      "temperature":{"type":"number","minimum":-1,"maximum":1,"default":0,"title":"색온도 (-1 차갑게, 1 따뜻하게)"},
       "set_tint":{"type":"boolean","default":false,"title":"색 곱하기 바꾸기"},
       "tint":{"type":"array","items":{"type":"number","minimum":0,"maximum":2},"minItems":3,"maxItems":3,"default":[1,1,1],"x-widget":"color","title":"색 곱하기"},
       "set_vignette":{"type":"boolean","default":false,"title":"비네트 바꾸기"},

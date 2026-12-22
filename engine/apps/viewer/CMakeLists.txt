@@ -16,28 +16,40 @@ if(EMSCRIPTEN)
     RUNTIME stringToNewUTF8)
   target_link_options(prism_viewer PRIVATE -lidbfs.js)  # 설정·자동 저장을 IndexedDB에 남긴다
   # 에디터 화면의 한글 글꼴을 wasm 옆 데이터로 넣는다(/fonts/ui.ttf). 브라우저에서는 운영체제 글꼴을 못 읽는다.
-  set(PRISM_WEB_FONT "" CACHE FILEPATH "웹 에디터 화면 글꼴(한글이 있는 .ttf/.ttc). 비우면 흔한 자리에서 찾는다")
+  # 글꼴 없이 빌드하면 3D 뷰의 한글이 "??"로 보이므로, 깔린 나눔고딕이 없으면 고정한 판(OFL)을 받는다.
+  set(PRISM_WEB_FONT "" CACHE FILEPATH "웹 에디터 화면 글꼴(한글이 있는 .ttf/.ttc). 비우면 나눔고딕을 찾거나 받는다")
   if(NOT PRISM_WEB_FONT)
     foreach(candidate
         /usr/share/fonts/truetype/nanum/NanumGothic.ttf               # apt install fonts-nanum (OFL)
         /opt/homebrew/share/fonts/NanumGothic.ttf
-        /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
         "$ENV{HOME}/Library/Fonts/NanumGothic.ttf"
-        /Library/Fonts/NanumGothic.ttf
-        /System/Library/Fonts/AppleSDGothicNeo.ttc                   # 맥 기본 글꼴(내 컴퓨터에서 쓰는 빌드만)
-        C:/Windows/Fonts/malgun.ttf)
+        /Library/Fonts/NanumGothic.ttf)
       if(EXISTS "${candidate}")
         set(PRISM_WEB_FONT "${candidate}")
         break()
       endif()
     endforeach()
   endif()
-  if(PRISM_WEB_FONT)
-    message(STATUS "웹 에디터 글꼴: ${PRISM_WEB_FONT}")
-    target_link_options(prism_viewer PRIVATE "SHELL:--embed-file \"${PRISM_WEB_FONT}@/fonts/ui.ttf\"")
-  else()
-    message(WARNING "한글 글꼴을 못 찾아 웹 에디터 화면의 한글이 네모로 보입니다. -DPRISM_WEB_FONT=<글꼴 경로>")
+  if(NOT PRISM_WEB_FONT)
+    set(font_file ${CMAKE_BINARY_DIR}/fonts/NanumGothic-Regular.ttf)
+    set(font_sha 76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31)
+    set(font_have "")
+    if(EXISTS ${font_file})
+      file(SHA256 ${font_file} font_have)
+    endif()
+    if(NOT font_have STREQUAL font_sha)
+      file(DOWNLOAD
+        https://raw.githubusercontent.com/google/fonts/16680f8688ffcd467d2eb2146a9ce0343404581d/ofl/nanumgothic/NanumGothic-Regular.ttf
+        ${font_file} STATUS font_status TLS_VERIFY ON)
+      file(SHA256 ${font_file} font_have)
+    endif()
+    if(NOT font_have STREQUAL font_sha)
+      message(FATAL_ERROR "웹 에디터 한글 글꼴(나눔고딕)을 받지 못했습니다(${font_status}). -DPRISM_WEB_FONT=<한글이 있는 글꼴 경로>로 직접 고르세요")
+    endif()
+    set(PRISM_WEB_FONT ${font_file})
   endif()
+  message(STATUS "웹 에디터 글꼴: ${PRISM_WEB_FONT}")
+  target_link_options(prism_viewer PRIVATE "SHELL:--embed-file \"${PRISM_WEB_FONT}@/fonts/ui.ttf\"")
   return()
 endif()
 

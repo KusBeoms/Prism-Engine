@@ -76,6 +76,7 @@ struct VulkanRenderer final : prism::host::Renderer {
     state.city = &city;  // 이 뒤로 뷰어 명령이 이 상태를 쓴다
     prism::viewer::register_commands(kernel, state);
     if (!view.init(*device, ed, state.orbit, prism::scene::kCityBase, city, error)) return false;
+    state.view = &view;
     viewing = true;
     view.ui().host_mode = true;              // 창 틀은 Electron(HTML)이 그린다
     view.viewport().html_chrome = true;      // 3D 뷰 도구 줄·플레이 막대도 HTML

@@ -12,6 +12,8 @@
 
 namespace prism::viewer {
 
+class EditorView;
+
 struct ViewerState {
   ui::ViewCamera orbit;  // 3D 뷰 카메라 (에디터 뷰와 같은 것)
   scene::CityRenderer* city = nullptr;
@@ -19,6 +21,7 @@ struct ViewerState {
   uint64_t frames = 0;
   std::string adapter;
   std::string backend;
+  const EditorView* view = nullptr;  // 에디터 화면 (글꼴 상태를 묻는다). 없으면 글꼴 칸이 빈다
 };
 
 // viewer.camera.get, viewer.camera.set, viewer.camera.reset, viewer.stats
