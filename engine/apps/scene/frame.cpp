@@ -1417,12 +1417,12 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     }
     const int next = 1 - pt_ping_;
     auto rt_draw = [&](gpu::PipelineHandle p, gpu::TextureHandle target, std::array<gpu::TextureHandle, 3> in_tex,
-                       const char* label, uint32_t slot = 0, bool load = false) {
+                       const char* label, uint32_t at = 0, bool load = false) {
       gpu::Draw d;
       d.pipeline = p;
       d.count = 3;
       d.uniforms = rt_uniforms_;
-      d.uniform_offset = slot * kRtSlot;
+      d.uniform_offset = at * kRtSlot;
       d.texture = env_;
       d.more[0] = light.probes;
       for (size_t i = 0; i < 3; ++i) d.more[1 + i] = in_tex[i].id ? in_tex[i] : no_shadow_;
