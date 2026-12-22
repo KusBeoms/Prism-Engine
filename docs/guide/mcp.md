@@ -26,7 +26,7 @@ C++ 판 화면 없는 MCP 서버(`prism_mcp`)는 [빌드하고 실행하기](bui
 
 ## 빈 곳 검사
 
-`node tools/check-ui-coverage.mjs`(CI의 check)는 상태를 바꾸는 명령마다 ImGui 에디터(메뉴·패널·3D 뷰 도구·오른쪽 클릭·단축키)와 Electron 에디터(기능 창·패널·오른쪽 클릭)에 사람이 부를 자리가 있는지, 읽는 이름의 명령에 `x-readonly`가 있는지 본다. 일부러 사람 화면을 두지 않는 명령은 스키마에 `"x-ui": "none"`과 까닭 `"x-ui-why"`를 단다. `--list`는 명령마다 어느 에디터에 자리가 있는지 찍는다.
+`node tools/check-ui-coverage.mjs`(CI의 check)는 상태를 바꾸는 명령마다 ImGui 에디터(메뉴·패널·3D 뷰 도구·오른쪽 클릭·단축키)와 Electron 에디터(기능 창·패널·오른쪽 클릭)에 사람이 부를 자리가 있는지, 읽는 이름의 명령에 `x-readonly`가 있는지, 읽는 명령에 결과 모양 `x-result`가 있고 그 칸마다 제목(`title`)이 있는지 본다. 기능 창은 영어 키 대신 이 제목을 보인다. 에디터 명령의 결과 모양은 `engine/src/editor/result_schemas.cpp` 한곳에 적고, 플러그인은 자기 스키마에 단다. 일부러 사람 화면을 두지 않는 명령은 스키마에 `"x-ui": "none"`과 까닭 `"x-ui-why"`를 단다. `--list`는 명령마다 어느 에디터에 자리가 있는지 찍는다.
 
 ## 도구 목록
 

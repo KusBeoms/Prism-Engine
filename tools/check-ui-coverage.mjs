@@ -11,6 +11,8 @@
 // 일부러 사람 화면을 두지 않는 명령은 스키마에 "x-ui": "none"과 그 까닭("x-ui-why")을 단다.
 // 또 이름이 읽는 명령 같은데(.info .list .get .status .state …) x-readonly가 없으면 실패한다:
 // 읽기 전용 MCP에서 막히고, 사람 확인 모드에서 승인을 기다리게 된다. 일부러 그런 것은 아래 WRITES_ON_READ에 까닭과 함께 둔다.
+// 읽는 명령에는 결과 모양(x-result)이 있어야 하고, x-result의 칸에는 모두 제목이 있어야 한다: 없으면 기능 창에 영어 키가 그대로 보인다
+// (engine/src/editor/result_schemas.cpp. 실제 결과와 맞는지는 editor_result_schema_test.cpp가 본다).
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
 
@@ -39,10 +41,19 @@ const prefixes = [...featuresSrc.matchAll(/prefixes:\s*\[([^\]]*)\]/g)].flatMap(
 const named = (src, name) => src.includes(`"${name}"`) || src.includes(`'${name}'`);
 
 const problems = [];
+/** 결과 스키마에서 제목 없는 칸의 경로 */
+function untitled(s, path = '') {
+  if (!s || typeof s !== 'object') return [];
+  const own = Object.entries(s.properties ?? {}).flatMap(([k, p]) => [...(p?.title ? [] : [`${path}${k}`]), ...untitled(p, `${path}${k}.`)]);
+  return [...own, ...untitled(s.items, path)];
+}
 const rows = [];
 for (const c of api) {
   const s = c.schema ?? {};
   const why = s['x-ui-why'];
+  if (c.readonly && !s['x-result']) problems.push(`${c.name}: 읽는 명령인데 결과 모양(x-result)이 없음`);
+  const bare = untitled(s['x-result']);
+  if (bare.length) problems.push(`${c.name}: 결과 칸에 제목(title)이 없음: ${bare.join(', ')}`);
   if (s['x-ui'] === 'none') {
     if (!why) problems.push(`${c.name}: x-ui none에는 까닭(x-ui-why)이 있어야 함`);
     rows.push([c.name, '일부러 없음', why ?? '']);

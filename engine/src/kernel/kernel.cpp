@@ -29,10 +29,19 @@ int32_t cmd_commands(void* user, const char*, PrismCommandCtx* ctx) {
 }  // namespace
 
 Kernel::Kernel() : plugins_(std::make_unique<Plugins>(*this)) {
-  static const char* kEmpty = "{\"type\":\"object\",\"x-readonly\":true,\"properties\":{},\"additionalProperties\":false}";
-  commands_.add({"kernel.plugins", "올라온 플러그인 목록(이름, 버전, 출처, 활성)", kEmpty, cmd_plugins, this},
+  static const char* kPlugins = R"J({"type":"object","x-readonly":true,"properties":{},"additionalProperties":false,
+    "x-result":{"type":"array","items":{"type":"object","properties":{
+      "name":{"type":"string","title":"이름"},"version":{"type":"string","title":"버전"},"source":{"type":"string","title":"붙은 방식"},
+      "active":{"type":"boolean","title":"켜짐"},"enabled":{"type":"boolean","title":"켜기 설정"},
+      "engine_api":{"type":"integer","title":"엔진 API 버전"},"depends":{"type":"array","title":"의존 플러그인","items":{"type":"string"}},
+      "commands":{"type":"array","title":"등록한 명령","items":{"type":"string"}}}}}})J";
+  static const char* kCommands = R"J({"type":"object","x-readonly":true,"properties":{},"additionalProperties":false,
+    "x-result":{"type":"array","items":{"type":"object","properties":{
+      "name":{"type":"string","title":"명령"},"tool":{"type":"string","title":"MCP 도구"},"description":{"type":"string","title":"설명"},
+      "plugin":{"type":"string","title":"플러그인"},"schema":{"title":"입력 칸 정의"}}}}})J";
+  commands_.add({"kernel.plugins", "올라온 플러그인 목록(이름, 버전, 출처, 활성)", kPlugins, cmd_plugins, this},
                 "prism.kernel");
-  commands_.add({"kernel.commands", "등록된 명령 목록(이름, MCP 도구 이름, 설명, 플러그인, 입력 스키마)", kEmpty,
+  commands_.add({"kernel.commands", "등록된 명령 목록(이름, MCP 도구 이름, 설명, 플러그인, 입력 스키마)", kCommands,
                  cmd_commands, this},
                 "prism.kernel");
   g_current = this;

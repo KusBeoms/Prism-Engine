@@ -142,6 +142,25 @@ MCP 도구 `anim_info` · 읽기만
 | `path` | string |  | 키를 볼 관절 경로 |
 | `pose` | boolean |  | 지금 포즈, 기본 false |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `active` | integer | 고른 클립 |
+| `auto_key` | boolean | 저절로 키 찍기 |
+| `clips` | object[] | 클립 |
+| `id` | integer | 애니메이터 노드 |
+| `ik` | boolean | IK |
+| `joints` | integer | 관절 수 |
+| `key_target` | object | 키가 들어갈 곳 |
+| `keys` | object[] | 키 |
+| `length` | number | 길이(초) |
+| `loop` | boolean | 되풀이 |
+| `path` | string | 관절 |
+| `pose` | object[] | 지금 포즈 |
+| `range` | number[] | 재생 구간(초) |
+| `time` | number | 지금 시각(초) |
+| `tracks` | object[] | 트랙 |
+| `view` | string | 보기 |
+
 ### `anim.key.remove` — 키 지우기
 
 MCP 도구 `anim_key_remove`
@@ -320,6 +339,12 @@ MCP 도구 `asset_list` · 읽기만
 | `kind` | `"all"` \\| `"mesh"` \\| `"prefab"` \\| `"material"` |  | 종류, 기본 "all" |
 | `query` | string |  | 찾기, 기본 "" |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `folders` | string[] | 폴더 |
+| `items` | object[] | 에셋 |
+| `root` | string | 에셋 폴더 |
+
 ### `asset.move` — 에셋 옮기기
 
 MCP 도구 `asset_move` · 기록 안 남김
@@ -364,6 +389,11 @@ MCP 도구 `asset_usages` · 읽기만
 |---|---|---|---|
 | `id` | string | 예 | 에셋 id |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `nodes` | object[] | 쓰는 노드 |
+| `prefabs` | object[] | 담은 프리팹 |
+
 ### `prefab.apply` — 원본에 반영
 
 MCP 도구 `prefab_apply`
@@ -394,6 +424,14 @@ MCP 도구 `prefab_overrides` · 읽기만
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `id` | integer |  | 복사본(또는 그 안의) 노드 id, 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `added` | number[] | 덧붙인 노드 |
+| `instance` | integer | 복사본 노드 |
+| `name` | string | 이름 |
+| `overrides` | object[] | 덮어쓴 칸 |
+| `prefab` | string | 프리팹 id |
 
 ### `prefab.revert` — 원본 값으로
 
@@ -429,17 +467,17 @@ MCP 도구 `audio_ambience_info` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `gust` | number |  |
-| `hardness` | number |  |
-| `rain` | number |  |
-| `roof` | number[] |  |
-| `settings` | object |  |
-| `sky` | number |  |
-| `snow` | number |  |
-| `source` | `"weather"` \\| `"manual"` |  |
-| `thunder` | number |  |
-| `wet` | number |  |
-| `wind` | number |  |
+| `gust` | number | 돌풍 |
+| `hardness` | number | 땅 단단함 |
+| `rain` | number | 비 |
+| `roof` | number[] | 지붕에 막히는 정도(낮은·가운데·높은 소리) |
+| `settings` | object | 설정 |
+| `sky` | number | 하늘이 트인 정도 |
+| `snow` | number | 눈 |
+| `source` | `"weather"` \\| `"manual"` | 출처 |
+| `thunder` | number | 1분 천둥 수 |
+| `wet` | number | 땅 젖음 |
+| `wind` | number | 바람 |
 
 ### `audio.ambience.set` — 비·바람 소리 설정
 
@@ -468,6 +506,12 @@ MCP 도구 `audio_clip_check` · 읽기만
 |---|---|---|---|
 | `clip` | string | 예 | 소리 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `channels` | integer | 채널 |
+| `rate` | integer | 표본율(Hz) |
+| `seconds` | number | 길이(초) |
+
 ### `audio.contact.info` — 접촉 소리 상태
 
 MCP 도구 `audio_contact_info` · 읽기만
@@ -475,6 +519,17 @@ MCP 도구 `audio_contact_info` · 읽기만
 접촉 소리 상태: 설정, 지금 우는 부딪힘·긁힘·굴림 소리 수, 받은·버린 사건 수, 마지막 사건들(종류, 두 재질, 세기, 속도)
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `continuous` | integer | 긁힘·굴림 소리 |
+| `dropped` | integer | 버린 사건 |
+| `enabled` | boolean | 켜기 |
+| `events` | integer | 받은 사건 |
+| `gain` | number | 접촉 소리 크기 |
+| `ground` | string | 땅 재질 |
+| `impacts` | integer | 부딪히는 소리 |
+| `recent` | object[] | 마지막 사건 |
 
 ### `audio.contact.set` — 접촉 소리 설정
 
@@ -517,14 +572,14 @@ MCP 도구 `audio_env_info` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `boxes` | number |  |
-| `enclosure` | number |  |
-| `reflections` | any[] |  |
-| `room` | number |  |
-| `rt60` | number[] |  |
-| `settings` | object |  |
-| `voices` | any[] |  |
-| `wet` | number |  |
+| `boxes` | number | 소리를 막는 상자 |
+| `enclosure` | number | 막힌 정도 |
+| `reflections` | any[] | 초기 반사 |
+| `room` | number | 방 크기 |
+| `rt60` | number[] | 잔향 시간(낮은·가운데·높은 소리, 초) |
+| `settings` | object | 설정 |
+| `voices` | any[] | 들리는 소리 |
+| `wet` | number | 잔향 크기 |
 
 ### `audio.env.set` — 공간 음향 설정
 
@@ -550,6 +605,11 @@ MCP 도구 `audio_get` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `audio` | any | 소리 설정 원본 |
+| `scene` | string | 씬 |
+
 ### `audio.info` — 소리 상태
 
 MCP 도구 `audio_info` · 읽기만
@@ -557,6 +617,14 @@ MCP 도구 `audio_info` · 읽기만
 소리 상태: 장치가 열렸는지, 전체 크기, 듣는 자리, 소리 노드마다 값과 재생 중인지·지금 들리는 크기·좌우(-1 왼쪽, 1 오른쪽)·거리
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `device` | boolean | 소리 장치 열림 |
+| `listener` | number[] | 듣는 자리 |
+| `master` | number | 전체 크기 |
+| `rate` | integer | 표본율(Hz) |
+| `sources` | object[] | 소리 노드 |
 
 ### `audio.material.of` — 노드의 소리 재질
 
@@ -570,10 +638,10 @@ MCP 도구 `audio_material_of` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `from` | `"body"` \\| `"material"` \\| `"guess"` \\| `"default"` |  |
-| `id` | integer |  |
-| `material` | string |  |
-| `values` | object |  |
+| `from` | `"body"` \\| `"material"` \\| `"guess"` \\| `"default"` | 값의 출처 |
+| `id` | integer | 노드 |
+| `material` | string | 재질 |
+| `values` | object | 값 |
 
 ### `audio.material.presets` — 소리 재질 프리셋
 
@@ -585,8 +653,8 @@ MCP 도구 `audio_material_presets` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `bands_hz` | number[] |  |
-| `presets` | object[] |  |
+| `bands_hz` | number[] | 주파수 띠(Hz) |
+| `presets` | object[] | 미리 설정 |
 
 ### `audio.material.set` — 재질 소리 값 바꾸기
 
@@ -695,6 +763,11 @@ MCP 도구 `city_building_pick` · 읽기만
 |---|---|---|---|
 | `at` | number[] | 예 | 점, 2개 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `building` | object | 건물 |
+| `found` | boolean | 찾음 |
+
 ### `city.building.remove` — 건물 지우기
 
 MCP 도구 `city_building_remove`
@@ -724,6 +797,12 @@ MCP 도구 `city_edits_list` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `items` | object[] | 손으로 고친 것 |
+| `kept` | integer | 지켜진 것 |
+| `lost` | integer | 못 지킨 것 |
+
 ### `city.edits.revert` — 손으로 고친 것 되돌리기
 
 MCP 도구 `city_edits_revert`
@@ -741,6 +820,11 @@ MCP 도구 `city_get` · 읽기만
 지금 씬의 도시 원본 (되돌리기용 날것). 없으면 city는 null
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `city` | any | 도시 원본 |
+| `scene` | string | 씬 |
 
 ### `city.import` — 지도 가져오기
 
@@ -763,6 +847,24 @@ MCP 도구 `city_info` · 읽기만
 도시 요약: 도로·구역·건물·소품·교차로 수, 마지막에 바뀐 칸 수, 생성 시간(ms)
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `buildings` | integer | 건물 |
+| `cells` | integer | 도시 칸 |
+| `changed_cells` | integer | 마지막에 바뀐 칸 |
+| `edits` | integer | 손으로 고친 것 |
+| `junctions` | integer | 교차로 |
+| `ms` | number | 생성 시간(ms) |
+| `ok` | boolean | 생성됨 |
+| `own` | boolean | 이 씬의 도시 |
+| `parcels` | integer | 필지 |
+| `props` | integer | 소품 |
+| `rejected` | integer | 거른 것 |
+| `revision` | integer | 고친 횟수 |
+| `roads` | integer | 도로 |
+| `warnings` | integer | 경고 |
+| `zones` | integer | 구역 |
 
 ### `city.new` — 새 도시
 
@@ -869,6 +971,17 @@ MCP 도구 `city_snap` · 읽기만
 | `mode` | `"any"` \\| `"edge"` \\| `"lane"` \\| `"walk"` \\| `"center"` |  | 어디에, 기본 "any" |
 | `radius` | number |  | 찾을 거리(m), 0.5~100, 기본 12 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `kind` | string | 붙은 곳 |
+| `offset` | number | 가운데 선에서 거리(m) |
+| `ok` | boolean | 찾음 |
+| `road` | string | 도로 |
+| `s` | number | 도로를 따라 잰 거리(m) |
+| `x` | number | X(m) |
+| `y` | number | 높이(m) |
+| `z` | number | Z(m) |
+
 ### `city.validate` — 도시 검사
 
 MCP 도구 `city_validate` · 읽기만
@@ -879,6 +992,13 @@ MCP 도구 `city_validate` · 읽기만
 |---|---|---|---|
 | `level` | `"all"` \\| `"error"` \\| `"reject"` \\| `"warning"` |  | 종류, 기본 "all" |
 | `limit` | integer |  | 최대 몇 개, 1~2000, 기본 500 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `errors` | integer | 오류 |
+| `items` | object[] | 목록 |
+| `rejects` | integer | 거른 것 |
+| `warnings` | integer | 경고 |
 
 ### `city.zone.paint` — 구역 칠하기
 
@@ -940,6 +1060,10 @@ MCP 도구 `component_list` · 읽기만
 |---|---|---|---|
 | `query` | string |  | 찾을 말 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `components` | object[] | 컴포넌트 |
+
 ### `component.register` — 컴포넌트 등록
 
 MCP 도구 `component_register` · 기록 안 남김
@@ -974,6 +1098,10 @@ MCP 도구 `cursor_get` · 읽기만
 3D 커서 자리
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `position` | number[] | 3D 커서 자리 |
 
 ### `cursor.set` — 3D 커서 옮기기
 
@@ -1026,6 +1154,11 @@ MCP 도구 `edit_history` · 읽기만
 |---|---|---|---|
 | `limit` | integer |  | 1~500, 기본 100 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `entries` | object[] | 기록 |
+| `position` | integer | 적용된 기록 수 |
+
 ### `edit.jump` — 기록 시점으로
 
 MCP 도구 `edit_jump` · 기록 안 남김
@@ -1061,6 +1194,11 @@ MCP 도구 `environment_get` · 읽기만
 지금 씬의 환경 설정 원본 (되돌리기용 날것). 없으면 environment는 null
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `environment` | any | 환경 설정 원본 |
+| `scene` | string | 씬 |
 
 ### `environment.put` — 환경 설정 원본 쓰기
 
@@ -1106,6 +1244,12 @@ MCP 도구 `file_formats` · 읽기만
 가져오고 내보낼 수 있는 모델 형식
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `export` | string[] | 내보내기 |
+| `import` | string[] | 가져오기 |
+| `later` | string[] | 나중에 더할 것 |
 
 ### `file.import` — 파일에서 가져오기
 
@@ -1185,6 +1329,13 @@ MCP 도구 `file_status` · 읽기만
 |---|---|---|---|
 | `cells` | boolean |  | 지금 씬의 셀마다 상태, 기본 false |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `autosave` | object | 자동 저장 |
+| `cells` | object[] | 셀 |
+| `format_version` | integer | 파일 형식 버전 |
+| `scenes` | object[] | 씬 목록 |
+
 ## fire
 
 ### `fire.extinguish` — 불 끄기
@@ -1199,7 +1350,7 @@ MCP 도구 `fire_extinguish` · 기록 안 남김
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `extinguished` | integer |  |
+| `extinguished` | integer | 꺼진 칸 |
 
 ### `fire.ignite` — 불 붙이기
 
@@ -1214,7 +1365,7 @@ MCP 도구 `fire_ignite` · 기록 안 남김
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `ignited` | integer |  |
+| `ignited` | integer | 불붙은 칸 |
 
 ## fx
 
@@ -1261,7 +1412,7 @@ MCP 도구 `fx_explode` · 기록 안 남김
 | 결과 | 형식 | 설명 |
 |---|---|---|
 | `ignited` | integer | 불이 붙은 칸 수 |
-| `serial` | integer |  |
+| `serial` | integer | 차례 |
 
 ### `fx.info` — 불·폭발·자국 정보
 
@@ -1273,10 +1424,10 @@ MCP 도구 `fx_info` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `decals` | object |  |
+| `decals` | object | 자국 |
 | `drawn` | object | 지난 3D 뷰 프레임에 그린 것 |
-| `explosions` | object[] |  |
-| `fires` | object[] |  |
+| `explosions` | object[] | 폭발 |
+| `fires` | object[] | 불 영역 |
 
 ## help
 
@@ -1290,6 +1441,19 @@ MCP 도구 `help_command` · 읽기만
 |---|---|---|---|
 | `name` | string | 예 |  |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `description` | string | 설명 |
+| `human_only` | boolean | 사람만 |
+| `irreversible` | string | 되돌릴 수 없는 까닭 |
+| `keys` | string[] | 단축키 |
+| `markdown` | string | 도움말 글 |
+| `name` | string | 명령 |
+| `readonly` | boolean | 읽기만 |
+| `schema` | any | 입력 칸 정의 |
+| `title` | string | 제목 |
+| `tool` | string | MCP 도구 |
+
 ### `help.docs` — 명령 문서
 
 MCP 도구 `help_docs` · 읽기만
@@ -1300,6 +1464,10 @@ MCP 도구 `help_docs` · 읽기만
 |---|---|---|---|
 | `groups` | string[] |  |  |
 | `plugin` | string |  |  |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `markdown` | string | 문서 |
 
 ## inspector
 
@@ -1315,6 +1483,11 @@ MCP 도구 `inspector_check` · 읽기만
 | `key` | string | 예 |  |
 | `value` | any | 예 |  |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `issues` | object[] | 문제 |
+| `ok` | boolean | 맞음 |
+
 ### `inspector.get` — 인스펙터 값
 
 MCP 도구 `inspector_get` · 읽기만
@@ -1324,6 +1497,14 @@ MCP 도구 `inspector_get` · 읽기만
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `ids` | integer[] |  |  |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `components` | object[] | 컴포넌트 |
+| `count` | integer | 고른 수 |
+| `ids` | number[] | 노드 |
+| `name` | string | 이름 |
+| `partial` | string[] | 일부 노드에만 있는 컴포넌트 |
 
 ## kernel
 
@@ -1376,6 +1557,11 @@ MCP 도구 `layer_get` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | object[] | 레이어 |
+| `scene` | string | 씬 |
+
 ### `layer.list` — 레이어 목록
 
 MCP 도구 `layer_list` · 읽기만
@@ -1383,6 +1569,10 @@ MCP 도구 `layer_list` · 읽기만
 레이어 목록: 이름, 보이기, 잠금, 색, 노드 수 (기본 레이어 포함)
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | object[] | 레이어 |
 
 ### `layer.put` — 레이어 표 쓰기
 
@@ -1458,6 +1648,12 @@ MCP 도구 `light_list` · 읽기만
 씬의 광원 모두: 종류, 색(색온도를 곱한 실제 색), 세기와 단위, 닿는 거리, 스포트 각, 그림자, 월드 자리와 비추는 쪽. 도시 가로등 수와 켜짐·밝기도 준다
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `lights` | object[] | 광원 |
+| `max_per_frame` | integer | 한 프레임 최대 광원 |
+| `street` | object | 도시 가로등 |
 
 ### `light.unit` — 광원 단위 바꾸기
 
@@ -1550,6 +1746,27 @@ MCP 도구 `material_get` · 읽기만
 |---|---|---|---|
 | `id` | string | 예 | 재질 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `acoustic` | any | 소리 값 |
+| `alpha_cutoff` | number | 알파 오려내기 |
+| `base_color` | number[] | 바탕색 |
+| `base_map` | string | 바탕색 그림 |
+| `base_map_file` | string | 바탕색 그림 파일 |
+| `emissive` | number[] | 스스로 내는 빛 |
+| `emissive_strength` | number | 내는 빛 세기 |
+| `id` | string | 재질 id |
+| `metallic` | number | 금속도 |
+| `name` | string | 이름 |
+| `nodes` | integer | 쓰는 노드 수 |
+| `normal_map` | string | 법선 그림 |
+| `normal_map_file` | string | 법선 그림 파일 |
+| `normal_strength` | number | 법선 세기 |
+| `path` | string | 파일 |
+| `roughness` | number | 거칠기 |
+| `uv_scale` | number[] | 그림 반복 |
+| `version` | integer | 형식 버전 |
+
 ### `material.poll` — 재질 파일 다시 읽기
 
 MCP 도구 `material_poll` · 읽기만
@@ -1557,6 +1774,10 @@ MCP 도구 `material_poll` · 읽기만
 밖에서 고친 재질 파일을 다시 읽는다 (그리개가 자주 부른다). 다시 읽은 재질 id
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `reloaded` | string[] | 다시 읽은 재질 |
 
 ### `material.restore` — 재질 상태 쓰기
 
@@ -1600,6 +1821,11 @@ MCP 도구 `material_slots` · 읽기만
 |---|---|---|---|
 | `id` | integer |  | 노드 id (없으면 고른 것), 1~ |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 노드 |
+| `slots` | object[] | 재질 슬롯 |
+
 ### `material.state` — 재질 상태 읽기
 
 MCP 도구 `material_state` · 읽기만
@@ -1607,6 +1833,10 @@ MCP 도구 `material_state` · 읽기만
 모든 재질 값 (되돌리기용 날것). 폴더의 재질을 모두 읽어 둔다
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `materials` | any | 재질 값 원본 |
 
 ## mcp
 
@@ -1619,6 +1849,10 @@ AI가 최근에 바꾼 노드 (뷰포트에 표시하는 것)
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `seconds` | number |  | 0~3600, 기본 10 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `nodes` | object[] | AI가 바꾼 노드 |
 
 ### `mcp.approve` — AI 요청 적용
 
@@ -1637,6 +1871,10 @@ MCP 도구 `mcp_pending` · 읽기만
 사람의 확인을 기다리는 AI 요청
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `pending` | object[] | 기다리는 요청 |
 
 ### `mcp.reject` — AI 요청 거절
 
@@ -1667,6 +1905,17 @@ MCP 도구 `mcp_status` · 읽기만
 MCP 서버 상태: 켜짐, 읽기 전용, 사람 확인, 연결 방식(localhost 전용), 기다리는 요청 수
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `approval` | boolean | 사람 확인 받기 |
+| `calls` | integer | 부른 횟수 |
+| `client` | string | 연결한 프로그램 |
+| `enabled` | boolean | 켜짐 |
+| `localhost_only` | boolean | 이 컴퓨터만 |
+| `pending` | integer | 기다리는 요청 |
+| `readonly` | boolean | AI는 읽기만 |
+| `transport` | string | 연결 방식 |
 
 ## mesh
 
@@ -1706,6 +1955,13 @@ MCP 도구 `mesh_edit_elements` · 읽기만
 | `id` | integer |  | 노드 id (없으면 고른 것), 1~ |
 | `limit` | integer |  | 최대 개수, 1~200000, 기본 20000 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `edges` | any | 선 |
+| `faces` | any | 면 |
+| `truncated` | boolean | 다 싣지 못함 |
+| `vertices` | any | 점 |
+
 ### `mesh.edit.move` — 요소 옮기기
 
 MCP 도구 `mesh_edit_move`
@@ -1738,6 +1994,16 @@ MCP 도구 `mesh_info` · 읽기만
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `id` | integer |  | 노드 id (없으면 고른 것), 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `asset` | string | 메시 에셋 |
+| `loose_parts` | integer | 떨어진 덩어리 |
+| `materials` | string[] | 재질 슬롯 이름 |
+| `merged_parts` | integer | 합친 조각 |
+| `slots` | integer | 재질 슬롯 수 |
+| `triangles` | integer | 삼각형 |
+| `vertices` | integer | 정점 |
 
 ### `mesh.lod.generate` — LOD 단계 만들기
 
@@ -1797,6 +2063,11 @@ MCP 도구 `nav_area` · 읽기만
 | `x` | number | 예 | x |
 | `z` | number | 예 | z |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `area` | string | 칸 종류 |
+| `y` | number | 땅 높이(m) |
+
 ### `nav.build` — 길 찾기 다시 만들기
 
 MCP 도구 `nav_build` · 기록 안 남김
@@ -1815,6 +2086,16 @@ MCP 도구 `nav_info` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `lanes` | object | 차로 |
+| `node` | integer | 설정 노드 |
+| `range` | number[] | 범위(m) |
+| `settings` | object | 설정 |
+| `sim` | object | 군중 |
+| `stats` | object | 칸 통계 |
+| `walk_edges` | integer | 걷는 길 연결 |
+
 ### `nav.lanes` — 차로 보기
 
 MCP 도구 `nav_lanes` · 읽기만
@@ -1825,6 +2106,14 @@ MCP 도구 `nav_lanes` · 읽기만
 |---|---|---|---|
 | `limit` | integer |  | 최대 개수, 1~20000, 기본 500 |
 | `near` | object |  | 가까운 것만 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `added` | integer | 손으로 더한 것 |
+| `automatic` | integer | 저절로 만든 것 |
+| `count` | integer | 차로 수 |
+| `edges` | object[] | 차로 |
+| `off` | integer | 끈 것 |
 
 ### `nav.lanes.add` — 차로 더하기
 
@@ -1879,6 +2168,11 @@ MCP 도구 `nav_path` · 읽기만
 | `from` | number[] | 예 | 출발 |
 | `to` | number[] | 예 | 도착 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `length` | number | 길이(m) |
+| `points` | any | 꺾이는 점 |
+
 ### `nav.set` — 길 찾기 설정
 
 MCP 도구 `nav_set`
@@ -1906,6 +2200,16 @@ MCP 도구 `nav_sim_info` · 읽기만
 |---|---|---|---|
 | `agents` | boolean |  | 각자 자리, 기본 false |
 | `limit` | integer |  | 최대, 1~5000, 기본 200 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `agents` | object[] | 사람과 차 |
+| `cars` | integer | 차 |
+| `mean_car_speed` | number | 평균 차 빠르기(m/s) |
+| `people` | integer | 사람 |
+| `running` | boolean | 돌고 있음 |
+| `stopped_cars` | integer | 멈춘 차 |
+| `time` | number | 시각(초) |
 
 ### `nav.sim.start` — 군중 돌려 보기
 
@@ -1982,6 +2286,10 @@ MCP 도구 `node_state` · 읽기만
 |---|---|---|---|
 | `ids` | integer[] |  |  |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `nodes` | object[] | 노드 |
+
 ### `node.unhide.all` — 모두 보이기
 
 MCP 도구 `node_unhide_all`
@@ -2017,7 +2325,7 @@ MCP 도구 `particles_burst` · 기록 안 남김
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `ids` | integer[] |  |
+| `ids` | integer[] | 번호 목록 |
 
 ### `particles.info` — 입자 정보
 
@@ -2029,9 +2337,9 @@ MCP 도구 `particles_info` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `count` | integer |  |
+| `count` | integer | 개수 |
 | `drawn` | object | 지난 프레임에 3D 뷰가 그린 값 (그리기가 없으면 0) |
-| `emitters` | object[] |  |
+| `emitters` | object[] | 방출기 |
 | `gpu_bytes` | integer | 입자 버퍼 합 (바이트) |
 | `particles_estimate` | integer | 산 입자 어림 합 |
 
@@ -2048,7 +2356,7 @@ MCP 도구 `particles_preset`
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `ids` | integer[] |  |
+| `ids` | integer[] | 번호 목록 |
 
 ### `particles.presets` — 입자 미리 설정 목록
 
@@ -2060,7 +2368,7 @@ MCP 도구 `particles_presets` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `presets` | object[] |  |
+| `presets` | object[] | 미리 설정 |
 
 ### `particles.restart` — 입자 처음부터
 
@@ -2074,7 +2382,7 @@ MCP 도구 `particles_restart` · 기록 안 남김
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `ids` | integer[] |  |
+| `ids` | integer[] | 번호 목록 |
 
 ## physics
 
@@ -2099,6 +2407,18 @@ MCP 도구 `physics_info` · 읽기만
 |---|---|---|---|
 | `ids` | integer[] |  |  |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `awake` | integer | 깨어 있음 |
+| `bodies` | object[] | 몸체 |
+| `contacts` | integer | 닿은 곳 |
+| `dynamic` | integer | 움직이는 몸체 |
+| `kinematic` | integer | 스스로 가는 몸체 |
+| `playing` | boolean | 플레이 중 |
+| `show_colliders` | boolean | 충돌체 보이기 |
+| `sleeping` | integer | 잠듦 |
+| `static` | integer | 멈춘 몸체 |
+
 ## play
 
 ### `play.changes` — 플레이에서 바뀐 것
@@ -2108,6 +2428,11 @@ MCP 도구 `play_changes` · 읽기만
 플레이를 시작한 뒤 바뀐 노드 (411): kind changed·added·removed, 바뀐 것(name, parent, 컴포넌트 이름), 시뮬레이션이 옮겼는지(by_play), 플레이 중 고쳤는지(by_edit)
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `changes` | object[] | 바뀐 노드 |
+| `count` | integer | 바뀐 수 |
 
 ### `play.pause` — 플레이 멈춤
 
@@ -2139,6 +2464,18 @@ MCP 도구 `play_state` · 읽기만
 플레이 상태: 돌고 있는지, 멈췄는지, 시뮬레이션 시간·프레임, 플레이어 자리, 몸체 수, 바뀐 노드 수
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `active` | boolean | 플레이 중 |
+| `bodies` | integer | 몸체 수 |
+| `changes` | integer | 바뀐 노드 |
+| `frames` | integer | 프레임 수 |
+| `mode` | string | 플레이 방식 |
+| `paused` | boolean | 멈춤 |
+| `player` | object | 플레이어 |
+| `scene` | string | 씬 |
+| `time` | number | 시각(초) |
 
 ### `play.step` — 한 프레임 넘기기
 
@@ -2183,6 +2520,11 @@ MCP 도구 `plugin_list` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `hot_reload` | boolean | 실행 중 다시 불러오기 |
+| `plugins` | object[] | 플러그인 |
+
 ### `plugin.reload` — 플러그인 다시 불러오기
 
 MCP 도구 `plugin_reload` · 기록 안 남김
@@ -2217,6 +2559,13 @@ MCP 도구 `post_at` · 읽기만
 |---|---|---|---|
 | `point` | number[] |  | 점 (m), 3개 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `active` | object[] | 먹는 구역 |
+| `grade` | object | 섞은 색 보정 |
+| `point` | number[] | 본 자리 |
+| `volumes` | integer | 후처리 구역 수 |
+
 ### `probe.bake` — 프로브 다시 굽기
 
 MCP 도구 `probe_bake`
@@ -2233,6 +2582,19 @@ MCP 도구 `probe_info` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `active` | object | 쓰는 볼륨 |
+| `bake_ms` | number | 굽는 시간(ms) |
+| `baked` | integer | 구운 프로브 |
+| `bakes` | integer | 다 구운 횟수 |
+| `probes` | integer | 프로브 수 |
+| `rays` | boolean | 광선으로 굽기 |
+| `ready` | boolean | 쓸 수 있음 |
+| `request` | integer | 굽기 요청 횟수 |
+| `total` | integer | 구울 프로브 |
+| `volumes` | integer | 프로브 볼륨 수 |
+
 ### `render.get` — 그리기 설정 원본 읽기
 
 MCP 도구 `render_get` · 읽기만
@@ -2241,6 +2603,11 @@ MCP 도구 `render_get` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `render` | any | 그리기 설정 원본 |
+| `scene` | string | 씬 |
+
 ### `render.info` — 그리기 정보
 
 MCP 도구 `render_info` · 읽기만
@@ -2248,6 +2615,29 @@ MCP 도구 `render_info` · 읽기만
 지난 프레임을 어떻게 그렸는지(내부 해상도, PBR·TAA 여부, 블룸 단계, 환경광 굽기, 셰이딩한 광원 수, 그림자 단계·그린 수·누가 드리웠는지, 해·달과 하늘 때)와 지금 그리기 설정·품질을 합친 실제 값
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `bloom_levels` | integer | 블룸 단계 |
+| `effective` | object | 품질까지 합친 실제 값 |
+| `env_bake_ms` | number | 환경광 굽기(ms) |
+| `env_bakes` | integer | 환경광 구운 횟수 |
+| `height` | integer | 그린 세로(픽셀) |
+| `lights` | integer | 그린 광원 |
+| `lights_total` | integer | 모든 광원 |
+| `pbr` | boolean | PBR로 그림 |
+| `post` | object | 후처리 |
+| `probes` | object | 프로브 간접광 |
+| `quality` | string | 품질 |
+| `reflections` | object | 반사 |
+| `rt` | object | 레이트레이싱 |
+| `settings` | object | 그리기 설정 |
+| `shadow_cascades` | integer | 그림자 단계 |
+| `shadow_draws` | integer | 그림자 그리기 수 |
+| `shadow_from` | string | 그림자를 만든 빛 |
+| `sky` | object | 하늘 |
+| `taa` | boolean | TAA(시간 안티에일리어싱) |
+| `width` | integer | 그린 가로(픽셀) |
 
 ### `render.mode` — 그리기 방식
 
@@ -2497,6 +2887,11 @@ MCP 도구 `scene_list` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `active` | string | 지금 연 씬 |
+| `scenes` | object[] | 씬 목록 |
+
 ### `scene.new` — 새 씬
 
 MCP 도구 `scene_new`
@@ -2517,6 +2912,14 @@ MCP 도구 `scene_node` · 읽기만
 |---|---|---|---|
 | `id` | integer | 예 | 노드 id, 1~ |
 | `scene` | string |  |  |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `children` | number[] | 자식 |
+| `components` | any | 컴포넌트 |
+| `id` | integer | 번호 |
+| `name` | string | 이름 |
+| `parent` | integer | 부모 |
 
 ### `scene.open` — 씬 열기
 
@@ -2613,6 +3016,11 @@ MCP 도구 `scene_tree` · 읽기만
 | `flags` | boolean |  | 노드마다 자기 숨김·잠금·클릭 막기(hidden, locked, unpickable)도 넣기, 기본 false |
 | `scene` | string |  | 씬 이름(없으면 지금 씬) |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `nodes` | object[] | 노드 |
+| `scene` | string | 씬 |
+
 ### `scene.ungroup` — 그룹 풀기
 
 MCP 도구 `scene_ungroup`
@@ -2649,6 +3057,11 @@ MCP 도구 `selection_get` · 읽기만
 고른 노드 id와 이름
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `ids` | number[] | 고른 번호 |
+| `nodes` | object[] | 고른 노드 |
 
 ### `selection.invert` — 선택 뒤집기
 
@@ -2690,6 +3103,11 @@ MCP 도구 `settings_get` · 읽기만
 에디터 설정: 단위, 자동 저장 간격, 카메라 속도, 툴팁, 화면 배율, 스냅, 기즈모, 고르기, 보기 방식, 단축키
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `schema` | any | 입력 칸 정의 |
+| `settings` | object | 설정 |
 
 ### `settings.set` — 설정 바꾸기
 
@@ -2790,6 +3208,12 @@ MCP 도구 `shader_list` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `compiler` | string | 컴파일러 |
+| `dir` | string | 고칠 폴더 |
+| `shaders` | object[] | 셰이더 |
+
 ### `shader.reload` — 셰이더 다시 불러오기
 
 MCP 도구 `shader_reload` · 기록 안 남김
@@ -2820,6 +3244,18 @@ MCP 도구 `shader_source` · 읽기만
 |---|---|---|---|
 | `builtin` | boolean |  | 빌드 판을 보기, 기본 false |
 | `name` | string | 예 | 셰이더 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `column` | integer | 오류 칸 |
+| `error` | string | 오류 |
+| `file` | boolean | 고친 파일 씀 |
+| `line` | integer | 오류 줄 |
+| `name` | string | 이름 |
+| `path` | string | 파일 |
+| `revision` | integer | 고친 횟수 |
+| `source` | string | 원문 |
+| `status` | string | 상태 |
 
 ### `shader.write` — 셰이더 쓰기
 
@@ -2967,6 +3403,16 @@ MCP 도구 `terrain_edits` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `capped` | boolean | 너무 많아 줄임 |
+| `cell` | number | 칸 크기(m) |
+| `edits` | object[] | 지형 편집 |
+| `grass` | integer | 풀 포기 |
+| `grid` | number[] | 격자 칸 수 |
+| `origin` | number[] | 격자 첫 점 |
+| `trees` | integer | 나무 |
+
 ### `terrain.foliage` — 풀·나무 칠하기
 
 MCP 도구 `terrain_foliage`
@@ -2991,6 +3437,11 @@ MCP 도구 `terrain_height` · 읽기만
 |---|---|---|---|
 | `x` | number | 예 |  |
 | `z` | number | 예 |  |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `inside` | boolean | 지형 안 |
+| `y` | number | 땅 높이(m) |
 
 ### `terrain.import` — 높이 지도 가져오기
 
@@ -3092,6 +3543,20 @@ MCP 도구 `texlib_status` · 읽기만
 
 인자 없음.
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `available` | boolean | 받을 수 있음 |
+| `base_url` | string | 주소 |
+| `cache_dir` | string | 캐시 폴더 |
+| `count` | integer | 재질 수 |
+| `error` | string | 오류 |
+| `fetching` | string[] | 받는 중 |
+| `pending` | integer | 기다리는 파일 |
+| `previews_in_dataset` | boolean | 미리보기 있음 |
+| `recent` | object[] | 최근에 받은 것 |
+| `skipped` | integer | 건너뛴 줄 |
+| `state` | string | 목록 상태 |
+
 ## time
 
 ### `time.get` — 시간대 읽기
@@ -3104,20 +3569,20 @@ MCP 도구 `time_get` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `auto_street_lights` | boolean |  |
+| `auto_street_lights` | boolean | 가로등 저절로 |
 | `clock` | boolean | 시간대가 해 자리를 정하는가 |
 | `date` | string | 설정한 날짜 YYYY-MM-DD |
 | `hour` | number | 설정한 시각 (0..24) |
-| `latitude` | number |  |
-| `longitude` | number |  |
-| `moon` | object |  |
+| `latitude` | number | 위도 |
+| `longitude` | number | 경도 |
+| `moon` | object | 달 |
 | `night` | boolean | 해가 지평선 6도 아래 |
-| `north_azimuth` | number |  |
+| `north_azimuth` | number | 북쪽 방위각(도) |
 | `now` | object | 지금 장면 시각 (흐르는 중이면 설정과 다르다) |
 | `running` | boolean | 시간이 흐르는가 |
-| `sun` | object |  |
+| `sun` | object | 해 |
 | `time_scale` | number | 실제 1초에 흐르는 장면 초 |
-| `utc_offset` | number |  |
+| `utc_offset` | number | 시간대(UTC와 차이) |
 
 ### `time.set` — 시간대 바꾸기
 
@@ -3140,20 +3605,20 @@ MCP 도구 `time_set`
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `auto_street_lights` | boolean |  |
+| `auto_street_lights` | boolean | 가로등 저절로 |
 | `clock` | boolean | 시간대가 해 자리를 정하는가 |
 | `date` | string | 설정한 날짜 YYYY-MM-DD |
 | `hour` | number | 설정한 시각 (0..24) |
-| `latitude` | number |  |
-| `longitude` | number |  |
-| `moon` | object |  |
+| `latitude` | number | 위도 |
+| `longitude` | number | 경도 |
+| `moon` | object | 달 |
 | `night` | boolean | 해가 지평선 6도 아래 |
-| `north_azimuth` | number |  |
+| `north_azimuth` | number | 북쪽 방위각(도) |
 | `now` | object | 지금 장면 시각 (흐르는 중이면 설정과 다르다) |
 | `running` | boolean | 시간이 흐르는가 |
-| `sun` | object |  |
+| `sun` | object | 해 |
 | `time_scale` | number | 실제 1초에 흐르는 장면 초 |
-| `utc_offset` | number |  |
+| `utc_offset` | number | 시간대(UTC와 차이) |
 
 ## transform
 
@@ -3228,6 +3693,11 @@ MCP 도구 `context_commands` · 읽기만
 |---|---|---|---|
 | `ids` | integer[] |  |  |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `commands` | object[] | 명령 |
+| `on` | string | 누른 곳 |
+
 ### `keymap.list` — 단축키 보기
 
 MCP 도구 `keymap_list` · 읽기만
@@ -3235,6 +3705,10 @@ MCP 도구 `keymap_list` · 읽기만
 모든 단축키(명령 → 키). 맥에서는 Ctrl이 Cmd
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `bindings` | object[] | 단축키 |
 
 ### `keymap.reset` — 단축키 기본값
 
@@ -3289,6 +3763,10 @@ MCP 도구 `log_list` · 읽기만
 | `level` | `"info"` \\| `"warn"` \\| `"error"` |  |  |
 | `limit` | integer |  | 1~500, 기본 100 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `entries` | object[] | 알림 |
+
 ### `palette.search` — 명령 찾기
 
 MCP 도구 `palette_search` · 읽기만
@@ -3300,6 +3778,10 @@ MCP 도구 `palette_search` · 읽기만
 | `limit` | integer |  | 1~200, 기본 30 |
 | `query` | string |  |  |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `commands` | object[] | 명령 |
+
 ### `status.get` — 상태 보기
 
 MCP 도구 `status_get` · 읽기만
@@ -3307,6 +3789,26 @@ MCP 도구 `status_get` · 읽기만
 상태 막대 값: 선택 수, 노드·폴리곤 수, 셀, 프레임 시간, 저장 상태, 경고·오류 수, MCP
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `cell` | number[] | 셀 |
+| `dirty` | boolean | 저장 안 한 것 있음 |
+| `draws` | integer | 그리기 호출 |
+| `errors` | integer | 오류 |
+| `fps` | number | 초당 프레임 |
+| `frame_ms` | number | 프레임 시간(ms) |
+| `history` | object | 기록 수 |
+| `mcp` | object | MCP |
+| `nodes` | integer | 노드 수 |
+| `precision_mm` | number | 위치 정밀도(mm) |
+| `precision_warn` | boolean | 정밀도 경고 |
+| `saved` | string | 저장 상태 |
+| `scene` | string | 씬 |
+| `selection` | integer | 고른 수 |
+| `shader_errors` | boolean | 셰이더 오류 있음 |
+| `triangles` | integer | 삼각형 |
+| `warnings` | integer | 경고 |
 
 ### `ui.file.compiled` — TS를 바꾼 JS 넣기
 
@@ -3422,13 +3924,13 @@ MCP 도구 `ui_preview_get` · 읽기만
 | 결과 | 형식 | 설명 |
 |---|---|---|
 | `data` | string | PNG (base64) |
-| `height` | integer |  |
+| `height` | integer | 높이 |
 | `id` | integer | 요청 |
-| `mimeType` | string |  |
+| `mimeType` | string | 그림 형식 |
 | `name` | string | 화면 |
 | `note` | string | 안내 |
 | `ready` | boolean | 그림 있음 |
-| `width` | integer |  |
+| `width` | integer | 너비 |
 
 ### `ui.preview.pending` — 미리보기 그림 요청
 
@@ -3440,7 +3942,7 @@ MCP 도구 `ui_preview_pending` · 읽기만 · 사람만 (MCP 불가)
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `requests` | object[] |  |
+| `requests` | object[] | 요청 |
 
 ### `ui.preview.put` — 미리보기 그림 넣기
 
@@ -3492,9 +3994,9 @@ MCP 도구 `ui_root_set` · 사람만 (MCP 불가) · 기록 안 남김
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `loaded` | boolean |  |
-| `path` | string |  |
-| `screens` | integer |  |
+| `loaded` | boolean | 읽음 |
+| `path` | string | 폴더 |
+| `screens` | integer | 화면 수 |
 
 ### `ui.screen.add` — 2D 화면 만들기
 
@@ -3583,8 +4085,8 @@ MCP 도구 `ui_state_set` · 기록 안 남김
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `key` | string |  |
-| `value` | any |  |
+| `key` | string | 키 |
+| `value` | any | 값 |
 
 ## view
 
@@ -3602,6 +4104,14 @@ MCP 도구 `measure_distance` · 읽기만
 | `to` | number[] |  | 끝 점 (월드), 3개 |
 | `to_id` | integer |  | 끝 노드, 1~ |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `delta` | number[] | 축마다 차이(m) |
+| `distance` | number | 거리(m) |
+| `from` | number[] | 시작점 |
+| `horizontal` | number | 수평 거리(m) |
+| `to` | number[] | 끝점 |
+
 ### `perf.frames` — 프레임 시간
 
 MCP 도구 `perf_frames` · 읽기만
@@ -3612,6 +4122,16 @@ MCP 도구 `perf_frames` · 읽기만
 |---|---|---|---|
 | `count` | integer |  | 최근 몇 개, 1~240 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `avg_ms` | number | 평균(ms) |
+| `budget_ms` | number | 예산(ms) |
+| `fps` | number | 초당 프레임 |
+| `frames` | number[] | 프레임 시간(ms) |
+| `max_ms` | number | 최대(ms) |
+| `over` | integer | 예산 넘은 프레임 |
+| `p95_ms` | number | 느린 5% 기준(ms) |
+
 ### `perf.gpu` — GPU 패스 시간
 
 MCP 도구 `perf_gpu` · 읽기만
@@ -3619,6 +4139,12 @@ MCP 도구 `perf_gpu` · 읽기만
 패스 이름마다 GPU 시간(ms, 부드럽게 한 값). 장치가 못 재면 supported가 거짓
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `passes` | object[] | 패스 |
+| `supported` | boolean | 잴 수 있음 |
+| `total_ms` | number | 모두(ms) |
 
 ### `perf.memory` — 메모리와 예산
 
@@ -3631,6 +4157,17 @@ MCP 도구 `perf_memory` · 읽기만
 | `limit` | integer |  | 셀 몇 개까지, 1~10000, 기본 20 |
 | `sort` | `"bytes"` \\| `"triangles"` |  | 셀 순서, 기본 "bytes" |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `budgets` | object | 예산 |
+| `cells` | object[] | 셀 |
+| `cells_mb` | number | 셀 메모리(MB) |
+| `cells_over` | integer | 예산 넘은 셀 |
+| `cells_total` | integer | 모든 셀 |
+| `gpu` | object | GPU 메모리 |
+| `mesh_assets` | object | 메시 에셋(CPU) |
+| `over` | object | 예산 넘음 |
+
 ### `perf.plugins` — 플러그인별 시간
 
 MCP 도구 `perf_plugins` · 읽기만
@@ -3641,6 +4178,11 @@ MCP 도구 `perf_plugins` · 읽기만
 |---|---|---|---|
 | `reset` | boolean |  | 누적을 0으로 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `gpu_supported` | boolean | GPU 시간을 잴 수 있음 |
+| `plugins` | object[] | 플러그인 |
+
 ### `perf.stats` — 화면 통계
 
 MCP 도구 `perf_stats` · 읽기만
@@ -3648,6 +4190,19 @@ MCP 도구 `perf_stats` · 읽기만
 화면 통계: 프레임 시간, 그리기 호출, 정점·삼각형, 노드(보이는 것·모두), 3D 뷰 크기
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `culling` | object | 컬링 |
+| `draw_calls` | integer | 그리기 호출 |
+| `fps` | number | 초당 프레임 |
+| `frame_ms` | number | 프레임 시간(ms) |
+| `nodes` | integer | 모든 노드 |
+| `scene` | string | 씬 |
+| `triangles` | integer | 삼각형 |
+| `vertices` | integer | 정점 |
+| `view` | number[] | 3D 뷰 크기(픽셀) |
+| `visible_nodes` | integer | 보이는 노드 |
 
 ## viewer
 
@@ -3658,6 +4213,14 @@ MCP 도구 `viewer_camera_get` · 읽기만
 뷰어 카메라 상태(방위각, 올려본 각, 거리, 바라보는 점, 화각)
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `distance` | number | 거리(m) |
+| `fov` | number | 화각(도) |
+| `pitch` | number | 올려본 각(도) |
+| `target` | number[] | 바라보는 점(m) |
+| `yaw` | number | 방위각(도) |
 
 ### `viewer.camera.reset` — viewer.camera.reset
 
@@ -3720,11 +4283,11 @@ MCP 도구 `water_height` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `found` | boolean |  |
+| `found` | boolean | 찾음 |
 | `height` | number | 수면 높이 (m) |
 | `id` | integer | 덮는 물 노드 |
 | `level` | number | 파도 없는 수면 높이 (m) |
-| `time` | number |  |
+| `time` | number | 시각(초) |
 
 ### `water.info` — 물 정보
 
@@ -3736,11 +4299,11 @@ MCP 도구 `water_info` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `bodies` | object[] |  |
-| `count` | integer |  |
+| `bodies` | object[] | 물 판 |
+| `count` | integer | 개수 |
 | `drawn` | object | 지난 프레임에 3D 뷰가 그린 값 |
 | `ocean` | boolean | 바다가 있다 |
-| `wind` | object |  |
+| `wind` | object | 바람 |
 
 ### `water.preset` — 물 미리 설정
 
@@ -3755,7 +4318,7 @@ MCP 도구 `water_preset`
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `ids` | integer[] |  |
+| `ids` | integer[] | 번호 목록 |
 
 ### `water.presets` — 물 미리 설정 목록
 
@@ -3767,7 +4330,7 @@ MCP 도구 `water_presets` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `presets` | object[] |  |
+| `presets` | object[] | 미리 설정 |
 
 ## weather
 
@@ -3781,17 +4344,17 @@ MCP 도구 `weather_get` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `accumulation` | object |  |
-| `at_view` | object |  |
+| `accumulation` | object | 쌓이고 마르는 빠르기 |
+| `at_view` | object | 카메라 자리의 값 |
 | `changing` | boolean | 날씨가 바뀌는 중 |
-| `current` | object |  |
+| `current` | object | 지금 값 |
 | `enabled` | boolean | 날씨가 그리기에 들어가는가 |
 | `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
-| `progress` | number |  |
-| `seconds_left` | number |  |
-| `seed` | number |  |
-| `state` | object |  |
-| `zones` | object[] |  |
+| `progress` | number | 진행 |
+| `seconds_left` | number | 남은 시간(초) |
+| `seed` | number | 씨앗 |
+| `state` | object | 목표 날씨 |
+| `zones` | object[] | 날씨 구역 |
 
 ### `weather.preset` — 날씨 미리 설정
 
@@ -3807,17 +4370,17 @@ MCP 도구 `weather_preset`
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `accumulation` | object |  |
-| `at_view` | object |  |
+| `accumulation` | object | 쌓이고 마르는 빠르기 |
+| `at_view` | object | 카메라 자리의 값 |
 | `changing` | boolean | 날씨가 바뀌는 중 |
-| `current` | object |  |
+| `current` | object | 지금 값 |
 | `enabled` | boolean | 날씨가 그리기에 들어가는가 |
 | `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
-| `progress` | number |  |
-| `seconds_left` | number |  |
-| `seed` | number |  |
-| `state` | object |  |
-| `zones` | object[] |  |
+| `progress` | number | 진행 |
+| `seconds_left` | number | 남은 시간(초) |
+| `seed` | number | 씨앗 |
+| `state` | object | 목표 날씨 |
+| `zones` | object[] | 날씨 구역 |
 
 ### `weather.presets` — 날씨 미리 설정 목록
 
@@ -3829,7 +4392,7 @@ MCP 도구 `weather_presets` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `presets` | object[] |  |
+| `presets` | object[] | 미리 설정 |
 
 ### `weather.set` — 날씨 바꾸기
 
@@ -3861,17 +4424,17 @@ MCP 도구 `weather_set`
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
-| `accumulation` | object |  |
-| `at_view` | object |  |
+| `accumulation` | object | 쌓이고 마르는 빠르기 |
+| `at_view` | object | 카메라 자리의 값 |
 | `changing` | boolean | 날씨가 바뀌는 중 |
-| `current` | object |  |
+| `current` | object | 지금 값 |
 | `enabled` | boolean | 날씨가 그리기에 들어가는가 |
 | `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
-| `progress` | number |  |
-| `seconds_left` | number |  |
-| `seed` | number |  |
-| `state` | object |  |
-| `zones` | object[] |  |
+| `progress` | number | 진행 |
+| `seconds_left` | number | 남은 시간(초) |
+| `seed` | number | 씨앗 |
+| `state` | object | 목표 날씨 |
+| `zones` | object[] | 날씨 구역 |
 
 ## wind
 
@@ -3961,6 +4524,18 @@ MCP 도구 `world_cells` · 읽기만
 |---|---|---|---|
 | `state` | `"loaded"` \\| `"queued"` \\| `"unloaded"` |  | 이 상태만 |
 
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `cells` | object[] | 셀 |
+| `focus` | object[] | 따라가는 자리 |
+| `loaded` | integer | 올린 셀 |
+| `loaded_bytes` | integer | 올린 메모리(바이트) |
+| `loaded_triangles` | integer | 올린 삼각형 |
+| `origin` | object | 원점 |
+| `radius` | number | 올리는 반경(m) |
+| `streaming` | boolean | 스트리밍 |
+| `total` | integer | 모든 셀 |
+
 ### `world.focus` — 일하는 셀만
 
 MCP 도구 `world_focus` · 기록 안 남김
@@ -4008,3 +4583,14 @@ MCP 도구 `world_origin` · 읽기만
 지금 원점(카메라가 든 셀)과 카메라 월드 좌표, 원점을 옮긴 횟수, 편집 원점에서 가장 먼 내용까지 거리와 float 정밀도(mm). 정밀도가 1mm보다 거칠면 precision_warn
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `active` | boolean | 원점 옮기기 켜짐 |
+| `camera` | number[] | 카메라 자리(m) |
+| `cell` | number[] | 원점 셀 |
+| `farthest_m` | number | 가장 먼 내용(m) |
+| `key` | string | 원점 셀 번호 |
+| `moves` | integer | 원점 옮긴 횟수 |
+| `precision_mm` | number | 위치 정밀도(mm) |
+| `precision_warn` | boolean | 정밀도 경고 |

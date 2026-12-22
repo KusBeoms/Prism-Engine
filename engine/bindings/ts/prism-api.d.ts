@@ -218,7 +218,99 @@ export interface PrismCommands {
       /** 지금 포즈 — 기본 false */
       pose?: boolean;
     };
-    result: unknown;
+    result: {
+      /** 고른 클립 */
+      active?: number;
+      /** 저절로 키 찍기 */
+      auto_key?: boolean;
+      /** 클립 */
+      clips?: {
+        /** 채널 수 */
+        channels?: number;
+        /** 차례 */
+        index?: number;
+        /** 키 시각(초) */
+        key_times?: number[];
+        /** 키 수 */
+        keys?: number;
+        /** 길이(초) */
+        length?: number;
+        /** 이름 */
+        name?: string;
+        [key: string]: unknown;
+      }[];
+      /** 애니메이터 노드 */
+      id?: number;
+      /** IK */
+      ik?: boolean;
+      /** 관절 수 */
+      joints?: number;
+      /** 키가 들어갈 곳 */
+      key_target?: {
+        /** 클립 */
+        clip?: number;
+        /** 시각(초) */
+        time?: number;
+        [key: string]: unknown;
+      };
+      /** 키 */
+      keys?: {
+        /** 보간 */
+        interp?: string;
+        /** 속성 */
+        prop?: string;
+        /** 시각(초) */
+        t?: number;
+        /** 값 */
+        v?: number[];
+        [key: string]: unknown;
+      }[];
+      /** 길이(초) */
+      length?: number;
+      /** 되풀이 */
+      loop?: boolean;
+      /** 관절 */
+      path?: string;
+      /** 지금 포즈 */
+      pose?: {
+        /** 관절 */
+        path?: string;
+        /** 위치 */
+        position?: number[];
+        /** 회전(도) */
+        rotation?: number[];
+        /** 크기 배율 */
+        scale?: number[];
+        /** 기본자세와 다름 */
+        used?: boolean;
+        [key: string]: unknown;
+      }[];
+      /** 재생 구간(초) */
+      range?: number[];
+      /** 지금 시각(초) */
+      time?: number;
+      /** 트랙 */
+      tracks?: {
+        /** 놓인 클립 */
+        items?: {
+          /** 클립 */
+          clip?: number;
+          /** 끝(초) */
+          end?: number;
+          /** 이름 */
+          name?: string;
+          /** 시작(초) */
+          start?: number;
+          [key: string]: unknown;
+        }[];
+        /** 섞는 방식 */
+        mode?: string;
+        [key: string]: unknown;
+      }[];
+      /** 보기 */
+      view?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -525,7 +617,49 @@ export interface PrismCommands {
       /** 찾기 — 기본 "" */
       query?: string;
     };
-    result: unknown;
+    result: {
+      /** 폴더 */
+      folders?: string[];
+      /** 에셋 */
+      items?: {
+        /** 바탕색 그림 */
+        base_map?: string;
+        /** 색 */
+        color?: number[];
+        /** 폴더 */
+        folder?: string;
+        /** 에셋 id */
+        id?: string;
+        /** 종류 */
+        kind?: string;
+        /** 재질 슬롯 수 */
+        materials?: number;
+        /** 금속도 */
+        metallic?: number;
+        /** 이름 */
+        name?: string;
+        /** 노드 수 */
+        nodes?: number;
+        /** 파일 */
+        path?: string;
+        /** 거칠기 */
+        roughness?: number;
+        /** 크기 */
+        size?: number[];
+        /** 원본 파일 */
+        source?: string;
+        /** 삼각형 */
+        triangles?: number;
+        /** 형식 버전 */
+        version?: number;
+        /** 정점 */
+        vertices?: number;
+        [key: string]: unknown;
+      }[];
+      /** 에셋 폴더 */
+      root?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -597,7 +731,29 @@ export interface PrismCommands {
       /** 에셋 id */
       id: string;
     };
-    result: unknown;
+    result: {
+      /** 쓰는 노드 */
+      nodes?: {
+        /** 번호 */
+        id?: number;
+        /** 종류 */
+        kind?: string;
+        /** 이름 */
+        name?: string;
+        /** 씬 */
+        scene?: string;
+        [key: string]: unknown;
+      }[];
+      /** 담은 프리팹 */
+      prefabs?: {
+        /** 프리팹 id */
+        id?: string;
+        /** 이름 */
+        name?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -657,16 +813,27 @@ export interface PrismCommands {
   "audio.ambience.info": {
     args: Record<string, never>;
     result: {
+      /** 돌풍 */
       gust?: number;
+      /** 땅 단단함 */
       hardness?: number;
+      /** 비 */
       rain?: number;
+      /** 지붕에 막히는 정도(낮은·가운데·높은 소리) */
       roof?: number[];
+      /** 설정 */
       settings?: Record<string, unknown>;
+      /** 하늘이 트인 정도 */
       sky?: number;
+      /** 눈 */
       snow?: number;
+      /** 출처 */
       source?: "weather" | "manual";
+      /** 1분 천둥 수 */
       thunder?: number;
+      /** 땅 젖음 */
       wet?: number;
+      /** 바람 */
       wind?: number;
       [key: string]: unknown;
     };
@@ -715,7 +882,15 @@ export interface PrismCommands {
       /** 소리 */
       clip: string;
     };
-    result: unknown;
+    result: {
+      /** 채널 */
+      channels?: number;
+      /** 표본율(Hz) */
+      rate?: number;
+      /** 길이(초) */
+      seconds?: number;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -728,7 +903,37 @@ export interface PrismCommands {
    */
   "audio.contact.info": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 긁힘·굴림 소리 */
+      continuous?: number;
+      /** 버린 사건 */
+      dropped?: number;
+      /** 켜기 */
+      enabled?: boolean;
+      /** 받은 사건 */
+      events?: number;
+      /** 접촉 소리 크기 */
+      gain?: number;
+      /** 땅 재질 */
+      ground?: string;
+      /** 부딪히는 소리 */
+      impacts?: number;
+      /** 마지막 사건 */
+      recent?: {
+        /** 첫째 재질 */
+        a?: string;
+        /** 둘째 재질 */
+        b?: string;
+        /** 종류 */
+        kind?: string;
+        /** 빠르기(m/s) */
+        speed?: number;
+        /** 세기 */
+        strength?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -796,13 +1001,21 @@ export interface PrismCommands {
   "audio.env.info": {
     args: Record<string, never>;
     result: {
+      /** 소리를 막는 상자 */
       boxes?: number;
+      /** 막힌 정도 */
       enclosure?: number;
+      /** 초기 반사 */
       reflections?: unknown[];
+      /** 방 크기 */
       room?: number;
+      /** 잔향 시간(낮은·가운데·높은 소리, 초) */
       rt60?: number[];
+      /** 설정 */
       settings?: Record<string, unknown>;
+      /** 들리는 소리 */
       voices?: unknown[];
+      /** 잔향 크기 */
       wet?: number;
       [key: string]: unknown;
     };
@@ -846,7 +1059,13 @@ export interface PrismCommands {
    */
   "audio.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 소리 설정 원본 */
+      audio?: unknown;
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -859,7 +1078,51 @@ export interface PrismCommands {
    */
   "audio.info": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 소리 장치 열림 */
+      device?: boolean;
+      /** 듣는 자리 */
+      listener?: number[];
+      /** 전체 크기 */
+      master?: number;
+      /** 표본율(Hz) */
+      rate?: number;
+      /** 소리 노드 */
+      sources?: {
+        /** 플레이하면 재생 */
+        autoplay?: boolean;
+        /** 소리 파일 */
+        clip?: string;
+        /** 거리(m) */
+        distance?: number;
+        /** 켜기 */
+        enabled?: boolean;
+        /** 지금 들리는 크기 */
+        gain?: number;
+        /** 번호 */
+        id?: number;
+        /** 길이(초) */
+        length?: number;
+        /** 되풀이 */
+        loop?: boolean;
+        /** 안 들리는 거리(m) */
+        max_distance?: number;
+        /** 다 들리는 거리(m) */
+        min_distance?: number;
+        /** 이름 */
+        name?: string;
+        /** 좌우(-1 왼쪽 1 오른쪽) */
+        pan?: number;
+        /** 재생 중 */
+        playing?: boolean;
+        /** 재생 시각(초) */
+        time?: number;
+        /** 크기 */
+        volume?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -876,9 +1139,13 @@ export interface PrismCommands {
       id?: number;
     };
     result: {
+      /** 값의 출처 */
       from?: "body" | "material" | "guess" | "default";
+      /** 노드 */
       id?: number;
+      /** 재질 */
       material?: string;
+      /** 값 */
       values?: Record<string, unknown>;
       [key: string]: unknown;
     };
@@ -895,11 +1162,17 @@ export interface PrismCommands {
   "audio.material.presets": {
     args: Record<string, never>;
     result: {
+      /** 주파수 띠(Hz) */
       bands_hz?: number[];
+      /** 미리 설정 */
       presets?: {
+        /** 프리셋 */
         name?: string;
+        /** 출처 */
         source?: string;
+        /** 제목 */
         title?: string;
+        /** 값 */
         values?: Record<string, unknown>;
         [key: string]: unknown;
       }[];
@@ -1080,7 +1353,31 @@ export interface PrismCommands {
       /** 점 — 2개 */
       at: [number, number];
     };
-    result: unknown;
+    result: {
+      /** 건물 */
+      building?: {
+        /** 세로(m) */
+        d?: number;
+        /** 자동으로 생김 */
+        generated?: boolean;
+        /** 높이(m) */
+        height?: number;
+        /** 건물 id */
+        id?: string;
+        /** 회전 */
+        rot?: number;
+        /** 가로(m) */
+        w?: number;
+        /** X(m) */
+        x?: number;
+        /** Z(m) */
+        z?: number;
+        [key: string]: unknown;
+      };
+      /** 찾음 */
+      found?: boolean;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -1127,7 +1424,29 @@ export interface PrismCommands {
    */
   "city.edits.list": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 손으로 고친 것 */
+      items?: {
+        /** 자리 */
+        at?: number[];
+        /** 지켜짐 */
+        held?: boolean;
+        /** 편집 id */
+        id?: string;
+        /** 종류 */
+        kind?: string;
+        /** 까닭 */
+        reason?: string;
+        /** 고친 것 */
+        target?: string;
+        [key: string]: unknown;
+      }[];
+      /** 지켜진 것 */
+      kept?: number;
+      /** 못 지킨 것 */
+      lost?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1156,7 +1475,13 @@ export interface PrismCommands {
    */
   "city.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 도시 원본 */
+      city?: unknown;
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1193,7 +1518,39 @@ export interface PrismCommands {
    */
   "city.info": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 건물 */
+      buildings?: number;
+      /** 도시 칸 */
+      cells?: number;
+      /** 마지막에 바뀐 칸 */
+      changed_cells?: number;
+      /** 손으로 고친 것 */
+      edits?: number;
+      /** 교차로 */
+      junctions?: number;
+      /** 생성 시간(ms) */
+      ms?: number;
+      /** 생성됨 */
+      ok?: boolean;
+      /** 이 씬의 도시 */
+      own?: boolean;
+      /** 필지 */
+      parcels?: number;
+      /** 소품 */
+      props?: number;
+      /** 거른 것 */
+      rejected?: number;
+      /** 고친 횟수 */
+      revision?: number;
+      /** 도로 */
+      roads?: number;
+      /** 경고 */
+      warnings?: number;
+      /** 구역 */
+      zones?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1365,7 +1722,25 @@ export interface PrismCommands {
       /** 찾을 거리(m) — 0.5~100, 기본 12 */
       radius?: number;
     };
-    result: unknown;
+    result: {
+      /** 붙은 곳 */
+      kind?: string;
+      /** 가운데 선에서 거리(m) */
+      offset?: number;
+      /** 찾음 */
+      ok?: boolean;
+      /** 도로 */
+      road?: string;
+      /** 도로를 따라 잰 거리(m) */
+      s?: number;
+      /** X(m) */
+      x?: number;
+      /** 높이(m) */
+      y?: number;
+      /** Z(m) */
+      z?: number;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -1383,7 +1758,29 @@ export interface PrismCommands {
       /** 최대 몇 개 — 1~2000, 기본 500 */
       limit?: number;
     };
-    result: unknown;
+    result: {
+      /** 오류 */
+      errors?: number;
+      /** 목록 */
+      items?: {
+        /** 자리 */
+        at?: number[];
+        /** 분류 */
+        code?: string;
+        /** 수준 */
+        level?: string;
+        /** 내용 */
+        msg?: string;
+        /** 어디 */
+        where?: string;
+        [key: string]: unknown;
+      }[];
+      /** 거른 것 */
+      rejects?: number;
+      /** 경고 */
+      warnings?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1477,7 +1874,23 @@ export interface PrismCommands {
       /** 찾을 말 */
       query?: string;
     };
-    result: unknown;
+    result: {
+      /** 컴포넌트 */
+      components?: {
+        /** 설명 */
+        description?: string;
+        /** 이름 */
+        name?: string;
+        /** 플러그인 */
+        plugin?: string;
+        /** 입력 칸 정의 */
+        schema?: unknown;
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1527,7 +1940,23 @@ export interface PrismCommands {
     args: {
       ids?: number[];
     };
-    result: unknown;
+    result: {
+      /** 명령 */
+      commands?: {
+        /** 단축키 */
+        keys?: string[];
+        /** 명령 */
+        name?: string;
+        /** 입력이 필요함 */
+        needs_args?: boolean;
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
+      /** 누른 곳 */
+      on?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1540,7 +1969,11 @@ export interface PrismCommands {
    */
   "cursor.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 3D 커서 자리 */
+      position?: number[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1653,7 +2086,29 @@ export interface PrismCommands {
       /** 1~500, 기본 100 */
       limit?: number;
     };
-    result: unknown;
+    result: {
+      /** 기록 */
+      entries?: {
+        /** 적용됨 */
+        applied?: boolean;
+        /** 명령 */
+        command?: string;
+        /** 차례 */
+        index?: number;
+        /** 한 일 */
+        label?: string;
+        /** 바뀐 노드 */
+        nodes?: number[];
+        /** 누가 */
+        origin?: string;
+        /** 몇 초 전 */
+        seconds_ago?: number;
+        [key: string]: unknown;
+      }[];
+      /** 적용된 기록 수 */
+      position?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1708,7 +2163,13 @@ export interface PrismCommands {
    */
   "environment.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 환경 설정 원본 */
+      environment?: unknown;
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1778,7 +2239,15 @@ export interface PrismCommands {
    */
   "file.formats": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 내보내기 */
+      export?: string[];
+      /** 가져오기 */
+      import?: string[];
+      /** 나중에 더할 것 */
+      later?: string[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1909,7 +2378,47 @@ export interface PrismCommands {
       /** 지금 씬의 셀마다 상태 — 기본 false */
       cells?: boolean;
     };
-    result: unknown;
+    result: {
+      /** 자동 저장 */
+      autosave?: {
+        /** 폴더 */
+        dir?: string;
+        /** 간격(분) */
+        minutes?: number;
+        /** 복구할 것 있음 */
+        recovery?: boolean;
+        [key: string]: unknown;
+      };
+      /** 셀 */
+      cells?: {
+        /** 셀 */
+        cell?: string;
+        /** 셀 X */
+        cx?: number;
+        /** 셀 Z */
+        cz?: number;
+        /** 노드 수 */
+        nodes?: number;
+        /** 저장 상태 */
+        status?: string;
+        [key: string]: unknown;
+      }[];
+      /** 파일 형식 버전 */
+      format_version?: number;
+      /** 씬 목록 */
+      scenes?: {
+        /** 지금 연 씬 */
+        active?: boolean;
+        /** 저장 안 한 것 있음 */
+        dirty?: boolean;
+        /** 이름 */
+        name?: string;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -1925,6 +2434,7 @@ export interface PrismCommands {
       ids?: number[];
     };
     result: {
+      /** 꺼진 칸 */
       extinguished?: number;
       [key: string]: unknown;
     };
@@ -1945,6 +2455,7 @@ export interface PrismCommands {
       position?: [number, number, number];
     };
     result: {
+      /** 불붙은 칸 */
       ignited?: number;
       [key: string]: unknown;
     };
@@ -1987,7 +2498,7 @@ export interface PrismCommands {
       size?: number;
     };
     result: {
-      /** 지금 자국 수 */
+      /** 개수 */
       count?: number;
       [key: string]: unknown;
     };
@@ -2013,8 +2524,9 @@ export interface PrismCommands {
       size?: number;
     };
     result: {
-      /** 불이 붙은 칸 수 */
+      /** 불붙은 칸 */
       ignited?: number;
+      /** 차례 */
       serial?: number;
       [key: string]: unknown;
     };
@@ -2031,30 +2543,47 @@ export interface PrismCommands {
   "fx.info": {
     args: Record<string, never>;
     result: {
+      /** 자국 */
       decals: {
+        /** 종류마다 */
         by_kind?: Record<string, unknown>;
+        /** 개수 */
         count?: number;
         [key: string]: unknown;
       };
-      /** 지난 3D 뷰 프레임에 그린 것 */
+      /** 지금 그린 것 */
       drawn?: {
+        /** 자국 */
         decals?: number;
+        /** 열 아지랑이 */
         heat_haze?: boolean;
         [key: string]: unknown;
       };
+      /** 폭발 */
       explosions: {
+        /** 지난 시간(초) */
         age?: number;
+        /** 위치 */
         position?: number[];
+        /** 차례 */
         serial?: number;
+        /** 크기 */
         size?: number;
         [key: string]: unknown;
       }[];
+      /** 불 영역 */
       fires: {
+        /** 타는 칸 */
         burning?: number;
+        /** 탄 칸 */
         burnt?: number;
+        /** 칸 수 */
         cells?: number;
+        /** 칸 수 */
         grid?: number[];
+        /** 번호 */
         id?: number;
+        /** 이름 */
         name?: string;
         [key: string]: unknown;
       }[];
@@ -2074,7 +2603,29 @@ export interface PrismCommands {
     args: {
       name: string;
     };
-    result: unknown;
+    result: {
+      /** 설명 */
+      description?: string;
+      /** 사람만 */
+      human_only?: boolean;
+      /** 되돌릴 수 없는 까닭 */
+      irreversible?: string;
+      /** 단축키 */
+      keys?: string[];
+      /** 도움말 글 */
+      markdown?: string;
+      /** 명령 */
+      name?: string;
+      /** 읽기만 */
+      readonly?: boolean;
+      /** 입력 칸 정의 */
+      schema?: unknown;
+      /** 제목 */
+      title?: string;
+      /** MCP 도구 */
+      tool?: string;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -2090,7 +2641,11 @@ export interface PrismCommands {
       groups?: string[];
       plugin?: string;
     };
-    result: unknown;
+    result: {
+      /** 문서 */
+      markdown?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2107,7 +2662,19 @@ export interface PrismCommands {
       key: string;
       value: unknown;
     };
-    result: unknown;
+    result: {
+      /** 문제 */
+      issues?: {
+        /** 칸 */
+        path?: string;
+        /** 까닭 */
+        reason?: string;
+        [key: string]: unknown;
+      }[];
+      /** 맞음 */
+      ok?: boolean;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -2122,7 +2689,41 @@ export interface PrismCommands {
     args: {
       ids?: number[];
     };
-    result: unknown;
+    result: {
+      /** 컴포넌트 */
+      components?: {
+        /** 칸 */
+        fields?: {
+          /** 맞지 않는 까닭 */
+          issues?: unknown;
+          /** 키 */
+          key?: string;
+          /** 노드마다 다름 */
+          mixed?: boolean;
+          /** 입력 칸 정의 */
+          schema?: unknown;
+          /** 제목 */
+          title?: string;
+          /** 값 */
+          value?: unknown;
+          [key: string]: unknown;
+        }[];
+        /** 이름 */
+        name?: string;
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
+      /** 고른 수 */
+      count?: number;
+      /** 노드 */
+      ids?: number[];
+      /** 이름 */
+      name?: string;
+      /** 일부 노드에만 있는 컴포넌트 */
+      partial?: string[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2135,7 +2736,19 @@ export interface PrismCommands {
    */
   "kernel.commands": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 설명 */
+      description?: string;
+      /** 명령 */
+      name?: string;
+      /** 플러그인 */
+      plugin?: string;
+      /** 입력 칸 정의 */
+      schema?: unknown;
+      /** MCP 도구 */
+      tool?: string;
+      [key: string]: unknown;
+    }[];
     argsRequired: false;
     readonly: true;
   };
@@ -2148,7 +2761,25 @@ export interface PrismCommands {
    */
   "kernel.plugins": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 켜짐 */
+      active?: boolean;
+      /** 등록한 명령 */
+      commands?: string[];
+      /** 의존 플러그인 */
+      depends?: string[];
+      /** 켜기 설정 */
+      enabled?: boolean;
+      /** 엔진 API 버전 */
+      engine_api?: number;
+      /** 이름 */
+      name?: string;
+      /** 붙은 방식 */
+      source?: string;
+      /** 버전 */
+      version?: string;
+      [key: string]: unknown;
+    }[];
     argsRequired: false;
     readonly: true;
   };
@@ -2161,7 +2792,19 @@ export interface PrismCommands {
    */
   "keymap.list": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 단축키 */
+      bindings?: {
+        /** 명령 */
+        command?: string;
+        /** 단축키 */
+        keys?: string[];
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2242,7 +2885,23 @@ export interface PrismCommands {
    */
   "layer.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 레이어 */
+      layers?: {
+        /** 색 */
+        color?: number[];
+        /** 잠금 */
+        locked?: boolean;
+        /** 이름 */
+        name?: string;
+        /** 보임 */
+        visible?: boolean;
+        [key: string]: unknown;
+      }[];
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2255,7 +2914,23 @@ export interface PrismCommands {
    */
   "layer.list": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 레이어 */
+      layers?: {
+        /** 색 */
+        color?: number[];
+        /** 노드 수 */
+        count?: number;
+        /** 잠금 */
+        locked?: boolean;
+        /** 이름 */
+        name?: string;
+        /** 보임 */
+        visible?: boolean;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2370,7 +3045,59 @@ export interface PrismCommands {
    */
   "light.list": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 광원 */
+      lights?: {
+        /** 광도(cd) */
+        candela?: number;
+        /** 그림자 */
+        cast_shadow?: boolean;
+        /** 색 */
+        color?: number[];
+        /** 바깥 각(도) */
+        cone_deg?: number;
+        /** 비추는 쪽 */
+        direction?: number[];
+        /** 켜기 */
+        enabled?: boolean;
+        /** 세로(m) */
+        height?: number;
+        /** 번호 */
+        id?: number;
+        /** 안쪽 각(도) */
+        inner_deg?: number;
+        /** 세기 */
+        intensity?: number;
+        /** 이름 */
+        name?: string;
+        /** 위치 */
+        position?: number[];
+        /** 닿는 거리(m) */
+        range?: number;
+        /** 종류 */
+        type?: string;
+        /** 단위 */
+        unit?: string;
+        /** 가로(m) */
+        width?: number;
+        [key: string]: unknown;
+      }[];
+      /** 한 프레임 최대 광원 */
+      max_per_frame?: number;
+      /** 도시 가로등 */
+      street?: {
+        /** 색온도(K) */
+        kelvin?: number;
+        /** 가로등 수 */
+        lamps?: number;
+        /** 밝기(lm) */
+        lumens?: number;
+        /** 켜짐 */
+        on?: boolean;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2438,7 +3165,27 @@ export interface PrismCommands {
       /** 1~500, 기본 100 */
       limit?: number;
     };
-    result: unknown;
+    result: {
+      /** 알림 */
+      entries?: {
+        /** 되풀이 */
+        count?: number;
+        /** 수준 */
+        level?: string;
+        /** 내용 */
+        message?: string;
+        /** 원인 노드 */
+        node?: number;
+        /** 몇 초 전 */
+        seconds_ago?: number;
+        /** 차례 */
+        seq?: number;
+        /** 낸 곳 */
+        source?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2571,7 +3318,45 @@ export interface PrismCommands {
       /** 재질 */
       id: string;
     };
-    result: unknown;
+    result: {
+      /** 소리 값 */
+      acoustic?: unknown;
+      /** 알파 오려내기 */
+      alpha_cutoff?: number;
+      /** 바탕색 */
+      base_color?: number[];
+      /** 바탕색 그림 */
+      base_map?: string;
+      /** 바탕색 그림 파일 */
+      base_map_file?: string;
+      /** 스스로 내는 빛 */
+      emissive?: number[];
+      /** 내는 빛 세기 */
+      emissive_strength?: number;
+      /** 재질 id */
+      id?: string;
+      /** 금속도 */
+      metallic?: number;
+      /** 이름 */
+      name?: string;
+      /** 쓰는 노드 수 */
+      nodes?: number;
+      /** 법선 그림 */
+      normal_map?: string;
+      /** 법선 그림 파일 */
+      normal_map_file?: string;
+      /** 법선 세기 */
+      normal_strength?: number;
+      /** 파일 */
+      path?: string;
+      /** 거칠기 */
+      roughness?: number;
+      /** 그림 반복 */
+      uv_scale?: number[];
+      /** 형식 버전 */
+      version?: number;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -2584,7 +3369,11 @@ export interface PrismCommands {
    */
   "material.poll": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 다시 읽은 재질 */
+      reloaded?: string[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2688,7 +3477,25 @@ export interface PrismCommands {
       /** 노드 id (없으면 고른 것) — 1~ */
       id?: number;
     };
-    result: unknown;
+    result: {
+      /** 노드 */
+      id?: number;
+      /** 재질 슬롯 */
+      slots?: {
+        /** 재질 id */
+        material?: string;
+        /** 재질 이름 */
+        material_name?: string;
+        /** 이름 */
+        name?: string;
+        /** 슬롯 번호 */
+        slot?: number;
+        /** 삼각형 */
+        triangles?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2701,7 +3508,11 @@ export interface PrismCommands {
    */
   "material.state": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 재질 값 원본 */
+      materials?: unknown;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2717,7 +3528,19 @@ export interface PrismCommands {
       /** 0~3600, 기본 10 */
       seconds?: number;
     };
-    result: unknown;
+    result: {
+      /** AI가 바꾼 노드 */
+      nodes?: {
+        /** 번호 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        /** 몇 초 전 */
+        seconds_ago?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2746,7 +3569,23 @@ export interface PrismCommands {
    */
   "mcp.pending": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 기다리는 요청 */
+      pending?: {
+        /** 입력 */
+        args?: unknown;
+        /** 명령 */
+        command?: string;
+        /** 요청 번호 */
+        id?: number;
+        /** 몇 초 전 */
+        seconds_ago?: number;
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2795,7 +3634,25 @@ export interface PrismCommands {
    */
   "mcp.status": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 사람 확인 받기 */
+      approval?: boolean;
+      /** 부른 횟수 */
+      calls?: number;
+      /** 연결한 프로그램 */
+      client?: string;
+      /** 켜짐 */
+      enabled?: boolean;
+      /** 이 컴퓨터만 */
+      localhost_only?: boolean;
+      /** 기다리는 요청 */
+      pending?: number;
+      /** AI는 읽기만 */
+      readonly?: boolean;
+      /** 연결 방식 */
+      transport?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2819,7 +3676,19 @@ export interface PrismCommands {
       /** 끝 노드 — 1~ */
       to_id?: number;
     };
-    result: unknown;
+    result: {
+      /** 축마다 차이(m) */
+      delta?: number[];
+      /** 거리(m) */
+      distance?: number;
+      /** 시작점 */
+      from?: number[];
+      /** 수평 거리(m) */
+      horizontal?: number;
+      /** 끝점 */
+      to?: number[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2879,7 +3748,17 @@ export interface PrismCommands {
       /** 최대 개수 — 1~200000, 기본 20000 */
       limit?: number;
     };
-    result: unknown;
+    result: {
+      /** 선 */
+      edges?: unknown;
+      /** 면 */
+      faces?: unknown;
+      /** 다 싣지 못함 */
+      truncated?: boolean;
+      /** 점 */
+      vertices?: unknown;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -2932,7 +3811,23 @@ export interface PrismCommands {
       /** 노드 id (없으면 고른 것) — 1~ */
       id?: number;
     };
-    result: unknown;
+    result: {
+      /** 메시 에셋 */
+      asset?: string;
+      /** 떨어진 덩어리 */
+      loose_parts?: number;
+      /** 재질 슬롯 이름 */
+      materials?: string[];
+      /** 합친 조각 */
+      merged_parts?: number;
+      /** 재질 슬롯 수 */
+      slots?: number;
+      /** 삼각형 */
+      triangles?: number;
+      /** 정점 */
+      vertices?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3025,7 +3920,13 @@ export interface PrismCommands {
       /** z */
       z: number;
     };
-    result: unknown;
+    result: {
+      /** 칸 종류 */
+      area?: string;
+      /** 땅 높이(m) */
+      y?: number;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -3054,7 +3955,83 @@ export interface PrismCommands {
    */
   "nav.info": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 차로 */
+      lanes?: {
+        /** 손으로 더한 것 */
+        added?: number;
+        /** 저절로 만든 것 */
+        automatic?: number;
+        /** 차로 수 */
+        edges?: number;
+        /** 끈 것 */
+        off?: number;
+        [key: string]: unknown;
+      };
+      /** 설정 노드 */
+      node?: number;
+      /** 범위(m) */
+      range?: number[];
+      /** 설정 */
+      settings?: {
+        /** 사람 키(m) */
+        agent_height?: number;
+        /** 사람 반지름(m) */
+        agent_radius?: number;
+        /** 칸 크기(m) */
+        cell?: number;
+        /** 오를 수 있는 기울기(도) */
+        max_slope?: number;
+        /** 오를 수 있는 턱(m) */
+        max_step?: number;
+        /** 범위(m) */
+        size?: number;
+        /** 도시 도로 쓰기 */
+        use_city?: boolean;
+        [key: string]: unknown;
+      };
+      /** 군중 */
+      sim?: {
+        /** 차 */
+        cars?: number;
+        /** 평균 차 빠르기(m/s) */
+        mean_car_speed?: number;
+        /** 사람 */
+        people?: number;
+        /** 돌고 있음 */
+        running?: boolean;
+        /** 멈춘 차 */
+        stopped_cars?: number;
+        /** 시각(초) */
+        time?: number;
+        [key: string]: unknown;
+      };
+      /** 칸 통계 */
+      stats?: {
+        /** 막힌 넓이(m²) */
+        blocked_m2?: number;
+        /** 그대로 둔 타일 */
+        kept?: number;
+        /** 걸린 시간(ms) */
+        ms?: number;
+        /** 다시 만든 타일 */
+        rebuilt?: number;
+        /** 없앤 타일 */
+        removed?: number;
+        /** 차도 넓이(m²) */
+        road_m2?: number;
+        /** 가파른 넓이(m²) */
+        steep_m2?: number;
+        /** 타일 */
+        tiles?: number;
+        /** 걷는 넓이(m²) */
+        walk_m2?: number;
+        [key: string]: unknown;
+      };
+      /** 걷는 길 연결 */
+      walk_edges?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3078,7 +4055,33 @@ export interface PrismCommands {
         [key: string]: unknown;
       };
     };
-    result: unknown;
+    result: {
+      /** 손으로 더한 것 */
+      added?: number;
+      /** 저절로 만든 것 */
+      automatic?: number;
+      /** 차로 수 */
+      count?: number;
+      /** 차로 */
+      edges?: {
+        /** 시작점 */
+        a?: number[];
+        /** 손으로 더함 */
+        added?: boolean;
+        /** 끝점 */
+        b?: number[];
+        /** 차로 키 */
+        key?: string;
+        /** 켜짐 */
+        on?: boolean;
+        /** 한쪽 길 */
+        one_way?: boolean;
+        [key: string]: unknown;
+      }[];
+      /** 끈 것 */
+      off?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3165,7 +4168,13 @@ export interface PrismCommands {
       /** 도착 */
       to: number[];
     };
-    result: unknown;
+    result: {
+      /** 길이(m) */
+      length?: number;
+      /** 꺾이는 점 */
+      points?: unknown;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -3213,7 +4222,31 @@ export interface PrismCommands {
       /** 최대 — 1~5000, 기본 200 */
       limit?: number;
     };
-    result: unknown;
+    result: {
+      /** 사람과 차 */
+      agents?: {
+        /** 종류 */
+        kind?: string;
+        /** 자리 */
+        pos?: number[];
+        /** 빠르기(m/s) */
+        speed?: number;
+        [key: string]: unknown;
+      }[];
+      /** 차 */
+      cars?: number;
+      /** 평균 차 빠르기(m/s) */
+      mean_car_speed?: number;
+      /** 사람 */
+      people?: number;
+      /** 돌고 있음 */
+      running?: boolean;
+      /** 멈춘 차 */
+      stopped_cars?: number;
+      /** 시각(초) */
+      time?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3328,7 +4361,35 @@ export interface PrismCommands {
     args: {
       ids?: number[];
     };
-    result: unknown;
+    result: {
+      /** 노드 */
+      nodes?: {
+        /** 숨김 */
+        hidden?: boolean;
+        /** 번호 */
+        id?: number;
+        /** 레이어 */
+        layer?: string;
+        /** 잠금 */
+        locked?: boolean;
+        /** 자기 값 */
+        own?: {
+          /** 숨김 */
+          hidden?: boolean;
+          /** 레이어 */
+          layer?: string;
+          /** 잠금 */
+          locked?: boolean;
+          /** 클릭 안 됨 */
+          unpickable?: boolean;
+          [key: string]: unknown;
+        };
+        /** 클릭 안 됨 */
+        unpickable?: boolean;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3358,7 +4419,25 @@ export interface PrismCommands {
       limit?: number;
       query?: string;
     };
-    result: unknown;
+    result: {
+      /** 명령 */
+      commands?: {
+        /** 설명 */
+        description?: string;
+        /** 단축키 */
+        keys?: string[];
+        /** 명령 */
+        name?: string;
+        /** 입력이 필요함 */
+        needs_args?: boolean;
+        /** 읽기만 */
+        readonly?: boolean;
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3376,6 +4455,7 @@ export interface PrismCommands {
       ids?: number[];
     };
     result: {
+      /** 번호 목록 */
       ids?: number[];
       [key: string]: unknown;
     };
@@ -3392,31 +4472,47 @@ export interface PrismCommands {
   "particles.info": {
     args: Record<string, never>;
     result: {
+      /** 개수 */
       count: number;
-      /** 지난 프레임에 3D 뷰가 그린 값 (그리기가 없으면 0) */
+      /** 지금 그린 것 */
       drawn?: {
+        /** 메모리(바이트) */
         bytes?: number;
+        /** 자리 수 */
         capacity?: number;
+        /** 방출기 */
         emitters?: number;
+        /** 새로 생긴 수 */
         spawned?: number;
         [key: string]: unknown;
       };
+      /** 방출기 */
       emitters: {
+        /** 섞는 방식 */
         blend?: string;
+        /** 내뿜는 중 */
         emitting?: boolean;
+        /** 입자 수(어림) */
         estimate?: number;
+        /** 번호 */
         id?: number;
+        /** 수명(초) */
         lifetime?: number;
+        /** 최대 입자 */
         max_particles?: number;
+        /** 이름 */
         name?: string;
+        /** 위치 */
         position?: number[];
+        /** 미리 설정 */
         preset?: string;
+        /** 1초에 내뿜는 수 */
         rate?: number;
         [key: string]: unknown;
       }[];
-      /** 입자 버퍼 합 (바이트) */
+      /** GPU 메모리(바이트) */
       gpu_bytes: number;
-      /** 산 입자 어림 합 */
+      /** 입자 수(어림) */
       particles_estimate: number;
       [key: string]: unknown;
     };
@@ -3437,6 +4533,7 @@ export interface PrismCommands {
       name: "smoke" | "fire" | "sparks" | "dust" | "steam" | "fountain" | "leaves" | "embers";
     };
     result: {
+      /** 번호 목록 */
       ids?: number[];
       [key: string]: unknown;
     };
@@ -3453,8 +4550,11 @@ export interface PrismCommands {
   "particles.presets": {
     args: Record<string, never>;
     result: {
+      /** 미리 설정 */
       presets: {
+        /** 이름 */
         name?: string;
+        /** 값 */
         value?: Record<string, unknown>;
         [key: string]: unknown;
       }[];
@@ -3475,6 +4575,7 @@ export interface PrismCommands {
       ids?: number[];
     };
     result: {
+      /** 번호 목록 */
       ids?: number[];
       [key: string]: unknown;
     };
@@ -3493,7 +4594,23 @@ export interface PrismCommands {
       /** 최근 몇 개 — 1~240 */
       count?: number;
     };
-    result: unknown;
+    result: {
+      /** 평균(ms) */
+      avg_ms?: number;
+      /** 예산(ms) */
+      budget_ms?: number;
+      /** 초당 프레임 */
+      fps?: number;
+      /** 프레임 시간(ms) */
+      frames?: number[];
+      /** 최대(ms) */
+      max_ms?: number;
+      /** 예산 넘은 프레임 */
+      over?: number;
+      /** 느린 5% 기준(ms) */
+      p95_ms?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3506,7 +4623,21 @@ export interface PrismCommands {
    */
   "perf.gpu": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 패스 */
+      passes?: {
+        /** 걸린 시간(ms) */
+        ms?: number;
+        /** 이름 */
+        name?: string;
+        [key: string]: unknown;
+      }[];
+      /** 잴 수 있음 */
+      supported?: boolean;
+      /** 모두(ms) */
+      total_ms?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3524,7 +4655,115 @@ export interface PrismCommands {
       /** 셀 순서 — 기본 "bytes" */
       sort?: "bytes" | "triangles";
     };
-    result: unknown;
+    result: {
+      /** 예산 */
+      budgets?: {
+        /** 셀 메모리(MB) */
+        cell_mb?: number;
+        /** 셀 삼각형 */
+        cell_triangles?: number;
+        /** 모양(MB) */
+        geometry_mb?: number;
+        /** 그림(MB) */
+        textures_mb?: number;
+        [key: string]: unknown;
+      };
+      /** 셀 */
+      cells?: {
+        /** 셀 */
+        cell?: number[];
+        /** 도시(MB) */
+        city_mb?: number;
+        /** 메모리(MB) */
+        mb?: number;
+        /** 노드 수 */
+        nodes?: number;
+        /** 노드(MB) */
+        nodes_mb?: number;
+        /** 예산 넘음 */
+        over_budget?: boolean;
+        /** 상태 */
+        state?: string;
+        /** 삼각형 */
+        triangles?: number;
+        [key: string]: unknown;
+      }[];
+      /** 셀 메모리(MB) */
+      cells_mb?: number;
+      /** 예산 넘은 셀 */
+      cells_over?: number;
+      /** 모든 셀 */
+      cells_total?: number;
+      /** GPU 메모리 */
+      gpu?: {
+        /** 도시 */
+        city?: {
+          /** 메모리(바이트) */
+          bytes?: number;
+          /** 메모리(MB) */
+          mb?: number;
+          [key: string]: unknown;
+        };
+        /** 모양 전체 */
+        geometry?: {
+          /** 메모리(바이트) */
+          bytes?: number;
+          /** 메모리(MB) */
+          mb?: number;
+          [key: string]: unknown;
+        };
+        /** 합친 메시 */
+        hlod?: {
+          /** 메모리(바이트) */
+          bytes?: number;
+          /** 메모리(MB) */
+          mb?: number;
+          [key: string]: unknown;
+        };
+        /** 노드 메시 */
+        meshes?: {
+          /** 메모리(바이트) */
+          bytes?: number;
+          /** 개수 */
+          count?: number;
+          /** 메모리(MB) */
+          mb?: number;
+          [key: string]: unknown;
+        };
+        /** 재질 그림 */
+        textures?: {
+          /** 메모리(바이트) */
+          bytes?: number;
+          /** 개수 */
+          count?: number;
+          /** 메모리(MB) */
+          mb?: number;
+          [key: string]: unknown;
+        };
+        /** 모두(MB) */
+        total_mb?: number;
+        [key: string]: unknown;
+      };
+      /** 메시 에셋(CPU) */
+      mesh_assets?: {
+        /** 메모리(바이트) */
+        bytes?: number;
+        /** 개수 */
+        count?: number;
+        /** 메모리(MB) */
+        mb?: number;
+        [key: string]: unknown;
+      };
+      /** 예산 넘음 */
+      over?: {
+        /** 모양 */
+        geometry?: boolean;
+        /** 그림 */
+        textures?: boolean;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3540,7 +4779,29 @@ export interface PrismCommands {
       /** 누적을 0으로 */
       reset?: boolean;
     };
-    result: unknown;
+    result: {
+      /** GPU 시간을 잴 수 있음 */
+      gpu_supported?: boolean;
+      /** 플러그인 */
+      plugins?: {
+        /** 명령 부른 횟수 */
+        calls?: number;
+        /** 명령(ms) */
+        command_ms?: number;
+        /** CPU(ms) */
+        cpu_ms?: number;
+        /** GPU(ms) */
+        gpu_ms?: number;
+        /** 메시지(ms) */
+        message_ms?: number;
+        /** 받은 메시지 */
+        messages?: number;
+        /** 플러그인 */
+        plugin?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3553,7 +4814,41 @@ export interface PrismCommands {
    */
   "perf.stats": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 컬링 */
+      culling?: {
+        /** 켜짐 */
+        enabled?: boolean;
+        /** 화면 밖 */
+        frustum?: number;
+        /** 가려짐 */
+        occluded?: number;
+        /** 가리개 */
+        occluders?: number;
+        /** 살펴본 것 */
+        tested?: number;
+        [key: string]: unknown;
+      };
+      /** 그리기 호출 */
+      draw_calls?: number;
+      /** 초당 프레임 */
+      fps?: number;
+      /** 프레임 시간(ms) */
+      frame_ms?: number;
+      /** 모든 노드 */
+      nodes?: number;
+      /** 씬 */
+      scene?: string;
+      /** 삼각형 */
+      triangles?: number;
+      /** 정점 */
+      vertices?: number;
+      /** 3D 뷰 크기(픽셀) */
+      view?: number[];
+      /** 보이는 노드 */
+      visible_nodes?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3585,7 +4880,67 @@ export interface PrismCommands {
     args: {
       ids?: number[];
     };
-    result: unknown;
+    result: {
+      /** 깨어 있음 */
+      awake?: number;
+      /** 몸체 */
+      bodies?: {
+        /** 고른 모양 */
+        asked_shape?: string;
+        /** 튀기 */
+        bounce?: number;
+        /** 감싼 상자 위 */
+        bounds_hi?: number[];
+        /** 감싼 상자 아래 */
+        bounds_lo?: number[];
+        /** 가운데 */
+        center?: number[];
+        /** 껍질 면 수 */
+        faces?: number;
+        /** 메시에 맞춤 */
+        fitted?: boolean;
+        /** 마찰 */
+        friction?: number;
+        /** 반 크기(m) */
+        half?: number[];
+        /** 번호 */
+        id?: number;
+        /** 종류 */
+        kind?: string;
+        /** 무게(kg) */
+        mass?: number;
+        /** 이름 */
+        name?: string;
+        /** 껍질 점 수 */
+        points?: number;
+        /** 반지름(m) */
+        radius?: number;
+        /** 실제 모양 */
+        shape?: string;
+        /** 잠듦 */
+        sleeping?: boolean;
+        /** 삼각형 */
+        triangles?: number;
+        /** 속도(m/s) */
+        velocity?: number[];
+        [key: string]: unknown;
+      }[];
+      /** 닿은 곳 */
+      contacts?: number;
+      /** 움직이는 몸체 */
+      dynamic?: number;
+      /** 스스로 가는 몸체 */
+      kinematic?: number;
+      /** 플레이 중 */
+      playing?: boolean;
+      /** 충돌체 보이기 */
+      show_colliders?: boolean;
+      /** 잠듦 */
+      sleeping?: number;
+      /** 멈춘 몸체 */
+      static?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3632,7 +4987,27 @@ export interface PrismCommands {
    */
   "play.changes": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 바뀐 노드 */
+      changes?: {
+        /** 플레이 중 고침 */
+        by_edit?: boolean;
+        /** 시뮬레이션이 옮김 */
+        by_play?: boolean;
+        /** 바뀐 것 */
+        fields?: string[];
+        /** 번호 */
+        id?: number;
+        /** 종류 */
+        kind?: string;
+        /** 이름 */
+        name?: string;
+        [key: string]: unknown;
+      }[];
+      /** 바뀐 수 */
+      count?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3683,7 +5058,37 @@ export interface PrismCommands {
    */
   "play.state": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 플레이 중 */
+      active?: boolean;
+      /** 몸체 수 */
+      bodies?: number;
+      /** 바뀐 노드 */
+      changes?: number;
+      /** 프레임 수 */
+      frames?: number;
+      /** 플레이 방식 */
+      mode?: string;
+      /** 멈춤 */
+      paused?: boolean;
+      /** 플레이어 */
+      player?: {
+        /** 눈 자리 */
+        eye?: number[];
+        /** 발 자리 */
+        feet?: number[];
+        /** 땅에 닿음 */
+        on_ground?: boolean;
+        /** 속도(m/s) */
+        velocity?: number[];
+        [key: string]: unknown;
+      };
+      /** 씬 */
+      scene?: string;
+      /** 시각(초) */
+      time?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3757,7 +5162,31 @@ export interface PrismCommands {
    */
   "plugin.list": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 실행 중 다시 불러오기 */
+      hot_reload?: boolean;
+      /** 플러그인 */
+      plugins?: {
+        /** 켜짐 */
+        active?: boolean;
+        /** 등록한 명령 */
+        commands?: string[];
+        /** 의존 플러그인 */
+        depends?: string[];
+        /** 켜기 설정 */
+        enabled?: boolean;
+        /** 엔진 API 버전 */
+        engine_api?: number;
+        /** 이름 */
+        name?: string;
+        /** 붙은 방식 */
+        source?: string;
+        /** 버전 */
+        version?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3808,7 +5237,41 @@ export interface PrismCommands {
       /** 점 (m) — 3개 */
       point?: [number, number, number];
     };
-    result: unknown;
+    result: {
+      /** 먹는 구역 */
+      active?: {
+        /** 번호 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        /** 먹는 정도 */
+        weight?: number;
+        [key: string]: unknown;
+      }[];
+      /** 섞은 색 보정 */
+      grade?: {
+        /** 블룸 */
+        bloom?: number;
+        /** 대비 */
+        contrast?: number;
+        /** 노출 보정(EV) */
+        exposure_ev?: number;
+        /** 채도 */
+        saturation?: number;
+        /** 색온도 */
+        temperature?: number;
+        /** 색 곱하기 */
+        tint?: number[];
+        /** 비네트 */
+        vignette?: number;
+        [key: string]: unknown;
+      };
+      /** 본 자리 */
+      point?: number[];
+      /** 후처리 구역 수 */
+      volumes?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3857,7 +5320,29 @@ export interface PrismCommands {
       /** 복사본(또는 그 안의) 노드 id — 1~ */
       id?: number;
     };
-    result: unknown;
+    result: {
+      /** 덧붙인 노드 */
+      added?: number[];
+      /** 복사본 노드 */
+      instance?: number;
+      /** 이름 */
+      name?: string;
+      /** 덮어쓴 칸 */
+      overrides?: {
+        /** 컴포넌트 */
+        component?: string;
+        /** 번호 */
+        id?: number;
+        /** 칸 */
+        key?: string;
+        /** 프리팹 안 자리 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 프리팹 id */
+      prefab?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3918,7 +5403,41 @@ export interface PrismCommands {
    */
   "probe.info": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 쓰는 볼륨 */
+      active?: {
+        /** 격자 수 */
+        counts?: number[];
+        /** 번호 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        /** 격자 첫 점 */
+        origin?: number[];
+        /** 간격(m) */
+        spacing?: number[];
+        [key: string]: unknown;
+      };
+      /** 굽는 시간(ms) */
+      bake_ms?: number;
+      /** 구운 프로브 */
+      baked?: number;
+      /** 다 구운 횟수 */
+      bakes?: number;
+      /** 프로브 수 */
+      probes?: number;
+      /** 광선으로 굽기 */
+      rays?: boolean;
+      /** 쓸 수 있음 */
+      ready?: boolean;
+      /** 굽기 요청 횟수 */
+      request?: number;
+      /** 구울 프로브 */
+      total?: number;
+      /** 프로브 볼륨 수 */
+      volumes?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3931,7 +5450,13 @@ export interface PrismCommands {
    */
   "render.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 그리기 설정 원본 */
+      render?: unknown;
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3944,7 +5469,639 @@ export interface PrismCommands {
    */
   "render.info": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 블룸 단계 */
+      bloom_levels?: number;
+      /** 품질까지 합친 실제 값 */
+      effective?: {
+        /** 어두워질 때 적응 속도(초당) — 0.01~50 */
+        adapt_down?: number;
+        /** 밝아질 때 적응 속도(초당) — 0.01~50 */
+        adapt_up?: number;
+        /** 물리 하늘: 먼 곳이 하늘빛으로 바래는 정도 (실제 공기의 배수, 0 끔) — 0~1000 */
+        atmo_aerial?: number;
+        /** 물리 하늘: 뿌연 정도 (미 배율) — 0~50 */
+        atmo_mie?: number;
+        /** 물리 하늘: 파란 정도 (레일리 배율) — 0~10 */
+        atmo_rayleigh?: number;
+        /** 오로라 — 0~1 */
+        aurora?: number;
+        /** 자동 노출 */
+        auto_exposure?: boolean;
+        /** 자동 노출이 맞출 중간 회색 — 0.01~1 */
+        auto_key?: number;
+        /** 자동 노출 범위: 가장 밝게(EV) — -16~16 */
+        auto_max_ev?: number;
+        /** 자동 노출 범위: 가장 어둡게(EV) — -16~16 */
+        auto_min_ev?: number;
+        /** 블룸 세기 (0이면 끔) — 0~1 */
+        bloom?: number;
+        /** 블룸 퍼짐 — 0~2 */
+        bloom_radius?: number;
+        /** 가까운 폭발에 화면 흔들림 */
+        camera_shake?: boolean;
+        /** 색수차 (가장자리 색 번짐) — 0~1 */
+        chromatic_aberration?: number;
+        /** 구름 양 (0 맑음, 1 흐림) — 0~1 */
+        cloud_cover?: number;
+        /** 구름 짙기 — 0~1 */
+        cloud_density?: number;
+        /** 구름 가장자리 침식 — 0~1 */
+        cloud_detail?: number;
+        /** 구름 높이(m) — 100~20000, 단위 length */
+        cloud_height?: number;
+        /** 구름 덩어리 크기(km) — 0.1~50 */
+        cloud_scale?: number;
+        /** 바람 빠르기(m/s) — 0~200 */
+        cloud_speed?: number;
+        /** 볼륨 구름 걸음 수 (품질 단계 최대까지) — 16~128 */
+        cloud_steps?: number;
+        /** 구름 두께(m) — 50~15000, 단위 length */
+        cloud_thickness?: number;
+        /** 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) */
+        cloud_type?: "cumulus" | "stratocumulus" | "stratus" | "cumulonimbus" | "altocumulus" | "cirrus";
+        /** 볼륨 구름 (끄면 판 구름, 품질 low는 늘 판) */
+        cloud_volumetric?: boolean;
+        /** 바람 방향(도) — -360~360 */
+        cloud_wind?: number;
+        /** 구름 */
+        clouds?: boolean;
+        /** 하늘 환경광 세기 — 0~10 */
+        env_intensity?: number;
+        /** 노출 보정(EV) — -10~10 */
+        exposure_ev?: number;
+        /** 안개 */
+        fog?: boolean;
+        /** 안개 색 — 3개 */
+        fog_color?: [number, number, number];
+        /** 거리 안개 짙기 (1 km당 소광) — 0~1000 */
+        fog_distance_density?: number;
+        /** 높이 안개 기준 높이(m) — -10000~10000, 단위 length */
+        fog_height?: number;
+        /** 높이 안개 짙기 (기준 높이에서 1 km당 소광) — 0~1000 */
+        fog_height_density?: number;
+        /** 높이 안개가 옅어지는 높이(m) — 0.5~10000, 단위 length */
+        fog_height_falloff?: number;
+        /** 광원 안개 빛 세기 — 0~10 */
+        fog_light_scatter?: number;
+        /** 광원이 안개에 빛을 남김 (가로등·스포트 빛 원뿔) */
+        fog_lights?: boolean;
+        /** 안개가 가장 짙어도 가리는 정도 — 0~1 */
+        fog_max?: number;
+        /** 안개 덩어리 세기 — 0~1 */
+        fog_noise?: number;
+        /** 안개 덩어리 크기(m) — 1~1000, 단위 length */
+        fog_noise_size?: number;
+        /** 거리 안개 시작 거리(m) — 0~100000, 단위 length */
+        fog_start?: number;
+        /** 볼륨 안개 걸음 수 (품질 단계 최대까지) — 8~64 */
+        fog_steps?: number;
+        /** 안개 해 쪽 빛무리 (0 고르게) — 0~0.95 */
+        fog_sun_scatter?: number;
+        /** 볼륨 안개 거리(m, 그 뒤는 닫힌 식) — 10~5000, 단위 length */
+        fog_vol_distance?: number;
+        /** 볼륨 안개 (빛줄기·광원 빛 원뿔, 끄면 닫힌 식, 품질 low는 늘 닫힌 식) */
+        fog_volumetric?: boolean;
+        /** FXAA 계단 줄이기 */
+        fxaa?: boolean;
+        /** 대비 (1 그대로) — 0.5~2 */
+        grade_contrast?: number;
+        /** 채도 (0 흑백, 1 그대로) — 0~2 */
+        grade_saturation?: number;
+        /** 색온도 (-1 차갑게, 1 따뜻하게) — -1~1 */
+        grade_temperature?: number;
+        /** 색 곱하기 — 3개 */
+        grade_tint?: [number, number, number];
+        /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
+        heat_haze?: number;
+        /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
+        lens_dirt?: number;
+        /** 렌즈 플레어 (해) — 0~2 */
+        lens_flare?: number;
+        /** 렌즈에 빗방울 (비가 올 때) */
+        lens_rain?: boolean;
+        /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
+        light_pollution?: number;
+        /** 은하수 세기 — 0~2 */
+        milky_way?: number;
+        /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
+        mode?: "raster" | "raytracing" | "path_tracing";
+        /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
+        night_key?: number;
+        /** 그리기 경로 (예전 모습, PBR) */
+        path?: "classic" | "pbr";
+        /** 경로 추적 튕김 수 — 1~8 */
+        path_bounces?: number;
+        /** 경로 추적: 거울 튕김 수 (보통 튕김과 따로) — 0~32 */
+        path_mirror_bounces?: number;
+        /** 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) */
+        planar_reflections?: boolean;
+        /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
+        planar_resolution?: number;
+        /** 내리는 것 (비, 진눈깨비, 눈) */
+        precip_kind?: "rain" | "sleet" | "snow";
+        /** 웅덩이 크기(m) — 0.2~50, 단위 length */
+        puddle_size?: number;
+        /** 웅덩이 물 높이 (평평한 위 면에 고인다) — 0~1 */
+        puddles?: number;
+        /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
+        rain?: number;
+        /** 빗줄기·눈송이 그리기 */
+        rain_streaks?: boolean;
+        /** 무지개 (날씨가 더 크면 날씨 값) — 0~1 */
+        rainbow?: number;
+        /** 레이트레이싱 가림 (구석 어둡게) */
+        rt_ao?: boolean;
+        /** 가림 반지름(m) — 0.05~100, 단위 length */
+        rt_ao_radius?: number;
+        /** 가림 광선 수 (화소마다) — 1~16 */
+        rt_ao_rays?: number;
+        /** 프로브 GI를 광선으로 굽기 (여러 번 튕김) */
+        rt_gi?: boolean;
+        /** 픽셀 GI 시간 쌓기 프레임 수 — 1~128 */
+        rt_gi_history?: number;
+        /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
+        rt_gi_resolution?: number;
+        /** 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수) — 1~16 */
+        rt_reflection_bounces?: number;
+        /** 반사 광선 거리(m) — 1~100000, 단위 length */
+        rt_reflection_distance?: number;
+        /** 반사하는 거칠기 한계 — 0~1 */
+        rt_reflection_roughness?: number;
+        /** 레이트레이싱 반사 */
+        rt_reflections?: boolean;
+        /** 해 원반 지름(도, 그림자 가장자리 흐림) — 0~10 */
+        rt_sun_angle?: number;
+        /** 그림자 단계 수 — 1~4 */
+        shadow_cascades?: number;
+        /** 그림자 거리(m) — 5~5000, 단위 length */
+        shadow_distance?: number;
+        /** 그림자 해상도(단계 한 칸, px) */
+        shadow_resolution?: 512 | 1024 | 2048 | 4096;
+        /** 단계 나누기 (0 고르게, 1 가까이 촘촘) — 0~1 */
+        shadow_split?: number;
+        /** 그림자 진하기 — 0~1 */
+        shadow_strength?: number;
+        /** HDR 하늘 그림 파일 (.hdr·.exr, 등장방형) */
+        sky_image?: string;
+        /** HDR 하늘 밝기 배율 — 0~1000 */
+        sky_image_intensity?: number;
+        /** HDR 하늘 돌리기(도) — -360~360 */
+        sky_image_rotation?: number;
+        /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
+        sky_mode?: "simple" | "physical" | "image";
+        /** 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값) — 0~1 */
+        snow_cover?: number;
+        /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */
+        ssr?: boolean;
+        /** 화면 반사를 하는 거칠기 한계 — 0~1 */
+        ssr_roughness?: number;
+        /** 화면 반사 걸음 수 (품질 단계 최대까지) — 8~64 */
+        ssr_steps?: number;
+        /** 별 밝기 배율 — 0~4 */
+        star_brightness?: number;
+        /** 밤하늘 (별·은하수·달 위상) */
+        stars?: boolean;
+        /** 가로등 색온도(K) — 1000~20000 */
+        street_light_kelvin?: number;
+        /** 가로등 하나 밝기(lm) — 0~200000 */
+        street_light_lm?: number;
+        /** 도시 가로등 모두 켜기 */
+        street_lights?: boolean;
+        /** 해 방위(도) — -360~360 */
+        sun_azimuth?: number;
+        /** 해 높이(도, 0 아래는 밤: 달이 뜬다) — -90~90 */
+        sun_elevation?: number;
+        /** 해 세기 — 0~100 */
+        sun_intensity?: number;
+        /** 해 그림자 */
+        sun_shadows?: boolean;
+        /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
+        surface_wetness?: number;
+        /** TAA 시간 계단 줄이기 (원근만) */
+        taa?: boolean;
+        /** TAA 이전 프레임 비율 — 0~0.98 */
+        taa_feedback?: number;
+        /** 톤매핑 방법 */
+        tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
+        /** 물 밑 안개 (카메라가 바다 밑일 때) */
+        underwater?: boolean;
+        /** 바람에 흔들림 (메시의 wind_sway) */
+        vegetation_wind?: boolean;
+        /** 후처리 보기 (최종, HDR, 블룸만, 휘도) */
+        view?: "final" | "hdr" | "bloom" | "luminance";
+        /** 비네트 (가장자리 어둡게) — 0~1 */
+        vignette?: number;
+        /** 물 그리기 (바다·호수·강·폭포) */
+        water?: boolean;
+        /** 물빛 무늬 (바다 밑 면) */
+        water_caustics?: boolean;
+        [key: string]: unknown;
+      };
+      /** 환경광 굽기(ms) */
+      env_bake_ms?: number;
+      /** 환경광 구운 횟수 */
+      env_bakes?: number;
+      /** 그린 세로(픽셀) */
+      height?: number;
+      /** 그린 광원 */
+      lights?: number;
+      /** 모든 광원 */
+      lights_total?: number;
+      /** PBR로 그림 */
+      pbr?: boolean;
+      /** 후처리 */
+      post?: {
+        /** 먹는 구역 */
+        active?: {
+          /** 번호 */
+          id?: number;
+          /** 이름 */
+          name?: string;
+          /** 먹는 정도 */
+          weight?: number;
+          [key: string]: unknown;
+        }[];
+        /** 섞은 색 보정 */
+        grade?: {
+          /** 블룸 */
+          bloom?: number;
+          /** 대비 */
+          contrast?: number;
+          /** 노출 보정(EV) */
+          exposure_ev?: number;
+          /** 채도 */
+          saturation?: number;
+          /** 색온도 */
+          temperature?: number;
+          /** 색 곱하기 */
+          tint?: number[];
+          /** 비네트 */
+          vignette?: number;
+          [key: string]: unknown;
+        };
+        /** 후처리 구역 수 */
+        volumes?: number;
+        [key: string]: unknown;
+      };
+      /** 프로브 간접광 */
+      probes?: {
+        /** 쓰는 볼륨 */
+        active?: {
+          /** 격자 수 */
+          counts?: number[];
+          /** 번호 */
+          id?: number;
+          /** 이름 */
+          name?: string;
+          /** 격자 첫 점 */
+          origin?: number[];
+          /** 간격(m) */
+          spacing?: number[];
+          [key: string]: unknown;
+        };
+        /** 굽는 시간(ms) */
+        bake_ms?: number;
+        /** 구운 프로브 */
+        baked?: number;
+        /** 다 구운 횟수 */
+        bakes?: number;
+        /** 프로브 수 */
+        probes?: number;
+        /** 광선으로 굽기 */
+        rays?: boolean;
+        /** 쓸 수 있음 */
+        ready?: boolean;
+        /** 굽기 요청 횟수 */
+        request?: number;
+        /** 구울 프로브 */
+        total?: number;
+        /** 프로브 볼륨 수 */
+        volumes?: number;
+        [key: string]: unknown;
+      };
+      /** 품질 */
+      quality?: string;
+      /** 반사 */
+      reflections?: {
+        /** 거울 수 */
+        mirrors?: number;
+        /** 평면 반사 세로(픽셀) */
+        planar_height?: number;
+        /** 평면 반사 거울 */
+        planar_mirror?: number;
+        /** 평면 반사 가로(픽셀) */
+        planar_width?: number;
+        /** 화면 반사 */
+        ssr?: boolean;
+        [key: string]: unknown;
+      };
+      /** 레이트레이싱 */
+      rt?: {
+        /** 켜짐 */
+        active?: boolean;
+        /** 준비 시간(ms) */
+        build_ms?: number;
+        /** 메모리(바이트) */
+        bytes?: number;
+        /** 간접광 세로(픽셀) */
+        gi_height?: number;
+        /** 간접광 가로(픽셀) */
+        gi_width?: number;
+        /** 놓인 메시 */
+        instances?: number;
+        /** 메시 종류 */
+        meshes?: number;
+        /** 광선 계산 방식 */
+        method?: string;
+        /** 쌓인 표본 */
+        path_samples?: number;
+        /** 경로 추적 */
+        path_trace?: boolean;
+        /** 픽셀 간접광 */
+        pixel_gi?: boolean;
+        /** 삼각형 */
+        triangles?: number;
+        [key: string]: unknown;
+      };
+      /** 그리기 설정 */
+      settings?: {
+        /** 어두워질 때 적응 속도(초당) — 0.01~50 */
+        adapt_down?: number;
+        /** 밝아질 때 적응 속도(초당) — 0.01~50 */
+        adapt_up?: number;
+        /** 물리 하늘: 먼 곳이 하늘빛으로 바래는 정도 (실제 공기의 배수, 0 끔) — 0~1000 */
+        atmo_aerial?: number;
+        /** 물리 하늘: 뿌연 정도 (미 배율) — 0~50 */
+        atmo_mie?: number;
+        /** 물리 하늘: 파란 정도 (레일리 배율) — 0~10 */
+        atmo_rayleigh?: number;
+        /** 오로라 — 0~1 */
+        aurora?: number;
+        /** 자동 노출 */
+        auto_exposure?: boolean;
+        /** 자동 노출이 맞출 중간 회색 — 0.01~1 */
+        auto_key?: number;
+        /** 자동 노출 범위: 가장 밝게(EV) — -16~16 */
+        auto_max_ev?: number;
+        /** 자동 노출 범위: 가장 어둡게(EV) — -16~16 */
+        auto_min_ev?: number;
+        /** 블룸 세기 (0이면 끔) — 0~1 */
+        bloom?: number;
+        /** 블룸 퍼짐 — 0~2 */
+        bloom_radius?: number;
+        /** 가까운 폭발에 화면 흔들림 */
+        camera_shake?: boolean;
+        /** 색수차 (가장자리 색 번짐) — 0~1 */
+        chromatic_aberration?: number;
+        /** 구름 양 (0 맑음, 1 흐림) — 0~1 */
+        cloud_cover?: number;
+        /** 구름 짙기 — 0~1 */
+        cloud_density?: number;
+        /** 구름 가장자리 침식 — 0~1 */
+        cloud_detail?: number;
+        /** 구름 높이(m) — 100~20000, 단위 length */
+        cloud_height?: number;
+        /** 구름 덩어리 크기(km) — 0.1~50 */
+        cloud_scale?: number;
+        /** 바람 빠르기(m/s) — 0~200 */
+        cloud_speed?: number;
+        /** 볼륨 구름 걸음 수 (품질 단계 최대까지) — 16~128 */
+        cloud_steps?: number;
+        /** 구름 두께(m) — 50~15000, 단위 length */
+        cloud_thickness?: number;
+        /** 구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운) */
+        cloud_type?: "cumulus" | "stratocumulus" | "stratus" | "cumulonimbus" | "altocumulus" | "cirrus";
+        /** 볼륨 구름 (끄면 판 구름, 품질 low는 늘 판) */
+        cloud_volumetric?: boolean;
+        /** 바람 방향(도) — -360~360 */
+        cloud_wind?: number;
+        /** 구름 */
+        clouds?: boolean;
+        /** 하늘 환경광 세기 — 0~10 */
+        env_intensity?: number;
+        /** 노출 보정(EV) — -10~10 */
+        exposure_ev?: number;
+        /** 안개 */
+        fog?: boolean;
+        /** 안개 색 — 3개 */
+        fog_color?: [number, number, number];
+        /** 거리 안개 짙기 (1 km당 소광) — 0~1000 */
+        fog_distance_density?: number;
+        /** 높이 안개 기준 높이(m) — -10000~10000, 단위 length */
+        fog_height?: number;
+        /** 높이 안개 짙기 (기준 높이에서 1 km당 소광) — 0~1000 */
+        fog_height_density?: number;
+        /** 높이 안개가 옅어지는 높이(m) — 0.5~10000, 단위 length */
+        fog_height_falloff?: number;
+        /** 광원 안개 빛 세기 — 0~10 */
+        fog_light_scatter?: number;
+        /** 광원이 안개에 빛을 남김 (가로등·스포트 빛 원뿔) */
+        fog_lights?: boolean;
+        /** 안개가 가장 짙어도 가리는 정도 — 0~1 */
+        fog_max?: number;
+        /** 안개 덩어리 세기 — 0~1 */
+        fog_noise?: number;
+        /** 안개 덩어리 크기(m) — 1~1000, 단위 length */
+        fog_noise_size?: number;
+        /** 거리 안개 시작 거리(m) — 0~100000, 단위 length */
+        fog_start?: number;
+        /** 볼륨 안개 걸음 수 (품질 단계 최대까지) — 8~64 */
+        fog_steps?: number;
+        /** 안개 해 쪽 빛무리 (0 고르게) — 0~0.95 */
+        fog_sun_scatter?: number;
+        /** 볼륨 안개 거리(m, 그 뒤는 닫힌 식) — 10~5000, 단위 length */
+        fog_vol_distance?: number;
+        /** 볼륨 안개 (빛줄기·광원 빛 원뿔, 끄면 닫힌 식, 품질 low는 늘 닫힌 식) */
+        fog_volumetric?: boolean;
+        /** FXAA 계단 줄이기 */
+        fxaa?: boolean;
+        /** 대비 (1 그대로) — 0.5~2 */
+        grade_contrast?: number;
+        /** 채도 (0 흑백, 1 그대로) — 0~2 */
+        grade_saturation?: number;
+        /** 색온도 (-1 차갑게, 1 따뜻하게) — -1~1 */
+        grade_temperature?: number;
+        /** 색 곱하기 — 3개 */
+        grade_tint?: [number, number, number];
+        /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
+        heat_haze?: number;
+        /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
+        lens_dirt?: number;
+        /** 렌즈 플레어 (해) — 0~2 */
+        lens_flare?: number;
+        /** 렌즈에 빗방울 (비가 올 때) */
+        lens_rain?: boolean;
+        /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
+        light_pollution?: number;
+        /** 은하수 세기 — 0~2 */
+        milky_way?: number;
+        /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
+        mode?: "raster" | "raytracing" | "path_tracing";
+        /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
+        night_key?: number;
+        /** 그리기 경로 (예전 모습, PBR) */
+        path?: "classic" | "pbr";
+        /** 경로 추적 튕김 수 — 1~8 */
+        path_bounces?: number;
+        /** 경로 추적: 거울 튕김 수 (보통 튕김과 따로) — 0~32 */
+        path_mirror_bounces?: number;
+        /** 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) */
+        planar_reflections?: boolean;
+        /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
+        planar_resolution?: number;
+        /** 내리는 것 (비, 진눈깨비, 눈) */
+        precip_kind?: "rain" | "sleet" | "snow";
+        /** 웅덩이 크기(m) — 0.2~50, 단위 length */
+        puddle_size?: number;
+        /** 웅덩이 물 높이 (평평한 위 면에 고인다) — 0~1 */
+        puddles?: number;
+        /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
+        rain?: number;
+        /** 빗줄기·눈송이 그리기 */
+        rain_streaks?: boolean;
+        /** 무지개 (날씨가 더 크면 날씨 값) — 0~1 */
+        rainbow?: number;
+        /** 레이트레이싱 가림 (구석 어둡게) */
+        rt_ao?: boolean;
+        /** 가림 반지름(m) — 0.05~100, 단위 length */
+        rt_ao_radius?: number;
+        /** 가림 광선 수 (화소마다) — 1~16 */
+        rt_ao_rays?: number;
+        /** 프로브 GI를 광선으로 굽기 (여러 번 튕김) */
+        rt_gi?: boolean;
+        /** 픽셀 GI 시간 쌓기 프레임 수 — 1~128 */
+        rt_gi_history?: number;
+        /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
+        rt_gi_resolution?: number;
+        /** 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수) — 1~16 */
+        rt_reflection_bounces?: number;
+        /** 반사 광선 거리(m) — 1~100000, 단위 length */
+        rt_reflection_distance?: number;
+        /** 반사하는 거칠기 한계 — 0~1 */
+        rt_reflection_roughness?: number;
+        /** 레이트레이싱 반사 */
+        rt_reflections?: boolean;
+        /** 해 원반 지름(도, 그림자 가장자리 흐림) — 0~10 */
+        rt_sun_angle?: number;
+        /** 그림자 단계 수 — 1~4 */
+        shadow_cascades?: number;
+        /** 그림자 거리(m) — 5~5000, 단위 length */
+        shadow_distance?: number;
+        /** 그림자 해상도(단계 한 칸, px) */
+        shadow_resolution?: 512 | 1024 | 2048 | 4096;
+        /** 단계 나누기 (0 고르게, 1 가까이 촘촘) — 0~1 */
+        shadow_split?: number;
+        /** 그림자 진하기 — 0~1 */
+        shadow_strength?: number;
+        /** HDR 하늘 그림 파일 (.hdr·.exr, 등장방형) */
+        sky_image?: string;
+        /** HDR 하늘 밝기 배율 — 0~1000 */
+        sky_image_intensity?: number;
+        /** HDR 하늘 돌리기(도) — -360~360 */
+        sky_image_rotation?: number;
+        /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
+        sky_mode?: "simple" | "physical" | "image";
+        /** 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값) — 0~1 */
+        snow_cover?: number;
+        /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */
+        ssr?: boolean;
+        /** 화면 반사를 하는 거칠기 한계 — 0~1 */
+        ssr_roughness?: number;
+        /** 화면 반사 걸음 수 (품질 단계 최대까지) — 8~64 */
+        ssr_steps?: number;
+        /** 별 밝기 배율 — 0~4 */
+        star_brightness?: number;
+        /** 밤하늘 (별·은하수·달 위상) */
+        stars?: boolean;
+        /** 가로등 색온도(K) — 1000~20000 */
+        street_light_kelvin?: number;
+        /** 가로등 하나 밝기(lm) — 0~200000 */
+        street_light_lm?: number;
+        /** 도시 가로등 모두 켜기 */
+        street_lights?: boolean;
+        /** 해 방위(도) — -360~360 */
+        sun_azimuth?: number;
+        /** 해 높이(도, 0 아래는 밤: 달이 뜬다) — -90~90 */
+        sun_elevation?: number;
+        /** 해 세기 — 0~100 */
+        sun_intensity?: number;
+        /** 해 그림자 */
+        sun_shadows?: boolean;
+        /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
+        surface_wetness?: number;
+        /** TAA 시간 계단 줄이기 (원근만) */
+        taa?: boolean;
+        /** TAA 이전 프레임 비율 — 0~0.98 */
+        taa_feedback?: number;
+        /** 톤매핑 방법 */
+        tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
+        /** 물 밑 안개 (카메라가 바다 밑일 때) */
+        underwater?: boolean;
+        /** 바람에 흔들림 (메시의 wind_sway) */
+        vegetation_wind?: boolean;
+        /** 후처리 보기 (최종, HDR, 블룸만, 휘도) */
+        view?: "final" | "hdr" | "bloom" | "luminance";
+        /** 비네트 (가장자리 어둡게) — 0~1 */
+        vignette?: number;
+        /** 물 그리기 (바다·호수·강·폭포) */
+        water?: boolean;
+        /** 물빛 무늬 (바다 밑 면) */
+        water_caustics?: boolean;
+        [key: string]: unknown;
+      };
+      /** 그림자 단계 */
+      shadow_cascades?: number;
+      /** 그림자 그리기 수 */
+      shadow_draws?: number;
+      /** 그림자를 만든 빛 */
+      shadow_from?: string;
+      /** 하늘 */
+      sky?: {
+        /** 공기 원근 */
+        aerial?: boolean;
+        /** 대기 계산 횟수 */
+        atmosphere_builds?: number;
+        /** 대기 계산(ms) */
+        atmosphere_ms?: number;
+        /** 구름 */
+        clouds?: boolean;
+        /** 볼륨 구름 */
+        clouds_volumetric?: boolean;
+        /** 직사광 */
+        direct?: string;
+        /** 직사광 색 */
+        direct_color?: number[];
+        /** 빛이 오는 쪽 */
+        direction?: number[];
+        /** 안개 */
+        fog?: boolean;
+        /** 볼륨 안개 */
+        fog_volumetric?: boolean;
+        /** 하늘 그림 오류 */
+        image_error?: string;
+        /** 번개 밝기 */
+        lightning?: number;
+        /** 하늘 방식 */
+        mode?: string;
+        /** 밤하늘 */
+        night_sky?: boolean;
+        /** 하늘 때 */
+        phase?: string;
+        /** 빗방울·눈송이 */
+        precip_drops?: number;
+        /** 무지개 */
+        rainbow?: number;
+        /** 보이는 별 등급 */
+        star_limit?: number;
+        [key: string]: unknown;
+      };
+      /** TAA(시간 안티에일리어싱) */
+      taa?: boolean;
+      /** 그린 가로(픽셀) */
+      width?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -3961,13 +6118,13 @@ export interface PrismCommands {
       mode?: "raster" | "raytracing" | "path_tracing";
     };
     result: {
-      /** 실제로 그리는 방식 */
+      /** 켜짐 */
       active: "raster" | "raytracing" | "path_tracing";
-      /** 고른 방식 (씬에 저장) */
+      /** 방식 */
       mode: "raster" | "raytracing" | "path_tracing";
-      /** 지금 품질 단계 */
+      /** 품질 */
       quality: string;
-      /** active가 mode와 다를 때 그 이유 */
+      /** 까닭 */
       reason?: string;
     };
     argsRequired: false;
@@ -4398,7 +6555,21 @@ export interface PrismCommands {
    */
   "scene.list": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 지금 연 씬 */
+      active?: string;
+      /** 씬 목록 */
+      scenes?: {
+        /** 지금 연 씬 */
+        active?: boolean;
+        /** 이름 */
+        name?: string;
+        /** 노드 수 */
+        nodes?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -4431,7 +6602,19 @@ export interface PrismCommands {
       id: number;
       scene?: string;
     };
-    result: unknown;
+    result: {
+      /** 자식 */
+      children?: number[];
+      /** 컴포넌트 */
+      components?: unknown;
+      /** 번호 */
+      id?: number;
+      /** 이름 */
+      name?: string;
+      /** 부모 */
+      parent?: number;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -4583,7 +6766,49 @@ export interface PrismCommands {
       /** 씬 이름(없으면 지금 씬) */
       scene?: string;
     };
-    result: unknown;
+    result: {
+      /** 노드 */
+      nodes?: {
+        /** 자식 */
+        children?: {
+          /** 자식 */
+          children?: unknown;
+          /** 컴포넌트 */
+          components?: string[];
+          /** 숨김 */
+          hidden?: boolean;
+          /** 번호 */
+          id?: number;
+          /** 레이어 */
+          layer?: string;
+          /** 잠금 */
+          locked?: boolean;
+          /** 이름 */
+          name?: string;
+          /** 보임 */
+          visible?: boolean;
+          [key: string]: unknown;
+        }[];
+        /** 컴포넌트 */
+        components?: string[];
+        /** 숨김 */
+        hidden?: boolean;
+        /** 번호 */
+        id?: number;
+        /** 레이어 */
+        layer?: string;
+        /** 잠금 */
+        locked?: boolean;
+        /** 이름 */
+        name?: string;
+        /** 보임 */
+        visible?: boolean;
+        [key: string]: unknown;
+      }[];
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -4639,7 +6864,19 @@ export interface PrismCommands {
    */
   "selection.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 고른 번호 */
+      ids?: number[];
+      /** 고른 노드 */
+      nodes?: {
+        /** 번호 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -4702,7 +6939,157 @@ export interface PrismCommands {
    */
   "settings.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 입력 칸 정의 */
+      schema?: unknown;
+      /** 설정 */
+      settings?: {
+        /** 자동 저장 간격(분, 0이면 끔) — 0~120, 기본 5 */
+        autosave_minutes?: number;
+        /** 예산을 넘으면 알리기 (셀 폴리곤·메모리, GPU 메모리) — 기본 true */
+        budget_warn?: boolean;
+        /** 카메라 속도 — 0.1~10, 기본 1 */
+        camera_speed?: number;
+        /** 칠하기 붓 반지름(m) — 1~200, 기본 12 */
+        city_paint_radius?: number;
+        /** 칠할 구역 쓰임 — 기본 "commercial" */
+        city_paint_use?: "residential" | "commercial" | "office" | "industrial" | "civic" | "park" | "nature" | "farm" | "water";
+        /** 필지 폭(m) — 4~200, 기본 20 */
+        city_parcel_width?: number;
+        /** 새 도로 단면 — 기본 "2lane" */
+        city_road_profile?: "2lane" | "4lane" | "oneway" | "alley";
+        /** 도로 붙이기 방식 — 기본 "any" */
+        city_snap_mode?: "any" | "center" | "lane" | "edge" | "walk";
+        /** 컬링: 시야 밖·가려진 것을 그리지 않기 — 기본 true */
+        culling?: boolean;
+        /** 가림 컬링 (건물·큰 상자 뒤에 가려진 것) — 기본 true */
+        culling_occlusion?: boolean;
+        /** 컬링이 뺀 것을 색으로 보기 (빨강 시야 밖, 파랑 가려짐) — 기본 false */
+        culling_show?: boolean;
+        /** 프레임 예산(ms). 성능 그래프의 기준선 (16.7이면 60fps) — 1~1000, 기본 16.7 */
+        frame_budget_ms?: number;
+        /** 여럿을 돌리고 키울 때 기준 (공통 중심, 각자 피벗) — 기본 "median" */
+        gizmo_pivot?: "median" | "individual";
+        /** 기즈모 방향 — 기본 "world" */
+        gizmo_space?: "world" | "local";
+        /** 파일을 끌어 놓으면 가져오기 설정을 먼저 묻기 — 기본 true */
+        import_ask?: boolean;
+        /** 단축키 */
+        keymap?: Record<string, string[]>;
+        /** 화면 언어 (한국어, English) — 기본 "ko" */
+        language?: "ko" | "en";
+        /** 패널 배치 — 기본 "편집" */
+        layout?: string;
+        /** 저장한 패널 배치 — 기본 {} */
+        layouts?: Record<string, Record<string, unknown>>;
+        /** 메시 GPU 메모리 예산(MB, 노드·도시·합친 메시) — 1~1000000, 기본 512 */
+        memory_budget_geometry_mb?: number;
+        /** 재질 그림 GPU 메모리 예산(MB) — 1~1000000, 기본 512 */
+        memory_budget_textures_mb?: number;
+        /** 3D 뷰에서 차로 고치기 (누르면 끄고 켜기, 노드에서 노드로 끌면 더하기) — 기본 false */
+        nav_lane_edit?: boolean;
+        /** 고를 대상 — 기본 "all" */
+        pick_filter?: "all" | "mesh" | "light" | "camera" | "collider" | "sound" | "empty";
+        /** 칠해 놓기 밀도 (100m²마다) — 0.01~100, 기본 4 */
+        place_density?: number;
+        /** 칠해 놓을 노드 id — 0~, 기본 0 */
+        place_node?: number;
+        /** 칠해 놓을 것 — 기본 "tree" */
+        place_source?: "tree" | "bush" | "rock" | "box" | "node";
+        /** 플레이를 끝낼 때 바뀐 값: 묻기, 모두 남기기, 모두 버리기 — 기본 "ask" */
+        play_keep?: "ask" | "all" | "none";
+        /** 그리기 품질 (낮음, 보통, 높음, 웹) — 기본 "high" */
+        render_profile?: "low" | "medium" | "high" | "web";
+        /** 클릭하면 고를 것 (오브젝트, 그룹 전체. 그룹은 더블클릭으로 들어간다) — 기본 "group" */
+        select_mode?: "object" | "group";
+        /** 셀 경계와 번호 보이기 — 기본 false */
+        show_cells?: boolean;
+        /** 충돌체 선 보이기 (몸체 종류마다 색) — 기본 false */
+        show_colliders?: boolean;
+        /** 고른 것의 크기 보이기 — 기본 true */
+        show_dimensions?: boolean;
+        /** 차로 연결 보이기 — 기본 false */
+        show_lanes?: boolean;
+        /** 걸을 수 있는 곳 색으로 보이기 — 기본 false */
+        show_nav?: boolean;
+        /** 모든 소리의 범위 보이기 (끄면 고른 소리만) — 기본 false */
+        show_sounds?: boolean;
+        /** 툴팁 보이기 — 기본 true */
+        show_tooltips?: boolean;
+        /** 스냅 켜기 (Ctrl을 누르는 동안 반대로) — 기본 false */
+        snap?: boolean;
+        /** 끌어 옮길 때 도로에 붙이기 — 기본 false */
+        snap_city?: boolean;
+        /** 이동 스냅(m) — 0~1000, 기본 1 */
+        snap_move?: number;
+        /** 다른 물체의 점·모서리·면에 붙이기 — 기본 false */
+        snap_points?: boolean;
+        /** 회전 스냅(도) — 0~180, 기본 15 */
+        snap_rotate?: number;
+        /** 크기 스냅 — 0~10, 기본 0.1 */
+        snap_scale?: number;
+        /** 끌 때 표면에 놓고 법선으로 세우기 — 기본 false */
+        snap_surface?: boolean;
+        /** 3D 뷰 구석에 화면 통계 보이기 (프레임, 그리기 호출, 삼각형) — 기본 false */
+        stats_overlay?: boolean;
+        /** 지형 길 깎는 비탈 — 0~50, 기본 2 */
+        terrain_cut?: number;
+        /** 풀·나무 밀도 (100m²마다) — 0~100, 기본 40 */
+        terrain_density?: number;
+        /** 풀·나무·칠해 놓기 지우개 — 기본 false */
+        terrain_erase?: boolean;
+        /** 지형 길 메우는 비탈 — 0~50, 기본 2 */
+        terrain_fill?: number;
+        /** 칠할 풀·나무 — 기본 "grass" */
+        terrain_foliage?: "grass" | "tree";
+        /** 칠할 땅 층 — 기본 "grass" */
+        terrain_layer?: "dirt" | "grass" | "rock" | "clear";
+        /** 지형 붓 — 기본 "raise" */
+        terrain_mode?: "raise" | "lower" | "flatten" | "smooth" | "path" | "layer" | "foliage" | "place";
+        /** 땅 층 붓 세기 — 0~1, 기본 0.6 */
+        terrain_paint_strength?: number;
+        /** 지형 붓 반경(m) — 0.5~200, 기본 15 */
+        terrain_radius?: number;
+        /** 지형 붓 세기 (올리기·내리기는 m) — 0~50, 기본 2 */
+        terrain_strength?: number;
+        /** 지형 길 폭(m) — 0.5~200, 기본 8 */
+        terrain_width?: number;
+        /** 화면 밝기 테마 (어둡게, 밝게, 고전) — 기본 "dark" */
+        theme?: "dark" | "light" | "classic";
+        /** 화면 크기 배율 — 0.5~3, 기본 1 */
+        ui_scale?: number;
+        /** 길이 단위 — 기본 "m" */
+        units?: "m" | "cm" | "ft";
+        /** 카메라 책갈피 (1~9, Ctrl+숫자로 남김) — 기본 {} */
+        view_bookmarks?: Record<string, Record<string, unknown>>;
+        /** 보기 방식 — 기본 "lit" */
+        view_mode?: "lit" | "unlit" | "wireframe" | "normals" | "lod";
+        /** 셀 하나의 메모리 예산(MB) — 1~100000, 기본 256 */
+        world_budget_mb?: number;
+        /** 셀 하나의 폴리곤 예산 — 1000~100000000, 기본 2000000 */
+        world_budget_triangles?: number;
+        /** 멀리 있는 셀을 합친 메시로 그리기 — 기본 true */
+        world_hlod?: boolean;
+        /** 합친 메시 LOD 1 모으기 칸(m) — 0.25~64, 기본 4 */
+        world_hlod_cluster?: number;
+        /** LOD 2 기둥 임포스터 칸 수(한 변) — 2~64, 기본 16 */
+        world_hlod_grid?: number;
+        /** 셀을 올리는 반경(m) — 64~100000, 기본 2048 */
+        world_load_radius?: number;
+        /** 한 프레임에 올리는 셀 수 — 1~1000, 기본 8 */
+        world_loads_per_frame?: number;
+        /** LOD 1이 되는 거리(m) — 0~100000, 기본 300 */
+        world_lod1?: number;
+        /** LOD 2(멀리, 임포스터)가 되는 거리(m) — 0~100000, 기본 800 */
+        world_lod2?: number;
+        /** 원점(카메라가 든 셀)이 옮겨지면 알리기 — 기본 true */
+        world_origin_notice?: boolean;
+        /** 카메라 둘레 셀만 올리기 (끄면 모든 셀) — 기본 true */
+        world_streaming?: boolean;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -4885,7 +7272,33 @@ export interface PrismCommands {
    */
   "shader.list": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 컴파일러 */
+      compiler?: string;
+      /** 고칠 폴더 */
+      dir?: string;
+      /** 셰이더 */
+      shaders?: {
+        /** 오류 칸 */
+        column?: number;
+        /** 오류 */
+        error?: string;
+        /** 고친 파일 씀 */
+        file?: boolean;
+        /** 오류 줄 */
+        line?: number;
+        /** 이름 */
+        name?: string;
+        /** 파일 */
+        path?: string;
+        /** 고친 횟수 */
+        revision?: number;
+        /** 상태 */
+        status?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -4935,7 +7348,27 @@ export interface PrismCommands {
       /** 셰이더 이름 */
       name: string;
     };
-    result: unknown;
+    result: {
+      /** 오류 칸 */
+      column?: number;
+      /** 오류 */
+      error?: string;
+      /** 고친 파일 씀 */
+      file?: boolean;
+      /** 오류 줄 */
+      line?: number;
+      /** 이름 */
+      name?: string;
+      /** 파일 */
+      path?: string;
+      /** 고친 횟수 */
+      revision?: number;
+      /** 원문 */
+      source?: string;
+      /** 상태 */
+      status?: string;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -5078,7 +7511,59 @@ export interface PrismCommands {
    */
   "status.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 셀 */
+      cell?: number[];
+      /** 저장 안 한 것 있음 */
+      dirty?: boolean;
+      /** 그리기 호출 */
+      draws?: number;
+      /** 오류 */
+      errors?: number;
+      /** 초당 프레임 */
+      fps?: number;
+      /** 프레임 시간(ms) */
+      frame_ms?: number;
+      /** 기록 수 */
+      history?: {
+        /** 다시 하기 */
+        redo?: number;
+        /** 되돌리기 */
+        undo?: number;
+        [key: string]: unknown;
+      };
+      /** MCP */
+      mcp?: {
+        /** 사람 확인 받기 */
+        approval?: boolean;
+        /** 켜짐 */
+        enabled?: boolean;
+        /** 기다리는 요청 */
+        pending?: number;
+        /** AI는 읽기만 */
+        readonly?: boolean;
+        [key: string]: unknown;
+      };
+      /** 노드 수 */
+      nodes?: number;
+      /** 위치 정밀도(mm) */
+      precision_mm?: number;
+      /** 정밀도 경고 */
+      precision_warn?: boolean;
+      /** 저장 상태 */
+      saved?: string;
+      /** 씬 */
+      scene?: string;
+      /** 고른 수 */
+      selection?: number;
+      /** 셰이더 오류 있음 */
+      shader_errors?: boolean;
+      /** 삼각형 */
+      triangles?: number;
+      /** 경고 */
+      warnings?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -5129,7 +7614,51 @@ export interface PrismCommands {
    */
   "terrain.edits": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 너무 많아 줄임 */
+      capped?: boolean;
+      /** 칸 크기(m) */
+      cell?: number;
+      /** 지형 편집 */
+      edits?: {
+        /** 자리 */
+        at?: number[];
+        /** 밀도(m²당) */
+        density?: number;
+        /** 지우개 */
+        erase?: boolean;
+        /** 편집 id */
+        id?: string;
+        /** 종류 */
+        kind?: string;
+        /** 바닥 층 */
+        layer?: string;
+        /** 방식 */
+        mode?: string;
+        /** 심은 것 */
+        plant?: string;
+        /** 점 수 */
+        points?: number;
+        /** 반지름(m) */
+        radius?: number;
+        /** 도로 */
+        road?: string;
+        /** 세기 */
+        strength?: number;
+        /** 폭(m) */
+        width?: number;
+        [key: string]: unknown;
+      }[];
+      /** 풀 포기 */
+      grass?: number;
+      /** 격자 칸 수 */
+      grid?: number[];
+      /** 격자 첫 점 */
+      origin?: number[];
+      /** 나무 */
+      trees?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -5169,7 +7698,13 @@ export interface PrismCommands {
       x: number;
       z: number;
     };
-    result: unknown;
+    result: {
+      /** 지형 안 */
+      inside?: boolean;
+      /** 땅 높이(m) */
+      y?: number;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: true;
   };
@@ -5334,7 +7869,37 @@ export interface PrismCommands {
    */
   "texlib.status": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 받을 수 있음 */
+      available?: boolean;
+      /** 주소 */
+      base_url?: string;
+      /** 캐시 폴더 */
+      cache_dir?: string;
+      /** 재질 수 */
+      count?: number;
+      /** 오류 */
+      error?: string;
+      /** 받는 중 */
+      fetching?: string[];
+      /** 기다리는 파일 */
+      pending?: number;
+      /** 미리보기 있음 */
+      previews_in_dataset?: boolean;
+      /** 최근에 받은 것 */
+      recent?: {
+        /** 라이브러리 id */
+        id?: string;
+        /** 만든 재질 id */
+        material?: string;
+        [key: string]: unknown;
+      }[];
+      /** 건너뛴 줄 */
+      skipped?: number;
+      /** 목록 상태 */
+      state?: string;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -5348,44 +7913,55 @@ export interface PrismCommands {
   "time.get": {
     args: Record<string, never>;
     result: {
+      /** 가로등 저절로 */
       auto_street_lights?: boolean;
-      /** 시간대가 해 자리를 정하는가 */
+      /** 실제 시계 따르기 */
       clock: boolean;
-      /** 설정한 날짜 YYYY-MM-DD */
+      /** 날짜 */
       date: string;
-      /** 설정한 시각 (0..24) */
+      /** 시각 */
       hour: number;
+      /** 위도 */
       latitude?: number;
+      /** 경도 */
       longitude?: number;
+      /** 달 */
       moon: {
+        /** 방위각(도) */
         azimuth?: number;
+        /** 고도(도) */
         elevation?: number;
-        /** 비치는 쪽 비율 */
+        /** 밝은 비율 */
         illumination?: number;
-        /** 0 삭, 0.5 보름 */
+        /** 위상 */
         phase?: number;
         [key: string]: unknown;
       };
-      /** 해가 지평선 6도 아래 */
+      /** 밤 */
       night: boolean;
+      /** 북쪽 방위각(도) */
       north_azimuth?: number;
-      /** 지금 장면 시각 (흐르는 중이면 설정과 다르다) */
+      /** 지금 */
       now: {
+        /** 날짜 */
         date?: string;
+        /** 시각 */
         hour?: number;
         [key: string]: unknown;
       };
-      /** 시간이 흐르는가 */
+      /** 시간 흐름 */
       running: boolean;
+      /** 해 */
       sun: {
-        /** 도 (엔진 방위) */
+        /** 방위각(도) */
         azimuth?: number;
-        /** 도 */
+        /** 고도(도) */
         elevation?: number;
         [key: string]: unknown;
       };
-      /** 실제 1초에 흐르는 장면 초 */
+      /** 시간 빠르기 */
       time_scale?: number;
+      /** 시간대(UTC와 차이) */
       utc_offset?: number;
       [key: string]: unknown;
     };
@@ -5423,44 +7999,55 @@ export interface PrismCommands {
       utc_offset?: number;
     };
     result: {
+      /** 가로등 저절로 */
       auto_street_lights?: boolean;
-      /** 시간대가 해 자리를 정하는가 */
+      /** 실제 시계 따르기 */
       clock: boolean;
-      /** 설정한 날짜 YYYY-MM-DD */
+      /** 날짜 */
       date: string;
-      /** 설정한 시각 (0..24) */
+      /** 시각 */
       hour: number;
+      /** 위도 */
       latitude?: number;
+      /** 경도 */
       longitude?: number;
+      /** 달 */
       moon: {
+        /** 방위각(도) */
         azimuth?: number;
+        /** 고도(도) */
         elevation?: number;
-        /** 비치는 쪽 비율 */
+        /** 밝은 비율 */
         illumination?: number;
-        /** 0 삭, 0.5 보름 */
+        /** 위상 */
         phase?: number;
         [key: string]: unknown;
       };
-      /** 해가 지평선 6도 아래 */
+      /** 밤 */
       night: boolean;
+      /** 북쪽 방위각(도) */
       north_azimuth?: number;
-      /** 지금 장면 시각 (흐르는 중이면 설정과 다르다) */
+      /** 지금 */
       now: {
+        /** 날짜 */
         date?: string;
+        /** 시각 */
         hour?: number;
         [key: string]: unknown;
       };
-      /** 시간이 흐르는가 */
+      /** 시간 흐름 */
       running: boolean;
+      /** 해 */
       sun: {
-        /** 도 (엔진 방위) */
+        /** 방위각(도) */
         azimuth?: number;
-        /** 도 */
+        /** 고도(도) */
         elevation?: number;
         [key: string]: unknown;
       };
-      /** 실제 1초에 흐르는 장면 초 */
+      /** 시간 빠르기 */
       time_scale?: number;
+      /** 시간대(UTC와 차이) */
       utc_offset?: number;
       [key: string]: unknown;
     };
@@ -5752,9 +8339,11 @@ export interface PrismCommands {
     result: {
       /** PNG (base64) */
       data?: string;
+      /** 높이 */
       height?: number;
       /** 요청 */
       id?: number;
+      /** 그림 형식 */
       mimeType?: string;
       /** 화면 */
       name?: string;
@@ -5762,6 +8351,7 @@ export interface PrismCommands {
       note?: string;
       /** 그림 있음 */
       ready?: boolean;
+      /** 너비 */
       width?: number;
       [key: string]: unknown;
     };
@@ -5778,10 +8368,15 @@ export interface PrismCommands {
   "ui.preview.pending": {
     args: Record<string, never>;
     result: {
+      /** 요청 */
       requests?: {
+        /** 높이 */
         height?: number;
+        /** 요청 */
         id?: number;
+        /** 화면 */
         name?: string;
+        /** 너비 */
         width?: number;
         [key: string]: unknown;
       }[];
@@ -5877,8 +8472,11 @@ export interface PrismCommands {
       path: string;
     };
     result: {
+      /** 읽음 */
       loaded?: boolean;
+      /** 폴더 */
       path?: string;
+      /** 화면 수 */
       screens?: number;
       [key: string]: unknown;
     };
@@ -6041,7 +8639,9 @@ export interface PrismCommands {
       value?: unknown;
     };
     result: {
+      /** 키 */
       key: string;
+      /** 값 */
       value?: unknown;
     };
     argsRequired: true;
@@ -6056,7 +8656,19 @@ export interface PrismCommands {
    */
   "viewer.camera.get": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 거리(m) */
+      distance?: number;
+      /** 화각(도) */
+      fov?: number;
+      /** 올려본 각(도) */
+      pitch?: number;
+      /** 바라보는 점(m) */
+      target?: number[];
+      /** 방위각(도) */
+      yaw?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -6153,13 +8765,15 @@ export interface PrismCommands {
       z: number;
     };
     result: {
+      /** 찾음 */
       found: boolean;
-      /** 수면 높이 (m) */
+      /** 물결 높이(m) */
       height?: number;
-      /** 덮는 물 노드 */
+      /** 번호 */
       id?: number;
-      /** 파도 없는 수면 높이 (m) */
+      /** 잔잔한 수면 높이(m) */
       level?: number;
+      /** 시각(초) */
       time?: number;
       [key: string]: unknown;
     };
@@ -6176,30 +8790,45 @@ export interface PrismCommands {
   "water.info": {
     args: Record<string, never>;
     result: {
+      /** 물 판 */
       bodies: {
+        /** 흐르는 빠르기(m/s) */
         flow_speed?: number;
+        /** 번호 */
         id?: number;
+        /** 종류 */
         kind?: string;
+        /** 수면 높이(m) */
         level?: number;
+        /** 이름 */
         name?: string;
+        /** 미리 설정 */
         preset?: string;
+        /** 크기 */
         size?: number[];
-        /** 유의 파고 (m) */
+        /** 유의 파고(m) */
         wave_height?: number;
         [key: string]: unknown;
       }[];
+      /** 개수 */
       count: number;
-      /** 지난 프레임에 3D 뷰가 그린 값 */
+      /** 지금 그린 것 */
       drawn?: {
+        /** 물 판 */
         bodies?: number;
+        /** 카메라가 물 밑 */
         underwater?: boolean;
+        /** 정점 */
         vertices?: number;
         [key: string]: unknown;
       };
-      /** 바다가 있다 */
+      /** 바다 */
       ocean?: boolean;
+      /** 바람 */
       wind?: {
+        /** 방향 */
         direction?: number;
+        /** 빠르기(m/s) */
         speed?: number;
         [key: string]: unknown;
       };
@@ -6222,6 +8851,7 @@ export interface PrismCommands {
       name: "ocean" | "lake" | "river" | "waterfall";
     };
     result: {
+      /** 번호 목록 */
       ids?: number[];
       [key: string]: unknown;
     };
@@ -6238,8 +8868,11 @@ export interface PrismCommands {
   "water.presets": {
     args: Record<string, never>;
     result: {
+      /** 미리 설정 */
       presets: {
+        /** 이름 */
         name?: string;
+        /** 값 */
         value?: Record<string, unknown>;
         [key: string]: unknown;
       }[];
@@ -6258,74 +8891,131 @@ export interface PrismCommands {
   "weather.get": {
     args: Record<string, never>;
     result: {
+      /** 쌓이고 마르는 빠르기 */
       accumulation?: Record<string, unknown>;
+      /** 카메라 자리의 값 */
       at_view?: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
-      /** 날씨가 바뀌는 중 */
+      /** 바뀌는 중 */
       changing: boolean;
+      /** 지금 값 */
       current: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
-      /** 날씨가 그리기에 들어가는가 */
+      /** 켜기 */
       enabled: boolean;
-      /** 고른 미리 설정 (값을 손으로 고치면 custom) */
+      /** 미리 설정 */
       preset: string;
+      /** 진행 */
       progress?: number;
+      /** 남은 시간(초) */
       seconds_left?: number;
+      /** 씨앗 */
       seed?: number;
+      /** 목표 날씨 */
       state: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
+      /** 날씨 구역 */
       zones?: {
+        /** 번호 */
         id?: number;
+        /** 이름 */
         name?: string;
+        /** 미리 설정 */
         preset?: string;
+        /** 카메라 자리에서 먹는 정도 */
         weight_at_view?: number;
         [key: string]: unknown;
       }[];
@@ -6351,74 +9041,131 @@ export interface PrismCommands {
       seconds?: number;
     };
     result: {
+      /** 쌓이고 마르는 빠르기 */
       accumulation?: Record<string, unknown>;
+      /** 카메라 자리의 값 */
       at_view?: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
-      /** 날씨가 바뀌는 중 */
+      /** 바뀌는 중 */
       changing: boolean;
+      /** 지금 값 */
       current: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
-      /** 날씨가 그리기에 들어가는가 */
+      /** 켜기 */
       enabled: boolean;
-      /** 고른 미리 설정 (값을 손으로 고치면 custom) */
+      /** 미리 설정 */
       preset: string;
+      /** 진행 */
       progress?: number;
+      /** 남은 시간(초) */
       seconds_left?: number;
+      /** 씨앗 */
       seed?: number;
+      /** 목표 날씨 */
       state: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
+      /** 날씨 구역 */
       zones?: {
+        /** 번호 */
         id?: number;
+        /** 이름 */
         name?: string;
+        /** 미리 설정 */
         preset?: string;
+        /** 카메라 자리에서 먹는 정도 */
         weight_at_view?: number;
         [key: string]: unknown;
       }[];
@@ -6437,23 +9184,41 @@ export interface PrismCommands {
   "weather.presets": {
     args: Record<string, never>;
     result: {
+      /** 미리 설정 */
       presets: {
+        /** 이름 */
         name?: string;
+        /** 날씨 값 */
         state?: {
+          /** 구름 양 */
           cloud_cover?: number;
+          /** 구름 종류 */
           cloud_type?: string;
+          /** 먼지 */
           dust?: number;
+          /** 안개 */
           fog?: number;
+          /** 돌풍 */
           gust?: number;
+          /** 습도 */
           humidity?: number;
+          /** 1분 번개 수 */
           lightning_rate?: number;
+          /** 강수 종류 */
           precip_kind?: string;
+          /** 비·눈 세기 */
           precipitation?: number;
+          /** 웅덩이 */
           puddles?: number;
+          /** 눈 덮임 */
           snow_cover?: number;
+          /** 기온(℃) */
           temperature?: number;
+          /** 젖음 */
           wetness?: number;
+          /** 바람 방향(도) */
           wind_direction?: number;
+          /** 바람 빠르기(m/s) */
           wind_speed?: number;
           [key: string]: unknown;
         };
@@ -6526,74 +9291,131 @@ export interface PrismCommands {
       wind_speed?: number;
     };
     result: {
+      /** 쌓이고 마르는 빠르기 */
       accumulation?: Record<string, unknown>;
+      /** 카메라 자리의 값 */
       at_view?: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
-      /** 날씨가 바뀌는 중 */
+      /** 바뀌는 중 */
       changing: boolean;
+      /** 지금 값 */
       current: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
-      /** 날씨가 그리기에 들어가는가 */
+      /** 켜기 */
       enabled: boolean;
-      /** 고른 미리 설정 (값을 손으로 고치면 custom) */
+      /** 미리 설정 */
       preset: string;
+      /** 진행 */
       progress?: number;
+      /** 남은 시간(초) */
       seconds_left?: number;
+      /** 씨앗 */
       seed?: number;
+      /** 목표 날씨 */
       state: {
+        /** 구름 양 */
         cloud_cover?: number;
+        /** 구름 종류 */
         cloud_type?: string;
+        /** 먼지 */
         dust?: number;
+        /** 안개 */
         fog?: number;
+        /** 돌풍 */
         gust?: number;
+        /** 습도 */
         humidity?: number;
+        /** 1분 번개 수 */
         lightning_rate?: number;
+        /** 강수 종류 */
         precip_kind?: string;
+        /** 비·눈 세기 */
         precipitation?: number;
+        /** 웅덩이 */
         puddles?: number;
+        /** 눈 덮임 */
         snow_cover?: number;
+        /** 기온(℃) */
         temperature?: number;
+        /** 젖음 */
         wetness?: number;
+        /** 바람 방향(도) */
         wind_direction?: number;
+        /** 바람 빠르기(m/s) */
         wind_speed?: number;
         [key: string]: unknown;
       };
+      /** 날씨 구역 */
       zones?: {
+        /** 번호 */
         id?: number;
+        /** 이름 */
         name?: string;
+        /** 미리 설정 */
         preset?: string;
+        /** 카메라 자리에서 먹는 정도 */
         weight_at_view?: number;
         [key: string]: unknown;
       }[];
@@ -6612,15 +9434,15 @@ export interface PrismCommands {
   "wind.get": {
     args: Record<string, never>;
     result: {
-      /** 카메라 자리 (날씨 구역을 섞은 값) */
+      /** 카메라 자리의 값 */
       at_view?: Record<string, unknown>;
-      /** 바람이 불어 가는 쪽 (엔진 방위, 도) */
+      /** 방향 */
       direction: number;
-      /** 날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다) */
+      /** 켜기 */
       enabled: boolean;
-      /** 돌풍 세기 0..1 */
+      /** 돌풍 */
       gust: number;
-      /** m/s */
+      /** 빠르기(m/s) */
       speed: number;
       [key: string]: unknown;
     };
@@ -6642,11 +9464,11 @@ export interface PrismCommands {
       time?: number;
     };
     result: {
-      /** 수평 방향 (엔진 방위, 도) */
+      /** 방향 */
       direction?: number;
-      /** m/s */
+      /** 빠르기(m/s) */
       speed: number;
-      /** m/s (x, y, z) */
+      /** 속도(m/s) */
       velocity: number[];
       [key: string]: unknown;
     };
@@ -6672,15 +9494,15 @@ export interface PrismCommands {
       speed?: number;
     };
     result: {
-      /** 카메라 자리 (날씨 구역을 섞은 값) */
+      /** 카메라 자리의 값 */
       at_view?: Record<string, unknown>;
-      /** 바람이 불어 가는 쪽 (엔진 방위, 도) */
+      /** 방향 */
       direction: number;
-      /** 날씨가 켜져 있는가 (꺼져 있어도 값은 바람장에 쓴다) */
+      /** 켜기 */
       enabled: boolean;
-      /** 돌풍 세기 0..1 */
+      /** 돌풍 */
       gust: number;
-      /** m/s */
+      /** 빠르기(m/s) */
       speed: number;
       [key: string]: unknown;
     };
@@ -6731,7 +9553,81 @@ export interface PrismCommands {
       /** 이 상태만 */
       state?: "loaded" | "queued" | "unloaded";
     };
-    result: unknown;
+    result: {
+      /** 셀 */
+      cells?: {
+        /** 메모리(바이트) */
+        bytes?: number;
+        /** 셀 */
+        cell?: number[];
+        /** 도시 삼각형 */
+        city_triangles?: number;
+        /** 거리(m) */
+        distance?: number;
+        /** 따라가는 셀 */
+        focus?: boolean;
+        /** 하는 일 */
+        job?: string;
+        /** 셀 번호 */
+        key?: string;
+        /** LOD 단계 */
+        lod?: number;
+        /** 노드 삼각형 */
+        node_triangles?: number;
+        /** 노드 */
+        nodes?: number;
+        /** 예산 넘음 */
+        over_budget?: boolean;
+        /** 상태 */
+        state?: string;
+        /** 삼각형 */
+        triangles?: number;
+        /** 사람이 내림 */
+        user_unloaded?: boolean;
+        [key: string]: unknown;
+      }[];
+      /** 따라가는 자리 */
+      focus?: {
+        /** 셀 */
+        cell?: number[];
+        /** 셀 번호 */
+        key?: string;
+        [key: string]: unknown;
+      }[];
+      /** 올린 셀 */
+      loaded?: number;
+      /** 올린 메모리(바이트) */
+      loaded_bytes?: number;
+      /** 올린 삼각형 */
+      loaded_triangles?: number;
+      /** 원점 */
+      origin?: {
+        /** 원점 옮기기 켜짐 */
+        active?: boolean;
+        /** 카메라 자리(m) */
+        camera?: number[];
+        /** 원점 셀 */
+        cell?: number[];
+        /** 가장 먼 내용(m) */
+        farthest_m?: number;
+        /** 원점 셀 번호 */
+        key?: string;
+        /** 원점 옮긴 횟수 */
+        moves?: number;
+        /** 위치 정밀도(mm) */
+        precision_mm?: number;
+        /** 정밀도 경고 */
+        precision_warn?: boolean;
+        [key: string]: unknown;
+      };
+      /** 올리는 반경(m) */
+      radius?: number;
+      /** 스트리밍 */
+      streaming?: boolean;
+      /** 모든 셀 */
+      total?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
@@ -6810,7 +9706,25 @@ export interface PrismCommands {
    */
   "world.origin": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 원점 옮기기 켜짐 */
+      active?: boolean;
+      /** 카메라 자리(m) */
+      camera?: number[];
+      /** 원점 셀 */
+      cell?: number[];
+      /** 가장 먼 내용(m) */
+      farthest_m?: number;
+      /** 원점 셀 번호 */
+      key?: string;
+      /** 원점 옮긴 횟수 */
+      moves?: number;
+      /** 위치 정밀도(mm) */
+      precision_mm?: number;
+      /** 정밀도 경고 */
+      precision_warn?: boolean;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };

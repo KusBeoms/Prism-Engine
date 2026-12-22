@@ -29,7 +29,7 @@ const r = prism.tryCall('scene.list');        // 던지지 않고 {ok, result | 
 
 - `call`은 실패하면 `PrismError`를 던진다(`command`, `reason`). `tryCall`은 값으로 돌려준다.
 - 게임 코드가 부른 명령은 `origin: "script"`로 기록된다. 에디터에서 한 일과 같은 되돌리기 기록에 들어간다.
-- 결과 타입은 명령 스키마에 `x-result`가 있는 명령만 정해져 있고, 나머지는 `unknown`이다.
+- 읽는 명령은 모두 스키마에 `x-result`가 있어 결과 타입이 정해져 있다. 바꾸는 명령은 `x-result`가 있는 것만 정해져 있고, 나머지는 `unknown`이다.
 
 ### C++ (네이티브)
 

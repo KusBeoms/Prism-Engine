@@ -29,6 +29,10 @@ test('작업 공간 탭과 기능 창', async () => {
   await item.locator('.pr-feature-cmd').click();
   await item.locator('button', {hasText: '보기'}).click();
   await expect(item.locator('.pr-feature-out')).not.toBeEmpty();
+  // 값 이름은 영어 키가 아니라 명령 스키마(x-result)의 한국어 제목이다
+  const names = await item.locator('.pr-feature-out > .pr-kv > dt').allInnerTexts();
+  expect(names.length).toBeGreaterThan(5);
+  expect(names.filter((n) => !/[가-힣]/.test(n))).toEqual([]);
   await shot(page, 'editor-stage3-features.png');
 
   // 같은 일을 창과 MCP로: 창에서 layer.add → 되돌림 → MCP로 layer.add → 씬 JSON이 같다

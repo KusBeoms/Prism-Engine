@@ -118,8 +118,6 @@ int32_t stats(void* user, const char*, PrismCommandCtx* ctx) {
   return 0;
 }
 
-const char* kReadonlyEmpty =
-    "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,\"x-readonly\":true}";
 const char* kStats =
     "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,\"x-readonly\":true,"
     "\"x-result\":{\"type\":\"object\",\"properties\":{"
@@ -136,6 +134,10 @@ const char* kStats =
     "\"missing_glyphs\":{\"type\":\"string\",\"title\":\"글꼴에 없는 글자\",\"description\":\"쓰려고 했지만 글꼴에 없어 ?로 보인 글자들\"}"
     "}}}";
 // "x-undo": 에디터가 부르기 전에 read 결과를 받아 두고, 되돌릴 때 write로 다시 쓴다(editor/native-bridge.ts).
+const char* kCameraGet =
+    R"J({"type":"object","properties":{},"additionalProperties":false,"x-readonly":true,"x-result":{"type":"object","properties":{
+      "yaw":{"type":"number","title":"방위각(도)"},"pitch":{"type":"number","title":"올려본 각(도)"},"distance":{"type":"number","title":"거리(m)"},
+      "target":{"type":"array","title":"바라보는 점(m)","items":{"type":"number"}},"fov":{"type":"number","title":"화각(도)"}}}})J";
 const char* kReset =
     "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,"
     "\"x-ui\":\"none\",\"x-ui-why\":\"TS 에디터·게임 코드용 뷰어 카메라. 에디터는 3D 뷰에서 카메라를 직접 움직인다\","
@@ -158,7 +160,7 @@ const char* kCameraSet =
 void register_commands(Kernel& kernel, ViewerState& state) {
   const char* plugin = "prism.viewer";
   kernel.commands().add({"viewer.camera.get", "뷰어 카메라 상태(방위각, 올려본 각, 거리, 바라보는 점, 화각)",
-                         kReadonlyEmpty, camera_get, &state},
+                         kCameraGet, camera_get, &state},
                         plugin);
   kernel.commands().add({"viewer.camera.set", "뷰어 카메라를 바꾼다. 준 값만 바뀐다", kCameraSet, camera_set, &state},
                         plugin);
