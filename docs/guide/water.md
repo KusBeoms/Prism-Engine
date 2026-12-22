@@ -13,7 +13,7 @@
 ## 만들기와 값
 
 - 에디터: 만들기 메뉴 "물"(20 m 호수), 그리기 패널 "물" 묶음의 바다·호수·강·폭포 단추(만들고 미리 설정을 입힌다), 인스펙터의 물 칸.
-  Electron은 만들기 메뉴와 "물" 창.
+  Electron은 만들기 메뉴와 "물" 창(고른 물을 따라가는 값 칸, 미리 설정 단추, 바람과 그리기 켜고 끄기).
 - MCP·게임 코드: `scene_create {shape:"water"}`, `water_preset {name}`, 값은 `scene_set`의 `water`, 목록은 `water_info`, 수면 높이는 `water_height {x, z, time?}`.
 - 값: `kind`, `color`(깊은 물 색), `clarity`(보이는 깊이 m: 빛이 5%로 주는 깊이), `waves`(파도 높이 배율), `choppiness`(꼭대기 뾰족함),
   `foam`(거품), `flow_speed`(흐름 m/s), `roughness`(수면 거칠기). 미리 설정은 `ocean` 맑은 바다, `lake` 녹색 호수, `river` 흙탕 강, `waterfall` 폭포.

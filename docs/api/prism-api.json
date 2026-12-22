@@ -5376,7 +5376,7 @@
       "tool": "fire_ignite"
     },
     {
-      "description": "폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다",
+      "description": "폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역과 거기 남은 검댕만 처음으로 돌린다",
       "group": "fx",
       "history": false,
       "human_only": false,
@@ -5385,7 +5385,15 @@
       "readonly": false,
       "schema": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
         "title": "불·폭발·자국 지우기",
         "type": "object",
         "x-group": "fx",
@@ -5422,7 +5430,7 @@
               "leaves",
               "paint"
             ],
-            "title": "종류",
+            "title": "종류 (그을음, 검댕, 젖은 자국, 금, 낙엽, 물감)",
             "type": "string"
           },
           "lifetime": {
@@ -5650,6 +5658,13 @@
                   "name": {
                     "title": "이름",
                     "type": "string"
+                  },
+                  "position": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "title": "위치",
+                    "type": "array"
                   }
                 },
                 "type": "object"
@@ -9901,6 +9916,10 @@
                 "properties": {
                   "name": {
                     "title": "이름",
+                    "type": "string"
+                  },
+                  "title": {
+                    "title": "제목",
                     "type": "string"
                   },
                   "value": {
@@ -19970,6 +19989,10 @@
                 "properties": {
                   "name": {
                     "title": "이름",
+                    "type": "string"
+                  },
+                  "title": {
+                    "title": "제목",
                     "type": "string"
                   },
                   "value": {

@@ -190,7 +190,9 @@ TEST_CASE("particles.* 명령: 방출기 만들기, 미리 설정, 정보, 한�
   CHECK(!f.last_error.empty());
   f.run("particles.preset", R"({"name":"rainbow","ids":[1]})");
   CHECK(!f.last_error.empty());
-  CHECK(f.run("particles.presets")["presets"].size() == 8);
+  const Json presets = f.run("particles.presets");
+  CHECK(presets["presets"].size() == 8);
+  for (const Json& p : presets["presets"].arr()) CHECK(!p.str("title").empty());  // 단추 이름
   // 저장·열기
   f.run("edit.redo");
   f.run("particles.preset", "{\"name\":\"sparks\",\"ids\":[" + std::to_string(id) + "]}");

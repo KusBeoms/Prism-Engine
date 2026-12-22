@@ -9,8 +9,9 @@ import type {PanelDef} from '../dock.js';
 import {icon} from '../icons.js';
 import {h, panelFrame, subscribe, type PanelContext} from './common.js';
 import type {EditorTopics} from '../topics.js';
-import {section} from './controls.js';
-import {environmentPanel, type CustomPanel} from './environment.js';
+import {section, type CustomPanel} from './controls.js';
+import {firePanel, particlePanel, waterPanel} from './effects.js';
+import {environmentPanel} from './environment.js';
 
 export interface FeatureDef {
   id: string;
@@ -54,9 +55,9 @@ export function mcpPendingBox(ctx: PanelContext, refresh: () => void): HTMLEleme
 export const FEATURES: FeatureDef[] = [
   {id: 'f-light', title: '광원·그리기', prefixes: ['light.', 'render.', 'probe.', 'post.'], status: ['render.mode', 'light.list', 'render.info', 'probe.info']},
   {id: 'f-env', title: '환경·날씨', prefixes: ['time.', 'weather.', 'wind.', 'environment.'], status: ['time.get', 'weather.get', 'wind.get'], panel: environmentPanel},
-  {id: 'f-fx', title: '입자', prefixes: ['particles.'], status: ['particles.info']},
-  {id: 'f-water', title: '물', prefixes: ['water.'], status: ['water.info']},
-  {id: 'f-fire', title: '불·폭발·자국', prefixes: ['fx.', 'fire.'], status: ['fx.info']},
+  {id: 'f-fx', title: '입자', prefixes: ['particles.'], status: ['particles.info'], panel: particlePanel},
+  {id: 'f-water', title: '물', prefixes: ['water.'], status: ['water.info'], panel: waterPanel},
+  {id: 'f-fire', title: '불·폭발·자국', prefixes: ['fx.', 'fire.'], status: ['fx.info'], panel: firePanel},
   {id: 'f-physics', title: '물리', prefixes: ['physics.', 'play.'], status: ['physics.info', 'play.state']},
   {id: 'f-anim', title: '애니메이션', prefixes: ['anim.'], status: ['anim.info']},
   {id: 'f-audio', title: '소리', prefixes: ['audio.'], status: ['audio.info', 'audio.contact.info', 'audio.env.info', 'audio.ambience.info']},

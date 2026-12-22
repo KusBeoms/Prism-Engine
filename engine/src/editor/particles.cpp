@@ -56,7 +56,7 @@ const char* particle_emitter_schema() {
       "spin":{"type":"number","minimum":0,"maximum":3600,"default":20,"title":"돌기(도/s)"},
       "collide":{"type":"boolean","default":false,"title":"땅(y=0)에 부딪히기"},
       "bounce":{"type":"number","minimum":0,"maximum":1,"default":0.3,"title":"튀는 비율"},
-      "blend":{"type":"string","enum":["alpha","add"],"default":"alpha","title":"섞기 (알파: 연기·먼지, 더하기: 불·불꽃)"},
+      "blend":{"type":"string","enum":["alpha","add"],"default":"alpha","title":"섞기 (알파, 더하기)","description":"알파는 연기·먼지, 더하기는 불·불꽃"},
       "lit":{"type":"boolean","default":true,"title":"해·하늘빛 받기"},
       "max_particles":{"type":"integer","minimum":1,"maximum":65536,"default":2000,"title":"최대 입자 수 (GPU 버퍼 크기)"}
     }})J";

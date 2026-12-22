@@ -122,6 +122,30 @@ TEST_CASE("불·폭발: 명령이 불 영역에 불을 붙이고 다 탄 칸에 
   info = f.run("fx.info");
   CHECK(info["decals"].num("count", -1) == 0);
   CHECK(info["fires"][0].num("burnt", -1) == 0);
+  // ids를 준 지우기: 그 불 영역과 거기 남은 검댕만 처음으로, 다른 영역·자국은 그대로
+  CHECK(info["fires"][0]["position"].size() == 3);  // 창의 "터뜨리기"가 쓰는 자리
+  const Json far_made = f.run("scene.create", R"({"name":"먼 풀밭","shape":"fire","position":[100,0,0]})");
+  const std::string far = std::to_string(int(far_made["id"].as_num()));
+  f.run("scene.set", R"({"ids":[)" + far + R"(],"component":"fire","key":"burn_time","value":3})");
+  f.run("fire.ignite", R"({"ids":[)" + sid + "," + far + "]}");
+  for (int i = 0; i < 4; ++i) f.ed.environment_tick(1.0);
+  f.run("fx.decal", R"({"position":[0,0,0],"kind":"paint"})");
+  const auto fire_of = [&](const std::string& want) {
+    const Json now = f.run("fx.info");
+    for (const Json& x : now["fires"].arr())
+      if (std::to_string(int(x.num("id", 0))) == want) return x;
+    return Json();
+  };
+  const double far_burnt = fire_of(far).num("burnt", 0);
+  CHECK(far_burnt >= 1);
+  f.run("fx.clear", R"({"ids":[)" + sid + "]}");
+  CHECK(f.last_error.empty());
+  CHECK(fire_of(sid).num("burnt", -1) == 0);
+  CHECK(fire_of(sid).num("burning", -1) == 0);
+  CHECK(fire_of(far).num("burnt", 0) == far_burnt);
+  info = f.run("fx.info");
+  CHECK(info["decals"]["by_kind"].num("soot", -1) == far_burnt);
+  CHECK(info["decals"]["by_kind"].num("paint", 0) == 1);
 }
 
 TEST_CASE("자국: 종류·수명, 2048개가 넘으면 오래된 것부터 버린다") {

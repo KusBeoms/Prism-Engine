@@ -2465,12 +2465,14 @@ export interface PrismCommands {
   /**
    * 불·폭발·자국 지우기
    *
-   * 폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다
+   * 폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역과 거기 남은 검댕만 처음으로 돌린다
    *
    * MCP 도구 `fx_clear` · 묶음 fx
    */
   "fx.clear": {
-    args: Record<string, never>;
+    args: {
+      ids?: number[];
+    };
     result: unknown;
     argsRequired: false;
     readonly: false;
@@ -2486,7 +2488,7 @@ export interface PrismCommands {
     args: {
       /** 돌림 (도) — -360~360, 기본 0 */
       angle?: number;
-      /** 종류 — 기본 "scorch" */
+      /** 종류 (그을음, 검댕, 젖은 자국, 금, 낙엽, 물감) — 기본 "scorch" */
       kind?: "scorch" | "soot" | "wet" | "crack" | "leaves" | "paint";
       /** 수명 (초, 0이면 지울 때까지) — 0~86400, 기본 120 */
       lifetime?: number;
@@ -2585,6 +2587,8 @@ export interface PrismCommands {
         id?: number;
         /** 이름 */
         name?: string;
+        /** 위치 */
+        position?: number[];
         [key: string]: unknown;
       }[];
       [key: string]: unknown;
@@ -4554,6 +4558,8 @@ export interface PrismCommands {
       presets: {
         /** 이름 */
         name?: string;
+        /** 제목 */
+        title?: string;
         /** 값 */
         value?: Record<string, unknown>;
         [key: string]: unknown;
@@ -8872,6 +8878,8 @@ export interface PrismCommands {
       presets: {
         /** 이름 */
         name?: string;
+        /** 제목 */
+        title?: string;
         /** 값 */
         value?: Record<string, unknown>;
         [key: string]: unknown;

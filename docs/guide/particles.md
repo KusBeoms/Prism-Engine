@@ -10,6 +10,7 @@ CPU는 프레임마다 방출기마다 몇 개를 낼지만 정하므로, 입자
   MCP는 `scene_create {shape: "particle_emitter"}`.
 - 미리 설정: `particles.preset {ids, name}`. smoke(연기), fire(불), sparks(불꽃, 땅에 튐), dust(먼지, 상자 안), steam(김),
   fountain(분수), leaves(낙엽), embers(불티). 노드 오른쪽 클릭 메뉴에도 있다.
+- `입자` 창: 고른 방출기를 따라가는 값 칸, 미리 설정 단추, `터뜨리기`·`다시 시작` 단추. 여럿을 고르면 함께 바뀌고 서로 다른 값은 —로 보인다.
 - 값 하나하나: 인스펙터의 입자 방출기 칸, MCP는 `scene_set {component: "particle_emitter", key, value}`.
 - 한꺼번에 내기: `particles.burst {ids, count}` (폭발·불꽃 튀기). 처음부터: `particles.restart`. 둘 다 되돌리기 기록에 남지 않는다.
 - 상태: `particles.info`가 방출기 목록, 산 입자 어림(1초 수 × 수명), GPU 버퍼 크기, 지난 프레임에 그린 값을 준다.

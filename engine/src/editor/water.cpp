@@ -14,7 +14,7 @@ const char* water_schema() {
     "properties":{
       "enabled":{"type":"boolean","default":true,"title":"그리기"},
       "preset":{"type":"string","maxLength":32,"default":"lake","title":"미리 설정 이름 (참고용)"},
-      "kind":{"type":"string","enum":["ocean","lake","river","waterfall"],"default":"lake","title":"종류 (바다는 끝없는 수면, 나머지는 노드 판)"},
+      "kind":{"type":"string","enum":["ocean","lake","river","waterfall"],"default":"lake","title":"종류 (바다, 호수, 강, 폭포)","description":"바다는 끝없는 수면, 나머지는 노드 판"},
       "color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"default":[0.04,0.16,0.14],"title":"깊은 물 색","x-widget":"color"},
       "clarity":{"type":"number","minimum":0.2,"maximum":60,"default":6,"title":"보이는 깊이 (m, 빛이 5%로 주는 깊이)"},
       "waves":{"type":"number","minimum":0,"maximum":3,"default":1,"title":"파도 높이 배율 (바람이 정한 높이에 곱한다)"},
