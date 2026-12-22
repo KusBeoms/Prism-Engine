@@ -7,6 +7,8 @@
 // 방출기 값 하나하나는 scene.set particle_emitter로 바꾼다. 입자는 GPU에만 있어서 CPU는 자리를 모른다.
 #include <algorithm>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "editor_impl.hpp"
 #include "prism/editor/particles.hpp"
@@ -22,6 +24,16 @@ Json ids_array(const std::vector<NodeId>& ids) {
   Json a = Json::array();
   for (NodeId id : ids) a.push(double(id));
   return a;
+}
+
+// 사람에게 보일 미리 설정 이름 (에디터 단추, MCP 결과)
+const char* preset_title(std::string_view name) {
+  static constexpr std::pair<std::string_view, const char*> kTitles[] = {
+      {"smoke", "연기"}, {"fire", "불"},       {"sparks", "불꽃"}, {"dust", "먼지"},
+      {"steam", "김"},   {"fountain", "분수"}, {"leaves", "낙엽"}, {"embers", "불티"}};
+  for (const auto& [n, title] : kTitles)
+    if (n == name) return title;
+  return "";
 }
 
 constexpr const char* kPresetEnum =
@@ -88,7 +100,7 @@ void Editor::Impl::register_particle_commands() {
   def("particles.presets", "입자 미리 설정 목록과 각 값 (particle_emitter 컴포넌트 값 모양)",
       R"J({"type":"object","title":"입자 미리 설정 목록","x-readonly":true,"x-group":"particles","additionalProperties":false,"properties":{},
           "x-result":{"type":"object","required":["presets"],"properties":{"presets":{"type":"array","items":{"type":"object",
-            "properties":{"name":{"type":"string"},"value":{"type":"object"}}}}}}})J",
+            "properties":{"name":{"type":"string"},"title":{"type":"string"},"value":{"type":"object"}}}}}}})J",
       [](const Json&) {
         Json list = Json::array();
         for (std::string_view n : gfx::particle_preset_names()) {
@@ -96,6 +108,7 @@ void Editor::Impl::register_particle_commands() {
           gfx::particle_preset(n, p);
           Json j = Json::object();
           j.set("name", std::string(n));
+          j.set("title", preset_title(n));
           j.set("value", particle_json(p, true, std::string(n)));
           list.push(std::move(j));
         }

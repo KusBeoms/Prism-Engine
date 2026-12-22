@@ -6,6 +6,8 @@
 // 물 값 하나하나는 scene.set water로 바꾼다.
 #include <cmath>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "editor_impl.hpp"
 #include "prism/editor/water.hpp"
@@ -16,6 +18,15 @@ namespace {
 using Out = Editor::Impl::Out;
 Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
 Out err(std::string why) { return {false, nullptr, std::move(why)}; }
+
+// 사람에게 보일 미리 설정 이름 (에디터 단추, MCP 결과)
+const char* preset_title(std::string_view name) {
+  static constexpr std::pair<std::string_view, const char*> kTitles[] = {
+      {"ocean", "바다"}, {"lake", "호수"}, {"river", "강"}, {"waterfall", "폭포"}};
+  for (const auto& [n, title] : kTitles)
+    if (n == name) return title;
+  return "";
+}
 
 }  // namespace
 
@@ -78,7 +89,7 @@ void Editor::Impl::register_water_commands() {
   def("water.presets", "물 미리 설정 목록과 각 값 (water 컴포넌트 값 모양)",
       R"J({"type":"object","title":"물 미리 설정 목록","x-readonly":true,"x-group":"water","additionalProperties":false,"properties":{},
           "x-result":{"type":"object","required":["presets"],"properties":{"presets":{"type":"array","items":{"type":"object",
-            "properties":{"name":{"type":"string"},"value":{"type":"object"}}}}}}})J",
+            "properties":{"name":{"type":"string"},"title":{"type":"string"},"value":{"type":"object"}}}}}}})J",
       [](const Json&) {
         Json list = Json::array();
         for (std::string_view n : gfx::water_preset_names()) {
@@ -86,6 +97,7 @@ void Editor::Impl::register_water_commands() {
           gfx::water_preset(n, p);
           Json j = Json::object();
           j.set("name", std::string(n));
+          j.set("title", preset_title(n));
           j.set("value", water_json(p, true, std::string(n)));
           list.push(std::move(j));
         }

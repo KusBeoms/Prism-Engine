@@ -97,6 +97,9 @@ TEST_CASE("물: 만들기·미리 설정·되돌리기와 수면 높이") {
   CHECK(info["bodies"][0]["flow_speed"].as_num() == 1.5);
   f.run("edit.undo");
   CHECK(f.run("water.info")["bodies"][0]["kind"].as_str() == "lake");
+  const Json presets = f.run("water.presets");
+  CHECK(presets["presets"].size() == 4);
+  for (const Json& p : presets["presets"].arr()) CHECK(!p.str("title").empty());  // 단추 이름
   // 판 안이면 수면 높이, 밖이면 없음
   Json h = f.run("water.height", R"({"x":12,"z":8})");
   CHECK(h["found"].as_bool());

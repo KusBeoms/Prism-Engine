@@ -2,7 +2,7 @@
 // 모두 time.set·weather.set·weather.preset·wind.set·render.settings 명령을 부른다(MCP와 같은 명령, 같은 되돌리기 기록).
 // 날씨를 켜면 날씨가 구름 모양을 정하므로(engine/src/gfx/environment.cpp apply_environment), 그동안 안 먹는 칸은 잠그고 까닭을 보인다.
 import {h, type PanelContext} from './common.js';
-import {controlRows, groupedRange, section, type ControlBox, type ControlRow} from './controls.js';
+import {caller, controlRows, groupedRange, section, type ControlBox, type ControlRow, type CustomPanel} from './controls.js';
 
 interface Env {
   time: {clock: boolean; running: boolean; time_scale: number; date: string; now: {date: string; hour: number};
@@ -30,18 +30,8 @@ const weatherOn = (s: Env) => s.weather.enabled;
 
 const SPEEDS: [number, string][] = [[1, '실제 빠르기'], [60, '1초에 1분'], [600, '1초에 10분'], [3600, '1초에 1시간']];
 
-export interface CustomPanel {
-  el: HTMLElement;
-  refresh(): void;
-  dispose(): void;
-}
-
 export function environmentPanel(ctx: PanelContext): CustomPanel {
-  const call = <T>(name: string, args: unknown = {}): T | null => {
-    const r = ctx.engine()?.tryCall(name, args);
-    if (r && !r.ok) console.warn(`${name}: ${r.error}`);
-    return r?.ok ? (r.result as T) : null;
-  };
+  const call = caller(ctx);
   const boxes: ControlBox<Env>[] = [];
   const rows = (...list: ControlRow<Env>[]) => {
     const b = controlRows(ctx, list);

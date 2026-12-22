@@ -135,7 +135,7 @@ void Editor::Impl::register_fx_commands() {
           "properties":{"position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"자리"},
             "normal":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,1,0],"title":"붙는 면의 법선"},
             "size":{"type":"number","minimum":0.05,"maximum":50,"default":1,"title":"크기 (m)"},
-            "kind":{"type":"string","enum":["scorch","soot","wet","crack","leaves","paint"],"default":"scorch","title":"종류"},
+            "kind":{"type":"string","enum":["scorch","soot","wet","crack","leaves","paint"],"default":"scorch","title":"종류 (그을음, 검댕, 젖은 자국, 금, 낙엽, 물감)"},
             "lifetime":{"type":"number","minimum":0,"maximum":86400,"default":120,"title":"수명 (초, 0이면 지울 때까지)"},
             "angle":{"type":"number","minimum":-360,"maximum":360,"default":0,"title":"돌림 (도)"}},
           "x-result":{"type":"object","properties":{"count":{"type":"integer","description":"지금 자국 수"}}}})J",
@@ -157,9 +157,24 @@ void Editor::Impl::register_fx_commands() {
         return ok(std::move(r));
       }, "prism.fx");
 
-  def("fx.clear", "폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다",
-      R"J({"type":"object","title":"불·폭발·자국 지우기","x-group":"fx","x-history":false,"additionalProperties":false,"properties":{}})J",
-      [&E](const Json&) {
+  def("fx.clear",
+      "폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역과 거기 남은 검댕만 처음으로 돌린다",
+      R"J({"type":"object","title":"불·폭발·자국 지우기","x-group":"fx","x-history":false,"additionalProperties":false,
+          "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
+      [&E](const Json& a) {
+        if (const Json& want = a["ids"]; want.is_arr()) {
+          std::vector<FireArea> areas;
+          for (const FireArea& area : fire_areas(E.scene()))
+            if (std::any_of(want.arr().begin(), want.arr().end(), [&](const Json& v) { return v.is_num() && NodeId(v.as_num()) == area.id; }))
+              areas.push_back(area);
+          if (areas.empty()) return err("불 영역이 없음 (fire 컴포넌트가 있는 노드를 ids로 준다)");
+          for (const FireArea& area : areas) E.fx.fires.erase(area.id);
+          std::erase_if(E.fx.decals, [&areas](const FxDecal& d) {
+            return d.kind == FxDecalKind::Soot &&
+                   std::any_of(areas.begin(), areas.end(), [&d](const FireArea& area) { return fire_cell_at(area, d.position).has_value(); });
+          });
+          return ok();
+        }
         E.fx.explosions.clear();
         E.fx.decals.clear();
         E.fx.fires.clear();
@@ -174,7 +189,7 @@ void Editor::Impl::register_fx_commands() {
             "decals":{"type":"object","properties":{"count":{"type":"integer"},"by_kind":{"type":"object"}}},
             "drawn":{"type":"object","description":"지난 3D 뷰 프레임에 그린 것","properties":{"decals":{"type":"integer"},"heat_haze":{"type":"boolean"}}},
             "fires":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"},
-              "cells":{"type":"integer"},"burning":{"type":"integer"},"burnt":{"type":"integer"},
+              "position":{"type":"array","items":{"type":"number"}},"cells":{"type":"integer"},"burning":{"type":"integer"},"burnt":{"type":"integer"},
               "grid":{"type":"array","items":{"type":"integer"}}}}}}}})J",
       [&E](const Json&) {
         const double t = E.environment().seconds;
@@ -202,6 +217,7 @@ void Editor::Impl::register_fx_commands() {
           Json j = Json::object();
           j.set("id", double(a.id));
           j.set("name", n ? n->name : std::string());
+          j.set("position", vec_json(a.world.t));
           j.set("cells", double(nx * nz));
           const auto it = E.fx.fires.find(a.id);
           const bool live = it != E.fx.fires.end() && it->second.grid.nx() == nx && it->second.grid.nz() == nz;
