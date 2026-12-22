@@ -1,12 +1,8 @@
 // 2단계 나머지: 만들기 메뉴, 도움말 메뉴, 명령 찾기(Ctrl+K, 입력 칸이 있는 명령), 엔진 키맵 단축키(Ctrl+D), 창 메뉴로 닫은 창 다시 열기,
 // 에셋 브라우저(프리팹 타일, 두 번 눌러 놓기, 폴더로 옮기기, 재질을 아웃라이너 줄에 놓아 입히기).
 import {test, expect, type Page} from '@playwright/test';
-import {call, launch, newUserData, shot} from './helpers.js';
+import {call, clickMenu, launch, newUserData, shot} from './helpers.js';
 
-const menu = async (page: Page, title: string, item: string) => {
-  await page.locator('.pr-menu-title', {hasText: title}).click();
-  await page.locator('.pr-menu-item', {hasText: item}).first().click();
-};
 const names = async (page: Page) => {
   const t = await call(page, 'scene.tree') as {nodes: {name: string; children: unknown[]}[]};
   const out: string[] = [];
@@ -18,7 +14,7 @@ const names = async (page: Page) => {
 test('메뉴·명령 찾기·단축키·에셋 브라우저', async () => {
   const {app, page} = await launch(newUserData());
   // 만들기 메뉴
-  await menu(page, '만들기', '원기둥');
+  await clickMenu(app, page, '만들기', '원기둥');
   await expect(page.locator('.pr-vrow:visible', {hasText: '원기둥'})).toBeVisible();
 
   // Ctrl+D(엔진 키맵): 3D 뷰 밖(아웃라이너)에서도 복제
@@ -39,11 +35,11 @@ test('메뉴·명령 찾기·단축키·에셋 브라우저', async () => {
   // 창 메뉴: 닫은 인스펙터를 다시 연다
   await page.locator('.dv-tab', {hasText: '인스펙터'}).locator('.dv-default-tab-action').click();
   await expect(page.locator('.dv-tab', {hasText: '인스펙터'})).toHaveCount(0);
-  await menu(page, '창', '인스펙터');
+  await clickMenu(app, page, '창', '인스펙터');
   await expect(page.locator('.dv-tab', {hasText: '인스펙터'})).toBeVisible();
 
   // 도움말 메뉴: 에디터 도움말 창이 뜨고 두 판(Electron·브라우저)과 디버그 화면을 설명한다
-  await menu(page, '도움말', '에디터 도움말');
+  await clickMenu(app, page, '도움말', '에디터 도움말');
   await expect(page.locator('.pr-help-panel')).toContainText('브라우저 판');
   await expect(page.locator('.pr-help-panel')).toContainText('--edit-panels');
 

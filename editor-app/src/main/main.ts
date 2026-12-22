@@ -8,6 +8,8 @@ import {pathToFileURL} from 'node:url';
 import {connect} from 'node:net';
 import {isInside, resolveAppUrl, sceneWriteTargets} from './paths.js';
 import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
+import {macMenuTemplate} from './mac-menu.js';
+import type {MenuSpec} from '../app/platform.js';
 import {findHostExe, HostProcess} from './host.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
@@ -179,6 +181,24 @@ function registerIpc(win: BrowserWindow) {
     s.once('error', () => done(false));
     s.setTimeout(500, () => done(false));
   }));
+  // macOS: 페이지의 메뉴를 시스템 메뉴바에 둔다. 켜짐·꺼짐만 바뀌었으면 열려 있는 메뉴가 닫히지 않게 그 값만 고친다
+  let menuShape = '';
+  ipcMain.on('menu:set', (_e, menus: MenuSpec[]) => {
+    if (process.platform !== 'darwin') return;
+    const shape = JSON.stringify(menus.map((m) => [m.title, m.items.map((i) => [i.label, i.keys, i.sep])]));
+    if (shape !== menuShape) {
+      menuShape = shape;
+      Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate(menus, (id, byKey) => {
+        if (!win.isDestroyed()) win.webContents.send('menu:pick', id, byKey);
+      })));
+      return;
+    }
+    const now = Menu.getApplicationMenu();
+    menus.forEach((m, mi) => m.items.forEach((it, i) => {
+      const item = now?.getMenuItemById(`${mi}.${i}`);
+      if (item) item.enabled = it.enabled;
+    }));
+  });
   ipcMain.on('window:title', (_e, title: string) => win.setTitle(String(title)));
   ipcMain.on('engine:switch', (_e, kind: string) => switchEngine(kind === 'native' ? 'native' : 'wasm'));
   ipcMain.on('engine:choice', (e) => {

@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('prismHost', {
   pickExport: (suggested: string) => ipcRenderer.invoke('file:pick-export', suggested),
   writeFiles: (target: string, files: {rel: string; bytes: Uint8Array}[]) => ipcRenderer.invoke('file:write', target, files),
   onMenu: (fn: (action: string) => void) => ipcRenderer.on('menu', (_e, action: string) => fn(action)),
+  setNativeMenu: (menus: unknown) => ipcRenderer.send('menu:set', menus),
+  onNativeMenu: (fn: (id: string, byKey: boolean) => void) => ipcRenderer.on('menu:pick', (_e, id: string, byKey: boolean) => fn(id, byKey)),
   setTitle: (title: string) => ipcRenderer.send('window:title', title),
   mcp: {port: Number(mcpPort) || 7357, token: mcpToken.join(':')},
   mcpReachable: () => ipcRenderer.invoke('mcp:reachable'),

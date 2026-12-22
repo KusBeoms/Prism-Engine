@@ -4,7 +4,7 @@ import {test, expect} from '@playwright/test';
 import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
-import {call, launch as launchWith, newUserData, shot, stubDialogs, treeNames} from './helpers.js';
+import {call, clickMenu, isBrowser, launch as launchWith, newUserData, shot, stubDialogs, treeNames} from './helpers.js';
 
 const userData = newUserData();
 const work = mkdtempSync(path.join(tmpdir(), 'prism-work-'));
@@ -16,7 +16,18 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   // 창 틀: 메뉴·툴바·기본 창들과 3D 뷰 캔버스
   for (const title of ['3D 뷰', '인스펙터', '아웃라이너', '에셋'])
     await expect(page.locator('.dv-tab', {hasText: title}).first()).toBeVisible();
-  await expect(page.locator('.pr-menubar')).toContainText('파일');
+  // 메뉴: macOS Electron은 시스템 메뉴바에만, 그 밖은 창 위 띠에
+  if (process.platform === 'darwin' && !isBrowser) {
+    await expect(page.locator('.pr-menubar')).toHaveCount(0);
+    const titles = () => app.electron!.evaluate(({Menu}) => Menu.getApplicationMenu()!.items.map((m) => m.label));
+    await expect.poll(async () => (await titles()).slice(1)).toEqual(['파일', '편집', '만들기', '창', '도움말']);
+    const dup = () => app.electron!.evaluate(({Menu}) => Menu.getApplicationMenu()!.items.find((m) => m.label === '편집')!
+      .submenu!.items.find((i) => i.label === '복제')!.enabled);
+    expect(await dup()).toBe(false);  // 고른 것이 없으면 꺼짐
+    await call(page, 'scene.create', {name: '메뉴 상자', shape: 'box'});
+    await expect.poll(dup).toBe(true);
+    await call(page, 'edit.undo');
+  } else await expect(page.locator('.pr-menubar')).toContainText('파일');
   const box = await page.locator('#canvas').boundingBox();
   expect(box && box.width > 300 && box.height > 200).toBeTruthy();
   // 기본 배치 비율(왼쪽 23%, 오른쪽 28%, 아래 26%)에 가까운가
@@ -51,8 +62,7 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   await expect(page.locator('.pr-component-header').first()).toBeVisible();
   const scenePath = path.join(work, 'e2e.pscene');
   await stubDialogs(app, null, scenePath);
-  await page.locator('.pr-menu-title', {hasText: '파일'}).click();
-  await page.locator('.pr-menu-item', {hasText: '다른 이름으로 저장'}).click();
+  await clickMenu(app, page, '파일', '다른 이름으로 저장');
   await expect.poll(() => existsSync(scenePath)).toBeTruthy();
   expect(readFileSync(scenePath, 'utf8')).toContain('E2E 상자');
   await shot(page, 'editor-stage1.png');
@@ -93,8 +103,7 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
 
   // 저장한 파일 열기
   await stubDialogs(app, scenePath, null);
-  await page.locator('.pr-menu-title', {hasText: '파일'}).click();
-  await page.locator('.pr-menu-item', {hasText: '열기'}).click();
+  await clickMenu(app, page, '파일', '열기');
   await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toBeVisible();
   // 고쳐서 저장(같은 경로) → 파일에 새 이름
   await call(page, 'scene.create', {name: 'E2E 두번째', shape: 'sphere'});

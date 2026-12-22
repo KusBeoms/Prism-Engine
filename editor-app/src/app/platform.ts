@@ -15,6 +15,12 @@ export type MenuAction =
   | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.import' | 'file.export'
   | 'edit.undo' | 'edit.redo' | 'layout.reset' | 'ui.palette' | 'engine.native' | 'engine.wasm';
 
+/** 시스템 메뉴바로 넘길 메뉴 한 칸 (함수는 넘길 수 없어 켜짐 여부만 값으로) */
+export interface MenuSpec {
+  title: string;
+  items: {label: string; keys?: string; sep?: boolean; enabled: boolean}[];
+}
+
 /** 어느 엔진으로 켰는가. native면 root는 엔진이 쓰는 파일 자리(진짜 디스크, 엔진 FS 대신) */
 export type EngineChoice = {kind: 'wasm'; note?: string} | {kind: 'native'; root: string};
 
@@ -40,6 +46,9 @@ export interface PrismHost {
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
+  /** macOS 시스템 메뉴바를 이 메뉴로 바꾼다. 고르면 onNativeMenu로 "메뉴.항목" 번호가 온다 (다른 운영체제는 아무 일도 안 함) */
+  setNativeMenu?(menus: MenuSpec[]): void;
+  onNativeMenu?(fn: (id: string, byKey: boolean) => void): void;
   /** MCP 서버(mcp/server.mjs)에 붙을 포트와 토큰. 토큰 파일은 main이 읽는다 */
   mcp: {port: number; token: string};
   /** 그 포트에 서버가 떠 있는가(없을 때 웹소켓 연결 실패가 콘솔을 채우지 않게 main이 먼저 본다) */
@@ -67,6 +76,8 @@ export interface Platform {
   writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
+  /** 메뉴를 시스템 메뉴바에 두는 판(macOS Electron)에만 있다. 없으면 창 위 띠에 HTML 메뉴를 그린다 */
+  nativeMenu?: {set(menus: MenuSpec[]): void; onPick(fn: (id: string, byKey: boolean) => void): void};
   /** MCP 서버에 붙을 곳. 없으면 연결하지 않는다 */
   mcp: {port: number; token: string} | null;
   /** 서버가 떠 있는지 미리 볼 수 있으면 본다(Electron). 브라우저 판은 늘 true */
@@ -99,6 +110,8 @@ export function electronPlatform(host: PrismHost): Platform {
     writeFiles: (t, f) => host.writeFiles(t, f),
     onMenu: (fn) => host.onMenu(fn),
     setTitle: (t) => host.setTitle(t),
+    nativeMenu: host.platform === 'darwin' && host.setNativeMenu && host.onNativeMenu
+      ? {set: (m) => host.setNativeMenu!(m), onPick: (fn) => host.onNativeMenu!(fn)} : undefined,
     mcp: host.mcp,
     mcpReachable: () => host.mcpReachable(),
     engine: host.engineChoice ? host.engineChoice() : {kind: 'wasm'},
