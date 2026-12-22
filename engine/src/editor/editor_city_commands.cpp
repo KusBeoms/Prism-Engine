@@ -369,7 +369,7 @@ void Editor::Impl::register_city_commands() {
         Json c = current();
         const Json* road = find_id(arr_of(c, "roads"), a.str("road"));
         if (!road) return err("없는 도로: " + a.str("road"));
-        const city::RoadProfile& base = city::road_class_defaults(road->str("cls", "local"));
+        const city::RoadProfile base = city::road_class_defaults(road->str("cls", "local"));
         const Json& own = (*road)["lanes"];
         Json r = Json::object();
         r.set("road", a.str("road"));
