@@ -48,6 +48,21 @@ test('3D 뷰 오른쪽 클릭: 누른 노드의 명령 메뉴, 끌면 메뉴 없
   await app.close();
 });
 
+test('프레임이 느려도(한 장 0.7초) 오른쪽 클릭 메뉴가 열린다', async () => {
+  const {app, page} = await launch(newUserData());
+  await page.evaluate(() => {
+    const raf = globalThis.requestAnimationFrame.bind(globalThis);
+    globalThis.requestAnimationFrame = (f) => setTimeout(() => raf(f), 700) as unknown as number;
+  });
+  const box = (await page.locator('.pr-view canvas').boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(3000);
+  await page.mouse.click(x, y, {button: 'right', delay: 60});
+  await expect(page.locator('.pr-context-menu')).toBeVisible();
+  await app.close();
+});
+
 test('같은 설정을 이어서 바꾸면 기록 한 줄', async () => {
   const {app, page} = await launch(newUserData());
   const at = async () => ((await call(page, 'edit.history')) as {position: number}).position;

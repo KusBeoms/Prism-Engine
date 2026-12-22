@@ -33,11 +33,13 @@ export function viewContextMenu(canvas: HTMLCanvasElement, engine: () => Engine 
     if (e.button !== 2 || before === null) return;
     const seen = before, until = performance.now() + 500;
     before = null;
-    // 입력은 엔진의 다음 프레임에 들어간다
+    // 엔진은 자리·누름·뗌을 프레임마다 하나씩 받는다. 느린 컴퓨터에서도 열리게 시간과 프레임 수를 모두 채울 때까지 본다
+    let frames = 0;
     const wait = () => {
+      if (before !== null) return;  // 그사이 다시 눌렀다
       const now = count(), eng = engine();
       if (now !== null && now !== seen && eng) openContextMenu(eng, e.clientX, e.clientY);
-      else if (performance.now() < until) requestAnimationFrame(wait);
+      else if (++frames < 10 || performance.now() < until) requestAnimationFrame(wait);
     };
     requestAnimationFrame(wait);
   });
