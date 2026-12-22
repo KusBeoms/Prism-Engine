@@ -31,8 +31,11 @@ test('그리기 패널: 방식·품질 단추와 값 칸', async () => {
   const m = (await call(page, 'render.mode')) as {quality: string};
   expect(m.quality).toBe('high');
   await expect(p.locator('button[data-value="high"]')).toHaveAttribute('aria-pressed', 'true');
-  await shot(page, 'editor-render.png');
   await p.locator('button[data-value="raster"]').click();
+  // 사진은 가벼운 설정에서: CI의 소프트웨어 GPU는 레이트레이싱 + 높음으로 한 장에 90초를 넘긴다
+  await p.locator('button[data-value="web"]').click();
+  await shot(page, 'editor-render.png');
+  await p.locator('button[data-value="high"]').click();
   await expect(p.locator('[data-key="tonemap"] option').nth(2)).toHaveText('중립');
   // 자동 노출 칸은 켰을 때만
   const auto = p.locator('[data-key="auto_exposure"] input');
