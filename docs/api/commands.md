@@ -284,7 +284,7 @@ MCP 도구 `array_make`
 | `count` | integer |  | 개수, 1~10000, 기본 3 |
 | `counts` | integer[] |  | 개수 x·y·z (격자), 3개 |
 | `curve` | integer |  | 곡선 노드 id (경로), 1~ |
-| `density` | number |  | 밀도(㎡당), 0~100 |
+| `density` | number |  | 밀도(m²당), 0~100 |
 | `follow` | boolean |  | 곡선 방향으로 돌리기 |
 | `ids` | integer[] |  |  |
 | `mode` | `"linear"` \\| `"grid"` \\| `"radial"` \\| `"path"` \\| `"scatter"` |  | 방식 (줄·격자·둥글게·경로·흩뿌리기), 기본 "linear" |
@@ -597,8 +597,8 @@ MCP 도구 `audio_material_set`
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `absorption` | number[] |  | 흡음 (125 Hz~8 kHz 옥타브 7칸), 7개 |
-| `damping_alpha` | number |  | 감쇠 α (1/s), 0~10000 |
-| `damping_beta` | number |  | 감쇠 β (s), 0~0.001 |
+| `damping_alpha` | number |  | 질량 감쇠 (1/s), 0~10000 |
+| `damping_beta` | number |  | 강성 감쇠 (s), 0~0.001 |
 | `density` | number |  | 밀도 (kg/m³), 1~30000 |
 | `hardness` | number |  | 부딪힘 단단함, 0~1 |
 | `impact_clips` | string[] |  | 부딪힘 녹음 (.wav, 여럿이면 번갈아) |
@@ -2342,7 +2342,7 @@ MCP 도구 `render_settings`
 | `fxaa` | boolean |  | FXAA 계단 줄이기 |
 | `grade_contrast` | number |  | 대비 (1 그대로), 0.5~2 |
 | `grade_saturation` | number |  | 채도 (0 흑백, 1 그대로), 0~2 |
-| `grade_temperature` | number |  | 색온도 (−1 차갑게, 1 따뜻하게), -1~1 |
+| `grade_temperature` | number |  | 색온도 (-1 차갑게, 1 따뜻하게), -1~1 |
 | `grade_tint` | number[] |  | 색 곱하기, 3개 |
 | `heat_haze` | number |  | 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로), 0~1 |
 | `lens_dirt` | number |  | 렌즈 먼지 (밝은 빛에 뜬다), 0~2 |
@@ -3686,9 +3686,23 @@ MCP 도구 `viewer_camera_set`
 
 MCP 도구 `viewer_stats` · 읽기만
 
-뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수)
+뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)
 
 인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `adapter` | string | 그래픽 장치 |
+| `backend` | string | 그래픽 방식 |
+| `buildings` | integer | 건물 |
+| `frames` | integer | 그린 프레임 |
+| `height` | integer | 세로(픽셀) |
+| `missing_glyphs` | string | 쓰려고 했지만 글꼴에 없어 ?로 보인 글자들 |
+| `props` | integer | 소품 |
+| `trees` | integer | 나무 |
+| `triangles` | integer | 도시 삼각형 |
+| `ui_font` | string | 비어 있으면 영문만 있는 기본 글꼴 |
+| `width` | integer | 가로(픽셀) |
 
 ## water
 

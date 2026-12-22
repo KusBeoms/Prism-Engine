@@ -225,7 +225,7 @@ void Editor::Impl::register_builtin_components() {
       "step":{"type":"number","minimum":0,"maximum":100000,"default":0,"title":"경로 간격(m, 0이면 개수로 고르게)","x-unit":"length"},
       "follow":{"type":"boolean","default":true,"title":"곡선 방향으로 돌리기 (경로)"},
       "area":{"type":"array","items":{"type":"number","minimum":0},"minItems":3,"maxItems":3,"default":[10,0,10],"title":"영역 가로·높이·세로 (흩뿌리기)","x-unit":"length"},
-      "density":{"type":"number","minimum":0,"maximum":100,"default":0,"title":"밀도(㎡당, 0이면 개수, 흩뿌리기)"},
+      "density":{"type":"number","minimum":0,"maximum":100,"default":0,"title":"밀도(m²당, 0이면 개수, 흩뿌리기)"},
       "seed":{"type":"integer","minimum":0,"maximum":2147483647,"default":1,"title":"씨앗 (흩뿌리기)"},
       "rotate_jitter":{"type":"number","minimum":0,"maximum":180,"default":180,"title":"회전 흔들기(도, 흩뿌리기)"},
       "scale_jitter":{"type":"number","minimum":0,"maximum":0.95,"default":0.2,"title":"크기 흔들기 (흩뿌리기)"},

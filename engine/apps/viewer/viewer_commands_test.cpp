@@ -99,4 +99,7 @@ TEST_CASE("뷰어 명령: 상태 보고") {
   CHECK_EQ(r["result"].str("backend"), std::string("test"));
   CHECK_EQ(num(r["result"], "frames"), 7.0);
   CHECK_EQ(num(r["result"], "width"), 640.0);
+  // 화면이 없으면 글꼴 칸은 비어 있다
+  CHECK_EQ(r["result"].str("ui_font", "없음"), std::string(""));
+  CHECK_EQ(r["result"].str("missing_glyphs", "없음"), std::string(""));
 }

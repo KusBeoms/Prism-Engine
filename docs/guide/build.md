@@ -30,8 +30,8 @@ ctest --test-dir build/mac --output-on-failure   # 검사(삼각형·장면·화
 git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
 ~/emsdk/emsdk install 7.0.5 && ~/emsdk/emsdk activate 7.0.5 && source ~/emsdk/emsdk_env.sh
 emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
-brew install --cask font-nanum-gothic   # 웹 에디터 화면의 한글 글꼴(OFL). 빌드가 찾아 wasm 옆에 넣는다
-cmake --build build/web   # 다른 글꼴은 -DPRISM_WEB_FONT=<.ttf 경로>. 없으면 맥 기본 글꼴(크다)을 넣는다
+# 한글 글꼴(나눔고딕, OFL)은 깔린 것을 찾고, 없으면 빌드가 고정한 판을 받아 wasm 옆에 넣는다
+cmake --build build/web   # 다른 글꼴은 -DPRISM_WEB_FONT=<.ttf 경로>
 python3 -m http.server 8080 --directory build/web/engine/apps/viewer
 ```
 

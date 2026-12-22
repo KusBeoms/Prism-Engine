@@ -172,6 +172,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
       return 1;
     }
+    state.view = &view;
     std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
     // 편집은 새 에디터(editor-app)가 한다: 창으로 띄우면 런타임 디버그 화면만. 검사(--frames)는 패널까지 본다
     view.ui().debug_only = !args.edit_panels && args.frames == 0;

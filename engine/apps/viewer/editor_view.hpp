@@ -53,6 +53,7 @@ public:
   ui::Viewport& viewport() { return *viewport_; }
   bool wants_text() const;
   const std::string& font() const { return font_; }
+  std::string missing_glyphs() const;  // 쓰려고 했지만 글꼴에 없는 글자
   const std::string& error() const { return error_; }
 
   // 화면 저장 PNG를 다 쓴 뒤 부른다 (웹은 여기서 내려받기를 띄운다)

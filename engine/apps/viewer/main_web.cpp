@@ -488,6 +488,7 @@ int main(int argc, char** argv) {
           finish("에디터 화면 준비 실패: " + error, 0);
           return;
         }
+        a.state.view = a.view.get();
         a.view->ui().host_mode = a.host;
         a.view->ui().debug_only = !a.host && !a.check && !a.edit_panels;
         a.view->viewport().html_chrome = a.host;  // 3D 뷰 도구 줄·플레이 막대도 HTML이 그린다

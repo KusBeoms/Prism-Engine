@@ -878,6 +878,15 @@ void EditorView::shutdown() {
   context_ = nullptr;
 }
 
+std::string EditorView::missing_glyphs() const {
+  if (!context_) return {};
+  ImGuiContext* before = ImGui::GetCurrentContext();
+  ImGui::SetCurrentContext(context_);
+  std::string out = ui::missing_glyphs(*ImGui::GetIO().Fonts);
+  ImGui::SetCurrentContext(before);
+  return out;
+}
+
 bool EditorView::wants_text() const { return context_ && ImGui::GetIO().WantTextInput; }
 
 }  // namespace prism::viewer

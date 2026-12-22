@@ -80,6 +80,9 @@ private:
 // 한국어가 보이는 글꼴을 찾아 넣는다. paths 가운데 처음 열리는 파일을 쓰고, 없으면 ImGui 기본 글꼴(영문)만 둔다.
 // 돌려주는 값: 쓴 글꼴 파일 경로(없으면 빈 문자열). size_px는 논리 픽셀 크기.
 std::string load_fonts(ImGuiIO& io, float size_px, const std::vector<std::string>& paths);
+// 지금까지 그리려고 했지만 글꼴에 없어 "?"로 나온 글자들 (겹치지 않게, 코드 차례, UTF-8). 없으면 빈 문자열.
+// 그릴 때 ImGui가 남긴 표를 읽을 뿐이라 프레임 비용이 없다. ImGui 1.92 전 판은 늘 빈 문자열.
+std::string missing_glyphs(const ImFontAtlas& atlas);
 // 운영체제마다 흔히 있는 한국어 글꼴 경로 (PRISM_FONT 환경 변수가 있으면 맨 앞)
 std::vector<std::string> default_font_paths();
 // ImGui 기본 글꼴(영문만). 새 판은 크기로 비트맵/벡터를 고르는 짐작을 쓰지 않고 벡터 글꼴을 바로 넣는다.

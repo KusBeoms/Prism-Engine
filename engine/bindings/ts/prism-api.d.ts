@@ -467,7 +467,7 @@ export interface PrismCommands {
       counts?: [number, number, number];
       /** 곡선 노드 id (경로) — 1~ */
       curve?: number;
-      /** 밀도(㎡당) — 0~100 */
+      /** 밀도(m²당) — 0~100 */
       density?: number;
       /** 곡선 방향으로 돌리기 */
       follow?: boolean;
@@ -919,9 +919,9 @@ export interface PrismCommands {
     args: {
       /** 흡음 (125 Hz~8 kHz 옥타브 7칸) — 7개 */
       absorption?: number[];
-      /** 감쇠 α (1/s) — 0~10000 */
+      /** 질량 감쇠 (1/s) — 0~10000 */
       damping_alpha?: number;
-      /** 감쇠 β (s) — 0~0.001 */
+      /** 강성 감쇠 (s) — 0~0.001 */
       damping_beta?: number;
       /** 밀도 (kg/m³) — 1~30000 */
       density?: number;
@@ -2475,9 +2475,9 @@ export interface PrismCommands {
       acoustic?: {
         /** 흡음 (125 Hz~8 kHz 옥타브 7칸) — 7개 */
         absorption?: number[];
-        /** 감쇠 α (1/s) — 0~10000 */
+        /** 질량 감쇠 (1/s) — 0~10000 */
         damping_alpha?: number;
-        /** 감쇠 β (s) — 0~0.001 */
+        /** 강성 감쇠 (s) — 0~0.001 */
         damping_beta?: number;
         /** 밀도 (kg/m³) — 1~30000 */
         density?: number;
@@ -2616,9 +2616,9 @@ export interface PrismCommands {
       acoustic?: {
         /** 흡음 (125 Hz~8 kHz 옥타브 7칸) — 7개 */
         absorption?: number[];
-        /** 감쇠 α (1/s) — 0~10000 */
+        /** 질량 감쇠 (1/s) — 0~10000 */
         damping_alpha?: number;
-        /** 감쇠 β (s) — 0~0.001 */
+        /** 강성 감쇠 (s) — 0~0.001 */
         damping_beta?: number;
         /** 밀도 (kg/m³) — 1~30000 */
         density?: number;
@@ -4108,7 +4108,7 @@ export interface PrismCommands {
       grade_contrast?: number;
       /** 채도 (0 흑백, 1 그대로) — 0~2 */
       grade_saturation?: number;
-      /** 색온도 (−1 차갑게, 1 따뜻하게) — -1~1 */
+      /** 색온도 (-1 차갑게, 1 따뜻하게) — -1~1 */
       grade_temperature?: number;
       /** 색 곱하기 — 3개 */
       grade_tint?: [number, number, number];
@@ -6102,13 +6102,37 @@ export interface PrismCommands {
   /**
    * viewer.stats
    *
-   * 뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수)
+   * 뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)
    *
    * MCP 도구 `viewer_stats` · 묶음 viewer · 읽기만
    */
   "viewer.stats": {
     args: Record<string, never>;
-    result: unknown;
+    result: {
+      /** 그래픽 장치 */
+      adapter?: string;
+      /** 그래픽 방식 */
+      backend?: string;
+      /** 건물 */
+      buildings?: number;
+      /** 그린 프레임 */
+      frames?: number;
+      /** 세로(픽셀) */
+      height?: number;
+      /** 글꼴에 없는 글자 */
+      missing_glyphs?: string;
+      /** 소품 */
+      props?: number;
+      /** 나무 */
+      trees?: number;
+      /** 도시 삼각형 */
+      triangles?: number;
+      /** 3D 뷰 글꼴 */
+      ui_font?: string;
+      /** 가로(픽셀) */
+      width?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: true;
   };
