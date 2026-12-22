@@ -14,6 +14,7 @@ test('환경 패널: 시간 막대, 날씨 단추, 값 칸', async () => {
   // 시간 막대를 끌면 시각이 바뀌고 기록은 한 줄
   const before = await position();
   const bar = env.locator('.pr-env-time');
+  await expect(env.locator('.pr-env-clock')).toHaveText('12:00');  // 시계 글자가 차야 막대 자리가 굳는다
   const box = (await bar.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
   await page.mouse.down();
