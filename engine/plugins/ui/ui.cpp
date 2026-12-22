@@ -647,22 +647,22 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
                                   std::string(kName) + "," + kPath + text, R"J("required":["name","path","text"],)J" + write_result);
   const std::string s_rset = obj("2D 화면 폴더", R"J("x-history":false,"x-human-only":true,"x-ui":"none","x-ui-why":"에디터가 씬을 열고 저장할 때 씬 옆 폴더로 정한다",)J",
                                  R"J("path":{"type":"string","title":"폴더","maxLength":1000},"load":{"type":"boolean","title":"폴더에서 읽기","default":true})J",
-                                 R"J("required":["path"],"x-result":{"type":"object","properties":{"path":{"type":"string"},"loaded":{"type":"boolean"},"screens":{"type":"integer"}}})J");
+                                 R"J("required":["path"],"x-result":{"type":"object","properties":{"path":{"type":"string","title":"폴더"},"loaded":{"type":"boolean","title":"읽음"},"screens":{"type":"integer","title":"화면 수"}}})J");
   const std::string s_rget = obj("2D 화면 폴더 읽기", R"J("x-readonly":true,)J", "", R"J("x-result":{"type":"object","properties":{"path":{"type":"string","title":"폴더"}}})J");
   const std::string s_pcap = obj("2D 화면 미리보기 그림 뜨기", R"J("x-history":false,"x-panel":"2D 화면 미리보기",)J",
                                  std::string(kName) +
                                      R"J(,"width":{"type":"integer","title":"너비","minimum":64,"maximum":3840,"default":1280},"height":{"type":"integer","title":"높이","minimum":64,"maximum":2160,"default":720})J",
                                  R"J("required":["name"],"x-result":{"type":"object","properties":{"id":{"type":"integer","title":"요청"},"name":{"type":"string","title":"화면"},"note":{"type":"string","title":"안내"}}})J");
   const std::string s_ppend = obj("미리보기 그림 요청", R"J("x-readonly":true,"x-human-only":true,"x-ui":"none","x-ui-why":"에디터가 그릴 그림 요청을 가져가는 길",)J", "",
-                                  R"J("x-result":{"type":"object","properties":{"requests":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}}}}}})J");
+                                  R"J("x-result":{"type":"object","properties":{"requests":{"type":"array","title":"요청","items":{"type":"object","properties":{"id":{"type":"integer","title":"요청"},"name":{"type":"string","title":"화면"},"width":{"type":"integer","title":"너비"},"height":{"type":"integer","title":"높이"}}}}}})J");
   const std::string s_pput = obj("미리보기 그림 넣기", R"J("x-history":false,"x-human-only":true,"x-ui":"none","x-ui-why":"에디터가 그린 그림을 돌려주는 길",)J",
                                  R"J("id":{"type":"integer","minimum":1,"title":"요청"},"data":{"type":"string","title":"PNG (base64)","maxLength":8388608})J",
                                  R"J("required":["id","data"])J");
   const std::string s_pget = obj("2D 화면 미리보기 그림 받기", R"J("x-readonly":true,)J", kName,
-                                 R"J("required":["name"],"x-result":{"type":"object","properties":{"id":{"type":"integer","title":"요청"},"name":{"type":"string","title":"화면"},"ready":{"type":"boolean","title":"그림 있음"},"width":{"type":"integer"},"height":{"type":"integer"},"mimeType":{"type":"string"},"data":{"type":"string","title":"PNG (base64)"},"note":{"type":"string","title":"안내"}}})J");
+                                 R"J("required":["name"],"x-result":{"type":"object","properties":{"id":{"type":"integer","title":"요청"},"name":{"type":"string","title":"화면"},"ready":{"type":"boolean","title":"그림 있음"},"width":{"type":"integer","title":"너비"},"height":{"type":"integer","title":"높이"},"mimeType":{"type":"string","title":"그림 형식"},"data":{"type":"string","title":"PNG (base64)"},"note":{"type":"string","title":"안내"}}})J");
   const std::string s_sset = obj("게임 상태 값 넣기", R"J("x-history":false,"x-panel":"게임 상태 값",)J",
                                  R"J("key":{"type":"string","title":"키","minLength":1,"maxLength":64},"value":{"title":"값","description":"아무 JSON 값 (점수, 체력, 문구 등)"})J",
-                                 R"J("required":["key"],"x-result":{"type":"object","additionalProperties":false,"required":["key"],"properties":{"key":{"type":"string"},"value":{}}})J");
+                                 R"J("required":["key"],"x-result":{"type":"object","additionalProperties":false,"required":["key"],"properties":{"key":{"type":"string","title":"키"},"value":{"title":"값"}}})J");
   const std::string s_sget = obj("게임 상태 값 읽기", R"J("x-readonly":true,)J", R"J("key":{"type":"string","title":"키 (비우면 전부)","maxLength":64})J",
                                  R"J("x-result":{"type":"object","properties":{"key":{"type":"string","title":"키"},"value":{"title":"값"},"values":{"type":"object","title":"값 전부"}}})J");
   const PrismCommandDesc cmds[] = {

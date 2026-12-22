@@ -17,6 +17,11 @@
 
 namespace prism::editor {
 
+// result_schemas.cpp: 읽는 명령의 스키마에 결과 모양과 칸 이름(x-result)을 채운다. 고칠 것이 없으면 그대로 돌려준다.
+std::string with_result_schema(const char* name, const char* schema);
+// editor_render_commands.cpp: 그리기 설정 칸 정의 (JSON 객체)
+std::string render_settings_properties();
+
 struct Editor::Impl {
   explicit Impl(Editor& e) : ed(e), recorder(e) {}
 

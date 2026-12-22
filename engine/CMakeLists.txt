@@ -105,6 +105,7 @@ add_library(prism_editor STATIC
   src/editor/editor_mesh_commands.cpp
   src/editor/editor_layout_commands.cpp
   src/editor/editor_library_commands.cpp
+  src/editor/result_schemas.cpp
   src/editor/editor_perf_commands.cpp
   src/editor/editor_city_commands.cpp
   src/editor/editor_terrain_commands.cpp

@@ -416,6 +416,8 @@ constexpr const char* kSettingsProps = R"J(
 
 }  // namespace
 
+std::string render_settings_properties() { return std::string("{") + kSettingsProps + "}"; }
+
 // 한 점에서 먹는 후처리 구역과 섞은 값
 // 프로브 GI (186): 켜진 볼륨, 그리기가 굽는 상태
 static Json probe_json(Editor& E) {

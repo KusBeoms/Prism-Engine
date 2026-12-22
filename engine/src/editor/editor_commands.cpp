@@ -85,7 +85,8 @@ std::vector<NodeId> Editor::Impl::ids_or_selection(const Json& a, const char* ke
 
 void Editor::Impl::def(const char* name, const char* description, const char* schema, Fn fn, const char* plugin) {
   auto h = std::make_unique<Handler>(Handler{&ed, std::move(fn)});
-  PrismCommandDesc d{name, description, schema, trampoline, h.get()};
+  const std::string full = with_result_schema(name, schema);
+  PrismCommandDesc d{name, description, full.c_str(), trampoline, h.get()};
   if (ed.kernel_.commands().add(d, plugin) == 0) handlers.push_back(std::move(h));
 }
 
