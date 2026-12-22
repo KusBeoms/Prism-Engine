@@ -104,3 +104,18 @@ export async function shot(page: Page, name: string) {
   mkdirSync(shotDir, {recursive: true});
   await page.screenshot({path: path.join(shotDir, name)});
 }
+
+/** 메뉴 항목 고르기. macOS Electron은 시스템 메뉴바, 그 밖은 창 위 띠의 HTML 메뉴. item은 항목 이름의 일부(앞의 것부터) */
+export async function clickMenu(app: Session, page: Page, title: string, item: string) {
+  if (process.platform !== 'darwin' || !app.electron) {
+    await page.locator('.pr-menu-title', {hasText: title}).click();
+    await page.locator('.pr-menu-item', {hasText: item}).first().click();
+    return;
+  }
+  await app.electron.evaluate(({Menu, BrowserWindow}, [t, i]) => {
+    const it = Menu.getApplicationMenu()?.items.find((m) => m.label === t)?.submenu?.items.find((x) => x.label.includes(i));
+    if (!it) throw new Error(`시스템 메뉴바에 없음: ${t} > ${i}`);
+    if (!it.enabled) throw new Error(`꺼진 메뉴: ${t} > ${i}`);
+    it.click({}, BrowserWindow.getAllWindows()[0]);
+  }, [title, item] as const);
+}

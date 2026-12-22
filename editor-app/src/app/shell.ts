@@ -1,7 +1,7 @@
 // 위 띠 한 줄(로고·메뉴·작업 공간 | 플레이 | AI·명령 찾기)과 아래 상태 줄. 버튼은 모두 명령이나 파일 일을 부른다.
 import {icon} from './icons.js';
 import {h} from './panels/common.js';
-import type {MenuAction} from './platform.js';
+import type {MenuAction, MenuSpec, Platform} from './platform.js';
 
 export interface MenuItem {
   label: string;
@@ -11,7 +11,41 @@ export interface MenuItem {
   enabled?: () => boolean;
 }
 
-export function menuBar(menus: {title: string; items: MenuItem[]}[]): HTMLElement {
+export interface Menu {
+  title: string;
+  items: MenuItem[];
+}
+
+/**
+ * macOS: 메뉴를 시스템 메뉴바에 둔다. 돌려주는 함수를 부르면 항목의 켜짐·꺼짐을 다시 맞춘다(바뀌었을 때만 보낸다).
+ * 글 입력 칸에서 누른 단축키는 씬이 아니라 글에 쓴다(Cmd+A = 글 모두 고르기).
+ */
+export function nativeMenuBar(menus: Menu[], native: NonNullable<Platform['nativeMenu']>): () => void {
+  native.onPick((id, byKey) => {
+    const [m, i] = id.split('.').map(Number);
+    const it = menus[m]?.items[i];
+    if (!it) return;
+    const el = document.activeElement;
+    if (byKey && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+      if (it.keys === 'Ctrl+A') el.select();
+      return;
+    }
+    if (!it.enabled || it.enabled()) it.action?.();
+  });
+  let sent = '';
+  const sync = () => {
+    const spec: MenuSpec[] = menus.map((m) => ({title: m.title,
+      items: m.items.map((it) => ({label: it.label, keys: it.keys, sep: it.sep, enabled: it.enabled ? it.enabled() : true}))}));
+    const text = JSON.stringify(spec);
+    if (text === sent) return;
+    sent = text;
+    native.set(spec);
+  };
+  sync();
+  return sync;
+}
+
+export function menuBar(menus: Menu[]): HTMLElement {
   const bar = h('nav', {class: 'pr-menubar', role: 'menubar'});
   const closeAll = () => bar.querySelectorAll('.pr-menu.open').forEach((m) => m.classList.remove('open'));
   for (const menu of menus) {
@@ -111,11 +145,11 @@ export function workspaceTabs(list: {id: string; title: string}[], current: () =
   return Object.assign(bar, {mark});
 }
 
-/** 위 띠 한 줄: 왼쪽 로고·메뉴·작업 공간, 가운데 플레이, 오른쪽 AI·찾기 */
-export function titleBar(menu: HTMLElement, workspaces: HTMLElement, bar: Toolbar): HTMLElement {
+/** 위 띠 한 줄: 왼쪽 로고·메뉴·작업 공간, 가운데 플레이, 오른쪽 AI·찾기. menu가 null이면 메뉴는 시스템 메뉴바에 있다 */
+export function titleBar(menu: HTMLElement | null, workspaces: HTMLElement, bar: Toolbar): HTMLElement {
   const brand = h('div', {class: 'pr-brand', title: 'Prism Engine'}, h('span', {class: 'pr-brand-mark'}), h('span', {}, 'Prism'));
   return h('header', {class: 'pr-titlebar'},
-    h('div', {class: 'pr-titlebar-left'}, brand, menu, h('span', {class: 'pr-vsep'}), workspaces),
+    h('div', {class: 'pr-titlebar-left'}, brand, ...(menu ? [menu, h('span', {class: 'pr-vsep'})] : []), workspaces),
     bar.center,
     bar.right);
 }

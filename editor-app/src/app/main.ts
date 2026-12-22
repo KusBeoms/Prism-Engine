@@ -14,7 +14,7 @@ import {assetsPanel} from './panels/assets.js';
 import {inspectorPanel} from './panels/inspector.js';
 import {outlinerPanel} from './panels/outliner.js';
 import {detectPlatform, type MenuAction} from './platform.js';
-import {keyString, menuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs} from './shell.js';
+import {keyString, menuBar, nativeMenuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs, type Menu} from './shell.js';
 import {connectMcp, type McpStatus} from './mcp.js';
 import {openPalette} from './palette.js';
 import {loadNativeEngine} from './native-engine.js';
@@ -100,66 +100,69 @@ async function boot() {
   }, act('ui.palette'));
   const dockRoot = h('div', {class: 'pr-dock'});
   const workspaces = workspaceTabs(WORKSPACES, () => dock?.workspace() ?? 'edit', (id) => dock.switchWorkspace(id));
+  const menus: Menu[] = [
+    {title: '파일', items: [
+      {label: '새 씬', action: act('file.new'), keys: 'Ctrl+N', enabled: ready},
+      {label: '열기…', action: act('file.open'), keys: 'Ctrl+O', enabled: ready},
+      {sep: true, label: ''},
+      {label: '저장', action: act('file.save'), keys: 'Ctrl+S', enabled: ready},
+      {label: '다른 이름으로 저장…', action: act('file.saveAs'), keys: 'Ctrl+Shift+S', enabled: ready},
+      {label: '모델 가져오기…', action: act('file.import'), enabled: ready},
+      {label: '모델 내보내기…', action: act('file.export'), enabled: ready},
+    ]},
+    {title: '편집', items: [
+      {label: '되돌리기', action: act('edit.undo'), keys: 'Ctrl+Z', enabled: ready},
+      {label: '다시 하기', action: act('edit.redo'), keys: 'Ctrl+Shift+Z', enabled: ready},
+      {sep: true, label: ''},
+      {label: '복제', action: cmd('scene.duplicate'), keys: 'Ctrl+D', enabled: hasSelection},
+      {label: '지우기', action: cmd('scene.delete'), keys: 'Delete', enabled: hasSelection},
+      {label: '묶기', action: cmd('scene.group'), keys: 'Ctrl+G', enabled: hasSelection},
+      {label: '모두 고르기', action: cmd('selection.all'), keys: 'Ctrl+A', enabled: ready},
+      {label: '고르기 풀기', action: cmd('selection.clear'), enabled: ready},
+      {sep: true, label: ''},
+      {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
+    ]},
+    {title: '만들기', items: [
+      {label: '빈 노드', action: create('empty', '빈 노드'), enabled: ready},
+      {sep: true, label: ''},
+      {label: '상자', action: create('box', '상자'), enabled: ready},
+      {label: '구', action: create('sphere', '구'), enabled: ready},
+      {label: '평면', action: create('plane', '평면'), enabled: ready},
+      {label: '원기둥', action: create('cylinder', '원기둥'), enabled: ready},
+      {label: '원뿔', action: create('cone', '원뿔'), enabled: ready},
+      {sep: true, label: ''},
+      {label: '광원', action: create('light', '광원'), enabled: ready},
+      {label: '카메라', action: create('camera', '카메라'), enabled: ready},
+      {label: '소리', action: create('sound', '소리'), enabled: ready},
+      {label: '데칼', action: create('decal', '데칼'), enabled: ready},
+      {label: '날씨 구역', action: create('weather_zone', '날씨 구역'), enabled: ready},
+      {label: '입자 방출기', action: create('particle_emitter', '입자 방출기'), enabled: ready},
+      {label: '물', action: create('water', '물'), enabled: ready},
+      {label: '불 영역', action: create('fire', '불 영역'), enabled: ready},
+      // 서 있는 판 거울: 노드 +Y가 비추는 쪽이라 X로 90도 세운다 (자연현상 4R)
+      {label: '거울', action: cmd('scene.create', {name: '거울', shape: 'plane', components: {
+        transform: {rotation: [90, 0, 0], scale: [2, 1, 3]}, mesh: {shape: 'plane', mirror: true}}}), enabled: ready},
+    ]},
+    {title: '창', items: [
+      ...panelTitles.map(([id, title]) => ({label: title, action: showPanel(id, title)})),
+      {sep: true, label: ''},
+      {label: '배치 되돌리기', action: act('layout.reset')},
+      ...(platform.switchEngine ? [
+        {sep: true, label: ''},
+        {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브(Vulkan)로 다시 켜기',
+          action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
+      ] : []),
+    ]},
+    {title: '도움말', items: [
+      {label: '에디터 도움말', action: showPanel('help', '도움말')},
+      {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
+      {label: '설정·단축키', action: showPanel('f-settings', FEATURES.find((f) => f.id === 'f-settings')?.title ?? '설정')},
+    ]},
+  ];
+  // macOS는 시스템 메뉴바, 다른 운영체제와 브라우저 판은 창 위 띠
+  const syncMenu = platform.nativeMenu ? nativeMenuBar(menus, platform.nativeMenu) : null;
   app.append(
-    titleBar(menuBar([
-      {title: '파일', items: [
-        {label: '새 씬', action: act('file.new'), keys: 'Ctrl+N', enabled: ready},
-        {label: '열기…', action: act('file.open'), keys: 'Ctrl+O', enabled: ready},
-        {sep: true, label: ''},
-        {label: '저장', action: act('file.save'), keys: 'Ctrl+S', enabled: ready},
-        {label: '다른 이름으로 저장…', action: act('file.saveAs'), keys: 'Ctrl+Shift+S', enabled: ready},
-        {label: '모델 가져오기…', action: act('file.import'), enabled: ready},
-        {label: '모델 내보내기…', action: act('file.export'), enabled: ready},
-      ]},
-      {title: '편집', items: [
-        {label: '되돌리기', action: act('edit.undo'), keys: 'Ctrl+Z', enabled: ready},
-        {label: '다시 하기', action: act('edit.redo'), keys: 'Ctrl+Shift+Z', enabled: ready},
-        {sep: true, label: ''},
-        {label: '복제', action: cmd('scene.duplicate'), keys: 'Ctrl+D', enabled: hasSelection},
-        {label: '지우기', action: cmd('scene.delete'), keys: 'Delete', enabled: hasSelection},
-        {label: '묶기', action: cmd('scene.group'), keys: 'Ctrl+G', enabled: hasSelection},
-        {label: '모두 고르기', action: cmd('selection.all'), keys: 'Ctrl+A', enabled: ready},
-        {label: '고르기 풀기', action: cmd('selection.clear'), enabled: ready},
-        {sep: true, label: ''},
-        {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
-      ]},
-      {title: '만들기', items: [
-        {label: '빈 노드', action: create('empty', '빈 노드'), enabled: ready},
-        {sep: true, label: ''},
-        {label: '상자', action: create('box', '상자'), enabled: ready},
-        {label: '구', action: create('sphere', '구'), enabled: ready},
-        {label: '평면', action: create('plane', '평면'), enabled: ready},
-        {label: '원기둥', action: create('cylinder', '원기둥'), enabled: ready},
-        {label: '원뿔', action: create('cone', '원뿔'), enabled: ready},
-        {sep: true, label: ''},
-        {label: '광원', action: create('light', '광원'), enabled: ready},
-        {label: '카메라', action: create('camera', '카메라'), enabled: ready},
-        {label: '소리', action: create('sound', '소리'), enabled: ready},
-        {label: '데칼', action: create('decal', '데칼'), enabled: ready},
-        {label: '날씨 구역', action: create('weather_zone', '날씨 구역'), enabled: ready},
-        {label: '입자 방출기', action: create('particle_emitter', '입자 방출기'), enabled: ready},
-        {label: '물', action: create('water', '물'), enabled: ready},
-        {label: '불 영역', action: create('fire', '불 영역'), enabled: ready},
-        // 서 있는 판 거울: 노드 +Y가 비추는 쪽이라 X로 90도 세운다 (자연현상 4R)
-        {label: '거울', action: cmd('scene.create', {name: '거울', shape: 'plane', components: {
-          transform: {rotation: [90, 0, 0], scale: [2, 1, 3]}, mesh: {shape: 'plane', mirror: true}}}), enabled: ready},
-      ]},
-      {title: '창', items: [
-        ...panelTitles.map(([id, title]) => ({label: title, action: showPanel(id, title)})),
-        {sep: true, label: ''},
-        {label: '배치 되돌리기', action: act('layout.reset')},
-        ...(platform.switchEngine ? [
-          {sep: true, label: ''},
-          {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브(Vulkan)로 다시 켜기',
-            action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
-        ] : []),
-      ]},
-      {title: '도움말', items: [
-        {label: '에디터 도움말', action: showPanel('help', '도움말')},
-        {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
-        {label: '설정·단축키', action: showPanel('f-settings', FEATURES.find((f) => f.id === 'f-settings')?.title ?? '설정')},
-      ]},
-    ]), workspaces, bar),
+    titleBar(syncMenu ? null : menuBar(menus), workspaces, bar),
     dockRoot,
     status.el,
   );
@@ -170,6 +173,7 @@ async function boot() {
   ], platform);
   (workspaces as HTMLElement & {mark(): void}).mark();
   platform.onMenu((a) => void run(a));
+  if (syncMenu) for (const t of ['engine', 'selection', 'nodes', 'history'] as const) topics.on(t, syncMenu);
   window.addEventListener('keydown', (e) => {
     const a = shortcutFor(e);
     // 3D 뷰에 포커스가 있으면 엔진의 단축키가 받는다. 명령 찾기만은 HTML 창이라 여기서 연다

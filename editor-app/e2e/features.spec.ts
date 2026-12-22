@@ -1,7 +1,7 @@
 // 3단계 기능 창과 작업 공간: 작업 공간 탭을 바꾸면 그 일의 기능 창이 열리고, 배치는 공간마다 남는다.
 // 기능 창에서 명령을 부른 결과와 같은 명령을 MCP(origin "mcp")로 부른 결과가 같은 씬 JSON을 만든다.
 import {test, expect, type Page} from '@playwright/test';
-import {call, launch, newUserData, shot} from './helpers.js';
+import {call, clickMenu, launch, newUserData, shot} from './helpers.js';
 
 // 씬 상태 비교: 노드 나무와 레이어 표
 const sceneJson = async (page: Page) => JSON.stringify([await call(page, 'scene.tree', {flags: true}), await call(page, 'layer.get')]);
@@ -33,8 +33,7 @@ test('작업 공간 탭과 기능 창', async () => {
 
   // 같은 일을 창과 MCP로: 창에서 layer.add → 되돌림 → MCP로 layer.add → 씬 JSON이 같다
   await page.locator('.pr-workspaces button', {hasText: '편집'}).click();
-  await page.locator('.pr-menu-title', {hasText: '창'}).click();
-  await page.locator('.pr-menu-item', {hasText: '레이어'}).click();
+  await clickMenu(app, page, '창', '레이어');
   const add = page.locator('.pr-feature-item[data-command="layer.add"]');
   await add.locator('.pr-feature-cmd').click();
   await add.locator('.pr-feature-form input[type="text"]').first().fill('배경');
