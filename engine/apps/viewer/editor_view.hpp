@@ -3,6 +3,7 @@
 // begin_frame → draw_scene → render 순서로 부른다. 카메라 조작도 모두 이 안(Viewport)에서 한다.
 #pragma once
 
+#include "prism/editor/water.hpp"
 #include "prism/gfx/culling.hpp"
 
 #include "prism/gfx/lights.hpp"
@@ -66,6 +67,9 @@ private:
   void apply_shaders();
   scene::ParticleFrameInput particle_input();
   scene::WaterFrameInput water_input();
+  std::vector<editor::WaterBody> water_bodies_;  // 씬 판이 바뀔 때만 다시 읽는다
+  const editor::Scene* water_scene_ = nullptr;
+  uint64_t water_revision_ = 0;
   // 불·폭발·자국 (자연현상 9단계): 폭발·타는 칸의 입자 방출기와 빛, 자국, 뜨거운 공, 화면 흔들림
   void add_fx(scene::FrameInput& in);
   scene::FrameInput frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width, uint32_t height,

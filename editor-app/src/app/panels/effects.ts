@@ -35,6 +35,8 @@ interface EffectDef<I> {
   sections: [title: string, open: boolean, rows: ControlRow<State<I>>[]][];
   /** 단추 줄: [이름, 할 일, 고른 것이 있어야 하는가] */
   actions?: (api: Api<I>) => [string, () => void, boolean][];
+  /** 고른 것이 있을 때 칸 아래에 붙는 것 (다시 읽을 때마다 update) */
+  extra?: (api: Api<I>) => {el: HTMLElement; update: (s: State<I>) => void};
   /** 고른 것과 상관없이 늘 보일 묶음 */
   always?: (api: Api<I>) => HTMLElement[];
   /** 참이면 씬이 바뀌지 않아도 값이 움직인다: 창이 보이는 동안 다시 읽는다 */
@@ -103,8 +105,9 @@ function effectPanel<I>(ctx: PanelContext, def: EffectDef<I>): CustomPanel {
     if (need) needTarget.push(b);
     actions.append(b);
   }
+  const extra = def.extra?.(api);
   const editor = h('div', {}, target, ...(def.presets ? [presets] : []),
-    ...def.sections.map(([title, open, r]) => section(title, open, rows(...r))));
+    ...def.sections.map(([title, open, r]) => section(title, open, rows(...r))), ...(extra ? [extra.el] : []));
   const hint = h('div', {class: 'pr-empty'}, `고른 ${def.noun}의 값 칸이 여기 나온다. 위 목록이나 3D 뷰, 아웃라이너에서 고른다`);
   const el = h('div', {class: 'pr-env pr-effect'},
     h('div', {class: 'pr-env-head'}, summary), list,
@@ -148,6 +151,7 @@ function effectPanel<I>(ctx: PanelContext, def: EffectDef<I>): CustomPanel {
     for (const b of needTarget) b.disabled = !some;
     for (const b of presets.querySelectorAll('button')) b.setAttribute('aria-pressed', String(!state.mixed.has('preset') && b.dataset.preset === state.values.preset));
     for (const b of boxes) b.update(state);
+    extra?.update(state);
   }
   const timer = def.live ? setInterval(() => {if (state && el.offsetParent && def.live!(state.info)) refresh();}, 500) : undefined;
   refresh();
@@ -194,19 +198,72 @@ export function particlePanel(ctx: PanelContext): CustomPanel {
 }
 
 // ---------- 물 ----------
-interface WaterInfo {bodies: {id: number; name: string; wave_height: number}[]; count: number; wind: {speed: number}; drawn?: {underwater?: boolean}}
+interface WaterInfo {bodies: {id: number; name: string; kind: string; wave_height: number; curved: boolean; size?: number[]}[]; count: number; wind: {speed: number}; drawn?: {underwater?: boolean}}
+
+/** 곡선 강의 물길: 점 자리 칸과 끼우기·빼기. 3D 뷰에서 점을 끌어도 된다 */
+function riverPath({call, state}: Api<WaterInfo>) {
+  const text = h('div', {class: 'pr-river-note'});
+  const turn = h('button', {}, '곡선 강으로 바꾸기');
+  turn.addEventListener('click', () => {const id = state()?.ids[0]; if (id) call('water.river', {id});});
+  const points = h('div', {class: 'pr-river-points'});
+  let line: {id: number; points: number[][]; length: number} | null = null;
+  const at = (i: number, op: string, p?: number[]) => {
+    if (line) call('curve.point', {id: line.id, index: i, op, ...(p ? {at: p} : {})});
+  };
+  const row = (i: number) => {
+    const inputs = ['x', 'y', 'z'].map((axis, k) => {
+      const input = h('input', {type: 'number', step: '0.5', class: 'pr-input'});
+      input.setAttribute('aria-label', `점 ${i + 1} ${axis}`);
+      input.addEventListener('change', () => {
+        const p = line && [...line.points[i]];
+        if (!p || !Number.isFinite(input.valueAsNumber)) return;
+        p[k] = input.valueAsNumber;
+        at(i, 'move', p);
+      });
+      return input;
+    });
+    const add = h('button', {title: '이 점 뒤에 점 끼우기'}, '+');
+    add.addEventListener('click', () => {
+      if (!line) return;
+      const a = line.points[i], b = line.points[i + 1], prev = line.points[i - 1];
+      // 다음 점과의 가운데. 마지막 점이면 오던 쪽으로 이어 간다
+      at(i + 1, 'insert', a.map((v, k) => b ? (v + b[k]) / 2 : 2 * v - prev[k]));
+    });
+    const del = h('button', {title: '이 점 빼기'}, '−');
+    del.addEventListener('click', () => at(i, 'remove'));
+    return h('div', {class: 'pr-river-point'}, h('span', {}, String(i + 1)), ...inputs, add, del);
+  };
+  const el = section('물길', true, h('div', {}, text, turn, points));
+  return {el, update: (s: State<WaterInfo>) => {
+    const body = s.ids.length === 1 ? s.info.bodies.find((b) => b.id === s.ids[0]) : undefined;
+    el.hidden = s.ids.length !== 1 || s.values.kind === 'ocean' || !body;
+    turn.hidden = !!body?.curved;
+    points.hidden = !body?.curved;
+    line = body?.curved ? call<{id: number; points: number[][]; length: number}>('curve.info', {id: body.id}) ?? null : null;
+    text.textContent = line ? `길이 ${line.length.toFixed(1)} m · 점 1에서 점 ${line.points.length}(으)로 흐른다. 3D 뷰에서 점을 끌어도 된다 (Shift: 위아래)`
+      : '네모난 판이다. 곡선 강으로 바꾸면 점을 끌어 물길을 휠 수 있다';
+    if (!line) return;
+    if (points.childElementCount !== line.points.length) points.replaceChildren(...line.points.map((_, i) => row(i)));
+    line.points.forEach((p, i) => points.children[i].querySelectorAll('input').forEach((input, k) => {
+      if (document.activeElement !== input) input.value = String(Math.round(p[k] * 1000) / 1000);
+    }));
+    points.querySelectorAll<HTMLButtonElement>('button:last-child').forEach((b) => {b.disabled = line!.points.length <= 2;});
+  }};
+}
 
 export function waterPanel(ctx: PanelContext): CustomPanel {
   const f = field<WaterInfo>('water');
   return effectPanel<WaterInfo>(ctx, {
     component: 'water', shape: 'water', noun: '물', info: 'water.info',
-    items: (i) => i.bodies.map((b) => ({id: b.id, name: b.name, detail: `파도 ${b.wave_height.toFixed(2)} m`})),
+    items: (i) => i.bodies.map((b) => ({id: b.id, name: b.name, detail: b.curved && b.size ? `곡선 강 ${b.size[1].toFixed(0)} m` : `파도 ${b.wave_height.toFixed(2)} m`})),
     summary: (i) => i.count ? `물 ${i.count}곳 · 바람 ${i.wind.speed.toFixed(1)} m/s${i.drawn?.underwater ? ' · 카메라가 물 밑' : ''}` : '씬에 물이 없음',
     presets: {list: 'water.presets', apply: 'water.preset'},
     sections: [
       ['수면', true, [f('enabled'), f('kind'), f('color'), f('clarity'), f('roughness')]],
-      ['파도와 흐름', true, [f('waves'), f('choppiness'), f('foam'), f('flow_speed')]],
+      ['파도와 흐름', true, [f('waves'), f('choppiness'), f('foam'), f('flow_speed'),
+        f('width', {max: 60, show: (s) => s.info.bodies.some((b) => b.curved && s.ids.includes(b.id))})]],
     ],
+    extra: riverPath,
     always: ({rows}) => [section('모든 물', true, rows(
       wind('speed', {label: '바람 세기(m/s)', max: 40}), wind('direction', {label: '바람이 불어 가는 쪽(도)', min: 0}),
       look('water'), look('water_caustics'), look('underwater')))],

@@ -158,6 +158,20 @@ void EditorUi::draw_environment() {
           run("water.preset", p);
         }
       }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("곡선 강"))) {
+        // 3D 커서에서 시작하는 강. 점은 3D 뷰에서 끌어 고친다
+        const Json at = ed_.run("cursor.get", Json::object())["position"];
+        const double x = at.is_arr() ? at[0].as_num() : 0, y = at.is_arr() ? at[1].as_num() : 0, z = at.is_arr() ? at[2].as_num() : 0;
+        Json pts = Json::array();
+        for (int i = 0; i < 4; ++i) {
+          const double p[3] = {x + i * 10.0, y + 0.1, z + (i % 2 ? 4.0 : 0.0)};
+          pts.push(Json::numbers(p, p + 3));
+        }
+        Json a = Json::object();
+        a.set("points", std::move(pts));
+        run("water.river", a);
+      }
       help_marker(tr("파도는 바람(위 바람 칸)을 따른다. 값은 인스펙터의 물 칸, 그리기 켜고 끄기는 그리기 설정의 물 묶음에서 바꾼다"));
     }
   }

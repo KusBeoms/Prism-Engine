@@ -172,4 +172,82 @@ double water_phase(const WaterWave& w, double ox, double oz, double t) {
   return th - two_pi * std::floor(th / two_pi);
 }
 
+std::shared_ptr<const WaterStrip> water_strip(std::span<const std::array<double, 3>> points, double width, bool closed) {
+  // 겹친 점을 빼고 길이를 잰다
+  std::vector<std::array<double, 3>> pts;
+  std::vector<double> at;
+  auto dist = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+    return std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  };
+  for (const auto& p : points) {
+    const double d = pts.empty() ? 0 : dist(pts.back(), p);
+    if (!pts.empty() && d < 1e-6) continue;
+    at.push_back(pts.empty() ? 0 : at.back() + d);
+    pts.push_back(p);
+  }
+  if (pts.size() < 2) return nullptr;
+  auto s = std::make_shared<WaterStrip>();
+  s->width = std::max(0.01, width);
+  s->length = at.back();
+  s->closed = closed && dist(pts.front(), pts.back()) < 1e-3;
+  const double step = std::max(0.75, s->width / 16);
+  const int n = std::clamp(int(std::ceil(s->length / step)), 1, kWaterStripRows);
+  s->rows.resize(size_t(n) + 1);
+  size_t seg = 0;
+  for (int i = 0; i <= n; ++i) {
+    WaterStripRow& r = s->rows[size_t(i)];
+    r.along = s->length * i / n;
+    while (seg + 2 < pts.size() && at[seg + 1] <= r.along) ++seg;
+    const double t = std::clamp((r.along - at[seg]) / (at[seg + 1] - at[seg]), 0.0, 1.0);
+    for (size_t k = 0; k < 3; ++k) r.p[k] = pts[seg][k] + (pts[seg + 1][k] - pts[seg][k]) * t;
+  }
+  std::array<double, 2> right{1, 0};
+  s->lo = {s->rows[0].p[0], s->rows[0].p[2]};
+  s->hi = s->lo;
+  for (int i = 0; i <= n; ++i) {
+    // 앞뒤 줄의 차이로 흐르는 쪽을 잰다 (꺾인 곳에서도 폭이 끊기지 않는다)
+    const int a = i > 0 ? i - 1 : s->closed ? n - 1 : 0, b = i < n ? i + 1 : s->closed ? 1 : n;
+    const auto &p = s->rows[size_t(a)].p, &q = s->rows[size_t(b)].p;
+    WaterStripRow& r = s->rows[size_t(i)];
+    const double dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+    const double h = std::hypot(dx, dz), l = std::hypot(h, dy);
+    if (h > 1e-9) right = {-dz / h, dx / h};  // 흐름 × 위
+    if (l > 1e-9) r.flow = {dx / l, dy / l, dz / l};
+    r.right = right;
+    s->lo = {std::min(s->lo[0], r.p[0]), std::min(s->lo[1], r.p[2])};
+    s->hi = {std::max(s->hi[0], r.p[0]), std::max(s->hi[1], r.p[2])};
+  }
+  for (size_t k = 0; k < 2; ++k) {
+    s->lo[k] -= s->width / 2;
+    s->hi[k] += s->width / 2;
+  }
+  return s;
+}
+
+std::optional<double> water_strip_at(const WaterStrip& s, double x, double z) {
+  if (x < s.lo[0] || x > s.hi[0] || z < s.lo[1] || z > s.hi[1]) return std::nullopt;
+  double best = s.width * s.width / 4 + 1e-9;
+  std::optional<double> level;
+  const size_t n = s.rows.size() - 1;
+  for (size_t i = 0; i < n; ++i) {
+    const auto &a = s.rows[i].p, &b = s.rows[i + 1].p;
+    const double ux = b[0] - a[0], uz = b[2] - a[2], uu = ux * ux + uz * uz;
+    if (uu < 1e-18) continue;
+    double t = ((x - a[0]) * ux + (z - a[2]) * uz) / uu;
+    const bool past_end = !s.closed && ((i == 0 && t < 0) || (i + 1 == n && t > 1));  // 양 끝은 곧게 자른다
+    t = std::clamp(t, 0.0, 1.0);
+    const double dx = x - a[0] - ux * t, dz = z - a[2] - uz * t, d = dx * dx + dz * dz;
+    if (d >= best) continue;
+    best = d;
+    level = past_end ? std::nullopt : std::optional<double>(a[1] + (b[1] - a[1]) * t);
+  }
+  return level;
+}
+
+double water_slope(const WaterWaves& waves) {
+  double sum = 0;
+  for (const WaterWave& w : waves.w) sum += 0.5 * w.k * w.k * w.amp * w.amp;
+  return std::sqrt(sum);
+}
+
 }  // namespace prism::gfx

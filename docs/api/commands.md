@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 310개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 313개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1180,6 +1180,43 @@ MCP 도구 `cursor_set` · 기록 안 남김
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `position` | number[] | 예 | 3개 |
+
+## curve
+
+### `curve.info` — 곡선 정보
+
+MCP 도구 `curve_info` · 읽기만
+
+곡선 노드의 조절점(월드 좌표)과 길이
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer | 예 | 곡선 노드 id, 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `closed` | boolean | 닫힌 곡선 |
+| `id` | integer | 번호 |
+| `length` | number | 길이(m) |
+| `points` | number[][] | 점 (월드 좌표) |
+
+### `curve.point` — 곡선 점
+
+MCP 도구 `curve_point`
+
+곡선 노드의 점 하나를 옮기거나(move) 그 번호 앞에 끼우거나(insert, 점 수와 같은 번호면 맨 뒤) 뺀다(remove). at은 월드 좌표 [x, y, z]. 곡선 강의 물길과 곡선을 따라 놓은 배열이 함께 바뀐다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `at` | number[] |  | 자리 (월드 좌표), 3개, 단위 length |
+| `id` | integer | 예 | 곡선 노드 id, 1~ |
+| `index` | integer | 예 | 점 번호, 0~ |
+| `op` | `"move"` \\| `"insert"` \\| `"remove"` |  | 하는 일 (옮기기, 끼우기, 빼기), 기본 "move" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `count` | integer | 점 수 |
+| `id` | integer | 번호 |
 
 ## edit
 
@@ -4366,7 +4403,7 @@ MCP 도구 `water_height` · 읽기만
 
 MCP 도구 `water_info` · 읽기만
 
-씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 판 크기(바다는 없음), 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)
+씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 크기 [폭, 길이](바다는 없음), 곡선을 따라 흐르는지, 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)
 
 인자 없음.
 
@@ -4404,6 +4441,26 @@ MCP 도구 `water_presets` · 읽기만
 | 결과 | 형식 | 설명 |
 |---|---|---|
 | `presets` | object[] | 미리 설정 |
+
+### `water.river` — 곡선 강
+
+MCP 도구 `water_river`
+
+곡선을 따라 흐르는 강. points(월드 좌표 [x, y, z], 둘 이상, 물은 첫 점에서 끝 점으로 흐른다)로 새 강 노드를 만들고 고른다. id를 주면 그 물 노드를 곡선 강으로 바꾼다: points가 없으면 지금 판의 폭·길이·흐름 쪽을 그대로 옮긴다. 점은 curve.point로, 폭은 scene.set water width로 고친다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 바꿀 물 노드 id, 1~ |
+| `name` | string |  | 이름 (새 강) |
+| `points` | number[][] |  | 점 (월드 좌표), 단위 length |
+| `width` | number |  | 폭 (m), 0.2~2000, 단위 length |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 번호 |
+| `length` | number | 가운데 선 길이 (m) |
+| `points` | integer | 점 수 |
+| `width` | number | 가로 |
 
 ## weather
 

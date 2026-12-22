@@ -302,6 +302,10 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-fx-actions { display: flex; flex-wrap: wrap; gap: var(--pr-sp-2); padding: var(--pr-sp-2) var(--pr-sp-4); }
 .pr-fx-actions > button:disabled { opacity: .45; }
 .pr-fx-target { padding: var(--pr-sp-3) var(--pr-sp-4) 0; font-weight: var(--pr-fw-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-river-points { padding: 0 var(--pr-sp-4) var(--pr-sp-3); }
+.pr-river-point { display: grid; grid-template-columns: 2em repeat(3, minmax(0, 1fr)) auto auto; gap: var(--pr-sp-2); align-items: center; margin-top: var(--pr-sp-2); }
+.pr-river-point input { min-width: 0; width: 100%; }
+.pr-river-note { padding: var(--pr-sp-3) var(--pr-sp-4); color: var(--pr-fg-3); line-height: 1.5; }
 .pr-env-seconds { display: grid; grid-template-columns: 64px 1fr; gap: var(--pr-sp-4); align-items: center; }
 
 /* AI(MCP)가 한 일: ImGui 에디터의 보라색과 같다 */

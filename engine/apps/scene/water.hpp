@@ -1,6 +1,7 @@
 // 물 그리기 (자연현상 7단계, shaders/water.wgsl, 패스 prism.render/water):
 //   바다  카메라 둘레 동심 고리 격자 (가까이 촘촘, 수평선까지). 고리 수는 품질 단계 water_rings
 //   호수·강·폭포  노드 로컬 XZ 판의 격자 (한 변 칸 수 ≤ water_rings)
+//   곡선 강  가운데 선을 따라 펼친 띠 (정점 버퍼, 강이 바뀔 때만 다시 만든다). 64줄 토막마다 화면 밖이면 그리지 않는다
 // 수면은 Gerstner 파도(gfx::water_waves)로 정점을 옮기고, 조각 셰이더가 반사(화면 반사 + 하늘 지도), 굴절(지금 장면을
 // 비틀어 읽기), 물 두께만큼 흡수·산란, 해 반짝임, 거품(파도 꼭대기·얕은 곳·흐름)을 칠한다. 장면 알파(거리)와 깊이를 쓴다.
 // 카메라가 바다 밑이면 먼저 물 밑 안개(prism.render/underwater)로 장면을 물빛으로 덮고, 수면은 밑에서 본 모습으로 그린다.
@@ -8,9 +9,13 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "city_renderer.hpp"
+#include "prism/gfx/raytrace.hpp"
 #include "prism/gfx/water.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
@@ -26,6 +31,9 @@ struct WaterBodyInput {
   // 노드 월드 변형 (camera.eye와 같은 공간): 자리와 축 (축 길이 = 노드 크기, 판은 로컬 x·z −0.5..0.5)
   std::array<double, 3> position{0, 0, 0};
   std::array<double, 3> axis_x{1, 0, 0}, axis_y{0, 1, 0}, axis_z{0, 0, 1};
+  // 곡선 강이면 띠 (판 대신). 띠 좌표 + strip_origin = 월드 자리
+  std::shared_ptr<const gfx::WaterStrip> strip;
+  std::array<double, 3> strip_origin{0, 0, 0};
 };
 
 struct WaterFrameInput {
@@ -43,11 +51,14 @@ struct WaterLook {
   int ssr_steps = 24;         // 화면 반사 걸음 (0이면 하늘 지도만)
   int rings = 192;            // 품질 단계
   bool underwater = true;     // 물 밑 안개를 쓴다
+  // 해 그림자 단계·구름 그림자·비 가림 (장면 면과 같은 값과 지도). light가 없으면 모두 끈다
+  const FrameLightBlock* light = nullptr;
+  gpu::TextureHandle shadow, clouds, rain_cover;
 };
 
 struct WaterStats {
   int bodies = 0;
-  uint64_t vertices = 0;
+  uint64_t vertices = 0;  // 그린 정점 (곡선 강은 인덱스) 수
   bool underwater = false;
 };
 
@@ -62,10 +73,34 @@ public:
   WaterStats draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, gpu::TextureHandle scene_copy,
                   gpu::TextureHandle env, uint32_t w, uint32_t h, const Camera& cam, const Mat4& view_proj,
                   const WaterFrameInput& in, const WaterLook& look);
+  // 광선 추적용 수면 (잔잔한 면, 물결은 셰이더 법선): 물 값이나 띠가 바뀔 때만 BVH를 다시 짓는다
+  void rt_instances(const WaterFrameInput& in, const Camera& cam, std::vector<gfx::RtInstance>& out);
 
 private:
-  gpu::PipelineHandle surface_, under_;
+  struct Chunk {
+    uint32_t first = 0, count = 0;     // 인덱스
+    std::array<double, 3> center{};    // 띠 좌표
+    double radius = 0;
+  };
+  struct StripMesh {
+    std::shared_ptr<const gfx::WaterStrip> strip;
+    gpu::BufferHandle vertices, indices;
+    std::vector<Chunk> chunks;
+    double spacing = 1;
+    bool used = false;
+  };
+  struct RtBody {
+    std::shared_ptr<const gfx::WaterStrip> strip;
+    std::array<float, 8> look{};
+    std::shared_ptr<const gfx::RtMesh> mesh;
+    bool used = false;
+  };
+  StripMesh* strip_mesh(gpu::Device& device, const WaterBodyInput& b);
+
+  gpu::PipelineHandle surface_, strip_, under_;
   gpu::BufferHandle uniforms_, frame_;
+  std::map<uint64_t, StripMesh> strips_;  // 노드 id마다
+  std::map<uint64_t, RtBody> rt_;
 };
 
 }  // namespace prism::scene

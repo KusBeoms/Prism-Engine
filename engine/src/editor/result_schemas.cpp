@@ -55,7 +55,7 @@ const Names& names() {
       // 입자·물·불
       {"particles_estimate", "입자 수(어림)"}, {"gpu_bytes", "GPU 메모리(바이트)"}, {"emitters", "방출기"}, {"emitting", "내뿜는 중"},
       {"rate", "1초에 내뿜는 수"}, {"lifetime", "수명(초)"}, {"max_particles", "최대 입자"}, {"estimate", "입자 수(어림)"}, {"blend", "섞는 방식"},
-      {"capacity", "자리 수"}, {"spawned", "새로 생긴 수"}, {"ocean", "바다"}, {"wind", "바람"}, {"bodies", "물 판"}, {"wave_height", "유의 파고(m)"},
+      {"capacity", "자리 수"}, {"spawned", "새로 생긴 수"}, {"ocean", "바다"}, {"wind", "바람"}, {"bodies", "물 판"}, {"wave_height", "유의 파고(m)"}, {"curved", "곡선 강"},
       {"flow_speed", "흐르는 빠르기(m/s)"}, {"underwater", "카메라가 물 밑"}, {"found", "찾음"}, {"water.info:level", "수면 높이(m)"},
       {"water.height:level", "잔잔한 수면 높이(m)"}, {"water.height:height", "물결 높이(m)"}, {"explosions", "폭발"}, {"decals", "자국"}, {"by_kind", "종류마다"},
       {"fires", "불 영역"}, {"ignited", "불붙은 칸"}, {"extinguished", "꺼진 칸"}, {"burning", "타는 칸"}, {"burnt", "탄 칸"}, {"grid", "칸 수"}, {"heat_haze", "열 아지랑이"}, {"age", "지난 시간(초)"}, {"serial", "차례"},

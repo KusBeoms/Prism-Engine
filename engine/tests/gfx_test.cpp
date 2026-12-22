@@ -668,6 +668,27 @@ TEST_CASE("raytrace: 셰이더 셋의 광선 추적 블록(rt begin … rt end)�
   CHECK(block(prism::shaders::raytrace) == pbr);
 }
 
+TEST_CASE("raytrace: 물 면은 보통 광선이 지나가고, 물을 보는 광선만 닿는다") {
+  using prism::gfx::RtTriangle;
+  std::vector<RtTriangle> tris(2);
+  tris[0].v[0] = {-10, 0, -10};  // 수면 y = 0 (앞면이 위)
+  tris[0].v[1] = {0, 0, 20};
+  tris[0].v[2] = {10, 0, -10};
+  tris[0].water = 6.0f;
+  tris[1].v[0] = {-10, -3, -10};  // 바닥 y = -3
+  tris[1].v[1] = {0, -3, 20};
+  tris[1].v[2] = {10, -3, -10};
+  prism::gfx::RtScene scene;
+  const std::vector<prism::gfx::RtInstance> inst{{prism::gfx::build_rt_mesh(tris)}};
+  scene.pack(inst);
+  const auto bottom = scene.trace({0, 5, 0}, {0, -1, 0}, 100);
+  CHECK(bottom.hit && std::fabs(bottom.t - 8) < 1e-4f && bottom.water == 0);
+  CHECK(scene.trace({0, 1, 0}, {0, -1, 0}, 2, true).hit == false);  // 그림자 광선은 물에 막히지 않는다
+  const auto surface = scene.trace({0, 5, 0}, {0, -1, 0}, 100, false, true);
+  CHECK(surface.hit && std::fabs(surface.t - 5) < 1e-4f && surface.water == 6.0f && surface.front);
+  CHECK(!scene.trace({0, -1, 0}, {0, 1, 0}, 100, false, true).front);  // 물속에서 보면 뒷면
+}
+
 TEST_CASE("raytrace: 그림 아틀라스 칸과 닿은 곳 UV (경로 추적·GI가 재질 그림을 읽는다)") {
   using prism::gfx::RtAtlas;
   RtAtlas atlas;

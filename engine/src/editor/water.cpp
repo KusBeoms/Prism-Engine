@@ -20,7 +20,8 @@ const char* water_schema() {
       "waves":{"type":"number","minimum":0,"maximum":3,"default":1,"title":"파도 높이 배율 (바람이 정한 높이에 곱한다)"},
       "choppiness":{"type":"number","minimum":0,"maximum":1,"default":0.4,"title":"파도 꼭대기 뾰족함"},
       "foam":{"type":"number","minimum":0,"maximum":1,"default":0.25,"title":"거품 (꼭대기·얕은 곳·흐름)"},
-      "flow_speed":{"type":"number","minimum":0,"maximum":12,"default":0,"title":"흐름 빠르기 (m/s, 노드 -Z 쪽)"},
+      "flow_speed":{"type":"number","minimum":0,"maximum":12,"default":0,"title":"흐름 빠르기 (m/s, 판은 노드 -Z 쪽, 곡선은 끝 점 쪽)"},
+      "width":{"type":"number","minimum":0.2,"maximum":2000,"default":8,"title":"곡선 강 폭 (m)","description":"노드에 곡선이 있을 때만 쓴다","x-unit":"length"},
       "roughness":{"type":"number","minimum":0.01,"maximum":0.3,"default":0.04,"title":"수면 거칠기"}
     }})J";
 }
@@ -57,6 +58,17 @@ Json water_json(const gfx::WaterParams& p, bool enabled, const std::string& pres
   return c;
 }
 
+std::shared_ptr<const gfx::WaterStrip> water_node_strip(const Node& node, const xf::Affine& world) {
+  const Json& w = node.components["water"];
+  if (!w.is_obj() || w.str("kind", "lake") == "ocean" || !node.components["curve"].is_obj()) return nullptr;
+  std::vector<std::array<double, 3>> pts;
+  for (const DVec3& lp : curve_points(node)) {
+    const DVec3 p = world.point(lp);
+    pts.push_back({p.x, p.y, p.z});
+  }
+  return gfx::water_strip(pts, std::clamp(w.num("width", 8), 0.2, 2000.0), node.components["curve"].flag("closed", false));
+}
+
 std::vector<WaterBody> water_bodies(const Scene& scene) {
   std::vector<WaterBody> out;
   bool ocean = false;
@@ -72,6 +84,7 @@ std::vector<WaterBody> water_bodies(const Scene& scene) {
       if (ocean) continue;
       ocean = true;
     }
+    b.strip = water_node_strip(node, b.world);
     out.push_back(std::move(b));
   }
   return out;
@@ -85,6 +98,11 @@ std::optional<WaterHit> water_at(const std::vector<WaterBody>& bodies, double x,
     double h = 0;
     double level = b.world.t.y;
     if (b.params.kind == gfx::WaterKind::Ocean) {
+      h = level + gfx::water_height(waves, x, z, t);
+    } else if (b.strip) {
+      const auto at = gfx::water_strip_at(*b.strip, x, z);
+      if (!at) continue;
+      level = *at;
       h = level + gfx::water_height(waves, x, z, t);
     } else {
       // 노드 판 안인지: 월드 점을 노드 로컬로 (판은 로컬 y = 0, x·z −0.5..0.5)

@@ -85,6 +85,23 @@ test('물 패널과 불 패널', async () => {
   await expect(on).toBeVisible();
   expect((await values(page, w, 'water')).enabled).toBe(false);
   await on.check();
+  // 판 강을 곡선 강으로: 점 칸으로 물길을 휘고, 끼우고, 뺀다
+  await water.locator('button', {hasText: '곡선 강으로 바꾸기'}).click();
+  const rows = water.locator('.pr-river-point');
+  await expect(rows).toHaveCount(3);
+  const line = async () => ((await call(page, 'curve.info', {id: w})) as {points: number[][]}).points;
+  const x = water.getByLabel('점 2 x');
+  await x.fill('6');
+  await x.press('Tab');
+  expect((await line())[1][0]).toBe(6);
+  await rows.nth(2).getByTitle('이 점 뒤에 점 끼우기').click();
+  await expect(rows).toHaveCount(4);
+  await rows.nth(3).getByTitle('이 점 빼기').click();
+  await expect(rows).toHaveCount(3);
+  const width = water.locator('[data-key="width"] input[type="number"]');
+  await width.fill('5');
+  await width.press('Enter');
+  expect(await values(page, w, 'water')).toMatchObject({kind: 'river', width: 5});
   await shot(page, 'editor-water.png');
 
   await openTab(page, '불·폭발·자국');

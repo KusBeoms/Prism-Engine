@@ -479,6 +479,28 @@ int main(int argc, char** argv) {
         if (!pti["rt"].flag("path_trace", false) || int(pti["rt"].num("path_samples", 0)) < 3)
           fail("경로 추적이 표본을 쌓지 않음");
         if (!(pt_open > pt_shaded + 25)) fail("경로 추적에서 판 그림자가 지지 않음");
+        // 수면 그림자: 바닥 위에 흐린 밝은 물을 얇게 깔면 판 그림자가 물 위에도 진다. 경로 추적에도 물이 보인다
+        {
+          const editor::Json lake = ed.run("scene.create", editor::Json::parse(
+              R"({"name":"물판","shape":"water","select":false,"components":{"transform":{"position":[0,0.05,0],"scale":[40,1,40]},
+                  "water":{"kind":"lake","color":[0.1,0.5,0.9],"clarity":0.2,"waves":0,"foam":0}}})"), "editor", &err);
+          if (!frames(4)) return 1;
+          const double w_shaded = luma_at(shade_pt), w_open = luma_at(spot_pt);
+          read("물 그림자", argc > 1 ? std::string(argv[1]) + ".water.png" : "");
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"path_tracing"})"), "editor", &err);
+          if (!frames(12)) return 1;
+          const double wp_shaded = luma_at(shade_pt), wp_open = luma_at(spot_pt);
+          read("물 경로 추적", argc > 1 ? std::string(argv[1]) + ".waterpath.png" : "");
+          const editor::Json wi = ed.run("render.info", editor::Json::object(), "editor", &err);
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
+          ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(int(lake["id"].as_num())) + "]}"), "editor", &err);
+          if (!frames(3)) return 1;
+          std::printf("물: 래스터 가린 자리 %.1f, 트인 자리 %.1f · 경로 추적 %.1f, %.1f\n", w_shaded, w_open, wp_shaded, wp_open);
+          if (!(w_open > w_shaded + 8)) fail("판 그림자가 수면에 지지 않음");
+          if (!(wp_open > wp_shaded + 8)) fail("경로 추적 수면에 판 그림자가 지지 않음");
+          if (!(std::abs(wp_open - pt_open) > 5)) fail("경로 추적에 물이 보이지 않음");
+          if (int(wi["rt"].num("instances", 0)) <= int(pti["rt"].num("instances", 0))) fail("BVH에 물이 없음");
+        }
         // 해와 달 (184): 해를 지평선 아래로 내리면 바닥이 달빛으로 어두워지고 하늘도 밤빛이 된다 (노출 고정)
         ed.run("render.settings", editor::Json::parse(R"({"auto_exposure":false})"), "editor", &err);
         if (!frames(3)) return 1;

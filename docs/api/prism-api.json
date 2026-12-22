@@ -4685,6 +4685,133 @@
       "tool": "cursor_set"
     },
     {
+      "description": "곡선 노드의 조절점(월드 좌표)과 길이",
+      "group": "curve",
+      "history": true,
+      "human_only": false,
+      "name": "curve.info",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "곡선 노드 id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "곡선 정보",
+        "type": "object",
+        "x-group": "curve",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "closed": {
+              "title": "닫힌 곡선",
+              "type": "boolean"
+            },
+            "id": {
+              "title": "번호",
+              "type": "integer"
+            },
+            "length": {
+              "title": "길이(m)",
+              "type": "number"
+            },
+            "points": {
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "title": "점 (월드 좌표)",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "points",
+            "length"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "곡선 정보",
+      "tool": "curve_info"
+    },
+    {
+      "description": "곡선 노드의 점 하나를 옮기거나(move) 그 번호 앞에 끼우거나(insert, 점 수와 같은 번호면 맨 뒤) 뺀다(remove). at은 월드 좌표 [x, y, z]. 곡선 강의 물길과 곡선을 따라 놓은 배열이 함께 바뀐다",
+      "group": "curve",
+      "history": true,
+      "human_only": false,
+      "name": "curve.point",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리 (월드 좌표)",
+            "type": "array",
+            "x-unit": "length"
+          },
+          "id": {
+            "minimum": 1,
+            "title": "곡선 노드 id",
+            "type": "integer"
+          },
+          "index": {
+            "minimum": 0,
+            "title": "점 번호",
+            "type": "integer"
+          },
+          "op": {
+            "default": "move",
+            "enum": [
+              "move",
+              "insert",
+              "remove"
+            ],
+            "title": "하는 일 (옮기기, 끼우기, 빼기)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "index"
+        ],
+        "title": "곡선 점",
+        "type": "object",
+        "x-group": "curve",
+        "x-result": {
+          "properties": {
+            "count": {
+              "description": "점 수",
+              "title": "개수",
+              "type": "integer"
+            },
+            "id": {
+              "title": "번호",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "곡선 점",
+      "tool": "curve_point"
+    },
+    {
       "description": "낙서·얼룩·도로 표시(데칼)를 표면에 놓는다. origin·direction 광선이 처음 맞은 메시나 땅, 또는 position·normal 자리. 데칼의 위(+y)를 면의 법선에, 그림 위쪽을 광선이 가는 쪽에 맞춘다",
       "group": "material",
       "history": true,
@@ -20123,7 +20250,7 @@
       "tool": "water_height"
     },
     {
-      "description": "씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 판 크기(바다는 없음), 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)",
+      "description": "씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 크기 [폭, 길이](바다는 없음), 곡선을 따라 흐르는지, 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)",
       "group": "water",
       "history": true,
       "human_only": false,
@@ -20142,6 +20269,11 @@
             "bodies": {
               "items": {
                 "properties": {
+                  "curved": {
+                    "description": "곡선을 따라 흐르는 강",
+                    "title": "곡선 강",
+                    "type": "boolean"
+                  },
                   "flow_speed": {
                     "title": "흐르는 빠르기(m/s)",
                     "type": "number"
@@ -20338,6 +20470,81 @@
       },
       "title": "물 미리 설정 목록",
       "tool": "water_presets"
+    },
+    {
+      "description": "곡선을 따라 흐르는 강. points(월드 좌표 [x, y, z], 둘 이상, 물은 첫 점에서 끝 점으로 흐른다)로 새 강 노드를 만들고 고른다. id를 주면 그 물 노드를 곡선 강으로 바꾼다: points가 없으면 지금 판의 폭·길이·흐름 쪽을 그대로 옮긴다. 점은 curve.point로, 폭은 scene.set water width로 고친다",
+      "group": "water",
+      "history": true,
+      "human_only": false,
+      "name": "water.river",
+      "plugin": "prism.water",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "바꿀 물 노드 id",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "이름 (새 강)",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "maxItems": 10000,
+            "minItems": 2,
+            "title": "점 (월드 좌표)",
+            "type": "array",
+            "x-unit": "length"
+          },
+          "width": {
+            "maximum": 2000,
+            "minimum": 0.2,
+            "title": "폭 (m)",
+            "type": "number",
+            "x-unit": "length"
+          }
+        },
+        "title": "곡선 강",
+        "type": "object",
+        "x-group": "water",
+        "x-result": {
+          "properties": {
+            "id": {
+              "title": "번호",
+              "type": "integer"
+            },
+            "length": {
+              "description": "가운데 선 길이 (m)",
+              "title": "길이",
+              "type": "number"
+            },
+            "points": {
+              "description": "점 수",
+              "title": "점",
+              "type": "integer"
+            },
+            "width": {
+              "title": "가로",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "곡선 강",
+      "tool": "water_river"
     },
     {
       "description": "날씨를 읽는다: 설정한 값(state), 지금 값(current: 바뀌는 중이면 섞는 중, 쌓인 젖음·웅덩이·눈), 카메라 자리의 값(at_view: 날씨 구역을 섞은 값), 바뀌는 진행, 날씨 구역 목록",

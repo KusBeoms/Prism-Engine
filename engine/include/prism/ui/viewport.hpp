@@ -148,6 +148,7 @@ public:
   std::optional<ImVec2> collider_handle_screen(int handle) const;
   // 고른 소리 하나의 거리 손잡이 (1 가까운 거리, 2 먼 거리)의 화면 자리; 없으면 비어 있다
   std::optional<ImVec2> sound_handle_screen(int handle) const;
+  std::optional<ImVec2> curve_point_screen(int index) const;  // 고른 곡선의 점이 화면 어디에 있나
   // 차로 노드·연결 가운데의 화면 자리 (차로 고치기, viewport_nav.cpp); 없으면 비어 있다
   std::optional<ImVec2> lane_node_screen(int node) const;
   std::optional<ImVec2> lane_edge_screen(int edge) const;
@@ -159,7 +160,7 @@ private:
     xf::Affine parent;  // 부모 월드 변형
     xf::Trs trs;        // 처음 지역 값
   };
-  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider, Bone, Sound, Lane };
+  enum class Drag { None, Pending, Orbit, Pan, Zoom, Look, Pan2, Marquee, Gizmo, Surface, Light, Collider, Bone, Sound, Lane, Curve };
   enum Handle { kNone = 0, kAxisX, kAxisY, kAxisZ, kPlaneX, kPlaneY, kPlaneZ, kCenter, kViewRing };
 
   void register_commands();
@@ -251,6 +252,16 @@ private:
   void sound_drag(ImVec2 m);
   void sound_end(bool cancel);
   void sound_draw(ImDrawList* dl);
+  // 곡선 점 끌기 (viewport_curve.cpp): 고른 곡선 노드의 점을 수평으로, Shift면 위아래로 (curve.point)
+  NodeId curve_selected() const;
+  std::vector<DVec3> curve_control_points(NodeId id) const;  // 월드 자리
+  int curve_hit(ImVec2 m) const;                             // 점 번호, 없으면 -1
+  void curve_begin(int index);
+  void curve_drag(ImVec2 m, bool vertical);
+  void curve_end(bool cancel);
+  void curve_draw(ImDrawList* dl);
+  NodeId curve_node_ = 0;
+  int curve_point_ = -1, curve_hover_ = -1;
   NodeId sound_node_ = 0;
   bool lane_edit_on() const;
   void lane_hit(ImVec2 m);

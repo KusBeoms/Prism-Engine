@@ -767,9 +767,12 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
     var through = vec3<f32>(1.0);
     var acc = vec3<f32>(0.0);
     var got = false;
+    var through_water = true;
     for (var b = 0u; b < 16u; b = b + 1u) {
       if (b >= bounces) { break; }
+      rt_see_water = through_water;
       let h = rt_trace(ro, rd, frame.rt0.y, false);
+      rt_see_water = false;
       if (!h.hit) {
         if (b > 0u) {  // 거울 속에서 하늘로 나갔다 (첫 광선이 못 닿으면 앞에서 구한 환경 반사를 그대로 둔다)
           acc += through * env_radiance(rd, 0.0) * env_k;
@@ -778,6 +781,16 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
         break;
       }
       let hp = ro + rd * h.t;
+      if (h.water > 0.0) {
+        if (!h.front) {  // 물속 면의 반사가 수면 밑에 닿았다: 그대로 지나간다
+          through_water = false;
+          ro = hp - h.n * rt_bias(hp);
+          continue;
+        }
+        acc += through * rt_shade_water(hp, rd, h, l, sun, env_k);
+        got = true;
+        break;
+      }
       var hirr = max(sh_irradiance(h.n), vec3<f32>(0.0)) * env_k;
       let pg = probe_irradiance(hp, h.n);
       if (pg.w > 0.5) { hirr = pg.rgb; }
@@ -802,8 +815,9 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
 }
 
 // 광선이 오려 내기 재질(잎)의 빈 곳을 지나가는지: 이 셰이더엔 광선 그림 아틀라스가 없어 늘 닿음으로 본다
+// (물 면만은 보려는 광선이 아니면 지나간다)
 fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
-  return true;
+  return rt_see_water || (bitcast<u32>(rt_tris[ti * 4u + 3u].w) & RT_WATER_BIT) == 0u;
 }
 
 // ── rt begin: 레이트레이싱 (C6). pbr.wgsl·material.wgsl·raytrace.wgsl에 똑같이 들어 있다 (시험이 같은지 본다) ──
@@ -812,6 +826,10 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
 @group(0) @binding(9) var<storage, read> rt_nodes: array<vec4<f32>>;
 @group(0) @binding(10) var<storage, read> rt_tris: array<vec4<f32>>;
 @group(0) @binding(11) var<storage, read> rt_top: array<vec4<f32>>;
+
+// 물 면을 볼지: 보통 광선(그림자·가림·GI)은 물을 지나가고, 반사와 경로 추적 광선만 켜고 쏜다 (rt_alpha_ok가 본다)
+var<private> rt_see_water: bool = false;
+const RT_WATER_BIT: u32 = 0x1000000u;
 
 struct RtHit {
   hit: bool,
@@ -822,6 +840,9 @@ struct RtHit {
   metal: f32,
   uv: vec2<f32>,      // 닿은 곳의 그림 좌표 (재질 되풀이 곱함)
   tile: u32,          // 광선 그림 아틀라스 칸 (0xffff 없음)
+  water: f32,         // 물 면이면 보이는 깊이(m), 아니면 0. albedo는 깊은 물 색
+  slope: f32,         // 물 면: 물결 기울기 (0..1)
+  front: bool,        // 앞면(물은 위쪽)에 닿았다
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -851,6 +872,9 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.metal = 0.0;
   h.uv = vec2<f32>(0.0);
   h.tile = 0xffffu;
+  h.water = 0.0;
+  h.slope = 0.0;
+  h.front = true;
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -948,13 +972,18 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let r1 = rt_top[best_inst + 1u].xyz;
     let r2 = rt_top[best_inst + 2u].xyz;
     var n = normalize(r0 * no.x + r1 * no.y + r2 * no.z);
-    if (dot(n, d) > 0.0) { n = -n; }
+    h.front = dot(n, d) <= 0.0;
+    if (!h.front) { n = -n; }
     h.n = n;
     h.albedo = unpack4x8unorm(bitcast<u32>(v0.w)).rgb;
     let m = unpack4x8unorm(bitcast<u32>(e1.w));
     h.metal = m.x;
     h.rough = m.y;
     h.tile = bitcast<u32>(tx.w) & 0xffffu;
+    if ((bitcast<u32>(tx.w) & RT_WATER_BIT) != 0u) {
+      h.water = e2.w;
+      h.slope = m.z;
+    }
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
       h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
@@ -1012,5 +1041,33 @@ fn rt_shade_hit(p: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, irr: vec3<
   }
   let diffuse = h.albedo * (1.0 - h.metal);
   return diffuse / 3.14159265359 * (direct + irr);
+}
+
+// 물이 1 m에 빛을 줄이는 정도 (water.wgsl sigma_of와 같다)
+fn rt_water_sigma(color: vec3<f32>, clarity: f32) -> vec3<f32> {
+  let base = 3.0 / max(clarity, 0.2);
+  let lum = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return base * (vec3<f32>(1.25) - color) / max(1.25 - lum, 0.05);
+}
+
+// 물 안에서 흩어져 나오는 빛 (water.wgsl scatter_light와 같다, open은 닿는 해빛 비율)
+fn rt_water_scatter(color: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, sky: vec3<f32>, open: f32) -> vec3<f32> {
+  return color * (sky + sun * max(l.y, 0.0) * 0.5 * open) / 3.14159265359;
+}
+
+// 반사 광선이 본 수면: 하늘 반사 + 물 밑(광선 하나 더) × 흡수 + 산란. env_k는 하늘 환경광 세기
+fn rt_shade_water(p: vec3<f32>, d: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>) -> vec3<f32> {
+  rt_see_water = false;
+  let sky = max(sh_irradiance(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(0.0)) * env_k;
+  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0)));
+  let dd = refract(d, h.n, 1.0 / 1.33);
+  let b = rt_trace(p - h.n * rt_bias(p), dd, h.water * 2.0, false);
+  if (b.hit) {
+    let tr = exp(-rt_water_sigma(h.albedo, h.water) * b.t);
+    let q = p + dd * b.t;
+    body = mix(body, rt_shade_hit(q, b, l, sun, max(sh_irradiance(b.n), vec3<f32>(0.0)) * env_k), tr);
+  }
+  let f = 0.02 + 0.98 * pow(1.0 - clamp(dot(h.n, -d), 0.0, 1.0), 5.0);
+  return mix(body, env_radiance(reflect(d, h.n), 0.1) * env_k, f);
 }
 // ── rt end ──

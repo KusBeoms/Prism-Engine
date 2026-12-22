@@ -1207,6 +1207,28 @@ TEST_CASE("3D 뷰 소리 범위 (343): 고른 소리의 원 손잡이를 끌면 
   f.run("play.stop", R"({"keep":"none"})");
 }
 
+TEST_CASE("3D 뷰 곡선 점: 고른 강의 점을 끌면 물길이 바뀌고, 한 번 되돌리면 돌아온다") {
+  Fixture f;
+  const NodeId s = NodeId(f.run("water.river", R"({"points":[[-3,1,0],[0,1,0],[3,1,0]],"width":1})")["id"].as_num());
+  f.run("selection.clear");
+  f.frame();
+  CHECK(!f.vp->curve_point_screen(1).has_value());  // 고르지 않으면 손잡이가 없다
+  f.select(s);
+  f.frame();
+  f.idle(3);
+  const auto p = f.vp->curve_point_screen(2);
+  CHECK(p.has_value());
+  if (!p) return;
+  auto point = [&](int i) { return f.run("curve.info", "{\"id\":" + std::to_string(s) + "}")["points"][size_t(i)]; };
+  f.drag(p->x, p->y, p->x + 40, p->y + 25);
+  const Json moved = point(2);
+  CHECK(std::hypot(moved[0].as_num() - 3, moved[2].as_num()) > 0.2);
+  CHECK(std::abs(moved[1].as_num() - 1) < 1e-9);  // 높이는 그대로
+  CHECK(std::abs(point(1)[0].as_num()) < 1e-9);   // 다른 점은 그대로
+  CHECK(f.ed.undo());
+  CHECK(std::abs(point(2)[0].as_num() - 3) < 1e-9);
+}
+
 TEST_CASE("3D 뷰 차로 고치기 (302): 연결을 누르면 꺼지고, 노드에서 노드로 끌면 새 연결, 되돌리면 돌아온다") {
   Fixture f;
   f.run("city.new", R"({"from":"empty","size":200})");

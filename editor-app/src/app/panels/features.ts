@@ -73,7 +73,7 @@ export const FEATURES: FeatureDef[] = [
   {id: 'f-plugin', title: '플러그인', prefixes: ['plugin.'], status: ['plugin.list']},
   {id: 'f-layer', title: '레이어', prefixes: ['layer.'], status: ['layer.list']},
   {id: 'f-mcp', title: 'MCP', prefixes: ['mcp.'], status: ['mcp.status', 'mcp.activity'], refresh: ['nodes', 'history', 'log'], extra: mcpPendingBox},
-  {id: 'f-edit', title: '편집 도구', prefixes: ['transform.', 'align.', 'array.', 'layout.', 'mesh.', 'prefab.', 'selection.', 'cursor.', 'measure.', 'decal.', 'node.'],
+  {id: 'f-edit', title: '편집 도구', prefixes: ['transform.', 'align.', 'array.', 'curve.', 'layout.', 'mesh.', 'prefab.', 'selection.', 'cursor.', 'measure.', 'decal.', 'node.'],
     status: ['selection.get', 'cursor.get']},
   {id: 'f-scenes', title: '씬 목록', prefixes: ['scene.list', 'scene.new', 'scene.open', 'scene.clone', 'scene.remove'], status: ['scene.list']},
   {id: 'f-settings', title: '설정·단축키·복구', prefixes: ['settings.', 'keymap.', 'help.', 'file.status', 'file.autosave', 'file.recover', 'log.clear'],
