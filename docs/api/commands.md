@@ -461,7 +461,7 @@ MCP 도구 `prefab_unpack`
 
 MCP 도구 `audio_ambience_info` · 읽기만
 
-지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 설정
+지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 아직 들리지 않은 천둥 수, 들리는 물·불(종류·자리·거리·크기·벽 너머 남는 몫), 설정
 
 인자 없음.
 
@@ -475,7 +475,9 @@ MCP 도구 `audio_ambience_info` · 읽기만
 | `sky` | number | 하늘이 트인 정도 |
 | `snow` | number | 눈 |
 | `source` | `"weather"` \\| `"manual"` | 출처 |
+| `sources` | object[] | 물·불 소리 |
 | `thunder` | number | 1분 천둥 수 |
+| `thunder_coming` | integer | 오는 천둥 |
 | `wet` | number | 땅 젖음 |
 | `wind` | number | 바람 |
 
@@ -483,16 +485,19 @@ MCP 도구 `audio_ambience_info` · 읽기만
 
 MCP 도구 `audio_ambience_set`
 
-비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다
+비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기, water_gain·fire_gain·explosion_gain은 물 판·불 영역·폭발 자리에서 나는 소리 크기(0이면 끔, gain도 곱한다). 날씨를 따르면 천둥은 화면 번개마다 그쪽에서 거리만큼 늦게 난다. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
+| `explosion_gain` | number |  | 폭발 소리 크기, 0~4, 기본 1 |
+| `fire_gain` | number |  | 불 소리 크기, 0~4, 기본 1 |
 | `follow_weather` | boolean |  | 날씨 따르기, 기본 true |
 | `gain` | number |  | 바탕 소리 크기, 0~4, 기본 1 |
 | `gust` | number |  | 돌풍 (0..1), 0~1, 기본 0.3 |
 | `rain` | number |  | 비 (0..1), 0~1, 기본 0 |
 | `snow` | number |  | 눈 (0..1), 0~1, 기본 0 |
 | `thunder` | number |  | 천둥 (1분 번개 수), 0~60, 기본 0 |
+| `water_gain` | number |  | 물 소리 크기, 0~4, 기본 1 |
 | `wet` | number |  | 땅 젖음 (0..1), 0~1, 기본 0 |
 | `wind` | number |  | 바람 (m/s), 0~60, 기본 0 |
 

@@ -118,6 +118,11 @@ test('소리 패널: 바탕 소리와 잔향', async () => {
   await p.locator('[data-key="reverb"] input').setChecked(false);
   await expect(p.locator('[data-key="reverb_gain"]')).toHaveClass(/locked/);
   await expect(p.locator('[data-key="ground"] option').nth(1)).toHaveText('콘크리트');
+  // 물을 놓으면 가까이에서 들리는 것에 나오고, 물 소리 크기는 날씨를 따르는 동안에도 바꾼다
+  await call(page, 'water.river', {points: [[-20, 0, 5], [20, 0, 5]], name: '개울'});
+  await expect(p.locator('.pr-audio-nature')).toContainText('개울 (강)');
+  await drag(page, p.locator('[data-key="water_gain"] input[type="range"]'), 0.5, 0);
+  await expect(p.locator('.pr-audio-nature')).not.toContainText('개울');
   // 전체 크기는 기록에 남지 않는다
   const at = await position(page);
   await drag(page, p.locator('[data-command="audio.set"] input[type="range"]'), 0.25, 0.5);

@@ -3,6 +3,7 @@
 //  - audio.play·audio.stop: 에디터 안에서 듣기 (기록에 남지 않는다). 플레이를 시작하면 autoplay 소리가 저절로 돈다.
 //  - audio.info: 소리 노드마다 재생 중인지, 지금 듣는 자리에서 크기·좌우·거리. audio.clip.check: 파일을 읽어 본다.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <cmath>
@@ -13,6 +14,7 @@
 #include "editor_impl.hpp"
 #include "prism/editor/acoustics.hpp"
 #include "prism/editor/audio.hpp"
+#include "prism/editor/fx.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
 #include "prism/editor/physics.hpp"
@@ -56,6 +58,7 @@ struct AmbienceSettings {
   bool follow_weather = true;
   audio::WeatherSound manual;
   float gain = 1;
+  float water = 1, fire = 1, explosion = 1;
 };
 static AmbienceSettings ambience_settings_of(const Json& audio_json) {
   AmbienceSettings s;
@@ -69,6 +72,9 @@ static AmbienceSettings ambience_settings_of(const Json& audio_json) {
   s.manual.thunder = float(std::clamp(j.num("thunder", 0), 0.0, 60.0));
   s.manual.wet = float(std::clamp(j.num("wet", 0), 0.0, 1.0));
   s.gain = float(std::clamp(j.num("gain", 1), 0.0, 4.0));
+  s.water = float(std::clamp(j.num("water_gain", 1), 0.0, 4.0));
+  s.fire = float(std::clamp(j.num("fire_gain", 1), 0.0, 4.0));
+  s.explosion = float(std::clamp(j.num("explosion_gain", 1), 0.0, 4.0));
   return s;
 }
 
@@ -88,6 +94,9 @@ void Editor::audio_tick() {
     amb_manual_ = as.manual;
     amb_follow_ = as.follow_weather;
     amb_gain_ = as.gain;
+    amb_water_gain_ = as.water;
+    amb_fire_gain_ = as.fire;
+    amb_explosion_gain_ = as.explosion;
     const std::string ground = contact_settings_of(au).ground;
     amb_hardness_ = float(acoustics::preset_values(ground).hardness);
     amb_water_ = ground == "water";
@@ -101,7 +110,10 @@ void Editor::audio_tick() {
   // 비·바람 바탕 소리: 날씨(있으면)나 손으로 준 값, 하늘이 열린 몫·지붕은 공간 살피기에서
   const audio::Environment env = audio_->environment();
   audio::Ambience a;
-  a.w = amb_follow_ && weather_sound_set_ ? weather_sound_ : amb_manual_;
+  const bool by_weather = amb_follow_ && weather_sound_set_;
+  a.w = by_weather ? weather_sound_ : amb_manual_;
+  // 날씨 번개를 따를 때는 environment_tick이 화면 번개마다 천둥을 넣는다
+  a.random_thunder = !(by_weather && env_synced_.weather);
   a.gain = amb_gain_;
   a.sky = env.sky;
   a.roof = env.roof;
@@ -135,9 +147,175 @@ void Editor::audio_space_tick(bool force) {
   space_probed_eye_ = view_eye;
   const audio::SpaceSettings ss = audio_->space_settings();
   audio_->set_environment(space_->probe(view_eye));
+  nature_tick();
   if (!ss.occlusion) return;
   for (const audio::VoiceInfo& v : audio_->voices())
     if (scene().get(v.id)) audio_->set_occlusion(v.id, space_->occlusion(node_world(scene(), v.id).t, view_eye));
+}
+
+namespace {
+
+struct Nearest {
+  DVec3 p{0, 0, 0};
+  double size = 1;   // 넓이의 제곱근 (m)
+  double width = 1;  // 흐름에 가로인 폭 (m)
+};
+
+// 물 판·띠에서 eye에 가장 가까운 자리. 폭포는 떨어지는 발치만 본다
+Nearest nearest_water(const WaterBody& w, const DVec3& eye) {
+  Nearest n;
+  const bool fall = w.params.kind == gfx::WaterKind::Waterfall;
+  if (w.strip) {
+    const std::vector<gfx::WaterStripRow>& rows = w.strip->rows;
+    n.width = w.strip->width;
+    n.size = std::sqrt(std::max(1e-6, w.strip->width * w.strip->length));
+    double best = 1e300;
+    for (size_t i = fall ? rows.size() - 1 : 0; i < rows.size(); ++i) {
+      const gfx::WaterStripRow& r = rows[i];
+      const double side = std::clamp((eye.x - r.p[0]) * r.right[0] + (eye.z - r.p[2]) * r.right[1], -n.width / 2, n.width / 2);
+      const DVec3 p{r.p[0] + r.right[0] * side, r.p[1], r.p[2] + r.right[1] * side};
+      if (const double d = xf::length(p - eye); d < best) best = d, n.p = p;
+    }
+    return n;
+  }
+  const double sx = xf::length(w.world.vector({1, 0, 0})), sz = xf::length(w.world.vector({0, 0, 1}));
+  n.width = sx;
+  n.size = std::sqrt(std::max(1e-6, sx * sz));
+  if (sx < 1e-6 || sz < 1e-6) {
+    n.p = w.world.t;
+    return n;
+  }
+  // 판의 두 축은 서로 수직이다 (늘린 크기만 다르다)
+  const DVec3 d = eye - w.world.t, ax = w.world.vector({1, 0, 0}), az = w.world.vector({0, 0, 1});
+  const double u = std::clamp(xf::dot(d, ax) / (sx * sx), -0.5, 0.5);
+  double v = std::clamp(xf::dot(d, az) / (sz * sz), -0.5, 0.5);
+  if (fall) v = az.y > 0 ? -0.5 : 0.5;  // 낮은 쪽 끝
+  n.p = w.world.t + ax * u + az * v;
+  return n;
+}
+
+}  // namespace
+
+// 듣는 자리에서 들리는 물·불을 골라 섞기 엔진에 넣는다 (공간 살피기와 같은 때, 초당 10번쯤)
+void Editor::nature_tick() {
+  if (nature_scene_ != active_scene() || nature_rev_ != scene().revision()) {
+    nature_scene_ = active_scene();
+    nature_rev_ = scene().revision();
+    nature_water_ = water_bodies(scene());
+  }
+  std::array<audio::NatureSource, audio::kMaxNature> best;
+  int count = 0;
+  const DVec3 eye = view_eye;
+  auto offer = [&](const audio::NatureSource& s) {
+    const double g = s.gain(xf::length(s.pos - eye));
+    if (g < 0.002) return;
+    if (count < audio::kMaxNature) {
+      best[size_t(count++)] = s;
+      return;
+    }
+    size_t low = 0;
+    for (size_t i = 1; i < best.size(); ++i)
+      if (best[i].gain(xf::length(best[i].pos - eye)) < best[low].gain(xf::length(best[low].pos - eye))) low = i;
+    if (best[low].gain(xf::length(best[low].pos - eye)) < g) best[low] = s;
+  };
+  if (const float gain = amb_gain_ * amb_water_gain_; gain > 0 && !nature_water_.empty()) {
+    const gfx::WeatherState wx = env_synced_.weather ? weather_at(eye) : gfx::WeatherState{};
+    for (const WaterBody& w : nature_water_) {
+      audio::NatureSource s;
+      s.id = w.id;
+      const double flow = std::max(0.0, w.params.flow_speed);
+      if (w.params.kind == gfx::WaterKind::Ocean || w.params.kind == gfx::WaterKind::Lake) {
+        const bool sea = w.params.kind == gfx::WaterKind::Ocean;
+        const double hs = gfx::water_waves(w.params, wx.wind_speed, wx.wind_direction, env_synced_.seed).significant_height;
+        s.kind = sea ? audio::NatureKind::Waves : audio::NatureKind::Lake;
+        s.speed = float(hs);
+        s.level = float(sea ? std::min(0.8, 0.05 + 0.22 * hs) : std::min(0.15, 0.02 + 0.25 * hs));
+        s.ref = sea ? 14.0f : 3.0f;
+        if (sea) {
+          // 파도는 물가에서 부서진다: 듣는 자리 둘레에서 땅이 수면 아래로 내려가는 가장 가까운 곳.
+          // 물 위에 있거나 땅 높이를 모르면 바로 아래 수면
+          const double level = w.world.t.y;
+          s.pos = {eye.x, level, eye.z};
+          auto land = [&](double x, double z) {
+            const double h = ground_height ? ground_height(x, z, 1e9) : std::nan("");
+            return std::isfinite(h) && h > level;
+          };
+          if (land(eye.x, eye.z)) {
+            constexpr std::array<double, 7> kRing{5, 12, 25, 50, 100, 200, 400};
+            bool found = false;
+            for (size_t r = 0; r < kRing.size() && !found; ++r)
+              for (int k = 0; k < 16 && !found; ++k) {
+                const double a = k * 3.14159265358979 / 8;
+                const double x = eye.x + std::sin(a) * kRing[r], z = eye.z + std::cos(a) * kRing[r];
+                if (!land(x, z)) s.pos = {x, level, z}, found = true;
+              }
+            if (!found) continue;  // 물가가 멀다
+          }
+        } else {
+          s.pos = nearest_water(w, eye).p;
+        }
+      } else {
+        if (flow <= 0.01) continue;  // 고인 물은 소리가 없다
+        const Nearest n = nearest_water(w, eye);
+        const bool fall = w.params.kind == gfx::WaterKind::Waterfall;
+        s.kind = fall ? audio::NatureKind::Waterfall : audio::NatureKind::River;
+        s.pos = n.p;
+        s.speed = float(flow);
+        s.size = float(fall ? n.size : n.width);
+        s.level = float(fall ? std::min(0.9, (0.2 + 0.04 * n.size) * std::min(1.5, 0.5 + flow / 6))
+                             : std::min(0.6, 0.18 * std::pow(flow, 0.9) * std::pow(n.width / 8, 0.25)));
+        s.ref = float(fall ? 5 + 0.3 * n.size : 2.5 + 0.3 * n.width);
+      }
+      s.pos.y += 0.2;  // 수면 바로 위 (물가 땅에 묻히지 않게)
+      s.level *= gain;
+      offer(s);
+    }
+  }
+  if (const float gain = amb_gain_ * amb_fire_gain_; gain > 0 && !fx.fires.empty()) {
+    for (const FireArea& a : fire_areas(scene())) {
+      const auto it = fx.fires.find(a.id);
+      if (it == fx.fires.end()) continue;
+      const gfx::FireGrid& g = it->second.grid;
+      const auto [nx, nz] = fire_grid_size(a);
+      if (g.nx() != nx || g.nz() != nz || g.count(gfx::FireGrid::kBurning) == 0) continue;
+      // 가까운 칸일수록 무겁게 본 가운데
+      const DVec3 o = fire_cell_center(a, 0, 0), dx = a.world.vector({1.0 / nx, 0, 0}), dz = a.world.vector({0, 0, 1.0 / nz});
+      DVec3 sum{0, 0, 0};
+      double weight = 0;
+      int cells = 0;
+      for (int z = 0; z < nz; ++z)
+        for (int x = 0; x < nx; ++x) {
+          if (g.state(x, z) != gfx::FireGrid::kBurning) continue;
+          const DVec3 p = o + dx * double(x) + dz * double(z), d = p - eye;
+          const double w = 1 / (1 + xf::dot(d, d));
+          sum = sum + p * w;
+          weight += w;
+          ++cells;
+        }
+      audio::NatureSource s;
+      s.kind = audio::NatureKind::Fire;
+      s.id = a.id;
+      s.pos = sum * (1 / weight) + DVec3{0, 0.5, 0};
+      s.size = float(cells * a.cell_size * a.cell_size);
+      s.level = float(std::min(0.8, 0.12 * std::pow(double(s.size), 0.35))) * gain;
+      s.ref = float(2.5 + 0.35 * std::sqrt(double(s.size)));
+      offer(s);
+    }
+  }
+  if (audio_->space_settings().occlusion)
+    for (int i = 0; i < count; ++i) best[size_t(i)].occlusion = space_->occlusion(best[size_t(i)].pos, eye);
+  audio_->set_nature(best.data(), count);
+}
+
+void Editor::sound_explosion(DVec3 at, double size) {
+  audio_tick();  // 설정과 듣는 자리를 맞춘다
+  audio::Blast b;
+  b.kind = audio::BlastKind::Explosion;
+  b.pos = at;
+  b.size = float(size);
+  b.gain = amb_gain_ * amb_explosion_gain_;
+  if (audio_->space_settings().occlusion) b.occlusion = space_->occlusion(at + DVec3{0, 0.5, 0}, view_eye);
+  audio_->blast(b);
 }
 
 namespace {
@@ -323,6 +501,26 @@ static Json ambience_json(Editor& E) {
   for (float x : a.roof) roof.push(r3(double(x)));
   r.set("roof", std::move(roof));
   r.set("hardness", r3(a.hardness));
+  r.set("thunder_coming", double(E.audio().pending_blasts(audio::BlastKind::Thunder)));
+  Json sources = Json::array();
+  for (const audio::NatureSource& n : E.audio().nature()) {
+    const double d = xf::length(n.pos - E.audio().listener().pos);
+    Json j = Json::object();
+    j.set("id", double(n.id));
+    const Node* node = E.scene().get(n.id);
+    j.set("name", node ? node->name : std::string());
+    j.set("kind", audio::nature_kind_name(n.kind));
+    Json p = Json::array();
+    for (double x : {n.pos.x, n.pos.y, n.pos.z}) p.push(r3(x));
+    j.set("position", std::move(p));
+    j.set("distance", r3(d));
+    j.set("gain", r3(n.gain(d)));
+    Json o = Json::array();
+    for (float x : n.occlusion) o.push(r3(double(x)));
+    j.set("occlusion", std::move(o));
+    sources.push(std::move(j));
+  }
+  r.set("sources", std::move(sources));
   Json st = Json::object();
   st.set("follow_weather", s.follow_weather);
   st.set("rain", r3(s.manual.rain));
@@ -332,6 +530,9 @@ static Json ambience_json(Editor& E) {
   st.set("thunder", r3(s.manual.thunder));
   st.set("wet", r3(s.manual.wet));
   st.set("gain", r3(s.gain));
+  st.set("water_gain", r3(s.water));
+  st.set("fire_gain", r3(s.fire));
+  st.set("explosion_gain", r3(s.explosion));
   r.set("settings", std::move(st));
   return r;
 }
@@ -713,7 +914,9 @@ void Editor::Impl::register_audio_commands() {
   // ---------------- 비·바람 바탕 소리 (4단계) ----------------
   def("audio.ambience.set",
       "비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 "
-      "손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. "
+      "손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기, "
+      "water_gain·fire_gain·explosion_gain은 물 판·불 영역·폭발 자리에서 나는 소리 크기(0이면 끔, gain도 곱한다). 날씨를 따르면 천둥은 화면 번개마다 "
+      "그쪽에서 거리만큼 늦게 난다. "
       "지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다",
       R"J({"type":"object","title":"비·바람 소리 설정","x-group":"audio","x-merge":true,"x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
           "follow_weather":{"type":"boolean","default":true,"title":"날씨 따르기"},
@@ -723,7 +926,10 @@ void Editor::Impl::register_audio_commands() {
           "gust":{"type":"number","minimum":0,"maximum":1,"default":0.3,"title":"돌풍 (0..1)"},
           "thunder":{"type":"number","minimum":0,"maximum":60,"default":0,"title":"천둥 (1분 번개 수)"},
           "wet":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"땅 젖음 (0..1)"},
-          "gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"바탕 소리 크기"}}})J",
+          "gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"바탕 소리 크기"},
+          "water_gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"물 소리 크기"},
+          "fire_gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"불 소리 크기"},
+          "explosion_gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"폭발 소리 크기"}}})J",
       [&E](const Json& a) -> Out {
         Json au = E.scene().audio().is_obj() ? E.scene().audio() : Json::object();
         Json c = au["ambience"].is_obj() ? au["ambience"] : Json::object();
@@ -737,13 +943,18 @@ void Editor::Impl::register_audio_commands() {
       kPlugin);
   def("audio.ambience.info",
       "지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), "
-      "지붕 너머 남는 몫(세 대역), 땅 단단함, 설정",
+      "지붕 너머 남는 몫(세 대역), 땅 단단함, 아직 들리지 않은 천둥 수, 들리는 물·불(종류·자리·거리·크기·벽 너머 남는 몫), 설정",
       R"J({"type":"object","title":"지금 바탕 소리","x-readonly":true,"x-group":"audio","additionalProperties":false,"properties":{},
           "x-result":{"type":"object","properties":{"source":{"type":"string","enum":["weather","manual"]},"rain":{"type":"number"},"snow":{"type":"number"},
             "wind":{"type":"number"},"gust":{"type":"number"},"thunder":{"type":"number"},"wet":{"type":"number"},"sky":{"type":"number"},
-            "roof":{"type":"array","items":{"type":"number"}},"hardness":{"type":"number"},"settings":{"type":"object"}}}})J",
+            "roof":{"type":"array","items":{"type":"number"}},"hardness":{"type":"number"},"thunder_coming":{"type":"integer","title":"오는 천둥"},
+            "sources":{"type":"array","title":"물·불 소리","items":{"type":"object","properties":{"id":{"type":"integer","title":"노드"},"name":{"type":"string"},
+              "kind":{"type":"string","enum":["waves","lake","river","waterfall","fire"]},"position":{"type":"array","items":{"type":"number"}},
+              "distance":{"type":"number"},"gain":{"type":"number"},"occlusion":{"type":"array","title":"벽 너머 남는 몫","items":{"type":"number"}}}}},
+            "settings":{"type":"object"}}}})J",
       [&E](const Json&) -> Out {
         E.audio_tick();
+        E.nature_tick();
         return ok(ambience_json(E));
       },
       kPlugin);

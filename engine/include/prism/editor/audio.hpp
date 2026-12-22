@@ -158,6 +158,33 @@ struct Ambience {
   Bands3 roof{1, 1, 1};       // 지붕 너머 남는 몫
   float hardness = 0.5f;      // 땅 재질 단단함 (빗방울 소리 밝기)
   bool water = false;         // 땅이 물이면 빗방울이 거품 소리
+  bool random_thunder = true; // w.thunder로 무작위 천둥을 친다 (날씨 번개를 따를 때는 끄고 blast로 하나씩 넣는다)
+};
+
+// ---- 자리가 있는 자연 소리: 물·불 (이어지는 소리)과 천둥·폭발 (한 번) ----
+// 모두 녹음 없이 만든다. 본 스레드가 초당 몇 번 듣는 자리에서 가까운 것을 골라 넣고 오디오 스레드가 만든다
+enum class NatureKind : uint8_t { Waves, Lake, River, Waterfall, Fire };
+const char* nature_kind_name(NatureKind k);  // waves, lake, river, waterfall, fire
+inline constexpr int kMaxNature = 12;        // 한꺼번에 들리는 물·불 (작은 것부터 뺀다)
+struct NatureSource {
+  NatureKind kind = NatureKind::River;
+  NodeId id = 0;
+  DVec3 pos{0, 0, 0};     // 소리 나는 자리: 물은 듣는 사람에게 가장 가까운 물가, 폭포는 발치, 불은 타는 칸들의 가운데
+  float level = 0;        // 가까이에서의 크기 0..1
+  float ref = 4;          // 이 거리(m)에서 절반이 된다 (큰 물일수록 멀리 들린다)
+  float size = 1;         // 불: 타는 넓이 m², 물: 폭이나 넓이의 제곱근 m (소리 결)
+  float speed = 1;        // 강·폭포: 흐름 m/s, 바다·호수: 유의 파고 m
+  Bands3 occlusion{1, 1, 1};
+  // 지금 듣는 자리에서의 크기
+  double gain(double distance) const { return level * ref / (ref + distance); }
+};
+enum class BlastKind : uint8_t { Thunder, Explosion };
+struct Blast {
+  BlastKind kind = BlastKind::Thunder;
+  DVec3 pos{0, 0, 0};     // 듣는 자리까지의 거리 ÷ 소리 빠르기만큼 늦게 들린다
+  float size = 4;         // 폭발: 불덩이 반지름 m
+  float gain = 1;
+  Bands3 occlusion{1, 1, 1};  // 폭발만. 천둥은 넓은 하늘에서 오므로 지붕(Ambience의 sky·roof)이 막는다
 };
 
 struct VoiceInfo {
@@ -198,6 +225,13 @@ class Mixer {
   // 비·바람 바탕 소리 (4단계): 본 스레드가 넣고 오디오 스레드가 만든다. 모두 0이면 아무것도 하지 않는다
   void set_ambience(const Ambience& a);
   Ambience ambience() const;
+  // 물·불: 이번에 들릴 것 전부 (빠진 것은 서서히 그친다). kMaxNature개까지
+  void set_nature(const NatureSource* sources, int count);
+  std::vector<NatureSource> nature() const;
+  // 천둥·폭발 하나. 칸(16)이 차면 버린다
+  void blast(const Blast& b);
+  int pending_blasts() const;
+  int pending_blasts(BlastKind kind) const;  // 아직 들리지 않은 것 (거리만큼 기다리는 중)
   Listener listener() const;
   // 앱이 장치를 열면 알린다 (패널이 "소리 장치 없음"을 보인다)
   void set_device(bool open, int rate);
@@ -240,6 +274,7 @@ class Mixer {
   std::shared_ptr<SpaceState> space_;
   struct Contacts;  // audio_contact.cpp
   void mix_contacts(float* out, int frames, int rate, float* send);  // m_ 잡은 채로, send: 잔향으로 보낼 모노
+  void mix_nature(float* out, int frames, int rate, float* send);  // m_ 잡은 채로 (audio_nature.cpp)
   void reset_contacts();                                // m_ 잡은 채로
   void mix_voices(float* out, int frames, int rate);    // m_ 잡은 채로 (audio.cpp)
   std::unique_ptr<Contacts> contacts_;

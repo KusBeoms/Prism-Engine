@@ -300,11 +300,12 @@ void Mixer::mix(float* out, int frames, int rate) {
     std::fill(S.send.begin(), S.send.begin() + n, 0.0f);
     mix_voices(o, n, rate);
     mix_contacts(o, n, rate, S.send.data());
-    if (!S.bed.idle() || S.amb.w.rain > 0 || S.amb.w.wind > 0 || S.amb.w.thunder > 0) {
+    if (!S.bed.idle() || S.amb.w.rain > 0 || S.amb.w.wind > 0) {
       Ambience a = S.amb;
       a.gain *= float(master_);
       S.bed.run(a, o, S.send.data(), n, rate);
     }
+    mix_nature(o, n, rate, S.send.data());
     if (S.settings.reverb && S.env.wet > 1e-4f) {
       const float g = float(S.settings.reverb_gain * master_);
       for (int i = 0; i < n; ++i) {

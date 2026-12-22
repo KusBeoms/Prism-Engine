@@ -211,10 +211,13 @@ std::vector<gfx::Light> EditorView::scene_lights() {
   }
   // 번개 (자연현상 5단계): 번쩍이는 동안 그 쪽에서 오는 푸르스름한 방향광 하나 (그림자 없음)
   if (rs.lightning > 0.001) {
-    const double az = rs.lightning_azimuth * gfx::kPiD / 180, el = rs.lightning_elevation * gfx::kPiD / 180;
+    gfx::LightningFlash f;
+    f.azimuth = rs.lightning_azimuth;
+    f.elevation = rs.lightning_elevation;
+    const auto d = gfx::lightning_direction(f);  // 천둥도 이쪽에서 난다
     gfx::Light l;
     l.type = gfx::LightType::Directional;
-    l.forward = {-std::sin(az) * std::cos(el), -std::sin(el), -std::cos(az) * std::cos(el)};
+    l.forward = {-d[0], -d[1], -d[2]};
     l.color = {0.78, 0.84, 1.0};
     l.candela = gfx::to_candela(gfx::LightType::Directional, 60.0 * rs.lightning, gfx::LightUnit::Lux);
     l.cast_shadow = false;
