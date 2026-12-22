@@ -513,8 +513,11 @@ int main(int argc, char** argv) {
         if (!pti["rt"].flag("path_trace", false) || int(pti["rt"].num("path_samples", 0)) < 3)
           fail("경로 추적이 표본을 쌓지 않음");
         if (!(pt_open > pt_shaded + 25)) fail("경로 추적에서 판 그림자가 지지 않음");
-        // 오래 쌓기: 표본이 많아져도 그늘 밝기가 그대로다 (16비트 평균이 작은 변화를 버리면 어두워진다)
-        {
+        // 오래 쌓기: 표본이 많아져도 그늘 밝기가 그대로다 (16비트 평균이 작은 변화를 버리면 어두워진다).
+        // 소프트웨어 Vulkan에서는 128장이 몇 분 걸려 건너뛴다
+        if (device->info().adapter.find("llvmpipe") != std::string::npos) {
+          std::printf("오래 쌓기: 소프트웨어 장치라 건너뜀\n");
+        } else {
           ed.run("render.settings", editor::Json::parse(R"({"mode":"path_tracing","path_denoise":false,"auto_exposure":false})"), "editor", &err);
           if (!frames(16)) return 1;
           const double few = luma_at(shade_pt);
