@@ -12,6 +12,9 @@ import type {EditorTopics} from '../topics.js';
 import {section, type CustomPanel} from './controls.js';
 import {firePanel, particlePanel, waterPanel} from './effects.js';
 import {environmentPanel} from './environment.js';
+import {audioPanel} from './audio.js';
+import {cityPanel} from './city.js';
+import {renderPanel} from './render.js';
 
 export interface FeatureDef {
   id: string;
@@ -53,17 +56,17 @@ export function mcpPendingBox(ctx: PanelContext, refresh: () => void): HTMLEleme
 }
 
 export const FEATURES: FeatureDef[] = [
-  {id: 'f-light', title: '광원·그리기', prefixes: ['light.', 'render.', 'probe.', 'post.'], status: ['render.mode', 'light.list', 'render.info', 'probe.info']},
+  {id: 'f-light', title: '광원·그리기', prefixes: ['light.', 'render.', 'probe.', 'post.'], status: ['render.mode', 'light.list', 'render.info', 'probe.info'], panel: renderPanel},
   {id: 'f-env', title: '환경·날씨', prefixes: ['time.', 'weather.', 'wind.', 'environment.'], status: ['time.get', 'weather.get', 'wind.get'], panel: environmentPanel},
   {id: 'f-fx', title: '입자', prefixes: ['particles.'], status: ['particles.info'], panel: particlePanel},
   {id: 'f-water', title: '물', prefixes: ['water.'], status: ['water.info'], panel: waterPanel},
   {id: 'f-fire', title: '불·폭발·자국', prefixes: ['fx.', 'fire.'], status: ['fx.info'], panel: firePanel},
   {id: 'f-physics', title: '물리', prefixes: ['physics.', 'play.'], status: ['physics.info', 'play.state']},
   {id: 'f-anim', title: '애니메이션', prefixes: ['anim.'], status: ['anim.info']},
-  {id: 'f-audio', title: '소리', prefixes: ['audio.'], status: ['audio.info', 'audio.contact.info', 'audio.env.info', 'audio.ambience.info']},
+  {id: 'f-audio', title: '소리', prefixes: ['audio.'], status: ['audio.info', 'audio.contact.info', 'audio.env.info', 'audio.ambience.info'], panel: audioPanel},
   {id: 'f-socket', title: '메시 소켓', prefixes: ['socket.', 'attach.'], status: ['socket.list']},
   {id: 'f-nav', title: '길 찾기·군중', prefixes: ['nav.'], status: ['nav.info', 'nav.sim.info']},
-  {id: 'f-city', title: '도시·지형', prefixes: ['city.', 'terrain.', 'place.'], status: ['city.info']},
+  {id: 'f-city', title: '도시·지형', prefixes: ['city.', 'terrain.', 'place.'], status: ['city.info'], panel: cityPanel},
   {id: 'f-world', title: '월드 셀', prefixes: ['world.'], status: ['world.cells']},
   {id: 'f-perf', title: '성능', prefixes: ['perf.'], status: ['perf.stats', 'perf.memory'], refresh: ['nodes', 'history']},
   {id: 'f-material', title: '셰이더·재질', prefixes: ['shader.', 'material.', 'texlib.'], status: ['shader.list', 'texlib.status']},

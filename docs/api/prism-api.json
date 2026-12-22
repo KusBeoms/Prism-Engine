@@ -2101,7 +2101,7 @@
               "snow",
               "water"
             ],
-            "title": "땅 소리 재질",
+            "title": "땅 소리 재질 (보통 단단한 면, 콘크리트, 벽돌, 회벽(매끈), 석고보드 벽, 타일, 도자기, 돌, 대리석, 유리, 나무, 합판, 금속(강철), 플라스틱, 고무, 리놀륨 바닥, 카펫, 천(커튼), 흡음재, 풀밭, 흙, 자갈, 눈, 물·얼음)",
             "type": "string"
           },
           "max_distance": {
@@ -2931,6 +2931,82 @@
       "tool": "city_block_parcels"
     },
     {
+      "description": "건물 하나의 자리·크기·스타일·층수 (자동으로 생긴 것 포함)",
+      "group": "city",
+      "history": true,
+      "human_only": false,
+      "name": "city.building.info",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "건물",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "건물 정보",
+        "type": "object",
+        "x-group": "city",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "d": {
+              "title": "세로(m)",
+              "type": "number"
+            },
+            "floors": {
+              "title": "층수",
+              "type": "integer"
+            },
+            "generated": {
+              "title": "자동으로 생김",
+              "type": "boolean"
+            },
+            "height": {
+              "title": "높이(m)",
+              "type": "number"
+            },
+            "id": {
+              "title": "건물",
+              "type": "string"
+            },
+            "rot": {
+              "title": "방향(도)",
+              "type": "number"
+            },
+            "style": {
+              "title": "스타일",
+              "type": "string"
+            },
+            "w": {
+              "title": "가로(m)",
+              "type": "number"
+            },
+            "x": {
+              "title": "X(m)",
+              "type": "number"
+            },
+            "z": {
+              "title": "Z(m)",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "style"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "건물 정보",
+      "tool": "city_building_info"
+    },
+    {
       "description": "건물을 옮긴다. 자동으로 생긴 건물은 손으로 고친 것으로 남아 다시 생성해도 그 자리를 지킨다",
       "group": "city",
       "history": true,
@@ -3114,7 +3190,7 @@
               "lodge",
               "landmark"
             ],
-            "title": "스타일",
+            "title": "스타일 (주택, 가게, 아파트, 사무실, 고층, 공공, 헛간, 산장, 랜드마크)",
             "type": "string"
           }
         },
@@ -3610,7 +3686,7 @@
               "collector",
               "local"
             ],
-            "title": "단면",
+            "title": "단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지)",
             "type": "string"
           },
           "pts": {
@@ -3646,6 +3722,112 @@
       },
       "title": "도로 그리기",
       "tool": "city_road_add"
+    },
+    {
+      "description": "도로 하나의 단면 이름, 길이, 차로 수와 차로·중앙 분리대·주차·보도·가로수 띠·갓길 폭(단면 기본값과 손으로 바꾼 값을 합친 것)",
+      "group": "city",
+      "history": true,
+      "human_only": false,
+      "name": "city.road.info",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "road": {
+            "title": "도로",
+            "type": "string"
+          }
+        },
+        "required": [
+          "road"
+        ],
+        "title": "도로 정보",
+        "type": "object",
+        "x-group": "city",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "lane_width": {
+              "maximum": 6,
+              "minimum": 2,
+              "title": "차로 폭(m)",
+              "type": "number"
+            },
+            "lanes": {
+              "maximum": 8,
+              "minimum": 1,
+              "title": "차로 수 (한쪽 방향, 일방통행이면 모두)",
+              "type": "integer"
+            },
+            "length": {
+              "description": "점을 곧게 이은 길이",
+              "title": "길이(m)",
+              "type": "number"
+            },
+            "median": {
+              "maximum": 20,
+              "minimum": 0,
+              "title": "중앙 분리대 폭(m)",
+              "type": "number"
+            },
+            "one_way": {
+              "title": "일방통행",
+              "type": "boolean"
+            },
+            "parking_left": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "왼쪽 주차 폭(m)",
+              "type": "number"
+            },
+            "parking_right": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "오른쪽 주차 폭(m)",
+              "type": "number"
+            },
+            "planting": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "가로수 띠 폭(m)",
+              "type": "number"
+            },
+            "points": {
+              "title": "점 수",
+              "type": "integer"
+            },
+            "profile": {
+              "title": "단면",
+              "type": "string"
+            },
+            "road": {
+              "title": "도로",
+              "type": "string"
+            },
+            "shoulder": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "갓길 폭(m)",
+              "type": "number"
+            },
+            "sidewalk": {
+              "maximum": 15,
+              "minimum": 0,
+              "title": "보도 폭(m)",
+              "type": "number"
+            }
+          },
+          "required": [
+            "road",
+            "profile",
+            "lanes"
+          ],
+          "type": "object"
+        }
+      },
+      "title": "도로 정보",
+      "tool": "city_road_info"
     },
     {
       "description": "도로 점을 옮기거나(move) 그 앞에 끼우거나(insert) 뺀다(remove)",
@@ -3725,7 +3907,7 @@
               "collector",
               "local"
             ],
-            "title": "단면",
+            "title": "단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지)",
             "type": "string"
           },
           "road": {
@@ -3777,6 +3959,89 @@
       },
       "title": "도로 지우기",
       "tool": "city_road_remove"
+    },
+    {
+      "description": "도로의 차로 수와 폭들을 바꾼다 (준 칸만). 나머지는 단면(city.road.profile) 값 그대로고, 단면을 다시 고르면 모두 그 단면 값으로 돌아간다",
+      "group": "city",
+      "history": true,
+      "human_only": false,
+      "name": "city.road.set",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "lane_width": {
+            "maximum": 6,
+            "minimum": 2,
+            "title": "차로 폭(m)",
+            "type": "number"
+          },
+          "lanes": {
+            "maximum": 8,
+            "minimum": 1,
+            "title": "차로 수 (한쪽 방향, 일방통행이면 모두)",
+            "type": "integer"
+          },
+          "median": {
+            "maximum": 20,
+            "minimum": 0,
+            "title": "중앙 분리대 폭(m)",
+            "type": "number"
+          },
+          "one_way": {
+            "title": "일방통행",
+            "type": "boolean"
+          },
+          "parking_left": {
+            "maximum": 6,
+            "minimum": 0,
+            "title": "왼쪽 주차 폭(m)",
+            "type": "number"
+          },
+          "parking_right": {
+            "maximum": 6,
+            "minimum": 0,
+            "title": "오른쪽 주차 폭(m)",
+            "type": "number"
+          },
+          "planting": {
+            "maximum": 6,
+            "minimum": 0,
+            "title": "가로수 띠 폭(m)",
+            "type": "number"
+          },
+          "road": {
+            "title": "도로",
+            "type": "string"
+          },
+          "shoulder": {
+            "maximum": 6,
+            "minimum": 0,
+            "title": "갓길 폭(m)",
+            "type": "number"
+          },
+          "sidewalk": {
+            "maximum": 15,
+            "minimum": 0,
+            "title": "보도 폭(m)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "road"
+        ],
+        "title": "도로 차선",
+        "type": "object",
+        "x-group": "city",
+        "x-panel": "도로 차선",
+        "x-undo": {
+          "read": "city.get",
+          "write": "city.put"
+        }
+      },
+      "title": "도로 차선",
+      "tool": "city_road_set"
     },
     {
       "description": "도로 가장자리(edge)·차선 가운데(lane)·인도 위(walk)·가운데 선(center)·가장 가까운 곳(any)에 붙일 자리",
@@ -12397,7 +12662,7 @@
                     "reinhard",
                     "none"
                   ],
-                  "title": "톤매핑 방법",
+                  "title": "톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔)",
                   "type": "string"
                 },
                 "underwater": {
@@ -13328,7 +13593,7 @@
                     "reinhard",
                     "none"
                   ],
-                  "title": "톤매핑 방법",
+                  "title": "톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔)",
                   "type": "string"
                 },
                 "underwater": {
@@ -14263,7 +14528,7 @@
               "reinhard",
               "none"
             ],
-            "title": "톤매핑 방법",
+            "title": "톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔)",
             "type": "string"
           },
           "underwater": {
@@ -15422,7 +15687,7 @@
                     "farm",
                     "water"
                   ],
-                  "title": "칠할 구역 쓰임",
+                  "title": "칠할 구역 쓰임 (주거, 상업, 업무, 공업, 공공, 공원, 자연, 농지, 물)",
                   "type": "string"
                 },
                 "city_parcel_width": {
@@ -15440,7 +15705,7 @@
                     "oneway",
                     "alley"
                   ],
-                  "title": "새 도로 단면",
+                  "title": "새 도로 단면 (2차선, 4차선, 일방통행, 골목)",
                   "type": "string"
                 },
                 "city_snap_mode": {
@@ -15452,7 +15717,7 @@
                     "edge",
                     "walk"
                   ],
-                  "title": "도로 붙이기 방식",
+                  "title": "도로 붙이기 방식 (가장 가까운 것, 도로 가운데 선, 차로 가운데, 도로 가장자리, 보도)",
                   "type": "string"
                 },
                 "culling": {
@@ -15967,7 +16232,7 @@
               "farm",
               "water"
             ],
-            "title": "칠할 구역 쓰임",
+            "title": "칠할 구역 쓰임 (주거, 상업, 업무, 공업, 공공, 공원, 자연, 농지, 물)",
             "type": "string"
           },
           "city_parcel_width": {
@@ -15983,7 +16248,7 @@
               "oneway",
               "alley"
             ],
-            "title": "새 도로 단면",
+            "title": "새 도로 단면 (2차선, 4차선, 일방통행, 골목)",
             "type": "string"
           },
           "city_snap_mode": {
@@ -15994,7 +16259,7 @@
               "edge",
               "walk"
             ],
-            "title": "도로 붙이기 방식",
+            "title": "도로 붙이기 방식 (가장 가까운 것, 도로 가운데 선, 차로 가운데, 도로 가장자리, 보도)",
             "type": "string"
           },
           "culling": {

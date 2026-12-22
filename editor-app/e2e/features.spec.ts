@@ -23,6 +23,10 @@ test('작업 공간 탭과 기능 창', async () => {
   // 조명 창에서 광원 만들기(만들기 메뉴 대신 light 묶음 명령은 놓인 광원을 다룬다): 광원을 만들고 light.list 상태에 보인다
   await page.locator('.pr-workspaces button', {hasText: '조명'}).click();
   await call(page, 'scene.create', {name: '창 광원', shape: 'light'});
+  // 사람이 쓰는 칸이 앞에 있는 창은 상태 값과 명령 목록을 접어 둔다
+  const lightPanel = page.locator('.pr-panel', {has: page.locator('.pr-render')});
+  await lightPanel.locator('summary', {hasText: '자세한 값'}).click();
+  await lightPanel.locator('summary', {hasText: '모든 명령'}).click();
   await expect(page.locator('.pr-feature-status .pr-feature-block[data-command="light.list"]')).toBeVisible();
   // 기능 창에서 명령 부르기: render.quality를 열어 실행 → 결과가 보인다
   const item = page.locator('.pr-feature-item[data-command="render.info"]');

@@ -108,6 +108,26 @@ TEST_CASE("도시: 점을 찍어 도로, 만나면 교차로, 단면 바꾸기")
   CHECK(!f.run("city.road.profile", R"({"road":"r2","profile":"alley"})").is_null());
   CHECK(prism::city::road_profile_name(f.ed.scene().city()["roads"][1]) == "alley");
   CHECK(f.fails("city.road.profile", R"({"road":"zz","profile":"2lane"})"));
+  // 차선 바꾸기: 준 칸만, 나머지는 단면 기본값 그대로
+  Json info = f.run("city.road.info", R"({"road":"r1"})");
+  CHECK(info.str("profile") == "4lane");
+  CHECK(info.num("length", 0) > 290);
+  const double lane_width = info.num("lane_width", 0);
+  CHECK(lane_width > 2);
+  CHECK(!f.run("city.road.set", R"({"road":"r1","lanes":3,"sidewalk":5})").is_null());
+  info = f.run("city.road.info", R"({"road":"r1"})");
+  CHECK(info.num("lanes", 0) == 3);
+  CHECK(info.num("sidewalk", 0) == 5);
+  CHECK(info.num("lane_width", 0) == lane_width);
+  CHECK(!f.run("city.road.set", R"({"road":"r1","one_way":true})").is_null());
+  CHECK(f.run("city.road.info", R"({"road":"r1"})").flag("one_way", false));
+  f.run("edit.undo");
+  CHECK(!f.run("city.road.info", R"({"road":"r1"})").flag("one_way", true));
+  f.run("edit.undo");
+  CHECK(f.run("city.road.info", R"({"road":"r1"})").num("lanes", 0) != 3);
+  CHECK(f.fails("city.road.set", R"({"road":"r1","lanes":20})"));
+  CHECK(f.fails("city.road.set", R"({"road":"r1"})"));  // 바꿀 것이 없다
+  CHECK(f.fails("city.road.info", R"({"road":"zz"})"));
   // 점 고치기
   CHECK(!f.run("city.road.point", R"({"road":"r1","index":1,"op":"insert","at":[0,10]})").is_null());
   CHECK(f.ed.scene().city()["roads"][0]["pts"].size() == 3);
@@ -247,6 +267,10 @@ TEST_CASE("도시: 손으로 고친 건물은 다시 생성해도 지킨다") {
   CHECK(!f.run("city.building.move", mv.c_str()).is_null());
   const std::string st = "{\"id\":\"" + id + "\",\"style\":\"shop\"}";
   CHECK(!f.run("city.building.style", st.c_str()).is_null());
+  const Json binfo = f.run("city.building.info", ("{\"id\":\"" + id + "\"}").c_str());
+  CHECK(binfo.str("style") == "shop");
+  CHECK(binfo.num("height", 0) > 0);
+  CHECK(f.fails("city.building.info", R"({"id":"zz"})"));
   Json list = f.run("city.edits.list");
   int held = 0;
   for (const auto& e : list["items"].arr())

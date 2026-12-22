@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 307개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 310개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (23) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (4) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -541,7 +541,7 @@ MCP 도구 `audio_contact_set`
 |---|---|---|---|
 | `enabled` | boolean |  | 접촉 소리 켜기, 기본 true |
 | `gain` | number |  | 크기, 0~4, 기본 1 |
-| `ground` | `"generic"` \\| `"concrete"` \\| `"brick"` \\| `"plaster"` \\| `"drywall"` \\| `"tile"` \\| `"ceramic"` \\| `"stone"` \\| `"marble"` \\| `"glass"` \\| `"wood"` \\| `"plywood"` \\| `"metal"` \\| `"plastic"` \\| `"rubber"` \\| `"linoleum"` \\| `"carpet"` \\| `"fabric"` \\| `"acoustic_panel"` \\| `"grass"` \\| `"dirt"` \\| `"gravel"` \\| `"snow"` \\| `"water"` |  | 땅 소리 재질, 기본 "concrete" |
+| `ground` | `"generic"` \\| `"concrete"` \\| `"brick"` \\| `"plaster"` \\| `"drywall"` \\| `"tile"` \\| `"ceramic"` \\| `"stone"` \\| `"marble"` \\| `"glass"` \\| `"wood"` \\| `"plywood"` \\| `"metal"` \\| `"plastic"` \\| `"rubber"` \\| `"linoleum"` \\| `"carpet"` \\| `"fabric"` \\| `"acoustic_panel"` \\| `"grass"` \\| `"dirt"` \\| `"gravel"` \\| `"snow"` \\| `"water"` |  | 땅 소리 재질 (보통 단단한 면, 콘크리트, 벽돌, 회벽(매끈), 석고보드 벽, 타일, 도자기, 돌, 대리석, 유리, 나무, 합판, 금속(강철), 플라스틱, 고무, 리놀륨 바닥, 카펫, 천(커튼), 흡음재, 풀밭, 흙, 자갈, 눈, 물·얼음), 기본 "concrete" |
 | `max_distance` | number |  | 소리를 만드는 거리 (m), 1~10000, 기본 60 |
 | `min_impulse` | number |  | 가장 약한 부딪힘 (N·s), 0~100, 기본 0.02 |
 
@@ -740,6 +740,29 @@ MCP 도구 `city_block_parcels`
 | `depth` | number |  | 필지 깊이(m), 6~200, 기본 25 |
 | `width` | number |  | 필지 폭(m), 6~200, 기본 20 |
 
+### `city.building.info` — 건물 정보
+
+MCP 도구 `city_building_info` · 읽기만
+
+건물 하나의 자리·크기·스타일·층수 (자동으로 생긴 것 포함)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | string | 예 | 건물 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `d` | number | 세로(m) |
+| `floors` | integer | 층수 |
+| `generated` | boolean | 자동으로 생김 |
+| `height` | number | 높이(m) |
+| `id` | string | 건물 |
+| `rot` | number | 방향(도) |
+| `style` | string | 스타일 |
+| `w` | number | 가로(m) |
+| `x` | number | X(m) |
+| `z` | number | Z(m) |
+
 ### `city.building.move` — 건물 옮기기
 
 MCP 도구 `city_building_move`
@@ -787,7 +810,7 @@ MCP 도구 `city_building_style`
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `id` | string | 예 | 건물 |
-| `style` | `"house"` \\| `"shop"` \\| `"apartment"` \\| `"office"` \\| `"highrise"` \\| `"civic"` \\| `"barn"` \\| `"lodge"` \\| `"landmark"` | 예 | 스타일 |
+| `style` | `"house"` \\| `"shop"` \\| `"apartment"` \\| `"office"` \\| `"highrise"` \\| `"civic"` \\| `"barn"` \\| `"lodge"` \\| `"landmark"` | 예 | 스타일 (주택, 가게, 아파트, 사무실, 고층, 공공, 헛간, 산장, 랜드마크) |
 
 ### `city.edits.list` — 손으로 고친 것
 
@@ -921,9 +944,35 @@ MCP 도구 `city_road_add`
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `curve` | `"line"` \\| `"catmull"` |  | 곡선, 기본 "catmull" |
-| `profile` | `"2lane"` \\| `"4lane"` \\| `"oneway"` \\| `"alley"` \\| `"expressway"` \\| `"arterial1"` \\| `"arterial2"` \\| `"collector"` \\| `"local"` |  | 단면, 기본 "2lane" |
+| `profile` | `"2lane"` \\| `"4lane"` \\| `"oneway"` \\| `"alley"` \\| `"expressway"` \\| `"arterial1"` \\| `"arterial2"` \\| `"collector"` \\| `"local"` |  | 단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지), 기본 "2lane" |
 | `pts` | number[][] | 예 | 점 |
 | `snap` | boolean |  | 끝점을 가까운 도로에 붙이기, 기본 true |
+
+### `city.road.info` — 도로 정보
+
+MCP 도구 `city_road_info` · 읽기만
+
+도로 하나의 단면 이름, 길이, 차로 수와 차로·중앙 분리대·주차·보도·가로수 띠·갓길 폭(단면 기본값과 손으로 바꾼 값을 합친 것)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `road` | string | 예 | 도로 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `lane_width` | number | 차로 폭(m) |
+| `lanes` | integer | 차로 수 (한쪽 방향, 일방통행이면 모두) |
+| `length` | number | 점을 곧게 이은 길이 |
+| `median` | number | 중앙 분리대 폭(m) |
+| `one_way` | boolean | 일방통행 |
+| `parking_left` | number | 왼쪽 주차 폭(m) |
+| `parking_right` | number | 오른쪽 주차 폭(m) |
+| `planting` | number | 가로수 띠 폭(m) |
+| `points` | integer | 점 수 |
+| `profile` | string | 단면 |
+| `road` | string | 도로 |
+| `shoulder` | number | 갓길 폭(m) |
+| `sidewalk` | number | 보도 폭(m) |
 
 ### `city.road.point` — 도로 점 고치기
 
@@ -946,7 +995,7 @@ MCP 도구 `city_road_profile`
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
-| `profile` | `"2lane"` \\| `"4lane"` \\| `"oneway"` \\| `"alley"` \\| `"expressway"` \\| `"arterial1"` \\| `"arterial2"` \\| `"collector"` \\| `"local"` | 예 | 단면 |
+| `profile` | `"2lane"` \\| `"4lane"` \\| `"oneway"` \\| `"alley"` \\| `"expressway"` \\| `"arterial1"` \\| `"arterial2"` \\| `"collector"` \\| `"local"` | 예 | 단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지) |
 | `road` | string | 예 | 도로 |
 
 ### `city.road.remove` — 도로 지우기
@@ -958,6 +1007,25 @@ MCP 도구 `city_road_remove`
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `road` | string | 예 | 도로 |
+
+### `city.road.set` — 도로 차선
+
+MCP 도구 `city_road_set`
+
+도로의 차로 수와 폭들을 바꾼다 (준 칸만). 나머지는 단면(city.road.profile) 값 그대로고, 단면을 다시 고르면 모두 그 단면 값으로 돌아간다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `lane_width` | number |  | 차로 폭(m), 2~6 |
+| `lanes` | integer |  | 차로 수 (한쪽 방향, 일방통행이면 모두), 1~8 |
+| `median` | number |  | 중앙 분리대 폭(m), 0~20 |
+| `one_way` | boolean |  | 일방통행 |
+| `parking_left` | number |  | 왼쪽 주차 폭(m), 0~6 |
+| `parking_right` | number |  | 오른쪽 주차 폭(m), 0~6 |
+| `planting` | number |  | 가로수 띠 폭(m), 0~6 |
+| `road` | string | 예 | 도로 |
+| `shoulder` | number |  | 갓길 폭(m), 0~6 |
+| `sidewalk` | number |  | 보도 폭(m), 0~15 |
 
 ### `city.snap` — 도로에 붙이기
 
@@ -2792,7 +2860,7 @@ MCP 도구 `render_settings`
 | `surface_wetness` | number |  | 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값), 0~1 |
 | `taa` | boolean |  | TAA 시간 계단 줄이기 (원근만) |
 | `taa_feedback` | number |  | TAA 이전 프레임 비율, 0~0.98 |
-| `tonemap` | `"aces"` \\| `"agx"` \\| `"neutral"` \\| `"reinhard"` \\| `"none"` |  | 톤매핑 방법 |
+| `tonemap` | `"aces"` \\| `"agx"` \\| `"neutral"` \\| `"reinhard"` \\| `"none"` |  | 톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔) |
 | `underwater` | boolean |  | 물 밑 안개 (카메라가 바다 밑일 때) |
 | `vegetation_wind` | boolean |  | 바람에 흔들림 (메시의 wind_sway) |
 | `view` | `"final"` \\| `"hdr"` \\| `"bloom"` \\| `"luminance"` |  | 후처리 보기 (최종, HDR, 블룸만, 휘도) |
@@ -3123,10 +3191,10 @@ MCP 도구 `settings_set` · 기록 안 남김
 | `budget_warn` | boolean |  | 예산을 넘으면 알리기 (셀 폴리곤·메모리, GPU 메모리) |
 | `camera_speed` | number |  | 카메라 속도, 0.1~10 |
 | `city_paint_radius` | number |  | 칠하기 붓 반지름(m), 1~200 |
-| `city_paint_use` | `"residential"` \\| `"commercial"` \\| `"office"` \\| `"industrial"` \\| `"civic"` \\| `"park"` \\| `"nature"` \\| `"farm"` \\| `"water"` |  | 칠할 구역 쓰임 |
+| `city_paint_use` | `"residential"` \\| `"commercial"` \\| `"office"` \\| `"industrial"` \\| `"civic"` \\| `"park"` \\| `"nature"` \\| `"farm"` \\| `"water"` |  | 칠할 구역 쓰임 (주거, 상업, 업무, 공업, 공공, 공원, 자연, 농지, 물) |
 | `city_parcel_width` | number |  | 필지 폭(m), 4~200 |
-| `city_road_profile` | `"2lane"` \\| `"4lane"` \\| `"oneway"` \\| `"alley"` |  | 새 도로 단면 |
-| `city_snap_mode` | `"any"` \\| `"center"` \\| `"lane"` \\| `"edge"` \\| `"walk"` |  | 도로 붙이기 방식 |
+| `city_road_profile` | `"2lane"` \\| `"4lane"` \\| `"oneway"` \\| `"alley"` |  | 새 도로 단면 (2차선, 4차선, 일방통행, 골목) |
+| `city_snap_mode` | `"any"` \\| `"center"` \\| `"lane"` \\| `"edge"` \\| `"walk"` |  | 도로 붙이기 방식 (가장 가까운 것, 도로 가운데 선, 차로 가운데, 도로 가장자리, 보도) |
 | `culling` | boolean |  | 컬링: 시야 밖·가려진 것을 그리지 않기 |
 | `culling_occlusion` | boolean |  | 가림 컬링 (건물·큰 상자 뒤에 가려진 것) |
 | `culling_show` | boolean |  | 컬링이 뺀 것을 색으로 보기 (빨강 시야 밖, 파랑 가려짐) |

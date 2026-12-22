@@ -591,6 +591,12 @@ void Editor::Impl::register_audio_commands() {
     for (const acoustics::Preset& p : acoustics::presets()) e += (e.size() > 1 ? ",\"" : "\"") + std::string(p.name) + "\"";
     return e + "]";
   }();
+  // 고르기 칸의 한국어 이름: 제목 괄호 안에 고를 값과 같은 순서로
+  static const std::string presets_titles = [] {
+    std::string t;
+    for (const acoustics::Preset& p : acoustics::presets()) t += (t.empty() ? "" : ", ") + std::string(p.title);
+    return t;
+  }();
   def("audio.contact.set",
       "플레이 중 물리 접촉에서 나는 부딪힘·긁힘·굴림 소리 설정 (준 칸만): 켜기, 크기, 가장 약한 부딪힘(N·s), 소리를 만드는 거리(m), "
       "땅의 소리 재질. 씬에 남고 되돌릴 수 있다",
@@ -599,7 +605,7 @@ void Editor::Impl::register_audio_commands() {
           "gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"크기"},
           "min_impulse":{"type":"number","minimum":0,"maximum":100,"default":0.02,"title":"가장 약한 부딪힘 (N·s)"},
           "max_distance":{"type":"number","minimum":1,"maximum":10000,"default":60,"title":"소리를 만드는 거리 (m)"},
-          "ground":{"type":"string","enum":)J") + presets_enum + R"J(,"default":"concrete","title":"땅 소리 재질"}}})J")
+          "ground":{"type":"string","enum":)J") + presets_enum + R"J(,"default":"concrete","title":"땅 소리 재질 ()J" + presets_titles + R"J()"}}})J")
           .c_str(),
       [&E](const Json& a) -> Out {
         Json au = E.scene().audio().is_obj() ? E.scene().audio() : Json::object();
