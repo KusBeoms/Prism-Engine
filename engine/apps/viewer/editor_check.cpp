@@ -83,6 +83,7 @@ int main(int argc, char** argv) {
     // 물 (7단계): 바다 하나와 호수 하나. 수면 그리기(장면 복사·굴절·화면 반사)가 검증 오류 없이 돌아야 한다
     ed.run("scene.create", editor::Json::parse(R"({"name":"바다","shape":"water","components":{"transform":{"position":[0,-1,0]},"water":{"kind":"ocean"}}})"));
     ed.run("scene.create", editor::Json::parse(R"({"name":"호수","shape":"water","position":[-6,0.1,-6]})"));
+    ed.run("water.river", editor::Json::parse(R"({"points":[[-20,0.2,8],[-5,0.2,10],[8,0.1,6],[20,0,12]],"width":4})"));
     // 불·폭발·자국·렌즈 (9단계): 폭발 하나(입자·빛·그을음·열 아지랑이), 타는 불 영역, 자국 종류 셋, 렌즈 값.
     // 자국 패스(장면 복사·상자 그리기)·열 아지랑이·렌즈가 들어간 합치기가 검증 오류 없이 돌아야 한다
     {

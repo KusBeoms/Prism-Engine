@@ -73,6 +73,7 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"불은 바람을 따라 번지고 비에 꺼진다. 불 영역 값은 인스펙터의 불 칸, 렌즈·열 아지랑이·흔들림은 그리기 설정의 색 보정·렌즈 묶음에서 바꾼다",
        "Fire spreads with the wind and goes out in rain. Fire area values are in the inspector's Fire fields; lens, heat haze and shake are in the render settings' Color grading & lens group"},
       {"물", "Water"},
+      {"곡선 강", "Curved river"},
       {"바다", "Ocean"},
       {"호수", "Lake"},
       {"강", "River"},

@@ -1423,8 +1423,9 @@ void Viewport::handle_mouse(bool hovered) {
     collider_hover_ = hovered && !light_hover_ ? collider_hit(m) : 0;
     sound_hover_ = hovered && !light_hover_ && !collider_hover_ ? sound_hit(m) : 0;
     bone_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ ? bone_hit(m) : 0;
-    gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ ? gizmo_hit(m) : kNone;
-    if (hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ && gizmo_hover_ == kNone) lane_hit(m);
+    curve_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ ? curve_hit(m) : -1;
+    gizmo_hover_ = hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ && curve_hover_ < 0 ? gizmo_hit(m) : kNone;
+    if (hovered && !light_hover_ && !collider_hover_ && !sound_hover_ && !bone_hover_ && curve_hover_ < 0 && gizmo_hover_ == kNone) lane_hit(m);
     else lane_node_hover_ = lane_edge_hover_ = -1;
   }
 
@@ -1479,6 +1480,10 @@ void Viewport::handle_mouse(bool hovered) {
     }
     if (bone_hover_) {
       bone_begin(bone_hover_);
+      return;
+    }
+    if (curve_hover_ >= 0) {
+      curve_begin(curve_hover_);
       return;
     }
     if (lane_node_hover_ >= 0 || lane_edge_hover_ >= 0) {
@@ -1568,6 +1573,14 @@ void Viewport::handle_mouse(bool hovered) {
       rmb_used_ = true;
     } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
       lane_end(m, false);
+    }
+  }
+  if (drag_ == Drag::Curve) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) curve_end(false);
+    else if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) curve_drag(m, io.KeyShift);
+    if (drag_ == Drag::Curve && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      curve_end(true);
+      rmb_used_ = true;
     }
   }
   if (drag_ == Drag::Sound) {
@@ -1882,6 +1895,7 @@ void Viewport::draw_overlays() {
     volume_draw(dl);
     collider_draw(dl);
     sound_draw(dl);
+    curve_draw(dl);
     nav_draw(dl);
     bone_draw(dl);
   }

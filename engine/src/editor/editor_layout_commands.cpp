@@ -407,6 +407,77 @@ void Editor::Impl::register_layout_commands() {
         return ok(std::move(r));
       });
 
+  def("curve.info", "곡선 노드의 조절점(월드 좌표)과 길이",
+      R"J({"type":"object","title":"곡선 정보","x-readonly":true,"x-group":"curve","additionalProperties":false,"required":["id"],
+          "properties":{"id":{"type":"integer","minimum":1,"title":"곡선 노드 id"}},
+          "x-result":{"type":"object","required":["id","points","length"],"properties":{"id":{"type":"integer"},
+            "points":{"type":"array","title":"점 (월드 좌표)","items":{"type":"array","items":{"type":"number"}}},
+            "length":{"type":"number","title":"길이(m)"},"closed":{"type":"boolean","title":"닫힌 곡선"}}}})J",
+      [&E](const Json& a) {
+        const NodeId id = NodeId(a.num("id", 0));
+        const Node* n = E.scene().get(id);
+        if (!n) return err("없는 노드: " + std::to_string(id));
+        const Json& curve = n->components["curve"];
+        if (!curve.is_obj() || !curve["points"].is_arr()) return err("곡선 노드가 아님: " + n->name);
+        const xf::Affine w = node_world(E.scene(), id);
+        Json pts = Json::array();
+        for (const Json& q : curve["points"].arr()) {
+          const DVec3 p = w.point({q[0].as_num(), q[1].as_num(), q[2].as_num()});
+          const double v[3] = {p.x, p.y, p.z};
+          pts.push(Json::numbers(v, v + 3));
+        }
+        double length = 0;
+        const std::vector<DVec3> line = curve_points(*n);
+        for (size_t i = 1; i < line.size(); ++i) length += xf::length(w.point(line[i]) - w.point(line[i - 1]));
+        Json r = Json::object();
+        r.set("id", double(id));
+        r.set("points", std::move(pts));
+        r.set("length", length);
+        r.set("closed", curve.flag("closed", false));
+        return ok(std::move(r));
+      });
+
+  def("curve.point",
+      "곡선 노드의 점 하나를 옮기거나(move) 그 번호 앞에 끼우거나(insert, 점 수와 같은 번호면 맨 뒤) 뺀다(remove). "
+      "at은 월드 좌표 [x, y, z]. 곡선 강의 물길과 곡선을 따라 놓은 배열이 함께 바뀐다",
+      R"J({"type":"object","title":"곡선 점","x-group":"curve","additionalProperties":false,"required":["id","index"],
+          "properties":{"id":{"type":"integer","minimum":1,"title":"곡선 노드 id"},
+            "index":{"type":"integer","minimum":0,"title":"점 번호"},
+            "op":{"type":"string","enum":["move","insert","remove"],"default":"move","title":"하는 일 (옮기기, 끼우기, 빼기)"},
+            "at":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"자리 (월드 좌표)","x-unit":"length"}},
+          "x-result":{"type":"object","properties":{"id":{"type":"integer"},"count":{"type":"integer","description":"점 수"}}}})J",
+      [&E](const Json& a) {
+        Scene& sc = E.scene();
+        const NodeId id = NodeId(a.num("id", 0));
+        const Node* n = sc.get(id);
+        if (!n) return err("없는 노드: " + std::to_string(id));
+        Json curve = n->components["curve"];
+        if (!curve.is_obj() || !curve["points"].is_arr()) return err("곡선 노드가 아님: " + n->name);
+        Json pts = curve["points"];
+        const size_t i = size_t(a.num("index", 0));
+        const std::string op = a.str("op", "move");
+        if (i >= pts.size() + (op == "insert" ? 1 : 0)) return err("점 번호가 범위 밖");
+        if (op == "remove") {
+          if (pts.size() <= 2) return err("곡선에는 점이 둘 이상 있어야 한다");
+          pts.arr().erase(pts.arr().begin() + long(i));
+        } else {
+          const Json& at = a["at"];
+          if (!at.is_arr()) return err("at [x, y, z]가 필요하다");
+          const DVec3 q = xf::inverse(node_world(sc, id)).point({at[0].as_num(), at[1].as_num(), at[2].as_num()});
+          const double v[3] = {q.x, q.y, q.z};
+          if (op == "insert") pts.arr().insert(pts.arr().begin() + long(i), Json::numbers(v, v + 3));
+          else pts.arr()[i] = Json::numbers(v, v + 3);
+        }
+        const size_t count = pts.size();
+        curve.set("points", std::move(pts));
+        E.set_label((op == "remove" ? "곡선 점 빼기: " : op == "insert" ? "곡선 점 끼우기: " : "곡선 점 옮기기: ") + n->name);
+        sc.set_component(id, "curve", std::move(curve));
+        Json r = Json::object();
+        r.set("id", double(id));
+        r.set("count", double(count));
+        return ok(std::move(r));
+      });
+
   def("array.make",
       "고른 노드(첫 노드가 원본)로 배열을 만든다: 줄(개수·간격), 격자, 둥글게, 곡선 따라, 영역에 흩뿌리기. 규칙으로 남아 값을 고치면 다시 만든다",
       R"J({"type":"object","title":"배열 만들기","x-context":["node"],"additionalProperties":false,

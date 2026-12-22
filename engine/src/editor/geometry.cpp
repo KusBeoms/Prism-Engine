@@ -2,6 +2,7 @@
 
 #include "prism/editor/decal.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/water.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -364,6 +365,11 @@ xf::Box node_local_bounds(const Node& node) {
   if (shape.empty() && node.components["curve"].is_obj()) {
     Box b;
     for (DVec3 p : curve_points(node)) b.add(p);
+    if (const Json& w = node.components["water"]; !b.empty() && w.is_obj()) {  // 곡선 강: 폭만큼 넓게
+      const double r = w.num("width", 8) / 2;
+      b.add(b.lo - DVec3{r, 0, r});
+      b.add(b.hi + DVec3{r, 0, r});
+    }
     if (!b.empty()) {
       b.add(b.lo - DVec3{0.15, 0.15, 0.15});
       b.add(b.hi + DVec3{0.15, 0.15, 0.15});
@@ -402,6 +408,23 @@ Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const 
     const double t_box = xf::ray_obb(ray, world, local);
     if (t_box < 0 || (best.id && t_box > best.t)) continue;
     const std::string shape = node_shape(node);
+    if (shape.empty() && node.components["water"].is_obj() && node.components["curve"].is_obj()) {
+      // 곡선 강: 수면 띠에 맞으면 고른다
+      if (const auto s = water_node_strip(node, world)) {
+        const double r = s->width / 2;
+        for (size_t i = 1; i < s->rows.size(); ++i) {
+          const auto &p = s->rows[i - 1], &q = s->rows[i];
+          auto at = [r](const gfx::WaterStripRow& w, double side) {
+            return DVec3{w.p[0] + w.right[0] * r * side, w.p[1], w.p[2] + w.right[1] * r * side};
+          };
+          for (const auto& tri : {std::array<DVec3, 3>{at(p, -1), at(p, 1), at(q, -1)}, std::array<DVec3, 3>{at(p, 1), at(q, 1), at(q, -1)}}) {
+            const double t = xf::ray_triangle(ray, tri[0], tri[1], tri[2]);
+            if (t >= 0 && (!best.id || t < best.t)) best = {id, t, ray.at(t), {0, 1, 0}, 0};
+          }
+        }
+        continue;
+      }
+    }
     if (shape.empty() && node.components["curve"].is_obj()) {
       // 곡선: 선분에서 0.3m 안을 지나면 고른다
       const auto pts = curve_points(node);

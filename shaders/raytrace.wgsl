@@ -4,6 +4,8 @@
 //              params.w가 1이면 닿은 곳에서 앞서 구운 프로브 조도를 읽어 여러 번 튕긴 빛이 된다.
 //   fs_path    경로 추적 레퍼런스 (정답 비교용): 화소마다 경로 하나를 쏘아 지난 결과와 평균낸다 (카메라·빛이 그대로면 쌓인다).
 //              재질: 확산(바탕색 × (1 − 금속도) × (1 − F))과 GGX 반사(F, 금속은 바탕색)를 F 무게로 골라 튕긴다.
+//              물 면은 프레넬로 반사와 굴절을 골라 지나가고, 물 안에서는 간 길이만큼 흡수·산란한다. 물결은 멈춘 무늬다
+//              (표본을 쌓는 동안 움직이지 않게).
 //              바탕색은 광선 그림 아틀라스(binding 7)에서 닿은 곳 색을 읽는다. 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
 //   fs_resolve 쌓은 경로 추적 결과를 HDR 장면에 쓴다 (하늘에 닿은 화소는 버려 하늘 패스 그림을 남긴다).
 //   픽셀 GI (C6b): 화소마다 간접광을 광선으로 구한다 (반 해상도, 경로 추적의 첫 튕김과 같은 식)
@@ -26,7 +28,8 @@ struct RtPass {
   params: vec4<f32>,     // x 쌓은 표본 수, y 튕김 수, z 잡음 씨앗, w 1이면 프로브 조도로 여러 번 튕김
   faces: array<vec4<f32>, 18>,  // 큐브 면마다 dir, right, up (gfx::cube_faces)
   probes: array<vec4<f32>, 8>,  // 이번에 굽는 프로브 자리 (카메라 상대)
-  extra: vec4<f32>,      // x 경로 추적 거울 튕김 수 (보통 튕김과 따로 센다)
+  extra: vec4<f32>,      // x 경로 추적 거울 튕김 수 (보통 튕김과 따로 센다), yz 눈 xz (256 m로 접음, 물결 무늬)
+  medium: vec4<f32>,     // 카메라가 바다 밑이면 rgb 깊은 물 색, w 보이는 깊이(m). 물 밖이면 w 0
 }
 
 @group(0) @binding(0) var<uniform> u: RtPass;
@@ -182,6 +185,7 @@ fn rt_textured(h: RtHit) -> RtHit {
 fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   let tx = rt_tris[ti * 4u + 3u];
   let word = bitcast<u32>(tx.w);
+  if ((word & RT_WATER_BIT) != 0u) { return rt_see_water; }
   let cut = (word >> 16u) & 0xffu;
   let tile = word & 0xffffu;
   if (cut == 0u || tile == 0xffffu) { return true; }
@@ -231,6 +235,50 @@ fn rnd(r: ptr<function, Rng>) -> f32 {
   return f32((*r).s >> 8u) / 16777216.0;
 }
 
+// ── 물 (경로 추적) ──
+// 값 잡음 (water.wgsl w_hash·w_noise와 같은 식, 256칸마다 되풀이)
+fn w_hash(c: vec2<f32>) -> f32 {
+  let p = c - 256.0 * floor(c / 256.0);
+  let q = fract(vec3<f32>(p.xyx) * 0.1031);
+  let r = q + dot(q, q.yzx + 33.33);
+  return fract((r.x + r.y) * r.z);
+}
+
+fn w_noise(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(w_hash(i), w_hash(i + vec2<f32>(1.0, 0.0)), w.x),
+             mix(w_hash(i + vec2<f32>(0.0, 1.0)), w_hash(i + vec2<f32>(1.0, 1.0)), w.x), w.y);
+}
+
+fn w_grad(p: vec2<f32>) -> vec2<f32> {
+  let e = 0.15;
+  return vec2<f32>(w_noise(p + vec2<f32>(e, 0.0)) - w_noise(p - vec2<f32>(e, 0.0)),
+                   w_noise(p + vec2<f32>(0.0, e)) - w_noise(p - vec2<f32>(0.0, e))) / (2.0 * e);
+}
+
+// 물결 법선: 잔물결 세 겹(water.wgsl ripples의 멈춘 모습) + 바람 파도의 기울기만 한 큰 물결. 멀면 화소보다 잔 것을 줄인다
+fn water_normal(p: vec3<f32>, n: vec3<f32>, slope: f32) -> vec3<f32> {
+  let xz = p.xz + u.extra.yz + vec2<f32>(p.y * 0.37, p.y * 0.61) * (1.0 - abs(n.y));
+  let fp = length(p) * 0.002;
+  var g = w_grad(xz * 0.25) * 0.125 + w_grad(xz) * 0.14 * (1.0 - smoothstep(1.0, 3.0, fp * 4.0));
+  g = g + w_grad(xz * 3.0) * 0.11 * (1.0 - smoothstep(1.0, 3.0, fp * 12.0));
+  g = g * 0.35 + w_grad(xz * 0.125 + vec2<f32>(9.0, 4.0)) * slope;
+  let t = rt_basis(n);
+  return normalize(n - t[0] * g.x - t[1] * g.y);
+}
+
+// 유전체 프레넬 (반사 비율). ci는 들어오는 쪽 cos, eta = 들어오는 쪽 / 나가는 쪽 굴절률
+fn fresnel_dielectric(ci: f32, eta: f32) -> f32 {
+  let s2 = eta * eta * (1.0 - ci * ci);
+  if (s2 >= 1.0) { return 1.0; }
+  let ct = sqrt(1.0 - s2);
+  let rs = (eta * ci - ct) / (eta * ci + ct);
+  let rp = (ci - eta * ct) / (ci + eta * ct);
+  return 0.5 * (rs * rs + rp * rp);
+}
+
 @fragment
 fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   let local = in.position.xy - u.rect.xy;
@@ -250,16 +298,60 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   let l = u.sun_dir.xyz;
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
   var b = 0u;        // 보통 튕김
+  let sky = max(sh_irradiance(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(0.0)) * u.env.rgb;
+  var medium = u.medium;  // 지금 지나는 물 (w 0이면 공기)
+  var open = 1.0;         // 그 물에 들어온 자리의 해빛 비율
+  var waters = 0u;        // 수면을 지난 수
   var mirrors = 0u;  // 거울 튕김 (매끈한 금속): 따로 세어 마주 본 거울 속 겹을 깊이 따라간다
   loop {
     if (b > bounces) { break; }
+    rt_see_water = waters < 8u;
     let h = rt_trace_tex(o, d, 1e6);
+    rt_see_water = false;
+    if (medium.w > 0.0) {
+      // 물속: 간 길이만큼 흡수하고 흩어진 빛을 더한다 (래스터 물과 같은 어림)
+      let tr = select(vec3<f32>(0.0), exp(-rt_water_sigma(medium.rgb, medium.w) * h.t), h.hit);
+      radiance += thr * rt_water_scatter(medium.rgb, l, u.sun_color.rgb, sky, open) * (vec3<f32>(1.0) - tr);
+      thr = thr * tr;
+      if (!h.hit) {
+        if (first <= 0.0) { first = 1e4; }
+        break;
+      }
+    }
     if (!h.hit) {
-      if (b > 0u || mirrors > 0u) { radiance += thr * env_radiance(d, 0.0) * u.env.rgb; }
+      if (b > 0u || mirrors > 0u || waters > 0u) { radiance += thr * env_radiance(d, 0.0) * u.env.rgb; }
       break;
     }
     let p = o + d * h.t;
-    if (b == 0u && mirrors == 0u) { first = h.t; }
+    if (first <= 0.0) { first = h.t; }
+    if (h.water > 0.0) {
+      let wn = water_normal(p, h.n, h.slope);
+      let eta = select(1.33, 1.0 / 1.33, h.front);
+      let rf = refract(d, wn, eta);
+      let fr = select(1.0, fresnel_dielectric(clamp(dot(wn, -d), 0.0, 1.0), eta), dot(rf, rf) > 1e-6);
+      let vis = rt_sun_visible(p, select(-h.n, h.n, h.front), l, u.sun_dir.w, vec2<f32>(rnd(&rng), rnd(&rng)));
+      if (h.front && dot(wn, l) > 0.0) {
+        // 해 반짝임 (환경 지도에는 해 원반이 없다). 표본 하나가 튀지 않게 묶는다
+        let hv = normalize(l - d);
+        let a = max(h.rough * h.rough, 1e-3);
+        let nh = max(dot(wn, hv), 0.0);
+        let k = (nh * a * a - nh) * nh + 1.0;
+        let fh = 0.02 + 0.98 * pow(1.0 - max(dot(hv, -d), 0.0), 5.0);
+        radiance += thr * u.sun_color.rgb * min(a * a / (PI * k * k) * fh / (4.0 * max(dot(wn, -d), 0.05)), 20.0) * vis;
+      }
+      if (rnd(&rng) < fr) {
+        d = reflect(d, wn);
+        if (dot(d, h.n) <= 0.0) { d = reflect(d, h.n); }
+        o = p + h.n * rt_bias(p);
+      } else {
+        d = rf;
+        o = p - h.n * rt_bias(p);
+        medium = select(vec4<f32>(0.0), vec4<f32>(h.albedo, h.water), h.front);
+        open = vis;
+      }
+      waters = waters + 1u;
+      continue;
+    }
     if (h.metal > 0.5 && h.rough < 0.15 && mirrors < mirror_max) {
       // 거울: 닿을 때마다 면 색(반사율 × 거울 색)을 곱하고 그대로 비춘다
       thr = thr * h.albedo;
@@ -278,7 +370,14 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
     let ps = clamp(ls / max(ls + dot(kd, lum), 1e-4), 0.0, 1.0);
     let nl = dot(h.n, l);
     if (nl > 0.0) {
-      let vis = rt_sun_visible(p, h.n, l, u.sun_dir.w, vec2<f32>(rnd(&rng), rnd(&rng)));
+      var vis = vec3<f32>(rt_sun_visible(p, h.n, l, u.sun_dir.w, vec2<f32>(rnd(&rng), rnd(&rng))));
+      if (medium.w > 0.0 && vis.x > 0.0) {
+        // 해빛도 수면까지 물속을 지나온다 (굴절은 넘긴다)
+        rt_see_water = true;
+        let s = rt_trace(p + h.n * rt_bias(p), l, 1e4, false);
+        rt_see_water = false;
+        if (s.water > 0.0) { vis = exp(-rt_water_sigma(medium.rgb, medium.w) * s.t); }
+      }
       radiance += thr * kd / PI * u.sun_color.rgb * nl * vis;
     }
     if (rnd(&rng) < ps) {
@@ -432,6 +531,10 @@ fn fs_resolve(in: VsOut) -> @location(0) vec4<f32> {
 @group(0) @binding(10) var<storage, read> rt_tris: array<vec4<f32>>;
 @group(0) @binding(11) var<storage, read> rt_top: array<vec4<f32>>;
 
+// 물 면을 볼지: 보통 광선(그림자·가림·GI)은 물을 지나가고, 반사와 경로 추적 광선만 켜고 쏜다 (rt_alpha_ok가 본다)
+var<private> rt_see_water: bool = false;
+const RT_WATER_BIT: u32 = 0x1000000u;
+
 struct RtHit {
   hit: bool,
   t: f32,
@@ -441,6 +544,9 @@ struct RtHit {
   metal: f32,
   uv: vec2<f32>,      // 닿은 곳의 그림 좌표 (재질 되풀이 곱함)
   tile: u32,          // 광선 그림 아틀라스 칸 (0xffff 없음)
+  water: f32,         // 물 면이면 보이는 깊이(m), 아니면 0. albedo는 깊은 물 색
+  slope: f32,         // 물 면: 물결 기울기 (0..1)
+  front: bool,        // 앞면(물은 위쪽)에 닿았다
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -470,6 +576,9 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.metal = 0.0;
   h.uv = vec2<f32>(0.0);
   h.tile = 0xffffu;
+  h.water = 0.0;
+  h.slope = 0.0;
+  h.front = true;
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -567,13 +676,18 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let r1 = rt_top[best_inst + 1u].xyz;
     let r2 = rt_top[best_inst + 2u].xyz;
     var n = normalize(r0 * no.x + r1 * no.y + r2 * no.z);
-    if (dot(n, d) > 0.0) { n = -n; }
+    h.front = dot(n, d) <= 0.0;
+    if (!h.front) { n = -n; }
     h.n = n;
     h.albedo = unpack4x8unorm(bitcast<u32>(v0.w)).rgb;
     let m = unpack4x8unorm(bitcast<u32>(e1.w));
     h.metal = m.x;
     h.rough = m.y;
     h.tile = bitcast<u32>(tx.w) & 0xffffu;
+    if ((bitcast<u32>(tx.w) & RT_WATER_BIT) != 0u) {
+      h.water = e2.w;
+      h.slope = m.z;
+    }
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
       h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
@@ -631,5 +745,33 @@ fn rt_shade_hit(p: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, irr: vec3<
   }
   let diffuse = h.albedo * (1.0 - h.metal);
   return diffuse / 3.14159265359 * (direct + irr);
+}
+
+// 물이 1 m에 빛을 줄이는 정도 (water.wgsl sigma_of와 같다)
+fn rt_water_sigma(color: vec3<f32>, clarity: f32) -> vec3<f32> {
+  let base = 3.0 / max(clarity, 0.2);
+  let lum = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return base * (vec3<f32>(1.25) - color) / max(1.25 - lum, 0.05);
+}
+
+// 물 안에서 흩어져 나오는 빛 (water.wgsl scatter_light와 같다, open은 닿는 해빛 비율)
+fn rt_water_scatter(color: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, sky: vec3<f32>, open: f32) -> vec3<f32> {
+  return color * (sky + sun * max(l.y, 0.0) * 0.5 * open) / 3.14159265359;
+}
+
+// 반사 광선이 본 수면: 하늘 반사 + 물 밑(광선 하나 더) × 흡수 + 산란. env_k는 하늘 환경광 세기
+fn rt_shade_water(p: vec3<f32>, d: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>) -> vec3<f32> {
+  rt_see_water = false;
+  let sky = max(sh_irradiance(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(0.0)) * env_k;
+  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0)));
+  let dd = refract(d, h.n, 1.0 / 1.33);
+  let b = rt_trace(p - h.n * rt_bias(p), dd, h.water * 2.0, false);
+  if (b.hit) {
+    let tr = exp(-rt_water_sigma(h.albedo, h.water) * b.t);
+    let q = p + dd * b.t;
+    body = mix(body, rt_shade_hit(q, b, l, sun, max(sh_irradiance(b.n), vec3<f32>(0.0)) * env_k), tr);
+  }
+  let f = 0.02 + 0.98 * pow(1.0 - clamp(dot(h.n, -d), 0.0, 1.0), 5.0);
+  return mix(body, env_radiance(reflect(d, h.n), 0.1) * env_k, f);
 }
 // ── rt end ──

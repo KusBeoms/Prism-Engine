@@ -1,9 +1,12 @@
 // 물 (자연현상 7단계): water 컴포넌트가 붙은 노드가 물이다.
 //   ocean 바다: 노드 높이에 끝없는 수면 (씬에 하나, 여럿이면 첫째). 노드 크기는 쓰지 않는다
 //   lake 호수, river 강, waterfall 폭포: 노드의 로컬 XZ 판 (가로·세로 = 노드 크기 x·z, 1 m 판 기준). 흐름은 노드 -Z 쪽
+//   바다가 아닌 물 노드에 curve 컴포넌트가 있으면 판 대신 그 곡선을 따라 폭 width로 흐른다 (첫 점 → 끝 점).
+//   이때 노드 크기는 폭에 곱해지지 않는다. water.river가 만들고 curve.point가 점을 고친다
 // 값은 scene.set으로 바꾸고, 미리 설정은 water.preset이 통째로 채운다. 수면 높이는 water.height가 CPU에서 같은 식으로 구한다.
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,6 +21,7 @@ struct WaterBody {
   NodeId id = 0;
   xf::Affine world;          // 노드 월드 변형 (에디터 좌표)
   gfx::WaterParams params;
+  std::shared_ptr<const gfx::WaterStrip> strip;  // 곡선 강이면 띠 (에디터 좌표), 판이면 없음
 };
 
 // 씬의 물 (숨긴 노드와 꺼진 컴포넌트는 뺀다). 바다가 여럿이면 첫째만 남긴다
@@ -25,6 +29,8 @@ std::vector<WaterBody> water_bodies(const Scene& scene);
 // 컴포넌트 값 ⇄ 물 값 (모르는 칸은 기본값)
 gfx::WaterParams water_params(const Json& component);
 Json water_json(const gfx::WaterParams& p, bool enabled = true, const std::string& preset = "");
+// 물 노드의 곡선 강 띠 (곡선이 없거나 바다면 nullptr)
+std::shared_ptr<const gfx::WaterStrip> water_node_strip(const Node& node, const xf::Affine& world);
 // water 컴포넌트 스키마 (등록용)
 const char* water_schema();
 

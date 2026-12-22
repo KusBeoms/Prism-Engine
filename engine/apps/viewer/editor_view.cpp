@@ -346,10 +346,23 @@ scene::WaterFrameInput EditorView::water_input() {
   wi.seed = editor_->environment_settings().seed;
   wi.time = env.seconds;
   const DVec3 o = viewport_->world_origin;
-  for (const editor::WaterBody& b : editor::water_bodies(editor_->scene())) {
+  // 씬이 그대로면 앞에서 읽은 물을 다시 쓴다. 다른 노드만 바뀌었으면 띠는 앞의 것을 그대로 둔다 (격자와 BVH를 다시 만들지 않게)
+  const editor::Scene& sc = editor_->scene();
+  if (&sc != water_scene_ || sc.revision() != water_revision_) {
+    std::vector<editor::WaterBody> next = editor::water_bodies(sc);
+    for (editor::WaterBody& b : next)
+      for (const editor::WaterBody& old : water_bodies_)
+        if (b.strip && old.strip && old.id == b.id && *old.strip == *b.strip) b.strip = old.strip;
+    water_bodies_ = std::move(next);
+    water_scene_ = &sc;
+    water_revision_ = sc.revision();
+  }
+  for (const editor::WaterBody& b : water_bodies_) {
     scene::WaterBodyInput wb;
     wb.id = b.id;
     wb.params = b.params;
+    wb.strip = b.strip;
+    wb.strip_origin = {o.x, o.y, o.z};
     const DVec3 p = b.world.t + o;
     const DVec3 ax = b.world.vector({1, 0, 0}), ay = b.world.vector({0, 1, 0}), az = b.world.vector({0, 0, 1});
     wb.position = {p.x, p.y, p.z};

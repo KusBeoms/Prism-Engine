@@ -14,6 +14,7 @@ namespace {
 using F3 = std::array<float, 3>;
 constexpr int kBins = 12;
 constexpr uint32_t kMaxLeaf = 4;
+constexpr uint32_t kRtWaterBit = 1u << 24;
 
 struct Box {
   F3 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
@@ -256,11 +257,11 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[8] = e2[0];
     o[9] = e2[1];
     o[10] = e2[2];
-    o[11] = 0;
+    o[11] = t.water;
     o[12] = bits(pack_uv(t.uv[0]));
     o[13] = bits(pack_uv(t.uv[1]));
     o[14] = bits(pack_uv(t.uv[2]));
-    o[15] = bits(t.tile == kRtNoTile ? t.tile : t.tile | (uint32_t(t.alpha_cutoff) << 16));
+    o[15] = bits(t.water > 0 ? kRtNoTile | kRtWaterBit : t.tile == kRtNoTile ? t.tile : t.tile | (uint32_t(t.alpha_cutoff) << 16));
   }
   mesh->lo = {mesh->nodes[0], mesh->nodes[1], mesh->nodes[2]};
   mesh->hi = {mesh->nodes[4], mesh->nodes[5], mesh->nodes[6]};
@@ -350,7 +351,7 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
   return changed;
 }
 
-RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax, bool any) const {
+RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax, bool any, bool see_water) const {
   RtHit best;
   if (top_.size() < 4) return best;
   const uint32_t tlas_nodes = ubits(top_[0]), inst_base = ubits(top_[2]);
@@ -391,6 +392,7 @@ RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax,
         }
         for (uint32_t ti = ba; ti < ba + bc; ++ti) {
           const float* t = tris_.data() + size_t(ti) * kRtTriFloats;
+          if (!see_water && (ubits(t[15]) & kRtWaterBit)) continue;
           float bu = 0, bv = 0;
           const float th = tri_hit(t, lo, ld, &bu, &bv);
           if (th > 0 && th < best_t) {
@@ -400,6 +402,7 @@ RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax,
             best.albedo = ubits(t[3]);
             best.material = ubits(t[7]);
             best.tile = ubits(t[15]) & 0xffffu;
+            best.water = t[11];
             const auto a0 = unpack_uv(ubits(t[12])), a1 = unpack_uv(ubits(t[13])), a2 = unpack_uv(ubits(t[14]));
             for (size_t c = 0; c < 2; ++c) best.uv[c] = a0[c] * (1 - bu - bv) + a1[c] * bu + a2[c] * bv;
             const F3 nn = cross(F3{t[4], t[5], t[6]}, F3{t[8], t[9], t[10]});
@@ -409,6 +412,7 @@ RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax,
             if (len > 0)
               for (float& x : w) x /= len;
             best.normal = w;
+            best.front = dot(w, d) < 0;
             if (any) return best;
           }
         }

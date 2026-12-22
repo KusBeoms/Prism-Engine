@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 310개.
+// 엔진 API 2, 명령 313개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -2106,6 +2106,60 @@ export interface PrismCommands {
       position: [number, number, number];
     };
     result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 곡선 정보
+   *
+   * 곡선 노드의 조절점(월드 좌표)과 길이
+   *
+   * MCP 도구 `curve_info` · 묶음 curve · 읽기만
+   */
+  "curve.info": {
+    args: {
+      /** 곡선 노드 id — 1~ */
+      id: number;
+    };
+    result: {
+      /** 닫힌 곡선 */
+      closed?: boolean;
+      /** 번호 */
+      id: number;
+      /** 길이(m) */
+      length: number;
+      /** 점 (월드 좌표) */
+      points: number[][];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 곡선 점
+   *
+   * 곡선 노드의 점 하나를 옮기거나(move) 그 번호 앞에 끼우거나(insert, 점 수와 같은 번호면 맨 뒤) 뺀다(remove). at은 월드 좌표 [x, y, z]. 곡선 강의 물길과 곡선을 따라 놓은 배열이 함께 바뀐다
+   *
+   * MCP 도구 `curve_point` · 묶음 curve
+   */
+  "curve.point": {
+    args: {
+      /** 자리 (월드 좌표) — 3개, 단위 length */
+      at?: [number, number, number];
+      /** 곡선 노드 id — 1~ */
+      id: number;
+      /** 점 번호 — 0~ */
+      index: number;
+      /** 하는 일 (옮기기, 끼우기, 빼기) — 기본 "move" */
+      op?: "move" | "insert" | "remove";
+    };
+    result: {
+      /** 개수 */
+      count?: number;
+      /** 번호 */
+      id?: number;
+      [key: string]: unknown;
+    };
     argsRequired: true;
     readonly: false;
   };
@@ -8929,7 +8983,7 @@ export interface PrismCommands {
   /**
    * 물 정보
    *
-   * 씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 판 크기(바다는 없음), 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)
+   * 씬의 물 목록: id, 이름, 종류(ocean 바다, lake 호수, river 강, waterfall 폭포), 수면 높이(파도 없는 높이), 크기 [폭, 길이](바다는 없음), 곡선을 따라 흐르는지, 바람이 정한 유의 파고(m)와 지금 바람. 바다는 씬에 하나만 그린다 (여럿이면 첫째)
    *
    * MCP 도구 `water_info` · 묶음 water · 읽기만
    */
@@ -8938,6 +8992,8 @@ export interface PrismCommands {
     result: {
       /** 물 판 */
       bodies: {
+        /** 곡선 강 */
+        curved?: boolean;
         /** 흐르는 빠르기(m/s) */
         flow_speed?: number;
         /** 번호 */
@@ -9028,6 +9084,38 @@ export interface PrismCommands {
     };
     argsRequired: false;
     readonly: true;
+  };
+  /**
+   * 곡선 강
+   *
+   * 곡선을 따라 흐르는 강. points(월드 좌표 [x, y, z], 둘 이상, 물은 첫 점에서 끝 점으로 흐른다)로 새 강 노드를 만들고 고른다. id를 주면 그 물 노드를 곡선 강으로 바꾼다: points가 없으면 지금 판의 폭·길이·흐름 쪽을 그대로 옮긴다. 점은 curve.point로, 폭은 scene.set water width로 고친다
+   *
+   * MCP 도구 `water_river` · 묶음 water
+   */
+  "water.river": {
+    args: {
+      /** 바꿀 물 노드 id — 1~ */
+      id?: number;
+      /** 이름 (새 강) */
+      name?: string;
+      /** 점 (월드 좌표) — 단위 length */
+      points?: [number, number, number][];
+      /** 폭 (m) — 0.2~2000, 단위 length */
+      width?: number;
+    };
+    result: {
+      /** 번호 */
+      id?: number;
+      /** 길이 */
+      length?: number;
+      /** 점 */
+      points?: number;
+      /** 가로 */
+      width?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
   };
   /**
    * 날씨 읽기

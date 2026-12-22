@@ -8,8 +8,9 @@
 // GPU 배치 (모두 vec4<f32> 배열, 정수는 비트 그대로 bitcast):
 //   nodes  (binding 9):  마디 하나 = vec4 둘. [lo.xyz, a] [hi.xyz, count]
 //                        count = 0이면 속 마디, 자식은 a와 a+1. count > 0이면 잎, 삼각형 a..a+count-1.
-//   tris   (binding 10): 삼각형 하나 = vec4 넷. [v0.xyz, 바탕색 RGBA8(선형)] [e1.xyz, 재질 RGBA8(거칠기, 금속도)] [e2.xyz, 0]
-//                        [uv0, uv1, uv2 (pack2x16float), 그림 아틀라스 칸 (아래 16비트, 0xffff 없음) | 오려 내기 문턱·255 << 16]
+//   tris   (binding 10): 삼각형 하나 = vec4 넷. [v0.xyz, 바탕색 RGBA8(선형)] [e1.xyz, 재질 RGBA8(거칠기, 금속도)] [e2.xyz, 물이 보이는 깊이(m, 물 면만)]
+//                        [uv0, uv1, uv2 (pack2x16float), 그림 아틀라스 칸 (아래 16비트, 0xffff 없음) | 오려 내기 문턱·255 << 16 | 물 면 << 24]
+//                        물 면은 보통 광선(그림자·가림·GI)이 지나가고, 반사와 경로 추적처럼 물을 보는 광선만 닿는다
 //   top    (binding 11): [위층 마디 수, 인스턴스 수, 인스턴스 시작(vec4 번호), 0]
 //                        위층 마디(vec4 둘씩, 1번부터, 잎의 a는 인스턴스 번호)
 //                        인스턴스 하나 = vec4 넷: 월드→물체 3×4 행 셋, [아래층 뿌리 마디 번호, 0, 0, 0]
@@ -34,6 +35,7 @@ struct RtTriangle {
   uint32_t material = 0x0000cc00u;  // r 금속도·255, g 거칠기·255 (기본 거칠기 0.8)
   std::array<float, 2> uv[3]{};     // 그림 좌표 (재질 되풀이를 곱한 값)
   uint32_t tile = kRtNoTile;        // RtAtlas 칸
+  float water = 0;                  // 0보다 크면 물 면: 보이는 깊이 (m). 재질 b에 물결 기울기·255
   uint8_t alpha_cutoff = 0;         // 오려 내기 문턱·255 (0 끔). 칸 알파가 이보다 작은 곳은 광선이 지나간다 (GPU만)
 };
 
@@ -90,6 +92,8 @@ struct RtHit {
   uint32_t albedo = 0, material = 0;
   std::array<float, 2> uv{0, 0};
   uint32_t tile = kRtNoTile;
+  float water = 0;    // 물 면이면 보이는 깊이 (m)
+  bool front = true;  // 앞면에 닿았다
 };
 
 struct RtStats {
@@ -108,7 +112,9 @@ public:
   uint64_t geometry_version() const { return geometry_version_; }
   const RtStats& stats() const { return stats_; }
   // GPU 셰이더와 같은 방식의 CPU 추적 (시험·도구). any면 처음 닿는 것에서 멈춘다.
-  RtHit trace(std::array<float, 3> origin, std::array<float, 3> dir, float tmax, bool any = false) const;
+  // see_water가 거짓이면 물 면을 지나간다.
+  RtHit trace(std::array<float, 3> origin, std::array<float, 3> dir, float tmax, bool any = false,
+              bool see_water = false) const;
 
 private:
   std::map<const RtMesh*, std::shared_ptr<const RtMesh>> held_;  // 묶은 메시 (주소가 다시 쓰이지 않게 잡아 둔다)

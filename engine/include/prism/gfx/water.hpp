@@ -6,8 +6,11 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace prism::gfx {
 
@@ -55,5 +58,29 @@ std::array<double, 3> water_displacement(const WaterWaves& waves, double x0, dou
 double water_height(const WaterWaves& waves, double x, double z, double t);
 // 파도 하나의 위상 k·(D·o) − ω·t + φ를 [0, 2π)로 접은 값. 셰이더는 k·(D·카메라 상대 자리) + 이것을 쓴다
 double water_phase(const WaterWave& w, double ox, double oz, double t);
+
+// 곡선 강: 점을 이은 가운데 선을 고른 간격으로 자른 띠. 물은 첫 점에서 끝 점 쪽으로 흐른다.
+// 화면 격자, 수면 높이, 광선 추적 BVH가 모두 이 줄들을 쓴다. 좌표는 받은 점과 같은 공간이다
+inline constexpr int kWaterStripRows = 4096;  // 줄 수 한계 (아주 긴 강은 간격이 넓어진다)
+struct WaterStripRow {
+  std::array<double, 3> p{0, 0, 0};       // 가운데 선
+  std::array<double, 2> right{1, 0};      // 흐름 오른쪽 (수평 단위 벡터, x·z)
+  std::array<double, 3> flow{0, 0, -1};   // 흐르는 쪽 (단위 벡터, 기울기 포함)
+  double along = 0;                       // 첫 점부터의 길이 (m)
+  bool operator==(const WaterStripRow&) const = default;
+};
+struct WaterStrip {
+  std::vector<WaterStripRow> rows;
+  double width = 8, length = 0;
+  bool closed = false;
+  std::array<double, 2> lo{0, 0}, hi{0, 0};  // 띠를 감싸는 x·z 상자
+  bool operator==(const WaterStrip&) const = default;
+};
+// 점이 둘보다 적거나 길이가 없으면 nullptr
+std::shared_ptr<const WaterStrip> water_strip(std::span<const std::array<double, 3>> points, double width, bool closed);
+// (x, z)가 띠 안이면 그 자리의 파도 없는 수면 높이
+std::optional<double> water_strip_at(const WaterStrip& s, double x, double z);
+// 물결이 만드는 면 기울기 어림 (제곱 평균의 제곱근, 광선 추적의 물 법선이 쓴다)
+double water_slope(const WaterWaves& waves);
 
 }  // namespace prism::gfx

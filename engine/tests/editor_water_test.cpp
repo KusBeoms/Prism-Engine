@@ -3,6 +3,7 @@
 // 그리기 자체(수면·굴절·물 밑·물빛 무늬)는 gpu.editor.vulkan이 검증 오류 없이 물을 그렸는지 본다.
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
@@ -139,4 +140,99 @@ TEST_CASE("물: render.settings 물 칸을 바꾸고 되돌린다") {
   CHECK(f.ed.render_settings().water);
   const Json info = f.run("render.info");
   CHECK(info["settings"]["water"].as_bool());
+}
+
+TEST_CASE("물: 곡선 강 띠는 점을 따라 고른 폭으로 이어지고 길이를 잰다") {
+  // 동쪽으로 40 m 간 뒤 남쪽으로 30 m (직각으로 꺾임, 높이는 2 m 내려간다)
+  const std::vector<std::array<double, 3>> pts{{0, 2, 0}, {40, 1, 0}, {40, 0, 30}};
+  const auto s = gfx::water_strip(pts, 8, false);
+  CHECK(s != nullptr);
+  CHECK(std::abs(s->length - (std::sqrt(1601.0) + std::sqrt(901.0))) < 1e-6);
+  CHECK(s->rows.size() > 40);
+  for (size_t i = 0; i < s->rows.size(); ++i) {
+    const auto& r = s->rows[i];
+    CHECK(std::abs(r.right[0] * r.right[0] + r.right[1] * r.right[1] - 1) < 1e-9);  // 가로 쪽은 수평 단위 벡터
+    if (i) CHECK(r.along > s->rows[i - 1].along);
+  }
+  // 흐름은 첫 점에서 끝 점으로: 첫 구간은 +X로 흐르니 오른쪽은 +Z
+  CHECK(s->rows.front().right[1] > 0.99);
+  // 가운데·가장자리 안은 물, 밖과 양 끝 너머는 아니다. 높이는 곡선을 따른다
+  const auto mid = gfx::water_strip_at(*s, 20, 3.9);
+  CHECK(mid && std::abs(*mid - 1.5) < 0.05);
+  CHECK(!gfx::water_strip_at(*s, 20, 4.2));
+  CHECK(!gfx::water_strip_at(*s, -0.5, 0));
+  CHECK(gfx::water_strip_at(*s, 43, 15));
+  CHECK(!gfx::water_strip_at(*s, 40, 31));
+  CHECK(!gfx::water_strip({{{0, 0, 0}}}, 8, false));  // 점 하나는 강이 아니다
+  CHECK(!gfx::water_strip({{{1, 0, 1}, {1, 0, 1}}}, 8, false));
+  // 아주 긴 강도 칸 수에 한계가 있다
+  CHECK(gfx::water_strip({{{0, 0, 0}, {50000, 0, 0}}}, 30, false)->rows.size() <= size_t(gfx::kWaterStripRows) + 1);
+}
+
+TEST_CASE("물: water.river로 곡선 강을 만들고, 점을 옮기고 끼우고 빼고, 되돌린다") {
+  Fx f;
+  const Json made = f.run("water.river", R"({"name":"한강","points":[[100,2,0],[140,2,10],[180,1,0]],"width":12})");
+  CHECK(f.last_error.empty());
+  const std::string id = std::to_string(int(made["id"].as_num()));
+  CHECK(made["length"].as_num() > 80);
+  Json body = f.run("water.info")["bodies"][0];
+  CHECK(body["kind"].as_str() == "river");
+  CHECK(body["curved"].as_bool());
+  CHECK(body["size"][0].as_num() == 12);
+  CHECK(std::abs(body["size"][1].as_num() - made["length"].as_num()) < 1e-9);
+  CHECK(f.run("water.height", R"({"x":140,"z":13})")["found"].as_bool());
+  CHECK(!f.run("water.height", R"({"x":140,"z":20})")["found"].as_bool());
+  // 점은 월드 좌표로 준다
+  f.run("curve.point", "{\"id\":" + id + R"(,"index":1,"at":[140,2,15]})");
+  CHECK(f.last_error.empty());
+  f.run("curve.point", "{\"id\":" + id + R"(,"index":1,"at":[140,2,20]})");
+  const Json line = f.run("curve.info", "{\"id\":" + id + "}");
+  CHECK(line["points"].size() == 3);
+  CHECK(std::abs(line["points"][1][2].as_num() - 20) < 1e-9);  // 월드 좌표로 돌려준다
+  CHECK(std::abs(line["length"].as_num() - f.run("water.info")["bodies"][0]["size"][1].as_num()) < 1e-6);
+  CHECK(f.run("water.height", R"({"x":140,"z":20})")["found"].as_bool());
+  f.run("curve.point", "{\"id\":" + id + R"(,"op":"insert","index":3,"at":[220,1,0]})");
+  CHECK(f.run("water.height", R"({"x":210,"z":0})")["found"].as_bool());
+  f.run("curve.point", "{\"id\":" + id + R"(,"op":"remove","index":3})");
+  CHECK(!f.run("water.height", R"({"x":210,"z":0})")["found"].as_bool());
+  f.run("curve.point", "{\"id\":" + id + R"(,"op":"remove","index":9})");
+  CHECK(!f.last_error.empty());
+  f.run("curve.point", "{\"id\":" + id + R"(,"op":"remove","index":0})");
+  f.run("curve.point", "{\"id\":" + id + R"(,"op":"remove","index":0})");
+  CHECK(!f.last_error.empty());  // 점은 둘보다 적어질 수 없다
+  for (int i = 0; i < 5; ++i) f.run("edit.undo");
+  CHECK(f.run("water.height", R"({"x":140,"z":13})")["found"].as_bool());
+  // 미리 설정을 바꿔도 폭은 남는다
+  f.run("water.preset", "{\"name\":\"waterfall\",\"ids\":[" + id + "]}");
+  CHECK(f.run("water.info")["bodies"][0]["size"][0].as_num() == 12);
+  const auto bodies = editor::water_bodies(f.ed.scene());
+  CHECK(bodies.size() == 1 && bodies[0].strip != nullptr);
+}
+
+TEST_CASE("물: 판 강을 곡선 강으로 바꾸면 자리·폭·길이·흐름 쪽이 그대로다") {
+  Fx f;
+  const Json made = f.run("scene.create", R"({"name":"개울","shape":"water","components":{
+      "transform":{"position":[50,3,-20],"rotation":[0,90,0],"scale":[6,1,40]},"water":{"kind":"river"}}})");
+  CHECK(f.last_error.empty());
+  const std::string id = std::to_string(int(made["id"].as_num()));
+  const auto old = editor::water_bodies(f.ed.scene())[0];
+  const Json r = f.run("water.river", "{\"id\":" + id + "}");
+  CHECK(f.last_error.empty());
+  CHECK(std::abs(r["length"].as_num() - 40) < 1e-6);
+  const Json body = f.run("water.info")["bodies"][0];
+  CHECK(std::abs(body["size"][0].as_num() - 6) < 1e-6);
+  const auto now = editor::water_bodies(f.ed.scene())[0];
+  CHECK(now.strip != nullptr);
+  const auto flow = prism::xf::normalize(old.world.vector({0, 0, -1}));
+  const auto &a = now.strip->rows.front().p, &b = now.strip->rows.back().p;
+  CHECK(std::abs((b[0] - a[0]) / 40 - flow.x) < 1e-6);
+  CHECK(std::abs((b[2] - a[2]) / 40 - flow.z) < 1e-6);
+  f.run("edit.undo");
+  CHECK(editor::water_bodies(f.ed.scene())[0].strip == nullptr);
+  // 바다는 곡선이 있어도 끝없는 수면
+  f.run("scene.create", R"({"name":"바다","shape":"water","components":{"water":{"kind":"ocean"},"curve":{}}})");
+  for (const auto& w : editor::water_bodies(f.ed.scene()))
+    if (w.params.kind == gfx::WaterKind::Ocean) CHECK(w.strip == nullptr);
+  f.run("water.river", R"({"points":[[0,0,0]]})");
+  CHECK(!f.last_error.empty());
 }

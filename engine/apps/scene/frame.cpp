@@ -37,9 +37,10 @@ struct RtPassUniforms {
   Vec4 params{0, 0, 0, 0};     // x 쌓은 표본 수, y 튕김 수(경로) 또는 큐브 면 크기(프로브), z 잡음 씨앗, w 여러 번 튕김
   Vec4 faces[18];
   Vec4 probes[8];
-  Vec4 extra{0, 0, 0, 0};      // x 경로 추적 거울 튕김 수 (자연현상 4R)
+  Vec4 extra{0, 0, 0, 0};      // x 경로 추적 거울 튕김 수 (자연현상 4R), yz 눈 xz (256 m로 접음)
+  Vec4 medium{0, 0, 0, 0};     // 카메라가 바다 밑이면 rgb 깊은 물 색, w 보이는 깊이
 };
-static_assert(sizeof(RtPassUniforms) == 576);
+static_assert(sizeof(RtPassUniforms) == 592);
 constexpr uint32_t kRtSlot = 3 * gpu::kUniformAlign;  // RtPass 칸 하나 (768바이트)
 // 칸: 0 경로 추적, 2 프로브, 3~8 픽셀 GI (G-버퍼·표본·시간·필터 셋)
 constexpr uint32_t kRtSlots = 9;
@@ -1383,7 +1384,12 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pu.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
               float(s.env_intensity * block_.sky[2]), 0};
     pu.params = {float(pt_samples_), float(s.path_bounces), float(rt_frame_), 0};
-    pu.extra = {float(std::clamp(s.path_mirror_bounces, 0, 32)), 0, 0, 0};
+    auto fold = [](double v) { return float(v - 256.0 * std::floor(v / 256.0)); };
+    pu.extra = {float(std::clamp(s.path_mirror_bounces, 0, 32)), fold(eye.x), fold(eye.z), 0};
+    if (s.water)
+      for (const WaterBodyInput& b : in.water.bodies)
+        if (b.params.kind == gfx::WaterKind::Ocean && eye.y < b.position[1])
+          pu.medium = {float(b.params.color[0]), float(b.params.color[1]), float(b.params.color[2]), float(b.params.clarity)};
     device.write_buffer(rt_uniforms_, 0, gpu::as_bytes(pu));
     const int next = 1 - pt_ping_;
     auto rt_draw = [&](gpu::PipelineHandle p, gpu::TextureHandle target, gpu::TextureHandle accum, bool load,
@@ -1490,6 +1496,11 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     wl.ssr_steps = s.ssr ? std::min(s.ssr_steps, 32) : 0;
     wl.rings = in.quality.water_rings;
     wl.underwater = s.underwater;
+    // 픽셀 GI가 켜지면 light.shadow는 GI 그림이니 그림자 지도를 바로 준다
+    wl.light = &block_;
+    wl.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
+    wl.clouds = light.clouds;
+    wl.rain_cover = light.rain;
     info_.water = water_.draw(device, hdr_, depth_, prev_scene_, env_, w, h, in.camera, cam.view_proj(aspect), in.water, wl);
   }
   // 3¼. 입자: 계산 셰이더로 움직이고 (경로 추적 중에도 시간은 흐른다) 장면 깊이로 가려 그린다
@@ -1898,6 +1909,7 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
   std::vector<gfx::RtInstance> insts;
   if (in.city) city.rt_instances(in.camera, insts);
   if (in.rt_instances) in.rt_instances(in.camera, insts);
+  if (s.water) water_.rt_instances(in.water, in.camera, insts);
   rt_.pack(insts);
   // 아래층(마디·삼각형)은 묶음이 바뀔 때만, 위층은 프레임마다 올린다. 모자라면 1.5배로 다시 만든다.
   const bool geometry = rt_.geometry_version() != rt_uploaded_;
