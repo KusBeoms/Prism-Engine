@@ -43,7 +43,7 @@ struct RtPassUniforms {
 static_assert(sizeof(RtPassUniforms) == 592);
 constexpr uint32_t kRtSlot = 3 * gpu::kUniformAlign;  // RtPass 칸 하나 (768바이트)
 // 칸: 0 경로 추적, 2 프로브, 3~8 픽셀 GI (G-버퍼·표본·시간·필터 셋)
-constexpr uint32_t kRtSlots = 9;
+constexpr uint32_t kRtSlots = 14;  // 0 경로 추적, 2 프로브, 3~8 픽셀 GI, 9~13 경로 추적 거르기 (간격 1·2·4·8·16)
 
 // shaders/sky.wgsl의 Sky와 같은 배치
 struct SkyUniforms {
@@ -187,13 +187,17 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
     const gpu::PipelineHandle a = rt_pipe("fs_probe"), b = rt_pipe("fs_path"), c = rt_pipe("fs_resolve");
     const gpu::PipelineHandle g0 = rt_pipe("fs_gi_gbuf"), g1 = rt_pipe("fs_gi_trace"), g2 = rt_pipe("fs_gi_temporal"),
                               g3 = rt_pipe("fs_gi_filter");
-    if (!a.id || !b.id || !c.id || !g0.id || !g1.id || !g2.id || !g3.id) {
+    std::array<gpu::PipelineHandle, 6> pt{rt_pipe("fs_pt_accum"), rt_pipe("fs_pt_moments"), rt_pipe("fs_pt_gbuf"),
+                                          rt_pipe("fs_pt_albedo"), rt_pipe("fs_pt_variance"), rt_pipe("fs_pt_filter")};
+    if (!a.id || !b.id || !c.id || !g0.id || !g1.id || !g2.id || !g3.id ||
+        std::any_of(pt.begin(), pt.end(), [](gpu::PipelineHandle p) { return !p.id; })) {
       if (error) *error = "레이트레이싱 파이프라인: " + device.last_error();
       return false;
     }
     rt_probe_ = a;
     rt_path_ = b;
     rt_resolve_ = c;
+    pt_pipes_ = pt;
     gi_gbuf_p_ = g0;
     gi_trace_p_ = g1;
     gi_temporal_p_ = g2;
@@ -317,9 +321,9 @@ void FrameRenderer::release(gpu::Device& device) {
   planar_w_ = planar_h_ = 0;
   drop(ldr_.tex);
   for (auto& h : history_) drop(h.tex);
-  for (auto& p : pt_) {
-    drop(p.tex);
-    p.w = p.h = 0;
+  for (Target* p : pt_targets()) {
+    drop(p->tex);
+    p->w = p->h = 0;
   }
   pt_key_.clear();
   for (Target* t : {&gi_gbuf_[0], &gi_gbuf_[1], &gi_raw_, &gi_hist_[0], &gi_hist_[1], &gi_filt_[0], &gi_filt_[1]}) {
@@ -1348,14 +1352,18 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   }
   // 2. 도시 (경로 추적 레퍼런스면 도시·노드를 래스터 대신 광선으로)
   if (path) {
-    for (auto& p : pt_)
-      if (p.w != w || p.h != h) {
-        if (p.tex.id) device.destroy_texture(p.tex);
-        p.tex = device.create_texture({w, h, gpu::Format::RGBA16Float});
-        p.w = w;
-        p.h = h;
-        pt_key_.clear();
-      }
+    const bool denoise = s.path_denoise;
+    // 거르기를 끄면 모멘트·길잡이·거르기 그림 일곱 장은 만들지 않는다
+    const std::array<Target*, 10> targets = pt_targets();
+    for (size_t i = 0; i < (denoise ? targets.size() : 3); ++i) {
+      Target& p = *targets[i];
+      if (p.w == w && p.h == h) continue;
+      if (p.tex.id) device.destroy_texture(p.tex);
+      p.tex = device.create_texture({w, h, gpu::Format::RGBA16Float});
+      p.w = w;
+      p.h = h;
+      pt_key_.clear();
+    }
     // 카메라·빛·장면·설정이 그대로면 표본을 쌓는다
     std::string key;
     key.reserve(512);
@@ -1372,6 +1380,13 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       std::snprintf(buf, sizeof buf, "|%.5g", v);
       key += buf;
     }
+    // 전구·면광 (바로 잇기에 쓴다): 하나라도 바뀌면 새로 쌓는다
+    uint64_t lh = 1469598103934665603ull;
+    const auto light_bytes = std::as_bytes(std::span(block_.lights)).first(
+        std::min(size_t(block_.info[0] + 0.5f), std::size(block_.lights)) * sizeof(block_.lights[0]));
+    for (std::byte b : light_bytes) lh = (lh ^ uint64_t(b)) * 1099511628211ull;
+    std::snprintf(buf, sizeof buf, "|%016llx", static_cast<unsigned long long>(lh));
+    key += buf;
     if (key != pt_key_) {
       pt_key_ = key;
       pt_samples_ = 0;
@@ -1383,7 +1398,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pu.sun_color = {light.sun_color.x, light.sun_color.y, light.sun_color.z, 0};
     pu.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
               float(s.env_intensity * block_.sky[2]), 0};
-    pu.params = {float(pt_samples_), float(s.path_bounces), float(rt_frame_), 0};
+    pu.params = {float(pt_samples_), float(s.path_bounces), float(rt_frame_), denoise ? 1.0f : 0.0f};
     auto fold = [](double v) { return float(v - 256.0 * std::floor(v / 256.0)); };
     pu.extra = {float(std::clamp(s.path_mirror_bounces, 0, 32)), fold(eye.x), fold(eye.z), 0};
     if (s.water)
@@ -1391,18 +1406,26 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
         if (b.params.kind == gfx::WaterKind::Ocean && eye.y < b.position[1])
           pu.medium = {float(b.params.color[0]), float(b.params.color[1]), float(b.params.color[2]), float(b.params.clarity)};
     device.write_buffer(rt_uniforms_, 0, gpu::as_bytes(pu));
+    if (denoise) {
+      std::vector<uint8_t> steps(5 * size_t(kRtSlot), 0);
+      for (size_t i = 0; i < 5; ++i) {
+        RtPassUniforms f = pu;
+        f.params.y = float(1 << i);
+        std::memcpy(steps.data() + i * kRtSlot, &f, sizeof f);
+      }
+      device.write_buffer(rt_uniforms_, 9 * uint64_t(kRtSlot), steps);
+    }
     const int next = 1 - pt_ping_;
-    auto rt_draw = [&](gpu::PipelineHandle p, gpu::TextureHandle target, gpu::TextureHandle accum, bool load,
-                       const char* label) {
+    auto rt_draw = [&](gpu::PipelineHandle p, gpu::TextureHandle target, std::array<gpu::TextureHandle, 3> in_tex,
+                       const char* label, uint32_t slot = 0, bool load = false) {
       gpu::Draw d;
       d.pipeline = p;
       d.count = 3;
       d.uniforms = rt_uniforms_;
-      d.uniform_offset = 0;
+      d.uniform_offset = slot * kRtSlot;
       d.texture = env_;
       d.more[0] = light.probes;
-      d.more[1] = accum;
-      d.more[2] = d.more[3] = no_shadow_;
+      for (size_t i = 0; i < 3; ++i) d.more[1 + i] = in_tex[i].id ? in_tex[i] : no_shadow_;
       d.more[4] = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
       light.bind(d);
       gpu::PassDesc pass;
@@ -1411,8 +1434,24 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       pass.label = label;
       device.render(pass, std::span<const gpu::Draw>(&d, 1));
     };
-    rt_draw(rt_path_, pt_[size_t(next)].tex, pt_[size_t(pt_ping_)].tex, false, "prism.render/pathtrace");
-    rt_draw(rt_resolve_, hdr_, pt_[size_t(next)].tex, true, "prism.render/pathtrace");
+    constexpr const char* kPath = "prism.render/pathtrace";
+    constexpr const char* kDenoise = "prism.render/pathtrace_denoise";
+    const auto& [p_accum, p_moments, p_gbuf, p_albedo, p_variance, p_filter] = pt_pipes_;
+    const gpu::TextureHandle mean = pt_[size_t(next)].tex, old = pt_[size_t(pt_ping_)].tex;
+    rt_draw(rt_path_, pt_raw_.tex, {}, kPath);
+    rt_draw(p_accum, mean, {old, pt_raw_.tex}, kPath);
+    gpu::TextureHandle lit, albedo;
+    if (denoise) {
+      rt_draw(p_moments, pt_mom_[size_t(next)].tex, {pt_mom_[size_t(pt_ping_)].tex, pt_raw_.tex}, kDenoise);
+      if (pt_samples_ == 0) rt_draw(p_gbuf, pt_gbuf_.tex, {}, kDenoise);  // 카메라가 멈춰 있는 동안 그대로다
+      albedo = pt_albedo_[size_t(next)].tex;
+      rt_draw(p_albedo, albedo, {pt_albedo_[size_t(pt_ping_)].tex}, kDenoise);
+      rt_draw(p_variance, pt_filt_[0].tex, {mean, pt_mom_[size_t(next)].tex, albedo}, kDenoise);
+      for (uint32_t i = 0; i < 5; ++i)
+        rt_draw(p_filter, pt_filt_[1 - i % 2].tex, {pt_filt_[i % 2].tex, {}, pt_gbuf_.tex}, kDenoise, 9 + i);
+      lit = pt_filt_[1].tex;
+    }
+    rt_draw(rt_resolve_, hdr_, {mean, lit, albedo}, kPath, 0, true);
     pt_ping_ = next;
     ++pt_samples_;
     info_.path_samples = pt_samples_;
@@ -1967,7 +2006,8 @@ void FrameRenderer::trace_probes(gpu::Device& device, const FrameInput& in, cons
   pu.sun_color = v4({direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}, 0);
   pu.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
             float(s.env_intensity * block_.sky[2]), 0};
-  pu.params = {0, float(F), float(rt_frame_), probe_ready_ ? 1.0f : 0.0f};
+  // 첫 바퀴는 앞 결과를 읽지 않는다: 래스터로 구운 값이나 해가 바뀌기 전 값이 섞여 남는다
+  pu.params = {0, float(F), float(rt_frame_), probe_ready_ && rt_bounce_ > 0 ? 1.0f : 0.0f};
   const auto& faces = gfx::cube_faces();
   for (size_t f = 0; f < 6; ++f) {
     pu.faces[f * 3] = v4(faces[f].dir, 0);

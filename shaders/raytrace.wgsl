@@ -2,12 +2,16 @@
 //   fs_probe   프로브 GI를 광선으로 굽는다 (DDGI 방식): 아틀라스 칸(프로브 j, 큐브 면 f, 텍셀)마다 프로브에서 광선 하나.
 //              결과는 래스터로 굽던 것과 같은 큐브 면 아틀라스라 CPU가 같은 식(gfx::cube_irradiance_sh)으로 SH로 줄인다.
 //              params.w가 1이면 닿은 곳에서 앞서 구운 프로브 조도를 읽어 여러 번 튕긴 빛이 된다.
-//   fs_path    경로 추적 레퍼런스 (정답 비교용): 화소마다 경로 하나를 쏘아 지난 결과와 평균낸다 (카메라·빛이 그대로면 쌓인다).
+//   fs_path    경로 추적: 화소마다 경로 하나 (카메라·빛이 그대로면 쌓인다).
 //              재질: 확산(바탕색 × (1 − 금속도) × (1 − F))과 GGX 반사(F, 금속은 바탕색)를 F 무게로 골라 튕긴다.
 //              물 면은 프레넬로 반사와 굴절을 골라 지나가고, 물 안에서는 간 길이만큼 흡수·산란한다. 물결은 멈춘 무늬다
 //              (표본을 쌓는 동안 움직이지 않게).
 //              바탕색은 광선 그림 아틀라스(binding 7)에서 닿은 곳 색을 읽는다. 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
-//   fs_resolve 쌓은 경로 추적 결과를 HDR 장면에 쓴다 (하늘에 닿은 화소는 버려 하늘 패스 그림을 남긴다).
+//              전구·스포트·면광은 밝기 비율로 하나를 골라 바로 잇고, 빛나는 재질은 광선이 닿으면 더한다.
+//   fs_pt_accum·fs_pt_moments  표본의 평균과 밝기 모멘트를 쌓는다
+//   fs_pt_gbuf·fs_pt_albedo    잡티 거르기 길잡이 (법선·거리, 바탕색). 거울 속은 비친 면을 잡는다
+//   fs_pt_variance·fs_pt_filter  평균의 분산만큼 거른다 (표본이 쌓이면 저절로 약해진다)
+//   fs_resolve 쌓은(거른) 경로 추적 결과를 HDR 장면에 쓴다 (하늘에만 닿은 화소는 버려 하늘 패스 그림을 남긴다).
 //   픽셀 GI (C6b): 화소마다 간접광을 광선으로 구한다 (반 해상도, 경로 추적의 첫 튕김과 같은 식)
 //   fs_gi_gbuf     첫 닿음의 법선·거리 (광선으로, 래스터 G-버퍼 없이)
 //   fs_gi_trace    그 자리에서 코사인 방향 광선 하나: 하늘이면 하늘 휘도, 닿으면 그 자리 빛(해 + 두 번째 튕김은 프로브 캐시)
@@ -17,7 +21,7 @@
 //       binding(3) 프로브 조도 SH (pbr.wgsl의 probe_map과 같음), binding(4) 지난 경로 추적 결과(RGBA16F) 또는 GI 입력,
 //       binding(5)·(6) GI 입력 (지난 쌓음, G-버퍼), binding(7) 광선 그림 아틀라스 (gfx::RtAtlas, sRGB 8비트, 칸 64², 밉 7단),
 //       binding(8) 프레임 유니폼(FrameLightBlock), binding(9~11) BVH.
-// 출력: fs_probe 휘도(rgb), fs_path 평균 휘도(rgb) + 첫 닿음 거리(a, 하늘은 0), fs_resolve 휘도 + 거리.
+// 출력: fs_probe 휘도(rgb), fs_path 표본 휘도(rgb) + 첫 닿음 거리(a, 하늘은 0), fs_resolve 휘도 + 거리.
 
 struct RtPass {
   inv_view_proj: mat4x4<f32>,
@@ -25,7 +29,7 @@ struct RtPass {
   sun_dir: vec4<f32>,    // xyz 해 쪽, w 해 원반 반각(rad)
   sun_color: vec4<f32>,  // rgb 해 복사 휘도
   env: vec4<f32>,        // rgb 하늘 환경광 세기 (하늘 광원 색 포함)
-  params: vec4<f32>,     // x 쌓은 표본 수, y 튕김 수, z 잡음 씨앗, w 1이면 프로브 조도로 여러 번 튕김
+  params: vec4<f32>,     // x 쌓은 표본 수, y 튕김 수, z 잡음 씨앗, w 1이면 프로브 조도로 여러 번 튕김 (fs_resolve: 거른 그림)
   faces: array<vec4<f32>, 18>,  // 큐브 면마다 dir, right, up (gfx::cube_faces)
   probes: array<vec4<f32>, 8>,  // 이번에 굽는 프로브 자리 (카메라 상대)
   extra: vec4<f32>,      // x 경로 추적 거울 튕김 수 (보통 튕김과 따로 센다), yz 눈 xz (256 m로 접음, 물결 무늬)
@@ -120,7 +124,8 @@ fn probe_coef(idx: vec3<i32>, k: i32) -> vec3<f32> {
 }
 
 // 볼륨 밖이면 w = 0. 안이면 rgb 조도(세기 곱함), w = 1
-fn probe_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+// see: 프로브마다 광선을 쏘아 벽 너머(바깥·벽 속) 프로브를 뺀다. 하나도 안 보이면 w = -1
+fn probe_irradiance(p: vec3<f32>, n: vec3<f32>, see: bool) -> vec4<f32> {
   if (frame.probe0.w < 0.5) { return vec4<f32>(0.0); }
   let q = p + n * frame.probe2.w;
   let g = (q - frame.probe0.xyz) / frame.probe2.xyz;
@@ -142,24 +147,30 @@ fn probe_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
     let dv = frame.probe0.xyz + idx * frame.probe2.xyz - q;
     let facing = dot(dv, n) / max(length(dv), 1e-4);
     w = w * ((facing + 1.0) * (facing + 1.0) * 0.25 + 0.2);
+    if (see) {
+      let far = length(dv);
+      w = w - 0.01;  // 몫이 아주 작은 프로브는 재지 않는다 (0으로 이어져 경계가 안 보인다)
+      if (w <= 0.0 || rt_trace(q, dv / max(far, 1e-4), far, true).hit) { continue; }
+    }
     let ii = vec3<i32>(idx + 0.5);
     var e = vec3<f32>(0.0);
     for (var k = 0; k < 9; k = k + 1) { e += probe_coef(ii, k) * b[k]; }
     irr += w * e;
     sum += w;
   }
+  if (sum <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, -1.0); }
   return vec4<f32>(max(irr / max(sum, 1e-5), vec3<f32>(0.0)) * frame.probe1.w, 1.0);
 }
 
 @group(0) @binding(8) var<uniform> frame: Frame;
 
-// 조도: 앞서 구운 프로브가 있으면 그것(여러 번 튕김), 없으면 하늘 SH
+// 두 번째로 닿은 곳의 조도: 앞서 구운 프로브가 있으면 그것(여러 번 튕김), 없으면 0
 fn bounce_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
   if (u.params.w > 0.5) {
-    let g = probe_irradiance(p, n);
+    let g = probe_irradiance(p, n, true);
     if (g.w > 0.5) { return g.rgb; }
   }
-  return max(sh_irradiance(n), vec3<f32>(0.0)) * u.env.rgb;
+  return vec3<f32>(0.0);
 }
 
 fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
@@ -216,7 +227,25 @@ fn fs_probe(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(env_radiance(d, 0.0) * u.env.rgb, 1.0);
   }
   let p = o + d * h.t;
-  return vec4<f32>(rt_shade_hit(p, h, u.sun_dir.xyz, u.sun_color.rgb, bounce_irradiance(p, h.n)), 1.0);
+  // 닿은 곳 조도는 광선으로 잰다: 하늘 SH를 그대로 쓰면 막힌 실내 벽도 바깥처럼 밝아진다. 화소끼리 섞여 SH가 되므로 몇 개면 된다
+  var rng: Rng;
+  rng.s = pcg(u32(px.x) + pcg(u32(px.y) + pcg(u32(u.params.z))));
+  let q = p + h.n * rt_bias(p);
+  var irr = vec3<f32>(0.0);
+  for (var i = 0u; i < 4u; i = i + 1u) {
+    let d2 = rt_cosine(h.n, vec2<f32>(rnd(&rng), rnd(&rng)));
+    let h2 = rt_trace_tex(q, d2, 1e6);
+    if (!h2.hit) {
+      irr += env_radiance(d2, 0.0) * u.env.rgb;
+      continue;
+    }
+    let p2 = q + d2 * h2.t;
+    irr += rt_shade_hit(p2, h2, u.sun_dir.xyz, u.sun_color.rgb, bounce_irradiance(p2, h2.n)) + rt_emit_soft(h2.emit) +
+           rt_emit_soft(pt_lights(p2, h2.n, -d2, 1.0, h2.albedo * (1.0 - h2.metal), 1.0, vec3<f32>(0.0), &rng));
+  }
+  irr = irr * (PI / 4.0);
+  return vec4<f32>(rt_shade_hit(p, h, u.sun_dir.xyz, u.sun_color.rgb, irr) + rt_emit_soft(h.emit) +
+                   rt_emit_soft(pt_lights(p, h.n, -d, 1.0, h.albedo * (1.0 - h.metal), 1.0, vec3<f32>(0.0), &rng)), 1.0);
 }
 
 // 화소마다 다른 난수 (PCG)
@@ -279,6 +308,96 @@ fn fresnel_dielectric(ci: f32, eta: f32) -> f32 {
   return 0.5 * (rs * rs + rp * rp);
 }
 
+const LUM: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+
+// GGX 반사 (D·V·F). 해와 전구는 환경 지도에 없으므로 바로 잇기에서 이것으로 비춘다.
+// 아주 매끈한 면의 반짝임은 표본 하나가 튀지 않게 거칠기를 받친다
+fn pt_spec(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, nv: f32, rough: f32, f0: vec3<f32>) -> vec3<f32> {
+  let nl = dot(n, l);
+  if (nl <= 0.0) { return vec3<f32>(0.0); }
+  let hv = normalize(v + l);
+  let a = max(rough * rough, 0.02);
+  let nh = clamp(dot(n, hv), 0.0, 1.0);
+  let k = (nh * a * a - nh) * nh + 1.0;
+  let vis = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a * a) + a * a) + nv * sqrt(nl * nl * (1.0 - a * a) + a * a), 1e-5);
+  let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - clamp(dot(l, hv), 0.0, 1.0), 5.0);
+  return a * a / (PI * k * k) * vis * f;
+}
+
+// 광원 i에서 자리 at(면광은 면 위 한 점)까지 줄어드는 정도 (pbr.wgsl local_lights와 같은 식, 색은 안 곱함)
+fn light_falloff(L: Light, to: vec3<f32>) -> f32 {
+  let d2 = max(dot(to, to), 1e-4);
+  let q = d2 / max(L.pos.w * L.pos.w, 1e-4);
+  let w = clamp(1.0 - q * q, 0.0, 1.0);
+  var att = w * w / max(d2, 0.01);
+  let kind = u32(L.color.w + 0.5);
+  let c = dot(-normalize(to), L.dir.xyz);
+  if (kind == 1u) {
+    let t = clamp((c - L.dir.w) / max(L.shape.x - L.dir.w, 1e-4), 0.0, 1.0);
+    att = att * t * t;
+  } else if (kind >= 3u) {
+    att = att * max(c, 0.0);
+  }
+  return att;
+}
+
+// 빛 골라 쏘기: 광원마다 가림 없는 밝기를 어림해 그 비율로 하나를 고르고, 그 광원에만 그림자 광선을 쏜다
+fn pt_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, nv: f32, kd: vec3<f32>, rough: f32, f0: vec3<f32>,
+             rng: ptr<function, Rng>) -> vec3<f32> {
+  let count = min(u32(frame.info.x + 0.5), 128u);
+  if (count == 0u) { return vec3<f32>(0.0); }
+  var total = 0.0;
+  var pick = 0u;
+  var pw = 0.0;
+  for (var i = 0u; i < count; i = i + 1u) {
+    let L = frame.lights[i];
+    var w = dot(L.color.rgb, LUM);
+    if (u32(L.color.w + 0.5) == 2u) {
+      w = w * max(dot(n, -L.dir.xyz), 0.0);
+    } else {
+      let to = L.pos.xyz - p;
+      // 면광은 가운데가 면 뒤에 있어도 한쪽이 앞에 있을 수 있어 조금 남긴다
+      w = w * light_falloff(L, to) * max(dot(n, normalize(to)), select(0.0, 0.1, L.color.w > 2.5));
+    }
+    if (w <= 0.0) { continue; }
+    total += w;
+    if (rnd(rng) * total < w) {
+      pick = i;
+      pw = w;
+    }
+  }
+  if (total <= 0.0) { return vec3<f32>(0.0); }
+  let L = frame.lights[pick];
+  let kind = u32(L.color.w + 0.5);
+  let gain = total / pw;
+  if (kind == 2u) {
+    let l = -L.dir.xyz;
+    let vis = rt_sun_visible(p, n, l, 0.0, vec2<f32>(0.0));
+    return (kd / PI + pt_spec(n, v, l, nv, rough, f0)) * L.color.rgb * max(dot(n, l), 0.0) * vis * gain;
+  }
+  var at = L.pos.xyz;
+  if (kind >= 3u) {
+    let up = cross(L.dir.xyz, L.right.xyz);
+    var q = vec2<f32>(rnd(rng), rnd(rng));
+    if (kind == 4u) {
+      q = L.shape.y * sqrt(q.x) * vec2<f32>(cos(6.28318530718 * q.y), sin(6.28318530718 * q.y));
+    } else {
+      q = (q * 2.0 - vec2<f32>(1.0)) * L.shape.yz;
+    }
+    at = at + L.right.xyz * q.x + up * q.y;
+  }
+  let o = p + n * rt_bias(p);
+  let to = at - o;
+  let dist = length(to);
+  let l = to / max(dist, 1e-5);
+  let nl = dot(n, l);
+  let att = light_falloff(L, to);
+  if (nl <= 0.0 || att <= 0.0) { return vec3<f32>(0.0); }
+  // 전구 알이나 등갓이 제 빛을 막지 않게 끝 5 cm는 보지 않는다
+  if (dist > 0.06 && rt_trace(o, l, dist - 0.05, true).hit) { return vec3<f32>(0.0); }
+  return (kd / PI + pt_spec(n, v, l, nv, rough, f0)) * L.color.rgb * nl * att * gain;
+}
+
 @fragment
 fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   let local = in.position.xy - u.rect.xy;
@@ -296,7 +415,7 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   let bounces = u32(u.params.y + 0.5);
   let mirror_max = u32(u.extra.x + 0.5);
   let l = u.sun_dir.xyz;
-  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let lum = LUM;
   var b = 0u;        // 보통 튕김
   let sky = max(sh_irradiance(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(0.0)) * u.env.rgb;
   var medium = u.medium;  // 지금 지나는 물 (w 0이면 공기)
@@ -319,7 +438,8 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
       }
     }
     if (!h.hit) {
-      if (b > 0u || mirrors > 0u || waters > 0u) { radiance += thr * env_radiance(d, 0.0) * u.env.rgb; }
+      // 첫 광선이 하늘에 닿은 표본도 더한다: 가장자리 화소가 하늘과 고르게 섞인다 (하늘뿐인 화소는 풀기에서 버린다)
+      radiance += thr * env_radiance(d, 0.0) * select(vec3<f32>(1.0), u.env.rgb, b > 0u || mirrors > 0u || waters > 0u);
       break;
     }
     let p = o + d * h.t;
@@ -361,6 +481,7 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
       o = p + h.n * rt_bias(p);
       continue;
     }
+    radiance += thr * select(h.emit, rt_emit_soft(h.emit), b > 0u);
     // 반사(F, 금속은 바탕색)와 확산을 무게로 나눈다
     let nv = clamp(dot(h.n, -d), 1e-4, 1.0);
     let f0 = mix(vec3<f32>(0.04), h.albedo, h.metal);
@@ -378,8 +499,10 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
         rt_see_water = false;
         if (s.water > 0.0) { vis = exp(-rt_water_sigma(medium.rgb, medium.w) * s.t); }
       }
-      radiance += thr * kd / PI * u.sun_color.rgb * nl * vis;
+      radiance += thr * (kd / PI + pt_spec(h.n, -d, l, nv, h.rough, f0)) * u.sun_color.rgb * nl * vis;
     }
+    let direct = pt_lights(p, h.n, -d, nv, kd, h.rough, f0, &rng);
+    radiance += thr * select(direct, rt_emit_soft(direct), b > 0u);
     if (rnd(&rng) < ps) {
       // GGX 반쪽 벡터 고르기 (α = 거칠기²). 무게 F / 고를 확률 (G·D 비는 1로 어림)
       let a = max(h.rough * h.rough, 1e-3);
@@ -401,19 +524,183 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
     o = p + h.n * rt_bias(p);
     b = b + 1u;
   }
-  if (first <= 0.0) { return vec4<f32>(0.0); }
-  let prev = textureLoad(accum, vec2<i32>(local), 0);
-  let n = u.params.x;
-  // 처음이거나 앞 화소가 하늘이었으면 새로 시작 (지난 그림은 비었거나 쓰레기일 수 있어 섞지 않는다)
-  if (n < 0.5 || !(prev.a > 0.0)) { return vec4<f32>(radiance, first); }
-  return vec4<f32>(mix(prev.rgb, radiance, 1.0 / (n + 1.0)), first);
+  // 0/0이 하나라도 섞이면 쌓은 그림이 영영 까매진다
+  if (!all(radiance >= vec3<f32>(0.0)) || !all(radiance < vec3<f32>(6e4))) { radiance = vec3<f32>(0.0); }
+  return vec4<f32>(radiance, first);
 }
 
+// ── 경로 추적 쌓기와 잡티 걸러내기 ──
+// 화소마다 표본의 평균과 분산을 쌓고, 평균의 분산만큼만 이웃과 섞는다 (à-trous). 표본이 쌓여 분산이 0으로 가면
+// 저절로 거르지 않은 그림이 된다. 바탕색을 나눠 놓고 거르므로 그림 무늬는 흐려지지 않는다.
+
+// 평균: accum 지난 평균, tex_b 이번 표본. a는 첫 닿음 거리 (하늘에만 닿았으면 0)
+@fragment
+fn fs_pt_accum(in: VsOut) -> @location(0) vec4<f32> {
+  let ip = vec2<i32>(in.position.xy - u.rect.xy);
+  let cur = textureLoad(tex_b, ip, 0);
+  if (u.params.x < 0.5) { return cur; }
+  let prev = textureLoad(accum, ip, 0);
+  return vec4<f32>(mix(prev.rgb, cur.rgb, 1.0 / (u.params.x + 1.0)), max(prev.a, cur.a));
+}
+
+// 밝기의 평균(x)과 제곱 평균(y)
+@fragment
+fn fs_pt_moments(in: VsOut) -> @location(0) vec4<f32> {
+  let ip = vec2<i32>(in.position.xy - u.rect.xy);
+  let y = min(dot(textureLoad(tex_b, ip, 0).rgb, LUM), 200.0);
+  let m = vec4<f32>(y, y * y, 0.0, 1.0);
+  if (u.params.x < 0.5) { return m; }
+  return mix(textureLoad(accum, ip, 0), m, 1.0 / (u.params.x + 1.0));
+}
+
+// 길잡이: 화소 가운데 광선이 닿은 곳. 거울은 따라가서 그 속에 보이는 면을 잡는다 (거울 속 모서리도 지킨다)
+fn pt_guide(dir: vec3<f32>) -> RtHit {
+  var o = vec3<f32>(0.0);
+  var d = dir;
+  var tint = vec3<f32>(1.0);
+  var dist = 0.0;
+  var h: RtHit;
+  for (var i = 0u; i < 5u; i = i + 1u) {
+    rt_see_water = true;
+    h = rt_trace_tex(o, d, 1e6);
+    rt_see_water = false;
+    if (!h.hit) { break; }
+    dist = dist + h.t;
+    if (!(h.metal > 0.5 && h.rough < 0.15) || h.water > 0.0) { break; }
+    tint = tint * h.albedo;
+    let p = o + d * h.t;
+    d = reflect(d, h.n);
+    o = p + h.n * rt_bias(p);
+  }
+  h.t = dist;
+  if (!h.hit || h.water > 0.0) { h.albedo = vec3<f32>(1.0); }  // 거울 속 하늘, 수면
+  h.albedo = h.albedo * tint;
+  return h;
+}
+
+@fragment
+fn fs_pt_gbuf(in: VsOut) -> @location(0) vec4<f32> {
+  let h = pt_guide(pixel_dir(in.position.xy - u.rect.xy));
+  if (h.t <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>(select(vec3<f32>(0.0, 0.0, 1.0), h.n, h.hit), h.t);
+}
+
+@fragment
+fn fs_pt_albedo(in: VsOut) -> @location(0) vec4<f32> {
+  // 표본과 같은 자리를 보고 평균낸다: 화소보다 가는 무늬와 가장자리가 계단지지 않는다
+  let local = in.position.xy - u.rect.xy;
+  let pix = vec2<u32>(local);
+  var rng: Rng;
+  rng.s = pcg(pix.x + pcg(pix.y + pcg(u32(u.params.z))));
+  let jitter = vec2<f32>(rnd(&rng), rnd(&rng));
+  let h = pt_guide(screen_dir(floor(local) + jitter));
+  // 유전체도 4%쯤은 비추므로 까만 면에서 나누기가 튀지 않게 받친다
+  let c = vec4<f32>(max(h.albedo, vec3<f32>(0.04)), 1.0);
+  if (u.params.x < 0.5) { return c; }
+  return mix(textureLoad(accum, vec2<i32>(local), 0), c, 1.0 / (u.params.x + 1.0));
+}
+
+// 거르기 준비: rgb = 평균 ÷ 바탕색, a = 그 밝기 평균의 분산. accum 평균, tex_b 밝기 모멘트, tex_c 바탕색
+@fragment
+fn fs_pt_variance(in: VsOut) -> @location(0) vec4<f32> {
+  let ip = vec2<i32>(in.position.xy - u.rect.xy);
+  let size = vec2<i32>(u.rect.zw);
+  let c = textureLoad(accum, ip, 0);
+  if (c.a <= 0.0) { return vec4<f32>(0.0); }
+  let alb = textureLoad(tex_c, ip, 0).rgb;
+  let al = max(dot(alb, LUM), 0.02);
+  let n = u.params.x + 1.0;  // 쌓은 표본 수
+  let m = textureLoad(tex_b, ip, 0);
+  var lit = c.rgb / alb;
+  let y = dot(lit, LUM);
+  var v = max(m.y - m.x * m.x, 0.0) / (al * al) / max(n - 1.0, 1.0);
+  // 표본이 적으면 화소 하나의 분산은 믿을 수 없다: 이웃의 흩어짐으로 받친다. 이웃보다 홀로 튀는 화소는 누른다
+  if (n < 256.0) {
+    var s1 = 0.0;
+    var s2 = 0.0;
+    var cnt = 0.0;
+    var top = 0.0;
+    for (var j = -1; j <= 1; j = j + 1) {
+      for (var i = -1; i <= 1; i = i + 1) {
+        if (i == 0 && j == 0) { continue; }
+        let q = clamp(ip + vec2<i32>(i, j), vec2<i32>(0), size - 1);
+        let cq = textureLoad(accum, q, 0);
+        if (cq.a <= 0.0) { continue; }
+        let yq = dot(cq.rgb / textureLoad(tex_c, q, 0).rgb, LUM);
+        s1 += yq;
+        s2 += yq * yq;
+        cnt += 1.0;
+        top = max(top, yq);
+      }
+    }
+    if (cnt > 0.0) {
+      let sv = max(s2 / cnt - (s1 / cnt) * (s1 / cnt), 0.0);
+      v = mix(max(v, sv), v, smoothstep(32.0, 256.0, n));
+      if (y > top && v > 0.01 * y * y) {
+        lit = lit * (top / max(y, 1e-6));
+        v = min(v, max(sv, 1e-6) * 2.0);
+      }
+    }
+  }
+  return vec4<f32>(lit, v);
+}
+
+// à-trous 5×5, 간격 params.y. accum rgb 조명 + a 분산, tex_c 길잡이(법선·거리)
+@fragment
+fn fs_pt_filter(in: VsOut) -> @location(0) vec4<f32> {
+  let local = in.position.xy - u.rect.xy;
+  let ip = vec2<i32>(local);
+  let c0 = textureLoad(accum, ip, 0);
+  let g0 = textureLoad(tex_c, ip, 0);
+  if (g0.w <= 0.0) { return c0; }
+  let size = vec2<i32>(u.rect.zw);
+  let step = i32(u.params.y);
+  // 분산은 3×3으로 고르게 본다 (화소 하나의 분산이 우연히 작아도 잡티로 남지 않게)
+  var var0 = 0.0;
+  for (var j = -1; j <= 1; j = j + 1) {
+    for (var i = -1; i <= 1; i = i + 1) {
+      let q = clamp(ip + vec2<i32>(i, j), vec2<i32>(0), size - 1);
+      var0 += textureLoad(accum, q, 0).a / f32((1 + abs(i)) * (1 + abs(j))) * 0.25;
+    }
+  }
+  let sigma = 4.0 * sqrt(max(var0, 0.0)) + 1e-4;
+  let l0 = dot(c0.rgb, LUM);
+  let ray = pixel_dir(local);
+  let p0 = ray * g0.w;
+  // 화소 하나의 크기만큼은 같은 평면으로 본다
+  let px = length(pixel_dir(local + vec2<f32>(1.0, 0.0)) - ray) * g0.w;
+  let tol = 0.004 * g0.w + 2.0 * px * f32(step) * 0.5;
+  var k = array<f32, 3>(0.375, 0.25, 0.0625);
+  var sum = c0 * vec4<f32>(vec3<f32>(k[0] * k[0]), k[0] * k[0] * k[0] * k[0]);
+  var w1 = k[0] * k[0];
+  for (var dy = -2; dy <= 2; dy = dy + 1) {
+    for (var dx = -2; dx <= 2; dx = dx + 1) {
+      if (dx == 0 && dy == 0) { continue; }
+      let q = ip + vec2<i32>(dx, dy) * step;
+      if (any(q < vec2<i32>(0)) || any(q >= size)) { continue; }
+      let g = textureLoad(tex_c, q, 0);
+      if (g.w <= 0.0) { continue; }
+      let c = textureLoad(accum, q, 0);
+      let p = pixel_dir(vec2<f32>(q)) * g.w;
+      let wn = pow(max(dot(g.xyz, g0.xyz), 0.0), 64.0);
+      let wp = exp(-abs(dot(p - p0, g0.xyz)) / tol);
+      let wl = exp(-abs(dot(c.rgb, LUM) - l0) / sigma);
+      let w = k[abs(dx)] * k[abs(dy)] * wn * wp * wl;
+      sum += c * vec4<f32>(vec3<f32>(w), w * w);
+      w1 += w;
+    }
+  }
+  return vec4<f32>(sum.rgb / w1, sum.a / (w1 * w1));
+}
 
 // ── 픽셀 GI (C6b) ──
 // 화소(쓰는 자리 기준) 가운데로 가는 카메라 상대 방향
 fn pixel_dir(local: vec2<f32>) -> vec3<f32> {
-  let ndc = vec2<f32>((floor(local.x) + 0.5) / u.rect.z * 2.0 - 1.0, 1.0 - (floor(local.y) + 0.5) / u.rect.w * 2.0);
+  return screen_dir(floor(local) + 0.5);
+}
+
+fn screen_dir(at: vec2<f32>) -> vec3<f32> {
+  let ndc = vec2<f32>(at.x / u.rect.z * 2.0 - 1.0, 1.0 - at.y / u.rect.w * 2.0);
   let far = u.inv_view_proj * vec4<f32>(ndc, 0.5, 1.0);
   return normalize(far.xyz / far.w);
 }
@@ -455,9 +742,11 @@ fn fs_gi_trace(in: VsOut) -> @location(0) vec4<f32> {
       e2 = env_radiance(d2, 0.6) * u.env.rgb * PI;
     } else {
       let q2 = o2 + d2 * h2.t;
-      e2 = rt_shade_hit(q2, h2, u.sun_dir.xyz, u.sun_color.rgb, vec3<f32>(0.0)) * PI;
+      e2 = (rt_shade_hit(q2, h2, u.sun_dir.xyz, u.sun_color.rgb, vec3<f32>(0.0)) + rt_emit_soft(h2.emit) +
+            rt_emit_soft(pt_lights(q2, h2.n, -d2, 1.0, h2.albedo * (1.0 - h2.metal), 1.0, vec3<f32>(0.0), &rng))) * PI;
     }
-    l = rt_shade_hit(q, h, u.sun_dir.xyz, u.sun_color.rgb, e2);
+    l = rt_shade_hit(q, h, u.sun_dir.xyz, u.sun_color.rgb, e2) + rt_emit_soft(h.emit) +
+        rt_emit_soft(pt_lights(q, h.n, -d, 1.0, h.albedo * (1.0 - h.metal), 1.0, vec3<f32>(0.0), &rng));
   }
   return vec4<f32>(l * PI, g.w);
 }
@@ -519,8 +808,12 @@ fn fs_gi_filter(in: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_resolve(in: VsOut) -> @location(0) vec4<f32> {
-  let c = textureLoad(accum, vec2<i32>(in.position.xy - u.rect.xy), 0);
+  let ip = vec2<i32>(in.position.xy - u.rect.xy);
+  let c = textureLoad(accum, ip, 0);
   if (c.a <= 0.0) { discard; }
+  if (u.params.w > 0.5) {  // 거른 조명 × 바탕색 (tex_b, tex_c)
+    return vec4<f32>(textureLoad(tex_b, ip, 0).rgb * textureLoad(tex_c, ip, 0).rgb, c.a);
+  }
   return c;
 }
 
@@ -547,6 +840,7 @@ struct RtHit {
   water: f32,         // 물 면이면 보이는 깊이(m), 아니면 0. albedo는 깊은 물 색
   slope: f32,         // 물 면: 물결 기울기 (0..1)
   front: bool,        // 앞면(물은 위쪽)에 닿았다
+  emit: vec3<f32>,    // 스스로 내는 빛 (선형, 물 면은 0)
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -579,6 +873,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.water = 0.0;
   h.slope = 0.0;
   h.front = true;
+  h.emit = vec3<f32>(0.0);
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -687,6 +982,9 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     if ((bitcast<u32>(tx.w) & RT_WATER_BIT) != 0u) {
       h.water = e2.w;
       h.slope = m.z;
+    } else {
+      let em = bitcast<u32>(e2.w);  // 8비트 셋 + 함께 쓰는 지수 (gfx::rt_pack_emission)
+      if (em != 0u) { h.emit = vec3<f32>(vec3<u32>(em, em >> 8u, em >> 16u) & vec3<u32>(255u)) / 255.0 * exp2(f32(em >> 24u) - 64.0); }
     }
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
@@ -745,6 +1043,21 @@ fn rt_shade_hit(p: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, irr: vec3<
   }
   let diffuse = h.albedo * (1.0 - h.metal);
   return diffuse / 3.14159265359 * (direct + irr);
+}
+
+// 흩어진 광선이 닿은 곳의 센 빛을 묶는다: 전구 알처럼 작고 센 면(그런 빛은 광원 노드가 맡는다)과
+// 광원에 바싹 붙은 면은 드물게 맞아 흰 점과 얼룩으로 튄다
+fn rt_emit_soft(e: vec3<f32>) -> vec3<f32> {
+  return e * min(1.0, 2.0 / max(max(e.r, max(e.g, e.b)), 1e-4));
+}
+
+// 닿은 곳의 조도를 코사인 광선 하나로 (하늘이 보이면 하늘, 막히면 그 면의 빛): 프로브가 없는 실내가 하늘빛으로 밝아지지 않게
+fn rt_irradiance(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>, u: vec2<f32>) -> vec3<f32> {
+  let o = p + n * rt_bias(p);
+  let d = rt_cosine(n, u);
+  let h = rt_trace(o, d, 1e4, false);
+  if (!h.hit) { return env_radiance(d, 0.6) * env_k * 3.14159265359; }
+  return (rt_shade_hit(o + d * h.t, h, l, sun, vec3<f32>(0.0)) + rt_emit_soft(h.emit)) * 3.14159265359;
 }
 
 // 물이 1 m에 빛을 줄이는 정도 (water.wgsl sigma_of와 같다)

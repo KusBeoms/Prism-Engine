@@ -52,7 +52,7 @@ export function renderPanel(ctx: PanelContext): CustomPanel {
   const tracing = (s: S) => s.mode.mode !== 'raster', path = (s: S) => s.mode.mode === 'path_tracing', rays = (s: S) => s.mode.mode === 'raytracing';
   const el = h('div', {class: 'pr-env pr-render'},
     section('그리기 방식', true, mode.el, why, rt, rows(
-      row('path_bounces', {show: path}), row('path_mirror_bounces', {show: path}),
+      row('path_bounces', {show: path}), row('path_denoise', {show: path}), row('path_mirror_bounces', {show: path}),
       row('rt_reflections', {show: rays}), row('rt_reflection_bounces', {show: rays, locked: (s) => s.settings.rt_reflections ? null : '레이트레이싱 반사를 켜야 쓴다'}),
       row('rt_reflection_roughness', {show: rays}), row('rt_ao', {show: rays}), row('rt_ao_radius', {show: rays, max: 10}), row('rt_ao_rays', {show: rays}),
       row('rt_gi_resolution', {show: rays}), row('rt_gi_history', {show: rays}), row('rt_sun_angle', {show: tracing, max: 5}))),

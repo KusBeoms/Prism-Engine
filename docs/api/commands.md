@@ -2857,6 +2857,7 @@ MCP 도구 `render_settings`
 | `night_key` | number |  | 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다), 0.05~1 |
 | `path` | `"classic"` \\| `"pbr"` |  | 그리기 경로 (예전 모습, PBR) |
 | `path_bounces` | integer |  | 경로 추적 튕김 수, 1~8 |
+| `path_denoise` | boolean |  | 경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다) |
 | `path_mirror_bounces` | integer |  | 경로 추적: 거울 튕김 수 (보통 튕김과 따로), 0~32 |
 | `planar_reflections` | boolean |  | 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) |
 | `planar_resolution` | number |  | 평면 반사 해상도 (장면 대비), 0.25~1 |

@@ -5796,6 +5796,8 @@ export interface PrismCommands {
         path?: "classic" | "pbr";
         /** 경로 추적 튕김 수 — 1~8 */
         path_bounces?: number;
+        /** 경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다) */
+        path_denoise?: boolean;
         /** 경로 추적: 거울 튕김 수 (보통 튕김과 따로) — 0~32 */
         path_mirror_bounces?: number;
         /** 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) */
@@ -6154,6 +6156,8 @@ export interface PrismCommands {
         path?: "classic" | "pbr";
         /** 경로 추적 튕김 수 — 1~8 */
         path_bounces?: number;
+        /** 경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다) */
+        path_denoise?: boolean;
         /** 경로 추적: 거울 튕김 수 (보통 튕김과 따로) — 0~32 */
         path_mirror_bounces?: number;
         /** 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) */
@@ -6511,6 +6515,8 @@ export interface PrismCommands {
       path?: "classic" | "pbr";
       /** 경로 추적 튕김 수 — 1~8 */
       path_bounces?: number;
+      /** 경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다) */
+      path_denoise?: boolean;
       /** 경로 추적: 거울 튕김 수 (보통 튕김과 따로) — 0~32 */
       path_mirror_bounces?: number;
       /** 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) */

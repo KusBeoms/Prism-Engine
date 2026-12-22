@@ -36,6 +36,7 @@ struct RtTriangle {
   std::array<float, 2> uv[3]{};     // 그림 좌표 (재질 되풀이를 곱한 값)
   uint32_t tile = kRtNoTile;        // RtAtlas 칸
   float water = 0;                  // 0보다 크면 물 면: 보이는 깊이 (m). 재질 b에 물결 기울기·255
+  uint32_t emission = 0;            // 스스로 내는 빛 (rt_pack_emission, 0 없음). 물 면은 쓰지 않는다
   uint8_t alpha_cutoff = 0;         // 오려 내기 문턱·255 (0 끔). 칸 알파가 이보다 작은 곳은 광선이 지나간다 (GPU만)
 };
 
@@ -66,6 +67,8 @@ private:
 // RGBA8로 묶기 (0..1을 넘으면 자른다)
 uint32_t rt_pack_color(float r, float g, float b);
 uint32_t rt_pack_material(float roughness, float metallic);
+// 스스로 내는 빛 (선형, 1을 넘어도 된다): 8비트 셋 + 함께 쓰는 지수(+64). 0이면 0
+uint32_t rt_pack_emission(float r, float g, float b);
 
 // 아래층 BVH 하나 (물체 공간)
 struct RtMesh {
