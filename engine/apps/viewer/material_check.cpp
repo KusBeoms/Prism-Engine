@@ -597,6 +597,21 @@ int main(int argc, char** argv) {
           // 안개는 바닥을 보는 처음 카메라로
           vp.camera() = saved_cam;
           ed.run("render.settings", editor::Json::parse(R"({"sky_mode":"physical"})"), "editor", &err);
+          // 구름 그림자: 하늘을 다 덮은 구름 밑의 바닥은 고르게 줄인 때(세기 0)보다 어둡고, render.info가 안다
+          ed.run("render.settings", editor::Json::parse(R"({"clouds":true,"cloud_cover":1,"cloud_density":1,"cloud_height":1500,"cloud_shadow":0})"),
+                 "editor", &err);
+          if (!frames(4)) return 1;
+          const double flat_shade = luma_at(spot_pt);
+          const bool flat_flag = ed.run("render.info", editor::Json::object(), "editor", &err)["sky"].flag("cloud_shadow", true);
+          ed.run("render.settings", editor::Json::parse(R"({"cloud_shadow":1})"), "editor", &err);
+          if (!frames(4)) return 1;
+          const double cloud_shade = luma_at(spot_pt);
+          const bool shade_flag = ed.run("render.info", editor::Json::object(), "editor", &err)["sky"].flag("cloud_shadow", false);
+          std::printf("구름 그림자: 바닥 밝기 %.1f → %.1f\n", flat_shade, cloud_shade);
+          if (flat_flag || !shade_flag) fail("render.info가 구름 그림자를 모름");
+          if (!(cloud_shade < flat_shade - 5)) fail("구름 그림자가 바닥을 어둡게 하지 않음");
+          ed.run("render.settings", editor::Json::parse(R"({"clouds":false})"), "editor", &err);
+          if (!frames(3)) return 1;
           // 안개: 짙은 높이 안개를 깔면 바닥 밝기가 안개 빛으로 바뀌고 render.info가 안다
           if (!frames(3)) return 1;
           const double fog_before = luma_at(spot_pt);

@@ -12139,6 +12139,12 @@
                   "title": "구름 덩어리 크기(km)",
                   "type": "number"
                 },
+                "cloud_shadow": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "title": "구름 그림자 (땅·안개, 0이면 고르게 어둡게)",
+                  "type": "number"
+                },
                 "cloud_speed": {
                   "maximum": 200,
                   "minimum": 0,
@@ -13070,6 +13076,12 @@
                   "title": "구름 덩어리 크기(km)",
                   "type": "number"
                 },
+                "cloud_shadow": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "title": "구름 그림자 (땅·안개, 0이면 고르게 어둡게)",
+                  "type": "number"
+                },
                 "cloud_speed": {
                   "maximum": 200,
                   "minimum": 0,
@@ -13661,6 +13673,10 @@
                   "title": "대기 계산(ms)",
                   "type": "number"
                 },
+                "cloud_shadow": {
+                  "title": "구름 그림자",
+                  "type": "boolean"
+                },
                 "clouds": {
                   "title": "구름",
                   "type": "boolean"
@@ -13999,6 +14015,12 @@
             "maximum": 50,
             "minimum": 0.1,
             "title": "구름 덩어리 크기(km)",
+            "type": "number"
+          },
+          "cloud_shadow": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "구름 그림자 (땅·안개, 0이면 고르게 어둡게)",
             "type": "number"
           },
           "cloud_speed": {

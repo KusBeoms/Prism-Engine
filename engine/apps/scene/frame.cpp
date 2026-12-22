@@ -157,8 +157,8 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
                                std::string* error) {
   if (name == "post") return make_post_pipelines(device, shader, error);
   if (name == "fog") {
-    // 장면, 하늘 LUT, 해 그림자 아틀라스 + 프레임 유니폼 (볼륨 안개의 그림자 단계·광원)
-    gpu::PipelineDesc pd = full_screen(&shader, "fs_fog", gpu::Format::RGBA16Float, 3, sizeof(FogUniforms));
+    // 장면, 하늘 LUT, 해 그림자 아틀라스, 구름 그림자 지도 + 프레임 유니폼 (볼륨 안개의 그림자 단계·광원)
+    gpu::PipelineDesc pd = full_screen(&shader, "fs_fog", gpu::Format::RGBA16Float, 4, sizeof(FogUniforms));
     pd.frame_uniform_size = sizeof(FrameLightBlock);
     const gpu::PipelineHandle h = device.create_pipeline(pd);
     if (!h.id) {
@@ -574,7 +574,7 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   l.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
   l.frame = frame_block_;
   l.probes = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
-  l.prev_scene = l.planar = no_shadow_;  // 반사 그림은 render()가 그 프레임에 묶는다
+  l.prev_scene = l.planar = l.clouds = no_shadow_;  // 반사 그림은 render()가 그 프레임에 묶는다
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) l.rt[i] = rt_buf_[i];
   return l;
 }
@@ -587,6 +587,16 @@ void FrameRenderer::write_wet_eye(FrameLightBlock& b, const DVec3& eye, const gf
   b.wet2[1] = 0;
   b.wet2[2] = fold(eye.z);
   b.wet2[3] = float(std::fmod(precip_time_, 1000.0));
+}
+
+CloudFrame FrameRenderer::cloud_frame(const gfx::RenderSettings& s, const DVec3& eye) const {
+  CloudFrame cf;
+  cf.eye_y = eye.y;
+  const double period = 100.0 * std::max(200.0, s.cloud_scale * 2000.0);  // 잡음 되풀이의 정수 배
+  cf.noise_x = std::fmod(eye.x + wind_off_[0], period);
+  cf.noise_z = std::fmod(eye.z + wind_off_[1], period);
+  cf.sun_dir = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2])};
+  return cf;
 }
 
 FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& eye) const {
@@ -607,6 +617,10 @@ FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& 
     b.probe0[1] -= shift.y;
     b.probe0[2] -= shift.z;
   }
+  // 구름 그림자: 지도는 본 카메라 것이니 자리만 옮긴다
+  b.cloud1[0] += shift.x - b.cloud0[0] * shift.y;
+  b.cloud1[1] += shift.z - b.cloud0[1] * shift.y;
+  b.cloud1[2] -= shift.y;
   b.rt0[0] = 0;  // BVH는 본 카메라 상대라 반사 그리기에서는 광선을 쓰지 않는다
   b.refl0[0] = 0;
   b.refl1[2] = b.refl1[3] = 0;
@@ -864,6 +878,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   const bool vclouds = pbr && s.clouds && s.cloud_volumetric && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 &&
                        !path && s.cloud_cover > 0.001;
   info_.clouds_volumetric = vclouds;
+  info_.cloud_shadow = false;
   info_.fog = fog && s.fog;
   info_.fog_volumetric = false;
   info_.aerial = fog && sky_mode_ == 1 && s.atmo_aerial > 0;
@@ -971,6 +986,25 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       block_.wind[0] = block_.wind[1] = block_.wind[2] = 0;
     }
     block_.wind[3] = float(std::fmod(precip_time_, 1000.0));
+    // 구름 그림자: 볼륨 구름과 같은 구름으로 해빛 비율 지도를 만든다. 없으면 구름 양만큼 고르게 줄인 해빛 그대로
+    block_.cloud0[2] = 0;
+    const double shade = s.cloud_shadow * gfx::cloud_shadow_fade(light_dir_[1]);
+    if (vclouds && shade > 0) {
+      gfx::CloudShadowMap map;
+      const gpu::TextureHandle t = clouds_.render_shadow(device, s, cloud_frame(s, in.camera.eye), cloud_dim_, shade, map);
+      if (t.id) {
+        light.clouds = t;
+        info_.cloud_shadow = true;
+        block_.cloud0[0] = float(map.k[0]);
+        block_.cloud0[1] = float(map.k[1]);
+        block_.cloud0[2] = float(1.0 / map.extent);
+        block_.cloud0[3] = float((cloud_dim_ + (1 - cloud_dim_) * shade) / cloud_dim_);
+        block_.cloud1[0] = float(map.off[0]);
+        block_.cloud1[1] = float(map.off[1]);
+        block_.cloud1[2] = float(map.base);
+        block_.cloud1[3] = float(1.0 / std::max(50.0, s.cloud_thickness));
+      }
+    }
     // 물빛 무늬 (자연현상 7단계): 바다가 있으면 그 수면 아래 면에
     block_.water[0] = block_.water[1] = block_.water[2] = block_.water[3] = 0;
     if (s.water)
@@ -1419,14 +1453,9 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   // 3⅓. 볼륨 구름: 반 해상도로 진행하고 장면에 합친다
   gpu::TextureHandle scene = hdr_;
   if (vclouds) {
-    CloudFrame cf;
+    CloudFrame cf = cloud_frame(s, eye);
     cf.inv_view_proj = inv_view_proj;
     cf.prev_view_proj = prev_view_proj_ * Mat4::translation(to_float(eye - prev_eye_));
-    cf.eye_y = eye.y;
-    const double period = 100.0 * std::max(200.0, s.cloud_scale * 2000.0);  // 잡음 되풀이의 정수 배
-    cf.noise_x = std::fmod(eye.x + wind_off_[0], period);
-    cf.noise_z = std::fmod(eye.z + wind_off_[1], period);
-    cf.sun_dir = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2])};
     cf.sun_color = {float(direct_[0]), float(direct_[1]), float(direct_[2])};
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
     // 번개 (5단계): 구름 속에서 번쩍여 구름 전체가 밝아진다
@@ -1449,6 +1478,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     d.texture = scene;
     d.more[0] = atmo_lut_;
     d.more[1] = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
+    d.more[2] = light.clouds;
     d.frame_uniforms = frame_block_;
     gpu::PassDesc pass;
     pass.color = fog_tex_;
@@ -1676,6 +1706,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     pb.refl0[0] = 0;   // 화면·평면 반사도 본 카메라 것이라 굽기에서는 끈다
     pb.refl1[2] = 0;
     pb.clip[0] = pb.clip[1] = pb.clip[2] = pb.clip[3] = 0;
+    pb.cloud0[2] = 0;  // 프로브는 오래 남으니 흐르는 그림자 대신 고른 어두움
     pb.wet[0] = pb.wet[1] = 0;  // 프로브 굽기는 젖음 없이 (눈 자리가 달라 웅덩이가 어긋난다)
     const int cc = std::clamp(int(pb.info[1] + 0.5f), 0, 4);
     if (cc > 0) {

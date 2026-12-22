@@ -84,7 +84,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
                   "env_bakes:i=환경광 구운 횟수,env_bake_ms:n=환경광 굽기(ms),lights:i=그린 광원,lights_total:i=모든 광원,shadow_cascades:i=그림자 단계,"
                   "shadow_draws:i=그림자 그리기 수,shadow_from:s=그림자를 만든 빛,"
                   "sky:{phase:s=하늘 때,direct:s=직사광,direction:N=빛이 오는 쪽,mode:s=하늘 방식,atmosphere_ms:n=대기 계산(ms),atmosphere_builds:i=대기 계산 횟수,"
-                  "clouds:b=구름,clouds_volumetric:b=볼륨 구름,fog:b=안개,fog_volumetric:b=볼륨 안개,precip_drops:i=빗방울·눈송이,lightning:n=번개 밝기,"
+                  "clouds:b=구름,clouds_volumetric:b=볼륨 구름,cloud_shadow:b=구름 그림자,fog:b=안개,fog_volumetric:b=볼륨 안개,precip_drops:i=빗방울·눈송이,lightning:n=번개 밝기,"
                   "night_sky:b=밤하늘,star_limit:n=보이는 별 등급,rainbow:n=무지개,aerial:b=공기 원근,direct_color:N=직사광 색,image_error:s=하늘 그림 오류}=하늘,post:{") +
       kGrade + "}=후처리,probes:{" + kProbe +
       "}=프로브 간접광,reflections:{ssr:b=화면 반사,mirrors:i=거울 수,planar_mirror:i=평면 반사 거울,planar_width:i=평면 반사 가로(픽셀),planar_height:i=평면 반사 세로(픽셀)}=반사,"

@@ -6,6 +6,7 @@
 
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
+#include "prism/gfx/cloud_shadow.hpp"
 #include "prism/gfx/environment.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/kernel/kernel.hpp"
@@ -93,4 +94,53 @@ TEST_CASE("볼륨 구름: render.settings로 바꾸고 되돌린다") {
   const Json info = f.run("render.info");
   CHECK(info["settings"]["cloud_type"].as_str() == "cumulus");
   CHECK(info["sky"]["clouds_volumetric"].is_bool());
+}
+
+TEST_CASE("구름 그림자: 같은 해 광선 위의 점은 지도의 같은 자리를 읽는다") {
+  const std::array<double, 3> sun{0.48, 0.6, 0.64};
+  const gfx::CloudShadowMap m = gfx::cloud_shadow_map(120, 5000, -300, sun, 1500, 16000, 512);
+  const std::array<double, 3> ground{300, -118, -450};
+  const double t = 900;
+  const auto a = m.uv(ground), b = m.uv({ground[0] + sun[0] * t, ground[1] + sun[1] * t, ground[2] + sun[2] * t});
+  CHECK(std::abs(a[0] - b[0]) < 1e-9);
+  CHECK(std::abs(a[1] - b[1]) < 1e-9);
+  // 구름 밑면의 점은 자기 잡음 자리를 읽는다
+  const auto c = m.uv({200, m.base, 700});
+  CHECK(std::abs(m.origin[0] + (c[0] - 0.5) * m.extent - (5000 + 200)) < 1e-6);
+  CHECK(std::abs(m.origin[1] + (c[1] - 0.5) * m.extent - (-300 + 700)) < 1e-6);
+}
+
+TEST_CASE("구름 그림자: 카메라가 조금 움직여도 칸은 같은 자리에 선다") {
+  const std::array<double, 3> sun{0.6, 0.8, 0};
+  const double texel = 16000.0 / 512;
+  const auto a = gfx::cloud_shadow_map(10, 1000, 1000, sun, 1500, 16000, 512);
+  const auto b = gfx::cloud_shadow_map(10, 1007.3, 991.1, sun, 1500, 16000, 512);
+  for (size_t i = 0; i < 2; ++i) {
+    const double steps = (b.origin[i] - a.origin[i]) / texel;
+    CHECK(std::abs(steps - std::round(steps)) < 1e-9);
+    CHECK(b.off[i] >= 0);
+    CHECK(b.off[i] < texel);
+  }
+}
+
+TEST_CASE("구름 그림자: 해질녘에는 고른 어두움으로 돌아간다") {
+  CHECK(gfx::cloud_shadow_fade(0.5) == 1);
+  CHECK(gfx::cloud_shadow_fade(0.02) == 0);
+  const auto m = gfx::cloud_shadow_map(0, 0, 0, {1, 0.0, 0}, 1500, 16000, 512);
+  CHECK(std::isfinite(m.uv({10, 5, 10})[0]));
+}
+
+TEST_CASE("구름 그림자: render.settings로 바꾸고 되돌리고 저장 값에 들어간다") {
+  Fx f;
+  CHECK(f.ed.render_settings().cloud_shadow == 1);
+  const Json info = f.run("render.info");
+  CHECK(info["settings"]["cloud_shadow"].as_num() == 1);
+  CHECK(info["sky"]["cloud_shadow"].is_bool());
+  f.run("render.settings", R"({"cloud_shadow":0.25})");
+  CHECK(f.last_error.empty());
+  CHECK(f.ed.render_settings().cloud_shadow == 0.25);
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().cloud_shadow == 1);
+  f.run("render.settings", R"({"cloud_shadow":2})");
+  CHECK(!f.last_error.empty());
 }

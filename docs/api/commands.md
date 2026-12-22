@@ -2774,6 +2774,7 @@ MCP 도구 `render_settings`
 | `cloud_detail` | number |  | 구름 가장자리 침식, 0~1 |
 | `cloud_height` | number |  | 구름 높이(m), 100~20000, 단위 length |
 | `cloud_scale` | number |  | 구름 덩어리 크기(km), 0.1~50 |
+| `cloud_shadow` | number |  | 구름 그림자 (땅·안개, 0이면 고르게 어둡게), 0~1 |
 | `cloud_speed` | number |  | 바람 빠르기(m/s), 0~200 |
 | `cloud_steps` | integer |  | 볼륨 구름 걸음 수 (품질 단계 최대까지), 16~128 |
 | `cloud_thickness` | number |  | 구름 두께(m), 50~15000, 단위 length |

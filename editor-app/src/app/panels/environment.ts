@@ -87,7 +87,7 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
     section('구름', true, rows(
       weather('cloud_cover', {show: weatherOn}), weather('cloud_type', {show: weatherOn}),
       look('clouds', {show: weatherOff}), look('cloud_cover', {show: weatherOff}), look('cloud_type', {show: weatherOff}),
-      look('cloud_volumetric'), look('cloud_density', {locked: byWeather}), look('cloud_height', {max: 10000, locked: byWeather}),
+      look('cloud_volumetric'), look('cloud_shadow'), look('cloud_density', {locked: byWeather}), look('cloud_height', {max: 10000, locked: byWeather}),
       look('cloud_thickness', {max: 8000, locked: byWeather}), look('cloud_scale', {max: 10, locked: byWeather}), look('cloud_detail', {locked: byWeather}))),
     section('안개', false, rows(
       weather('fog', {show: weatherOn, label: '날씨 안개'}),

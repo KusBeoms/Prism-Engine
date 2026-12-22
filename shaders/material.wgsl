@@ -214,7 +214,7 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
     } else if (frame.sky.w > 0.5) {
       sh = sun_shadow(in.rel, n, l);
     }
-    color += sun * sh * water_light(in.rel, n);
+    color += sun * sh * cloud_sun(in.rel) * water_light(in.rel, n);
   }
   // 점·스포트·방향·면광 (C3a)
   color += local_lights(in.rel, n, v, r, NoV, a, f0, diffuse_color, comp);
@@ -279,6 +279,8 @@ struct Frame {
   wind: vec4<f32>,   // xyz 땅 가까운 바람 (m/s), w 시각 (초, 흔들림)
   water: vec4<f32>,  // 물 (자연현상 7단계): x 바다 수면 높이 (카메라 상대), y 바다 있음, z 시각, w 물빛 무늬 세기
   water2: vec4<f32>, // xy 눈 xz (1024 m로 접음), z 해빛이 1 m에 줄어드는 정도
+  cloud0: vec4<f32>, // xy 해 xz / 해 y, z 1/구름 그림자 지도 한 변(0이면 끔), w 구름 위의 비율
+  cloud1: vec4<f32>, // xy 칸 맞춤 밀기(m), z 구름 밑면(카메라 상대), w 1/구름 두께
 }
 // ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
 struct WetSurface {
@@ -367,6 +369,16 @@ fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
 
 
 @group(0) @binding(8) var<uniform> frame: Frame;
+@group(0) @binding(14) var cloud_map: texture_2d<f32>;  // 구름 그림자 지도 (r 해빛 비율)
+
+// 구름 그림자: 해빛에 곱할 비율 (구름 양만큼 이미 고르게 줄인 해빛 기준, 1이면 그대로). 자리 식은 gfx/cloud_shadow.hpp
+fn cloud_sun(p: vec3<f32>) -> f32 {
+  if (frame.cloud0.z <= 0.0) { return 1.0; }
+  let uv = (p.xz - frame.cloud0.xy * p.y + frame.cloud1.xy) * frame.cloud0.z + 0.5;
+  if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return 1.0; }
+  let s = textureSampleLevel(cloud_map, lin, uv, 0.0).r;
+  return mix(s, frame.cloud0.w, clamp((p.y - frame.cloud1.z) * frame.cloud1.w, 0.0, 1.0));
+}
 
 // 물빛 무늬 (자연현상 7단계): 바다 밑 면에 해빛이 물결로 모이는 밝은 선. 휘어진 사인 격자를 세 번 겹친다.
 // 반환은 해빛에 곱할 값 (물 위면 1). 깊을수록 해빛이 줄고 무늬가 흐려진다

@@ -5634,6 +5634,8 @@ export interface PrismCommands {
         cloud_height?: number;
         /** 구름 덩어리 크기(km) — 0.1~50 */
         cloud_scale?: number;
+        /** 구름 그림자 (땅·안개, 0이면 고르게 어둡게) — 0~1 */
+        cloud_shadow?: number;
         /** 바람 빠르기(m/s) — 0~200 */
         cloud_speed?: number;
         /** 볼륨 구름 걸음 수 (품질 단계 최대까지) — 16~128 */
@@ -5986,6 +5988,8 @@ export interface PrismCommands {
         cloud_height?: number;
         /** 구름 덩어리 크기(km) — 0.1~50 */
         cloud_scale?: number;
+        /** 구름 그림자 (땅·안개, 0이면 고르게 어둡게) — 0~1 */
+        cloud_shadow?: number;
         /** 바람 빠르기(m/s) — 0~200 */
         cloud_speed?: number;
         /** 볼륨 구름 걸음 수 (품질 단계 최대까지) — 16~128 */
@@ -6186,6 +6190,8 @@ export interface PrismCommands {
         atmosphere_builds?: number;
         /** 대기 계산(ms) */
         atmosphere_ms?: number;
+        /** 구름 그림자 */
+        cloud_shadow?: boolean;
         /** 구름 */
         clouds?: boolean;
         /** 볼륨 구름 */
@@ -6331,6 +6337,8 @@ export interface PrismCommands {
       cloud_height?: number;
       /** 구름 덩어리 크기(km) — 0.1~50 */
       cloud_scale?: number;
+      /** 구름 그림자 (땅·안개, 0이면 고르게 어둡게) — 0~1 */
+      cloud_shadow?: number;
       /** 바람 빠르기(m/s) — 0~200 */
       cloud_speed?: number;
       /** 볼륨 구름 걸음 수 (품질 단계 최대까지) — 16~128 */

@@ -726,6 +726,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.atmo_builds = fi.atmo_builds;
   st.clouds = fi.clouds;
   st.clouds_volumetric = fi.clouds_volumetric;
+  st.cloud_shadow = fi.cloud_shadow;
   st.fog_volumetric = fi.fog_volumetric;
   st.precip_drops = fi.precip_drops;
   st.lightning = fi.lightning;

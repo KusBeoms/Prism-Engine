@@ -2,11 +2,13 @@
 //   잡음  prism.render/clouds  처음 한 번: 모양 부피 64³, 세부 부피 32³ (clouds_noise.wgsl)
 //   진행  prism.render/clouds  반 해상도 구름 그림 (clouds.wgsl cs_march), 앞 프레임 그림과 섞기
 //   합치기 prism.render/clouds 장면 × 투과율 + 흩어진 빛 → 새 HDR 그림 (알파 = 거리는 그대로)
+//   그림자 prism.render/cloud_shadow 카메라 둘레 땅에 닿는 해빛 비율 지도 (cs_shadow). 재질·안개가 해빛에 곱한다
 // 볼륨 구름을 그리는 프레임에는 하늘 패스의 판 구름을 끈다.
 #pragma once
 
 #include <string>
 
+#include "prism/gfx/cloud_shadow.hpp"
 #include "prism/gfx/render_settings.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
@@ -33,12 +35,16 @@ public:
   // scene(HDR, 알파 = 거리)을 읽어 out(같은 크기 HDR)에 구름을 합친다. 성공하면 참
   bool render(gpu::Device& device, const gfx::RenderSettings& s, const CloudFrame& f, gpu::TextureHandle scene,
               gpu::TextureHandle out, uint32_t width, uint32_t height);
+  // 구름 그림자 지도를 만든다 (장면보다 먼저). dim은 해빛에 이미 곱해 둔 고른 어두움, strength는 그림자 세기 0..1.
+  // 만들지 못하면 빈 손잡이. 자리 계산은 map에 적는다
+  gpu::TextureHandle render_shadow(gpu::Device& device, const gfx::RenderSettings& s, const CloudFrame& f, double dim,
+                                   double strength, gfx::CloudShadowMap& map);
   void release_targets(gpu::Device& device);
   bool noise_ready() const { return noise_ready_; }
 
 private:
   bool make_noise(gpu::Device& device);
-  gpu::PipelineHandle shape_, detail_, march_, apply_;
+  gpu::PipelineHandle shape_, detail_, march_, shadow_, apply_;
   gpu::TextureHandle shape_tex_, detail_tex_;
   gpu::TextureHandle cloud_[2];
   uint32_t cw_ = 0, ch_ = 0;
@@ -46,7 +52,9 @@ private:
   bool history_ = false;
   bool noise_ready_ = false;
   uint32_t frame_ = 0;
-  gpu::BufferHandle uniforms_;
+  gpu::BufferHandle uniforms_, shadow_uniforms_;
+  gpu::TextureHandle shadow_tex_;
+  uint32_t shadow_n_ = 0;
 };
 
 }  // namespace prism::scene

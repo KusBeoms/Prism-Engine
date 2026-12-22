@@ -7,9 +7,10 @@
 //   하늘 화소(거리 ≥ 59000)는 거리 a4.w(m)로 친다.
 // 볼륨 안개 (자연현상 4단계, vol.x = 1): 시선을 따라 걸으며 걸음마다 밀도(거리·높이 안개 × 바람에 흐르는 덩어리 잡음)와
 //   해 그림자 지도(가장 넓은 칸까지)를 읽어 빛줄기를 만들고, 앞쪽 광원(점·스포트·면광)이 안개에 남기는 빛을 더한다.
-//   걸음 거리(vol.z) 뒤는 위의 닫힌 식으로 이어 붙인다. 걸음 시작을 화소·프레임마다 흔들어 TAA가 고르게 편다.
+//   걸음 거리(vol.z) 뒤는 위의 닫힌 식으로 이어 붙이고, 구름 그림자가 있으면 해빛 비율만 먼 곳까지 걸어 구름 사이 빛줄기를 만든다. 걸음 시작을 화소·프레임마다 흔들어 TAA가 고르게 편다.
 // 입력: binding(0) 유니폼(240바이트), binding(1) HDR 장면, binding(2) 쌍선형, binding(3) 하늘 보기 LUT,
-//       binding(4) 해 그림자 아틀라스 (r + g/1024 = 깊이), binding(8) 프레임 유니폼 (scene::FrameLightBlock 앞부분: 그림자 단계·광원).
+//       binding(4) 해 그림자 아틀라스 (r + g/1024 = 깊이), binding(5) 구름 그림자 지도,
+//       binding(8) 프레임 유니폼 (scene::FrameLightBlock 앞부분: 그림자 단계·광원).
 
 struct Fog {
   inv_view_proj: mat4x4<f32>,  // 카메라 상대 (투영 × 보기)의 역
@@ -46,6 +47,9 @@ struct Frame {
   rt1: vec4<f32>,
   cascades: array<mat4x4<f32>, 4>,
   lights: array<Light, 128>,
+  rest: array<vec4<f32>, 15>,  // 반사·젖음·눈·물 (읽지 않는다)
+  cloud0: vec4<f32>, // xy 해 xz / 해 y, z 1/구름 그림자 지도 한 변(0이면 끔), w 구름 위의 비율
+  cloud1: vec4<f32>, // xy 칸 맞춤 밀기(m), z 구름 밑면(카메라 상대), w 1/구름 두께
 }
 
 @group(0) @binding(0) var<uniform> u: Fog;
@@ -53,7 +57,17 @@ struct Frame {
 @group(0) @binding(2) var lin: sampler;
 @group(0) @binding(3) var lut: texture_2d<f32>;
 @group(0) @binding(4) var shadow_map: texture_2d<f32>;
+@group(0) @binding(5) var cloud_map: texture_2d<f32>;
 @group(0) @binding(8) var<uniform> frame: Frame;
+
+// 구름 그림자: 해빛에 곱할 비율 (구름 양만큼 이미 고르게 줄인 해빛 기준, 1이면 그대로). 자리 식은 gfx/cloud_shadow.hpp
+fn cloud_sun(p: vec3<f32>) -> f32 {
+  if (frame.cloud0.z <= 0.0) { return 1.0; }
+  let uv = (p.xz - frame.cloud0.xy * p.y + frame.cloud1.xy) * frame.cloud0.z + 0.5;
+  if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return 1.0; }
+  let s = textureSampleLevel(cloud_map, lin, uv, 0.0).r;
+  return mix(s, frame.cloud0.w, clamp((p.y - frame.cloud1.z) * frame.cloud1.w, 0.0, 1.0));
+}
 
 const PI: f32 = 3.14159265359;
 const LUT_W: f32 = 64.0;
@@ -206,7 +220,7 @@ fn fs_fog(in: VsOut) -> @location(0) vec4<f32> {
     // 볼륨: 가까운 쪽에 걸음을 더 둔다 (t = 거리 × k²). 걸음 시작은 화소·프레임마다 흔든다 (interleaved gradient noise)
     let march = min(dist, u.vol.z);
     let n = max(u.vol.y, 1.0);
-    let jit = fract(52.9829189 * fract(dot(in.position.xy + vec2<f32>(5.588238 * u.vol2.x), vec2<f32>(0.06711056, 0.00583715))));
+    let jit = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))) + 0.61803399 * u.vol2.x);
     let g = u.sun_dir.w;
     let phase = hg(dot(d, u.sun_dir.xyz), g);
     var tr = 1.0;
@@ -219,19 +233,37 @@ fn fs_fog(in: VsOut) -> @location(0) vec4<f32> {
       let p = d * t;
       let sigma = fog_density(p, t);
       if (sigma <= 1e-7) { continue; }
-      var li = u.sun_color.rgb * fog_shadow(p, t) * phase + u.ambient.rgb;
+      var li = u.sun_color.rgb * fog_shadow(p, t) * cloud_sun(p) * phase + u.ambient.rgb;
       if (u.vol.w > 0.5) { li += fog_lights(p) * u.vol3.w; }
       let st = exp(-sigma * dt);
       scat += tr * u.albedo.rgb * li * (1.0 - st);
       tr *= st;
       if (tr < 0.01) { break; }
     }
-    // 걸음 거리 뒤는 닫힌 식 (그림자 없이)
+    // 걸음 거리 뒤는 닫힌 식. 해빛에는 구름 그림자 비율을 안개가 남기는 빛의 무게로 평균해 곱한다
     if (dist > march) {
       let tau_all = u.dens.x * max(0.0, dist - u.ambient.w) + height_tau(d.y, dist);
       let tau_near = u.dens.x * max(0.0, march - u.ambient.w) + height_tau(d.y, march);
       let rest = 1.0 - exp(-max(tau_all - tau_near, 0.0));
-      let light = u.albedo.rgb * (u.sun_color.rgb * phase + u.ambient.rgb);
+      var sun_vis = 1.0;
+      if (frame.cloud0.z > 0.0) {
+        let far = min(dist, march + 0.5 / frame.cloud0.z);  // 지도 끝까지만
+        var sum = 0.0;
+        var weight = 0.0;
+        for (var j = 0; j < 16; j = j + 1) {
+          let k = (f32(j) + jit) / 16.0;
+          let t = march + (far - march) * k * k;
+          let p = d * t;
+          let H = max(u.dens.w, 0.1);
+          let sigma = u.dens.x + u.dens.y * exp(clamp(-(u.dens.z + p.y) / H, -40.0, 20.0));
+          let tau = u.dens.x * max(0.0, t - u.ambient.w) + height_tau(d.y, t) - tau_near;
+          let w = sigma * exp(-max(tau, 0.0)) * (2.0 * f32(j) + 1.0);
+          sum += w * cloud_sun(p);
+          weight += w;
+        }
+        sun_vis = sum / max(weight, 1e-9);
+      }
+      let light = u.albedo.rgb * (u.sun_color.rgb * sun_vis * phase + u.ambient.rgb);
       scat += tr * light * rest;
       tr *= 1.0 - rest;
     }

@@ -95,6 +95,7 @@ struct RenderSettings {
   double cloud_thickness = 1500; // m
   int cloud_type = 0;            // kCloudTypeNames 번호
   double cloud_detail = 0.35;    // 가장자리 침식 세기 0..1
+  double cloud_shadow = 1;       // 땅과 안개에 지는 구름 그림자 0..1 (0이면 구름 양만큼 고르게 어둡게)
   int cloud_steps = 64;          // 시선 걸음 수 (16..128, 품질 단계의 최대를 넘지 않는다)
   // 안개 (C4a 219): 거리 안개(시작 거리부터 고르게)와 높이 안개(기준 높이에서 위로 옅어짐)
   bool fog = false;
