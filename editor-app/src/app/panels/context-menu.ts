@@ -1,5 +1,5 @@
 // 오른쪽 클릭 메뉴: 엔진의 context.commands(고른 노드 또는 빈 곳에서 쓸 수 있는 명령)를 띄운다.
-// 3D 뷰의 오른쪽 클릭 메뉴(ImGui, EditorUi)와 같은 목록이다. 인자가 필요한 명령은 그 스키마로 만든 칸을 연다.
+// 아웃라이너와 3D 뷰가 같이 쓰고, ImGui 화면(EditorUi)의 메뉴와 같은 목록이다. 인자가 필요한 명령은 그 스키마로 만든 칸을 연다.
 import {buildForm} from '../../../../editor/forms.js';
 import type {ObjectSchema} from '../../../../kernel/schema.js';
 import type {Engine} from '../engine.js';
@@ -9,9 +9,38 @@ interface ContextCommand {name: string; title: string; keys?: string[]; needs_ar
 
 let current: HTMLElement | null = null;
 
+function outside(e: Event): void {
+  if (e instanceof KeyboardEvent ? e.key === 'Escape' : !current?.contains(e.target as Node)) closeContextMenu();
+}
+
 export function closeContextMenu(): void {
+  document.removeEventListener('pointerdown', outside, true);
+  document.removeEventListener('keydown', outside, true);
   current?.remove();
   current = null;
+}
+
+/** 3D 뷰 오른쪽 클릭: 끌어서 둘러본 것인지, 3D 커서·취소인지는 엔진이 안다. 엔진이 메뉴 차례라고 하면(view.state의 menu) 연다 */
+export function viewContextMenu(canvas: HTMLCanvasElement, engine: () => Engine | null): void {
+  const count = () => {
+    const r = engine()?.tryCall('view.state');
+    return r?.ok ? (r.result as {menu?: number}).menu ?? 0 : null;
+  };
+  let before: number | null = null;
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {if (e.button === 2) before = count();});
+  canvas.addEventListener('pointerup', (e) => {
+    if (e.button !== 2 || before === null) return;
+    const seen = before, until = performance.now() + 500;
+    before = null;
+    // 입력은 엔진의 다음 프레임에 들어간다
+    const wait = () => {
+      const now = count(), eng = engine();
+      if (now !== null && now !== seen && eng) openContextMenu(eng, e.clientX, e.clientY);
+      else if (performance.now() < until) requestAnimationFrame(wait);
+    };
+    requestAnimationFrame(wait);
+  });
 }
 
 /** x, y(화면 좌표)에 메뉴를 연다. 고른 것은 부르기 전에 맞춰 둔다 */
@@ -58,6 +87,7 @@ export function openContextMenu(engine: Engine, x: number, y: number, onDone?: (
   menu.style.left = `${Math.max(8, Math.min(x, vw - box.width - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, vh - box.height - 8))}px`;
   current = menu;
-  setTimeout(() => document.addEventListener('click', closeContextMenu, {once: true}), 0);
+  document.addEventListener('pointerdown', outside, true);
+  document.addEventListener('keydown', outside, true);
   return menu;
 }

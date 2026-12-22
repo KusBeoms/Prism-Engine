@@ -4,6 +4,7 @@
 
 - `title`: 팔레트·메뉴·툴팁 이름
 - `x-group`: 팔레트와 도움말의 묶음
+- `x-merge`: `true`면 같은 칸을 이어서 바꾼 것(10초 안)을 기록 한 줄로 묶는다. 막대로 바꾸는 설정에 `x-undo`와 같이 쓴다. AI(MCP)가 바꾼 것은 묶지 않는다
 - `x-context`: `["node"]`면 노드 오른쪽 클릭 메뉴, `["scene"]`면 빈 곳 메뉴에 나온다
 - 각 속성의 `title`, `default`, `minimum`/`maximum`, `enum`: 입력 칸과 검사
 - `x-readonly`: 상태를 바꾸지 않음 (기록에 안 남고 AI 읽기 전용 모드에서도 돈다)

@@ -887,9 +887,7 @@ void EditorUi::draw() {
                     !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !popup;
     if (view_hovered_ && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && io.MouseDragMaxDistanceSqr[1] < 16.0f &&
         !io.KeyShift && !(busy && busy())) {
-      context_open_ = true;
-      context_cmds_ = ed_.run("context.commands", Json::object());
-      ImGui::OpenPopup("##context");
+      open_view_menu();
     }
     finish_asset_drag();
     draw_ai_overlay();
@@ -929,9 +927,7 @@ void EditorUi::draw() {
                   !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !any_popup;
   if (view_hovered_ && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && io.MouseDragMaxDistanceSqr[1] < 16.0f &&
       !io.KeyShift && !(busy && busy())) {
-    context_open_ = true;
-    context_cmds_ = ed_.run("context.commands", Json::object());
-    ImGui::OpenPopup("##context");
+    open_view_menu();
   }
   finish_asset_drag();
   draw_ai_overlay();
@@ -1814,6 +1810,13 @@ void EditorUi::draw_confirm() {
   if (ImGui::Button("취소") || ImGui::IsKeyPressed(ImGuiKey_Escape)) confirm(false);
   if (!confirm_open_) ImGui::CloseCurrentPopup();
   ImGui::EndPopup();
+}
+
+void EditorUi::open_view_menu() {
+  if (context_request && context_request()) return;
+  context_open_ = true;
+  context_cmds_ = ed_.run("context.commands", Json::object());
+  ImGui::OpenPopup("##context");
 }
 
 void EditorUi::draw_context_menu() {

@@ -259,7 +259,7 @@ EM_JS(void, install_file_input, (), {
   canvas.addEventListener('drop', async (e) => {
     e.preventDefault();
     if (!e.dataTransfer) return;
-    const x = e.clientX, y = e.clientY;
+    const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
     const paths = await save(Array.from(e.dataTransfer.files));
     for (const p of paths.filter(main)) {
       const ptr = stringToNewUTF8(p);
@@ -357,14 +357,22 @@ bool single_utf8_char(const char* s) {
 
 int imgui_button(unsigned short b) { return b == 0 ? 0 : b == 2 ? 1 : b == 1 ? 2 : -1; }
 
+EM_JS(double, canvas_left, (), { return document.querySelector('#canvas').getBoundingClientRect().left; })
+EM_JS(double, canvas_top, (), { return document.querySelector('#canvas').getBoundingClientRect().top; })
+
+// 마우스 자리: 창이 아니라 캔버스 왼쪽 위가 기준. 에디터에서는 캔버스가 창 가운데에 있고, 끌기는 캔버스 밖에서도 이어진다.
+void mouse_pos(const EmscriptenMouseEvent* e) {
+  ImGui::GetIO().AddMousePosEvent(float(e->clientX - canvas_left()), float(e->clientY - canvas_top()));
+}
+
 EM_BOOL on_mouse_move(int, const EmscriptenMouseEvent* e, void*) {
-  ImGui::GetIO().AddMousePosEvent(float(e->clientX), float(e->clientY));
+  mouse_pos(e);
   return EM_FALSE;
 }
 
 EM_BOOL on_mouse_button(int type, const EmscriptenMouseEvent* e, void*) {
   ImGuiIO& io = ImGui::GetIO();
-  io.AddMousePosEvent(float(e->clientX), float(e->clientY));
+  mouse_pos(e);
   mods_of(e->ctrlKey, e->shiftKey, e->altKey, e->metaKey);
   const bool down = type == EMSCRIPTEN_EVENT_MOUSEDOWN;
   if (const int b = imgui_button(e->button); b >= 0) io.AddMouseButtonEvent(b, down);

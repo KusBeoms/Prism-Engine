@@ -12,6 +12,7 @@
 //   x-readonly      상태를 바꾸지 않는다 (MCP 읽기 전용 모드에서도 돈다)
 //   x-undo          {"read": 명령, "write": 명령} 씬 밖 상태 되돌리기
 //   x-history       false면 기록에 남기지 않는다 (선택, 창 상태 같은 것)
+//   x-merge         true면 같은 칸을 이어서 바꾼 것을 기록 한 줄로 묶는다 (막대를 여러 번 움직인 설정. x-undo와 같이 쓴다)
 //   x-context       ["node"] 노드에 대고, ["scene"] 빈 곳에 대고 오른쪽 클릭하면 보인다
 //   x-irreversible  "이유" — 돌리기 전에 알리고 confirm: true를 받는다
 //   x-human-only    true면 MCP에서 부를 수 없다 (MCP 설정, 승인 같은 것)
@@ -60,6 +61,7 @@ struct CommandMeta {
   Json schema;
   bool readonly = false;
   bool history = true;
+  bool merge = false;
   bool human_only = false;
   std::string irreversible;  // 비어 있으면 아님
   std::string undo_read, undo_write;
@@ -89,6 +91,8 @@ struct HistoryEntry {
   std::vector<SceneDelta> scenes;
   std::vector<StateDelta> states;
   std::vector<NodeId> nodes;  // 바뀐 노드 (활성 씬 기준)
+  std::string merge_key;      // 이 기록이 바꾼 설정 (명령과 칸 이름). 비면 앞 기록과 묶지 않는다
+  size_t merge_calls = 0;
   bool empty() const;
 };
 
@@ -440,6 +444,7 @@ private:
   void begin_txn(std::string_view command, std::string_view origin);
   void end_txn(bool ok);
   void finalize(HistoryEntry entry);
+  bool merge_into_last(HistoryEntry& e);
   void apply(const HistoryEntry& e, bool forward);
   void prune_selection();
   void load_settings_file();

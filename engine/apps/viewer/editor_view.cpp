@@ -81,6 +81,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   ui_->world_origin = origin;
   ui_->key_filter = [this](const std::string& key) { return viewport_->key_filter(key); };
   ui_->busy = [this] { return viewport_->busy(); };
+  ui_->context_request = [this] { return viewport_->context_request(); };
   ui_->city_tool = [this] { return std::string(ui::Viewport::city_tool_name(viewport_->city_tool())); };
   ui_->ray_at = [this](float x, float y) -> std::optional<std::pair<DVec3, DVec3>> {
     if (!viewport_->view().contains(x, y)) return std::nullopt;

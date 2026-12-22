@@ -76,6 +76,53 @@ TEST_CASE("에디터: 만들기·값 바꾸기·지우기가 기록 하나씩이
   CHECK_EQ(f.ed.scene().get(child)->parent, a);
 }
 
+TEST_CASE("에디터: 같은 설정을 이어서 바꾸면 기록 한 줄로 묶는다") {
+  Fixture f;
+  const auto ev = [&] { return f.run("render.settings")["settings"].num("exposure_ev", -99); };
+  const double first = ev();
+  f.run("render.settings", R"({"exposure_ev":1})");
+  f.run("render.settings", R"({"exposure_ev":2})");
+  // 끌기 한 번(묶음)도 그 안이 같은 설정뿐이면 이어진다
+  f.ed.group_begin("노출 보정");
+  f.run("render.settings", R"({"exposure_ev":2.5})");
+  f.run("render.settings", R"({"exposure_ev":3})");
+  f.ed.group_end();
+  CHECK_EQ(f.ed.history().size(), size_t(1));
+  CHECK_EQ(f.ed.history()[0].states.size(), size_t(1));  // 가운데 값은 들고 있지 않는다
+  f.run("edit.undo");
+  CHECK_EQ(ev(), first);
+  f.run("edit.redo");
+  CHECK_EQ(ev(), 3.0);
+
+  // 다른 칸, 다른 명령, 시간이 지난 것, AI가 바꾼 것은 따로 남는다
+  f.run("render.settings", R"({"bloom":0.2})");
+  CHECK_EQ(f.ed.history().size(), size_t(2));
+  f.run("render.settings", R"({"exposure_ev":1})");
+  CHECK_EQ(f.ed.history().size(), size_t(3));
+  g_now += 60;
+  f.run("render.settings", R"({"exposure_ev":2})");
+  CHECK_EQ(f.ed.history().size(), size_t(4));
+  f.run("render.settings", R"({"exposure_ev":0.5})", "mcp");
+  f.run("render.settings", R"({"exposure_ev":0.6})", "mcp");
+  CHECK_EQ(f.ed.history().size(), size_t(6));
+
+  // 저장한 자리를 넘어 묶지 않는다: 저장한 뒤 바꾸면 저장 안 함으로 보인다
+  f.run("render.settings", R"({"exposure_ev":1.5})");
+  f.ed.mark_saved();
+  f.run("render.settings", R"({"exposure_ev":1.6})");
+  CHECK(f.ed.dirty());
+  f.run("edit.undo");
+  CHECK_EQ(ev(), 1.5);
+  CHECK(!f.ed.dirty());
+  // 되돌린 뒤 바꾼 것은 새 줄이다
+  const size_t pos = f.ed.history_pos();
+  f.run("render.settings", R"({"exposure_ev":1.7})");
+  CHECK_EQ(f.ed.history_pos(), pos + 1);
+  // 처음 값으로 돌아오면 빈 줄을 남기지 않는다
+  f.run("render.settings", R"({"exposure_ev":1.5})");
+  CHECK_EQ(f.ed.history_pos(), pos);
+}
+
 TEST_CASE("에디터: 묶음과 edit.batch는 기록 하나, 실패하면 모두 되돌린다") {
   Fixture f;
   f.ed.group_begin("끌어서 옮기기");

@@ -119,6 +119,7 @@ CommandMeta parse_meta(const CommandInfo& info) {
   m.group = s.str("x-group", info.name.substr(0, info.name.find('.')));
   m.readonly = s.flag("x-readonly", false);
   m.history = s.flag("x-history", true);
+  m.merge = s.flag("x-merge", false);
   m.human_only = s.flag("x-human-only", false);
   m.irreversible = s.str("x-irreversible");
   if (const Json& u = s["x-undo"]; u.is_obj()) {
@@ -224,6 +225,20 @@ CommandResult Editor::execute(const CommandMeta& m, std::string_view args, std::
     Json after = a.ok && Json::valid(a.json) ? Json::parse(a.json) : Json(nullptr);
     if (!(after == before)) txn_->states.push_back({m.undo_write, before, after});
   }
+  if (r.ok && txn_) {
+    // 묶음 안의 명령이 모두 같은 설정이면 그 묶음도 이어 붙일 수 있다
+    std::string key;
+    if (m.merge) {
+      const Json a = Json::parse(args);
+      std::set<std::string> names;
+      if (a.is_obj())
+        for (auto& [k, v] : a.obj()) names.insert(k);
+      key = m.name;
+      for (auto& n : names) key += " " + n;
+    }
+    if (txn_->merge_calls++ == 0) txn_->merge_key = std::move(key);
+    else if (txn_->merge_key != key) txn_->merge_key.clear();
+  }
   if (!r.ok) notify("error", m.title + ": " + r.error, m.name, node_of(Json::parse(args)));
   // 바깥 명령이 나중에 이름을 붙이므로 마지막 이름이 남는다. 묶음은 묶음 이름을 지킨다.
   if (txn_ && !pending_label_.empty() && (group_depth_ == 0 || txn_->label.empty())) txn_->label = pending_label_;
@@ -256,9 +271,46 @@ void Editor::end_txn(bool ok) {
   finalize(std::move(e));
 }
 
+namespace {
+// 같은 상태를 이어서 바꾼 것은 처음과 끝만 남긴다
+void collapse_states(std::vector<StateDelta>& states) {
+  std::vector<StateDelta> out;
+  for (auto& s : states) {
+    if (!out.empty() && out.back().write == s.write) out.back().after = std::move(s.after);
+    else out.push_back(std::move(s));
+  }
+  states = std::move(out);
+}
+}  // namespace
+
+// 바로 앞 기록과 같은 설정을 이어서 바꾼 것이면 그 기록에 합친다. AI가 바꾼 것은 하나씩 되돌릴 수 있게 합치지 않고,
+// 저장한 자리를 넘거나 되돌린 뒤이면 새 기록으로 둔다.
+bool Editor::merge_into_last(HistoryEntry& e) {
+  constexpr double kMergeSeconds = 10;
+  if (e.merge_key.empty() || e.origin == "mcp" || pos_ == 0 || pos_ != history_.size()) return false;
+  HistoryEntry& last = history_.back();
+  if (last.merge_key != e.merge_key || last.origin != e.origin || last.seq == saved_seq_ || e.time - last.time > kMergeSeconds) return false;
+  const auto scenes_changed = [](const HistoryEntry& h) {
+    return std::any_of(h.scenes.begin(), h.scenes.end(), [](const SceneDelta& d) { return d.whole || d.roots || !d.before.empty(); });
+  };
+  if (scenes_changed(e) || scenes_changed(last)) return false;
+  for (auto& s : e.states) last.states.push_back(std::move(s));
+  collapse_states(last.states);
+  last.time = e.time;
+  if (std::all_of(last.states.begin(), last.states.end(), [](const StateDelta& s) { return s.before == s.after; })) {
+    history_.pop_back();  // 처음 값으로 돌아왔다
+    pos_ = history_.size();
+  } else {
+    last.seq = ++seq_;
+  }
+  return true;
+}
+
 void Editor::finalize(HistoryEntry e) {
   impl_->close(e);
   if (e.empty()) return;
+  if (!e.merge_key.empty()) collapse_states(e.states);
+  if (merge_into_last(e)) return;
   e.seq = ++seq_;
   if (e.label.empty()) {
     auto m = meta(e.command);

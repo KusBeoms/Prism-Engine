@@ -600,7 +600,7 @@ void Editor::Impl::register_audio_commands() {
   def("audio.contact.set",
       "플레이 중 물리 접촉에서 나는 부딪힘·긁힘·굴림 소리 설정 (준 칸만): 켜기, 크기, 가장 약한 부딪힘(N·s), 소리를 만드는 거리(m), "
       "땅의 소리 재질. 씬에 남고 되돌릴 수 있다",
-      (std::string(R"J({"type":"object","title":"접촉 소리 설정","x-group":"audio","x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
+      (std::string(R"J({"type":"object","title":"접촉 소리 설정","x-group":"audio","x-merge":true,"x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
           "enabled":{"type":"boolean","default":true,"title":"접촉 소리 켜기"},
           "gain":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"크기"},
           "min_impulse":{"type":"number","minimum":0,"maximum":100,"default":0.02,"title":"가장 약한 부딪힘 (N·s)"},
@@ -715,7 +715,7 @@ void Editor::Impl::register_audio_commands() {
       "비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 "
       "손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. "
       "지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다",
-      R"J({"type":"object","title":"비·바람 소리 설정","x-group":"audio","x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
+      R"J({"type":"object","title":"비·바람 소리 설정","x-group":"audio","x-merge":true,"x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
           "follow_weather":{"type":"boolean","default":true,"title":"날씨 따르기"},
           "rain":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"비 (0..1)"},
           "snow":{"type":"number","minimum":0,"maximum":1,"default":0,"title":"눈 (0..1)"},
@@ -752,7 +752,7 @@ void Editor::Impl::register_audio_commands() {
   def("audio.env.set",
       "공간 음향 설정 (준 칸만): 잔향, 초기 반사, 벽 너머 막힘(투과 손실), 도플러, 머리 전달(HRTF, 끄면 좌우 크기만), 잔향 크기, 소리 빠르기(m/s). "
       "씬에 남고 되돌릴 수 있다",
-      R"J({"type":"object","title":"공간 음향 설정","x-group":"audio","x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
+      R"J({"type":"object","title":"공간 음향 설정","x-group":"audio","x-merge":true,"x-undo":{"read":"audio.get","write":"audio.put"},"additionalProperties":false,"properties":{
           "reverb":{"type":"boolean","default":true,"title":"잔향"},
           "reflections":{"type":"boolean","default":true,"title":"초기 반사"},
           "occlusion":{"type":"boolean","default":true,"title":"벽 너머 막힘"},

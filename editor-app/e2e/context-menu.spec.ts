@@ -1,0 +1,57 @@
+// 3D 뷰 오른쪽 클릭 메뉴(HTML)와 설정 기록 묶기.
+import {test, expect, type Page} from '@playwright/test';
+import {call, launch, newUserData, shot} from './helpers.js';
+
+const selection = async (page: Page) => ((await call(page, 'selection.get')) as {ids: number[]}).ids;
+
+test('3D 뷰 오른쪽 클릭: 누른 노드의 명령 메뉴, 끌면 메뉴 없이 둘러본다', async () => {
+  const {app, page} = await launch(newUserData());
+  await call(page, 'city.new', {from: 'empty', size: 200});
+  const {id} = (await call(page, 'scene.create', {name: '메뉴 상자', shape: 'box'})) as {id: number};
+  await call(page, 'selection.set', {ids: [id]});
+  await call(page, 'view.frame');
+  await call(page, 'selection.clear');
+  const canvas = page.locator('.pr-view canvas');
+  const box = (await canvas.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const menu = page.locator('.pr-context-menu');
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(600);  // 카메라가 노드로 가고 마우스 아래 노드를 읽을 때까지
+  await page.mouse.click(x, y, {button: 'right', delay: 60});
+  await expect(menu).toBeVisible();
+  await shot(page, 'editor-view-menu.png');
+  expect(await selection(page)).toEqual([id]);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  // 끌면 둘러보기다
+  await page.mouse.move(x, y);
+  await page.mouse.down({button: 'right'});
+  for (let i = 1; i <= 5; i++) await page.mouse.move(x + i * 12, y);
+  await page.waitForTimeout(100);
+  await page.mouse.up({button: 'right'});
+  await page.waitForTimeout(600);
+  await expect(menu).toHaveCount(0);
+
+  // 메뉴에서 바로 부른다
+  await call(page, 'view.frame');
+  await page.waitForTimeout(600);
+  await page.mouse.move(x, y);
+  await page.waitForTimeout(100);
+  await page.mouse.click(x, y, {button: 'right', delay: 60});
+  await menu.locator('[data-command="scene.duplicate"]').click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(async () => (await selection(page))[0]).not.toBe(id);
+  await app.close();
+});
+
+test('같은 설정을 이어서 바꾸면 기록 한 줄', async () => {
+  const {app, page} = await launch(newUserData());
+  const at = async () => ((await call(page, 'edit.history')) as {position: number}).position;
+  const before = await at();
+  for (const v of [0.1, 0.2, 0.3]) await call(page, 'render.settings', {bloom: v});
+  expect(await at()).toBe(before + 1);
+  await call(page, 'render.settings', {vignette: 0.3});
+  expect(await at()).toBe(before + 2);
+  await app.close();
+});
