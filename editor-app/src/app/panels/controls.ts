@@ -24,6 +24,10 @@ export interface ControlRow<S> {
   component?: string;
   /** 고른 노드마다 값이 다르면 참: 값 대신 —를 보인다 */
   mixed?: (s: S) => boolean;
+  /** 기록에 남지 않는 명령: 막대를 기록 묶음으로 싸지 않는다 */
+  ungrouped?: boolean;
+  /** 막대를 놓을 때만 보낸다: 한 번 바꾸면 도시를 다시 짓는 것처럼 무거운 값 */
+  settle?: boolean;
   /** 엔진 값이 아니라 단추가 쓸 인자를 고르는 칸(예: 폭발 크기): 명령을 부르지 않고 이것만 부른다 */
   local?: (v: unknown) => void;
 }
@@ -59,14 +63,17 @@ const shown = (v: unknown) => typeof v === 'number' ? String(Math.round(v * 1e3)
 export function groupedRange(ctx: PanelContext, label: string, props: {min: number; max: number; step: number}, commit: (v: number) => void, grouped = true) {
   const el = h('input', {type: 'range', min: String(props.min), max: String(props.max), step: String(props.step)});
   el.setAttribute('aria-label', label);
-  let dragging = false;
+  // 끄는 동안(dragging)에는 새로 읽은 값이 막대를 되돌리지 않는다. 묶음(open)은 기록에 남는 명령에만 연다
+  let dragging = false, open = false;
   const end = () => {
-    if (!dragging) return;
     dragging = false;
+    if (!open) return;
+    open = false;
     ctx.engine()?.tryCall('edit.group.end', {});
   };
   el.addEventListener('input', () => {
-    if (grouped && !dragging) dragging = !!ctx.engine()?.tryCall('edit.group.begin', {label}).ok;
+    if (!dragging && grouped) open = !!ctx.engine()?.tryCall('edit.group.begin', {label}).ok;
+    dragging = true;
     commit(Number(el.value));
   });
   el.addEventListener('change', end);
@@ -120,7 +127,9 @@ export function controlRows<S>(ctx: PanelContext, rows: ControlRow<S>[]): Contro
       num.addEventListener('keydown', (e) => {if (e.key === 'Enter') num.blur(); e.stopPropagation();});
       let range: ReturnType<typeof groupedRange> | null = null;
       if (min !== undefined && max !== undefined) {
-        range = groupedRange(ctx, name, {min, max, step: sliderStep(min, max, integer)}, (v) => {num.value = shown(v); send(clamp(v, s));}, !row.local);
+        range = groupedRange(ctx, name, {min, max, step: sliderStep(min, max, integer)}, (v) => {num.value = shown(v); if (!row.settle) send(clamp(v, s));}, !row.local && !row.settle && !row.ungrouped);
+        const bar = range.el;
+        if (row.settle) bar.addEventListener('change', () => send(clamp(Number(bar.value), s)));
         ends.push(range.end);
         inputs.push(range.el);
         cell.classList.add('pr-slider');

@@ -7,6 +7,8 @@
 // city.road.add      점을 찍어 도로 (단면에 따라 차선·인도가 저절로)            [254]
 // city.road.point    도로 점 옮기기·끼우기·빼기
 // city.road.profile  2차선·4차선·일방통행·골목 단면                           [256]
+// city.road.info     도로 하나: 단면, 길이, 차선·보도 폭
+// city.road.set    차로 수·폭·중앙 분리대·주차·보도·일방통행을 하나씩
 // city.road.remove
 // city.zone.paint    붓으로 구역 쓰임을 칠한다 (닿은 구역을 바꾸거나 새 구역)   [259]
 // city.zone.rules    구역의 높이(층수)·쓰임·스타일·밀도 규칙                    [258]
@@ -132,6 +134,36 @@ Json building_json(const city::BuildingHit& b) {
 constexpr const char* kUndo = R"("x-undo":{"read":"city.get","write":"city.put"})";
 const char* kUses = R"(["residential","commercial","office","industrial","civic","park","nature","farm","water"])";
 const char* kStyles = R"(["house","shop","apartment","office","highrise","civic","barn","lodge","landmark"])";
+// 도로 폭 칸: 명령의 이름, 도시 원본의 이름, 단면에서 읽는 곳, 스키마
+struct LaneField {
+  const char* key;
+  const char* source;
+  double city::RoadProfile::* value;
+  const char* schema;
+};
+constexpr LaneField kLaneFields[] = {
+    {"lanes", "lanes", &city::RoadProfile::lanes, R"J("type":"integer","minimum":1,"maximum":8,"title":"차로 수 (한쪽 방향, 일방통행이면 모두)")J"},
+    {"lane_width", "laneW", &city::RoadProfile::laneW, R"J("type":"number","minimum":2,"maximum":6,"title":"차로 폭(m)")J"},
+    {"median", "median", &city::RoadProfile::median, R"J("type":"number","minimum":0,"maximum":20,"title":"중앙 분리대 폭(m)")J"},
+    {"parking_left", "parkL", &city::RoadProfile::parkL, R"J("type":"number","minimum":0,"maximum":6,"title":"왼쪽 주차 폭(m)")J"},
+    {"parking_right", "parkR", &city::RoadProfile::parkR, R"J("type":"number","minimum":0,"maximum":6,"title":"오른쪽 주차 폭(m)")J"},
+    {"sidewalk", "walk", &city::RoadProfile::walk, R"J("type":"number","minimum":0,"maximum":15,"title":"보도 폭(m)")J"},
+    {"planting", "plant", &city::RoadProfile::plant, R"J("type":"number","minimum":0,"maximum":6,"title":"가로수 띠 폭(m)")J"},
+    {"shoulder", "shoulder", &city::RoadProfile::shoulder, R"J("type":"number","minimum":0,"maximum":6,"title":"갓길 폭(m)")J"},
+};
+std::string lane_props() {
+  std::string s;
+  for (const LaneField& f : kLaneFields) s += std::string("\"") + f.key + "\":{" + f.schema + "},";
+  return s + R"("one_way":{"type":"boolean","title":"일방통행"})";
+}
+
+double road_length(const Json& pts) {
+  double sum = 0;
+  for (std::size_t i = 1; i < pts.size(); ++i)
+    sum += std::hypot(pts[i][0].as_num() - pts[i - 1][0].as_num(), pts[i][1].as_num() - pts[i - 1][1].as_num());
+  return sum;
+}
+
 const char* kProfiles = R"(["2lane","4lane","oneway","alley","expressway","arterial1","arterial2","collector","local"])";
 
 std::string schema(const char* title, const char* rest, bool undo = true) {
@@ -247,7 +279,7 @@ void Editor::Impl::register_city_commands() {
   static const std::string road_add = sub(schema("도로 그리기",
       R"J("required":["pts"],"properties":{"pts":{"type":"array","minItems":2,"maxItems":400,"title":"점",
           "items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},
-          "profile":{"type":"string","enum":@P@,"default":"2lane","title":"단면"},
+          "profile":{"type":"string","enum":@P@,"default":"2lane","title":"단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지)"},
           "curve":{"type":"string","enum":["line","catmull"],"default":"catmull","title":"곡선"},
           "snap":{"type":"boolean","default":true,"title":"끝점을 가까운 도로에 붙이기"}})J"), "P", kProfiles);
   def("city.road.add", "점을 찍어 도로를 그린다. 단면(2차선·4차선·일방통행·골목 등)에 따라 차선과 인도가 저절로 생기고, "
@@ -315,7 +347,7 @@ void Editor::Impl::register_city_commands() {
 
   static const std::string road_profile = sub(schema("도로 단면",
       R"J("required":["road","profile"],"properties":{"road":{"type":"string","title":"도로"},
-          "profile":{"type":"string","enum":@P@,"title":"단면"}})J"), "P", kProfiles);
+          "profile":{"type":"string","enum":@P@,"title":"단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지)"}})J"), "P", kProfiles);
   def("city.road.profile", "도로 단면을 바꾼다: 2차선, 4차선, 일방통행, 골목 또는 등급 이름", road_profile.c_str(),
       [current, commit](const Json& a) {
         Json c = current();
@@ -325,6 +357,51 @@ void Editor::Impl::register_city_commands() {
         road->erase("oneWay");
         if (!city::road_profile_preset(a.str("profile"), road)) return err("모르는 단면: " + a.str("profile"));
         return commit(std::move(c), "도로 단면: " + a.str("road") + " " + a.str("profile"));
+      });
+
+  static const std::string road_info = std::string(R"J({"type":"object","title":"도로 정보","x-readonly":true,"x-group":"city","additionalProperties":false,
+      "required":["road"],"properties":{"road":{"type":"string","title":"도로"}},
+      "x-result":{"type":"object","required":["road","profile","lanes"],"properties":{"road":{"type":"string","title":"도로"},
+        "profile":{"type":"string","title":"단면"},"length":{"type":"number","title":"길이(m)","description":"점을 곧게 이은 길이"},
+        "points":{"type":"integer","title":"점 수"},)J") + lane_props() + "}}}";
+  def("city.road.info", "도로 하나의 단면 이름, 길이, 차로 수와 차로·중앙 분리대·주차·보도·가로수 띠·갓길 폭(단면 기본값과 손으로 바꾼 값을 합친 것)",
+      road_info.c_str(), [current](const Json& a) {
+        Json c = current();
+        const Json* road = find_id(arr_of(c, "roads"), a.str("road"));
+        if (!road) return err("없는 도로: " + a.str("road"));
+        const city::RoadProfile base = city::road_class_defaults(road->str("cls", "local"));
+        const Json& own = (*road)["lanes"];
+        Json r = Json::object();
+        r.set("road", a.str("road"));
+        r.set("profile", city::road_profile_name(*road));
+        r.set("length", r2(road_length((*road)["pts"])));
+        r.set("points", double((*road)["pts"].size()));
+        for (const LaneField& f : kLaneFields) r.set(f.key, own.is_obj() ? own.num(f.source, base.*f.value) : base.*f.value);
+        r.set("one_way", road->flag("oneWay", false));
+        return ok(std::move(r));
+      });
+
+  static const std::string road_lanes = schema("도로 차선",
+      (R"J("x-panel":"도로 차선","required":["road"],"properties":{"road":{"type":"string","title":"도로"},)J" + lane_props() + "}").c_str());
+  def("city.road.set", "도로의 차로 수와 폭들을 바꾼다 (준 칸만). 나머지는 단면(city.road.profile) 값 그대로고, 단면을 다시 고르면 모두 그 단면 값으로 돌아간다",
+      road_lanes.c_str(), [current, commit](const Json& a) {
+        Json c = current();
+        Json* road = find_id(arr_of(c, "roads"), a.str("road"));
+        if (!road) return err("없는 도로: " + a.str("road"));
+        Json own = (*road)["lanes"].is_obj() ? (*road)["lanes"] : Json::object();
+        bool lanes = false;
+        for (const LaneField& f : kLaneFields)
+          if (a[f.key].is_num()) {
+            own.set(f.source, r2(a[f.key].as_num()));
+            lanes = true;
+          }
+        if (!lanes && !a["one_way"].is_bool()) return err("바꿀 칸이 없다");
+        if (lanes) road->set("lanes", std::move(own));
+        if (a["one_way"].is_bool()) {
+          if (a["one_way"].as_bool()) road->set("oneWay", true);
+          else road->erase("oneWay");
+        }
+        return commit(std::move(c), "도로 차선: " + a.str("road"));
       });
 
   static const std::string road_remove = schema("도로 지우기",
@@ -654,6 +731,22 @@ void Editor::Impl::register_city_commands() {
         return ok(std::move(r));
       });
 
+  def("city.building.info", "건물 하나의 자리·크기·스타일·층수 (자동으로 생긴 것 포함)",
+      R"J({"type":"object","title":"건물 정보","x-readonly":true,"x-group":"city","additionalProperties":false,"required":["id"],
+          "properties":{"id":{"type":"string","title":"건물"}},
+          "x-result":{"type":"object","required":["id","style"],"properties":{"id":{"type":"string","title":"건물"},
+            "x":{"type":"number","title":"X(m)"},"z":{"type":"number","title":"Z(m)"},"w":{"type":"number","title":"가로(m)"},"d":{"type":"number","title":"세로(m)"},
+            "rot":{"type":"number","title":"방향(도)"},"height":{"type":"number","title":"높이(m)"},"generated":{"type":"boolean","title":"자동으로 생김"},
+            "style":{"type":"string","title":"스타일"},"floors":{"type":"integer","title":"층수"}}}})J",
+      [&E](const Json& a) {
+        const auto b = E.city_model().building(a.str("id"));
+        if (!b) return err("없는 건물: " + a.str("id"));
+        Json r = building_json(*b);
+        r.set("style", b->style);
+        r.set("floors", b->floors);
+        return ok(std::move(r));
+      });
+
   // 생성된 건물이면 예외(fixed·style·noBuild)로 남기고, 원본 건물이면 원본을 고친다
   static const std::string bmove = schema("건물 옮기기",
       R"J("required":["id","x","z"],"properties":{"id":{"type":"string","title":"건물"},
@@ -688,7 +781,7 @@ void Editor::Impl::register_city_commands() {
       });
 
   static const std::string bstyle = sub(schema("건물 스타일",
-      R"J("required":["id","style"],"properties":{"id":{"type":"string","title":"건물"},"style":{"type":"string","enum":@S@,"title":"스타일"}})J"),
+      R"J("required":["id","style"],"properties":{"id":{"type":"string","title":"건물"},"style":{"type":"string","enum":@S@,"title":"스타일 (주택, 가게, 아파트, 사무실, 고층, 공공, 헛간, 산장, 랜드마크)"}})J"),
       "S", kStyles);
   def("city.building.style", "건물 스타일을 바꾼다. 자동으로 생긴 건물은 다시 생성해도 지킨다", bstyle.c_str(),
       [&E, current, commit](const Json& a) {

@@ -377,7 +377,7 @@ const std::unordered_map<std::string_view, const char*>& english() {
        "Low keeps the classic look (no tonemapping) at half resolution; Web is a light profile for browsers"},
       {"내부 해상도", "Internal resolution"}, {"예전 모습", "classic"}, {"켬", "on"}, {"끔", "off"},
       {"블룸 단계", "bloom levels"}, {"품질 단계가 바꿈", "changed by quality"}, {"모두 기본값", "All defaults"},
-      {"그리기 경로 (예전 모습, PBR)", "Render path (classic, PBR)"}, {"톤매핑 방법", "Tonemapping"},
+      {"그리기 경로 (예전 모습, PBR)", "Render path (classic, PBR)"}, {"톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔)", "Tonemapping (ACES, AgX, neutral, Reinhard, off)"},
       {"노출 보정(EV)", "Exposure compensation (EV)"}, {"자동 노출", "Auto exposure"},
       {"자동 노출이 맞출 중간 회색", "Auto exposure key (middle gray)"},
       {"자동 노출 범위: 가장 어둡게(EV)", "Auto exposure min (EV)"}, {"자동 노출 범위: 가장 밝게(EV)", "Auto exposure max (EV)"},

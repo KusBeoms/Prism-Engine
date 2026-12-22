@@ -444,11 +444,30 @@ void Viewport::register_commands() {
         r.set("count", double(elem_sel_.size()));
         return r;
       });
-  add("view.city", "3D 뷰의 도시 편집 도구를 고른다 (도로 긋기·구역 칠하기·필지 나누기·건물 고르기·도로에 붙이기·지형 붓과 길 깎기). tool이 없으면 지금 도구를 알려 준다",
+  add("view.city", "3D 뷰의 도시 편집 도구를 고른다 (도로 긋기·구역 칠하기·필지 나누기·건물 고르기·도로에 붙이기·지형 붓과 길 깎기·도로 고치기). "
+      "road나 building(번호)을 주면 그것을 고르고 맞는 도구를 켠다. 아무것도 안 주면 지금 도구와 고른 것을 알려 준다",
       R"J({"type":"object","title":"도시 도구","x-history":false,"x-group":"view","additionalProperties":false,
-          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap","terrain","road_edit"],"title":"도구"}}})J",
-      [this](const Json& a, std::string*) {
+          "properties":{"tool":{"type":"string","enum":["off","road","paint","parcels","building","snap","terrain","road_edit"],"title":"도구"},
+            "road":{"type":"string","title":"고를 도로"},"building":{"type":"string","title":"고를 건물"}}})J",
+      [this](const Json& a, std::string* error) {
+        const std::string want_road = a.str("road"), want_building = a.str("building");
+        if (!want_road.empty() && city_road_points(want_road).empty()) {
+          *error = "없는 도로: " + want_road;
+          return Json(nullptr);
+        }
+        if (!want_building.empty() && !ed_.city_model().building(want_building)) {
+          *error = "없는 건물: " + want_building;
+          return Json(nullptr);
+        }
         if (a["tool"].is_str()) set_city_tool(city_tool_from(a.str("tool")));
+        if (!want_road.empty()) {
+          if (city_tool_ != CityTool::RoadEdit) set_city_tool(CityTool::RoadEdit);
+          city_road_pick_ = want_road;
+          city_road_point_ = -1;
+        } else if (!want_building.empty()) {
+          if (city_tool_ != CityTool::Building) set_city_tool(CityTool::Building);
+          city_pick_ = want_building;
+        }
         Json r = Json::object();
         r.set("tool", city_tool_name(city_tool_));
         r.set("draft", double(city_pts_.size()));

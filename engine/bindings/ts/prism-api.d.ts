@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 307개.
+// 엔진 API 2, 명령 310개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -950,7 +950,7 @@ export interface PrismCommands {
       enabled?: boolean;
       /** 크기 — 0~4, 기본 1 */
       gain?: number;
-      /** 땅 소리 재질 — 기본 "concrete" */
+      /** 땅 소리 재질 (보통 단단한 면, 콘크리트, 벽돌, 회벽(매끈), 석고보드 벽, 타일, 도자기, 돌, 대리석, 유리, 나무, 합판, 금속(강철), 플라스틱, 고무, 리놀륨 바닥, 카펫, 천(커튼), 흡음재, 풀밭, 흙, 자갈, 눈, 물·얼음) — 기본 "concrete" */
       ground?: "generic" | "concrete" | "brick" | "plaster" | "drywall" | "tile" | "ceramic" | "stone" | "marble" | "glass" | "wood" | "plywood" | "metal" | "plastic" | "rubber" | "linoleum" | "carpet" | "fabric" | "acoustic_panel" | "grass" | "dirt" | "gravel" | "snow" | "water";
       /** 소리를 만드는 거리 (m) — 1~10000, 기본 60 */
       max_distance?: number;
@@ -1320,6 +1320,44 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 건물 정보
+   *
+   * 건물 하나의 자리·크기·스타일·층수 (자동으로 생긴 것 포함)
+   *
+   * MCP 도구 `city_building_info` · 묶음 city · 읽기만
+   */
+  "city.building.info": {
+    args: {
+      /** 건물 */
+      id: string;
+    };
+    result: {
+      /** 세로(m) */
+      d?: number;
+      /** 층수 */
+      floors?: number;
+      /** 자동으로 생김 */
+      generated?: boolean;
+      /** 높이(m) */
+      height?: number;
+      /** 건물 */
+      id: string;
+      /** 방향(도) */
+      rot?: number;
+      /** 스타일 */
+      style: string;
+      /** 가로(m) */
+      w?: number;
+      /** X(m) */
+      x?: number;
+      /** Z(m) */
+      z?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
    * 건물 옮기기
    *
    * 건물을 옮긴다. 자동으로 생긴 건물은 손으로 고친 것으로 남아 다시 생성해도 그 자리를 지킨다
@@ -1408,7 +1446,7 @@ export interface PrismCommands {
     args: {
       /** 건물 */
       id: string;
-      /** 스타일 */
+      /** 스타일 (주택, 가게, 아파트, 사무실, 고층, 공공, 헛간, 산장, 랜드마크) */
       style: "house" | "shop" | "apartment" | "office" | "highrise" | "civic" | "barn" | "lodge" | "landmark";
     };
     result: unknown;
@@ -1639,7 +1677,7 @@ export interface PrismCommands {
     args: {
       /** 곡선 — 기본 "catmull" */
       curve?: "line" | "catmull";
-      /** 단면 — 기본 "2lane" */
+      /** 단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지) — 기본 "2lane" */
       profile?: "2lane" | "4lane" | "oneway" | "alley" | "expressway" | "arterial1" | "arterial2" | "collector" | "local";
       /** 점 */
       pts: [number, number][];
@@ -1649,6 +1687,50 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: true;
     readonly: false;
+  };
+  /**
+   * 도로 정보
+   *
+   * 도로 하나의 단면 이름, 길이, 차로 수와 차로·중앙 분리대·주차·보도·가로수 띠·갓길 폭(단면 기본값과 손으로 바꾼 값을 합친 것)
+   *
+   * MCP 도구 `city_road_info` · 묶음 city · 읽기만
+   */
+  "city.road.info": {
+    args: {
+      /** 도로 */
+      road: string;
+    };
+    result: {
+      /** 차로 폭(m) — 2~6 */
+      lane_width?: number;
+      /** 차로 수 (한쪽 방향, 일방통행이면 모두) — 1~8 */
+      lanes: number;
+      /** 길이(m) */
+      length?: number;
+      /** 중앙 분리대 폭(m) — 0~20 */
+      median?: number;
+      /** 일방통행 */
+      one_way?: boolean;
+      /** 왼쪽 주차 폭(m) — 0~6 */
+      parking_left?: number;
+      /** 오른쪽 주차 폭(m) — 0~6 */
+      parking_right?: number;
+      /** 가로수 띠 폭(m) — 0~6 */
+      planting?: number;
+      /** 점 수 */
+      points?: number;
+      /** 단면 */
+      profile: string;
+      /** 도로 */
+      road: string;
+      /** 갓길 폭(m) — 0~6 */
+      shoulder?: number;
+      /** 보도 폭(m) — 0~15 */
+      sidewalk?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
   };
   /**
    * 도로 점 고치기
@@ -1681,7 +1763,7 @@ export interface PrismCommands {
    */
   "city.road.profile": {
     args: {
-      /** 단면 */
+      /** 단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지) */
       profile: "2lane" | "4lane" | "oneway" | "alley" | "expressway" | "arterial1" | "arterial2" | "collector" | "local";
       /** 도로 */
       road: string;
@@ -1701,6 +1783,40 @@ export interface PrismCommands {
     args: {
       /** 도로 */
       road: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도로 차선
+   *
+   * 도로의 차로 수와 폭들을 바꾼다 (준 칸만). 나머지는 단면(city.road.profile) 값 그대로고, 단면을 다시 고르면 모두 그 단면 값으로 돌아간다
+   *
+   * MCP 도구 `city_road_set` · 묶음 city
+   */
+  "city.road.set": {
+    args: {
+      /** 차로 폭(m) — 2~6 */
+      lane_width?: number;
+      /** 차로 수 (한쪽 방향, 일방통행이면 모두) — 1~8 */
+      lanes?: number;
+      /** 중앙 분리대 폭(m) — 0~20 */
+      median?: number;
+      /** 일방통행 */
+      one_way?: boolean;
+      /** 왼쪽 주차 폭(m) — 0~6 */
+      parking_left?: number;
+      /** 오른쪽 주차 폭(m) — 0~6 */
+      parking_right?: number;
+      /** 가로수 띠 폭(m) — 0~6 */
+      planting?: number;
+      /** 도로 */
+      road: string;
+      /** 갓길 폭(m) — 0~6 */
+      shoulder?: number;
+      /** 보도 폭(m) — 0~15 */
+      sidewalk?: number;
     };
     result: unknown;
     argsRequired: true;
@@ -5688,7 +5804,7 @@ export interface PrismCommands {
         taa?: boolean;
         /** TAA 이전 프레임 비율 — 0~0.98 */
         taa_feedback?: number;
-        /** 톤매핑 방법 */
+        /** 톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔) */
         tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
         /** 물 밑 안개 (카메라가 바다 밑일 때) */
         underwater?: boolean;
@@ -6040,7 +6156,7 @@ export interface PrismCommands {
         taa?: boolean;
         /** TAA 이전 프레임 비율 — 0~0.98 */
         taa_feedback?: number;
-        /** 톤매핑 방법 */
+        /** 톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔) */
         tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
         /** 물 밑 안개 (카메라가 바다 밑일 때) */
         underwater?: boolean;
@@ -6387,7 +6503,7 @@ export interface PrismCommands {
       taa?: boolean;
       /** TAA 이전 프레임 비율 — 0~0.98 */
       taa_feedback?: number;
-      /** 톤매핑 방법 */
+      /** 톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔) */
       tonemap?: "aces" | "agx" | "neutral" | "reinhard" | "none";
       /** 물 밑 안개 (카메라가 바다 밑일 때) */
       underwater?: boolean;
@@ -6958,13 +7074,13 @@ export interface PrismCommands {
         camera_speed?: number;
         /** 칠하기 붓 반지름(m) — 1~200, 기본 12 */
         city_paint_radius?: number;
-        /** 칠할 구역 쓰임 — 기본 "commercial" */
+        /** 칠할 구역 쓰임 (주거, 상업, 업무, 공업, 공공, 공원, 자연, 농지, 물) — 기본 "commercial" */
         city_paint_use?: "residential" | "commercial" | "office" | "industrial" | "civic" | "park" | "nature" | "farm" | "water";
         /** 필지 폭(m) — 4~200, 기본 20 */
         city_parcel_width?: number;
-        /** 새 도로 단면 — 기본 "2lane" */
+        /** 새 도로 단면 (2차선, 4차선, 일방통행, 골목) — 기본 "2lane" */
         city_road_profile?: "2lane" | "4lane" | "oneway" | "alley";
-        /** 도로 붙이기 방식 — 기본 "any" */
+        /** 도로 붙이기 방식 (가장 가까운 것, 도로 가운데 선, 차로 가운데, 도로 가장자리, 보도) — 기본 "any" */
         city_snap_mode?: "any" | "center" | "lane" | "edge" | "walk";
         /** 컬링: 시야 밖·가려진 것을 그리지 않기 — 기본 true */
         culling?: boolean;
@@ -7116,13 +7232,13 @@ export interface PrismCommands {
       camera_speed?: number;
       /** 칠하기 붓 반지름(m) — 1~200 */
       city_paint_radius?: number;
-      /** 칠할 구역 쓰임 */
+      /** 칠할 구역 쓰임 (주거, 상업, 업무, 공업, 공공, 공원, 자연, 농지, 물) */
       city_paint_use?: "residential" | "commercial" | "office" | "industrial" | "civic" | "park" | "nature" | "farm" | "water";
       /** 필지 폭(m) — 4~200 */
       city_parcel_width?: number;
-      /** 새 도로 단면 */
+      /** 새 도로 단면 (2차선, 4차선, 일방통행, 골목) */
       city_road_profile?: "2lane" | "4lane" | "oneway" | "alley";
-      /** 도로 붙이기 방식 */
+      /** 도로 붙이기 방식 (가장 가까운 것, 도로 가운데 선, 차로 가운데, 도로 가장자리, 보도) */
       city_snap_mode?: "any" | "center" | "lane" | "edge" | "walk";
       /** 컬링: 시야 밖·가려진 것을 그리지 않기 */
       culling?: boolean;

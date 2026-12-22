@@ -11,7 +11,7 @@ type Settings = Record<string, unknown>;
 
 const PICK = [['all', '모두 고르기'], ['mesh', '메시만'], ['light', '광원만'], ['camera', '카메라만'], ['collider', '충돌체만'], ['sound', '소리만'], ['empty', '빈 노드만']];
 const MODES = [['lit', '빛'], ['unlit', '빛 없이'], ['wireframe', '선'], ['normals', '법선'], ['lod', 'LOD']];
-const CITY = [['off', '도시 도구 끔'], ['road', '도로 긋기'], ['paint', '구역 칠하기'], ['parcels', '필지 나누기'], ['building', '건물 고르기'], ['snap', '도로에 붙이기'], ['terrain', '지형 붓']];
+const CITY = [['off', '도시 도구 끔'], ['road', '도로 긋기'], ['road_edit', '도로 고치기'], ['paint', '구역 칠하기'], ['parcels', '필지 나누기'], ['building', '건물 고르기'], ['snap', '도로에 붙이기'], ['terrain', '지형 붓']];
 
 function ibtn(name: string, title: string): HTMLButtonElement {
   const b = h('button', {class: 'pr-ibtn', title});
@@ -194,6 +194,12 @@ export function viewToolbar(ctx: PanelContext, canvas: HTMLCanvasElement, onCame
   canvas.addEventListener('pointerup', later);
   canvas.addEventListener('keyup', later);
   const off = subscribe(ctx, ['engine', 'document', 'selection'], refresh);
+  // 도시 창이나 AI가 view.city로 도구를 바꾼 것은 토픽이 오지 않는다. 목록을 펼친 동안에는 건드리지 않는다
+  const timer = setInterval(() => {
+    if (!el.offsetParent || document.activeElement === city) return;
+    const r = ctx.engine()?.tryCall('view.city');
+    if (r?.ok) city.value = (r.result as {tool?: string}).tool || 'off';
+  }, 500);
   refresh();
-  return {el, refresh, dispose: () => {off(); canvas.removeEventListener('pointerup', later); canvas.removeEventListener('keyup', later);}};
+  return {el, refresh, dispose: () => {off(); clearInterval(timer); canvas.removeEventListener('pointerup', later); canvas.removeEventListener('keyup', later);}};
 }

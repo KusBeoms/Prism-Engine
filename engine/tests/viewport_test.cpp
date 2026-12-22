@@ -551,6 +551,13 @@ TEST_CASE("3D 뷰 도로 고치기: 도로를 고르고, 점을 끌어 옮기고
   f.idle();
   CHECK(f.vp->city_road() == road);
   CHECK(f.vp->city_road_point() == -1);
+  // 패널·AI가 번호로 고른다: 맞는 도구가 켜지고, 없는 도로는 거절한다
+  f.run("view.city", R"({"tool":"off"})");
+  CHECK(f.run("view.city").str("road").empty());
+  CHECK(f.run("view.city", ("{\"road\":\"" + road + "\"}").c_str()).str("road") == road);
+  CHECK(f.vp->city_tool() == Viewport::CityTool::RoadEdit);
+  f.run("view.city", R"({"road":"zz"})");
+  CHECK(f.vp->city_road() == road);
   // Shift+누르기로 선 위에 점 끼우기
   const size_t n0 = f.run("city.get")["city"]["roads"][0]["pts"].size();
   ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);

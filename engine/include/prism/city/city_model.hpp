@@ -47,6 +47,8 @@ struct BuildingHit {
   std::string id;
   double x = 0, z = 0, w = 0, d = 0, rot = 0, y0 = 0, y1 = 0;
   bool generated = false;  // 필지에서 자동으로 나온 건물
+  std::string style;
+  int floors = 1;
 };
 
 // 건물 충돌 상자 (높이 3.5 m 넘는 것). 가림 컬링의 가리개로 쓴다. rot_deg는 in_obb와 같은 방향.

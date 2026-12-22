@@ -360,6 +360,8 @@ std::optional<BuildingHit> CityModel::building(std::string_view id) const {
     h.d = b.num("d", 0);
     h.rot = b.num("rot", 0);
     h.y0 = b.num("groundY", 0);
+    h.style = b.str("style");
+    h.floors = int(b.num("floors", 1));
     h.y1 = h.y0 + b.num("floors", 1) * b["interior"].num("floorH", 3);
     h.generated = b.has("parcel") && b.str("parcel").rfind("p-", 0) == 0;
     return h;

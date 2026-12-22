@@ -303,7 +303,7 @@ std::string pass_plugin(const std::string& name) {
 
 constexpr const char* kSettingsProps = R"J(
   "path":{"type":"string","enum":["classic","pbr"],"title":"그리기 경로 (예전 모습, PBR)"},
-  "tonemap":{"type":"string","enum":["aces","agx","neutral","reinhard","none"],"title":"톤매핑 방법"},
+  "tonemap":{"type":"string","enum":["aces","agx","neutral","reinhard","none"],"title":"톤매핑 방법 (ACES, AgX, 중립, Reinhard, 끔)"},
   "exposure_ev":{"type":"number","minimum":-10,"maximum":10,"title":"노출 보정(EV)"},
   "auto_exposure":{"type":"boolean","title":"자동 노출"},
   "auto_key":{"type":"number","minimum":0.01,"maximum":1,"title":"자동 노출이 맞출 중간 회색"},
