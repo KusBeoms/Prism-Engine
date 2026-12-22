@@ -540,7 +540,7 @@ void Editor::Impl::register_render_commands() {
       });
 
   static const std::string settings_schema =
-      std::string(R"J({"type":"object","title":"그리기 설정","x-group":"render","x-undo":{"read":"render.get","write":"render.put"},
+      std::string(R"J({"type":"object","title":"그리기 설정","x-group":"render","x-merge":true,"x-undo":{"read":"render.get","write":"render.put"},
           "additionalProperties":false,"properties":{)J") +
       kSettingsProps + R"J(,"reset":{"type":"boolean","title":"모두 기본값으로"}}})J";
   def("render.settings",

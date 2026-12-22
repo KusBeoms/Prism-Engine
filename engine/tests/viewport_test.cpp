@@ -59,6 +59,7 @@ struct Fixture {
     vp = std::make_unique<Viewport>(ed, camera);
     ui->key_filter = [this](const std::string& k) { return vp->key_filter(k); };
     ui->busy = [this] { return vp->busy(); };
+    ui->context_request = [this] { return vp->context_request(); };
     // 가까이서 -z 쪽을 내려다본다
     camera.yaw = 0;
     camera.pitch = 25;
@@ -153,6 +154,40 @@ struct Fixture {
 };
 
 }  // namespace
+
+TEST_CASE("3D 뷰 오른쪽 클릭: 마우스 아래 노드를 고르고, HTML 에디터에서는 메뉴를 열 차례만 알린다") {
+  Fixture f;
+  const NodeId a = f.box(0, 0, 0);
+  const NodeId b = f.box(3, 0, 0);
+  f.select(b);
+  f.ui->host_mode = true;
+  f.vp->html_chrome = true;
+  f.idle(3);
+  const auto menu = [&] { return f.run("view.state").num("menu", -1); };
+  const auto right = [&](ImVec2 p, float dx = 0) {
+    f.move(p.x, p.y);
+    f.button(1, true);
+    if (dx != 0) f.move(p.x + dx, p.y);
+    f.button(1, false);
+    f.frame();
+  };
+  CHECK_EQ(menu(), 0.0);
+  right(f.center_of(a));
+  CHECK_EQ(menu(), 1.0);
+  CHECK(f.ed.selection() == std::vector<NodeId>{a});
+  CHECK(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // 메뉴는 HTML이 그린다
+  // 고른 것 여럿 가운데 하나를 누르면 고른 것을 그대로 둔다
+  f.run("selection.set", ("{\"ids\":[" + std::to_string(a) + "," + std::to_string(b) + "]}").c_str());
+  right(f.center_of(b));
+  CHECK_EQ(menu(), 2.0);
+  CHECK_EQ(f.ed.selection().size(), size_t(2));
+  // 끌어서 둘러본 것과 Shift+오른쪽 클릭(3D 커서)은 메뉴가 아니다
+  right(f.center_of(a), 60);
+  f.mods(false, true);
+  right(f.center_of(a));
+  f.mods(false, false);
+  CHECK_EQ(menu(), 2.0);
+}
 
 TEST_CASE("숫자 칸 식: 절대·상대·지금 값") {
   CHECK(near(*eval_number_expr("12.5", 3), 12.5));

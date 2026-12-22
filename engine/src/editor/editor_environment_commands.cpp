@@ -446,7 +446,7 @@ void Editor::Impl::register_environment_commands() {
       "시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지",
       time_get_schema.c_str(), [&E](const Json&) { return ok(time_result(E)); }, "prism.time");
 
-  static const std::string time_set_schema = std::string(R"J({"type":"object","title":"시간대 바꾸기","x-group":"time",)J") + kUndo +
+  static const std::string time_set_schema = std::string(R"J({"type":"object","title":"시간대 바꾸기","x-group":"time","x-merge":true,)J") + kUndo +
       R"J(,"additionalProperties":false,"properties":{
         "clock":{"type":"boolean","title":"시간대가 해 자리를 정하기 (끄면 그리기 설정의 해 높이·방위)"},
         "date":{"type":"string","pattern":"^-?[0-9]{1,4}-[0-9]{2}-[0-9]{2}$","title":"날짜 (YYYY-MM-DD)"},
@@ -488,7 +488,7 @@ void Editor::Impl::register_environment_commands() {
       "카메라 자리의 값(at_view: 날씨 구역을 섞은 값), 바뀌는 진행, 날씨 구역 목록",
       weather_get_schema.c_str(), [&E](const Json&) { return ok(weather_result(E)); }, "prism.weather");
 
-  static const std::string weather_set_schema = std::string(R"J({"type":"object","title":"날씨 바꾸기","x-group":"weather",)J") + kUndo +
+  static const std::string weather_set_schema = std::string(R"J({"type":"object","title":"날씨 바꾸기","x-group":"weather","x-merge":true,)J") + kUndo +
       R"J(,"additionalProperties":false,"properties":{
         "enabled":{"type":"boolean","title":"날씨 켜기 (구름·안개·해 세기에 들어간다)"},
         "seconds":{"type":"number","minimum":0,"maximum":3600,"default":0,"title":"바뀌는 데 걸리는 시간(초)"},
@@ -578,7 +578,7 @@ void Editor::Impl::register_environment_commands() {
   def("wind.set",
       "바람을 바꾼다 (준 칸만): 불어 가는 쪽(엔진 방위, 도), 세기(m/s), 돌풍 세기. 풀·나무·천·입자·비·구름이 같은 바람을 읽는다. "
       "seconds에 걸쳐 바뀐다",
-      (std::string(R"J({"type":"object","title":"바람 바꾸기","x-group":"wind",)J") + kUndo + R"J(,"additionalProperties":false,"properties":{
+      (std::string(R"J({"type":"object","title":"바람 바꾸기","x-group":"wind","x-merge":true,)J") + kUndo + R"J(,"additionalProperties":false,"properties":{
         "direction":{"type":"number","minimum":-360,"maximum":360,"title":"불어 가는 쪽(도)"},
         "speed":{"type":"number","minimum":0,"maximum":100,"title":"세기(m/s)"},
         "gust":{"type":"number","minimum":0,"maximum":1,"title":"돌풍 세기 (바람 대비)"},

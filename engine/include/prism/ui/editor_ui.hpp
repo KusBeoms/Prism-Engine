@@ -75,6 +75,8 @@ public:
   std::function<bool(const std::string& key)> key_filter;
   // 3D 뷰가 오른쪽 버튼을 쓰는 중이면 참 (오른쪽 클릭 메뉴를 열지 않는다)
   std::function<bool()> busy;
+  // 3D 뷰 오른쪽 클릭: 뷰가 마우스 아래 노드를 고른다. true면 메뉴는 바깥 HTML 에디터가 그린다 (view.state의 menu)
+  std::function<bool()> context_request;
   // 3D 뷰의 도시 도구 이름 (off road paint parcels building snap). 앱이 채운다 (없으면 view.city 명령으로 묻는다).
   std::function<std::string()> city_tool;
   // 화면 점 아래의 3D 점 (에셋을 3D 뷰에 끌어 놓을 때). 앱이 채운다.
@@ -248,6 +250,7 @@ private:
   void draw_form();
   void draw_confirm();
   void draw_context_menu();
+  void open_view_menu();  // 3D 뷰 오른쪽 클릭
   void draw_toasts();
   void draw_debug();  // debug_only일 때 성능·알림 창
   void draw_ai_overlay();

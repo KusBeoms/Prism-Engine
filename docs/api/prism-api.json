@@ -1915,6 +1915,7 @@
         "title": "비·바람 소리 설정",
         "type": "object",
         "x-group": "audio",
+        "x-merge": true,
         "x-undo": {
           "read": "audio.get",
           "write": "audio.put"
@@ -2122,6 +2123,7 @@
         "title": "접촉 소리 설정",
         "type": "object",
         "x-group": "audio",
+        "x-merge": true,
         "x-undo": {
           "read": "audio.get",
           "write": "audio.put"
@@ -2324,6 +2326,7 @@
         "title": "공간 음향 설정",
         "type": "object",
         "x-group": "audio",
+        "x-merge": true,
         "x-undo": {
           "read": "audio.get",
           "write": "audio.put"
@@ -14567,6 +14570,7 @@
         "title": "그리기 설정",
         "type": "object",
         "x-group": "render",
+        "x-merge": true,
         "x-undo": {
           "read": "render.get",
           "write": "render.put"
@@ -18284,6 +18288,7 @@
         "title": "시간대 바꾸기",
         "type": "object",
         "x-group": "time",
+        "x-merge": true,
         "x-result": {
           "properties": {
             "auto_street_lights": {
@@ -21164,6 +21169,7 @@
         "title": "날씨 바꾸기",
         "type": "object",
         "x-group": "weather",
+        "x-merge": true,
         "x-result": {
           "properties": {
             "accumulation": {
@@ -21596,6 +21602,7 @@
         "title": "바람 바꾸기",
         "type": "object",
         "x-group": "wind",
+        "x-merge": true,
         "x-result": {
           "properties": {
             "at_view": {

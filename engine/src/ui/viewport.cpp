@@ -488,7 +488,7 @@ void Viewport::register_commands() {
         r.set("mode", gizmo_mode_ == GizmoMode::Move ? "move" : gizmo_mode_ == GizmoMode::Rotate ? "rotate" : "scale");
         return r;
       });
-  add("view.state", "3D 뷰 도구 상태 한 번에: 기즈모, 도구(고르기·재기·피벗), 평면도, 고른 것만 보기, 요소 편집, 도시 도구, 카메라 자리(월드·셀)",
+  add("view.state", "3D 뷰 도구 상태 한 번에: 기즈모, 도구(고르기·재기·피벗), 평면도, 고른 것만 보기, 요소 편집, 도시 도구, 카메라 자리(월드·셀), 오른쪽 클릭 메뉴를 연 횟수(menu)",
       R"J({"type":"object","title":"3D 뷰 상태","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
       [this](const Json&, std::string*) {
         Json r = Json::object();
@@ -503,6 +503,7 @@ void Viewport::register_commands() {
         const CellPos c = to_cell(w.x, w.z);
         r.set("cell", cell_key(c.cx, c.cz));
         r.set("world", vec_json(w));
+        r.set("menu", double(menu_seq_));
         return r;
       });
   ed_.set_default_keys("view.elements", {"Tab"});
@@ -527,6 +528,21 @@ int Viewport::render_mode() const {
 }
 
 bool Viewport::lod_view() const { return ed_.settings().str("view_mode", "lit") == "lod"; }
+
+bool Viewport::context_request() {
+  // 고르지 않은 노드를 누르면 그것을 고른다. 고른 것 가운데 하나거나 빈 곳이면 고른 것을 그대로 둔다
+  const auto& sel = ed_.selection();
+  if (hovered_ && std::find(sel.begin(), sel.end(), hovered_) == sel.end()) {
+    Json a = Json::object();
+    Json ids = Json::array();
+    ids.push(double(hovered_));
+    a.set("ids", std::move(ids));
+    ed_.run("selection.set", a);
+  }
+  if (!html_chrome) return false;
+  ++menu_seq_;
+  return true;
+}
 
 bool Viewport::busy() const {
   return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None || elem_grab_ || city_moving_ || city_painting_;

@@ -50,6 +50,8 @@ public:
   bool key_filter(const std::string& key);
   // 오른쪽 클릭 메뉴를 막을 때 (G/R/S 취소, 날기, 3D 커서 놓기)
   bool busy() const;
+  // 오른쪽 클릭 메뉴를 열 차례 (EditorUi::context_request)
+  bool context_request();
 
   // 그리기: 3D 뷰에 맞춘 카메라, 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), 도시를 그릴지, 노드를 그릴지
   Camera render_camera() const { return camera_.camera(world_origin, view_, display_w_, display_h_); }
@@ -324,6 +326,7 @@ private:
   bool hovered_view_ = false;
 
   NodeId hovered_ = 0;
+  uint32_t menu_seq_ = 0;  // 오른쪽 클릭 메뉴를 연 횟수
   Tool tool_ = Tool::Select;
   GizmoMode gizmo_mode_ = GizmoMode::Move;
   Drag drag_ = Drag::None;
