@@ -128,6 +128,7 @@ struct FrameInfo {
   double atmo_ms = 0;              // 마지막 물리 하늘 LUT 만들기 시간
   uint64_t atmo_builds = 0;        // 물리 하늘 LUT를 만든 횟수
   bool clouds = false, fog = false, aerial = false;
+  bool cloud_shadow = false;       // 구름 그림자 지도를 썼는가
   bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
   uint32_t precip_drops = 0;       // 그린 빗줄기·눈송이 수 (5단계)
   double lightning = 0;            // 이번 프레임 번개 밝기 (5단계)
@@ -207,6 +208,8 @@ private:
   void write_probe_fields(FrameLightBlock& b, const FrameInput& in) const;
   // 다른 눈에서 본 프레임 블록: 광원·그림자 단계·프로브를 그 눈 상대로 옮기고 광선·반사는 끈다 (반사 그리기)
   FrameLightBlock shifted_block(const FrameInput& in, const DVec3& eye) const;
+  // 지금 눈·바람·해로 본 구름 자리 (진행과 그림자 지도가 같이 쓴다)
+  CloudFrame cloud_frame(const gfx::RenderSettings& s, const DVec3& eye) const;
   // 젖음 칸의 눈 자리·시각 (웅덩이 잡음 되풀이 길이로 접는다)
   void write_wet_eye(FrameLightBlock& b, const DVec3& eye, const gfx::RenderSettings& s) const;
   // 평면 반사할 거울을 고르고 반사 카메라를 만든다 (없으면 -1)

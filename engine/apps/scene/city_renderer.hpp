@@ -95,6 +95,9 @@ struct FrameLightBlock {
   // 물 (자연현상 7단계): 바다 밑 면의 물빛 무늬
   float water[4]{0, 0, 0, 0};        // x 바다 수면 높이 (카메라 상대, m), y 바다 있음, z 시각 (초), w 물빛 무늬 세기
   float water2[4]{0, 0, 0, 0};       // xy 눈 xz (1024 m로 접음), z 해빛이 1 m에 줄어드는 정도
+  // 구름 그림자 (gfx/cloud_shadow.hpp): 지도 값은 이미 고르게 줄인 해빛에 곱할 비율이다
+  float cloud0[4]{0, 0, 0, 1};       // xy 해 xz / 해 y, z 1/지도 한 변(1/m, 0이면 끔), w 구름 위의 비율
+  float cloud1[4]{0, 0, 0, 0};       // xy 칸 맞춤 밀기(m), z 구름 밑면 (카메라 상대, m), w 1/구름 두께(1/m)
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 
@@ -110,6 +113,7 @@ struct SceneLighting {
   gpu::BufferHandle rt[gpu::kStorageBuffers];  // 레이트레이싱 BVH (C6): 마디·삼각형·위층. 끄면 빈 BVH
   gpu::TextureHandle prev_scene;     // 앞 프레임 HDR 장면 (화면 반사). 끄면 1×1
   gpu::TextureHandle planar;         // 평면 반사 그림 (거울 하나). 끄면 1×1
+  gpu::TextureHandle clouds;         // 구름 그림자 지도. 끄면 1×1 (frame.cloud0.z = 0이라 읽지 않는다)
   // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
   void bind(gpu::Draw& d) const {
     d.frame_uniforms = frame;

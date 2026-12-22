@@ -82,6 +82,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("cloud_thickness", s.cloud_thickness);
   j.set("cloud_type", std::string(gfx::kCloudTypeNames[size_t(std::clamp(s.cloud_type, 0, 5))]));
   j.set("cloud_detail", s.cloud_detail);
+  j.set("cloud_shadow", s.cloud_shadow);
   j.set("cloud_steps", double(s.cloud_steps));
   j.set("ssr", s.ssr);
   j.set("ssr_steps", double(s.ssr_steps));
@@ -201,6 +202,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
     for (size_t i = 0; i < gfx::kCloudTypeNames.size(); ++i)
       if (gfx::kCloudTypeNames[i] == j.str("cloud_type")) s.cloud_type = int(i);
   s.cloud_detail = std::clamp(j.num("cloud_detail", s.cloud_detail), 0.0, 1.0);
+  s.cloud_shadow = std::clamp(j.num("cloud_shadow", s.cloud_shadow), 0.0, 1.0);
   s.cloud_steps = int(std::clamp(j.num("cloud_steps", s.cloud_steps), 16.0, 128.0));
   s.ssr = j.flag("ssr", s.ssr);
   s.ssr_steps = int(std::clamp(j.num("ssr_steps", s.ssr_steps), 8.0, 64.0));
@@ -348,6 +350,7 @@ constexpr const char* kSettingsProps = R"J(
   "cloud_thickness":{"type":"number","minimum":50,"maximum":15000,"title":"구름 두께(m)","x-unit":"length"},
   "cloud_type":{"type":"string","enum":["cumulus","stratocumulus","stratus","cumulonimbus","altocumulus","cirrus"],"title":"구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운)"},
   "cloud_detail":{"type":"number","minimum":0,"maximum":1,"title":"구름 가장자리 침식"},
+  "cloud_shadow":{"type":"number","minimum":0,"maximum":1,"title":"구름 그림자 (땅·안개, 0이면 고르게 어둡게)"},
   "cloud_steps":{"type":"integer","minimum":16,"maximum":128,"title":"볼륨 구름 걸음 수 (품질 단계 최대까지)"},
   "ssr":{"type":"boolean","title":"화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)"},
   "ssr_steps":{"type":"integer","minimum":8,"maximum":64,"title":"화면 반사 걸음 수 (품질 단계 최대까지)"},
@@ -664,6 +667,7 @@ void Editor::Impl::register_render_commands() {
         sky.set("atmosphere_builds", double(v.atmo_builds));
         sky.set("clouds", v.clouds);
         sky.set("clouds_volumetric", v.clouds_volumetric);
+        sky.set("cloud_shadow", v.cloud_shadow);
         sky.set("fog", v.fog);
         sky.set("fog_volumetric", v.fog_volumetric);
         sky.set("precip_drops", double(v.precip_drops));

@@ -30,6 +30,16 @@ test('환경 패널: 시간 막대, 날씨 단추, 값 칸', async () => {
   expect((await call(page, 'time.get') as {clock: boolean}).clock).toBe(false);
   await expect(env.locator('.pr-env-clock')).toHaveText('12:00');
 
+  // 볼륨 구름을 켜면 구름 그림자 지도가 돌고, 세기를 0으로 두면 꺼진다
+  await call(page, 'render.quality', {profile: 'web'});
+  await call(page, 'render.settings', {clouds: true, cloud_volumetric: true, sun_elevation: 50});
+  const shadowed = async () => ((await call(page, 'render.info')) as {sky: {cloud_shadow: boolean}}).sky.cloud_shadow;
+  await expect.poll(shadowed).toBe(true);
+  const shade = env.locator('[data-key="cloud_shadow"] input[type="number"]');
+  await shade.fill('0');
+  await shade.press('Enter');
+  await expect.poll(shadowed).toBe(false);
+
   // 날씨 단추: 켜지고 눌린 채로 보이며, 날씨가 정하는 구름 칸은 잠긴다
   await env.locator('input[aria-label="바뀌는 시간(초)"]').fill('0');
   const density = env.locator('[data-key="cloud_density"]');

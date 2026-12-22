@@ -4,6 +4,8 @@
 //            입력: binding(0) Clouds 유니폼, binding(1) 되풀이 쌍선형, binding(2) 모양 부피, binding(3) 세부 부피,
 //                  binding(4) HDR 장면(알파 = 거리, 장면에 가린 곳은 거기서 멈춘다), binding(5) 앞 프레임 구름
 //            출력: binding(10) rgba16float (rgb 흩어진 빛 = 구름이 더하는 휘도, a 투과율)
+// cs_shadow  구름 그림자 지도: 칸마다 구름 밑면에서 해 쪽으로 층을 뚫어 해빛이 남는 몫을 잰다 (자리 식은 gfx/cloud_shadow.hpp).
+//            입력: binding(0)~(3) 위와 같음. 출력: binding(10) rgba16float (r 고르게 줄인 해빛에 곱할 비율, g 투과율)
 // vs_full/fs_apply  합치기: 장면 × 투과율 + 흩어진 빛. 장면이 구름 층보다 가까우면 건너뛴다. 알파(거리)는 그대로.
 //            입력: binding(0) Clouds 유니폼, binding(1) HDR 장면, binding(2) 쌍선형, binding(3) 구름(반 해상도)
 // 좌표: 위치는 카메라 상대(m). 잡음 자리는 (카메라 상대 + 바람에 흐른 카메라 xz 자리)라서 멀리 가도 float가 떨리지 않는다.
@@ -20,6 +22,8 @@ struct Clouds {
   shape: vec4<f32>,             // x 1/덩어리 크기(1/m), y 세부 침식 세기, z 세부 배율, w 구름 종류 번호
   size: vec4<f32>,              // x·y 구름 그림 크기(px), z 걸음 수, w 해 쪽 걸음 수
   flags: vec4<f32>,             // x 앞 프레임 쓸 수 있음(1), y 섞기(앞 프레임 몫), z·w 장면 그림 크기(px)
+  shadow0: vec4<f32>,           // 그림자 지도: xy 가운데의 잡음 자리(m), z 한 변(m), w 칸 수
+  shadow1: vec4<f32>,           // xy 해 xz / 해 y, z 고르게 줄인 해빛의 몫, w 그림자 세기 0..1
 }
 
 @group(0) @binding(0) var<uniform> u: Clouds;
@@ -88,8 +92,8 @@ fn hg(c: f32, g: f32) -> f32 {
 
 // 화면 자리 잡음 (프레임마다 바뀌는 시작 흔들기)
 fn ign(px: vec2<f32>, frame: f32) -> f32 {
-  let p = px + 5.588238 * frame;
-  return fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));
+  // 화소마다 고른 무늬 + 황금비 걸음: 이어지는 프레임이 걸음 한 칸을 고르게 채워 줄무늬가 남지 않는다
+  return fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y) + 0.61803399 * frame);
 }
 
 @compute @workgroup_size(8, 8)
@@ -197,13 +201,40 @@ fn cs_march(@builtin(global_invocation_id) id: vec3<u32>) {
       let pn = pc.xy / pc.w;
       let puv = vec2<f32>(pn.x * 0.5 + 0.5, 0.5 - pn.y * 0.5);
       if (all(puv > vec2<f32>(0.0)) && all(puv < vec2<f32>(1.0))) {
-        let hp = vec2<i32>(puv * vec2<f32>(size));
-        let prev = textureLoad(history, clamp(hp, vec2<i32>(0), vec2<i32>(size) - 1), 0);
+        // 사이 자리는 섞어 읽는다 (가까운 칸만 읽으면 카메라가 돌 때 계단이 굳는다). 가장자리는 되풀이하지 않게 묶는다
+        let half = 0.5 / vec2<f32>(size);
+        let prev = textureSampleLevel(history, rep, clamp(puv, half, 1.0 - half), 0.0);
         out = mix(out, prev, u.flags.y);
       }
     }
   }
   textureStore(cloud_out, id.xy, out);
+}
+
+// ---- 그림자 지도 ----
+
+@compute @workgroup_size(8, 8)
+fn cs_shadow(@builtin(global_invocation_id) id: vec3<u32>) {
+  let n = u.shadow0.w;
+  if (f32(id.x) >= n || f32(id.y) >= n) { return; }
+  let q = ((vec2<f32>(id.xy) + 0.5) / n - 0.5) * u.shadow0.z;
+  let thick = u.layer.y - u.layer.x;
+  let steps = 16.0;
+  // 높이 한 걸음마다 해 쪽으로 가는 길이
+  let len = thick / steps * length(vec3<f32>(u.shadow1.x, 1.0, u.shadow1.y));
+  var tau = 0.0;
+  for (var i = 0.5; i < steps; i += 1.0) {
+    let h = i / steps;
+    let xz = u.shadow0.xy + q + u.shadow1.xy * (h * thick);
+    tau += density(vec3<f32>(xz.x, u.layer.x + h * thick, xz.y), h, false) * len;
+  }
+  tau *= u.amb_top.w * u.layer.w;
+  // 두꺼운 구름도 여러 번 흩어진 빛이 조금 새어 나온다
+  let trans = 0.85 * exp(-tau) + 0.15 * exp(-0.15 * tau);
+  // 지도 가장자리에서는 고른 어두움(비율 1)으로 돌아간다
+  let edge = 1.0 - smoothstep(0.75, 0.98, length(q) / (0.5 * u.shadow0.z));
+  let ratio = mix(u.shadow1.z, trans, u.shadow1.w * edge) / max(u.shadow1.z, 0.01);
+  textureStore(cloud_out, id.xy, vec4<f32>(ratio, trans, 0.0, 1.0));
 }
 
 // ---- 합치기 ----
@@ -240,6 +271,11 @@ fn fs_apply(fin: VsOut) -> @location(0) vec4<f32> {
   }
   let scene_d = select(sc.a, 1e9, sc.a >= 59000.0);
   if (scene_d <= t0) { return sc; }
-  let c = textureSampleLevel(cloud_in, lin, uv, 0.0);
+  // 반 해상도 칸 넷을 비스듬히 읽어 흔들기 무늬를 편다
+  let o = 0.5 / u.size.xy;
+  let c = 0.25 * (textureSampleLevel(cloud_in, lin, uv + vec2<f32>(o.x, o.y), 0.0) +
+                  textureSampleLevel(cloud_in, lin, uv + vec2<f32>(-o.x, o.y), 0.0) +
+                  textureSampleLevel(cloud_in, lin, uv + vec2<f32>(o.x, -o.y), 0.0) +
+                  textureSampleLevel(cloud_in, lin, uv - o, 0.0));
   return vec4<f32>(sc.rgb * c.a + c.rgb, sc.a);
 }
