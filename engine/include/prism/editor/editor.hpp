@@ -272,6 +272,8 @@ public:
     bool cloud_shadow = false;       // 구름 그림자 지도를 썼는가
     bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
     uint32_t precip_drops = 0;       // 그린 빗줄기·눈송이 수 (5단계)
+    bool rain_cover = false;         // 비 가림 지도를 썼는가
+    uint32_t rain_splashes = 0;      // 그린 튀는 물방울 수
     double lightning = 0;            // 번개 밝기 (5단계)
     bool night_sky = false;          // 밤하늘 패스를 그렸는가 (8단계)
     double star_limit = 0;           // 보이는 가장 흐린 별 등급 (별을 안 그리면 0)

@@ -98,6 +98,9 @@ struct FrameLightBlock {
   // 구름 그림자 (gfx/cloud_shadow.hpp): 지도 값은 이미 고르게 줄인 해빛에 곱할 비율이다
   float cloud0[4]{0, 0, 0, 1};       // xy 해 xz / 해 y, z 1/지도 한 변(1/m, 0이면 끔), w 구름 위의 비율
   float cloud1[4]{0, 0, 0, 0};       // xy 칸 맞춤 밀기(m), z 구름 밑면 (카메라 상대, m), w 1/구름 두께(1/m)
+  // 비 가림 (gfx/rain_cover.hpp): 떨어지는 쪽으로 기울인 위에서 본 깊이 지도
+  float rain0[4]{0, 0, 0, 0};        // xy 높이 1 m에 밀리는 길이, z 1/지도 한 변(1/m, 0이면 끔), w 깊이 1까지의 높이(m)
+  float rain1[4]{0, 0, 0, 0};        // xy 칸 맞춤 밀기(m), z 깊이 0의 높이 (카메라 상대, m)
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 
@@ -114,6 +117,7 @@ struct SceneLighting {
   gpu::TextureHandle prev_scene;     // 앞 프레임 HDR 장면 (화면 반사). 끄면 1×1
   gpu::TextureHandle planar;         // 평면 반사 그림 (거울 하나). 끄면 1×1
   gpu::TextureHandle clouds;         // 구름 그림자 지도. 끄면 1×1 (frame.cloud0.z = 0이라 읽지 않는다)
+  gpu::TextureHandle rain;           // 비 가림 깊이 지도 (r+g/1024). 끄면 1×1 (frame.rain0.z = 0이라 읽지 않는다)
   // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
   void bind(gpu::Draw& d) const {
     d.frame_uniforms = frame;

@@ -40,6 +40,14 @@ test('환경 패널: 시간 막대, 날씨 단추, 값 칸', async () => {
   await shade.press('Enter');
   await expect.poll(shadowed).toBe(false);
 
+  // 비가 오면 가림 지도와 튀는 물방울이 돌고, 물방울만 끌 수 있다
+  await call(page, 'render.settings', {rain: 0.8});
+  const wet = async () => ((await call(page, 'render.info')) as {sky: {rain_cover: boolean; rain_splashes: number}}).sky;
+  await expect.poll(async () => (await wet()).rain_cover && (await wet()).rain_splashes > 0).toBe(true);
+  await env.locator('summary', {hasText: '비·눈'}).click();
+  await env.locator('[data-key="rain_splashes"] input[type="checkbox"]').click();
+  await expect.poll(async () => (await wet()).rain_splashes).toBe(0);
+
   // 날씨 단추: 켜지고 눌린 채로 보이며, 날씨가 정하는 구름 칸은 잠긴다
   await env.locator('input[aria-label="바뀌는 시간(초)"]').fill('0');
   const density = env.locator('[data-key="cloud_density"]');

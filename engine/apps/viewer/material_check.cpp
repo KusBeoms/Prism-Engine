@@ -743,6 +743,23 @@ int main(int argc, char** argv) {
             const DVec3 roofed{17.5, 0, 0}, bare{22.5, 0, 0};
             if (!frames(4)) return 1;
             const double under0 = luma_of(roofed), open0 = luma_of(bare);
+            // 비 가림: 눈을 덮으면 트인 바닥만 하얘지고 지붕 밑은 그대로다. 가림을 끄면 지붕 밑도 하얘진다
+            ed.run("render.settings", editor::Json::parse(R"({"snow_cover":1})"), "editor", &err);
+            if (!frames(4)) return 1;
+            const double under_snow = luma_of(roofed), open_snow = luma_of(bare);
+            const bool cover_flag = ed.run("render.info", editor::Json::object(), "editor", &err)["sky"].flag("rain_cover", false);
+            read("비 가림", argc > 1 ? std::string(argv[1]) + ".rain_cover.png" : "");
+            ed.run("render.settings", editor::Json::parse(R"({"rain_cover":false})"), "editor", &err);
+            if (!frames(4)) return 1;
+            const double under_all = luma_of(roofed);
+            ed.run("render.settings", editor::Json::parse(R"({"rain_cover":true,"snow_cover":0})"), "editor", &err);
+            if (!frames(4)) return 1;
+            std::printf("비 가림: 눈 덮임에 지붕 밑 %.1f → %.1f (가림 끄면 %.1f), 트인 곳 %.1f → %.1f\n", under0, under_snow, under_all,
+                        open0, open_snow);
+            if (!cover_flag) fail("render.info가 비 가림을 모름");
+            if (!(open_snow > open0 + 8)) fail("트인 바닥에 눈이 쌓이지 않음");
+            if (!(std::abs(under_snow - under0) < 4)) fail("지붕 밑에 눈이 쌓임");
+            if (!(under_all > under0 + 8)) fail("가림을 꺼도 지붕 밑이 그대로임");
             // 픽셀 GI (C6b): 프로브 없이도 화소마다 광선이 지붕 밑의 하늘을 가린다
             ed.run("render.settings", editor::Json::parse(R"({"mode":"raytracing","rt_ao":false})"), "editor", &err);
             if (!frames(8)) return 1;

@@ -87,9 +87,9 @@ struct GroupKey {
   uint32_t frame = 0;  // 프레임 유니폼 버퍼
   uint32_t storage[kStorageBuffers] = {0, 0, 0};  // 저장 버퍼
   auto tie() const {
-    static_assert(kMaxTextures == 9, "열쇠에 텍스처를 모두 넣는다");
+    static_assert(kMaxTextures == 10, "열쇠에 텍스처를 모두 넣는다");
     return std::tie(pipeline, buffer, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5],
-                    textures[6], textures[7], textures[8], frame, storage[0], storage[1], storage[2]);
+                    textures[6], textures[7], textures[8], textures[9], frame, storage[0], storage[1], storage[2]);
   }
   bool uses_buffer(uint32_t b) const {
     return buffer == b || frame == b || storage[0] == b || storage[1] == b || storage[2] == b;
@@ -571,7 +571,7 @@ public:
     if ((p.textures && !desc.uniform_size) || p.textures > kMaxTextures || (p.frame_size && !p.textures) ||
         p.frame_size > kMaxFrameUniform || (p.storage && !p.frame_size)) {
       wgpuShaderModuleRelease(module);
-      error_ = "pipeline: texture needs a uniform block (at most 9 textures; frame block needs textures, <= 16 KiB; "
+      error_ = "pipeline: texture needs a uniform block (at most 10 textures; frame block needs textures, <= 16 KiB; "
                "storage needs a frame block)";
       return {};
     }
@@ -592,7 +592,7 @@ public:
       for (uint32_t i = 0; i < p.textures; ++i) {
         WGPUBindGroupLayoutEntry& e = entries[2 + i];
         e.binding = texture_binding(i);
-        e.visibility = WGPUShaderStage_Fragment;
+        e.visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
         e.texture.sampleType = WGPUTextureSampleType_Float;
         e.texture.viewDimension = WGPUTextureViewDimension_2D;
       }

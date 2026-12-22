@@ -152,6 +152,8 @@ struct Frame {
   water2: vec4<f32>, // xy 눈 xz (1024 m로 접음), z 해빛이 1 m에 줄어드는 정도
   cloud0: vec4<f32>, // xy 해 xz / 해 y, z 1/구름 그림자 지도 한 변(0이면 끔), w 구름 위의 비율
   cloud1: vec4<f32>, // xy 칸 맞춤 밀기(m), z 구름 밑면(카메라 상대), w 1/구름 두께
+  rain0: vec4<f32>,  // xy 높이 1 m에 비가 밀리는 길이, z 1/비 가림 지도 한 변(0이면 끔), w 깊이 1까지의 높이(m)
+  rain1: vec4<f32>,  // xy 칸 맞춤 밀기(m), z 깊이 0의 높이(카메라 상대)
 }
 // ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
 struct WetSurface {
@@ -199,16 +201,18 @@ fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, rough: f32, metal: f
   w.puddle = 0.0;
   let wet = frame.wet.x;
   if (wet <= 0.0 && frame.wet.y <= 0.0) { return w; }
+  let open = rain_open(p, n);
+  if (open <= 0.0) { return w; }
   // 위를 볼수록 물이 오래 남는다. 쇠는 물을 머금지 않아 덜 어두워진다
   let up = clamp((n.y - 0.2) / 0.7, 0.0, 1.0);
-  let k = wet * mix(0.6, 1.0, up);
+  let k = wet * open * mix(0.6, 1.0, up);
   w.base = base * mix(1.0, 0.5, k * (1.0 - metal));
   w.rough = mix(rough, min(rough, 0.15), k);
   if (frame.wet.y > 0.0 && n.y > 0.9) {
     let q = (p.xz + frame.wet2.xz) * frame.wet.z;
     let h = wet_noise(q) * 0.7 + wet_noise(q * 2.3 + vec2<f32>(7.0, 3.0)) * 0.3;
-    let lvl = 1.0 - frame.wet.y;
-    let m = smoothstep(lvl - 0.04, lvl + 0.04, h);
+    let lvl = 1.0 - frame.wet.y * open;
+    let m = smoothstep(lvl - 0.04, lvl + 0.04, h) * smoothstep(0.0, 0.5, open);
     w.puddle = m;
     w.base = mix(w.base, w.base * 0.3, m);
     w.rough = mix(w.rough, 0.02, m);
@@ -231,7 +235,7 @@ fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
   let h = wet_noise(q) * 0.6 + wet_noise(q * 3.1 + vec2<f32>(9.0, 4.0)) * 0.4;
   // 덮임이 클수록 비스듬한 면까지 덮는다
   let slope = smoothstep(1.0 - cover * 0.9, 1.0 - cover * 0.9 + 0.25, n.y + (h - 0.5) * 0.3);
-  let m = slope * smoothstep(0.0, 0.15, cover);
+  let m = slope * smoothstep(0.0, 0.15, cover) * rain_open(p, n);
   w.base = mix(w.base, vec3<f32>(0.9, 0.92, 0.95), m);
   w.rough = mix(w.rough, 0.7, m);
   w.puddle = w.puddle * (1.0 - m);
@@ -241,6 +245,32 @@ fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
 
 @group(0) @binding(8) var<uniform> frame: Frame;
 @group(0) @binding(12) var cloud_map: texture_2d<f32>;  // 구름 그림자 지도 (r 해빛 비율)
+@group(0) @binding(13) var rain_map: texture_2d<f32>;   // 비 가림 깊이 지도 (r + g/1024)
+
+// 하늘이 열린 몫 0..1 (비 가림 지도): 0이면 지붕·차양이 비를 막는다. 가장자리는 부드럽게. 자리 식은 gfx/rain_cover.hpp
+fn rain_open(rel: vec3<f32>, n: vec3<f32>) -> f32 {
+  if (frame.rain0.z <= 0.0) { return 1.0; }
+  let p = rel + n * 0.25;  // 벽은 처마 끝에서 떨어져 읽는다
+  let uv = (p.xz - frame.rain0.xy * p.y + frame.rain1.xy) * frame.rain0.z + 0.5;
+  let edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+  if (edge >= 0.49) { return 1.0; }
+  let size = vec2<f32>(textureDimensions(rain_map));
+  let z = (p.y - frame.rain1.z) / frame.rain0.w;
+  let c = uv * size - 0.5;
+  let c0 = floor(c);
+  let f = c - c0;
+  var open = 0.0;
+  // 3×3칸 넓이의 부드러운 경계: 4×4칸을 읽어 양 끝 칸은 걸친 만큼만 센다
+  for (var y = -1; y <= 2; y = y + 1) {
+    let wy = select(select(1.0, f.y, y == 2), 1.0 - f.y, y == -1);
+    for (var x = -1; x <= 2; x = x + 1) {
+      let wx = select(select(1.0, f.x, x == 2), 1.0 - f.x, x == -1);
+      let e = textureLoad(rain_map, vec2<i32>(c0) + vec2<i32>(x, y), 0);
+      open += select(0.0, wx * wy / 9.0, z >= e.r + e.g / 1024.0);
+    }
+  }
+  return mix(open, 1.0, smoothstep(0.42, 0.49, edge));
+}
 
 // 구름 그림자: 해빛에 곱할 비율 (구름 양만큼 이미 고르게 줄인 해빛 기준, 1이면 그대로). 자리 식은 gfx/cloud_shadow.hpp
 fn cloud_sun(p: vec3<f32>) -> f32 {

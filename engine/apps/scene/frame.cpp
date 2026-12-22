@@ -62,6 +62,7 @@ static_assert(sizeof(FogUniforms) == 240 && sizeof(FogUniforms) <= gpu::kUniform
 
 constexpr double kSunDiscCos = 0.99995487;  // cos(0.0095): 해 원반 반지름
 constexpr double kSunDiscGain = 30;         // 해 원반 휘도 = 직사광 × 이것
+constexpr double kRainCoverExtent = 128;    // 비 가림 지도 한 변 (m)
 constexpr float kFogSkyDistance = 20000;    // 안개에서 하늘 화소를 이만큼 먼 것으로 친다 (m)
 
 std::vector<uint16_t> to_half_rgba(const std::vector<float>& rgb, size_t n) {
@@ -377,6 +378,12 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   shadow_atlas_ = shadow_depth_ = {};
   shadow_uniforms_ = {};
   shadow_tile_ = shadow_capacity_ = 0;
+  if (rain_map_.id) device.destroy_texture(rain_map_);
+  if (rain_depth_.id) device.destroy_texture(rain_depth_);
+  if (rain_uniforms_.id) device.destroy_buffer(rain_uniforms_);
+  rain_map_ = rain_depth_ = {};
+  rain_uniforms_ = {};
+  rain_n_ = rain_capacity_ = 0;
   shadow_active_ = false;
   frame_block_ = {};
   no_shadow_ = {};
@@ -574,7 +581,7 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   l.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
   l.frame = frame_block_;
   l.probes = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
-  l.prev_scene = l.planar = l.clouds = no_shadow_;  // 반사 그림은 render()가 그 프레임에 묶는다
+  l.prev_scene = l.planar = l.clouds = l.rain = no_shadow_;  // 반사 그림은 render()가 그 프레임에 묶는다
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) l.rt[i] = rt_buf_[i];
   return l;
 }
@@ -621,6 +628,9 @@ FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& 
   b.cloud1[0] += shift.x - b.cloud0[0] * shift.y;
   b.cloud1[1] += shift.z - b.cloud0[1] * shift.y;
   b.cloud1[2] -= shift.y;
+  b.rain1[0] += shift.x - b.rain0[0] * shift.y;
+  b.rain1[1] += shift.z - b.rain0[1] * shift.y;
+  b.rain1[2] -= shift.y;
   b.rt0[0] = 0;  // BVH는 본 카메라 상대라 반사 그리기에서는 광선을 쓰지 않는다
   b.refl0[0] = 0;
   b.refl1[2] = b.refl1[3] = 0;
@@ -704,6 +714,86 @@ void FrameRenderer::fill_lights(const FrameInput& in, bool pbr) {
                                          [](const gfx::Light& l) { return l.type != gfx::LightType::Sky; }));
 }
 
+const std::vector<ShadowCaster>& FrameRenderer::frame_casters(CityRenderer& city, const FrameInput& in, const Camera& cam) {
+  if (casters_ready_) return casters_;
+  casters_ready_ = true;
+  casters_.clear();
+  if (in.city) city.shadow_casters(cam, casters_);
+  if (in.casters) in.casters(cam, casters_);
+  return casters_;
+}
+
+bool FrameRenderer::caster_draws(gpu::Device& device, std::span<const CasterItem> items, gpu::BufferHandle& uniforms,
+                                 uint32_t& capacity, std::vector<gpu::Draw>& draws) {
+  const uint32_t need = uint32_t(std::min<size_t>(items.size(), 65536));
+  if (need > capacity) {
+    if (uniforms.id) device.destroy_buffer(uniforms);
+    const uint32_t cap = std::max(256u, need + need / 2);
+    uniforms = device.create_buffer({uint64_t(cap) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+    capacity = uniforms.id ? cap : 0;
+  }
+  if (need > capacity) return false;
+  std::vector<uint8_t> staging(size_t(need) * gpu::kUniformAlign, 0);
+  draws.reserve(need);
+  for (uint32_t k = 0; k < need; ++k) {
+    const CasterItem& it = items[k];
+    std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &it.clip, sizeof(it.clip));
+    gpu::Draw d;
+    d.pipeline = it.caster->stride == 36 ? shadow_city_ : shadow_node_;
+    d.vertices = it.caster->vertices;
+    d.indices = it.caster->indices;
+    d.count = it.caster->count;
+    d.first_index = it.caster->first;
+    d.uniforms = uniforms;
+    d.uniform_offset = k * gpu::kUniformAlign;
+    d.clip = true;
+    d.clip_rect = it.rect;
+    draws.push_back(d);
+  }
+  if (need) device.write_buffer(uniforms, 0, staging);
+  return true;
+}
+
+bool FrameRenderer::render_rain_cover(gpu::Device& device, CityRenderer& city, const FrameInput& in,
+                                      const gfx::RenderSettings& s, const Camera& cam) {
+  const uint32_t n = in.quality.precip_max >= 9000 ? 1024 : 512;
+  if (n != rain_n_) {
+    if (rain_map_.id) device.destroy_texture(rain_map_);
+    if (rain_depth_.id) device.destroy_texture(rain_depth_);
+    rain_map_ = device.create_texture({n, n, gpu::Format::RGBA16Float});
+    rain_depth_ = device.create_texture({n, n, gpu::Format::Depth32Float});
+    rain_n_ = rain_map_.id && rain_depth_.id ? n : 0;
+    if (!rain_n_) return false;
+  }
+  const Vec3 fall = precip_fall(s.precip_kind, ground_wind(s));
+  rain_cover_ = gfx::rain_cover({cam.eye.x, cam.eye.y, cam.eye.z}, {fall.x, fall.y, fall.z}, kRainCoverExtent, int(n));
+  const Mat4 clip = rain_cover_.clip();
+  const gpu::Rect rect{0, 0, n, n};
+  std::vector<CasterItem> items;
+  for (const ShadowCaster& c : frame_casters(city, in, cam)) {
+    if (!c.count) continue;
+    const Vec4 q = clip * Vec4{c.center.x, c.center.y, c.center.z, 1.0f};
+    const float k = 1.0f + c.radius * (1 + float(std::hypot(rain_cover_.k[0], rain_cover_.k[1]))) * 2 / float(kRainCoverExtent);
+    if (std::abs(q.x) > k || std::abs(q.y) > k) continue;
+    items.push_back({&c, clip * c.model, rect});
+  }
+  std::vector<gpu::Draw> draws;
+  if (!caster_draws(device, items, rain_uniforms_, rain_capacity_, draws)) return false;
+  gpu::PassDesc pass;
+  pass.color = rain_map_;
+  pass.depth = rain_depth_;
+  for (float& c : pass.clear) c = 0;  // 깊이 0 = 막는 것이 없음
+  pass.clear_depth = 0;
+  pass.label = "prism.render/rain_cover";
+  device.render(pass, draws);
+  return true;
+}
+
+Vec3 FrameRenderer::ground_wind(const gfx::RenderSettings& s) {
+  const double wa = s.cloud_wind * gfx::kPiD / 180, ws = s.cloud_speed * 0.5;  // 땅 가까운 바람은 구름 높이의 반
+  return {float(std::sin(wa) * ws), 0, float(std::cos(wa) * ws)};
+}
+
 void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, const FrameInput& in,
                                    const gfx::RenderSettings& s, const Camera& cam) {
   shadow_active_ = false;
@@ -765,57 +855,26 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   ci.reach = std::max(400.0, distance);
   const gfx::CascadeSet set = gfx::compute_cascades(ci);
 
-  std::vector<ShadowCaster> casters;
-  if (in.city) city.shadow_casters(cam, casters);
-  if (in.casters) in.casters(cam, casters);
+  const std::vector<ShadowCaster>& casters = frame_casters(city, in, cam);
 
   // 단계마다: 그 칸 정사영 안에 걸치는 것만
-  struct Item {
-    const ShadowCaster* c;
-    int cascade;
-  };
-  std::vector<Item> items;
+  std::vector<CasterItem> items;
   for (int i = 0; i < set.count; ++i) {
     const Mat4& rm = set.raster[size_t(i)];
     const float r = set.radius[size_t(i)];
     const float col = float(i % 2), row = float(i / 2);
+    const gpu::Rect rect{int32_t(uint32_t(i % 2) * tile), int32_t(uint32_t(i / 2) * tile), tile, tile};
     for (const ShadowCaster& c : casters) {
       if (!c.count) continue;
       const Vec4 q = rm * Vec4{c.center.x, c.center.y, c.center.z, 1.0f};
       const float lx = (q.x - (col - 0.5f)) * 2.0f, ly = (q.y - (0.5f - row)) * 2.0f;
       const float k = 1.0f + c.radius / r;
       if (std::abs(lx) > k || std::abs(ly) > k) continue;
-      items.push_back({&c, i});
+      items.push_back({&c, rm * c.model, rect});
     }
   }
-  const uint32_t need = uint32_t(std::min<size_t>(items.size(), 65536));
-  if (need > shadow_capacity_) {
-    if (shadow_uniforms_.id) device.destroy_buffer(shadow_uniforms_);
-    const uint32_t cap = std::max(256u, need + need / 2);
-    shadow_uniforms_ = device.create_buffer({uint64_t(cap) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
-    shadow_capacity_ = shadow_uniforms_.id ? cap : 0;
-  }
-  if (need > shadow_capacity_) return;
-  std::vector<uint8_t> staging(size_t(need) * gpu::kUniformAlign, 0);
   std::vector<gpu::Draw> draws;
-  draws.reserve(need);
-  for (uint32_t k = 0; k < need; ++k) {
-    const Item& it = items[k];
-    const Mat4 clip = set.raster[size_t(it.cascade)] * it.c->model;
-    std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &clip, sizeof(clip));
-    gpu::Draw d;
-    d.pipeline = it.c->stride == 36 ? shadow_city_ : shadow_node_;
-    d.vertices = it.c->vertices;
-    d.indices = it.c->indices;
-    d.count = it.c->count;
-    d.first_index = it.c->first;
-    d.uniforms = shadow_uniforms_;
-    d.uniform_offset = k * gpu::kUniformAlign;
-    d.clip = true;
-    d.clip_rect = {int32_t(uint32_t(it.cascade % 2) * tile), int32_t(uint32_t(it.cascade / 2) * tile), tile, tile};
-    draws.push_back(d);
-  }
-  if (need) device.write_buffer(shadow_uniforms_, 0, staging);
+  if (!caster_draws(device, items, shadow_uniforms_, shadow_capacity_, draws)) return;
   gpu::PassDesc pass;
   pass.color = shadow_atlas_;
   pass.depth = shadow_depth_;
@@ -840,7 +899,7 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   shadow_active_ = true;
   info_.shadow_cascades = set.count;
   info_.shadow_tile = int(tile);
-  info_.shadow_draws = int(need);
+  info_.shadow_draws = int(draws.size());
   info_.shadow_from_light = packed >= 0;
 }
 
@@ -879,6 +938,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
                        !path && s.cloud_cover > 0.001;
   info_.clouds_volumetric = vclouds;
   info_.cloud_shadow = false;
+  info_.rain_cover = false;
+  casters_ready_ = false;
   info_.fog = fog && s.fog;
   info_.fog_volumetric = false;
   info_.aerial = fog && sky_mode_ == 1 && s.atmo_aerial > 0;
@@ -986,6 +1047,20 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       block_.wind[0] = block_.wind[1] = block_.wind[2] = 0;
     }
     block_.wind[3] = float(std::fmod(precip_time_, 1000.0));
+    // 비 가림: 내리거나 젖었거나 눈이 쌓였을 때 위에서 본 깊이 지도를 만든다
+    block_.rain0[2] = 0;
+    if (s.rain_cover && in.mode == 0 && (s.rain > 0.001 || s.surface_wetness > 0 || s.puddles > 0 || s.snow_cover > 0) &&
+        render_rain_cover(device, city, in, s, in.camera)) {
+      light.rain = rain_map_;
+      info_.rain_cover = true;
+      block_.rain0[0] = float(rain_cover_.k[0]);
+      block_.rain0[1] = float(rain_cover_.k[1]);
+      block_.rain0[2] = float(1.0 / rain_cover_.extent);
+      block_.rain0[3] = float(rain_cover_.height);
+      block_.rain1[0] = float(rain_cover_.off[0]);
+      block_.rain1[1] = float(rain_cover_.off[1]);
+      block_.rain1[2] = float(rain_cover_.floor);
+    }
     // 구름 그림자: 볼륨 구름과 같은 구름으로 해빛 비율 지도를 만든다. 없으면 구름 양만큼 고르게 줄인 해빛 그대로
     block_.cloud0[2] = 0;
     const double shade = s.cloud_shadow * gfx::cloud_shadow_fade(light_dir_[1]);
@@ -1433,14 +1508,17 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   // 3¼". 열 아지랑이 (자연현상 9단계): 방금 복사한 장면을 뜨거운 공·먼 땅 위 공기만큼 비틀어 다시 쓴다
   info_.heat_haze = haze_on && fx_.draw_haze(device, hdr_, prev_scene_, w, h, in.camera, inv_view_proj, in.fx);
   // 3¼'. 비·진눈깨비·눈: 카메라 둘레 상자 안 방울. 하늘빛·해빛·번개를 받는다
-  info_.precip_drops = 0;
+  info_.precip_drops = info_.rain_splashes = 0;
   info_.lightning = pbr ? s.lightning : 0.0;
-  if (!path && pbr && s.rain_streaks && s.rain > 0.001 && in.mode == 0 && !in.camera.ortho) {
+  if (!path && pbr && (s.rain_streaks || s.rain_splashes) && s.rain > 0.001 && in.mode == 0 && !in.camera.ortho) {
     PrecipFrame pf;
     pf.intensity = s.rain;
     pf.kind = s.precip_kind;
-    const double wa = s.cloud_wind * gfx::kPiD / 180, ws = s.cloud_speed * 0.5;  // 땅 가까운 바람은 구름 높이의 반
-    pf.wind = {float(std::sin(wa) * ws), 0, float(std::cos(wa) * ws)};
+    pf.wind = ground_wind(s);
+    pf.cover_map = light.rain;
+    pf.cover = info_.rain_cover ? &rain_cover_ : nullptr;
+    pf.streaks = s.rain_streaks;
+    pf.splashes = s.rain_splashes;
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
     const double flash = s.lightning * 4.0;
     pf.light = {float(env_sh_[0] * amb + direct_[0] * cloud_dim_ * 0.15 + flash * 0.8),
@@ -1448,7 +1526,9 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
                 float(env_sh_[2] * amb + direct_[2] * cloud_dim_ * 0.15 + flash)};
     pf.time = precip_time_;
     pf.max_drops = uint32_t(std::max(0, in.quality.precip_max));
-    info_.precip_drops = precip_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), pf);
+    const PrecipStats ps = precip_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), pf);
+    info_.precip_drops = ps.drops;
+    info_.rain_splashes = ps.splashes;
   }
   // 3⅓. 볼륨 구름: 반 해상도로 진행하고 장면에 합친다
   gpu::TextureHandle scene = hdr_;
@@ -1706,6 +1786,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     pb.refl0[0] = 0;   // 화면·평면 반사도 본 카메라 것이라 굽기에서는 끈다
     pb.refl1[2] = 0;
     pb.clip[0] = pb.clip[1] = pb.clip[2] = pb.clip[3] = 0;
+    pb.rain0[2] = 0;   // 비 가림 지도는 본 카메라 둘레뿐이다
     pb.cloud0[2] = 0;  // 프로브는 오래 남으니 흐르는 그림자 대신 고른 어두움
     pb.wet[0] = pb.wet[1] = 0;  // 프로브 굽기는 젖음 없이 (눈 자리가 달라 웅덩이가 어긋난다)
     const int cc = std::clamp(int(pb.info[1] + 0.5f), 0, 4);
