@@ -15,10 +15,16 @@ test('3D 뷰 오른쪽 클릭: 누른 노드의 명령 메뉴, 끌면 메뉴 없
   const box = (await canvas.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   const menu = page.locator('.pr-context-menu');
-  await page.mouse.move(x, y);
-  await page.waitForTimeout(600);  // 카메라가 노드로 가고 마우스 아래 노드를 읽을 때까지
-  await page.mouse.click(x, y, {button: 'right', delay: 60});
-  await expect(menu).toBeVisible();
+  // 카메라가 노드로 가고 마우스 아래 노드를 읽어야 한다. 소프트웨어 GPU는 한 장이 느려 될 때까지 다시 누른다
+  const openMenu = () => expect(async () => {
+    await page.keyboard.press('Escape');
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(600);
+    await page.mouse.click(x, y, {button: 'right', delay: 60});
+    await expect(menu).toBeVisible({timeout: 5_000});
+    expect(await selection(page)).toEqual([id]);
+  }).toPass({timeout: 60_000});
+  await openMenu();
   await shot(page, 'editor-view-menu.png');
   expect(await selection(page)).toEqual([id]);
   await page.keyboard.press('Escape');
@@ -35,10 +41,7 @@ test('3D 뷰 오른쪽 클릭: 누른 노드의 명령 메뉴, 끌면 메뉴 없
 
   // 메뉴에서 바로 부른다
   await call(page, 'view.frame');
-  await page.waitForTimeout(600);
-  await page.mouse.move(x, y);
-  await page.waitForTimeout(100);
-  await page.mouse.click(x, y, {button: 'right', delay: 60});
+  await openMenu();
   await menu.locator('[data-command="scene.duplicate"]').click();
   await expect(menu).toHaveCount(0);
   await expect.poll(async () => (await selection(page))[0]).not.toBe(id);

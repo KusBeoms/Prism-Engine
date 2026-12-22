@@ -71,8 +71,12 @@ export async function launch(userData: string): Promise<{app: Session; page: Pag
   }
   const page = session.page;
   page.on('console', (m) => {if (!m.text().startsWith('[engine]')) console.log(`[page] ${m.text()}`);});
-  page.on('pageerror', (e) => console.log(`[page error] ${e.message}`));
-  await page.waitForFunction(() => (globalThis as any).prismEditor?.lastStamp?.() != null, null, {timeout: 120_000});
+  page.on('pageerror', (e) => console.log(`[page error] ${e.stack ?? e.message}`));
+  // 3D 뷰 명령(view.*)은 그래픽 장치가 뜬 뒤에 등록된다. 그때까지 기다린다
+  await page.waitForFunction(() => {
+    const ed = (globalThis as any).prismEditor;
+    return ed?.lastStamp?.() != null && ed.engine.list().some((c: any) => c.name === 'view.frame');
+  }, null, {timeout: 120_000});
   return {app: session, page};
 }
 
