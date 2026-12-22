@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "prism/editor/audio.hpp"
@@ -196,12 +197,79 @@ inline DVec3 head_dir(const DVec3& to, const Listener& l) {
 }
 
 
-// 비·바람·천둥 바탕 소리 (소리 개편 4단계). 녹음 없이 잡음과 짧은 울림으로 만든다.
+// 2극 상태 변수 필터 (띠 통과·낮은 통과)
+struct Svf {
+  float lp = 0, bp = 0;
+  float run(float x, float f, float q) {
+    const float hp = x - lp - q * bp;
+    bp += f * hp;
+    lp += f * bp;
+    return bp;
+  }
+};
+
+struct Spatial {
+  float l = 0, r = 0;          // 이번 블록 목표 크기
+  float last_l = 0, last_r = 0;
+  bool started = false;
+  bool binaural = false;
+  float send = 0;              // 잔향 보내기
+  dsp::Binaural bin;
+  dsp::ThreeBand tb;
+  Bands3 occ{1, 1, 1};
+};
+
+// 자리 pos의 소리를 크기 amp(거리까지 곱한 값)로 놓는다. send: 잔향으로 보낼 크기 (벽 너머 몫은 여기서 곱한다)
+inline void place(const DVec3& pos, const Listener& l, double amp, double send, const SpaceSettings& set, int rate, Spatial& sp) {
+  const DVec3 to = pos - l.pos;
+  sp.binaural = set.hrtf;
+  if (sp.binaural) {
+    sp.bin.set(head_dir(to, l), rate, std::max(1.0, set.speed_of_sound));
+    sp.l = sp.r = float(amp);
+  } else {
+    const double d = xf::length(to);
+    const double pan = d > 1e-6 ? std::clamp(xf::dot(to * (1.0 / d), l.right), -1.0, 1.0) : 0.0;
+    const double ang = (pan + 1.0) * kPi * 0.25;
+    sp.l = float(amp * std::cos(ang));
+    sp.r = float(amp * std::sin(ang));
+  }
+  sp.send = float(send) * (set.occlusion ? sp.occ[1] : 1.0f);
+  if (!sp.started) {
+    sp.last_l = sp.l;
+    sp.last_r = sp.r;
+    sp.started = true;
+  }
+}
+
+// 한 표본을 3대역(벽 너머)·머리 전달 함수 거쳐 내보낸다
+inline void emit(Spatial& sp, float y, float k, float a_low, float a_high, bool occl, float* out, int i, float* send) {
+  send[i] += y * sp.send;
+  if (occl) y = sp.tb.run(y, sp.occ, a_low, a_high);
+  const float gl = sp.last_l + (sp.l - sp.last_l) * k, gr = sp.last_r + (sp.r - sp.last_r) * k;
+  if (sp.binaural) {
+    float l = 0, r = 0;
+    sp.bin.run(y, k, l, r);
+    out[2 * i] += l * gl;
+    out[2 * i + 1] += r * gr;
+  } else {
+    out[2 * i] += y * gl;
+    out[2 * i + 1] += y * gr;
+  }
+}
+
+// 블록 끝: 다음 블록이 지금 크기에서 이어 간다
+inline void end_block(Spatial& sp) {
+  sp.bin.end_block();
+  sp.last_l = sp.l;
+  sp.last_r = sp.r;
+}
+
+// 비·바람 바탕 소리 (소리 개편 4단계). 녹음 없이 잡음과 짧은 울림으로 만든다.
 //  - 비: 두 귀에 따로 거른 잡음(쏴아)과 빗방울 하나하나. 빗방울은 단단한 땅에서 짧고 밝은 "톡",
 //    젖은 땅·물에서는 민나르트 거품 울림(1~4 kHz, 수 ms)이다. 초당 수는 비 세기에 비례한다.
 //    지붕 밑이면 하늘이 열린 몫만 그대로, 나머지는 지붕 투과 몫(3대역)을 거친 둔한 소리가 된다.
 //  - 바람: 잡음을 띠 통과 필터로 거르고, 돌풍이 크기와 높이를 천천히 흔든다. 지붕·벽 안이면 줄인다.
-//  - 천둥: 1분 번개 수로 무작위로 치고, 0.5~6초 뒤(거리) 낮은 우르릉이 몇 초 간다. 가까우면 "콰직"을 더한다.
+// 천둥·물·불·폭발은 자리가 있는 소리라 audio_nature.cpp가 만든다.
 // 메모리는 만들 때만 잡는다 (빗방울 칸 96개).
 struct AmbienceBed {
   struct Drop {
@@ -221,9 +289,6 @@ struct AmbienceBed {
   int gust_left = 0;
   ThreeBand roof_l, roof_r;
   float roof_lp_l = 0, roof_lp_r = 0;
-  // 천둥
-  int thunder_wait = -1, thunder_left = 0, thunder_len = 1;
-  float thunder_amp = 0, thunder_crack = 0, th_lp_l = 0, th_lp_r = 0, th_lp2_l = 0, th_lp2_r = 0;
 
   float uni() {  // 0..1
     rng ^= rng << 13, rng ^= rng >> 17, rng ^= rng << 5;
@@ -234,7 +299,7 @@ struct AmbienceBed {
     if (s) rng = s * 2654435761u | 1u;
   }
   bool idle() const {
-    if (rain > 1e-4f || wind > 1e-3f || thunder_wait >= 0 || thunder_left > 0) return false;
+    if (rain > 1e-4f || wind > 1e-3f) return false;
     for (const Drop& d : drops)
       if (d.left > 0) return false;
     return true;
@@ -332,27 +397,6 @@ struct AmbienceBed {
         l += wind_bp_l * wg;
         r += wind_bp_r * wg;
       }
-      // 천둥
-      if (thunder_wait < 0 && thunder_left <= 0 && a.w.thunder > 0 && uni() < a.w.thunder / (60.0f * float(rate))) {
-        const float dist = uni();  // 0 가까움 .. 1 멂
-        thunder_wait = int((0.5f + 5.5f * dist) * float(rate));
-        thunder_len = int((3.0f + 3.0f * uni()) * float(rate));
-        thunder_amp = 0.9f * (1.0f - 0.7f * dist) * a.gain;
-        thunder_crack = dist < 0.25f ? 0.6f * a.gain : 0.0f;
-      }
-      if (thunder_wait >= 0 && --thunder_wait < 0) thunder_left = thunder_len;
-      if (thunder_left > 0) {
-        const float t = 1.0f - float(thunder_left) / float(thunder_len);
-        const float env = std::min(1.0f, t * 40.0f) * std::exp(-4.0f * t) * (0.6f + 0.4f * std::sin(t * 37.0f) * std::sin(t * 11.0f));
-        const float lp = one_pole(110, rate);
-        th_lp_l += lp * (noise() - th_lp_l), th_lp_r += lp * (noise() - th_lp_r);
-        th_lp2_l += lp * (th_lp_l - th_lp2_l), th_lp2_r += lp * (th_lp_r - th_lp2_r);
-        const float crack = t < 0.03f ? thunder_crack * noise() * (1.0f - t / 0.03f) : 0.0f;
-        const float indoor = 0.4f + 0.6f * sky;
-        l += (th_lp2_l * 12.0f * thunder_amp * env + crack) * indoor;
-        r += (th_lp2_r * 12.0f * thunder_amp * env + crack) * indoor;
-        --thunder_left;
-      }
       out[2 * i] += l;
       out[2 * i + 1] += r;
       if (send) send[i] += (l + r) * 0.15f;
@@ -373,6 +417,8 @@ struct VoiceDsp {
   VoiceDsp() : hist(size_t(dsp::Reverb::kMaxRate * 0.15) + 8, 0.0f) {}
 };
 
+struct Nature;  // audio_nature.cpp
+
 struct Mixer::SpaceState {
   SpaceSettings settings;
   Environment env;
@@ -386,7 +432,10 @@ struct Mixer::SpaceState {
   // 비·바람 바탕 소리 (4단계)
   Ambience amb;
   dsp::AmbienceBed bed;
-  SpaceState() : send(16384, 0.0f) {}
+  // 천둥·물·불·폭발 (audio_nature.cpp)
+  std::unique_ptr<Nature> nature;
+  SpaceState();
+  ~SpaceState();
 };
 
 }  // namespace prism::editor::audio

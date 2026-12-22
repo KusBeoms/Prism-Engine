@@ -351,17 +351,42 @@ std::array<double, 3> wind_at(const WeatherState& w, std::array<double, 3> p, do
   return {vx * s, g * speed * 0.08 * n2, vz * s};
 }
 
+namespace {
+
+constexpr double kLightningSlot = 2.0;  // 초. 시간을 칸으로 나누고 칸마다 번개가 많아야 하나
+
+// k번째 칸의 번개 (없으면 거짓). 칸에 번개가 있을 확률 = rate/60 × 칸 길이, 시작 시각은 해시로
+bool lightning_in_slot(int64_t k, double rate, uint32_t seed, LightningFlash& f) {
+  if (hash01(k, 7, 3, seed) >= std::clamp(rate / 60.0 * kLightningSlot, 0.0, 1.0)) return false;
+  f.intensity = 1;
+  f.started = (double(k) + hash01(k, 11, 5, seed) * 0.8) * kLightningSlot;
+  f.azimuth = hash01(k, 13, 9, seed) * 360.0;
+  f.elevation = 15 + hash01(k, 17, 2, seed) * 45;
+  f.distance = 800 + hash01(k, 19, 4, seed) * 6000;
+  return true;
+}
+
+}  // namespace
+
+void lightning_strikes(double t0, double t1, double rate, uint32_t seed, std::vector<LightningFlash>& out) {
+  if (rate <= 0 || !(t1 > t0)) return;
+  for (int64_t k = int64_t(std::floor(t0 / kLightningSlot)); k <= int64_t(std::floor(t1 / kLightningSlot)); ++k)
+    if (LightningFlash f; lightning_in_slot(k, rate, seed, f) && f.started > t0 && f.started <= t1) out.push_back(f);
+}
+
+std::array<double, 3> lightning_direction(const LightningFlash& f) {
+  const double az = f.azimuth * kDeg, el = f.elevation * kDeg;
+  return {std::sin(az) * std::cos(el), std::sin(el), std::cos(az) * std::cos(el)};
+}
+
 LightningFlash lightning_flash(double seconds, double rate, uint32_t seed) {
   LightningFlash f;
   if (rate <= 0) return f;
-  // 시간을 칸(초)으로 나누고 칸마다 번개가 있을 확률 = rate/60 × 칸 길이. 칸 안 시작 시각은 해시로
-  const double slot = 2.0;
-  const double p = std::clamp(rate / 60.0 * slot, 0.0, 1.0);
-  const int64_t k0 = int64_t(std::floor(seconds / slot));
+  const int64_t k0 = int64_t(std::floor(seconds / kLightningSlot));
   for (int64_t k = k0; k >= k0 - 1; --k) {  // 앞 칸에서 시작한 번개가 아직 깜박일 수 있다
-    if (hash01(k, 7, 3, seed) >= p) continue;
-    const double start = (double(k) + hash01(k, 11, 5, seed) * 0.8) * slot;
-    const double t = seconds - start;
+    LightningFlash s;
+    if (!lightning_in_slot(k, rate, seed, s)) continue;
+    const double t = seconds - s.started;
     if (t < 0 || t > 0.6) continue;
     // 깜박임 세 번 (밝기가 줄며)
     double v = 0;
@@ -371,11 +396,8 @@ LightningFlash lightning_flash(double seconds, double rate, uint32_t seed) {
       if (dt >= 0) v = std::max(v, pl[1] * std::exp(-dt * 18.0));
     }
     if (v > f.intensity) {
+      f = s;
       f.intensity = std::clamp(v, 0.0, 1.0);
-      f.azimuth = hash01(k, 13, 9, seed) * 360.0;
-      f.elevation = 15 + hash01(k, 17, 2, seed) * 45;
-      f.distance = 800 + hash01(k, 19, 4, seed) * 6000;
-      f.started = start;
     }
   }
   return f;

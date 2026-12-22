@@ -116,68 +116,18 @@ struct ClipPlay {
   }
 };
 
-// 2극 상태 변수 필터 (띠 통과·낮은 통과)
-struct Svf {
-  float lp = 0, bp = 0;
-  float run(float x, float f, float q) {
-    const float hp = x - lp - q * bp;
-    bp += f * hp;
-    lp += f * bp;
-    return bp;
-  }
-};
-
-struct Spatial {
-  float l = 0, r = 0;          // 이번 블록 목표 크기
-  float last_l = 0, last_r = 0;
-  bool started = false;
-  bool binaural = false;
-  float send = 0;              // 잔향 보내기
-  dsp::Binaural bin;
-  dsp::ThreeBand tb;
-  Bands3 occ{1, 1, 1};
-};
+using dsp::emit;
+using dsp::Spatial;
+using dsp::Svf;
 
 void spatial(const DVec3& pos, const Listener& l, double max_d, double gain, const SpaceSettings& set, int rate, Spatial& sp) {
-  const DVec3 to = pos - l.pos;
-  const double d = xf::length(to);
+  const double d = xf::length(pos - l.pos);
   double att = 1.0;
   if (d > 1.0) {
     const double u = std::clamp((d - 1.0) / std::max(1e-3, max_d - 1.0), 0.0, 1.0);
     att = (1.0 - u) * (1.0 - u) / std::max(1.0, d * 0.25);
   }
-  sp.binaural = set.hrtf;
-  if (sp.binaural) {
-    sp.bin.set(dsp::head_dir(to, l), rate, std::max(1.0, set.speed_of_sound));
-    sp.l = sp.r = float(gain * att);
-  } else {
-    const double pan = d > 1e-6 ? std::clamp(xf::dot(to * (1.0 / d), l.right), -1.0, 1.0) : 0.0;
-    const double ang = (pan + 1.0) * kPi * 0.25;
-    sp.l = float(gain * att * std::cos(ang));
-    sp.r = float(gain * att * std::sin(ang));
-  }
-  sp.send = float(gain * std::min(1.0, att * 2.0) * 0.5) * (set.occlusion ? sp.occ[1] : 1.0f);
-  if (!sp.started) {
-    sp.last_l = sp.l;
-    sp.last_r = sp.r;
-    sp.started = true;
-  }
-}
-
-// 한 표본을 3대역(벽 너머)·머리 전달 함수 거쳐 내보낸다
-inline void emit(Spatial& sp, float y, float k, float a_low, float a_high, bool occl, float* out, int i, float* send) {
-  send[i] += y * sp.send;
-  if (occl) y = sp.tb.run(y, sp.occ, a_low, a_high);
-  const float gl = sp.last_l + (sp.l - sp.last_l) * k, gr = sp.last_r + (sp.r - sp.last_r) * k;
-  if (sp.binaural) {
-    float l = 0, r = 0;
-    sp.bin.run(y, k, l, r);
-    out[2 * i] += l * gl;
-    out[2 * i + 1] += r * gr;
-  } else {
-    out[2 * i] += y * gl;
-    out[2 * i + 1] += y * gr;
-  }
+  dsp::place(pos, l, gain * att, gain * std::min(1.0, att * 2.0) * 0.5, set, rate, sp);
 }
 
 }  // namespace

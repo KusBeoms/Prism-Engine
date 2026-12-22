@@ -162,9 +162,10 @@ void EditorUi::draw_audio() {
       float lo, hi;
     };
     static const Field kFields[] = {{"rain", "비", 0, 1}, {"snow", "눈", 0, 1}, {"wind", "바람 m/s", 0, 40},
-                                    {"gust", "돌풍", 0, 1}, {"thunder", "천둥 /분", 0, 20}, {"wet", "땅 젖음", 0, 1}, {"gain", "크기", 0, 2}};
+                                    {"gust", "돌풍", 0, 1}, {"thunder", "천둥 /분", 0, 20}, {"wet", "땅 젖음", 0, 1}, {"gain", "크기", 0, 2},
+                                    {"water_gain", "물 소리", 0, 2}, {"fire_gain", "불 소리", 0, 2}, {"explosion_gain", "폭발 소리", 0, 2}};
     for (const Field& fd : kFields) {
-      float v = float(st.num(fd.key, fd.key == std::string("gain") ? 1.0 : fd.key == std::string("gust") ? 0.3 : 0.0));
+      float v = float(st.num(fd.key, std::string_view(fd.key).ends_with("gain") ? 1.0 : fd.key == std::string("gust") ? 0.3 : 0.0));
       ImGui::SetNextItemWidth(150);
       ImGui::SliderFloat((std::string(tr(fd.title)) + "##amb_" + fd.key).c_str(), &v, fd.lo, fd.hi, "%.2f");
       if (ImGui::IsItemDeactivatedAfterEdit()) a.set(fd.key, double(v));

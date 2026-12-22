@@ -6,10 +6,13 @@ import {caller, controlRows, section, type ControlBox, type ControlRow, type Cus
 interface S {
   master: number;
   sources: {id: number; name: string; playing: boolean}[];
-  ambience: {source: string; settings: Record<string, unknown>; sky: number} & Record<string, unknown>;
+  ambience: {source: string; settings: Record<string, unknown>; sky: number; thunder_coming: number;
+    sources: {id: number; name: string; kind: string; distance: number; gain: number}[]} & Record<string, unknown>;
   env: {settings: Record<string, unknown>; room: number; enclosure: number; rt60: number[]};
   contact: Record<string, unknown>;
 }
+
+const KIND: Record<string, string> = {waves: '파도', lake: '호수', river: '강', waterfall: '폭포', fire: '불'};
 
 export function audioPanel(ctx: PanelContext): CustomPanel {
   const call = caller(ctx);
@@ -33,6 +36,9 @@ export function audioPanel(ctx: PanelContext): CustomPanel {
     b.addEventListener('click', () => {run(); refresh();});
     return b;
   };
+  // 크기는 날씨를 따르는 동안에도 바꾼다
+  const free = (key: string): ControlRow<S> => amb(key, {read: (s) => s.ambience.settings[key], locked: undefined, max: 2});
+  const nature = h('div', {class: 'pr-env-head pr-audio-nature'});
   const now = h('div', {class: 'pr-env-head'}), space = h('div', {class: 'pr-env-head'});
   const el = h('div', {class: 'pr-env pr-audio'},
     section('소리', true,
@@ -42,6 +48,7 @@ export function audioPanel(ctx: PanelContext): CustomPanel {
     section('비·바람 바탕 소리', true, now, rows(
       amb('follow_weather', {read: (s) => s.ambience.settings.follow_weather, locked: undefined}), amb('gain', {read: (s) => s.ambience.settings.gain, locked: undefined}),
       amb('rain'), amb('snow'), amb('wind', {max: 40}), amb('gust'), amb('thunder', {max: 30}), amb('wet'))),
+    section('물·불·폭발 소리', true, nature, rows(free('water_gain'), free('fire_gain'), free('explosion_gain'))),
     section('잔향과 공간', true, space, rows(
       env('reverb'), env('reverb_gain', {locked: (s) => s.env.settings.reverb === false ? '잔향을 켜야 쓴다' : null}),
       env('reflections'), env('occlusion'), env('doppler'), env('hrtf'), env('speed_of_sound', {max: 1000}))),
@@ -72,7 +79,9 @@ export function audioPanel(ctx: PanelContext): CustomPanel {
       b.children[1].textContent = s.playing ? '재생 중' : '멈춤';
       b.setAttribute('aria-pressed', String(s.playing));
     });
-    now.textContent = `${ambience.source === 'weather' ? '날씨를 따르는 중' : '손으로 정한 값'} · 듣는 자리에서 하늘이 ${Math.round(ambience.sky * 100)}% 열림`;
+    now.textContent = `${ambience.source === 'weather' ? '날씨를 따르는 중' : '손으로 정한 값'} · 듣는 자리에서 하늘이 ${Math.round(ambience.sky * 100)}% 열림${ambience.thunder_coming ? ` · 오는 천둥 ${ambience.thunder_coming}` : ''}`;
+    const loud = [...ambience.sources].sort((a, b) => b.gain - a.gain).slice(0, 4);
+    nature.textContent = loud.length ? loud.map((s) => `${s.name || KIND[s.kind]} (${KIND[s.kind]}) ${s.distance.toFixed(0)} m`).join(' · ') : '가까이에 흐르는 물이나 타는 불이 없음';
     space.textContent = `방 크기 ${e.room.toFixed(1)} m · 막힌 정도 ${Math.round(e.enclosure * 100)}% · 잔향 ${(e.rt60[1] ?? 0).toFixed(2)}초`;
     for (const b of boxes) b.update({master: info.master, sources: info.sources, ambience, env: e, contact: c});
   }

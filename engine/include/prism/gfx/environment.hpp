@@ -127,6 +127,10 @@ struct LightningFlash {
   double started = -1;      // 이 번개가 시작한 시각 (초, 없으면 -1)
 };
 LightningFlash lightning_flash(double seconds, double rate_per_minute, uint32_t seed = 1);
+// (t0, t1] 사이에 치기 시작한 번개를 out 뒤에 차례로 더한다 (화면 번쩍임과 같은 번개, 천둥이 쓴다)
+void lightning_strikes(double t0, double t1, double rate_per_minute, uint32_t seed, std::vector<LightningFlash>& out);
+// 번개가 보이는 쪽 (엔진 방위·높이에서 단위 벡터 x, y, z)
+std::array<double, 3> lightning_direction(const LightningFlash& f);
 
 // ---- 그리기 설정에 덮기 ----
 

@@ -375,6 +375,7 @@ void Editor::environment_tick(double dt) {
   const double scene_hours = dt * s.time_scale / 3600.0;
   if (s.clock && s.running) env_.now = gfx::advance(env_.now, scene_hours);
   if (s.weather) env_.weather.step(dt, scene_hours, s.accumulation);
+  const double before = env_.seconds;
   env_.seconds += dt;
   // 소리 고리 (소리 개편 4단계의 Editor::set_weather_sound): 듣는 자리(카메라 눈)의 날씨를 바탕 소리에 넣는다
   if (s.weather) {
@@ -388,6 +389,18 @@ void Editor::environment_tick(double dt) {
     ws.thunder = float(std::max(0.0, w.lightning_rate));
     ws.wet = float(std::clamp(w.wetness, 0.0, 1.0));
     set_weather_sound(ws);
+    // 화면 번개(look_settings의 lightning_flash)와 같은 번개마다 천둥 하나
+    if (amb_follow_ && amb_gain_ > 0 && w.lightning_rate > 0) {
+      strikes_.clear();
+      gfx::lightning_strikes(before, env_.seconds, w.lightning_rate, s.seed, strikes_);
+      for (const gfx::LightningFlash& f : strikes_) {
+        const auto d = gfx::lightning_direction(f);
+        audio::Blast b;
+        b.pos = view_eye + DVec3{d[0], d[1], d[2]} * f.distance;
+        b.gain = amb_gain_;
+        audio_->blast(b);
+      }
+    }
   } else if (weather_sound_active()) {
     clear_weather_sound();
   }

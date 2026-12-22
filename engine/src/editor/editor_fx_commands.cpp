@@ -102,6 +102,7 @@ void Editor::Impl::register_fx_commands() {
         x.size = std::clamp(a.num("size", 4), 0.5, 50.0);
         x.start = E.environment().seconds;
         E.fx.explosions.push_back(x);
+        E.sound_explosion(x.position, x.size);
         if (a.flag("scorch", true)) {
           FxDecal d;
           d.position = x.position;

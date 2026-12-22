@@ -806,7 +806,7 @@ export interface PrismCommands {
   /**
    * 지금 바탕 소리
    *
-   * 지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 설정
+   * 지금 바탕 소리: 쓰는 값(비·눈·바람·돌풍·천둥·젖음)과 어디서 왔는지(weather = 날씨, manual = 손으로 준 값), 하늘이 열린 몫(0 지붕 밑 .. 1 열린 하늘), 지붕 너머 남는 몫(세 대역), 땅 단단함, 아직 들리지 않은 천둥 수, 들리는 물·불(종류·자리·거리·크기·벽 너머 남는 몫), 설정
    *
    * MCP 도구 `audio_ambience_info` · 묶음 audio · 읽기만
    */
@@ -829,8 +829,28 @@ export interface PrismCommands {
       snow?: number;
       /** 출처 */
       source?: "weather" | "manual";
+      /** 물·불 소리 */
+      sources?: Array<{
+        /** 거리(m) */
+        distance?: number;
+        /** 크기 배율 */
+        gain?: number;
+        /** 노드 */
+        id?: number;
+        /** 종류 */
+        kind?: "waves" | "lake" | "river" | "waterfall" | "fire";
+        /** 이름 */
+        name?: string;
+        /** 벽 너머 남는 몫 */
+        occlusion?: number[];
+        /** 위치 */
+        position?: number[];
+        [key: string]: unknown;
+      }>;
       /** 1분 천둥 수 */
       thunder?: number;
+      /** 오는 천둥 */
+      thunder_coming?: number;
       /** 땅 젖음 */
       wet?: number;
       /** 바람 */
@@ -843,12 +863,16 @@ export interface PrismCommands {
   /**
    * 비·바람 소리 설정
    *
-   * 비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다
+   * 비·바람·천둥 바탕 소리 설정 (준 칸만). follow_weather가 켜져 있으면(기본) 날씨(자연현상)를 따르고, 날씨가 없거나 끄면 손으로 준 rain(0..1)·snow(0..1)·wind(m/s)·gust(0..1)·thunder(1분 번개 수)·wet(땅 젖음 0..1)를 쓴다. gain은 바탕 소리 크기, water_gain·fire_gain·explosion_gain은 물 판·불 영역·폭발 자리에서 나는 소리 크기(0이면 끔, gain도 곱한다). 날씨를 따르면 천둥은 화면 번개마다 그쪽에서 거리만큼 늦게 난다. 지붕 밑이면 비가 둔해지고, 빗방울 소리는 땅 소리 재질(audio.contact.set ground)을 따른다. 씬에 남고 되돌릴 수 있다
    *
    * MCP 도구 `audio_ambience_set` · 묶음 audio
    */
   "audio.ambience.set": {
     args: {
+      /** 폭발 소리 크기 — 0~4, 기본 1 */
+      explosion_gain?: number;
+      /** 불 소리 크기 — 0~4, 기본 1 */
+      fire_gain?: number;
       /** 날씨 따르기 — 기본 true */
       follow_weather?: boolean;
       /** 바탕 소리 크기 — 0~4, 기본 1 */
@@ -861,6 +885,8 @@ export interface PrismCommands {
       snow?: number;
       /** 천둥 (1분 번개 수) — 0~60, 기본 0 */
       thunder?: number;
+      /** 물 소리 크기 — 0~4, 기본 1 */
+      water_gain?: number;
       /** 땅 젖음 (0..1) — 0~1, 기본 0 */
       wet?: number;
       /** 바람 (m/s) — 0~60, 기본 0 */
