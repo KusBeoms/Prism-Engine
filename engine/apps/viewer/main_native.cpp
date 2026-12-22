@@ -272,6 +272,7 @@ int main(int argc, char** argv) {
         }
       });
     }
+    state.view = nullptr;  // 화면이 사라진 뒤에도 viewer.stats를 부른다
   }
   if (ok && args.frames > 0) {
     // C API로 명령을 불러 본다(웹·TS·MCP가 쓰는 길과 같다).
