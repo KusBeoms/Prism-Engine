@@ -215,6 +215,9 @@ void Editor::Impl::register_asset_commands() {
             m.normal_strength = im.normal_strength;
             m.uv_scale = im.uv_scale;
             m.alpha_cutoff = im.alpha_cutoff;
+            m.transmission = im.transmission;
+            m.ior = im.ior;
+            m.thin = im.thin;
             const Material* put = material_store().put(std::move(m));
             std::string why;
             if (!lib.empty() && !material_store().save(*put, lib, &why)) E.notify("warn", "재질을 저장하지 못함: " + why, "file.import");

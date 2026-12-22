@@ -16,6 +16,6 @@ git sparse-checkout init --no-cone
 printf '/README.md\n/bistro/\n/contemporary-bathroom/\n' > .git/info/sparse-checkout
 git checkout -q "$COMMIT"
 python3 "$HERE/pbrt2gltf.py" contemporary-bathroom/contemporary-bathroom.pbrt contemporary-bathroom/bathroom.gltf \
-  --glass hide --skip light
-python3 "$HERE/pbrt2gltf.py" bistro/bistro_vespa.pbrt bistro/bistro.gltf --glass dark --sky-width 2048 --sky-clamp 1.0
+  --glass real --skip light
+python3 "$HERE/pbrt2gltf.py" bistro/bistro_vespa.pbrt bistro/bistro.gltf --glass real --sky-width 2048 --sky-clamp 1.0
 echo "받음: $DIR"

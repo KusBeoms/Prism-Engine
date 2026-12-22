@@ -32,7 +32,10 @@ constexpr const char* kMaterialProps = R"J(
   "normal_map":{"type":"string","maxLength":1000,"title":"법선 그림 파일","x-widget":"file"},
   "normal_strength":{"type":"number","minimum":0,"maximum":4,"title":"법선 세기"},
   "uv_scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":1000},"minItems":2,"maxItems":2,"title":"되풀이 (가로·세로)"},
-  "alpha_cutoff":{"type":"number","minimum":0,"maximum":1,"title":"오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)"})J";
+  "alpha_cutoff":{"type":"number","minimum":0,"maximum":1,"title":"오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)"},
+  "transmission":{"type":"number","minimum":0,"maximum":1,"title":"빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함)"},
+  "ior":{"type":"number","minimum":1,"maximum":2.5,"title":"굴절률 (유리 1.5, 물 1.33)"},
+  "thin":{"type":"boolean","title":"얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절)"})J";
 
 // 노드 메시의 슬롯 수와 이름 (기본 도형은 슬롯 하나)
 std::vector<std::pair<std::string, uint32_t>> slot_names(const Node& n) {

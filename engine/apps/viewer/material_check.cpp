@@ -513,6 +513,47 @@ int main(int argc, char** argv) {
         if (!pti["rt"].flag("path_trace", false) || int(pti["rt"].num("path_samples", 0)) < 3)
           fail("경로 추적이 표본을 쌓지 않음");
         if (!(pt_open > pt_shaded + 25)) fail("경로 추적에서 판 그림자가 지지 않음");
+        // 오래 쌓기: 표본이 많아져도 그늘 밝기가 그대로다 (16비트 평균이 작은 변화를 버리면 어두워진다)
+        {
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"path_tracing","path_denoise":false,"auto_exposure":false})"), "editor", &err);
+          if (!frames(16)) return 1;
+          const double few = luma_at(shade_pt);
+          if (!frames(112)) return 1;
+          const double many = luma_at(shade_pt);
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"raster","path_denoise":true,"auto_exposure":true})"), "editor", &err);
+          std::printf("오래 쌓기: 그늘 자리 표본 16개 %.2f, 128개 %.2f\n", few, many);
+          if (!(many > few - 0.6)) fail("경로 추적을 오래 쌓으면 어두워짐");  // 고치기 전 -0.91
+        }
+        // 유리: 가림판에 유리 재질을 입히면 해가 지나가 바닥 그늘이 걷힌다 (래스터 그림자 지도, 광선, 경로 추적)
+        {
+          editor::Json gm = ed.run("material.create", editor::Json::parse(
+              R"({"name":"유리판","base_color":[1,1,1],"roughness":0.03,"transmission":1,"ior":1.5,"thin":true})"), "editor", &err);
+          auto assign = [&](const std::string& mat_id) {
+            editor::Json args = editor::Json::object();
+            editor::Json ids = editor::Json::array();
+            ids.push(double(board_id));
+            args.set("ids", ids);
+            args.set("material", mat_id);
+            ed.run("material.assign", args, "editor", &err);
+            if (!err.empty()) fail(("유리판 재질 입히기: " + err).c_str());
+          };
+          assign(gm.str("id"));
+          double through[3] = {0, 0, 0};
+          const char* modes[3] = {"raster", "raytracing", "path_tracing"};
+          for (int k = 0; k < 3; ++k) {
+            ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + modes[k] + "\"}"), "editor", &err);
+            if (!frames(4)) return 1;
+            through[k] = luma_at(shade_pt);
+            read("유리판", argc > 1 ? std::string(argv[1]) + ".glass." + modes[k] + ".png" : "");
+          }
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
+          assign("");
+          if (!frames(2)) return 1;
+          std::printf("유리판: 그늘 자리 래스터 %.1f, 레이트레이싱 %.1f, 경로 추적 %.1f\n", through[0], through[1], through[2]);
+          if (!(through[0] > shaded + 25)) fail("유리 그림자가 래스터에서 걷히지 않음");
+          if (!(through[1] > rt_shaded + 25)) fail("유리 그림자가 레이트레이싱에서 걷히지 않음");
+          if (!(through[2] > pt_shaded + 25)) fail("유리 그림자가 경로 추적에서 걷히지 않음");
+        }
         // 수면 그림자: 바닥 위에 흐린 밝은 물을 얇게 깔면 판 그림자가 물 위에도 진다. 경로 추적에도 물이 보인다
         {
           const editor::Json lake = ed.run("scene.create", editor::Json::parse(

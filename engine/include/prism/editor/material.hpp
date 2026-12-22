@@ -31,6 +31,10 @@ struct Material {
   Json acoustic = Json::object();       // 소리 값 중 바꾼 칸 (acoustics.hpp). 비면 이름·PBR로 프리셋을 짐작
   // 오려 내기: 0보다 크면 바탕색 그림 알파가 이 값보다 작은 곳을 그리지 않는다 (잎·철망·발). 0이면 불투명
   float alpha_cutoff = 0.0f;
+  // 유리·물병: 빛이 지나가는 몫 (0 불투명, 1 맑은 유리). 지나간 빛에 바탕색이 곱해진다
+  float transmission = 0.0f;
+  float ior = 1.5f;   // 굴절률 (유리 1.5, 물 1.33, 다이아몬드 2.4)
+  bool thin = true;   // 얇은 판(창유리): 꺾이지 않고 지나간다. 끄면 속이 찬 덩어리로 보고 굴절한다 (닫힌 메시)
   uint64_t version = 1;
 };
 

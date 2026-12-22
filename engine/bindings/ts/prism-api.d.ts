@@ -3465,6 +3465,8 @@ export interface PrismCommands {
       emissive_strength?: number;
       /** 복사할 재질 */
       from?: string;
+      /** 굴절률 (유리 1.5, 물 1.33) — 1~2.5 */
+      ior?: number;
       /** 금속도 — 0~1 */
       metallic?: number;
       /** 이름 */
@@ -3477,6 +3479,10 @@ export interface PrismCommands {
       normal_strength?: number;
       /** 거칠기 — 0~1 */
       roughness?: number;
+      /** 얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절) */
+      thin?: boolean;
+      /** 빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함) — 0~1 */
+      transmission?: number;
       /** 되풀이 (가로·세로) — 2개 */
       uv_scale?: [number, number];
     };
@@ -3535,6 +3541,8 @@ export interface PrismCommands {
       emissive_strength?: number;
       /** 재질 id */
       id?: string;
+      /** 굴절률 */
+      ior?: number;
       /** 금속도 */
       metallic?: number;
       /** 이름 */
@@ -3551,6 +3559,10 @@ export interface PrismCommands {
       path?: string;
       /** 거칠기 */
       roughness?: number;
+      /** 얇은 유리 */
+      thin?: boolean;
+      /** 빛 투과 */
+      transmission?: number;
       /** 그림 반복 */
       uv_scale?: number[];
       /** 형식 버전 */
@@ -3648,6 +3660,8 @@ export interface PrismCommands {
       emissive_strength?: number;
       /** 재질 */
       id: string;
+      /** 굴절률 (유리 1.5, 물 1.33) — 1~2.5 */
+      ior?: number;
       /** 금속도 — 0~1 */
       metallic?: number;
       /** 이름 */
@@ -3658,6 +3672,10 @@ export interface PrismCommands {
       normal_strength?: number;
       /** 거칠기 — 0~1 */
       roughness?: number;
+      /** 얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절) */
+      thin?: boolean;
+      /** 빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함) — 0~1 */
+      transmission?: number;
       /** 되풀이 (가로·세로) — 2개 */
       uv_scale?: [number, number];
     };

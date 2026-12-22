@@ -40,12 +40,12 @@ struct NodeUniforms {
 static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
 
 gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target,
-                                  bool decal = false) {
+                                  const char* over = nullptr) {
   const bool pbr = target == scene::DrawTarget::HdrPbr;
   gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader ? shader : pbr ? &shaders::material : nullptr, target);
-  if (decal) {
-    // 데칼: 표면 바로 위에 띄운 조각을 알파로 섞는다. 깊이는 보기만 하고 쓰지 않으며, 대상 알파(거리)는 그대로 둔다.
-    pd.fragment_entry = "fs_decal";
+  if (over) {
+    // 데칼(fs_decal)은 표면 바로 위에 띄운 조각을, 유리(fs_glass)는 그 면을 알파로 섞는다. 깊이는 보기만 하고 쓰지 않으며, 대상 알파(거리)는 그대로 둔다.
+    pd.fragment_entry = over;
     pd.depth_write = false;
     pd.depth_compare = gpu::CompareOp::GreaterEqual;
     pd.blend_mode = gpu::Blend::Over;
@@ -86,11 +86,12 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "노드 파이프라인: " + device.last_error();
     return false;
   }
-  decal_ldr_ = node_pipeline(device, nullptr, scene::DrawTarget::Ldr, true);
-  decal_classic_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrClassic, true);
-  decal_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, true);
-  if (!decal_ldr_.id || !decal_classic_.id || !decal_pbr_.id) {
-    if (error) *error = "데칼 파이프라인: " + device.last_error();
+  decal_ldr_ = node_pipeline(device, nullptr, scene::DrawTarget::Ldr, "fs_decal");
+  decal_classic_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrClassic, "fs_decal");
+  decal_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_decal");
+  glass_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_glass");
+  if (!decal_ldr_.id || !decal_classic_.id || !decal_pbr_.id || !glass_pbr_.id) {
+    if (error) *error = "데칼·유리 파이프라인: " + device.last_error();
     return false;
   }
   return true;
@@ -107,7 +108,8 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
     }
     hdr_pbr_ = p;
     // 고친 셰이더에 fs_decal이 없으면 데칼은 앞의 것을 그대로 쓴다
-    if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, true); d.id) decal_pbr_ = d;
+    if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_decal"); d.id) decal_pbr_ = d;
+    if (const gpu::PipelineHandle g = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_glass"); g.id) glass_pbr_ = g;
     return true;
   }
   const gpu::PipelineHandle a = node_pipeline(device, &shader, scene::DrawTarget::Ldr);
@@ -118,8 +120,8 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
   }
   pipeline_ = a;
   hdr_classic_ = b;
-  if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::Ldr, true); d.id) decal_ldr_ = d;
-  if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrClassic, true); d.id)
+  if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::Ldr, "fs_decal"); d.id) decal_ldr_ = d;
+  if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrClassic, "fs_decal"); d.id)
     decal_classic_ = d;
   return true;
 }
@@ -141,7 +143,7 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   capacity_ = 0;
   textures_.clear(device);
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
-  decal_ldr_ = decal_classic_ = decal_pbr_ = {};
+  decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = {};
 }
 
 void NodeRenderer::clear_decals(gpu::Device& device) {
@@ -272,6 +274,15 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     if (options.visible && !options.visible(id)) continue;
     std::string name = editor::node_shape(node);
     if (name.empty()) continue;
+    // 유리로만 된 노드는 그림자를 드리우지 않는다 (빛이 지나간다)
+    if (const Json& ml = mesh["materials"]; ml.is_arr() && ml.size()) {
+      bool glass = true;
+      for (size_t i = 0; i < ml.size() && glass; ++i) {
+        const editor::Material* m = ml[i].is_str() && !ml[i].as_str().empty() ? editor::material_store().resolve(ml[i].as_str()) : nullptr;
+        glass = m && m->transmission > 0.5f;
+      }
+      if (glass) continue;
+    }
     const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
     // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
     int level = 0;
@@ -432,6 +443,10 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         }
         t.albedo = gfx::rt_pack_color(c[0], c[1], c[2]);
         t.material = m ? gfx::rt_pack_material(m->roughness, m->metallic) : gfx::rt_pack_material(rough, metal);
+        if (m && m->transmission > 0) {
+          t.transmission = m->transmission;
+          t.ior = m->thin ? 0.0f : m->ior;
+        }
         if (m && m->emissive_strength > 0)
           t.emission = gfx::rt_pack_emission(m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
                                              m->emissive[2] * m->emissive_strength);
@@ -467,6 +482,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     uint32_t first = 0, count = 0;  // 인덱스 범위 (count 0이면 정점 전체)
     gpu::TextureHandle base, normal;
     const Decal* decal = nullptr;  // 데칼이면 그 조각 (모양 대신)
+    bool glass = false;
+    float dist = 0;  // 유리를 먼 것부터 그리는 차례
   };
   std::vector<Item> items;
   lod_draws_.fill(0);
@@ -587,6 +604,13 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       mu.tint = {m->base_color[0], m->base_color[1], m->base_color[2], 0.6f};
       mu.params.y = 1.0f;  // 재질 색이 메시에 구운 색을 대신한다
       mu.material = {m->roughness, m->metallic, 0.5f, 0};
+      if (m->transmission > 0) {
+        it.glass = true;
+        mu.material.z = (m->ior - 1.0f) / (m->ior + 1.0f) / 0.4f;  // f0 = 0.16·반사율²
+        mu.params.z = pbr ? m->transmission : 1.0f - 0.8f * m->transmission;  // 빛 없는 보기는 데칼처럼 덮는 정도
+        const DVec3 c = options.origin + w.t + w.l * s->center - camera.eye;
+        it.dist = float(xf::length(c));
+      }
       mu.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
                      m->emissive[2] * m->emissive_strength, base.mesh.emissive.w};  // w: 바람에 흔들림은 노드 값
       if (pbr) {
@@ -646,6 +670,9 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       ++decal_draws_;
       decal_triangles_ += d.count / 3;
     }
+  // 유리: 불투명·데칼 뒤에 먼 것부터
+  if (const auto g = std::stable_partition(items.begin(), items.end(), [](const Item& i) { return !i.glass; }); g != items.end())
+    std::stable_sort(g, items.end(), [](const Item& a, const Item& b) { return a.dist > b.dist; });
   if (items.empty()) return draws;
   if (items.size() > capacity_) {
     if (uniforms_.id) device.destroy_buffer(uniforms_);
@@ -663,8 +690,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     const Item& it = items[i];
     std::memcpy(staging_.data() + i * gpu::kUniformAlign, &it.u, pbr ? sizeof(NodeUniforms) : sizeof(scene::MeshUniforms));
     gpu::Draw d;
-    d.pipeline = !it.decal ? pipeline
-                 : pbr     ? decal_pbr_
+    d.pipeline = !it.decal && !it.glass ? pipeline
+                 : pbr     ? (it.glass ? glass_pbr_ : decal_pbr_)
                  : options.target == scene::DrawTarget::HdrClassic ? decal_classic_
                                                                    : decal_ldr_;
     if (pbr) {

@@ -1827,12 +1827,15 @@ MCP 도구 `material_create` · 기록 안 남김
 | `emissive` | number[] |  | 빛 색, 3개 |
 | `emissive_strength` | number |  | 빛 세기, 0~100000 |
 | `from` | string |  | 복사할 재질 |
+| `ior` | number |  | 굴절률 (유리 1.5, 물 1.33), 1~2.5 |
 | `metallic` | number |  | 금속도, 0~1 |
 | `name` | string |  | 이름 |
 | `node` | integer |  | 값을 가져올 노드, 1~ |
 | `normal_map` | string |  | 법선 그림 파일 |
 | `normal_strength` | number |  | 법선 세기, 0~4 |
 | `roughness` | number |  | 거칠기, 0~1 |
+| `thin` | boolean |  | 얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절) |
+| `transmission` | number |  | 빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함), 0~1 |
 | `uv_scale` | number[] |  | 되풀이 (가로·세로), 2개 |
 
 ### `material.drop` — 재질 끌어 놓기
@@ -1868,6 +1871,7 @@ MCP 도구 `material_get` · 읽기만
 | `emissive` | number[] | 스스로 내는 빛 |
 | `emissive_strength` | number | 내는 빛 세기 |
 | `id` | string | 재질 id |
+| `ior` | number | 굴절률 |
 | `metallic` | number | 금속도 |
 | `name` | string | 이름 |
 | `nodes` | integer | 쓰는 노드 수 |
@@ -1876,6 +1880,8 @@ MCP 도구 `material_get` · 읽기만
 | `normal_strength` | number | 법선 세기 |
 | `path` | string | 파일 |
 | `roughness` | number | 거칠기 |
+| `thin` | boolean | 얇은 유리 |
+| `transmission` | number | 빛 투과 |
 | `uv_scale` | number[] | 그림 반복 |
 | `version` | integer | 형식 버전 |
 
@@ -1916,11 +1922,14 @@ MCP 도구 `material_set`
 | `emissive` | number[] |  | 빛 색, 3개 |
 | `emissive_strength` | number |  | 빛 세기, 0~100000 |
 | `id` | string | 예 | 재질 |
+| `ior` | number |  | 굴절률 (유리 1.5, 물 1.33), 1~2.5 |
 | `metallic` | number |  | 금속도, 0~1 |
 | `name` | string |  | 이름 |
 | `normal_map` | string |  | 법선 그림 파일 |
 | `normal_strength` | number |  | 법선 세기, 0~4 |
 | `roughness` | number |  | 거칠기, 0~1 |
+| `thin` | boolean |  | 얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절) |
+| `transmission` | number |  | 빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함), 0~1 |
 | `uv_scale` | number[] |  | 되풀이 (가로·세로), 2개 |
 
 ### `material.slots` — 재질 슬롯

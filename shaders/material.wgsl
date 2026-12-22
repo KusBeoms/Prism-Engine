@@ -8,7 +8,7 @@
 //       binding(6) 해 그림자 아틀라스, binding(8) 프레임 유니폼(광원 블록) — pbr.wgsl의 binding(4)·(8)과 같은 내용.
 //       binding(12) 앞 프레임 HDR 장면(화면 반사), binding(13) 평면 반사 그림 — pbr.wgsl의 binding(6)·(7)과 같은 내용.
 // 탄젠트는 정점에 없다: 화면 미분(dpdx·dpdy)으로 위치와 UV에서 그 자리 틀을 세운다(cotangent frame).
-// 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m). fs_decal은 알파에 덮는 정도를 낸다(데칼).
+// 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m). fs_decal·fs_glass는 알파에 덮는 정도를 낸다(데칼, 유리).
 
 struct Uniforms {
   view_proj: mat4x4<f32>,
@@ -158,6 +158,9 @@ fn sh_irradiance(n: vec3<f32>) -> vec3<f32> {
     + sh(8) * (0.546274 * (n.x * n.x - n.y * n.y));
 }
 
+// 유리(fs_glass)가 빛을 보내는 몫: 그만큼 확산이 준다
+var<private> glass_pass: f32 = 0.0;
+
 fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: vec3<f32>, dp2: vec3<f32>,
          duv1: vec2<f32>, duv2: vec2<f32>) -> vec4<f32> {
   var n = normalize(in.normal);
@@ -193,7 +196,7 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
   let roughness = clamp(ws.rough, MIN_ROUGHNESS, 1.0);
   let a = roughness * roughness;
   let reflectance = u.material.z;
-  let diffuse_color = base * (1.0 - metallic);
+  let diffuse_color = base * (1.0 - metallic) * (1.0 - glass_pass);
   let f0 = mix(vec3<f32>(0.16 * reflectance * reflectance), base, metallic);
   let NoV = max(dot(n, v), 1e-4);
   let half_texel = 0.5 / 32.0;
@@ -683,6 +686,26 @@ fn fs_decal(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
   return vec4<f32>(c.rgb, a);
 }
 
+// 유리: 반사는 불투명과 같은 식으로 더하고, 뒤 그림은 비친 만큼(params.z 투과 × 프레넬 나머지 × 바탕색 밝기) 남긴다.
+// 섞기 Over라 색은 알파로 나눠 낸다. 뒤 그림을 꺾지는 않는다 (굴절은 경로 추적에서만).
+@fragment
+fn fs_glass(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let base_tex = textureSample(base_map, lin, in.uv);
+  let nrm_tex = textureSample(normal_map, lin, in.uv);
+  glass_pass = clamp(u.params.z, 0.0, 1.0);
+  let c = shade(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv));
+  if (clipped(in.rel)) { discard; }
+  let tex = select(vec3<f32>(1.0), srgb_to_linear(base_tex.rgb), u.maps.x > 0.5);
+  let nov = abs(dot(normalize(in.normal), normalize(in.rel)));
+  let f0 = 0.16 * u.material.z * u.material.z;
+  let f = f0 + (1.0 - f0) * pow(1.0 - nov, 5.0);
+  let tint = dot(in.color * tex, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let keep = glass_pass * (1.0 - 2.0 * f / (1.0 + f)) * tint * (1.0 - 0.5 * u.material.x);
+  let a = max(1.0 - keep, 0.02);
+  if (u32(u.params.x + 0.5) != 0u) { return vec4<f32>(c.rgb, a); }  // 빛 없이·선·법선 보기
+  return vec4<f32>(c.rgb / a, a);
+}
+
 // 방향 광원 그림자: 레이트레이싱을 켜면 광선으로, 아니면 그림자 단계 지도로
 fn dir_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
   if ((u32(frame.rt0.x + 0.5) & 1u) != 0u) { return rt_sun_visible(p, n, l, 0.0, vec2<f32>(0.0)); }
@@ -832,7 +855,8 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
 // 광선이 오려 내기 재질(잎)의 빈 곳을 지나가는지: 이 셰이더엔 광선 그림 아틀라스가 없어 늘 닿음으로 본다
 // (물 면만은 보려는 광선이 아니면 지나간다)
 fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
-  return rt_see_water || (bitcast<u32>(rt_tris[ti * 4u + 3u].w) & RT_WATER_BIT) == 0u;
+  let word = bitcast<u32>(rt_tris[ti * 4u + 3u].w);
+  return (rt_see_water || (word & RT_WATER_BIT) == 0u) && (rt_see_glass || (word & RT_GLASS_BIT) == 0u);
 }
 
 // ── rt begin: 레이트레이싱 (C6). pbr.wgsl·material.wgsl·raytrace.wgsl에 똑같이 들어 있다 (시험이 같은지 본다) ──
@@ -845,6 +869,9 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
 // 물 면을 볼지: 보통 광선(그림자·가림·GI)은 물을 지나가고, 반사와 경로 추적 광선만 켜고 쏜다 (rt_alpha_ok가 본다)
 var<private> rt_see_water: bool = false;
 const RT_WATER_BIT: u32 = 0x1000000u;
+// 유리도 보통 광선은 지나간다 (창 안으로 해와 하늘빛이 든다). 경로 추적의 보는 광선만 켜고 쏜다
+var<private> rt_see_glass: bool = false;
+const RT_GLASS_BIT: u32 = 0x2000000u;
 
 struct RtHit {
   hit: bool,
@@ -859,6 +886,8 @@ struct RtHit {
   slope: f32,         // 물 면: 물결 기울기 (0..1)
   front: bool,        // 앞면(물은 위쪽)에 닿았다
   emit: vec3<f32>,    // 스스로 내는 빛 (선형, 물 면은 0)
+  glass: f32,         // 유리가 빛을 보내는 몫 (0 불투명)
+  ior: f32,           // 유리 굴절률 (0이면 얇은 판)
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -892,6 +921,8 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.slope = 0.0;
   h.front = true;
   h.emit = vec3<f32>(0.0);
+  h.glass = 0.0;
+  h.ior = 0.0;
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -1003,6 +1034,10 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     } else {
       let em = bitcast<u32>(e2.w);  // 8비트 셋 + 함께 쓰는 지수 (gfx::rt_pack_emission)
       if (em != 0u) { h.emit = vec3<f32>(vec3<u32>(em, em >> 8u, em >> 16u) & vec3<u32>(255u)) / 255.0 * exp2(f32(em >> 24u) - 64.0); }
+      if ((bitcast<u32>(tx.w) & RT_GLASS_BIT) != 0u) {
+        h.glass = m.z;
+        h.ior = select(0.0, 1.0 + (m.w * 255.0 - 1.0) / 254.0 * 1.5, m.w > 0.0);
+      }
     }
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);

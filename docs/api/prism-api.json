@@ -7655,6 +7655,12 @@
             "type": "string",
             "x-asset": "material"
           },
+          "ior": {
+            "maximum": 2.5,
+            "minimum": 1,
+            "title": "굴절률 (유리 1.5, 물 1.33)",
+            "type": "number"
+          },
           "metallic": {
             "maximum": 1,
             "minimum": 0,
@@ -7688,6 +7694,16 @@
             "maximum": 1,
             "minimum": 0,
             "title": "거칠기",
+            "type": "number"
+          },
+          "thin": {
+            "title": "얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절)",
+            "type": "boolean"
+          },
+          "transmission": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함)",
             "type": "number"
           },
           "uv_scale": {
@@ -7829,6 +7845,10 @@
               "title": "재질 id",
               "type": "string"
             },
+            "ior": {
+              "title": "굴절률",
+              "type": "number"
+            },
             "metallic": {
               "title": "금속도",
               "type": "number"
@@ -7859,6 +7879,14 @@
             },
             "roughness": {
               "title": "거칠기",
+              "type": "number"
+            },
+            "thin": {
+              "title": "얇은 유리",
+              "type": "boolean"
+            },
+            "transmission": {
+              "title": "빛 투과",
               "type": "number"
             },
             "uv_scale": {
@@ -8137,6 +8165,12 @@
             "type": "string",
             "x-asset": "material"
           },
+          "ior": {
+            "maximum": 2.5,
+            "minimum": 1,
+            "title": "굴절률 (유리 1.5, 물 1.33)",
+            "type": "number"
+          },
           "metallic": {
             "maximum": 1,
             "minimum": 0,
@@ -8165,6 +8199,16 @@
             "maximum": 1,
             "minimum": 0,
             "title": "거칠기",
+            "type": "number"
+          },
+          "thin": {
+            "title": "얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절)",
+            "type": "boolean"
+          },
+          "transmission": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함)",
             "type": "number"
           },
           "uv_scale": {
