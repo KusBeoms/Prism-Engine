@@ -104,3 +104,22 @@ describe('MCP 사람 확인 칸과 오른쪽 클릭 메뉴', () => {
     expect(document.querySelector('.pr-context-menu')).toBeNull();
   });
 });
+
+import {enumLabels, shortTitle, sliderStep} from '../src/app/panels/controls.js';
+import {clockText} from '../src/app/panels/environment.js';
+
+describe('값 칸과 환경 패널', () => {
+  it('이름과 고를 것을 스키마 제목에서', () => {
+    expect(shortTitle('구름 덮임 (0 맑음, 1 흐림)')).toBe('구름 덮임');
+    expect(shortTitle('기온(°C)')).toBe('기온(°C)');
+    expect(enumLabels({enum: ['rain', 'sleet', 'snow'], title: '내리는 것 (비, 진눈깨비, 눈)'})).toEqual(['비', '진눈깨비', '눈']);
+    expect(enumLabels({enum: ['a', 'b'], title: '방식 (설명)'})).toEqual(['a', 'b']);
+  });
+  it('막대 단위와 시각 글', () => {
+    expect(sliderStep(0, 1)).toBe(0.005);
+    expect(sliderStep(-90, 90)).toBe(0.5);
+    expect(sliderStep(1, 8, true)).toBe(1);
+    expect(clockText(13.5)).toBe('13:30');
+    expect(clockText(24)).toBe('23:59');
+  });
+});

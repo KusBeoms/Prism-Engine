@@ -102,7 +102,8 @@ export async function stubDialogs(app: Session, open: string | null, save: strin
 export async function shot(page: Page, name: string) {
   if (!shotDir) return;
   mkdirSync(shotDir, {recursive: true});
-  await page.screenshot({path: path.join(shotDir, name)});
+  // CI의 소프트웨어 GPU에서는 한 장에 30초를 넘기도 한다
+  await page.screenshot({path: path.join(shotDir, name), timeout: 90_000});
 }
 
 /** 메뉴 항목 고르기. macOS Electron은 시스템 메뉴바, 그 밖은 창 위 띠의 HTML 메뉴. item은 항목 이름의 일부(앞의 것부터) */

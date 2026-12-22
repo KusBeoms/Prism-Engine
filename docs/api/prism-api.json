@@ -20687,6 +20687,10 @@
                     },
                     "title": "날씨 값",
                     "type": "object"
+                  },
+                  "title": {
+                    "title": "제목",
+                    "type": "string"
                   }
                 },
                 "type": "object"

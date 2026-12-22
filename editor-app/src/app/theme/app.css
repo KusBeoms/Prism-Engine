@@ -270,6 +270,32 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-seg > .pr-ibtn.pr-narrow { width: 16px; }
 .pr-view .pr-view-message[hidden] { display: none; }
 
+/* 값 칸 묶음과 환경 패널 */
+.pr-fold { border-bottom: 1px solid var(--pr-line); }
+.pr-fold[open] { padding-bottom: var(--pr-sp-3); }
+.pr-fold > summary { justify-content: flex-start; gap: var(--pr-sp-3); cursor: pointer; list-style: none; }
+.pr-fold > summary::before { content: ""; width: 5px; height: 5px; border: solid var(--pr-fg-3); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.pr-fold[open] > summary::before { transform: rotate(45deg); }
+.pr-fold > summary::-webkit-details-marker { display: none; }
+.pr-controls .pr-field-row[hidden] { display: none; }
+.pr-controls .pr-field-row > .pr-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-controls .pr-field-row.locked { opacity: .45; }
+.pr-slider { display: grid; grid-template-columns: 1fr 72px; gap: var(--pr-sp-4); align-items: center; min-width: 0; }
+.pr-slider input { min-width: 0; width: 100%; }
+.pr-slider input::-webkit-inner-spin-button { display: none; }
+.pr-env-line input[type="date"] { color-scheme: dark; }
+.pr-env-head { display: flex; align-items: baseline; gap: var(--pr-sp-4); padding: var(--pr-sp-3) var(--pr-sp-4) 0; }
+.pr-env-clock { font-size: var(--pr-fs-md); font-weight: var(--pr-fw-strong); font-variant-numeric: tabular-nums; }
+.pr-env-sky, .pr-env-change { color: var(--pr-fg-2); }
+.pr-env-bar { padding: var(--pr-sp-2) var(--pr-sp-4); }
+.pr-env-time { width: 100%; display: block; }
+.pr-env-line { display: grid; grid-template-columns: auto 1fr 1fr; gap: var(--pr-sp-3); padding: var(--pr-sp-2) var(--pr-sp-4) var(--pr-sp-3); }
+.pr-env-line > * { min-width: 0; }
+.pr-env-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--pr-sp-2); padding: var(--pr-sp-3) var(--pr-sp-4); }
+.pr-env-presets > button { justify-content: center; }
+.pr-env-presets > button[aria-pressed="true"], .pr-env-run[aria-pressed="true"] { background: var(--pr-accent-soft); color: var(--pr-fg); box-shadow: inset 0 0 0 1px var(--pr-accent-line); }
+.pr-env-seconds { display: grid; grid-template-columns: 64px 1fr; gap: var(--pr-sp-4); align-items: center; }
+
 /* AI(MCP)가 한 일: ImGui 에디터의 보라색과 같다 */
 .pr-row.ai { color: #b88cff; }
 .pr-row.ai.undone { color: #b88cff80; }

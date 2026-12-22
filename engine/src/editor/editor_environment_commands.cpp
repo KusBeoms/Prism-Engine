@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "editor_impl.hpp"
 #include "prism/editor/weather_zones.hpp"
@@ -257,6 +258,16 @@ Json wind_result(Editor& E) {
     return a;
   }());
   return r;
+}
+
+// 사람에게 보일 미리 설정 이름 (에디터 단추, MCP 결과)
+const char* preset_title(std::string_view name) {
+  static constexpr std::pair<std::string_view, const char*> kTitles[] = {
+      {"clear", "맑음"}, {"partly_cloudy", "구름 조금"}, {"overcast", "흐림"}, {"fog", "안개"}, {"drizzle", "이슬비"}, {"rain", "비"},
+      {"shower", "소나기"}, {"thunderstorm", "뇌우"}, {"snow", "눈"}, {"blizzard", "눈보라"}, {"sandstorm", "모래바람"}};
+  for (const auto& [n, title] : kTitles)
+    if (n == name) return title;
+  return "";
 }
 
 constexpr const char* kUndo = R"("x-undo":{"read":"environment.get","write":"environment.put"})";
@@ -534,7 +545,7 @@ void Editor::Impl::register_environment_commands() {
 
   def("weather.presets", "날씨 미리 설정 목록과 각 값",
       (std::string(R"J({"type":"object","title":"날씨 미리 설정 목록","x-readonly":true,"x-group":"weather","additionalProperties":false,"properties":{},
-          "x-result":{"type":"object","required":["presets"],"properties":{"presets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"state":)J") +
+          "x-result":{"type":"object","required":["presets"],"properties":{"presets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"title":{"type":"string"},"state":)J") +
        kStateResult + "}}}}}}")
           .c_str(),
       [](const Json&) {
@@ -544,6 +555,7 @@ void Editor::Impl::register_environment_commands() {
           gfx::weather_preset(n, w);
           Json p = Json::object();
           p.set("name", std::string(n));
+          p.set("title", preset_title(n));
           p.set("state", state_json(w));
           list.push(std::move(p));
         }
