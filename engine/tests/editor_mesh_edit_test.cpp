@@ -156,6 +156,26 @@ TEST_CASE("메시 합치기: 재질 슬롯 유지, 옮긴 뒤 풀면 조각도 �
   CHECK(!f.last_error.empty());
 }
 
+TEST_CASE("메시 합치기: 슬롯마다 붙은 재질 에셋이 남는다") {
+  Fx f;
+  auto box = [&f](int x, const char* mat) {
+    return f.make(R"({"shape":"box","position":[)" + std::to_string(x) + R"(,0,0],"components":{"mesh":{"materials":[")" + mat + R"("]}}})");
+  };
+  const NodeId a = box(0, "brick"), b = box(2, "glass"), c = box(4, "brick"), d = box(6, "");
+  Json plan = f.run("mesh.batch", R"({"dry_run":true})");  // 재질 에셋이 다르면 따로 묶는다
+  CHECK(f.last_error.empty() && plan["groups"].size() == 1 && plan["groups"][0]["nodes"].as_num() == 2);
+  Json r = f.run("mesh.merge", "{\"ids\":" + ids({a, b, c, d}) + "}");
+  CHECK(f.last_error.empty());
+  const NodeId m = NodeId(r["id"].as_num());
+  const Json mats = f.ed.scene().get(m)->components["mesh"]["materials"];
+  CHECK(mats.size() == 2 && mats[0].as_str() == "brick" && mats[1].as_str() == "glass");
+  const prism::editor::MeshData data = prism::editor::mesh_store().get(f.ed.scene().get(m)->components["mesh"].str("asset"))->data;
+  CHECK(data.materials.size() == 3);
+  CHECK(data.material_of(0) == 0 && data.material_of(12) == 1 && data.material_of(24) == 0 && data.material_of(36) == 2);
+  f.run("mesh.unmerge");
+  CHECK(f.last_error.empty() && f.run("mesh.batch", R"({"dry_run":true})")["groups"][0]["nodes"].as_num() == 2);
+}
+
 TEST_CASE("셀·재질로 묶기: 그리기 횟수가 줄고, 풀면 돌아온다") {
   Fx f;
   for (int i = 0; i < 4; ++i)

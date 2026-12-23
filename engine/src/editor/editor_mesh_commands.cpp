@@ -63,6 +63,14 @@ std::string color_key(const MeshMaterial& m) {
   return std::string(buf) + "|" + m.texture;
 }
 
+// 노드의 슬롯마다 붙은 재질 에셋 id (없는 칸은 빈 글)
+std::vector<std::string> slot_materials(const Node& n) {
+  std::vector<std::string> out;
+  if (const Json& list = n.components["mesh"]["materials"]; list.is_arr())
+    for (const Json& j : list.arr()) out.push_back(j.is_str() ? j.as_str() : std::string());
+  return out;
+}
+
 }  // namespace
 
 bool Editor::Impl::edit_mesh(const Node& node, MeshData* out) const { return node_edit_mesh(node, out); }
@@ -105,6 +113,7 @@ NodeId Editor::Impl::merge_nodes(const std::vector<NodeId>& tops, const std::str
   MeshAsset merged;
   merged.name = name;
   Json parts = Json::array();
+  std::vector<std::string> tags;  // 합친 메시의 슬롯마다 붙을 재질 에셋
   for (NodeId id : meshes) {
     const Node* n = sc.get(id);
     MeshData d;
@@ -113,7 +122,8 @@ NodeId Editor::Impl::merge_nodes(const std::vector<NodeId>& tops, const std::str
       return 0;
     }
     const xf::Affine rel = inv_new * node_world(sc, id);
-    const auto [first, count] = merged.data.append(d, rel);
+    const std::vector<std::string> own = slot_materials(*n);
+    const auto [first, count] = merged.data.append(d, rel, &own, &tags);
     Json p = Json::object();
     p.set("name", n->name);
     p.set("components", n->components);
@@ -122,6 +132,11 @@ NodeId Editor::Impl::merge_nodes(const std::vector<NodeId>& tops, const std::str
     p.set("first", double(first));
     p.set("count", double(count));
     parts.push(std::move(p));
+  }
+  while (!tags.empty() && tags.back().empty()) tags.pop_back();
+  if (tags.size() > 256) {  // mesh.materials의 maxItems
+    *error = "재질이 256가지를 넘어 합칠 수 없음 (" + std::to_string(tags.size()) + "가지). 나누어 합치면 됨";
+    return 0;
   }
   merged.parts = std::move(parts);
   const std::string asset = add_asset(std::move(merged));
@@ -132,7 +147,13 @@ NodeId Editor::Impl::merge_nodes(const std::vector<NodeId>& tops, const std::str
   Json tr = schema_defaults(ed.component_types_.at("transform").schema);
   set_trs(tr, xf::decompose(xf::inverse(pw) * w_new));
   comps.set("transform", std::move(tr));
-  comps.set("mesh", mesh_component(nullptr, asset));
+  Json mesh = mesh_component(nullptr, asset);
+  if (!tags.empty()) {
+    Json list = Json::array();
+    for (std::string& t : tags) list.push(std::move(t));
+    mesh.set("materials", std::move(list));
+  }
+  comps.set("mesh", std::move(mesh));
   const NodeId id = sc.create(name, parent, std::move(comps), index);
   if (!id) *error = "합친 노드를 만들지 못함";
   return id;
@@ -423,7 +444,8 @@ void Editor::Impl::register_mesh_commands() {
           if (d.materials.size() != 1) continue;  // 여러 재질은 이미 슬롯으로 한 번에 그린다
           const std::string cell = node_cell(sc, id, E.world_origin).str();
           if (scope == "cell" && cell != only_cell) continue;
-          const std::string key = cell + "#" + color_key(d.materials[0]);
+          const std::vector<std::string> own = slot_materials(node);
+          const std::string key = cell + "#" + color_key(d.materials[0]) + "#" + (own.empty() ? std::string() : own[0]);
           groups[key].push_back(id);
           if (!group_name.count(key)) group_name[key] = "묶음 " + cell + " " + d.materials[0].name;
         }
