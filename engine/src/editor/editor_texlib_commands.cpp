@@ -70,6 +70,8 @@ struct Editor::Impl::Texlib {
   std::map<std::string, size_t, std::less<>> by_id;
   bool previews_missing = false;  // 데이터셋에 previews/가 없음 → 바탕색 그림으로 미리보기
   uint64_t index_ticket = 0;
+  std::map<std::string, uint64_t, std::less<>> sizes;  // 경로 → 바이트 수 (manifest.json)
+  uint64_t sizes_ticket = 0;
   // 미리보기: id → 받는 중 표 (0이면 끝)
   std::map<std::string, uint64_t, std::less<>> preview_tickets;
   std::map<std::string, std::string, std::less<>> preview_errors;
@@ -139,6 +141,7 @@ static Json texlib_build(Editor::Impl& I, const std::string& id, std::string* wh
     if (!material_store().save(*put, lib, &error)) I.ed.notify("warn", "재질을 저장하지 못함: " + error, "texlib");
   }
   T.made[id] = put->id;
+  I.ed.touch_assets();
   // 다음 실행에서도 같은 재질을 쓰도록 캐시에 적어 둔다
   {
     std::error_code ec;
@@ -174,6 +177,17 @@ void Editor::texlib_tick() {
       for (size_t i = 0; i < T.entries.size(); ++i) T.by_id[T.entries[i].id] = i;
       T.state = T.entries.empty() ? Impl::Texlib::State::Error : Impl::Texlib::State::Ready;
       if (T.entries.empty()) T.error = "목록에 쓸 수 있는 재질이 없음";
+      else T.sizes_ticket = T.dl.start(T.base + "manifest.json", s8(u8(texlib_cache(I)) / "manifest.json"));
+      continue;
+    }
+    // 파일 크기 표: 없어도 받기는 된다 (크기만 모른다)
+    if (d.ticket == T.sizes_ticket) {
+      T.sizes_ticket = 0;
+      if (!d.ok) continue;
+      std::ifstream in(u8(d.dest), std::ios::binary);
+      std::stringstream ss;
+      ss << in.rdbuf();
+      T.sizes = texlib_parse_sizes(ss.str());
       continue;
     }
     // 미리보기
@@ -257,6 +271,24 @@ void Editor::Impl::register_texlib_commands() {
     }
     return {};
   };
+  // 재질을 받을 때 쓰는 파일들
+  auto files_of = [](const TexlibEntry& e) {
+    std::vector<const std::string*> out;
+    for (const std::string* rel : {&e.base, &e.normal, e.arm.empty() ? &e.roughness : &e.arm})
+      if (!rel->empty()) out.push_back(rel);
+    return out;
+  };
+  // 아직 안 받은 파일의 크기 합. 하나라도 모르면 -1
+  auto bytes_left = [&T, cached, files_of](const TexlibEntry& e) -> double {
+    double sum = 0;
+    for (const std::string* rel : files_of(e)) {
+      if (!cached(*rel).empty()) continue;
+      const auto it = T.sizes.find(*rel);
+      if (it == T.sizes.end()) return -1;
+      sum += double(it->second);
+    }
+    return sum;
+  };
   auto state_name = [&T] {
     switch (T.state) {
       case Texlib::State::None: return "none";
@@ -307,6 +339,9 @@ void Editor::Impl::register_texlib_commands() {
         T.state = Texlib::State::None;
         T.entries.clear();
         T.by_id.clear();
+        T.error.clear();
+        T.sizes.clear();
+        T.index_ticket = T.sizes_ticket = 0;
         T.previews_missing = false;
         T.preview_tickets.clear();
         T.preview_errors.clear();
@@ -318,13 +353,14 @@ void Editor::Impl::register_texlib_commands() {
 
   def("texlib.catalog",
       "재질 목록 (찾기·분류·쪽). 처음 부르면 목록을 받기 시작하고 state가 loading이다. 항목마다 id, 이름, 분류, 태그, 출처 페이지, "
-      "받아 둔 미리보기 경로(preview), 원본을 받았는지(cached), 만든 재질 id(material)",
+      "받아 둔 미리보기 경로(preview), 원본을 받았는지(cached), 앞으로 받을 바이트 수(bytes, 크기를 모르면 없음), 만든 재질 id(material). "
+      "sizes_pending이 참이면 크기 표를 받는 중이라 조금 뒤 다시 부르면 bytes가 생긴다",
       R"J({"type":"object","title":"재질 라이브러리 목록","x-history":false,"x-group":"texlib","additionalProperties":false,"properties":{
           "query":{"type":"string","maxLength":120,"title":"찾기 (이름·태그·분류)"},
           "category":{"type":"string","maxLength":120,"title":"분류 (앞부분이 같으면 포함)"},
           "offset":{"type":"integer","minimum":0,"title":"건너뛸 수"},
           "limit":{"type":"integer","minimum":1,"maximum":500,"title":"최대 수 (기본 60)"}}})J",
-      [&E, &T, load_catalog, preview_of, made_of, cached, state_name](const Json& a) -> Out {
+      [&E, &T, load_catalog, preview_of, made_of, cached, files_of, bytes_left, state_name](const Json& a) -> Out {
         E.texlib_tick();
         load_catalog();
         Json r = Json::object();
@@ -354,6 +390,7 @@ void Editor::Impl::register_texlib_commands() {
         }
         r.set("categories", std::move(categories));
         r.set("total", double(hits.size()));
+        r.set("sizes_pending", T.sizes_ticket != 0);
         const size_t off = size_t(a.num("offset", 0)), lim = size_t(a.num("limit", 60));
         Json items = Json::array();
         for (size_t i = off; i < hits.size() && i < off + lim; ++i) {
@@ -367,7 +404,10 @@ void Editor::Impl::register_texlib_commands() {
           x.set("tags", std::move(tags));
           x.set("source", e.source);
           x.set("preview", preview_of(e));
-          x.set("cached", !cached(e.base).empty() && (e.normal.empty() || !cached(e.normal).empty()));
+          bool have = true;
+          for (const std::string* rel : files_of(e)) have = have && !cached(*rel).empty();
+          x.set("cached", have);
+          if (const double b = bytes_left(e); b >= 0) x.set("bytes", b);
           x.set("material", made_of(e.id));
           x.set("fetching", T.fetches.count(e.id) > 0);
           items.push(std::move(x));
@@ -378,13 +418,17 @@ void Editor::Impl::register_texlib_commands() {
       kPlugin);
 
   def("texlib.preview",
-      "재질 미리보기 그림을 받는다 (데이터셋의 previews/<id>.jpg, 없으면 바탕색 그림). 이미 받은 것의 경로를 ready에 준다",
+      "재질 미리보기 그림을 받는다 (데이터셋의 previews/<id>.jpg, 없으면 바탕색 그림). 이미 받은 것의 경로를 ready에 준다. "
+      "data가 참이면 경로 대신 화면에 바로 쓰는 그림 데이터 주소를 준다. 받지 못한 것은 failed에 넣고, 나머지는 조금 뒤 같은 id로 다시 부른다",
       R"J({"type":"object","title":"재질 미리보기 받기","x-history":false,"x-group":"texlib","additionalProperties":false,"required":["ids"],
-          "properties":{"ids":{"type":"array","maxItems":200,"items":{"type":"string","maxLength":120},"title":"재질 id들"}}})J",
+          "properties":{"ids":{"type":"array","maxItems":200,"items":{"type":"string","maxLength":120},"title":"재질 id들"},
+                        "data":{"type":"boolean","default":false,"title":"그림 데이터 주소로 받기"}}})J",
       [this, &E, &T, preview_of](const Json& a) -> Out {
         E.texlib_tick();
         if (T.state != Texlib::State::Ready) return err("목록이 아직 없음 (texlib.catalog를 먼저)");
-        Json ready = Json::object();
+        const bool data = a.flag("data", false);
+        previews.begin();
+        Json ready = Json::object(), failed = Json::array();
         int queued = 0;
         for (const Json& j : a["ids"].arr()) {
           if (!j.is_str()) continue;
@@ -392,10 +436,23 @@ void Editor::Impl::register_texlib_commands() {
           if (e == T.by_id.end()) continue;
           const TexlibEntry& en = T.entries[e->second];
           if (std::string p = preview_of(en); !p.empty()) {
-            ready.set(en.id, p);
+            if (!data) {
+              ready.set(en.id, p);
+              continue;
+            }
+            ImagePreviewer::Want want;
+            want.path = p;
+            std::string url;
+            const auto s = previews.get(want, &url);
+            if (s == ImagePreviewer::State::Ready) ready.set(en.id, url);
+            if (s == ImagePreviewer::State::Failed) failed.push(en.id);
             continue;
           }
-          if (T.preview_tickets.count(en.id) || T.preview_errors.count(en.id)) continue;
+          if (T.preview_errors.count(en.id)) {
+            failed.push(en.id);
+            continue;
+          }
+          if (T.preview_tickets.count(en.id)) continue;
           const fs::path cache = u8(texlib_cache(*this));
           T.preview_tickets[en.id] = T.previews_missing
                                          ? T.dl.start(T.base + en.base, s8(cache / u8(en.base)))
@@ -404,6 +461,7 @@ void Editor::Impl::register_texlib_commands() {
         }
         Json r = Json::object();
         r.set("ready", std::move(ready));
+        r.set("failed", std::move(failed));
         r.set("queued", double(queued));
         return ok(std::move(r));
       },
@@ -414,7 +472,7 @@ void Editor::Impl::register_texlib_commands() {
       "아니면 state downloading: 다 받으면 재질이 생기고 알림이 뜬다 (texlib.status의 recent나 texlib.catalog의 material로 확인)",
       R"J({"type":"object","title":"재질 받기","x-history":false,"x-group":"texlib","additionalProperties":false,"required":["id"],
           "properties":{"id":{"type":"string","minLength":1,"maxLength":120,"title":"재질 id"}}})J",
-      [this, &E, &T, cached](const Json& a) -> Out {
+      [this, &E, &T, cached, files_of](const Json& a) -> Out {
         E.texlib_tick();
         if (T.state != Texlib::State::Ready) return err("목록이 아직 없음 (texlib.catalog를 먼저)");
         const std::string id = a.str("id");
@@ -429,8 +487,8 @@ void Editor::Impl::register_texlib_commands() {
         }
         Texlib::Fetch f;
         const fs::path cache = u8(texlib_cache(*this));
-        for (const std::string* rel : {&en.base, &en.normal, en.arm.empty() ? &en.roughness : &en.arm})
-          if (!rel->empty() && cached(*rel).empty()) f.tickets.insert(T.dl.start(T.base + *rel, s8(cache / u8(*rel))));
+        for (const std::string* rel : files_of(en))
+          if (cached(*rel).empty()) f.tickets.insert(T.dl.start(T.base + *rel, s8(cache / u8(*rel))));
         if (f.tickets.empty()) {
           std::string why;
           Json b = texlib_build(*this, id, &why);
