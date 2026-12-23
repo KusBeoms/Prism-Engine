@@ -1,6 +1,7 @@
 // C1-8: 프레임 시간 기록과 예산(perf.frames), 화면 통계(perf.stats),
 // 셰이더 고쳐 보기(파일 만들기·컴파일 오류와 줄·앞의 판 유지·바깥 수정 다시 읽기·되돌리기·장치 검사).
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -317,4 +318,11 @@ TEST_CASE("GPU 패스 시간: 이름마다 부드럽게 하고, 플러그인별�
   CHECK(times.begin()->second.calls == 1);
   f.ed.record_gpu({}, false);
   CHECK(f.ed.gpu_passes().empty());
+}
+
+TEST_CASE("GPU 패스 시간: 한 프레임에 여러 번 돈 패스는 더한 뒤 부드럽게 한다") {
+  Fx f("perf_gpu_repeat");
+  for (int i = 0; i < 200; ++i) f.ed.record_gpu({{"prism.shadow/cascade", 1.0}, {"prism.shadow/cascade", 1.0}, {"prism.shadow/cascade", 1.0}}, true);
+  CHECK(f.ed.gpu_passes().size() == 1);
+  CHECK(std::abs(f.ed.gpu_passes()[0].ms - 3.0) < 1e-6);
 }

@@ -131,7 +131,7 @@ void Editor::audio_space_tick(bool force) {
   bool rebuilt = false;
   if (changed && (force || !space_built_ || now - space_built_at_ > 0.5)) {
     std::function<double(double, double)> g;
-    if (ground_height) g = [this](double x, double z) { return ground_height(x, z, 1e9); };
+    if (ground_height) g = [this](double x, double z) { return ground_height ? ground_height(x, z, 1e9) : std::nan(""); };
     space_->rebuild(scene(), cm.ok() ? cm.building_boxes() : std::vector<city::BuildingBox>{}, std::move(g), ground);
     space_built_ = true;
     space_built_at_ = now;

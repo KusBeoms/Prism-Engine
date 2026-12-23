@@ -45,7 +45,7 @@ struct VsIn {
 }
 
 struct VsOut {
-  @builtin(position) position: vec4<f32>,
+  @invariant @builtin(position) position: vec4<f32>,  // fs_depth로 먼저 그린 깊이와 똑같아야 한다
   @location(0) normal: vec3<f32>,
   @location(1) color: vec3<f32>,
   @location(2) bary: vec3<f32>,
@@ -663,6 +663,15 @@ fn sun_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
   return mix(1.0, lit, frame.info.z * fade);
 }
 
+// 깊이만 먼저: 오려 낼 곳만 버린다. 색은 뒤이어 fs_main이 보이는 화소에서만 계산해 덮어쓴다.
+@fragment
+fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
+  let base_tex = textureSample(base_map, lin, in.uv);
+  if (u.maps.w > 0.0 && u.maps.x > 0.5 && base_tex.a < u.maps.w) { discard; }
+  if (clipped(in.rel)) { discard; }
+  return vec4<f32>(0.0);
+}
+
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   // 그림 읽기와 미분은 갈래 앞에서 (늘 같은 흐름)
@@ -946,10 +955,17 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let a = bitcast<u32>(lo.w);
     let cnt = bitcast<u32>(hi.w);
     if (cnt == 0u) {
-      if (sp + 2u <= 24u) {
-        st[sp] = a + 1u;
-        st[sp + 1u] = a;
-        sp = sp + 2u;
+      // 가까운 아이부터: 먼저 닿은 거리가 먼 상자를 통째로 거른다
+      let t0 = rt_box(rt_top[1u + a * 2u], rt_top[2u + a * 2u], o, inv, h.t);
+      let t1 = rt_box(rt_top[3u + a * 2u], rt_top[4u + a * 2u], o, inv, h.t);
+      let near = select(a, a + 1u, t1 < t0);
+      if (max(t0, t1) < h.t && sp < 24u) {
+        st[sp] = a + a + 1u - near;
+        sp = sp + 1u;
+      }
+      if (min(t0, t1) < h.t && sp < 24u) {
+        st[sp] = near;
+        sp = sp + 1u;
       }
       continue;
     }
@@ -975,10 +991,16 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
         let ba = bitcast<u32>(bl.w);
         let bc = bitcast<u32>(bh.w);
         if (bc == 0u) {
-          if (bp + 2u <= 40u) {
-            bs[bp] = ba + 1u;
-            bs[bp + 1u] = ba;
-            bp = bp + 2u;
+          let t0 = rt_box(rt_nodes[ba * 2u], rt_nodes[ba * 2u + 1u], lo3, linv, h.t);
+          let t1 = rt_box(rt_nodes[ba * 2u + 2u], rt_nodes[ba * 2u + 3u], lo3, linv, h.t);
+          let near = select(ba, ba + 1u, t1 < t0);
+          if (max(t0, t1) < h.t && bp < 40u) {
+            bs[bp] = ba + ba + 1u - near;
+            bp = bp + 1u;
+          }
+          if (min(t0, t1) < h.t && bp < 40u) {
+            bs[bp] = near;
+            bp = bp + 1u;
           }
           continue;
         }

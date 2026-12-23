@@ -982,10 +982,17 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     let a = bitcast<u32>(lo.w);
     let cnt = bitcast<u32>(hi.w);
     if (cnt == 0u) {
-      if (sp + 2u <= 24u) {
-        st[sp] = a + 1u;
-        st[sp + 1u] = a;
-        sp = sp + 2u;
+      // 가까운 아이부터: 먼저 닿은 거리가 먼 상자를 통째로 거른다
+      let t0 = rt_box(rt_top[1u + a * 2u], rt_top[2u + a * 2u], o, inv, h.t);
+      let t1 = rt_box(rt_top[3u + a * 2u], rt_top[4u + a * 2u], o, inv, h.t);
+      let near = select(a, a + 1u, t1 < t0);
+      if (max(t0, t1) < h.t && sp < 24u) {
+        st[sp] = a + a + 1u - near;
+        sp = sp + 1u;
+      }
+      if (min(t0, t1) < h.t && sp < 24u) {
+        st[sp] = near;
+        sp = sp + 1u;
       }
       continue;
     }
@@ -1011,10 +1018,16 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
         let ba = bitcast<u32>(bl.w);
         let bc = bitcast<u32>(bh.w);
         if (bc == 0u) {
-          if (bp + 2u <= 40u) {
-            bs[bp] = ba + 1u;
-            bs[bp + 1u] = ba;
-            bp = bp + 2u;
+          let t0 = rt_box(rt_nodes[ba * 2u], rt_nodes[ba * 2u + 1u], lo3, linv, h.t);
+          let t1 = rt_box(rt_nodes[ba * 2u + 2u], rt_nodes[ba * 2u + 3u], lo3, linv, h.t);
+          let near = select(ba, ba + 1u, t1 < t0);
+          if (max(t0, t1) < h.t && bp < 40u) {
+            bs[bp] = ba + ba + 1u - near;
+            bp = bp + 1u;
+          }
+          if (min(t0, t1) < h.t && bp < 40u) {
+            bs[bp] = near;
+            bp = bp + 1u;
           }
           continue;
         }

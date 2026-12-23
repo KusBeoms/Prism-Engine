@@ -507,26 +507,18 @@ void Editor::record_gpu(const std::vector<GpuPass>& passes, bool supported) {
     gpu_passes_.clear();
     return;
   }
-  // 이름이 같으면 부드럽게 (지수 평균), 이번에 없으면 뺀다
+  // 같은 이름이 한 프레임에 여러 번이면 먼저 더하고, 그 합을 지난 값과 섞는다 (지수 평균). 이번에 없으면 뺀다
   std::vector<GpuPass> next;
   next.reserve(passes.size());
+  const auto find = [](auto& list, const std::string& name) {
+    return std::find_if(list.begin(), list.end(), [&](const GpuPass& p) { return p.name == name; });
+  };
   for (const GpuPass& p : passes) {
-    GpuPass q = p;
-    for (const GpuPass& old : gpu_passes_)
-      if (old.name == p.name) {
-        q.ms = old.ms + (p.ms - old.ms) * 0.1;
-        break;
-      }
-    // 같은 이름이 한 프레임에 여러 번이면 더한다
-    bool merged = false;
-    for (GpuPass& n : next)
-      if (n.name == q.name) {
-        n.ms += p.ms;
-        merged = true;
-        break;
-      }
-    if (!merged) next.push_back(q);
+    if (const auto n = find(next, p.name); n != next.end()) n->ms += p.ms;
+    else next.push_back(p);
   }
+  for (GpuPass& n : next)
+    if (const auto old = find(gpu_passes_, n.name); old != gpu_passes_.end()) n.ms = old->ms + (n.ms - old->ms) * 0.1;
   gpu_passes_ = std::move(next);
 }
 

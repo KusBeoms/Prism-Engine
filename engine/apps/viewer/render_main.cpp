@@ -3,15 +3,21 @@
 //   씬을 만들고 사진을 찍는 일을 사람 손 없이 되풀이할 때 쓴다 (예: docs/guide/showcase.md의 실사 장면).
 // 대본: {"width":1280,"height":720,"commands":[{"command":"이름","args":{...}}, {"frames":10}, …]}
 //   {"frames":N}은 에디터 화면을 N 프레임 그린다 (프로브 굽기·셀 올리기처럼 프레임이 돌아야 끝나는 일).
+//   {"measure":N,"label":"이름"}은 N 프레임을 그리며 프레임 시간을 잰다. scene_ms는 3D 뷰, frame_ms는 UI까지 (벽시계, 가운데값·95%).
+//   perf.gpu는 GPU 패스마다의 시간이다. 패스는 한 번에 제출되어 겹쳐 돌 수 있으니, 패스별로 정확히 가르려면
+//   PRISM_GPU_SYNC=1로 돌린다 (프레임 시간은 그만큼 늘어난다).
+//   "full_view":true면 3D 뷰가 화면 전체를 쓴다 (네이티브 엔진 호스트와 같다).
 //   명령 결과는 한 줄에 하나씩 stdout에 JSON으로 찍는다. 명령이 실패하면 바로 멈추고 1로 끝난다.
 //   대본의 상대 경로는 실행한 폴더 기준이다.
 // 종료 코드: 0 다 함, 1 실패, 2 Vulkan 장치 없음.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "city_renderer.hpp"
 #include "editor_view.hpp"
@@ -63,6 +69,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "에디터 화면 준비 실패: %s\n", error.c_str());
     return 1;
   }
+  view.ui().host_mode = script.flag("full_view", false);
   scene::RenderTargets targets;
   if (!targets.ensure(*device, width, height)) {
     std::fprintf(stderr, "타깃: %s\n", device->last_error().c_str());
@@ -79,6 +86,42 @@ int main(int argc, char** argv) {
     }
     return true;
   };
+  auto measure = [&](int n, const std::string& label) {
+    using Clock = std::chrono::steady_clock;
+    const auto since = [](Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); };
+    std::vector<double> scene_ms, frame_ms;
+    for (int f = 0; f < n; ++f) {
+      const auto t0 = Clock::now();
+      view.begin_frame(float(width), float(height), 1.0f, 1.0f / 60.0f);
+      const auto t1 = Clock::now();
+      view.draw_scene(targets);
+      scene_ms.push_back(since(t1));
+      if (!view.render(targets.color)) {
+        std::fprintf(stderr, "그리기 실패: %s\n", view.error().c_str());
+        return false;
+      }
+      frame_ms.push_back(since(t0));
+    }
+    const auto stats = [](std::vector<double>& v) {
+      std::sort(v.begin(), v.end());
+      editor::Json j = editor::Json::object();
+      j.set("median", v[v.size() / 2]);
+      j.set("p95", v[std::min(v.size() - 1, v.size() * 95 / 100)]);
+      return j;
+    };
+    editor::Json line = editor::Json::object();
+    line.set("measure", label);
+    line.set("frames", double(n));
+    line.set("scene_ms", stats(scene_ms));
+    line.set("frame_ms", stats(frame_ms));
+    for (const char* name : {"perf.gpu", "render.info", "perf.stats"}) {
+      std::string err;
+      line.set(name, ed.run(name, editor::Json::object(), "editor", &err));
+    }
+    std::printf("%s\n", line.stringify().c_str());
+    std::fflush(stdout);
+    return true;
+  };
   if (!frames(2)) return 1;
 
   int code = 0;
@@ -89,6 +132,10 @@ int main(int argc, char** argv) {
     const editor::Json& step = list[i];
     if (step["frames"].is_num()) {
       if (!frames(int(step.num("frames", 1)))) return 1;
+      continue;
+    }
+    if (step["measure"].is_num()) {
+      if (!measure(std::max(1, int(step.num("measure", 60))), step.str("label"))) return 1;
       continue;
     }
     const std::string name = step.str("command");

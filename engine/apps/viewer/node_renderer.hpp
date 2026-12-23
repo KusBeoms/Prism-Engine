@@ -36,6 +36,8 @@ struct NodeDrawOptions {
   // 컬링 (429): 메시 노드를 감싸는 구로 시험한다. cull_show면 빼지 않고 색으로 (빨강 시야 밖, 파랑 가려짐)
   const gfx::Culler* cull = nullptr;
   bool cull_show = false;
+  // 깊이를 먼저 그리고 보이는 화소만 셰이딩한다. 화소마다 광선을 쏘는 레이트레이싱에서 가려질 면의 광선을 아낀다
+  bool depth_first = false;
 };
 
 // LOD 보기 색 (도시 칸과 노드가 같이 쓴다)
@@ -67,6 +69,8 @@ public:
   // 마지막 prepare에서 그린 데칼 수와 그 삼각형 수 (시험·통계)
   size_t decal_count() const { return decal_draws_; }
   size_t decal_triangles() const { return decal_triangles_; }
+  // 마지막 prepare에서 깊이만 먼저 그린 수 (돌려준 목록의 앞쪽)
+  size_t depth_draws() const { return depth_draws_; }
   // 마지막 prepare에서 LOD 단계마다 그린 메시 노드 수 (0은 원래 메시)
   const std::array<size_t, 5>& lod_draws() const { return lod_draws_; }
   // 마지막 prepare의 컬링 수 (메시 노드)
@@ -109,6 +113,8 @@ private:
   gpu::PipelineHandle pipeline_;     // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;  // RGBA16F, mesh
   gpu::PipelineHandle hdr_pbr_;      // RGBA16F, material (재질 그림·UV)
+  size_t depth_draws_ = 0;
+  gpu::PipelineHandle depth_pbr_, visible_pbr_;  // 깊이만 먼저(fs_depth), 그 깊이와 같은 화소만 (둘 다 있어야 쓴다)
   gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_, glass_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)
   std::map<editor::NodeId, Decal> decals_;
   uint64_t decal_key_[3] = {~0ull, ~0ull, ~0ull};  // 씬 revision, 바깥 표면 revision, 씬 주소

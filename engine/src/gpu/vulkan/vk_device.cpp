@@ -3,12 +3,13 @@
 // 창에 보여 줄 때는 오프스크린 색 텍스처를 스왑체인 이미지로 blit한다(형식·크기 변환을 blit이 맡는다).
 // macOS(MoltenVK)는 portability 확장을 켜야 장치가 보인다.
 // 메모리는 아직 리소스마다 직접 할당한다. 버퍼는 호스트에서 보이는 메모리에 두고 계속 매핑해 둔다
-// (render가 끝날 때까지 기다리므로 write_buffer가 그리는 중인 데이터를 건드리지 않는다).
+// (제출은 끝날 때까지 기다리고, 묶음 안의 패스가 읽는 버퍼는 write_buffer가 명령으로 순서를 지켜 쓴다).
 // 리소스가 많아지는 스트리밍 단계(C3)에서 VMA와 스테이징 업로드로 바꾼다.
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -129,6 +130,7 @@ struct Buffer {
   VkDeviceMemory memory = VK_NULL_HANDLE;
   void* mapped = nullptr;
   BufferDesc desc;
+  uint64_t batch = 0;  // 마지막으로 이 버퍼를 읽은 묶음
 };
 
 class VulkanDevice final : public Device {
@@ -244,14 +246,17 @@ public:
     if (timestamp_period_ > 0) {
       VkQueryPoolCreateInfo qp{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
       qp.queryType = VK_QUERY_TYPE_TIMESTAMP;
-      qp.queryCount = 2;
+      qp.queryCount = kMaxTimed * 2;
       if (vkCreateQueryPool(device_, &qp, nullptr, &query_pool_) != VK_SUCCESS) query_pool_ = VK_NULL_HANDLE;
     }
     return true;
   }
 
   bool gpu_timers() const override { return query_pool_ != VK_NULL_HANDLE; }
-  std::vector<PassTiming> take_timings() override { return std::exchange(timings_, {}); }
+  std::vector<PassTiming> take_timings() override {
+    flush();
+    return std::exchange(timings_, {});
+  }
 
   DeviceInfo info() const override { return info_; }
   uint32_t validation_errors() const override { return validation_errors_; }
@@ -310,6 +315,7 @@ public:
   void destroy_texture(TextureHandle handle) override {
     Texture* t = texture(handle);
     if (!t || !t->image) return;
+    flush();
     vkDeviceWaitIdle(device_);
     for (auto it = texture_sets_.begin(); it != texture_sets_.end();) {
       if (it->first.uses(handle.id)) {
@@ -337,6 +343,7 @@ public:
     bci.size = b.desc.size;
     if (desc.usage & BufferUsage::Vertex) bci.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     if (desc.usage & BufferUsage::Index) bci.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    bci.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;  // 묶음 안에서 고쳐 쓰기 (write_buffer)
     if (desc.usage & BufferUsage::Uniform) bci.usage |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
     if (desc.usage & BufferUsage::Storage) bci.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     if (desc.usage & BufferUsage::Indirect) bci.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
@@ -360,6 +367,7 @@ public:
   void destroy_buffer(BufferHandle handle) override {
     Buffer* b = buffer(handle);
     if (!b) return;
+    flush();
     vkDeviceWaitIdle(device_);
     for (auto it = uniform_sets_.begin(); it != uniform_sets_.end();) {
       if (it->first.first == handle.id) {
@@ -387,6 +395,17 @@ public:
     if (!b || !b->mapped || offset % 4 || bytes.size() % 4 || offset + bytes.size() > b->desc.size) {
       fail("write_buffer: bad buffer or range");
       return;
+    }
+    if (bytes.empty()) return;
+    if (batch_open_ && b->batch == batch_id_) {
+      // 앞에 기록한 패스가 이 버퍼를 읽는다: 바로 쓰면 그 패스까지 새 값을 본다. 작은 것은 명령으로 순서를 지켜 쓴다
+      if (bytes.size() <= 65536) {
+        memory_barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                       VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdUpdateBuffer(cmd_, b->buffer, offset, bytes.size(), bytes.data());
+        return;
+      }
+      flush();
     }
     std::memcpy(static_cast<uint8_t*>(b->mapped) + offset, bytes.data(), bytes.size());
   }
@@ -646,11 +665,10 @@ public:
       }
       if (!sets[i]) return;
     }
-    if (!begin()) return;
-    const bool timed = query_pool_ != VK_NULL_HANDLE;
-    if (timed) {
-      vkCmdResetQueryPool(cmd_, query_pool_, 0, 2);
-      vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, query_pool_, 0);
+    if (!begin_pass()) return;
+    for (const Draw& d : draws) {
+      for (BufferHandle h : {d.vertices, d.indices, d.uniforms, d.frame_uniforms, d.indirect}) use(h);
+      for (BufferHandle h : d.storage) use(h);
     }
     for (Texture* st : sampled)
       if (st->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
@@ -731,16 +749,7 @@ public:
       }
     }
     vkCmdEndRendering(cmd_);
-    if (timed) vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, query_pool_, 1);
-    if (!submit_and_wait() || !timed) return;
-    uint64_t stamps[2] = {0, 0};
-    if (vkGetQueryPoolResults(device_, query_pool_, 0, 2, sizeof stamps, stamps, sizeof(uint64_t),
-                              VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
-        stamps[1] >= stamps[0]) {
-      const uint64_t ticks = (stamps[1] - stamps[0]) & timestamp_mask_;
-      if (timings_.size() < 4096)
-        timings_.push_back({pass.label ? pass.label : "pass", double(ticks) * double(timestamp_period_) * 1e-6});
-    }
+    end_pass(pass.label ? pass.label : "pass");
   }
 
   bool present(TextureHandle handle, uint32_t width, uint32_t height) override {
@@ -951,7 +960,7 @@ public:
 
   void compute(std::span<const Dispatch> dispatches, const char* label) override {
     count(dispatches);
-    // 디스크립터 세트는 기록 전에 만든다 (실패하면 아무것도 제출하지 않는다). 제출이 끝나면 돌려준다.
+    // 디스크립터 세트는 기록 전에 만든다 (실패하면 아무것도 제출하지 않는다). 묶음이 끝나면 돌려준다.
     std::vector<VkDescriptorSet> sets(dispatches.size(), VK_NULL_HANDLE);
     auto release = [&] {
       for (VkDescriptorSet s : sets)
@@ -971,14 +980,15 @@ public:
         return;
       }
     }
-    if (!begin()) {
+    if (!begin_pass()) {
       release();
       return;
     }
-    const bool timed = query_pool_ != VK_NULL_HANDLE;
-    if (timed) {
-      vkCmdResetQueryPool(cmd_, query_pool_, 0, 2);
-      vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, query_pool_, 0);
+    batch_sets_.insert(batch_sets_.end(), sets.begin(), sets.end());
+    for (const Dispatch& d : dispatches) {
+      use(d.uniforms);
+      use(d.indirect);
+      for (BufferHandle h : d.buffers) use(h);
     }
     for (size_t i = 0; i < dispatches.size(); ++i) {
       const Dispatch& d = dispatches[i];
@@ -1009,22 +1019,12 @@ public:
                          VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT |
                          VK_ACCESS_2_HOST_READ_BIT);
     }
-    if (timed) vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, query_pool_, 1);
-    const bool ok = submit_and_wait();
-    release();
-    if (!ok || !timed) return;
-    uint64_t stamps[2] = {0, 0};
-    if (vkGetQueryPoolResults(device_, query_pool_, 0, 2, sizeof stamps, stamps, sizeof(uint64_t),
-                              VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
-        stamps[1] >= stamps[0]) {
-      const uint64_t ticks = (stamps[1] - stamps[0]) & timestamp_mask_;
-      if (timings_.size() < 4096)
-        timings_.push_back({label ? label : "compute", double(ticks) * double(timestamp_period_) * 1e-6});
-    }
+    end_pass(label ? label : "compute");
   }
 
   void read_buffer(BufferHandle handle, uint64_t offset, uint64_t size, ReadCallback done) override {
-    // 버퍼는 CPU가 보는 메모리이고 제출은 늘 끝날 때까지 기다리므로 바로 읽는다
+    // 버퍼는 CPU가 보는 메모리다: 기록해 둔 패스를 끝내고 바로 읽는다
+    flush();
     Buffer* b = buffer(handle);
     if (!b || !b->mapped || offset + size > b->desc.size) {
       fail("read_buffer: bad buffer or range");
@@ -1402,7 +1402,7 @@ private:
     ai.descriptorSetCount = 1;
     ai.pSetLayouts = &cp.set_layout;
     VkDescriptorSet set = VK_NULL_HANDLE;
-    if (vkAllocateDescriptorSets(device_, &ai, &set) != VK_SUCCESS) {
+    if (!allocate_set(ai, set)) {
       fail("compute: out of descriptor sets");
       return VK_NULL_HANDLE;
     }
@@ -1469,7 +1469,7 @@ private:
     ai.descriptorSetCount = 1;
     ai.pSetLayouts = &uniform_set_layout_;
     VkDescriptorSet set = VK_NULL_HANDLE;
-    if (vkAllocateDescriptorSets(device_, &ai, &set) != VK_SUCCESS) {
+    if (!allocate_set(ai, set)) {
       fail("render: out of uniform descriptor sets");
       return VK_NULL_HANDLE;
     }
@@ -1531,7 +1531,7 @@ private:
     ai.descriptorSetCount = 1;
     ai.pSetLayouts = &texture_set_layouts_[p.layout_index()][p.textures - 1];
     VkDescriptorSet set = VK_NULL_HANDLE;
-    if (vkAllocateDescriptorSets(device_, &ai, &set) != VK_SUCCESS) {
+    if (!allocate_set(ai, set)) {
       fail("render: out of texture descriptor sets");
       return VK_NULL_HANDLE;
     }
@@ -1578,7 +1578,67 @@ private:
     return set;
   }
 
+  bool allocate_set(const VkDescriptorSetAllocateInfo& ai, VkDescriptorSet& set) {
+    if (vkAllocateDescriptorSets(device_, &ai, &set) == VK_SUCCESS) return true;
+    if (batch_sets_.empty()) return false;
+    flush();  // 묶음이 쥔 세트를 돌려받고 한 번 더
+    return vkAllocateDescriptorSets(device_, &ai, &set) == VK_SUCCESS;
+  }
+
+  // --- 묶음: render·compute는 명령 버퍼 하나에 이어 적고, 결과가 필요할 때(flush) 한 번에 제출해 기다린다.
+  // 패스마다 기다리면 GPU가 패스 사이에 놀고, 노는 동안 클럭도 내려간다.
+  void use(BufferHandle h) {
+    if (Buffer* b = buffer(h)) b->batch = batch_id_;
+  }
+
+  bool begin_pass() {
+    if (batch_open_ && batch_labels_.size() >= kMaxTimed) flush();
+    if (!batch_open_) {
+      if (!begin()) return false;
+      batch_open_ = true;
+      ++batch_id_;
+      if (query_pool_) vkCmdResetQueryPool(cmd_, query_pool_, 0, kMaxTimed * 2);
+    } else {
+      // 앞 패스가 쓴 것(버퍼·그림)을 이 패스가 어느 단계에서 읽어도 되게 한다
+      memory_barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    }
+    if (query_pool_)
+      vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, query_pool_, uint32_t(batch_labels_.size()) * 2);
+    return true;
+  }
+
+  void end_pass(const char* label) {
+    if (query_pool_)
+      vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, query_pool_, uint32_t(batch_labels_.size()) * 2 + 1);
+    batch_labels_.push_back(label);
+    if (sync_passes_) flush();
+  }
+
+  // 기록해 둔 패스를 제출하고 끝날 때까지 기다린다
+  bool flush() {
+    if (!batch_open_) return true;
+    batch_open_ = false;
+    const bool ok = submit_and_wait();
+    if (!batch_sets_.empty()) vkFreeDescriptorSets(device_, descriptor_pool_, uint32_t(batch_sets_.size()), batch_sets_.data());
+    batch_sets_.clear();
+    if (ok && query_pool_ && !batch_labels_.empty()) {
+      const uint32_t n = uint32_t(batch_labels_.size());
+      std::vector<uint64_t> stamps(size_t(n) * 2);
+      if (vkGetQueryPoolResults(device_, query_pool_, 0, n * 2, stamps.size() * sizeof(uint64_t), stamps.data(),
+                                sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+        for (uint32_t i = 0; i < n && timings_.size() < 4096; ++i) {
+          if (stamps[i * 2 + 1] < stamps[i * 2]) continue;
+          const uint64_t ticks = (stamps[i * 2 + 1] - stamps[i * 2]) & timestamp_mask_;
+          timings_.push_back({batch_labels_[i], double(ticks) * double(timestamp_period_) * 1e-6});
+        }
+    }
+    batch_labels_.clear();
+    return ok;
+  }
+
   bool begin() {
+    flush();
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(cmd_, &bi) != VK_SUCCESS) return fail("vkBeginCommandBuffer");
@@ -1649,6 +1709,7 @@ private:
 
   void destroy() {
     if (device_) {
+      flush();
       vkDeviceWaitIdle(device_);
       for (auto& p : pipelines_) vkDestroyPipeline(device_, p.pipeline, nullptr);
       for (auto& cp : compute_pipelines_) {
@@ -1723,7 +1784,14 @@ private:
   VkSampler repeat_sampler_ = VK_NULL_HANDLE;
   bool bc_ = false;          // 블록 압축 그림을 받는가
   float anisotropy_ = 1.0f;  // 재질 샘플러의 비등방 배수 (1이면 끔)
-  VkQueryPool query_pool_ = VK_NULL_HANDLE;  // 패스 시작·끝 타임스탬프 둘
+  static constexpr uint32_t kMaxTimed = 256;  // 묶음 하나에 담는 패스 수
+  VkQueryPool query_pool_ = VK_NULL_HANDLE;   // 패스마다 시작·끝 타임스탬프 둘
+  // PRISM_GPU_SYNC=1: 패스마다 기다린다. 느리지만 패스별 시간이 섞이지 않는다 (타일 GPU는 이어진 패스를 겹쳐 돌린다)
+  const bool sync_passes_ = std::getenv("PRISM_GPU_SYNC") != nullptr;
+  bool batch_open_ = false;                   // 제출하지 않은 패스가 있다
+  uint64_t batch_id_ = 0;
+  std::vector<std::string> batch_labels_;       // 묶음 안 패스 이름 (타임스탬프 순서)
+  std::vector<VkDescriptorSet> batch_sets_;     // 묶음이 끝나면 돌려줄 계산 세트
   float timestamp_period_ = 0;               // 눈금 하나의 ns (0이면 못 잰다)
   uint64_t timestamp_mask_ = ~uint64_t(0);
   std::vector<PassTiming> timings_;
