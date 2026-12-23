@@ -8,7 +8,8 @@ import * as path from 'node:path';
 const [exe, shot] = process.argv.slice(2);
 const env = {...process.env, PRISM_EDITOR_USER_DATA: mkdtempSync(path.join(tmpdir(), 'prism-packaged-'))};
 delete env.PRISM_ENGINE_DIR;  // 저장소의 엔진이 아니라 앱 안의 엔진을 써야 한다
-const app = await electron.launch({executablePath: path.resolve(exe), env, args: (process.env.PRISM_SMOKE_ARGS ?? '').split(' ').filter(Boolean), timeout: 120_000});
+// Playwright는 기본으로 샌드박스를 끈다. 사용자가 켤 때처럼 샌드박스를 켜고 본다
+const app = await electron.launch({chromiumSandbox: true, executablePath: path.resolve(exe), env, args: (process.env.PRISM_SMOKE_ARGS ?? '').split(' ').filter(Boolean), timeout: 120_000});
 // 앱이 멈춰도 검사는 끝난다
 const child = app.process();
 setTimeout(() => {console.error('5분 안에 끝나지 않아 앱을 끝냄'); child.kill('SIGKILL'); process.exit(1);}, 300_000).unref();

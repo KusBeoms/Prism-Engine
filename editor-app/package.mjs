@@ -5,7 +5,7 @@
 import {packager} from '@electron/packager';
 import {Arch, build, Platform} from 'electron-builder';
 import {execFileSync} from 'node:child_process';
-import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import * as path from 'node:path';
 
 const {version} = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -75,6 +75,7 @@ for (const arch of process.argv.length > 2 ? process.argv.slice(2) : [process.ar
     appBundleId: 'io.github.kusbeoms.prism-engine', appVersion: version, asar: true,
     extraResource: [path.join(stage, 'engine'), path.join(stage, 'licenses')],
   });
+  chmodSync(dir, 0o755);  // packager는 0700으로 만든다. 그대로 deb에 담기면 깐 뒤 일반 사용자가 켤 수 없다
   const file = `PrismEngine_v${version}_${os}-${arch}.\${ext}`;
   if (process.platform === 'darwin') {
     // 개발자 인증서가 없어 임시 서명만 한다. 서명이 아예 없으면 애플 실리콘에서 켜지지 않는다
