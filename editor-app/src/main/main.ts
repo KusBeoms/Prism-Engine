@@ -1,7 +1,7 @@
 // Electron main: 창, 운영체제 메뉴, 파일 읽기·쓰기, 배치 저장, 페이지·엔진 파일 내주기(prism://app/).
 // 페이지는 contextIsolation·sandbox를 켜고 nodeIntegration을 끈 채로 띄운다. 파일은 사용자가 대화 상자에서 고른
 // 씬 파일과 그 옆 <이름>.assets/ 폴더만 다룬다.
-import {app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, type MenuItemConstructorOptions} from 'electron';
+import {app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, type MenuItemConstructorOptions} from 'electron';
 import {promises as fsp, existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync} from 'node:fs';
 import * as path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -11,6 +11,7 @@ import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
 import {macMenuTemplate} from './mac-menu.js';
 import type {MenuSpec} from '../app/platform.js';
 import {findHostExe, HostProcess} from './host.js';
+import {findTarget, RELEASES_PAGE, Updater} from './updater.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
 const pageDir = path.join(appRoot, 'dist', 'app');
@@ -240,6 +241,35 @@ function registerIpc(win: BrowserWindow) {
   });
 }
 
+/** 자동 업데이트: 켜고 조금 뒤, 그다음 6시간마다 본다. 소스에서 켠 앱에는 없다 */
+const updateFile = () => path.join(app.getPath('userData'), 'update.json');
+function startUpdates(win: BrowserWindow) {
+  let auto = true;
+  try {auto = (JSON.parse(readFileSync(updateFile(), 'utf8')) as {auto?: boolean}).auto !== false;} catch { /* 처음이면 켬 */ }
+  // 검사용 주소는 이 컴퓨터 안의 서버만 받는다
+  const test = process.env.PRISM_UPDATE_FEED;
+  const updater = new Updater({
+    version: app.getVersion(), target: findTarget(app.getPath('exe')), dir: path.join(app.getPath('userData'), 'updates'), auto,
+    feed: test?.startsWith('http://127.0.0.1:') ? test : undefined,
+    get: (url) => net.fetch(url, {cache: 'no-store'}),
+    relaunch: (exe) => app.relaunch(exe ? {execPath: exe, args: process.argv.slice(1)} : undefined),
+    quit: () => app.quit(),
+    changed: (s) => {if (!win.isDestroyed()) win.webContents.send('update:state', s);},
+  });
+  ipcMain.handle('update:get', () => updater.state);
+  ipcMain.on('update:check', () => void updater.check());
+  ipcMain.on('update:apply', () => void updater.apply());
+  ipcMain.on('update:page', () => void shell.openExternal(RELEASES_PAGE));
+  ipcMain.on('update:auto', (_e, on: unknown) => {
+    updater.setAuto(on === true);
+    writeFileSync(updateFile(), JSON.stringify({auto: updater.state.auto}));
+  });
+  const tick = () => {if (updater.state.auto) void updater.check(true);};
+  setTimeout(tick, 5000);
+  setInterval(tick, 6 * 3600_000);
+  app.on('will-quit', () => updater.onQuit());
+}
+
 async function createWindow() {
   protocol.handle('prism', (req) => {
     const file = resolveAppUrl(req.url, pageDir, engineDir);
@@ -251,13 +281,15 @@ async function createWindow() {
     icon: process.platform === 'linux' ? appIcon : undefined,  // 맥·윈도우는 실행 파일의 아이콘을 쓴다
     webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
       // MCP 다리: AI 클라이언트가 띄운 mcp/server.mjs --token-file <같은 파일>에 127.0.0.1로 붙는다
-      additionalArguments: [`--prism-mcp=${Number(process.env.PRISM_MCP_PORT) || 7357}:${readOrCreateToken(defaultTokenFile())}`]},
+      additionalArguments: [`--prism-mcp=${Number(process.env.PRISM_MCP_PORT) || 7357}:${readOrCreateToken(defaultTokenFile())}`,
+        ...(app.isPackaged ? ['--prism-updates'] : [])]},
   });
   // 페이지 밖으로 나가는 이동과 새 창은 막는다
   win.webContents.on('will-navigate', (e, url) => {if (!url.startsWith('prism://app/')) e.preventDefault();});
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   buildMenu(win);
   registerIpc(win);
+  if (app.isPackaged) startUpdates(win);
   await win.loadURL('prism://app/index.html');
 }
 

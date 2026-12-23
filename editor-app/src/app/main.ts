@@ -68,6 +68,7 @@ async function boot() {
       else if (spec) dock.api.addPanel({id, component: id, title: spec.title, floating: {width: 420, height: 360}});
     },
     syncFiles: () => docs?.syncSaved() ?? Promise.resolve(null),
+    updates: platform.updates,
     view: {canvas, message: viewMessage},
   };
   // 기능이 선언한 메뉴 칸 → 메뉴 항목
@@ -76,7 +77,7 @@ async function boot() {
     action: () => e.command ? editor.run(e.command, e.args) : e.panel ? editor.showPanel(e.panel) : e.action?.(editor),
     enabled: e.needs === 'selection' ? hasSelection : e.needs === 'engine' || e.command ? ready : undefined,
   });
-  const from = (menu: string, own: MenuEntry[] = []) => menuItems([...own, ...reg.menus.filter((m) => m.menu === menu)], item);
+  const from = (menu: string, own: MenuEntry[] = []) => menuItems([...own, ...reg.menus.filter((m) => m.menu === menu && (m.when?.(editor) ?? true))], item);
 
   const app = document.getElementById('app')!;
   const syncPlay = () => {
@@ -152,6 +153,14 @@ async function boot() {
   }
   // macOS는 시스템 메뉴바, 다른 운영체제와 브라우저 판은 창 위 띠
   const syncMenu = platform.nativeMenu ? nativeMenuBar(menus, platform.nativeMenu) : null;
+  for (const f of [...reg.features].reverse()) {
+    try {
+      const el = f.titlebar?.(editor);
+      if (el) bar.right.prepend(el);
+    } catch (e) {
+      reg.problems.push(`기능 ${f.id}: ${(e as Error).message}`);
+    }
+  }
   app.append(
     titleBar(syncMenu ? null : menuBar(menus), workspaces, bar),
     dockRoot,

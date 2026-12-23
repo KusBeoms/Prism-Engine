@@ -24,6 +24,19 @@ contextBridge.exposeInMainWorld('prismHost', {
   // 엔진 고르기(4단계): main이 정한 엔진. 네이티브면 호스트에 막고 묻는 길과 그림 받기
   engineChoice: () => ipcRenderer.sendSync('engine:choice'),
   switchEngine: (kind: 'wasm' | 'native') => ipcRenderer.send('engine:switch', kind),
+  // 자동 업데이트: 설치한 앱에서만 main이 --prism-updates를 넘긴다
+  updates: process.argv.includes('--prism-updates') ? {
+    get: () => ipcRenderer.invoke('update:get'),
+    check: () => ipcRenderer.send('update:check'),
+    apply: () => ipcRenderer.send('update:apply'),
+    setAuto: (auto: boolean) => ipcRenderer.send('update:auto', auto),
+    openPage: () => ipcRenderer.send('update:page'),
+    onChange: (fn: (s: unknown) => void) => {
+      const on = (_e: unknown, s: unknown) => fn(s);
+      ipcRenderer.on('update:state', on);
+      return () => {ipcRenderer.off('update:state', on);};
+    },
+  } : undefined,
   nativeHost: {
     sync: (op: string, ...args: unknown[]) => ipcRenderer.sendSync('host:sync', op, ...args),
     frame: (w: number, h: number, ratio: number, dt: number, input: unknown[]) => ipcRenderer.invoke('host:frame', w, h, ratio, dt, input),

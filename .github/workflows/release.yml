@@ -11,6 +11,8 @@ on:
       - '.github/workflows/release.yml'
       - 'editor-app/package.mjs'
       - 'editor-app/e2e/packaged.mjs'
+      - 'editor-app/e2e/update.mjs'
+      - 'editor-app/src/main/updater.ts'
       - 'editor-app/package.json'
       - 'editor-app/installer/**'
       - 'editor-app/icons/**'
@@ -88,6 +90,7 @@ jobs:
           ditto "$vol/Prism Engine.app" "/Applications/Prism Engine.app"
           hdiutil detach "$vol"
           PRISM_WEBGPU_SWIFTSHADER=0 node e2e/packaged.mjs "/Applications/Prism Engine.app/Contents/MacOS/Prism Engine" release/packaged.png
+          PRISM_WEBGPU_SWIFTSHADER=0 node e2e/update.mjs "/Applications/Prism Engine.app/Contents/MacOS/Prism Engine" "$dmg" release/packaged-update.png
       - name: 설치해서 켜 보기 (윈도우 exe)
         if: runner.os == 'Windows'
         env:
@@ -100,6 +103,7 @@ jobs:
           echo "설치된 곳: $exe"
           test -f "$(dirname "$exe")/Uninstall Prism Engine.exe"
           node e2e/packaged.mjs "$(cygpath -w "$exe")" release/packaged.png
+          node e2e/update.mjs "$(cygpath -w "$exe")" release/*_win-x64.exe release/packaged-update.png
       - name: 설치해서 켜 보기 (리눅스 deb, AppImage)
         if: runner.os == 'Linux'
         env:
@@ -112,6 +116,9 @@ jobs:
           # AppImage에는 AppArmor 프로필이 없어, 우분투 24.04의 크로미움 샌드박스 제한을 풀고 켠다
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs release/*.AppImage release/packaged-appimage.png
+          # 쓰는 사람처럼 다른 폴더에 둔 AppImage를 업데이트한다
+          mkdir -p "$RUNNER_TEMP/apps" && cp release/*.AppImage "$RUNNER_TEMP/apps/Prism.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/update.mjs "$RUNNER_TEMP/apps/Prism.AppImage" release/*.AppImage release/packaged-update.png
       - if: always()
         uses: actions/upload-artifact@v4
         with:

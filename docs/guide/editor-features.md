@@ -30,6 +30,7 @@ export default defineFeature({
 | `panels` | 창. `commandPanel(...)`이거나 직접 그린 `{id, title, create(app)}`. `places`로 작업 공간의 자리(`right`·`bottom`·`center`)를 정한다 |
 | `workspaces` | 위 띠의 작업 공간 탭 |
 | `menus` | 메뉴 한 칸. `command`(엔진 명령), `panel`(창 열기), `action` 가운데 하나. `order`의 백의 자리가 같으면 한 묶음이다 |
+| `titlebar(app)` | 위 띠 오른쪽의 상태 표시나 단추 |
 | `activate(app)` | 엔진이 뜬 뒤 한 번. 창이 닫혀 있어도 도는 뒷일 |
 
 예: 물 기능은 창 하나와 만들기 메뉴 한 칸을 낸다([water/index.ts](../../editor-app/src/features/water/index.ts)).

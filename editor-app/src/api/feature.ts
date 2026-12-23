@@ -1,4 +1,5 @@
 // 기능 하나가 에디터에 더하는 것의 모양. 기능 폴더의 index.ts가 defineFeature(...)를 기본으로 내보내면 빌드가 찾아 붙인다.
+import type {UpdateApi} from '../app/platform.js';
 import type {PanelContext} from './dom.js';
 
 /** UI API 판. 여기서 내보낸 것의 모양이 예전 기능과 맞지 않게 바뀌면 올린다. 다른 판으로 만든 기능은 붙이지 않고 알린다 */
@@ -14,6 +15,8 @@ export interface EditorApp extends PanelContext {
   showPanel(id: string): void;
   /** 바뀐 씬과 화면 파일을 사람이 연 운영체제 파일에 쓴다(연 파일이 없으면 아무 일도 안 함) */
   syncFiles(): Promise<unknown>;
+  /** 앱 자동 업데이트. 설치한 앱에만 있다 */
+  updates?: UpdateApi;
   /** 엔진이 그리는 3D 뷰와 그 위 안내 글. 하나뿐이라 3D 뷰 창만 쓴다 */
   view: {canvas: HTMLCanvasElement; message: HTMLElement};
 }
@@ -71,6 +74,8 @@ export interface MenuEntry {
   /** 열 창 id */
   panel?: string;
   action?(app: EditorApp): void;
+  /** 거짓이면 메뉴에 넣지 않는다(켤 때 한 번 본다) */
+  when?(app: EditorApp): boolean;
   /** 보여 줄 단축키 글. 키는 엔진 키맵이 받는다 */
   keys?: string;
   /** 눌러도 되는 때. command면 기본 'engine'(엔진이 뜬 뒤), 아니면 늘 */
@@ -85,6 +90,8 @@ export interface EditorFeature {
   panels?: PanelSpec[];
   workspaces?: WorkspaceSpec[];
   menus?: MenuEntry[];
+  /** 위 띠 오른쪽에 둘 것(상태 표시·단추). 없으면 null */
+  titlebar?(app: EditorApp): HTMLElement | null;
   /** 엔진이 뜬 뒤 한 번. 창이 닫혀 있어도 도는 뒷일을 여기서 시작한다 */
   activate?(app: EditorApp): void;
 }
