@@ -65,7 +65,8 @@ try {
   console.log('✓ 새 버전을 받아 둠:', await button.textContent());
   if (!/9\.9\.9로 다시 시작/.test(await button.textContent())) throw new Error(await button.getAttribute('title'));
   if (downloads !== 1) throw new Error(`내려받기 ${downloads}번`);
-  if (process.argv[4]) await page.screenshot({path: process.argv[4]});
+  // 사진은 참고용이다. GPU 없는 러너에서 늦으면 건너뛴다
+  if (process.argv[4]) await page.screenshot({path: process.argv[4], timeout: 20_000}).catch(() => console.log('사진을 못 찍음'));
   await page.waitForFunction(() => globalThis.prismEditor?.lastStamp?.() != null, null, {timeout: 120_000});
   const seen = feeds;
   await button.click({noWaitAfter: true}).catch(() => {});
