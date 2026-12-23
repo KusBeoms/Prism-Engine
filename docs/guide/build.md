@@ -11,6 +11,7 @@ cargo install naga-cli --version 31.0.1 --locked   # WGSL 셰이더를 SPIR-V로
 cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)"
 cmake --build build/mac
 
+# 뷰어와 엔진은 Metal로 돈다. 아래는 PRISM_GPU=vulkan과 Vulkan 검사를 돌릴 때만 필요하다
 # Vulkan 로더가 MoltenVK와 검증 레이어를 찾게 한다(터미널을 새로 열면 다시)
 export VK_DRIVER_FILES="$(brew --prefix)/etc/vulkan/icd.d/MoltenVK_icd.json"
 export VK_LAYER_PATH="$(brew --prefix)/share/vulkan/explicit_layer.d"
@@ -92,7 +93,7 @@ AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_und
 
 ```sh
 cmake --build --preset native --target prism_editor_host
-cd editor-app && PRISM_ENGINE=native npm start      # 또는 에디터의 창 > 엔진 > 네이티브(Vulkan)로 다시 켜기
+cd editor-app && PRISM_ENGINE=native npm start      # 또는 에디터의 창 > 엔진 > 네이티브로 다시 켜기
 ```
 
 에디터는 `build/native/engine/apps/host/prism_editor_host`를 찾는다(다른 곳이면 `PRISM_HOST_EXE`). 찾지 못하면 웹 엔진으로 켜고 알림에 적는다.
@@ -115,7 +116,7 @@ node e2e/update.mjs "<설치된 실행 파일>" "<설치 파일>"   # 가짜 릴
 
 맥 DMG 창의 배경과 `여는 법` 화면은 `editor-app/installer/mac/`에 있다. 배경을 고치면 맥에서 `node installer/mac/render-background.mjs`로 PNG를 다시 만든다.
 
-앱에는 웹(WASM·WebGPU) 엔진이 들어가고 네이티브(Vulkan) 호스트는 아직 넣지 않는다. 지금 운영체제용만 만든다.
+앱에는 웹(WASM·WebGPU) 엔진이 들어가고 네이티브 호스트는 아직 넣지 않는다. 지금 운영체제용만 만든다.
 
 릴리즈는 `.github/workflows/release.yml`이 만든다.
 

@@ -21,6 +21,12 @@ else()
     add_test(NAME gpu.scene.vulkan COMMAND prism_scene ${CMAKE_CURRENT_BINARY_DIR}/scene.png
       ${CMAKE_CURRENT_BINARY_DIR}/ground.png ${CMAKE_CURRENT_BINARY_DIR}/city.png ${CMAKE_CURRENT_BINARY_DIR}/furnace.png)
     set_tests_properties(gpu.scene.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
-      ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+      ENVIRONMENT "PRISM_GPU=vulkan;ASAN_OPTIONS=detect_leaks=0")
+    if(APPLE)
+      add_test(NAME gpu.scene.metal COMMAND prism_scene ${CMAKE_CURRENT_BINARY_DIR}/scene_metal.png
+      ${CMAKE_CURRENT_BINARY_DIR}/ground_metal.png ${CMAKE_CURRENT_BINARY_DIR}/city_metal.png ${CMAKE_CURRENT_BINARY_DIR}/furnace_metal.png)
+      set_tests_properties(gpu.scene.metal PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+        ENVIRONMENT "PRISM_GPU=metal;MTL_DEBUG_LAYER=1")
+    endif()
   endif()
 endif()

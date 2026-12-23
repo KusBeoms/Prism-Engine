@@ -2,7 +2,7 @@
 
 Prism Engine에서 일하는 AI 에이전트와 사람이 함께 지킬 규칙이다.
 기여 절차는 [CONTRIBUTING.md](CONTRIBUTING.md)를 따르고, 라이선스는 MIT([LICENSE](LICENSE))다.
-엔진 코드는 C++23 한 벌이다. 네이티브는 Vulkan으로, 웹은 같은 코드를 Emscripten(WebAssembly)과 WebGPU로 빌드한다.
+엔진 코드는 C++23 한 벌이다. 네이티브는 Vulkan(macOS는 Metal)으로, 웹은 같은 코드를 Emscripten(WebAssembly)과 WebGPU로 빌드한다.
 TypeScript(three.js WebGL2) 판은 멈췄다. 지금 게임이 쓰는 동안 고장만 고치고 새 기능은 C++에만 더한다.
 TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)에 패치로 남겨 두었다. C++로 옮길 때 참고만 한다.
 
@@ -80,9 +80,9 @@ C++ Dear ImGui 화면(`engine/src/ui/`, `prism_viewer`)은 성능·알림 같은
 |---|---|
 | `engine/include/prism/` | 공개 헤더. `plugin_abi.h`(플러그인 C ABI), `kernel/`, `gpu/`(RHI), `math.hpp`, `world/`(카메라, 셀 좌표) |
 | `engine/src/kernel/` | 로그, 명령 층, 메시지 버스, 플러그인 로더 |
-| `engine/src/gpu/` | RHI 백엔드. `vulkan/`(네이티브), `webgpu/`(웹) |
+| `engine/src/gpu/` | RHI 백엔드. `vulkan/`(네이티브), `metal/`(macOS), `webgpu/`(웹) |
 | `engine/plugins/` | 기능 플러그인 하나당 폴더 하나. `ui/`는 게임 2D 화면(HTML·CSS·TS) 목록과 상태 값. 엔진 앱에 기본으로 붙는 플러그인은 `PRISM_ENGINE_PLUGINS` |
-| `engine/apps/` | 실행 파일. `triangle/`과 `scene/`은 두 백엔드가 같은 그림을 그리는지 보는 검사 장면, `compute/`는 계산 셰이더·3D 텍스처 검사, `app/`은 빌드한 앱 시험판(3D 창 + 투명 웹뷰 2D 화면, 지금은 맥만), `host/`는 Electron 에디터가 띄우는 네이티브(Vulkan) 엔진 호스트, `common/`은 검사 앱 공용 도구(PNG, 웹 페이지) |
+| `engine/apps/` | 실행 파일. `triangle/`과 `scene/`은 두 백엔드가 같은 그림을 그리는지 보는 검사 장면, `compute/`는 계산 셰이더·3D 텍스처 검사, `app/`은 빌드한 앱 시험판(3D 창 + 투명 웹뷰 2D 화면, 지금은 맥만), `host/`는 Electron 에디터가 띄우는 네이티브 엔진 호스트, `common/`은 검사 앱 공용 도구(PNG, 웹 페이지) |
 | `engine/tests/` | C++ 테스트(ctest). GPU 테스트는 `gpu` 라벨을 단다 |
 | `shaders/` | 공용 WGSL 셰이더. 네이티브 빌드가 SPIR-V로 바꾼다. 네이티브 전용 패스(광선 질의, 메시 셰이더)만 GLSL 4.60을 쓴다 |
 | `cmake/` | `prism_add_plugin`, `prism_add_shaders` 같은 빌드 함수 |

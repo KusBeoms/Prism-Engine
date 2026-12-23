@@ -7,6 +7,7 @@
 // 제출은 Vulkan처럼 묶음으로 한다: 읽기, 창에 보이기, 시간 읽기 때 끝날 때까지 기다린다.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
 
 #include <algorithm>
 #include <cctype>
@@ -195,9 +196,9 @@ public:
 
   bool init(const DeviceDesc& desc) {
     @autoreleasepool {
-      if (desc.surface) return fail("metal: 창에 바로 보여 주는 것은 아직 없다");
       device_ = MTLCreateSystemDefaultDevice();
       if (!device_) return fail("metal: 장치가 없다");
+      if (desc.surface && !init_surface(*desc.surface)) return false;
       queue_ = [device_ newCommandQueue];
       if (!queue_) return fail("metal: command queue");
       info_.adapter = device_.name.UTF8String;
@@ -729,7 +730,32 @@ public:
     }
   }
 
-  bool present(TextureHandle, uint32_t, uint32_t) override { return fail("present: device has no surface"); }
+  bool present(TextureHandle handle, uint32_t width, uint32_t height) override {
+    if (!layer_) return fail("present: device has no surface");
+    Texture* t = texture(handle);
+    if (!t || is_depth(t->desc.format) || t->desc.depth > 1) return fail("present: bad color texture");
+    if (!width || !height) return true;  // 창이 접혀 있다
+    @autoreleasepool {
+      const CGSize size = CGSizeMake(width, height);
+      if (!CGSizeEqualToSize(layer_.drawableSize, size)) layer_.drawableSize = size;
+      id<CAMetalDrawable> to = [layer_ nextDrawable];
+      if (!to) return flush();  // 창이 가려졌다: 이 프레임은 보이지 않고 넘어간다
+      if (!begin()) return false;
+      MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
+      rp.colorAttachments[0].texture = to.texture;
+      rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+      rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+      id<MTLRenderCommandEncoder> e = [cmd_ renderCommandEncoderWithDescriptor:rp];
+      e.label = @"present";
+      [e setRenderPipelineState:present_];
+      [e setFragmentTexture:t->tex atIndex:0];
+      [e setFragmentSamplerState:sampler_ atIndex:0];
+      [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+      [e endEncoding];
+      [cmd_ presentDrawable:to];
+      return flush();
+    }
+  }
 
   bool gpu_timers() const override { return samples_ != nil; }
   std::vector<PassTiming> take_timings() override {
@@ -954,6 +980,32 @@ private:
     [device_ sampleTimestamps:&cpu0_ gpuTimestamp:&gpu0_];
   }
 
+  // 창: 그린 그림을 화면 크기에 맞춰 옮기는 삼각형 하나
+  bool init_surface(const SurfaceDesc& s) {
+    void* raw = s.metal_layer ? s.metal_layer() : nullptr;
+    if (!raw) return fail("metal: 창의 레이어를 얻지 못했다");
+    layer_ = (__bridge CAMetalLayer*)raw;
+    layer_.device = device_;
+    layer_.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    layer_.framebufferOnly = YES;
+    static NSString* const kSource = @"#include <metal_stdlib>\n"
+        "using namespace metal; struct V { float4 p [[position]]; float2 uv; };"
+        "vertex V vs(uint i [[vertex_id]]) { float2 q = float2((i << 1) & 2, i & 2);"
+        "  return {float4(q.x * 2 - 1, 1 - q.y * 2, 0, 1), q}; }"
+        "fragment float4 fs(V v [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]]) {"
+        "  return float4(t.sample(s, v.uv).rgb, 1); }";
+    NSError* err = nil;
+    id<MTLLibrary> lib = [device_ newLibraryWithSource:kSource options:nil error:&err];
+    if (!lib) return fail("present: " + text(err));
+    MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.label = @"present";
+    d.vertexFunction = [lib newFunctionWithName:@"vs"];
+    d.fragmentFunction = [lib newFunctionWithName:@"fs"];
+    d.colorAttachments[0].pixelFormat = layer_.pixelFormat;
+    present_ = [device_ newRenderPipelineStateWithDescriptor:d error:&err];
+    return present_ ? true : fail("present: " + text(err));
+  }
+
   bool begin() {
     if (cmd_) return true;
     cmd_ = [queue_ commandBuffer];
@@ -1005,6 +1057,8 @@ private:
   id<MTLCommandBuffer> cmd_ = nil;  // 열린 묶음
   id<MTLSamplerState> sampler_ = nil, repeat_sampler_ = nil;
   id<MTLCounterSampleBuffer> samples_ = nil;
+  CAMetalLayer* layer_ = nil;  // 창 없는 장치면 nil
+  id<MTLRenderPipelineState> present_ = nil;
   MTLTimestamp cpu0_ = 0, gpu0_ = 0;
   uint64_t batch_id_ = 0, pending_upload_ = 0;
   std::vector<std::string> labels_;

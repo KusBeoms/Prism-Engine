@@ -35,7 +35,7 @@ if(NOT EMSCRIPTEN)
       add_test(NAME gpu.editor_host.frame COMMAND ${PRISM_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/host_check.mjs
                $<TARGET_FILE:prism_editor_host> --frame ${CMAKE_CURRENT_BINARY_DIR}/host_frame.bin)
       set_tests_properties(gpu.editor_host.frame PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu TIMEOUT 300
-        ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+        ENVIRONMENT "MTL_DEBUG_LAYER=1;ASAN_OPTIONS=detect_leaks=0")
     endif()
   endif()
 endif()

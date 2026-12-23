@@ -14,6 +14,11 @@ else()
     # GPU 테스트: 장치가 없으면(종료 코드 2) 건너뛴 것으로 친다.
     add_test(NAME gpu.compute.vulkan COMMAND prism_compute ${CMAKE_CURRENT_BINARY_DIR}/compute.png)
     set_tests_properties(gpu.compute.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
-      ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+      ENVIRONMENT "PRISM_GPU=vulkan;ASAN_OPTIONS=detect_leaks=0")
+    if(APPLE)
+      add_test(NAME gpu.compute.metal COMMAND prism_compute ${CMAKE_CURRENT_BINARY_DIR}/compute_metal.png)
+      set_tests_properties(gpu.compute.metal PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+        ENVIRONMENT "PRISM_GPU=metal;MTL_DEBUG_LAYER=1")
+    endif()
   endif()
 endif()

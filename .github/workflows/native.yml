@@ -1,7 +1,7 @@
 # C++ 판 검사(네이티브). clang으로 경고를 오류로 빌드해 테스트하고, gcc로 ASan·UBSan 아래 다시 돈다.
 # GPU 테스트는 lavapipe(Mesa 소프트웨어 Vulkan)와 검증 레이어로 돈다. 그림 확인용이고 성능 측정이 아니다.
 # 창 검사(prism_viewer)는 SDL3를 소스로 받아 빌드하고 offscreen 영상 드라이버로 돈다.
-# macOS(Apple Silicon) 작업은 Homebrew의 MoltenVK·Vulkan 로더·SDL3로 같은 테스트를 실제 창에서 돈다.
+# macOS(Apple Silicon) 작업은 Homebrew의 MoltenVK·Vulkan 로더·SDL3로 같은 테스트를 실제 창에서 돌고, 그림 검사는 Metal로도 한 번 더 돈다.
 # Windows 작업은 MSVC 빌드와 GPU가 필요 없는 테스트를 돈다.
 name: native
 on:

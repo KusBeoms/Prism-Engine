@@ -180,7 +180,7 @@ else()
     enable_language(OBJCXX)
     target_sources(prism_gpu PRIVATE src/gpu/metal/mtl_device.mm)
     set_source_files_properties(src/gpu/metal/mtl_device.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-    target_link_libraries(prism_gpu PRIVATE "-framework Metal" "-framework Foundation")
+    target_link_libraries(prism_gpu PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation")
   endif()
 endif()
 

@@ -73,7 +73,12 @@ prism_link_plugins(prism_editor_check)
 if(PRISM_BUILD_TESTS)
   add_test(NAME gpu.editor.vulkan COMMAND prism_editor_check ${CMAKE_CURRENT_BINARY_DIR}/editor.png)
   set_tests_properties(gpu.editor.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    ENVIRONMENT "PRISM_GPU=vulkan;ASAN_OPTIONS=detect_leaks=0")
+  if(APPLE)
+    add_test(NAME gpu.editor.metal COMMAND prism_editor_check ${CMAKE_CURRENT_BINARY_DIR}/editor_metal.png)
+    set_tests_properties(gpu.editor.metal PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+      ENVIRONMENT "PRISM_GPU=metal;MTL_DEBUG_LAYER=1")
+  endif()
 endif()
 
 # 재질 그림 검사(C2 기능 7·8·199–202): 그림 재질을 입힌 상자를 그려 두 색이 보이는지, BC 압축·밉을 올려도 검증 오류가 없는지.
@@ -83,7 +88,12 @@ prism_link_plugins(prism_material_check)
 if(PRISM_BUILD_TESTS)
   add_test(NAME gpu.material.vulkan COMMAND prism_material_check ${CMAKE_CURRENT_BINARY_DIR}/material.png)
   set_tests_properties(gpu.material.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    ENVIRONMENT "PRISM_GPU=vulkan;ASAN_OPTIONS=detect_leaks=0")
+  if(APPLE)
+    add_test(NAME gpu.material.metal COMMAND prism_material_check ${CMAKE_CURRENT_BINARY_DIR}/material_metal.png)
+    set_tests_properties(gpu.material.metal PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+      ENVIRONMENT "PRISM_GPU=metal;MTL_DEBUG_LAYER=1")
+  endif()
 endif()
 
 # 창 없이 명령 대본(씬 열기·가져오기·설정·카메라·화면 저장)을 돌리는 도구 (실사 장면 사진, docs/guide/showcase.md).
@@ -99,7 +109,7 @@ set_source_files_properties(present_check.cpp PROPERTIES COMPILE_OPTIONS
 if(PRISM_BUILD_TESTS)
   add_test(NAME gpu.present.vulkan COMMAND prism_present_check)
   set_tests_properties(gpu.present.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    ENVIRONMENT "PRISM_GPU=vulkan;ASAN_OPTIONS=detect_leaks=0")
 endif()
 
 # SDL3: 설치된 것을 먼저 찾고(brew install sdl3, vcpkg 등), PRISM_FETCH_SDL3=ON이면 소스를 받아 함께 빌드한다.
@@ -131,5 +141,5 @@ if(PRISM_BUILD_TESTS)
   # 창을 띄울 수 없는 곳(헤드리스 CI)은 SDL_VIDEO_DRIVER=offscreen으로 돌린다.
   add_test(NAME gpu.viewer.window COMMAND prism_viewer --frames 30 --png ${CMAKE_CURRENT_BINARY_DIR}/viewer.png)
   set_tests_properties(gpu.viewer.window PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    ENVIRONMENT "MTL_DEBUG_LAYER=1;ASAN_OPTIONS=detect_leaks=0")
 endif()

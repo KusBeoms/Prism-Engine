@@ -1,7 +1,10 @@
 # GPU 층 (RHI)
 
 엔진 코드는 Vulkan·WebGPU 타입을 직접 쓰지 않고 `prism::gpu::Device`(`engine/include/prism/gpu/device.hpp`)만 쓴다.
-백엔드는 `engine/src/gpu/vulkan/`(네이티브)과 `engine/src/gpu/webgpu/`(웹)에 있다.
+백엔드는 `engine/src/gpu/vulkan/`(리눅스·윈도우), `engine/src/gpu/metal/`(macOS), `engine/src/gpu/webgpu/`(웹)에 있다.
+
+네이티브는 `create_native_device`로 장치를 만든다. macOS는 Metal, 그 밖은 Vulkan이다. macOS에서 `PRISM_GPU=vulkan`을 주면 MoltenVK로 돈다(두 백엔드를 견줄 때). 쓰는 백엔드는 `viewer.stats`의 `backend`에 나온다.
+Metal 셰이더(MSL)도 WGSL 한 벌에서 naga로 만든다. Metal의 검사 층은 `MTL_DEBUG_LAYER=1`로 켠다.
 
 ## 그리기
 
@@ -13,11 +16,11 @@
 
 ## 하드웨어 광선 추적
 
-`Device::ray_query()`가 참인 장치(Vulkan의 `VK_KHR_ray_query`와 `VK_KHR_acceleration_structure`)에서만 된다. 맥(MoltenVK)과 웹은 거짓이다.
+`Device::ray_query()`가 참인 장치(Vulkan의 `VK_KHR_ray_query`와 `VK_KHR_acceleration_structure`, macOS의 Metal 광선 추적)에서만 된다. MoltenVK와 웹은 거짓이다.
 
 - `build_mesh_accels`가 메시마다 아래층을, `build_scene_accel`이 인스턴스 목록으로 위층을 짓는다. `Draw::accel`에 위층을 주면 셰이더의 광선 질의 판으로 그리고 binding 18에 묶는다. 비우면 소프트웨어 판이다.
 - 엔진에서 가속 구조를 만들고 지우는 곳은 `engine/apps/scene/rt_accel.cpp` 하나다. 소프트웨어 BVH(`gfx::RtScene`)와 같은 삼각형·인스턴스 순서를 쓰고, 재질은 그 버퍼에서 읽는다.
-- 셰이더는 원문 한 벌이다. `rt_trace` 안의 `rt sw begin … rt sw end` 구간을 빌드가 `shaders/rt_query.inc.wgsl`로 바꿔 두 번째 SPIR-V를 만든다(`prism_add_shaders`의 `RAY_QUERY`). 광선은 모두 이 함수를 지난다.
+- 셰이더는 원문 한 벌이다. `rt_trace` 안의 `rt sw begin … rt sw end` 구간을 빌드가 `shaders/rt_query.inc.wgsl`로 바꿔 두 번째 SPIR-V(macOS는 MSL도)를 만든다(`prism_add_shaders`의 `RAY_QUERY`). 광선은 모두 이 함수를 지난다.
 - 짓는 시간은 성능 창에 `prism.render/accel`로 나온다. 가속 구조 메모리는 버퍼 메모리에 든다. 지은 뒤 압축은 아직 하지 않는다.
 - `gpu.material`은 장치가 광선 질의를 받으면 같은 장면을 두 방식으로 그려 견준다(`PRISM_REQUIRE_RAY_QUERY=1`이면 못 받을 때 실패). lavapipe는 광선 질의 셰이더에서 죽을 때가 있어(25.2.8은 늘, 26.3.2는 CPU에 따라) 엔진이 하드웨어 경로를 끈다. 그래서 CI는 하드웨어 경로를 검사하지 않는다.
 
