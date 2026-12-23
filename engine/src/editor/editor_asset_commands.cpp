@@ -88,8 +88,22 @@ void Editor::Impl::store_assets_near(const std::string& scene, const std::string
   const Scene* sc = ed.scene(scene);
   if (!sc) return;
   const auto ids = scene_assets(*sc);
-  if (ids.empty()) return;
   const std::string dir = assets_near(path).string();
+  std::set<std::string> mats;
+  for (auto& [id, n] : sc->nodes()) {
+    if (const Json& list = n.components["mesh"]["materials"]; list.is_arr())
+      for (const Json& m : list.arr()) mats.insert(m.as_str());
+    mats.insert(n.components["decal"].str("material"));
+  }
+  mats.erase(std::string{});
+  size_t lost = 0;
+  for (const std::string& id : mats) {
+    const Material* m = material_store().resolve(id);
+    std::string error;
+    if (!m) ++lost;
+    else if (!material_store().save_copy(*m, dir, &error)) ed.notify("warn", "재질을 씬 옆에 쓰지 못함: " + error, "file.save");
+  }
+  if (lost) ed.notify("warn", std::to_string(lost) + "개 재질을 찾지 못해 씬 옆에 두지 못함", "file.save");
   size_t missing = 0;
   for (const std::string& id : ids) {
     const MeshAsset* a = mesh_store().resolve(id);

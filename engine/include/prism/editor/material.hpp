@@ -56,6 +56,8 @@ public:
   const std::map<std::string, std::string, std::less<>>& files();
   // dir에 쓴다 (같은 id 파일이 다른 곳에 있으면 거기에 덮어쓴다)
   bool save(const Material& material, const std::string& dir, std::string* error, std::string* path = nullptr);
+  // 씬 옆 폴더에 한 벌 더 쓴다: 그림도 dir/textures에 옮겨 쓰고 상대 경로로 가리킨다. 쓰던 파일(자료실)은 그대로다
+  bool save_copy(const Material& material, const std::string& dir, std::string* error);
   void rescan();
   // 읽어 둔 재질의 파일이 밖에서 바뀌었으면 다시 읽는다. 다시 읽은 id들.
   std::vector<std::string> poll();

@@ -11,6 +11,7 @@
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/prefab.hpp"
 #include "prism/kernel/kernel.hpp"
 
 using prism::Kernel;
@@ -305,4 +306,66 @@ TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다
   CHECK(f.last_error.empty());
   CHECK(r2["materials"].size() == 0);
   CHECK(f.slot(NodeId(r2["nodes"][0].as_num()), 0).empty());
+}
+
+TEST_CASE("재질: 씬을 저장하면 재질과 그림도 씬 옆에 남아, 자료실이 없는 곳에서도 열린다") {
+  Fx f("mat_near");
+  auto& store = prism::editor::material_store();
+  spit(f.dir / "벽돌.png", "그림");
+  const std::string wall = f.run("material.create", "{\"name\":\"벽\",\"roughness\":0.3,\"base_map\":" +
+                                                       q((f.dir / "벽돌.png").generic_string()) + "}").str("id");
+  const std::string stain = f.run("material.create", R"({"name":"얼룩"})").str("id");
+  const NodeId box = NodeId(f.run("scene.create", R"({"shape":"box"})")["id"].as_num());
+  f.run("material.assign", "{\"material\":" + q(wall) + ",\"ids\":[" + n(box) + "]}");
+  CHECK(f.last_error.empty());
+  f.run("scene.create", "{\"shape\":\"decal\",\"components\":{\"decal\":{\"material\":" + q(stain) + "}}}");
+  f.run("file.save.as", "{\"path\":" + q((f.dir / "집.pscene").generic_string()) + "}");
+  CHECK(f.last_error.empty());
+
+  // 다른 컴퓨터로: 자료실도 원래 그림도 없고, 씬 파일과 옆 폴더만 옮긴다
+  const fs::path moved = temp_dir("mat_moved");
+  fs::rename(f.dir / "집.pscene", moved / "집.pscene");
+  fs::rename(f.dir / "집.assets", moved / "집.assets");
+  fs::remove_all(f.dir / "data" / "assets");
+  fs::remove(f.dir / "벽돌.png");
+  store.clear();
+  f.run("file.open", "{\"path\":" + q((moved / "집.pscene").generic_string()) + "}");
+  CHECK(f.last_error.empty());
+  const prism::editor::Material* m = store.resolve(wall);
+  CHECK(m && m->name == "벽" && std::fabs(m->roughness - 0.3f) < 1e-6f);
+  CHECK(m && !store.resolve_map(*m, m->base_map).empty());
+  CHECK(store.resolve(stain) != nullptr);
+}
+
+TEST_CASE("재질: 자료실과 씬 옆에 같은 재질이 있으면 나중에 고친 쪽을 쓴다") {
+  Fx f("mat_newer");
+  auto& store = prism::editor::material_store();
+  const std::string id = f.run("material.create", R"({"name":"문","roughness":0.3})").str("id");
+  const NodeId box = NodeId(f.run("scene.create", R"({"shape":"box"})")["id"].as_num());
+  f.run("material.assign", "{\"material\":" + q(id) + ",\"ids\":[" + n(box) + "]}");
+  const std::string path = q((f.dir / "a.pscene").generic_string());
+  f.run("file.save.as", "{\"path\":" + path + "}");
+  f.run("material.set", "{\"id\":" + q(id) + ",\"roughness\":0.8}");  // 자료실 쪽만 새 값
+  CHECK(f.last_error.empty());
+  store.clear();
+  f.run("file.open", "{\"path\":" + path + "}");
+  const prism::editor::Material* m = store.resolve(id);
+  CHECK(m && std::fabs(m->roughness - 0.8f) < 1e-6f);
+}
+
+TEST_CASE("재질·프리팹: 없는 id를 찾을 때마다 폴더를 다시 훑지 않는다") {
+  Fx f("mat_missing");
+  auto& store = prism::editor::material_store();
+  CHECK(store.resolve("없는재질") == nullptr);
+  const uint64_t rev = store.revision();
+  for (int i = 0; i < 5; ++i) CHECK(store.resolve("없는재질") == nullptr);
+  prism::editor::Material loose;  // 파일이 없는 재질의 그림 찾기도
+  loose.id = "파일없음";
+  store.resolve_map(loose, "없는그림.png");
+  CHECK(store.revision() == rev);
+  auto& prefabs = prism::editor::prefab_store();
+  CHECK(prefabs.resolve("없는프리팹") == nullptr);
+  const uint64_t prev = prefabs.revision();
+  CHECK(prefabs.resolve("없는프리팹") == nullptr);
+  CHECK(prefabs.revision() == prev);
 }
