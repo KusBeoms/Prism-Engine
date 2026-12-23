@@ -12,6 +12,7 @@
 
 #include "prism/gfx/environment.hpp"
 #include "prism/gfx/particles.hpp"
+#include "prism/gfx/rain_cover.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
 #include "prism/world/camera.hpp"
@@ -39,6 +40,16 @@ struct ParticleStats {
   uint64_t capacity = 0;          // 풀 칸 합
   uint64_t bytes = 0;             // GPU 버퍼 크기 합
   uint64_t spawned = 0;           // 이번 프레임에 낸 수
+  int colliding = 0;              // 장면에 부딪히는 방출기 수
+};
+
+// 입자가 부딪히는 장면. 둘 다 비면 월드 y = 0 땅에만 부딪힌다
+struct ParticleScene {
+  gpu::TextureHandle color;       // 불투명까지 그린 장면 (알파 = 눈에서 거리)
+  Mat4 view_proj;                 // 그 그림을 그린 카메라 상대 행렬
+  DVec3 eye{};
+  gpu::TextureHandle ground_map;  // 똑바로 위에서 본 깊이 지도 (화면 밖·가려진 곳)
+  const gfx::RainCover* ground = nullptr;
 };
 
 class ParticleRenderer {
@@ -47,7 +58,7 @@ public:
   void shutdown(gpu::Device& device);
   bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
   // 풀을 맞추고 계산 셰이더로 dt만큼 움직인다
-  void simulate(gpu::Device& device, const ParticleFrameInput& in, float dt);
+  void simulate(gpu::Device& device, const ParticleFrameInput& in, float dt, const ParticleScene& scene = {});
   // color(HDR)·depth에 그린다. view_proj는 카메라 상대, ambient는 하늘빛 평균 휘도
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, const Camera& cam,
             const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient);

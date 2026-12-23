@@ -721,6 +721,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.particle_emitters = fi.particles.emitters;
   st.particle_capacity = fi.particles.capacity;
   st.particle_bytes = fi.particles.bytes;
+  st.particle_colliding = fi.particles.colliding;
   st.particle_spawned = fi.particles.spawned;
   st.water_bodies = fi.water.bodies;
   st.water_vertices = fi.water.vertices;

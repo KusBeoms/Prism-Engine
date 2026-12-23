@@ -10428,6 +10428,10 @@
                   "title": "자리 수",
                   "type": "integer"
                 },
+                "colliding": {
+                  "title": "장면에 부딪히는 방출기 수",
+                  "type": "integer"
+                },
                 "emitters": {
                   "title": "방출기",
                   "type": "integer"
@@ -12907,6 +12911,10 @@
                   "title": "밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)",
                   "type": "number"
                 },
+                "particle_collision": {
+                  "title": "입자가 건물·지형에 부딪히기",
+                  "type": "boolean"
+                },
                 "path": {
                   "enum": [
                     "classic",
@@ -13877,6 +13885,10 @@
                   "minimum": 0.05,
                   "title": "밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)",
                   "type": "number"
+                },
+                "particle_collision": {
+                  "title": "입자가 건물·지형에 부딪히기",
+                  "type": "boolean"
                 },
                 "path": {
                   "enum": [
@@ -14864,6 +14876,10 @@
             "minimum": 0.05,
             "title": "밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)",
             "type": "number"
+          },
+          "particle_collision": {
+            "title": "입자가 건물·지형에 부딪히기",
+            "type": "boolean"
           },
           "path": {
             "enum": [

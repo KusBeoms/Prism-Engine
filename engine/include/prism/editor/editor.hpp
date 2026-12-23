@@ -310,7 +310,7 @@ public:
     int probes_total = 0, probes_baked = 0;
     bool probes_active = false;
     // GPU 입자 (자연현상 2단계): 그린 방출기 수, 풀 칸 합, 버퍼 바이트, 지난 프레임에 낸 수
-    int particle_emitters = 0;
+    int particle_emitters = 0, particle_colliding = 0;
     uint64_t particle_capacity = 0, particle_bytes = 0, particle_spawned = 0;
     // 물 (자연현상 7단계): 그린 물 수, 수면 정점 수, 카메라가 바다 밑인지
     int water_bodies = 0;

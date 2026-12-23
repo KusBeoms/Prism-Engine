@@ -15,7 +15,8 @@ struct DrawBlock {
   Vec4 anchor, right, up, c0, c1, sun_dir, sun_color, ambient, misc;
 };
 static_assert(sizeof(DrawBlock) == 208 && sizeof(DrawBlock) <= gpu::kUniformAlign);
-static_assert(sizeof(gfx::ParticleSimBlock) <= gpu::kUniformAlign);
+constexpr uint32_t kSimSlot = 2 * gpu::kUniformAlign;  // 시뮬레이션 칸 하나
+static_assert(sizeof(gfx::ParticleSimBlock) <= kSimSlot);
 
 constexpr double kReanchor = 1000;  // 방출기가 닻에서 이보다 멀어지면 풀을 비우고 닻을 옮긴다 (m)
 constexpr uint32_t kGroup = 64;
@@ -39,6 +40,7 @@ bool ParticleRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& sh
   cd.shader = &shader;
   cd.uniform_size = sizeof(gfx::ParticleSimBlock);
   cd.buffers = 1;
+  cd.textures = 2;  // 장면(거리), 위에서 본 지도
   const gpu::PipelineHandle sim = device.create_compute_pipeline(cd);
   gpu::PipelineHandle draws[2];
   for (int k = 0; k < 2; ++k) {
@@ -99,7 +101,7 @@ bool ParticleRenderer::ensure_uniforms(gpu::Device& device, uint32_t slots) {
   return uniforms_.id != 0;
 }
 
-void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& in, float dt) {
+void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& in, float dt, const ParticleScene& scene) {
   ++frame_;
   stats_ = {};
   drawn_.clear();
@@ -145,9 +147,28 @@ void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& i
     stats_.bytes += uint64_t(p.capacity) * sizeof(gfx::GpuParticle);
   }
   if (drawn_.empty() || !sim_.id) return;
-  if (!ensure_uniforms(device, uint32_t(drawn_.size()) * 2)) return;
-  std::vector<uint8_t> staging(drawn_.size() * gpu::kUniformAlign, 0);
-  for (size_t i = 0; i < blocks.size(); ++i) std::memcpy(staging.data() + i * gpu::kUniformAlign, &blocks[i], sizeof blocks[i]);
+  if (!ensure_uniforms(device, uint32_t(drawn_.size()) * 3)) return;
+  std::vector<uint8_t> staging(drawn_.size() * kSimSlot, 0);
+  stats_.colliding = 0;
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    gfx::ParticleSimBlock& b = blocks[i];
+    if (b.wind2[2] > 0.5f && (scene.color.id || scene.ground)) {
+      ++stats_.colliding;
+      std::copy(std::begin(scene.view_proj.m), std::end(scene.view_proj.m), b.view_proj);
+      const auto& a = pools_.at(drawn_[i]).anchor;
+      const double off[3] = {a[0] - scene.eye.x, a[1] - scene.eye.y, a[2] - scene.eye.z};
+      for (int c = 0; c < 3; ++c) b.eye[c] = float(off[c]);
+      b.eye[3] = scene.color.id ? 1.0f : 0.0f;
+      if (const gfx::RainCover* g = scene.ground) {
+        b.ground[0] = float(g->off[0]);
+        b.ground[1] = float(g->off[1]);
+        b.ground[2] = float(1 / g->extent);
+        b.ground[3] = float(g->floor);
+        b.ground2[0] = float(g->height);
+      }
+    }
+    std::memcpy(staging.data() + i * kSimSlot, &b, sizeof b);
+  }
   device.write_buffer(uniforms_, 0, staging);
   std::vector<gpu::Dispatch> ds(drawn_.size());
   for (size_t i = 0; i < drawn_.size(); ++i) {
@@ -155,7 +176,9 @@ void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& i
     ds[i].pipeline = sim_;
     ds[i].x = (p.capacity + kGroup - 1) / kGroup;
     ds[i].uniforms = uniforms_;
-    ds[i].uniform_offset = uint32_t(i * gpu::kUniformAlign);
+    ds[i].uniform_offset = uint32_t(i * kSimSlot);
+    ds[i].textures[0] = scene.color.id ? scene.color : tex_dummy_;
+    ds[i].textures[1] = scene.ground ? scene.ground_map : tex_dummy_;
     ds[i].buffers[0] = p.buffer;
   }
   device.compute(ds, "prism.fx/particles");
@@ -163,12 +186,12 @@ void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& i
 
 void ParticleRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, const Camera& cam,
                             const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient) {
-  if (drawn_.empty() || !draw_alpha_.id || uniform_slots_ < drawn_.size() * 2) return;
+  if (drawn_.empty() || !draw_alpha_.id || uniform_slots_ < drawn_.size() * 3) return;
   // 카메라 오른쪽·위 (월드)
   const Vec3 f = normalize(to_float(cam.target - cam.eye));
   const Vec3 r = normalize(cross(f, cam.up));
   const Vec3 up = cross(r, f);
-  const uint32_t base = uint32_t(drawn_.size());  // 그리기 칸은 계산 칸 뒤
+  const uint32_t base = uint32_t(drawn_.size()) * 2;  // 그리기 칸은 계산 칸 뒤
   std::vector<uint8_t> staging(drawn_.size() * gpu::kUniformAlign, 0);
   std::vector<gpu::Draw> draws;
   // 더하기는 순서가 상관없고, 알파 섞기는 먼 방출기부터
