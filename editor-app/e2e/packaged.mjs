@@ -59,12 +59,12 @@ try {
   for (const until = Date.now() + 180_000; view && seen < 8 && Date.now() < until;) {
     await page.waitForTimeout(1000);
     drawn = await colors(null);
-    // 소프트웨어 GPU에서는 사진이 늦을 수 있다. 못 찍으면 다음 차례에 다시 찍는다
-    const pic = await page.screenshot({clip: await page.locator('#canvas').boundingBox(), timeout: 20_000}).catch(() => null);
+    // 소프트웨어 GPU에서는 사진 한 장에 30초쯤 걸린다. 짧게 끊으면 매번 처음부터라 끝내 못 찍는다
+    const pic = await page.screenshot({clip: await page.locator('#canvas').boundingBox(), timeout: 90_000}).catch(() => null);
     if (pic) seen = await colors(`data:image/png;base64,${pic.toString('base64')}`);
   }
   console.log(`3D 뷰 색 수: 캔버스 ${drawn}, 화면 ${seen} (${Date.now() - t0} ms, 프레임 ${await page.evaluate(() => globalThis.framesSeen)}장)`);
-  if (shot) await page.screenshot({path: shot}).catch((e) => console.log(`사진을 못 찍음: ${e.message.split('\n')[0]}`));
+  if (shot) await page.screenshot({path: shot, timeout: 90_000}).catch((e) => console.log(`사진을 못 찍음: ${e.message.split('\n')[0]}`));
   if (!view) throw new Error('3D 뷰가 뜨지 않음');
   if (seen < 8) throw new Error('3D 뷰에 그림이 보이지 않음');
 } catch (e) {
