@@ -31,7 +31,7 @@ test('2D 화면 작업대와 MCP 미리보기 그림', async () => {
   await size.press('Enter');
   await expect.poll(async () => (await call(page, 'ui.file.get', {name: 'hud', path: 'style.css'})).text).toContain('font-size: 28px');
   await expect.poll(() => frame.locator('.score').evaluate((e) => getComputedStyle(e).fontSize)).toBe('28px');
-  await expect(bench.locator('.pr-ui-backdrop')).toHaveAttribute('src', /^data:image\/png/, {timeout: 40000});  // 게임 화면 배경
+  await expect(bench.locator('.pr-ui-backdrop')).toHaveAttribute('src', /^data:image\/png/, {timeout: 120_000});  // 게임 화면 배경 (느린 CI 러너에서 40초를 넘긴 적이 있다)
   await shot(page, 'editor-stage8-ui-bench.png');
   // 되돌리면 빠진다 (스타일 칸도 같은 기록)
   await call(page, 'edit.undo');

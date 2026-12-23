@@ -102,9 +102,17 @@ cd editor-app && PRISM_ENGINE=native npm start      # 또는 에디터의 창 > 
 ## 에디터 앱 묶기와 릴리즈
 
 ```sh
-cd editor-app && npm run package      # release/PrismEngine_v<버전>_<mac|win|linux>-<arch>.zip (엔진은 위 웹 빌드)
+cd editor-app && npm run package      # release/에 지금 운영체제용 설치 파일 (엔진은 위 웹 빌드)
 node e2e/packaged.mjs "<실행 파일>"   # 묶은 앱을 켜서 명령·되돌리기·3D 뷰 확인
 ```
+
+| 운영체제 | 설치 파일 | 설치 |
+|---|---|---|
+| 맥 | `…_mac-arm64.dmg`, `…_mac-x64.dmg` | 앱을 Applications로 끌어다 놓는다 |
+| 윈도우 | `…_win-x64.exe` | 설치 마법사. 관리자 권한이 필요 없고 제거 프로그램이 같이 깔린다 |
+| 리눅스 | `…_linux-x64.deb`, `…_linux-x64.AppImage` | 데비안·우분투는 deb, 그 밖은 AppImage에 실행 권한을 주고 켠다 |
+
+맥 DMG 창의 배경과 `여는 법` 화면은 `editor-app/installer/mac/`에 있다. 배경을 고치면 맥에서 `node installer/mac/render-background.mjs`로 PNG를 다시 만든다.
 
 앱에는 웹(WASM·WebGPU) 엔진이 들어가고 네이티브(Vulkan) 호스트는 아직 넣지 않는다. 지금 운영체제용만 만든다.
 
@@ -112,7 +120,7 @@ node e2e/packaged.mjs "<실행 파일>"   # 묶은 앱을 켜서 명령·되돌�
 
 1. `editor-app/package.json`의 버전을 올리고 `docs/releases/v<버전>.md`에 설명을 쓴다.
 2. main에 합친 뒤 `git tag v<버전> && git push origin v<버전>`.
-3. 맥(arm64·x64)·윈도우·리눅스 앱을 만들어 켜 본 뒤 GitHub 릴리즈 초안에 붙인다. 확인하고 공개한다.
+3. 맥(arm64·x64)·윈도우·리눅스 설치 파일을 만들고 설치한 앱을 켜 본 뒤 GitHub 릴리즈 초안에 붙인다. 확인하고 공개한다.
 
-앱에 개발자 서명이 없다. 처음 켤 때 맥은 `시스템 설정 > 개인정보 보호 및 보안 > 그래도 열기`, 윈도우는 `추가 정보 > 실행`을 눌러야 한다.
-크로미움 샌드박스를 막는 리눅스(우분투 24.04 등)에서는 켜지지 않을 수 있다. 그때는 AppArmor에서 이 앱을 허용한다.
+앱에 개발자 서명이 없다. 맥은 DMG 안의 `여는 법`에서 명령을 복사해 터미널에 붙여 넣으면 열린다(격리 표시를 지우는 `xattr`). 윈도우는 `추가 정보 > 실행`을 누른다.
+크로미움 샌드박스를 막는 리눅스(우분투 24.04 등)에서는 deb를 쓴다. deb는 AppArmor 프로필을 같이 깔지만 AppImage는 켜지지 않을 수 있다.

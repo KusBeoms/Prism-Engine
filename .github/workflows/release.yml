@@ -1,5 +1,5 @@
 # 릴리즈: v로 시작하는 태그를 올리면 맥·윈도우·리눅스용 에디터 앱을 만들어 GitHub 릴리즈 초안에 붙인다.
-# 엔진(WASM)은 한 번만 빌드하고, 운영체제마다 Electron 앱으로 묶어 실제로 켜 본 것만 올린다.
+# 엔진(WASM)은 한 번만 빌드한다. 운영체제마다 설치 파일(dmg, exe, deb·AppImage)을 만들고, 그걸로 설치한 앱을 켜 본 것만 올린다.
 # 설명은 docs/releases/<태그>.md. 초안을 사람이 확인하고 공개한다. PR과 직접 실행에서는 앱만 만들고 릴리즈는 만들지 않는다.
 name: release
 on:
@@ -12,6 +12,7 @@ on:
       - 'editor-app/package.mjs'
       - 'editor-app/e2e/packaged.mjs'
       - 'editor-app/package.json'
+      - 'editor-app/installer/**'
 permissions:
   contents: read
 env:
@@ -53,9 +54,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: mac, runner: macos-15, arch: arm64 x64, exe: 'Prism Engine-darwin-arm64/Prism Engine.app/Contents/MacOS/Prism Engine'}
-          - {os: win, runner: windows-2025, arch: x64, exe: 'Prism Engine-win32-x64/Prism Engine.exe'}
-          - {os: linux, runner: ubuntu-24.04, arch: x64, exe: 'Prism Engine-linux-x64/prism-engine'}
+          - {os: mac, runner: macos-15, arch: arm64 x64}
+          - {os: win, runner: windows-2025, arch: x64}
+          - {os: linux, runner: ubuntu-24.04, arch: x64}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -76,30 +77,55 @@ jobs:
           path: engine-wasm
       - run: npm ci
       - run: npm run package -- ${{ matrix.arch }}
-      - name: 리눅스 화면 준비 (우분투 24.04의 AppArmor가 크로미움 샌드박스를 막아서 푼다)
+      - name: 설치해서 켜 보기 (맥 dmg)
+        if: runner.os == 'macOS'
+        run: |
+          dmg=$(ls "$PWD"/release/*_mac-arm64.dmg)
+          vol=$(hdiutil attach "$dmg" -nobrowse | sed -n 's|.*\(/Volumes/.*\)|\1|p')
+          test "$(readlink "$vol/Applications")" = /Applications
+          ls "$vol" | grep -q html
+          ditto "$vol/Prism Engine.app" "/Applications/Prism Engine.app"
+          hdiutil detach "$vol"
+          PRISM_WEBGPU_SWIFTSHADER=0 node e2e/packaged.mjs "/Applications/Prism Engine.app/Contents/MacOS/Prism Engine" release/packaged.png
+      - name: 설치해서 켜 보기 (윈도우 exe)
+        if: runner.os == 'Windows'
+        env:
+          # 화면 합성까지 소프트웨어면 WebGPU 캔버스가 하얗게 남아, 보통 PC처럼 Direct3D(WARP)로 합성한다
+          PRISM_WEBGPU_SWIFTSHADER: '0'
+          PRISM_SMOKE_ARGS: '--ignore-gpu-blocklist --use-angle=d3d11-warp --enable-dawn-features=allow_unsafe_apis'
+        run: |
+          powershell -NoProfile -Command '$p = Start-Process -Wait -PassThru (Get-ChildItem release/*_win-x64.exe).FullName -ArgumentList "/S"; exit $p.ExitCode'
+          exe=$(find "$(cygpath "$LOCALAPPDATA")/Programs" -name 'Prism Engine.exe' | head -1)
+          echo "설치된 곳: $exe"
+          test -f "$(dirname "$exe")/Uninstall Prism Engine.exe"
+          node e2e/packaged.mjs "$(cygpath -w "$exe")" release/packaged.png
+      - name: 설치해서 켜 보기 (리눅스 deb, AppImage)
         if: runner.os == 'Linux'
+        env:
+          PRISM_WEBGPU_SWIFTSHADER: '1'  # 러너에는 GPU가 없다
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb
+          sudo apt-get install -y ./release/*_linux-x64.deb
+          xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs "/opt/Prism Engine/prism-engine" release/packaged.png
+          # AppImage에는 AppArmor 프로필이 없어, 우분투 24.04의 크로미움 샌드박스 제한을 풀고 켠다
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: 포장한 앱 켜 보기
-        env:
-          # 러너에는 GPU가 없어 소프트웨어 WebGPU로 그린다 (맥 러너는 Metal이 있다).
-          # 윈도우는 화면 합성까지 소프트웨어면 WebGPU 캔버스가 하얗게 남아, 보통 PC처럼 Direct3D(WARP)로 합성한다
-          PRISM_WEBGPU_SWIFTSHADER: ${{ runner.os == 'Linux' && '1' || '0' }}
-          PRISM_SMOKE_ARGS: ${{ runner.os == 'Windows' && '--ignore-gpu-blocklist --use-angle=d3d11-warp --enable-dawn-features=allow_unsafe_apis' || '' }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1920x1080x24"' || '' }} node e2e/packaged.mjs "release/${{ matrix.exe }}" release/packaged.png
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs release/*.AppImage release/packaged-appimage.png
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: shot-${{ matrix.os }}
-          path: editor-app/release/packaged.png
+          path: editor-app/release/packaged*.png
           if-no-files-found: ignore
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: app-${{ matrix.os }}
-          path: editor-app/release/*.zip
+          path: |
+            editor-app/release/*.dmg
+            editor-app/release/*.exe
+            editor-app/release/*.deb
+            editor-app/release/*.AppImage
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -120,5 +146,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" apps/*.zip --draft --verify-tag \
+          gh release create "$GITHUB_REF_NAME" apps/* --draft --verify-tag \
             --title "${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
