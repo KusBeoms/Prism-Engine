@@ -220,6 +220,11 @@ PreviewMesh preview_mesh(const CityBuildResult& r, const Json* terrain) {
   const Terrain& t = r.base.debug.terrainFinal;
   std::vector<std::array<float, 3>> layers;
   if (terrain && terrain->is_obj() && (*terrain)["paint"].is_arr()) layers = layer_weights(t, (*terrain)["paint"]);
+  // 미리 세어 한 번에 잡는다. 늘려 가며 넣으면 옮겨 담는 동안 두 벌이 되어 꼭대기가 높아진다 (4 km, WASM 힙 2004 → 1665 MB)
+  std::size_t want = t.cols > 1 && t.rows > 1 ? std::size_t(t.cols - 1) * std::size_t(t.rows - 1) * 6 : 0;
+  for (const auto& chunk : c["ribbons"].arr()) want += chunk["indices"].arr().size() / 3 * 6;  // 양면
+  want += c["colliders"].arr().size() * 30;                                                     // 상자: 옆 넷과 위
+  m.triangles.reserve(want);
   add_terrain(m, t, layers);
   add_ribbons(m, c["ribbons"]);
   add_colliders(m, c["colliders"]);

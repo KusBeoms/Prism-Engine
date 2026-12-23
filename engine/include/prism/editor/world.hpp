@@ -60,7 +60,11 @@ public:
   using Key = std::pair<int64_t, int64_t>;
 
   // 편집 좌표 + offset = 월드 좌표
-  void set_offset(DVec3 o) { offset_ = o; }
+  // 셀 열쇠가 바뀌므로 값이 달라지면 세어 둔 셀을 버리고 다음 refresh에서 다시 센다
+  void set_offset(DVec3 o) {
+    if (o.x != offset_.x || o.y != offset_.y || o.z != offset_.z) scene_ = nullptr;
+    offset_ = o;
+  }
   DVec3 offset() const { return offset_; }
   Key cell_of_local(double x, double z) const;
 
