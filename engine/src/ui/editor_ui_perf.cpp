@@ -148,6 +148,7 @@ void EditorUi::draw_perf() {
     row(tr("그림자 (단계/그린 수)"), v.shadow_cascades ? std::to_string(v.shadow_cascades) + " / " + std::to_string(v.shadow_draws) +
                                                           (v.shadow_from_light ? std::string(" · ") + tr("광원") : std::string())
                                                     : std::string(tr("없음")));
+    row(tr("광원 그림자 (광원/그린 수)"), std::to_string(v.local_shadows) + " / " + std::to_string(v.local_shadow_draws));
     row(tr("컬링 (시험/시야 밖/가려짐)"),
         ed_.settings().flag("culling", true)
             ? thousands(v.cull_tested) + " / " + thousands(v.cull_frustum) + " / " + thousands(v.cull_occluded) + " · " +

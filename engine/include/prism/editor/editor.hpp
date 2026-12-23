@@ -268,6 +268,7 @@ public:
     int lights_total = 0;  // 켜진 광원 전체 (가로등 포함)
     int shadow_cascades = 0;  // 그림자 단계 수 (0 없음)
     int shadow_draws = 0;     // 그림자 지도에 그린 수
+    int local_shadows = 0, local_shadow_draws = 0;  // 그림자를 드리운 점·스포트·면광 수와 그 지도에 그린 수
     bool shadow_from_light = false;  // 방향 광원 노드가 그림자를 드리움 (아니면 해)
     // 하늘·안개 (C4a 218·219)
     int sky_mode = 0;              // 실제로 그린 하늘 (0 간단, 1 물리, 2 그림)

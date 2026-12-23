@@ -444,6 +444,65 @@ int main(int argc, char** argv) {
         if (!(open > shaded + 25)) fail("그림자 밖 바닥까지 어두움");
         if (int(si2.num("shadow_cascades", -1)) != 0) fail("해 그림자를 꺼도 그림자 패스가 돎");
         ed.run("render.settings", editor::Json::parse(R"({"sun_shadows":true})"), "editor", &err);
+        // 점·스포트·면광 그림자: 해 쪽 빛줄기 위에 등을 달면 같은 판이 같은 자리를 가린다. 그림자를 끄면 돌아온다
+        {
+          const editor::Json old = ed.run("render.settings", editor::Json::object(), "editor", &err)["settings"];
+          ed.run("render.settings", editor::Json::parse(R"({"sun_intensity":0,"env_intensity":0.1,"auto_exposure":false,
+                                                            "rt_ao":false,"rt_reflections":false})"), "editor", &err);
+          editor::Json lamp = editor::Json::parse(R"({"name":"그림자 등","shape":"light","select":false,
+              "components":{"light":{"type":"point","unit":"cd","intensity":20000,"range":8,"width":0.2,"height":0.2,"cone_deg":80}}})");
+          const double at[3] = {shade_pt.x + sun[0] * 1.6 / sun[1], 1.6, shade_pt.z + sun[2] * 1.6 / sun[1]};
+          lamp.set("position", editor::Json::numbers(std::begin(at), std::end(at)));
+          const editor::Json lamp_made = ed.run("scene.create", lamp, "editor", &err);
+          if (!err.empty()) fail(("그림자 등: " + err).c_str());
+          const editor::NodeId lamp_id = editor::NodeId(lamp_made["id"].is_num() ? lamp_made["id"].as_num() : 0);
+          auto set_light = [&](const char* key, editor::Json value) {
+            editor::Json change = editor::Json::parse(R"({"component":"light"})");
+            editor::Json ids = editor::Json::array();
+            ids.push(double(lamp_id));
+            change.set("ids", ids);
+            change.set("key", key);
+            change.set("value", std::move(value));
+            ed.run("scene.set", change, "editor", &err);
+            if (!err.empty()) fail(("등 값 바꾸기: " + err).c_str());
+          };
+          editor::Json aim = editor::Json::parse("{\"ids\":[" + std::to_string(lamp_id) + "]}");
+          const double to[3] = {shade_pt.x, shade_pt.y, shade_pt.z};
+          aim.set("target", editor::Json::numbers(std::begin(to), std::end(to)));
+          ed.run("light.aim", aim, "editor", &err);
+          if (!err.empty()) fail(("등 돌리기: " + err).c_str());
+          isolate({1, floor_id, lit_id, board_id, lamp_id});
+          for (const char* mode : {"raster", "raytracing"}) {
+            ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + mode + "\"}"), "editor", &err);
+            for (const char* type : {"point", "spot", "rect", "disk"}) {
+              set_light("type", editor::Json(type));
+              set_light("cast_shadow", editor::Json(false));
+              if (!frames(4)) return 1;
+              const double off = luma_at(shade_pt), off_open = luma_at(spot_pt);
+              const int off_n = int(ed.run("render.info", editor::Json::object(), "editor", &err).num("local_shadows", -1));
+              set_light("cast_shadow", editor::Json(true));
+              if (!frames(4)) return 1;
+              const double on = luma_at(shade_pt), on_open = luma_at(spot_pt);
+              const editor::Json li = ed.run("render.info", editor::Json::object(), "editor", &err);
+              read("광원 그림자", argc > 1 ? std::string(argv[1]) + ".local." + mode + "." + type + ".png" : "");
+              std::printf("광원 그림자 %s %s: 가린 자리 %.1f → %.1f, 트인 자리 %.1f → %.1f, 광원 %d, 그린 수 %d\n", mode, type,
+                          off, on, off_open, on_open, int(li.num("local_shadows", -1)), int(li.num("local_shadow_draws", -1)));
+              if (!(on < off - 25)) fail("광원 그림자가 바닥에 지지 않음");
+              if (std::abs(on_open - off_open) > 4) fail("광원 그림자가 트인 바닥까지 바꿈");
+              if (off_n != 0 || int(li.num("local_shadows", -1)) != 1) fail("render.info의 그림자 지는 광원 수가 틀림");
+            }
+          }
+          // 정한 수를 0으로 내리면 그림자가 없다
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"raster","local_shadows":0})"), "editor", &err);
+          if (!frames(3)) return 1;
+          if (int(ed.run("render.info", editor::Json::object(), "editor", &err).num("local_shadows", -1)) != 0)
+            fail("local_shadows 0인데 광원 그림자를 그림");
+          ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(lamp_id) + "]}"), "editor", &err);
+          ed.run("render.settings", old, "editor", &err);
+          if (!err.empty()) fail(("설정 되돌리기: " + err).c_str());
+          isolate({1, floor_id, lit_id, board_id});
+          if (!frames(4)) return 1;
+        }
         // 레이트레이싱 (C6): 그림자 지도 세기를 0으로 내려도 광선 그림자로 판 그림자가 진다
         ed.run("render.settings",
                editor::Json::parse(R"({"mode":"raytracing","rt_ao":false,"rt_reflections":false,"rt_sun_angle":0,

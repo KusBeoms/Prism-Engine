@@ -234,7 +234,7 @@ void EditorUi::draw_light() {
       if (s.type == gfx::LightType::Directional)
         ImGui::TextColored(kDim, "%s", tr("그림자를 드리우는 방향 광원 가운데 가장 센 하나가 해 대신 단계 그림자를 맡는다"));
       else if (s.type != gfx::LightType::Sky)
-        ImGui::TextColored(kDim, "%s", tr("점·스포트·면 광원의 그림자는 아직 그리지 않음 (값만 저장)"));
+        ImGui::TextColored(kDim, "%s", tr("그림자를 드리우는 광원 가운데 가깝고 센 것부터 정한 수만큼 그린다"));
     }
   }
 
@@ -244,7 +244,7 @@ void EditorUi::draw_light() {
   const Json& cur = now["settings"];
   ImGui::TextUnformatted(tr("해와 달"));
   sun_dial(cur.num("sun_elevation", 53), cur.num("sun_azimuth", 59));
-  settings_rows({"sun_elevation", "sun_azimuth", "sun_intensity", "sun_shadows", "shadow_resolution", "shadow_distance"},
+  settings_rows({"sun_elevation", "sun_azimuth", "sun_intensity", "sun_shadows", "shadow_resolution", "shadow_distance", "local_shadows"},
                 cur, "해");
   // 도시 가로등 (기능 185)
   ImGui::Separator();

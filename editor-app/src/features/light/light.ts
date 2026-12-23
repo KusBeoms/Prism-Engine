@@ -60,7 +60,7 @@ export function renderPanel(ctx: PanelContext): CustomPanel {
       row('tonemap'), row('bloom'), row('bloom_radius'), row('grade_contrast'), row('grade_saturation'), row('grade_temperature'), row('vignette'))),
     section('해와 그림자', true, rows(
       row('sun_intensity', {max: 20}), row('env_intensity', {max: 4}), row('sun_shadows'), row('shadow_strength'), row('shadow_distance', {max: 1000}),
-      row('shadow_resolution'), row('shadow_cascades'))),
+      row('shadow_resolution'), row('shadow_cascades'), row('local_shadows'))),
     section('도시 가로등', false, rows(row('street_lights'), row('street_light_lm', {max: 40000}), row('street_light_kelvin', {max: 10000}))),
     section('반사', false, rows(row('ssr'), row('ssr_roughness'), row('ssr_steps'), row('planar_reflections'), row('planar_resolution'))),
     section('프로브 GI', false, h('div', {class: 'pr-env-head'}, probes), h('div', {class: 'pr-fx-actions'}, make, bake), rows(row('rt_gi'))),

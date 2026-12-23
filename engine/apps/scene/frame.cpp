@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "prism/gfx/brdf.hpp"
+#include "prism/gfx/local_shadows.hpp"
 #include "prism/gfx/shadows.hpp"
 #include "prism/gpu/half.hpp"
 #include "prism/shaders/prism_shaders.hpp"
@@ -63,6 +64,12 @@ static_assert(sizeof(FogUniforms) == 240 && sizeof(FogUniforms) <= gpu::kUniform
 
 constexpr double kSunDiscCos = 0.99995487;  // cos(0.0095): 해 원반 반지름
 constexpr double kSunDiscGain = 30;         // 해 원반 휘도 = 직사광 × 이것
+// shaders/shadow.wgsl의 Uniforms와 같은 배치
+struct ShadowUniforms {
+  Mat4 clip;
+  Vec4 params{0, 0, 0, 0};
+};
+
 constexpr double kRainCoverExtent = 128;    // 비 가림 지도 한 변 (m)
 constexpr float kFogSkyDistance = 20000;    // 안개에서 하늘 화소를 이만큼 먼 것으로 친다 (m)
 
@@ -273,7 +280,7 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     pd.cull = gpu::CullMode::None;  // 얇은 판도 양쪽으로 드리운다
     pd.depth_format = gpu::Format::Depth32Float;
     pd.depth_compare = gpu::CompareOp::Greater;
-    pd.uniform_size = sizeof(Mat4);
+    pd.uniform_size = sizeof(ShadowUniforms);
     (stride == 36 ? shadow_city_ : shadow_node_) = device.create_pipeline(pd);
   }
   if (!shadow_city_.id || !shadow_node_.id) {
@@ -382,7 +389,7 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   if (shadow_uniforms_.id) device.destroy_buffer(shadow_uniforms_);
   shadow_atlas_ = shadow_depth_ = {};
   shadow_uniforms_ = {};
-  shadow_tile_ = shadow_capacity_ = 0;
+  shadow_w_ = shadow_h_ = shadow_capacity_ = 0;
   if (rain_map_.id) device.destroy_texture(rain_map_);
   if (rain_depth_.id) device.destroy_texture(rain_depth_);
   if (rain_uniforms_.id) device.destroy_buffer(rain_uniforms_);
@@ -611,11 +618,19 @@ CloudFrame FrameRenderer::cloud_frame(const gfx::RenderSettings& s, const DVec3&
   return cf;
 }
 
+void FrameRenderer::repack_lights(FrameLightBlock& b, const FrameInput& in, const DVec3& eye) const {
+  const std::array<double, 3> e3{eye.x, eye.y, eye.z};
+  for (size_t i = 0; i < pick_.size(); ++i) {
+    const float shadow = b.lights[i].shape[3];
+    b.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
+    b.lights[i].shape[3] = shadow;
+  }
+}
+
 FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& eye) const {
   FrameLightBlock b = block_;
   write_wet_eye(b, eye, gfx::effective(in.look, in.quality));
-  const std::array<double, 3> e3{eye.x, eye.y, eye.z};
-  for (size_t i = 0; i < pick_.size(); ++i) b.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
+  repack_lights(b, in, eye);
   const Vec3 shift = to_float(eye - in.camera.eye);
   // 그림자: 본 카메라의 가장 넓은 단계만 (반사 카메라 거리로 단계를 고르면 본 화면 밖을 짚는다)
   const int cc = std::clamp(int(b.info[1] + 0.5f), 0, 4);
@@ -742,7 +757,8 @@ bool FrameRenderer::caster_draws(gpu::Device& device, std::span<const CasterItem
   draws.reserve(need);
   for (uint32_t k = 0; k < need; ++k) {
     const CasterItem& it = items[k];
-    std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &it.clip, sizeof(it.clip));
+    const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}};
+    std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &su, sizeof su);
     gpu::Draw d;
     d.pipeline = it.caster->stride == 36 ? shadow_city_ : shadow_node_;
     d.vertices = it.caster->vertices;
@@ -804,9 +820,12 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   shadow_active_ = false;
   info_.shadow_cascades = info_.shadow_tile = info_.shadow_draws = 0;
   info_.shadow_from_light = false;
+  info_.local_shadows = info_.local_shadow_draws = 0;
   // 빛 보기에서 원근일 때만 (직교 평면도와 선·법선 보기는 그림자 없음)
   if (!in.shadows || in.mode != 0 || in.camera.ortho) return;
-  // 그림자를 드리우는 방향 광원 노드가 있으면 가장 센 것, 없으면 해
+  block_.info[2] = float(std::clamp(s.shadow_strength, 0.0, 1.0));
+
+  // ── 해: 그림자를 드리우는 방향 광원 노드가 있으면 가장 센 것, 없으면 해 ──
   int packed = -1;
   double best = 0;
   for (size_t i = 0; i < pick_.size(); ++i) {
@@ -816,7 +835,7 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
       packed = int(i);
     }
   }
-  Vec3 to_light;
+  Vec3 to_light{0, -1, 0};
   int res = s.shadow_resolution;
   double distance = s.shadow_distance;
   if (packed >= 0) {
@@ -824,48 +843,85 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
     to_light = {float(-l.forward[0]), float(-l.forward[1]), float(-l.forward[2])};
     res = std::min(l.shadow_resolution, in.quality.shadow_max);
     distance = l.shadow_distance;
-  } else if (s.sun_shadows && s.sun_intensity > 0) {
+  } else if (s.sun_shadows && s.sun_intensity > 0 && direct_[0] + direct_[1] + direct_[2] > 0) {
     // 해, 밤에는 달이 그림자를 드리운다
-    if (direct_[0] + direct_[1] + direct_[2] <= 0) return;
     to_light = {float(light_dir_[0]), float(light_dir_[1]), float(light_dir_[2])};
-  } else {
-    return;
   }
-  if (to_light.y < 0.01f) return;  // 빛이 지평선 아래
-  const uint32_t tile = uint32_t(std::clamp(res, 256, 4096));
-  if (tile != shadow_tile_ || !shadow_atlas_.id) {
+  gfx::CascadeSet set;
+  uint32_t tile = 0;
+  if (to_light.y >= 0.01f) {  // 빛이 지평선 위
+    tile = uint32_t(std::clamp(res, 256, 4096));
+    gfx::CascadeInput ci;
+    ci.eye = cam.eye;
+    ci.forward = normalize(to_float(cam.target - cam.eye));
+    ci.up = cam.up;
+    ci.fov_y = cam.fov_y;
+    ci.aspect = cam.view_aspect > 0 ? cam.view_aspect : 1.0f;
+    ci.near_plane = cam.near_plane;
+    ci.to_light = to_light;
+    ci.distance = distance;
+    ci.count = s.shadow_cascades;
+    ci.split = s.shadow_split;
+    ci.tile = int(tile);
+    ci.reach = std::max(400.0, distance);
+    set = gfx::compute_cascades(ci);
+  }
+
+  // ── 점·스포트·면광: 화면에 빛이 닿는 것 가운데 중요한 것부터 정한 수만큼 ──
+  std::vector<int> chosen;  // pick_ 번호
+  if (s.local_shadows > 0) {
+    gfx::Culler view;
+    view.begin(cam, cam.view_aspect > 0 ? cam.view_aspect : 1.0f, false);
+    // 광선(반사)과 프로브 굽기는 화면 밖 광원도 본다
+    const bool offscreen = gfx::uses_rays(s) || in.probes.on;
+    for (size_t i = 0; i < pick_.size() && int(chosen.size()) < s.local_shadows; ++i) {
+      const gfx::Light& l = in.lights[pick_[i]];
+      if (!l.cast_shadow || l.type == gfx::LightType::Directional) continue;
+      const DVec3 at{l.position[0], l.position[1], l.position[2]};
+      const DVec3 rel = at - cam.eye;
+      if (std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z) - l.range > l.shadow_distance) continue;
+      if (!offscreen && !view.frustum_visible(at, l.range)) continue;
+      chosen.push_back(int(i));
+    }
+  }
+  std::vector<gfx::Light> locals;
+  for (int i : chosen) locals.push_back(in.lights[pick_[size_t(i)]]);
+  gfx::LocalShadowPlan plan;
+  const uint32_t width = std::max(tile * 2, locals.empty() ? 0u : 2048u);
+  if (gfx::uses_rays(s)) {  // 광선으로 가린다: 켰다는 표시만 (칸 크기 0)
+    for (size_t k = 0; k < chosen.size(); ++k) block_.lights[chosen[k]].shape[3] = float(k * gfx::kLocalShadowFaces);
+    info_.local_shadows = int(chosen.size());
+  } else if (!locals.empty()) {
+    plan = gfx::plan_local_shadows(locals, width, uint32_t(in.quality.shadow_max) * 2, uint32_t(in.quality.shadow_max));
+  }
+  if (!set.count && plan.faces.empty()) return;
+
+  // 높이는 512 px씩 늘리고, 크게 남을 때만 줄인다
+  const uint32_t need = tile * 2 + (plan.height + 511) / 512 * 512;
+  if (width != shadow_w_ || need > shadow_h_ || need + 1024 < shadow_h_ || (plan.faces.empty() && need != shadow_h_)) {
     if (shadow_atlas_.id) device.destroy_texture(shadow_atlas_);
     if (shadow_depth_.id) device.destroy_texture(shadow_depth_);
-    shadow_atlas_ = device.create_texture({tile * 2, tile * 2, gpu::Format::RGBA16Float});
-    shadow_depth_ = device.create_texture({tile * 2, tile * 2, gpu::Format::Depth32Float});
-    shadow_tile_ = tile;
+    shadow_atlas_ = device.create_texture({width, need, gpu::Format::RGBA16Float});
+    shadow_depth_ = device.create_texture({width, need, gpu::Format::Depth32Float});
+    shadow_w_ = width;
+    shadow_h_ = need;
     if (!shadow_atlas_.id || !shadow_depth_.id) {
-      shadow_tile_ = 0;
+      shadow_w_ = shadow_h_ = 0;
       return;
     }
   }
 
-  gfx::CascadeInput ci;
-  ci.eye = cam.eye;
-  ci.forward = normalize(to_float(cam.target - cam.eye));
-  ci.up = cam.up;
-  ci.fov_y = cam.fov_y;
-  ci.aspect = cam.view_aspect > 0 ? cam.view_aspect : 1.0f;
-  ci.near_plane = cam.near_plane;
-  ci.to_light = to_light;
-  ci.distance = distance;
-  ci.count = s.shadow_cascades;
-  ci.split = s.shadow_split;
-  ci.tile = int(tile);
-  ci.reach = std::max(400.0, distance);
-  const gfx::CascadeSet set = gfx::compute_cascades(ci);
-
   const std::vector<ShadowCaster>& casters = frame_casters(city, in, cam);
-
-  // 단계마다: 그 칸 정사영 안에 걸치는 것만
   std::vector<CasterItem> items;
+  // 해 단계마다: 그 칸 정사영 안에 걸치는 것만. 단계 행렬은 2×2 칸을 아틀라스 전체로 보니 위쪽 자리로 줄인다
+  Mat4 fit = Mat4::identity();
+  fit.at(0, 0) = float(tile * 2) / float(shadow_w_);
+  fit.at(0, 3) = fit.at(0, 0) - 1.0f;
+  fit.at(1, 1) = float(tile * 2) / float(shadow_h_);
+  fit.at(1, 3) = 1.0f - fit.at(1, 1);
   for (int i = 0; i < set.count; ++i) {
     const Mat4& rm = set.raster[size_t(i)];
+    const Mat4 clip = fit * rm;
     const float r = set.radius[size_t(i)];
     const float col = float(i % 2), row = float(i / 2);
     const gpu::Rect rect{int32_t(uint32_t(i % 2) * tile), int32_t(uint32_t(i / 2) * tile), tile, tile};
@@ -875,11 +931,36 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
       const float lx = (q.x - (col - 0.5f)) * 2.0f, ly = (q.y - (0.5f - row)) * 2.0f;
       const float k = 1.0f + c.radius / r;
       if (std::abs(lx) > k || std::abs(ly) > k) continue;
-      items.push_back({&c, rm * c.model, rect});
+      items.push_back({&c, clip * c.model, rect});
     }
   }
+  const size_t sun_items = items.size();
+  for (const gfx::LocalShadowFace& f : plan.faces) {
+    const gfx::Light& l = locals[size_t(f.light)];
+    const uint32_t y = tile * 2 + f.y;
+    const Vec3 at = to_float(DVec3{l.position[0], l.position[1], l.position[2]} - cam.eye);
+    const Mat4 clip = gfx::local_shadow_matrix(l, f, f.x, y, shadow_w_, shadow_h_) * Mat4::translation(at * -1.0f);
+    const gpu::Rect rect{int32_t(f.x), int32_t(y), f.size, f.size};
+    const float inv_range = 1.0f / float(std::max(l.range, 0.01));
+    for (const ShadowCaster& c : casters)
+      if (c.count && gfx::local_shadow_sees(l, f, c.center - at, c.radius))
+        items.push_back({&c, clip * c.model, rect, inv_range});
+    const int first = f.light * gfx::kLocalShadowFaces;
+    float* t = block_.local_tiles[first + f.face];
+    t[0] = float(f.x);
+    t[1] = float(y);
+    t[2] = float(f.size);
+    t[3] = f.cot;
+    float& on = block_.lights[chosen[size_t(f.light)]].shape[3];
+    if (on < 0) ++info_.local_shadows;
+    on = float(first);
+  }
   std::vector<gpu::Draw> draws;
-  if (!caster_draws(device, items, shadow_uniforms_, shadow_capacity_, draws)) return;
+  if (!caster_draws(device, items, shadow_uniforms_, shadow_capacity_, draws)) {
+    for (int i : chosen) block_.lights[i].shape[3] = -1;
+    info_.local_shadows = 0;
+    return;
+  }
   gpu::PassDesc pass;
   pass.color = shadow_atlas_;
   pass.depth = shadow_depth_;
@@ -888,8 +969,10 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   pass.label = "prism.render/shadow";
   device.render(pass, draws);
 
+  shadow_active_ = true;
+  info_.local_shadow_draws = int(items.size() - sun_items);
+  if (!set.count) return;
   block_.info[1] = float(set.count);
-  block_.info[2] = float(std::clamp(s.shadow_strength, 0.0, 1.0));
   block_.info[3] = float(tile);
   for (int i = 0; i < set.count; ++i) {
     block_.splits[i] = set.splits[size_t(i)];
@@ -901,10 +984,9 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   } else {
     block_.sky[3] = 1;
   }
-  shadow_active_ = true;
   info_.shadow_cascades = set.count;
   info_.shadow_tile = int(tile);
-  info_.shadow_draws = int(draws.size());
+  info_.shadow_draws = int(sun_items);
   info_.shadow_from_light = packed >= 0;
 }
 
@@ -994,6 +1076,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     shadow_active_ = false;
     info_.shadow_cascades = info_.shadow_tile = info_.shadow_draws = 0;
     info_.shadow_from_light = false;
+    info_.local_shadows = info_.local_shadow_draws = 0;
   }
   // 레이트레이싱 (C6): BVH를 맞추고 프레임 블록에 켬 비트를 적는다 (프로브 굽기가 BVH를 쓰니 그 앞에)
   update_rt(device, city, in, s, rt_on);
@@ -1829,8 +1912,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     const DVec3 eye{pp[0], pp[1], pp[2]};
     // 이 프로브에서 본 광원·그림자 블록: 광원은 프로브 상대로, 그림자는 본 카메라의 가장 넓은 단계만 쓴다
     FrameLightBlock pb = block_;
-    const std::array<double, 3> e3{eye.x, eye.y, eye.z};
-    for (size_t i = 0; i < pick_.size(); ++i) pb.lights[i] = gfx::pack_light(in.lights[pick_[i]], e3);
+    repack_lights(pb, in, eye);
     pb.probe0[3] = 0;  // 굽는 동안에는 프로브를 읽지 않는다 (한 번 튕긴 빛)
     pb.rt0[0] = 0;     // 래스터 굽기는 프로브 자리에서 보니 본 카메라 상대 BVH를 쓰지 않는다
     pb.refl0[0] = 0;   // 화면·평면 반사도 본 카메라 것이라 굽기에서는 끈다
@@ -1987,6 +2069,7 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
   if (!in.camera.ortho) flags |= 8;
   if (s.rt_reflections) flags |= 2;
   if (s.rt_ao) flags |= 4;
+  if (info_.local_shadows > 0) flags |= 16;  // 점·스포트·면광 그림자 광선
   block_.rt0[0] = float(flags);
   block_.rt0[1] = float(s.rt_reflection_distance);
   block_.rt0[2] = float(s.rt_sun_angle * gfx::kPiD / 360.0);  // 지름(도) → 반각(rad)

@@ -6,8 +6,8 @@
 //       group(0) binding(0) 유니폼(동적 오프셋) Draw 하나에 블록 하나(224바이트). 앞 176바이트는 mesh.wgsl과 같은 배치.
 //       binding(1) 환경 텍스처(RGBA16F, 32 × 193): 거칠기 6단계의 팔면체 지도를 세로로 쌓고, 맨 아래 줄 x 0..8에 조도 SH.
 //       binding(2) 샘플러(선형, 가장자리 고정), binding(3) DFG LUT(32×32, rg = x, y; u = NoV, v = 거칠기).
-//       binding(4) 해 그림자 아틀라스(C3a, 지금은 비어 있음 = 모두 밝음), binding(8) 프레임 유니폼(FrameLightBlock 10560바이트:
-//         info·splits·texel·sky·cascades[4]·광원 128개 × 80바이트, 카메라 상대 위치, 뒤에 반사 칸).
+//       binding(4) 그림자 아틀라스(C3a: 해 단계 + 점·스포트·면광 칸), binding(8) 프레임 유니폼(FrameLightBlock:
+//         info·splits·texel·sky·cascades[4]·광원 128개 × 80바이트, 카메라 상대 위치, 뒤에 반사·날씨·광원 그림자 칸).
 //       binding(6) 앞 프레임 HDR 장면(화면 반사, 알파 = 거리), binding(7) 평면 반사 그림(거울 하나).
 // 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m).
 // 좌표: model은 카메라 상대 행렬(카메라가 원점). 그래서 보는 방향은 -자리다.
@@ -27,7 +27,7 @@ struct Uniforms {
 @group(0) @binding(1) var env_map: texture_2d<f32>;
 @group(0) @binding(2) var lin: sampler;
 @group(0) @binding(3) var dfg_lut: texture_2d<f32>;
-@group(0) @binding(4) var shadow_map: texture_2d<f32>;  // 해 그림자 아틀라스 (r + g/1024 = 깊이)
+@group(0) @binding(4) var shadow_map: texture_2d<f32>;  // 그림자 아틀라스: 해 단계 + 점·스포트·면광 칸 (r + g/1024 = 깊이)
 
 const PI: f32 = 3.14159265359;
 const MIN_ROUGHNESS: f32 = 0.045;
@@ -133,7 +133,7 @@ struct Frame {
   probe0: vec4<f32>,  // 프로브 GI (C4 186): xyz 첫 프로브(카메라 상대), w 1이면 켬
   probe1: vec4<f32>,  // xyz 축마다 프로브 수, w 세기
   probe2: vec4<f32>,  // xyz 프로브 간격(m), w 법선 쪽으로 미는 거리(m)
-  rt0: vec4<f32>,     // 레이트레이싱 (C6): x 켬 비트(1 그림자, 2 반사, 4 가림), y 반사 거리(m), z 해 원반 반각(rad), w 프레임 번호
+  rt0: vec4<f32>,     // 레이트레이싱 (C6): x 켬 비트(1 해 그림자, 2 반사, 4 가림, 8 픽셀 GI, 16 광원 그림자), y 반사 거리(m), z 해 원반 반각(rad), w 프레임 번호
   rt1: vec4<f32>,     // x 가림 반지름(m), y 가림 광선 수, z 반사하는 거칠기 한계, w 픽셀 GI 해상도 배율 (켬 비트 8)
   cascades: array<mat4x4<f32>, 4>,
   lights: array<Light, 128>,
@@ -154,6 +154,7 @@ struct Frame {
   cloud1: vec4<f32>, // xy 칸 맞춤 밀기(m), z 구름 밑면(카메라 상대), w 1/구름 두께
   rain0: vec4<f32>,  // xy 높이 1 m에 비가 밀리는 길이, z 1/비 가림 지도 한 변(0이면 끔), w 깊이 1까지의 높이(m)
   rain1: vec4<f32>,  // xy 칸 맞춤 밀기(m), z 깊이 0의 높이(카메라 상대)
+  local_tiles: array<vec4<f32>, 48>,  // 점·스포트·면광 그림자 칸 (광원 8개 × 면 6개): xy 자리(px), z 크기(px, 0 없음), w 반각의 cot
 }
 // ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
 struct WetSurface {
@@ -479,7 +480,8 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
       let ls = normalize(ps);
       let ed = max(dot(-ld, L.dir.xyz), 0.0) * falloff(L.pos.w, pd);
       let es = max(dot(-ls, L.dir.xyz), 0.0) * falloff(L.pos.w, ps);
-      sum += (diffuse_term(n, ld, diffuse_color) * ed + spec_term(n, v, ls, NoV, a, f0, comp) * es) * L.color.rgb;
+      let add = (diffuse_term(n, ld, diffuse_color) * ed + spec_term(n, v, ls, NoV, a, f0, comp) * es) * L.color.rgb;
+      if (max(add.r, max(add.g, add.b)) > 0.0) { sum += add * local_shadow(L, p); }
     } else {
       let to = L.pos.xyz - p;
       let l = normalize(to);
@@ -489,7 +491,8 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
         att = att * t * t;
       }
       if (att > 0.0) {
-        sum += (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * att;
+        let add = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * att;
+        if (max(add.r, max(add.g, add.b)) > 0.0) { sum += add * local_shadow(L, p); }
       }
     }
   }
@@ -499,6 +502,122 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
 fn shadow_depth(c: vec2<i32>) -> f32 {
   let e = textureLoad(shadow_map, c, 0);
   return e.r + e.g / 1024.0;
+}
+
+// ── 점·스포트·면광 그림자 (local_shadows.hpp): 광원마다 칸 6개(면 축은 local_shadow_axes와 같다). 다 밝으면 1 ──
+var<private> ls_noise: vec2<f32> = vec2<f32>(0.5);        // 화소 잡음 (면광의 부드러운 그림자)
+var<private> ls_normal: vec3<f32> = vec3<f32>(0.0);       // 면의 원래 법선 (법선 그림·물결 전)
+
+fn local_shadow(L: Light, p: vec3<f32>) -> f32 {
+  if (L.shape.w < 0.0) { return 1.0; }
+  let kind = u32(L.color.w + 0.5);
+  let area = kind == 3u || kind == 4u;
+  let up = cross(L.dir.xyz, L.right.xyz);
+  let n = ls_normal;
+  if ((u32(frame.rt0.x + 0.5) & 16u) != 0u) {
+    // 그림자 광선: 면광은 면 위 한 점을 화소마다 다르게 고른다 (TAA가 섞는다)
+    var at = L.pos.xyz;
+    if (kind == 3u) {
+      at += L.right.xyz * ((ls_noise.x * 2.0 - 1.0) * L.shape.y) + up * ((ls_noise.y * 2.0 - 1.0) * L.shape.z);
+    } else if (kind == 4u) {
+      let q = 6.28318530718 * ls_noise.y;
+      at += (L.right.xyz * cos(q) + up * sin(q)) * (L.shape.y * sqrt(ls_noise.x));
+    }
+    let o = p + n * rt_bias(p);
+    let to = at - o;
+    let len = length(to);
+    if (len <= 0.05) { return 1.0; }  // 전구 모양 메시가 제 빛을 막지 않게 끝 5 cm는 보지 않는다
+    return mix(1.0, select(1.0, 0.0, rt_trace(o, to / len, len - 0.05, true).hit), frame.info.z);
+  }
+  let first = u32(L.shape.w + 0.5);
+  if (first + 5u >= 48u) { return 1.0; }
+  // 광원 틀에서 본 자리와 법선. 텍셀 크기만큼 법선 쪽으로 밀어 스스로 드리우는 그림자를 막는다
+  let rel = p - L.pos.xyz;
+  let one = frame.local_tiles[first + 1u].z < 0.5;  // 좁은 스포트는 칸 하나
+  let t0 = frame.local_tiles[first];
+  if (t0.z < 0.5) { return 1.0; }
+  let NoL = clamp(-dot(n, rel) / max(length(rel), 1e-4), 0.0, 1.0);
+  let push = 2.0 * length(rel) / (t0.w * t0.z) * (1.0 + 2.0 * (1.0 - NoL));
+  let q = rel + n * push;
+  let c = vec3<f32>(dot(q, L.right.xyz), dot(q, up), dot(q, L.dir.xyz));
+  let m = vec3<f32>(dot(n, L.right.xyz), dot(n, up), dot(n, L.dir.xyz));
+  var face = 0u;
+  var x = c;  // 면 축 (가로, 세로, 앞)
+  var nx = m;
+  let k = abs(c);
+  if (!one) {
+    if (k.x > k.y && k.x > k.z) {
+      let s = sign(c.x);
+      face = select(2u, 1u, c.x > 0.0);
+      x = vec3<f32>(c.y, c.z, c.x * s);
+      nx = vec3<f32>(m.y, m.z, m.x * s);
+    } else if (k.y > k.z) {
+      let s = sign(c.y);
+      face = select(4u, 3u, c.y > 0.0);
+      x = vec3<f32>(c.z, c.x, c.y * s);
+      nx = vec3<f32>(m.z, m.x, m.y * s);
+    } else if (c.z < 0.0) {
+      face = 5u;
+      x.z = -c.z;
+      nx.z = -m.z;
+    }
+  }
+  let tile = frame.local_tiles[first + face];
+  if (tile.z < 0.5 || x.z <= 0.05) { return 1.0; }
+  let half = 0.5 * tile.w * tile.z;  // 탄젠트 1이 몇 px인가
+  let mid = tile.xy + vec2<f32>(0.5 * tile.z);
+  let lo = tile.xy;
+  let hi = tile.xy + vec2<f32>(tile.z - 1.0);
+  let tan0 = x.xy / x.z;
+  let inv = 1.0 / max(L.pos.w, 0.01);
+  let texel = x.z / half;
+  var lit = 0.0;
+  if (!area) {
+    // 4×4 텍셀, 끝 텍셀은 걸친 만큼만 (3×3 상자를 미끄러지듯 옮긴 것과 같다)
+    let at = mid + tan0 * half - 0.5;
+    let f = fract(at);
+    let d = 1.0 - x.z * inv + 0.5 * texel * inv + 2e-5;
+    for (var j = 0; j < 4; j = j + 1) {
+      let wy = select(select(1.0, 1.0 - f.y, j == 0), f.y, j == 3);
+      for (var i = 0; i < 4; i = i + 1) {
+        let wx = select(select(1.0, 1.0 - f.x, i == 0), f.x, i == 3);
+        let t = clamp(floor(at) + vec2<f32>(f32(i - 1), f32(j - 1)), lo, hi);
+        lit += wx * wy * select(0.0, 1.0, d >= shadow_depth(vec2<i32>(t)));
+      }
+    }
+    return mix(1.0, lit / 9.0, frame.info.z);
+  }
+  // 면광: 막는 것의 평균 거리로 번짐 폭을 정한다 (PCSS). 받는 면의 평면을 따라 견주어 넓게 읽어도 스스로 가리지 않는다
+  let size = select(0.5 * (L.shape.y + L.shape.z), L.shape.y, kind == 4u);
+  let plane = dot(nx, x);
+  let turn = 6.28318530718 * ls_noise.x;
+  let find = min(size / x.z, 0.5);
+  var sum = 0.0;
+  var hits = 0.0;
+  for (var i = 0u; i < 12u; i = i + 1u) {
+    let g = turn + 2.39996323 * f32(i);
+    let tn = tan0 + vec2<f32>(cos(g), sin(g)) * (find * sqrt((f32(i) + 0.5) / 12.0));
+    let e = shadow_depth(vec2<i32>(clamp(floor(mid + tn * half), lo, hi)));
+    let w = (1.0 - e) / inv;
+    let den = dot(nx, vec3<f32>(tn, 1.0));
+    if (plane * den > 0.0 && e > 0.0 && w < min(plane / den, x.z * 2.0) - texel) {
+      sum += w;
+      hits += 1.0;
+    }
+  }
+  if (hits < 0.5) { return 1.0; }
+  let zb = max(sum / hits, 0.05);
+  let wide = clamp(size * max(x.z - zb, 0.0) / (x.z * zb), 1.5 / half, 0.5);
+  for (var i = 0u; i < 24u; i = i + 1u) {
+    let g = turn + 2.39996323 * f32(i);
+    let tn = tan0 + vec2<f32>(cos(g), sin(g)) * (wide * sqrt((f32(i) + 0.5) / 24.0));
+    let e = shadow_depth(vec2<i32>(clamp(floor(mid + tn * half), lo, hi)));
+    let w = (1.0 - e) / inv;
+    let den = dot(nx, vec3<f32>(tn, 1.0));
+    let hit = plane * den > 0.0 && e > 0.0 && w < min(plane / den, x.z * 2.0) - texel;
+    lit += select(1.0, 0.0, hit);
+  }
+  return mix(1.0, lit / 24.0, frame.info.z);
 }
 
 // 해 그림자 (단계 그림자 지도, 3×3 PCF). 1은 다 밝음.
@@ -580,6 +699,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     color += sun * sh * cloud_sun(in.rel) * water_light(in.rel, n);
   }
   // 점·스포트·방향·면광 (C3a)
+  ls_normal = normalize(select(-in.normal, in.normal, front));
+  ls_noise = vec2<f32>(rt_noise(in.position.xy, frame.rt0.w + 3.0), rt_noise(in.position.yx, frame.rt0.w + 11.0));
   color += local_lights(in.rel, n, v, r, NoV, a, f0, diffuse_color, comp);
   // 하늘 환경광 (하늘 광원이 있으면 그 색을 곱한다)
   // 프로브 볼륨 안이면 하늘 조도 대신 프로브 조도(가림·튕긴 빛)를 쓰고, 하늘 대비 비율로 주변 반사도 줄인다 (C4 186)
@@ -734,6 +855,7 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
         let hu = vec2<f32>(rt_noise(frag + vec2<f32>(47.0), seed + f32(b)), rt_noise(frag.yx + vec2<f32>(13.0), seed + f32(b) + 4.1));
         hirr = rt_irradiance(hp, h.n, l, sun, env_k, hu);
       }
+      ls_normal = h.n;
       acc += through * (rt_shade_hit(hp, h, l, sun, hirr) + select(rt_emit_soft(h.emit), h.emit, roughness < 0.15) +
                         local_lights(hp, h.n, -rd, rd, 1.0, 1.0, vec3<f32>(0.0), h.albedo * (1.0 - h.metal), vec3<f32>(0.0)));
       got = true;

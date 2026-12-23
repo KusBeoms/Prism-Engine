@@ -128,6 +128,7 @@ TEST_CASE("gfx: half 변환") {
 
 // ── 광원 (C3a) ──
 #include "prism/gfx/lights.hpp"
+#include "prism/gfx/local_shadows.hpp"
 
 TEST_CASE("gfx: 색온도 6500 K는 거의 흰색, 2700 K는 따뜻하고 10000 K는 푸르다") {
   const V3 d65 = kelvin_to_rgb(6500);
@@ -237,6 +238,49 @@ TEST_CASE("gfx: 그림자 단계 나누기는 늘어나고 마지막이 그림�
   // 로그 쪽이 가까운 단계를 더 짧게 자른다
   CHECK(cascade_splits(0.1, 200, 4, 1.0)[0] < cascade_splits(0.1, 200, 4, 0.0)[0]);
   CHECK(std::fabs(cascade_splits(0.1, 200, 1, 0.75)[0] - 200) < 1e-9);
+}
+
+TEST_CASE("gfx: 점·스포트·면광 그림자 칸은 겹치지 않고, 행렬이 셰이더와 같은 자리에 쓴다") {
+  std::vector<Light> lights;
+  for (int i = 0; i < 8; ++i) {
+    Light l;
+    l.type = i % 4 == 0 ? LightType::Point : i % 4 == 1 ? LightType::Spot : i % 4 == 2 ? LightType::Rect : LightType::Disk;
+    l.range = 10;
+    l.outer_deg = i == 1 ? 60 : 150;  // 좁은 스포트는 칸 하나, 넓은 것은 큐브
+    l.shadow_resolution = i < 3 ? 4096 : 1024;
+    lights.push_back(l);
+  }
+  for (uint32_t max_h : {8192u, 4096u, 1024u, 256u}) {
+    const LocalShadowPlan plan = plan_local_shadows(lights, 2048, max_h, 2048);
+    CHECK(plan.height <= max_h);
+    CHECK(!plan.faces.empty());
+    for (size_t i = 0; i < plan.faces.size(); ++i) {
+      const LocalShadowFace& a = plan.faces[i];
+      CHECK(a.size >= uint32_t(kLocalShadowMinTile) && a.x + a.size <= 2048 && a.y + a.size <= plan.height);
+      for (size_t j = i + 1; j < plan.faces.size(); ++j) {
+        const LocalShadowFace& b = plan.faces[j];
+        CHECK((a.x + a.size <= b.x || b.x + b.size <= a.x || a.y + a.size <= b.y || b.y + b.size <= a.y));
+      }
+      // 면 축 위 점은 칸 한가운데, 가로로 기운 점은 셰이더 식(tan × cot × 반 칸)만큼 옆에 찍힌다
+      const Light& l = lights[size_t(a.light)];
+      const auto [u, v, w] = local_shadow_axes(l, a.face);
+      const prism::Mat4 m = local_shadow_matrix(l, a, a.x, a.y + 512, 2048, 8192);
+      const Vec3 p = w * 4.0f + u * 1.0f + v * 0.5f;
+      const Vec4 c = m * Vec4{p.x, p.y, p.z, 1};
+      const float px = (c.x / c.w * 0.5f + 0.5f) * 2048, py = (0.5f - c.y / c.w * 0.5f) * 8192;
+      const float half = 0.5f * a.cot * float(a.size);
+      CHECK(std::fabs(px - (float(a.x) + float(a.size) * 0.5f + 0.25f * half)) < 0.05f);
+      CHECK(std::fabs(py - (float(a.y + 512) + float(a.size) * 0.5f + 0.125f * half)) < 0.05f);
+      CHECK(std::fabs(c.w - 4.0f) < 1e-4f);
+      CHECK(local_shadow_sees(l, a, w * 4.0f, 0.1f));
+      CHECK(!local_shadow_sees(l, a, w * -4.0f, 0.1f));
+      CHECK(!local_shadow_sees(l, a, w * 40.0f, 0.1f));
+    }
+  }
+  CHECK(plan_local_shadows({}, 2048, 4096, 1024).faces.empty());
+  RenderSettings s;
+  CHECK(effective(s, quality_profile("low")).local_shadows == 0);
+  CHECK(effective(s, quality_profile("web")).local_shadows == 4);
 }
 
 TEST_CASE("gfx: 그림자 단계는 보이는 점을 제 칸 안에 넣고, 빛에 가까울수록 깊이가 크다") {

@@ -743,6 +743,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.lights_total = fi.lights_total;
   st.shadow_cascades = fi.shadow_cascades;
   st.shadow_draws = fi.shadow_draws;
+  st.local_shadows = fi.local_shadows;
+  st.local_shadow_draws = fi.local_shadow_draws;
   st.shadow_from_light = fi.shadow_from_light;
   st.sky_mode = fi.sky_mode;
   st.atmo_ms = fi.atmo_ms;
