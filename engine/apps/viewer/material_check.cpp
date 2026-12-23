@@ -1295,6 +1295,44 @@ int main(int argc, char** argv) {
         if (yellow < 30) fail("LOD 보기에서 상자가 단계 색(노랑)이 아님");
         ed.run("settings.set", editor::Json::parse(R"({"view_mode":"lit"})"), "editor", &err);
       }
+      // 셰이더 고쳐 보기: 돌고 있는 재질 셰이더를 고치면 상자가 새 색으로 바뀌고, 틀리게 고치면 앞의 판으로 계속 그린다.
+      // 레이트레이싱에서 봐야 하드웨어 광선 판도 다시 만든 것을 쓰는지 안다.
+      if (!ed.shaders().compiler().empty()) {
+        const std::string mode = ed.run("render.settings", editor::Json::object())["settings"].str("mode");
+        ed.run("render.settings", editor::Json::parse(R"({"mode":"raytracing","rt_hardware":true})"), "editor", &err);
+        auto write = [&](std::string src) {
+          editor::Json a = editor::Json::object();
+          a.set("name", "material");
+          a.set("source", src);
+          return ed.run("shader.write", a, "editor", &err).flag("compiled", false);
+        };
+        const std::string src = ed.shaders().source("material");
+        std::string edited = src;
+        const std::string from = "return vec4<f32>(color, dist);";
+        const size_t at = edited.rfind(from);
+        if (at == std::string::npos) {
+          fail("셰이더 고쳐 보기: 고칠 줄이 없음");
+        } else {
+          edited.replace(at, from.size(), "return vec4<f32>(vec3<f32>(4.0, 0.0, 0.0), dist);");
+          if (!frames(4)) return 1;
+          const Counts before = read("셰이더 고치기 전", "");
+          if (!write(edited)) fail("고친 셰이더를 컴파일하지 못함");
+          if (!frames(8)) return 1;
+          const Counts after = read("셰이더 고친 뒤", "");
+          if (after.red < 60 || after.red < before.red + 20) fail("고친 셰이더로 그리지 않음");
+          if (device->ray_query() && !view.frame_info().rt_hardware) fail("고친 셰이더가 하드웨어 광선을 쓰지 않음");
+          if (write(edited + "\nfn broken( {")) fail("틀린 셰이더가 통과함");
+          if (!frames(4)) return 1;
+          if (read("셰이더 틀리게 고침", "").red < 60) fail("틀린 셰이더 뒤에 앞의 판으로 그리지 않음");
+          ed.run("shader.revert", editor::Json::parse(R"({"name":"material"})"), "editor", &err);
+          if (!frames(8)) return 1;
+          const Counts back = read("셰이더 되돌림", "");
+          if (back.red > 40 || back.blue < 15) fail("셰이더를 되돌려도 고친 판으로 그림");
+        }
+        editor::Json restore = editor::Json::object();
+        restore.set("mode", mode);
+        ed.run("render.settings", restore, "editor", &err);
+      }
       // 컬링 (429): 상자 1과 카메라 사이에 큰 상자를 두면 상자 1이 가려서 빠지고, 컬링을 끄면 다시 그린다
       {
         ed.run("selection.set", editor::Json::parse("{\"ids\":[1]}"));
