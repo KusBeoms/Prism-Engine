@@ -69,6 +69,7 @@ struct ShadowUniforms {
   Mat4 clip;
   Vec4 params{0, 0, 0, 0};
   Vec4 cutout{1, 1, 0, 0};  // xy 그림 되풀이, z 알파 문턱
+  Vec4 tint{1, 1, 1, 0};    // 유리 색 × 투과
 };
 
 constexpr double kRainCoverExtent = 128;    // 비 가림 지도 한 변 (m)
@@ -301,8 +302,14 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     pd.texture = true;
     pd.repeat = true;
     shadow_cutout_ = device.create_pipeline(pd);
+    // 색유리: 불투명한 것보다 빛에 가까운 곳에만, 깊이와 색을 b·a 칸에 쓴다
+    pd.fragment_entry = "fs_glass";
+    pd.depth_compare = gpu::CompareOp::GreaterEqual;
+    pd.depth_write = false;
+    pd.write_mask = 4 | 8;
+    shadow_glass_ = device.create_pipeline(pd);
   }
-  if (!shadow_city_.id || !shadow_node_.id || !shadow_cutout_.id) {
+  if (!shadow_city_.id || !shadow_node_.id || !shadow_cutout_.id || !shadow_glass_.id) {
     if (error) *error = "그림자 파이프라인: " + device.last_error();
     return false;
   }
@@ -341,6 +348,7 @@ void FrameRenderer::release(gpu::Device& device) {
   drop(fog_tex_);
   drop(cloud_tex_);
   drop(prev_scene_);
+  drop(glass_tex_);
   prev_scene_valid_ = false;
   drop(planar_tex_);
   drop(planar_depth_);
@@ -777,10 +785,10 @@ bool FrameRenderer::caster_draws(gpu::Device& device, std::span<const CasterItem
   draws.reserve(need);
   for (uint32_t k = 0; k < need; ++k) {
     const CasterItem& it = items[k];
-    const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}, {it.caster->uv_scale[0], it.caster->uv_scale[1], it.caster->cutoff, 0}};
+    const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}, {it.caster->uv_scale[0], it.caster->uv_scale[1], it.caster->cutoff, 0}, it.caster->glass};
     std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &su, sizeof su);
     gpu::Draw d;
-    d.pipeline = it.caster->cutout.id ? shadow_cutout_ : it.caster->stride == 36 ? shadow_city_ : shadow_node_;
+    d.pipeline = it.caster->glass.w > 0 ? shadow_glass_ : it.caster->cutout.id ? shadow_cutout_ : it.caster->stride == 36 ? shadow_city_ : shadow_node_;
     d.texture = it.caster->cutout;
     d.vertices = it.caster->vertices;
     d.indices = it.caster->indices;
@@ -813,7 +821,7 @@ bool FrameRenderer::render_rain_cover(gpu::Device& device, CityRenderer& city, c
   const gpu::Rect rect{0, 0, n, n};
   std::vector<CasterItem> items;
   for (const ShadowCaster& c : frame_casters(city, in, cam)) {
-    if (!c.count) continue;
+    if (!c.count || c.glass.w > 0) continue;
     const Vec4 q = clip * Vec4{c.center.x, c.center.y, c.center.z, 1.0f};
     const float k = 1.0f + c.radius * (1 + float(std::hypot(rain_cover_.k[0], rain_cover_.k[1]))) * 2 / float(kRainCoverExtent);
     if (std::abs(q.x) > k || std::abs(q.y) > k) continue;
@@ -979,6 +987,9 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
     if (on < 0) ++info_.local_shadows;
     on = float(first);
   }
+  // 유리는 불투명한 것의 깊이가 다 선 뒤에
+  const int local_items = int(items.size() - sun_items);
+  std::stable_partition(items.begin(), items.end(), [](const CasterItem& i) { return i.caster->glass.w <= 0; });
   std::vector<gpu::Draw> draws;
   if (!caster_draws(device, items, shadow_uniforms_, shadow_capacity_, draws)) {
     if (!rays) {
@@ -996,7 +1007,7 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   device.render(pass, draws);
 
   shadow_active_ = true;
-  info_.local_shadow_draws = int(items.size() - sun_items);
+  info_.local_shadow_draws = local_items;
   if (!set.count) return;
   block_.info[1] = float(set.count);
   block_.info[3] = float(tile);
@@ -1613,15 +1624,34 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   if (!path) city.draw(device, hdr_, depth_, w, h, cam, co);
   // 3. 노드
   if (in.extra && !path) {
-    const std::vector<gpu::Draw> nodes = in.extra(cam, aspect, co.target, light);
-    if (!nodes.empty()) {
+    light.behind = glass_tex_;
+    std::vector<gpu::Draw> nodes = in.extra(cam, aspect, co.target, light);
+    size_t tail = in.glass_tail ? std::min(in.glass_tail(), nodes.size()) : 0;
+    if (tail && !glass_tex_.id) {  // 굴절하는 유리가 처음 보인다: 뒤 장면 자리를 만들고 다시 모은다
+      glass_tex_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
+      light.behind = glass_tex_;
+      nodes = in.extra(cam, aspect, co.target, light);
+      tail = glass_tex_.id ? std::min(in.glass_tail(), nodes.size()) : 0;
+    }
+    const std::span<const gpu::Draw> all(nodes);
+    if (const auto front = all.first(nodes.size() - tail); !front.empty()) {
       gpu::PassDesc pass;
       pass.color = hdr_;
       pass.depth = depth_;
       pass.load = true;
       pass.load_depth = true;
       pass.label = "prism.editor/nodes";
-      device.render(pass, nodes);
+      device.render(pass, front);
+    }
+    if (tail) {
+      full(glass_tex_, copy_, copy_slot, hdr_, {}, {}, "prism.render/glass");
+      gpu::PassDesc pass;
+      pass.color = hdr_;
+      pass.depth = depth_;
+      pass.load = true;
+      pass.load_depth = true;
+      pass.label = "prism.render/glass";
+      device.render(pass, all.last(tail));
     }
   }
   // 3⅙. 자국 (자연현상 9단계): 불투명한 것까지 그린 장면을 복사하고 자국 상자마다 장면 면에 무늬를 곱한다

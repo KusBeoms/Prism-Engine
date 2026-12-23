@@ -87,9 +87,9 @@ struct GroupKey {
   uint32_t frame = 0;  // 프레임 유니폼 버퍼
   uint32_t storage[kStorageBuffers] = {0, 0, 0};  // 저장 버퍼
   auto tie() const {
-    static_assert(kMaxTextures == 11, "열쇠에 텍스처를 모두 넣는다");
+    static_assert(kMaxTextures == 12, "열쇠에 텍스처를 모두 넣는다");
     return std::tie(pipeline, buffer, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5],
-                    textures[6], textures[7], textures[8], textures[9], textures[10], frame, storage[0], storage[1], storage[2]);
+                    textures[6], textures[7], textures[8], textures[9], textures[10], textures[11], frame, storage[0], storage[1], storage[2]);
   }
   bool uses_buffer(uint32_t b) const {
     return buffer == b || frame == b || storage[0] == b || storage[1] == b || storage[2] == b;
@@ -517,7 +517,7 @@ public:
 
     WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
     target.format = to_wgpu(desc.color_format);
-    target.writeMask = WGPUColorWriteMask_All;
+    target.writeMask = WGPUColorWriteMask(desc.write_mask);  // 칸 순서가 같다 (r 1, g 2, b 4, a 8)
     WGPUBlendState blend = WGPU_BLEND_STATE_INIT;
     const Blend mode = desc.effective_blend();
     if (mode != Blend::Off) {
@@ -526,6 +526,11 @@ public:
       if (mode == Blend::Add) {
         blend.color.srcFactor = blend.color.dstFactor = WGPUBlendFactor_One;
         blend.alpha.srcFactor = blend.alpha.dstFactor = WGPUBlendFactor_One;
+      } else if (mode == Blend::Multiply) {
+        blend.color.srcFactor = WGPUBlendFactor_Dst;
+        blend.color.dstFactor = WGPUBlendFactor_Zero;
+        blend.alpha.srcFactor = WGPUBlendFactor_Zero;
+        blend.alpha.dstFactor = WGPUBlendFactor_One;
       } else {
         blend.color.srcFactor = WGPUBlendFactor_SrcAlpha;
         blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;

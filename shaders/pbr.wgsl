@@ -494,7 +494,7 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
     }
     if (max(add.r, max(add.g, add.b)) <= 0.0) { continue; }
     // 그림자. 광선을 쏘는 곳은 여기 하나다: 셰이더 컴파일러는 부르는 곳마다 rt_trace를 펼친다 (웹의 소프트웨어 장치에서 몇 배 느려진다)
-    var sh = 1.0;
+    var sh = vec3<f32>(1.0);
     if (L.shape.w >= 0.0) {
       let flags = u32(frame.rt0.x + 0.5);
       if (kind == 2u) {
@@ -512,7 +512,7 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
           far = length(to) - 0.05;  // 전구 모양 메시가 제 빛을 막지 않게 끝 5 cm는 보지 않는다
           d = to / max(far + 0.05, 1e-4);
         }
-        if (far > 0.0 && rt_trace(o, d, far, true).hit) { sh = select(1.0 - frame.info.z, 0.0, kind == 2u); }
+        if (far > 0.0) { sh = mix(vec3<f32>(1.0), rt_visible(o, d, far), select(frame.info.z, 1.0, kind == 2u)); }
       }
     }
     sum += add * sh;
@@ -523,6 +523,14 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
 fn shadow_depth(c: vec2<i32>) -> f32 {
   let e = textureLoad(shadow_map, c, 0);
   return e.r + e.g / 1024.0;
+}
+
+// 그림자 지도의 색유리: b 가장 가까운 유리의 깊이, a 유리 색(4·4·3비트, 0 없음. shadow.wgsl fs_glass와 짝). z는 받는 자리의 깊이
+fn shadow_tint(e: vec4<f32>, z: f32) -> vec3<f32> {
+  if (e.a < 0.5 || z * 1.0005 + 2e-5 >= e.b) { return vec3<f32>(1.0); }
+  let c = u32(e.a + 0.5);
+  let q = vec3<f32>(vec3<u32>(c >> 7u, c >> 3u, c) & vec3<u32>(15u, 15u, 7u)) / vec3<f32>(15.0, 15.0, 7.0);
+  return q * q;
 }
 
 // ── 점·스포트·면광 그림자 (local_shadows.hpp): 광원마다 칸 6개(면 축은 local_shadow_axes와 같다). 다 밝으면 1 ──
@@ -543,19 +551,19 @@ fn light_point(L: Light) -> vec3<f32> {
   return L.pos.xyz;
 }
 
-fn local_shadow(L: Light, p: vec3<f32>) -> f32 {
-  if (L.shape.w < 0.0) { return 1.0; }
+fn local_shadow(L: Light, p: vec3<f32>) -> vec3<f32> {
+  if (L.shape.w < 0.0) { return vec3<f32>(1.0); }
   let kind = u32(L.color.w + 0.5);
   let area = kind == 3u || kind == 4u;
   let up = cross(L.dir.xyz, L.right.xyz);
   let n = ls_normal;
   let first = u32(L.shape.w + 0.5);
-  if (first + 5u >= 48u) { return 1.0; }
+  if (first + 5u >= 48u) { return vec3<f32>(1.0); }
   // 광원 틀에서 본 자리와 법선. 텍셀 크기만큼 법선 쪽으로 밀어 스스로 드리우는 그림자를 막는다
   let rel = p - L.pos.xyz;
   let one = frame.local_tiles[first + 1u].z < 0.5;  // 좁은 스포트는 칸 하나
   let t0 = frame.local_tiles[first];
-  if (t0.z < 0.5) { return 1.0; }
+  if (t0.z < 0.5) { return vec3<f32>(1.0); }
   let NoL = clamp(-dot(n, rel) / max(length(rel), 1e-4), 0.0, 1.0);
   let push = 2.0 * length(rel) / (t0.w * t0.z) * (1.0 + 2.0 * (1.0 - NoL));
   let q = rel + n * push;
@@ -583,7 +591,7 @@ fn local_shadow(L: Light, p: vec3<f32>) -> f32 {
     }
   }
   let tile = frame.local_tiles[first + face];
-  if (tile.z < 0.5 || x.z <= 0.05) { return 1.0; }
+  if (tile.z < 0.5 || x.z <= 0.05) { return vec3<f32>(1.0); }
   let half = 0.5 * tile.w * tile.z;  // 탄젠트 1이 몇 px인가
   let mid = tile.xy + vec2<f32>(0.5 * tile.z);
   let lo = tile.xy;
@@ -591,7 +599,7 @@ fn local_shadow(L: Light, p: vec3<f32>) -> f32 {
   let tan0 = x.xy / x.z;
   let inv = 1.0 / max(L.pos.w, 0.01);
   let texel = x.z / half;
-  var lit = 0.0;
+  var lit = vec3<f32>(0.0);
   if (!area) {
     // 4×4 텍셀, 끝 텍셀은 걸친 만큼만 (3×3 상자를 미끄러지듯 옮긴 것과 같다)
     let at = mid + tan0 * half - 0.5;
@@ -602,10 +610,11 @@ fn local_shadow(L: Light, p: vec3<f32>) -> f32 {
       for (var i = 0; i < 4; i = i + 1) {
         let wx = select(select(1.0, 1.0 - f.x, i == 0), f.x, i == 3);
         let t = clamp(floor(at) + vec2<f32>(f32(i - 1), f32(j - 1)), lo, hi);
-        lit += wx * wy * select(0.0, 1.0, d >= shadow_depth(vec2<i32>(t)));
+        let e = textureLoad(shadow_map, vec2<i32>(t), 0);
+        if (d >= e.r + e.g / 1024.0) { lit += wx * wy * shadow_tint(e, d); }
       }
     }
-    return mix(1.0, lit / 9.0, frame.info.z);
+    return mix(vec3<f32>(1.0), lit / 9.0, frame.info.z);
   }
   // 면광: 막는 것의 평균 거리로 번짐 폭을 정한다 (PCSS). 받는 면의 평면을 따라 견주어 넓게 읽어도 스스로 가리지 않는다
   let size = select(0.5 * (L.shape.y + L.shape.z), L.shape.y, kind == 4u);
@@ -625,31 +634,35 @@ fn local_shadow(L: Light, p: vec3<f32>) -> f32 {
       hits += 1.0;
     }
   }
-  if (hits < 0.5) { return 1.0; }
+  if (hits < 0.5) {  // 막는 것이 없다: 유리 색만 본다
+    let e = textureLoad(shadow_map, vec2<i32>(clamp(floor(mid + tan0 * half), lo, hi)), 0);
+    return mix(vec3<f32>(1.0), shadow_tint(e, 1.0 - x.z * inv), frame.info.z);
+  }
   let zb = max(sum / hits, 0.05);
   let wide = clamp(size * max(x.z - zb, 0.0) / (x.z * zb), 1.5 / half, 0.5);
   for (var i = 0u; i < 24u; i = i + 1u) {
     let g = turn + 2.39996323 * f32(i);
     let tn = tan0 + vec2<f32>(cos(g), sin(g)) * (wide * sqrt((f32(i) + 0.5) / 24.0));
-    let e = shadow_depth(vec2<i32>(clamp(floor(mid + tn * half), lo, hi)));
+    let texel4 = textureLoad(shadow_map, vec2<i32>(clamp(floor(mid + tn * half), lo, hi)), 0);
+    let e = texel4.r + texel4.g / 1024.0;
     let w = (1.0 - e) / inv;
     let den = dot(nx, vec3<f32>(tn, 1.0));
     let hit = plane * den > 0.0 && e > 0.0 && w < min(plane / den, x.z * 2.0) - texel;
-    lit += select(1.0, 0.0, hit);
+    if (!hit) { lit += shadow_tint(texel4, 1.0 - x.z * inv); }
   }
-  return mix(1.0, lit / 24.0, frame.info.z);
+  return mix(vec3<f32>(1.0), lit / 24.0, frame.info.z);
 }
 
 // 해 그림자 (단계 그림자 지도, 3×3 PCF). 1은 다 밝음.
-fn sun_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
+fn sun_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
   let count = min(u32(frame.info.y + 0.5), 4u);
-  if (count == 0u) { return 1.0; }
+  if (count == 0u) { return vec3<f32>(1.0); }
   let dist = length(p);
   var ci = 4u;
   for (var c = 0u; c < count; c = c + 1u) {
     if (ci == 4u && dist < frame.splits[c]) { ci = c; }
   }
-  if (ci == 4u) { return 1.0; }
+  if (ci == 4u) { return vec3<f32>(1.0); }
   // 법선 쪽으로 밀어 스스로 드리우는 그림자(여드름)를 막는다. 비스듬한 면일수록 더 민다.
   let NoL = clamp(dot(n, l), 0.0, 1.0);
   let q = p + n * frame.texel[ci] * (1.0 + 2.0 * (1.0 - NoL)) + l * frame.texel[ci];
@@ -657,17 +670,18 @@ fn sun_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
   let tile = frame.info.w;
   let lo = vec2<f32>(f32(ci % 2u), f32(ci / 2u)) * tile;
   let hi = lo + vec2<f32>(tile - 1.0);
-  var lit = 0.0;
+  var lit = vec3<f32>(0.0);
   for (var dy = -1; dy <= 1; dy = dy + 1) {
     for (var dx = -1; dx <= 1; dx = dx + 1) {
       let t = clamp(floor(s.xy) + vec2<f32>(f32(dx), f32(dy)), lo, hi);
-      lit += select(0.0, 1.0, s.z + 2e-5 >= shadow_depth(vec2<i32>(t)));
+      let e = textureLoad(shadow_map, vec2<i32>(t), 0);
+      if (s.z + 2e-5 >= e.r + e.g / 1024.0) { lit += shadow_tint(e, s.z); }
     }
   }
   lit = lit / 9.0;
   let end = frame.splits[count - 1u];
   let fade = clamp((end - dist) / max(end * 0.1, 1e-3), 0.0, 1.0);
-  return mix(1.0, lit, frame.info.z * fade);
+  return mix(vec3<f32>(1.0), lit, frame.info.z * fade);
 }
 
 @fragment
@@ -709,7 +723,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let r = reflect(-v, n);
   if (dot(n, l) > 0.0) {
     let sun = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * u.sun_color.rgb;
-    var sh = 1.0;
+    var sh = vec3<f32>(1.0);
     if ((u32(frame.rt0.x + 0.5) & 1u) != 0u) {
       let uu = vec2<f32>(rt_noise(in.position.xy, frame.rt0.w), rt_noise(in.position.yx, frame.rt0.w + 7.0));
       sh = rt_sun_visible(in.rel, n, l, frame.rt0.z, uu);
@@ -836,11 +850,15 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
     var acc = vec3<f32>(0.0);
     var got = false;
     var through_water = true;
-    for (var b = 0u; b < 16u; b = b + 1u) {
-      if (b >= bounces) { break; }
+    var mirrors = 0u;
+    var panes = 0u;
+    for (var b = 0u; b < 24u; b = b + 1u) {
+      if (mirrors >= bounces) { break; }
       rt_see_water = through_water;
+      rt_see_glass = panes < 6u;
       let h = rt_trace(ro, rd, frame.rt0.y, false);
       rt_see_water = false;
+      rt_see_glass = false;
       if (!h.hit) {
         if (b > 0u) {  // 거울 속에서 하늘로 나갔다 (첫 광선이 못 닿으면 앞에서 구한 환경 반사를 그대로 둔다)
           acc += through * env_radiance(rd, 0.0) * env_k;
@@ -859,6 +877,27 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
         got = true;
         break;
       }
+      if (h.glass > 0.5) {  // 반사 속 유리: 하늘을 조금 비추고 나머지는 지나간다 (속이 찬 유리는 꺾인다)
+        panes = panes + 1u;
+        got = true;
+        let thin = h.ior <= 0.0;
+        let f0 = select(pow((h.ior - 1.0) / (h.ior + 1.0), 2.0), 0.08, thin);
+        let gf = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(h.n, -rd), 0.0, 1.0), 5.0);
+        let bent = refract(rd, h.n, select(h.ior, 1.0 / max(h.ior, 1.0), h.front));
+        if (!thin && dot(bent, bent) < 1e-6) {  // 전반사
+          rd = reflect(rd, h.n);
+          ro = hp + h.n * 0.001;
+          continue;
+        }
+        if (h.front || thin) {
+          acc += through * gf * env_radiance(reflect(rd, h.n), h.rough) * env_k;
+          through = through * (1.0 - gf);
+        }
+        if (thin || !h.front) { through = through * h.albedo; }
+        if (!thin) { rd = normalize(bent); }
+        ro = hp - h.n * 0.001;
+        continue;
+      }
       // 닿은 곳 조도: 프로브 볼륨 안이면 보이는 프로브만 (벽 너머 바깥 프로브의 빛이 새면 거울 속 벽이 하얘진다),
       // 볼륨 밖이면 하늘. 전구·면광은 화면의 직접광과 같은 식
       var hirr = max(sh_irradiance(h.n), vec3<f32>(0.0)) * env_k;
@@ -874,12 +913,13 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
                         local_lights(hp, h.n, -rd, rd, 1.0, 1.0, vec3<f32>(0.0), h.albedo * (1.0 - h.metal), vec3<f32>(0.0)));
       got = true;
       let hr = reflect(rd, h.n);
-      if (h.metal < 0.5 || h.rough > 0.15 || b + 1u >= bounces) {
+      if (h.metal < 0.5 || h.rough > 0.15 || mirrors + 1u >= bounces) {
         // 여기서 끝: 금속 면은 환경을 비춘 것으로 마무리한다 (마지막 겹도 까맣지 않게)
         acc += through * h.albedo * h.metal * env_radiance(hr, h.rough) * env_k;
         break;
       }
       through = through * h.albedo;
+      mirrors = mirrors + 1u;
       rd = hr;
       ro = hp + h.n * rt_bias(hp);
     }
@@ -898,7 +938,14 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   let tx = rt_tris[ti * 4u + 3u];
   let word = bitcast<u32>(tx.w);
   if ((word & RT_WATER_BIT) != 0u) { return rt_see_water; }
-  if ((word & RT_GLASS_BIT) != 0u && !rt_see_glass) { return false; }
+  if ((word & RT_GLASS_BIT) != 0u && !rt_see_glass) {
+    if (rt_tinting) {
+      let m = unpack4x8unorm(bitcast<u32>(rt_tris[ti * 4u + 1u].w));
+      let c = unpack4x8unorm(bitcast<u32>(rt_tris[ti * 4u].w)).rgb * m.z;
+      rt_tint = rt_tint * select(sqrt(c), c, m.w <= 0.0);  // 속이 찬 유리는 들어갈 때와 나올 때 반씩
+    }
+    return false;
+  }
   let cut = (word >> 16u) & 0xffu;
   let tile = word & 0xffffu;
   if (cut == 0u || tile == 0xffffu) { return true; }
@@ -923,6 +970,9 @@ const RT_WATER_BIT: u32 = 0x1000000u;
 // 유리도 보통 광선은 지나간다 (창 안으로 해와 하늘빛이 든다). 경로 추적의 보는 광선만 켜고 쏜다
 var<private> rt_see_glass: bool = false;
 const RT_GLASS_BIT: u32 = 0x2000000u;
+// 색유리: 그림자 광선이 지나온 유리의 색을 곱해 모은다 (rt_visible만 켠다, rt_alpha_ok가 곱한다)
+var<private> rt_tinting: bool = false;
+var<private> rt_tint: vec3<f32> = vec3<f32>(1.0);
 
 struct RtHit {
   hit: bool,
@@ -1138,8 +1188,17 @@ fn rt_bias(p: vec3<f32>) -> f32 {
   return 0.02 + 0.0005 * length(p);
 }
 
+// o에서 d 쪽 far까지 빛이 지나오는 몫: 막히면 0, 유리만 있으면 그 색
+fn rt_visible(o: vec3<f32>, d: vec3<f32>, far: f32) -> vec3<f32> {
+  rt_tint = vec3<f32>(1.0);
+  rt_tinting = true;
+  let hit = rt_trace(o, d, far, true).hit;
+  rt_tinting = false;
+  return select(rt_tint, vec3<f32>(0.0), hit);
+}
+
 // 해 쪽이 열려 있으면 1 (cone > 0이면 해 원반 안에서 흔든다: 부드러운 그림자, TAA가 섞는다)
-fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f32>) -> f32 {
+fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f32>) -> vec3<f32> {
   var dir = l;
   if (cone > 0.0) {
     let r = tan(cone) * sqrt(u.x);
@@ -1148,7 +1207,7 @@ fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f
     dir = normalize(l + bt[0] * (r * cos(phi)) + bt[1] * (r * sin(phi)));
   }
   let o = p + n * rt_bias(p);
-  return select(1.0, 0.0, rt_trace(o, dir, 1e6, true).hit);
+  return rt_visible(o, dir, 1e6);
 }
 
 // 광선이 닿은 곳의 빛 (해 + 하늘 환경광, 디퓨즈만). irr는 그 자리 조도(프로브나 하늘 SH, 세기 곱함)
@@ -1193,7 +1252,7 @@ fn rt_water_scatter(color: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, sky: vec3<f3
 fn rt_shade_water(p: vec3<f32>, d: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>) -> vec3<f32> {
   rt_see_water = false;
   let sky = max(sh_irradiance(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(0.0)) * env_k;
-  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0)));
+  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0)).y);
   let dd = refract(d, h.n, 1.0 / 1.33);
   let b = rt_trace(p - h.n * rt_bias(p), dd, h.water * 2.0, false);
   if (b.hit) {

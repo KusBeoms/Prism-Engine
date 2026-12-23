@@ -677,6 +677,55 @@ int main(int argc, char** argv) {
           if (!(through[0] > shaded + 25)) fail("유리 그림자가 래스터에서 걷히지 않음");
           if (!(through[1] > rt_shaded + 25)) fail("유리 그림자가 레이트레이싱에서 걷히지 않음");
           if (!(through[2] > pt_shaded + 25)) fail("유리 그림자가 경로 추적에서 걷히지 않음");
+          // 색유리: 빨간 유리판 그늘이 빨갛게 물든다
+          const editor::Json rm = ed.run("material.create", editor::Json::parse(
+              R"({"name":"빨간 유리","base_color":[1,0.1,0.1],"roughness":0.03,"transmission":1,"ior":1.5,"thin":true})"), "editor", &err);
+          assign(rm.str("id"));
+          for (int k = 0; k < 3; ++k) {
+            ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + modes[k] + "\"}"), "editor", &err);
+            if (!frames(4)) return 1;
+            const double tinted = red_at(shade_pt), plain = red_at(spot_pt);
+            read("색유리", argc > 1 ? std::string(argv[1]) + ".tint." + modes[k] + ".png" : "");
+            std::printf("색유리 %s: 그늘 빨강-초록 %.1f, 트인 자리 %.1f\n", modes[k], tinted, plain);
+            if (!(tinted > plain + 40)) fail("색유리를 지난 빛이 물들지 않음");
+          }
+          // 속이 찬 유리: 공 너머가 꺾여 보인다 (얇은 유리면 그대로 비친다). 공 뒤 바닥에 어두운 판 그늘이 있다
+          const editor::Json solid = ed.run("material.create", editor::Json::parse(
+              R"({"name":"유리 덩어리","base_color":[1,1,1],"roughness":0,"transmission":1,"ior":1.5,"thin":false})"), "editor", &err);
+          assign("");
+          const DVec3 eye = vp.camera().eye();
+          const DVec3 center = shade_pt + (eye - shade_pt) * 0.25;
+          editor::Json ball = editor::Json::parse(R"({"name":"유리공","shape":"sphere","select":false,"components":{"mesh":{"size":[0.6,0.6,0.6]}}})");
+          const double mp[3] = {center.x, center.y, center.z};
+          ball.set("position", editor::Json::numbers(std::begin(mp), std::end(mp)));
+          const editor::NodeId ball_id = editor::NodeId(ed.run("scene.create", ball, "editor", &err)["id"].as_num());
+          isolate({1, floor_id, lit_id, board_id, ball_id});
+          auto pixels = [&] {
+            std::vector<uint8_t> px;
+            device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+              if (ok) px.assign(rgba.begin(), rgba.end());
+            });
+            return px;
+          };
+          for (int k = 0; k < 3; ++k) {
+            ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + modes[k] + "\"}"), "editor", &err);
+            std::vector<uint8_t> shot[2];
+            for (int t = 0; t < 2; ++t) {
+              editor::Json args = editor::Json::parse("{\"ids\":[" + std::to_string(ball_id) + "]}");
+              args.set("material", t ? solid.str("id") : gm.str("id"));
+              ed.run("material.assign", args, "editor", &err);
+              if (!frames(k == 2 ? 12 : 6)) return 1;
+              shot[t] = pixels();
+            }
+            read("유리공", argc > 1 ? std::string(argv[1]) + ".ball." + modes[k] + ".png" : "");
+            size_t moved = 0;
+            for (size_t i = 0; i + 3 < std::min(shot[0].size(), shot[1].size()); i += 4)
+              moved += std::abs(int(shot[0][i + 1]) - int(shot[1][i + 1])) > 20;
+            std::printf("유리공 %s: 얇은 유리와 다른 화소 %d\n", modes[k], int(moved));
+            if (moved < 300) fail("속이 찬 유리가 뒤를 꺾지 않음");
+          }
+          ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(ball_id) + "]}"), "editor", &err);
+          isolate({1, floor_id, lit_id, board_id});
           // 오려 내기: 가운데가 뚫린 그림을 입히면 가운데로만 해가 지나간다 (그림자 지도, 이 셰이더의 광선, 경로 추적)
           const std::string hole = (dir / "hole.png").string();
           std::vector<uint8_t> hp(64 * 64 * 4, 255);

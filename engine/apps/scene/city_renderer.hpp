@@ -123,6 +123,7 @@ struct SceneLighting {
   gpu::TextureHandle clouds;         // 구름 그림자 지도. 끄면 1×1 (frame.cloud0.z = 0이라 읽지 않는다)
   gpu::TextureHandle rain;           // 비 가림 깊이 지도 (r+g/1024). 끄면 1×1 (frame.rain0.z = 0이라 읽지 않는다)
   gpu::TextureHandle atlas;          // 광선 그림 아틀라스 (gfx::RtAtlas): 광선이 잎 그림의 빈 곳을 지나간다. 끄면 1×1
+  gpu::TextureHandle behind;         // 유리 뒤 장면 복사본 (굴절). 없으면 유리는 꺾지 않고 섞는다
   // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
   void bind(gpu::Draw& d) const {
     d.frame_uniforms = frame;
@@ -144,6 +145,8 @@ struct ShadowCaster {
   gpu::TextureHandle cutout;
   float cutoff = 0;
   float uv_scale[2]{1, 1};
+  // 색유리면 빛에 곱할 색 (w 1이면 유리. cutout은 그 바탕색 그림이나 흰 그림)
+  Vec4 glass{0, 0, 0, 0};
 };
 
 // 도시 그리기 방식: 에디터 보기(빛·빛 없이·선·법선)와 도시를 숨길지
