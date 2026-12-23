@@ -38,12 +38,20 @@ cpSync('../LICENSE', path.join(stage, 'licenses/prism-engine.txt'));
 cpSync('../engine/third_party_notices', path.join(stage, 'licenses'), {recursive: true});
 const packages = new Set(JSON.parse(readFileSync('dist/inputs.json', 'utf8'))
   .map((f) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f)?.[0]).filter(Boolean));
+// monaco-editor는 쓰는 패키지를 자기 안에 베껴 넣어 위 목록에 안 잡힌다. 그 라이선스와 아이콘 글꼴의 출처도 싣는다
+const monaco = [...packages].find((d) => d.endsWith('/monaco-editor/'));
+if (monaco) {
+  for (const d of Object.keys(JSON.parse(readFileSync(path.join(monaco, 'package.json'), 'utf8')).dependencies)) packages.add(`node_modules/${d}/`);
+  writeFileSync(path.join(stage, 'licenses', 'codicons.txt'),
+    'Codicons (monaco-editor에 든 아이콘 글꼴, 고치지 않음)\nCopyright (c) Microsoft Corporation\nCC BY 4.0: https://creativecommons.org/licenses/by/4.0/\nhttps://github.com/microsoft/vscode-codicons\n');
+}
 for (const dir of packages) {
   const p = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
   const file = readdirSync(dir).find((f) => /^licen[sc]e/i.test(f));
   const who = typeof p.author === 'string' ? p.author : p.author?.name ?? '';
   writeFileSync(path.join(stage, 'licenses', `${p.name.replace('/', '-')}.txt`),
-    `${p.name} ${p.version}\n라이선스: ${p.license}\n${who}\n${p.homepage ?? ''}\n\n${file ? readFileSync(path.join(dir, file), 'utf8') : ''}`);
+    `${p.name} ${p.version}\n라이선스: ${p.license}\n${who}\n${p.homepage ?? ''}\n\n${[file, ...readdirSync(dir).filter((f) => /^third.?party.?notices/i.test(f))]
+      .filter(Boolean).map((f) => readFileSync(path.join(dir, f), 'utf8')).join('\n\n')}`);  // 그 패키지 안에 든 남의 코드 고지까지
 }
 
 // 설치 파일 모양. 앱은 위에서 이미 묶었으므로 electron-builder는 설치 파일만 만든다

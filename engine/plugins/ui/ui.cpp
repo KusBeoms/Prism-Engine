@@ -215,7 +215,7 @@ void template_files(Screen& s) {
       "  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }\n.score { padding: 6px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); }\n";
   s.files["app.ts"] =
       "// 게임 상태 값(ui.state.set)을 받아 보여 준다. prism 객체는 앱(웹뷰)과 에디터 미리보기가 넣는다.\n"
-      "declare const prism: {on(topic: 'state', fn: (values: Record<string, unknown>) => void): void};\n\n"
+      "// 엔진 명령도 부를 수 있다: prism.call('scene.create', {shape: 'box'})\n\n"
       "const score = document.getElementById('score')!;\nprism.on('state', (values) => {\n"
       "  if (typeof values.score === 'number') score.textContent = String(values.score);\n});\n";
   s.files["app.js"] =
