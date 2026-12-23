@@ -56,7 +56,7 @@ try {
   let drawn = 0, seen = 0;
   await page.evaluate(() => {globalThis.framesSeen = 0; const f = () => {globalThis.framesSeen++; requestAnimationFrame(f);}; f();});
   const t0 = Date.now();
-  for (const until = Date.now() + 60_000; view && seen < 8 && Date.now() < until;) {
+  for (const until = Date.now() + 180_000; view && seen < 8 && Date.now() < until;) {
     await page.waitForTimeout(1000);
     drawn = await colors(null);
     // 소프트웨어 GPU에서는 사진이 늦을 수 있다. 못 찍으면 다음 차례에 다시 찍는다
