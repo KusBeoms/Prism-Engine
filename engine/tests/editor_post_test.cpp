@@ -145,7 +145,7 @@ TEST_CASE("레이트레이싱 설정 (C6): render.settings로 켜고 되돌리�
   CHECK(f.last_error.empty());
   auto s = f.ed.render_settings();
   CHECK(s.mode == RenderMode::PathTraced);
-  CHECK(s.rt_reflections && s.rt_ao && s.rt_gi);
+  CHECK(s.rt_reflections && s.rt_ao && s.rt_gi && s.rt_hardware);
   CHECK(s.rt_ao_rays == 4 && near(s.rt_sun_angle, 1.5) && s.path_bounces == 5);
   // 품질 단계: high는 그대로, web·low는 래스터로 내린다
   CHECK(prism::gfx::effective(s, prism::gfx::quality_profile("high")).mode == RenderMode::PathTraced);
@@ -168,10 +168,17 @@ TEST_CASE("레이트레이싱 설정 (C6): render.settings로 켜고 되돌리�
   CHECK(near(f.ed.render_settings().rt_gi_resolution, 0.25) && f.ed.render_settings().rt_gi_history == 8);
   f.run("render.settings", R"({"rt_gi_resolution":2})");
   CHECK(!f.last_error.empty());
+  // 하드웨어 광선은 끌 수 있고, 되돌리기 하나로 돌아온다
+  f.run("render.settings", R"({"rt_hardware":false})");
+  CHECK(f.last_error.empty());
+  CHECK(!f.ed.render_settings().rt_hardware);
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().rt_hardware);
   // render.info: 설정과 rt 상태 칸
   const Json info = f.run("render.info");
   CHECK(info["settings"].str("mode") == "raytracing");
   CHECK(info["rt"].is_obj());
+  CHECK(info["rt"].has("hardware") && info["rt"].has("hardware_supported"));
   CHECK(info["rt"].has("triangles") && info["rt"].has("path_samples"));
   // 되돌리기 (에디터와 MCP가 같은 기록을 쓴다)
   f.run("edit.undo");

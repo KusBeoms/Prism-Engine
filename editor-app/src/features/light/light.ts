@@ -5,7 +5,7 @@ import {caller, controlRows, enumLabels, h, section, type ControlBox, type Contr
 interface Mode {mode: string; active: string; quality: string; reason?: string}
 interface Info {
   settings: Record<string, unknown>;
-  rt?: {active?: boolean; triangles?: number; bytes?: number; path_trace?: boolean; path_samples?: number};
+  rt?: {active?: boolean; hardware?: boolean; hardware_supported?: boolean; triangles?: number; bytes?: number; path_trace?: boolean; path_samples?: number};
   probes?: {total?: number; baked?: number; volumes?: number; ready?: boolean};
 }
 type S = Info & {mode: Mode};
@@ -50,7 +50,7 @@ export function renderPanel(ctx: PanelContext): CustomPanel {
   const tracing = (s: S) => s.mode.mode !== 'raster', path = (s: S) => s.mode.mode === 'path_tracing', rays = (s: S) => s.mode.mode === 'raytracing';
   const el = h('div', {class: 'pr-env pr-render'},
     section('그리기 방식', true, mode.el, why, rt, rows(
-      row('path_bounces', {show: path}), row('path_denoise', {show: path}), row('path_mirror_bounces', {show: path}),
+      row('rt_hardware', {show: tracing}), row('path_bounces', {show: path}), row('path_denoise', {show: path}), row('path_mirror_bounces', {show: path}),
       row('rt_reflections', {show: rays}), row('rt_reflection_bounces', {show: rays, locked: (s) => s.settings.rt_reflections ? null : '레이트레이싱 반사를 켜야 쓴다'}),
       row('rt_reflection_roughness', {show: rays}), row('rt_ao', {show: rays}), row('rt_ao_radius', {show: rays, max: 10}), row('rt_ao_rays', {show: rays}),
       row('rt_gi_resolution', {show: rays}), row('rt_gi_history', {show: rays}), row('rt_sun_angle', {show: tracing, max: 5}))),
@@ -81,7 +81,7 @@ export function renderPanel(ctx: PanelContext): CustomPanel {
     why.textContent = m.active === m.mode ? '' : `지금은 ${names[(schema.enum ?? []).indexOf(m.active)] ?? m.active}로 그린다: ${m.reason ?? '품질 단계나 그리기 경로가 막음'}`;
     why.hidden = !why.textContent;
     const r = info.rt ?? {};
-    rt.textContent = !r.active ? '' : `삼각형 ${(r.triangles ?? 0).toLocaleString()}개 · ${((r.bytes ?? 0) / 1048576).toFixed(1)} MB${r.path_trace ? ` · 쌓은 표본 ${r.path_samples ?? 0}` : ''}`;
+    rt.textContent = !r.active ? '' : `삼각형 ${(r.triangles ?? 0).toLocaleString()}개 · ${((r.bytes ?? 0) / 1048576).toFixed(1)} MB · ${r.hardware ? '하드웨어 광선' : r.hardware_supported ? '소프트웨어 광선 (하드웨어 끔)' : '소프트웨어 광선 (장치가 하드웨어를 받지 않음)'}${r.path_trace ? ` · 쌓은 표본 ${r.path_samples ?? 0}` : ''}`;
     rt.hidden = !rt.textContent;
     const p = info.probes ?? {}, total = p.total ?? 0, baked = p.baked ?? 0;
     probes.textContent = !p.volumes ? '프로브 볼륨이 없어 하늘 환경광만 쓴다' : baked < total ? `굽는 중 ${baked} / ${total}` : `프로브 ${total}개 구움`;

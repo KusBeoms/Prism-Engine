@@ -30,6 +30,14 @@ bool write_file(const std::string& path, std::string_view text) {
   return bool(out);
 }
 
+// 하드웨어 광선 질의 판의 원문 (cmake/RayQueryShader.cmake와 같은 일). 표시가 없으면 빈 글
+std::string ray_query_wgsl(const std::string& src, const char* inc) {
+  const size_t a = src.find("// ── rt sw begin"), b = src.find("// ── rt sw end");
+  if (a == std::string::npos || b == std::string::npos || b < a) return {};
+  return "enable wgpu_ray_query;\n@group(0) @binding(18) var rt_accel: acceleration_structure;\n" + src.substr(0, a) + inc +
+         "  " + src.substr(b);
+}
+
 std::string trim(std::string s) {
   const size_t a = s.find_first_not_of(" \t\r\n");
   if (a == std::string::npos) return {};
@@ -236,11 +244,33 @@ bool ShaderLive::load(Entry& e, std::string* error) {
       return false;
     }
   }
+  if (!compiler_.empty() && e.builtin && e.builtin->rq_inc) {
+    // 하드웨어 광선 질의 판도 같이. 못 만들면 이 셰이더는 소프트웨어로 돈다 (그림은 같다)
+    const fs::path build = fs::path(dir_) / ".build";
+    const std::string in = (build / (e.st.name + ".rq.wgsl")).string(), spv = (build / (e.st.name + ".rq.spv")).string();
+    const std::string log = (build / (e.st.name + ".rq.log")).string();
+    fs::remove(spv, ec);
+    const std::string text = ray_query_wgsl(v->wgsl, e.builtin->rq_inc);
+    std::string cmd = quote(compiler_) + " " + quote(in) + " " + quote(spv) + " > " + quote(log) + " 2>&1";
+#if defined(_WIN32)
+    cmd = "\"" + cmd + "\"";
+#endif
+    std::string bytes;
+    if (!text.empty() && write_file(in, text) && std::system(cmd.c_str()) == 0 && read_file(spv, &bytes) &&
+        bytes.size() >= 20 && bytes.size() % 4 == 0) {
+      v->spirv_rq.resize(bytes.size() / 4);
+      std::memcpy(v->spirv_rq.data(), bytes.data(), bytes.size());
+    } else {
+      emit("warn", "셰이더 " + e.st.name + "의 하드웨어 광선 판을 만들지 못해 소프트웨어로 추적한다");
+    }
+  }
   v->blob.name = v->name.c_str();
   v->blob.wgsl = v->wgsl.c_str();
   v->blob.wgsl_size = v->wgsl.size();
   v->blob.spirv = v->spirv.empty() ? nullptr : v->spirv.data();
   v->blob.spirv_words = v->spirv.size();
+  v->blob.spirv_rq = v->spirv_rq.empty() ? nullptr : v->spirv_rq.data();
+  v->blob.spirv_rq_words = v->spirv_rq.size();
   Version* ver = v.get();
   e.versions.push_back(std::move(v));
   const uint64_t id = e.pending = ++seq_;

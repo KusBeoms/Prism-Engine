@@ -13098,6 +13098,10 @@
                   "title": "픽셀 GI 해상도 (장면 대비)",
                   "type": "number"
                 },
+                "rt_hardware": {
+                  "title": "하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어)",
+                  "type": "boolean"
+                },
                 "rt_reflection_bounces": {
                   "maximum": 16,
                   "minimum": 1,
@@ -13570,6 +13574,14 @@
                 "gi_width": {
                   "title": "간접광 가로(픽셀)",
                   "type": "integer"
+                },
+                "hardware": {
+                  "title": "하드웨어 광선으로 추적",
+                  "type": "boolean"
+                },
+                "hardware_supported": {
+                  "title": "장치가 하드웨어 광선을 받음",
+                  "type": "boolean"
                 },
                 "instances": {
                   "title": "놓인 메시",
@@ -14093,6 +14105,10 @@
                   "minimum": 0.25,
                   "title": "픽셀 GI 해상도 (장면 대비)",
                   "type": "number"
+                },
+                "rt_hardware": {
+                  "title": "하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어)",
+                  "type": "boolean"
                 },
                 "rt_reflection_bounces": {
                   "maximum": 16,
@@ -15109,6 +15125,10 @@
             "minimum": 0.25,
             "title": "픽셀 GI 해상도 (장면 대비)",
             "type": "number"
+          },
+          "rt_hardware": {
+            "title": "하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어)",
+            "type": "boolean"
           },
           "rt_reflection_bounces": {
             "maximum": 16,

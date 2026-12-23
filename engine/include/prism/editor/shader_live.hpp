@@ -84,7 +84,7 @@ private:
   struct Version {
     std::string name;
     std::string wgsl;
-    std::vector<uint32_t> spirv;
+    std::vector<uint32_t> spirv, spirv_rq;  // spirv_rq: 하드웨어 광선 질의 판 (있는 셰이더만)
     gpu::ShaderBlob blob{};
   };
   struct Entry {

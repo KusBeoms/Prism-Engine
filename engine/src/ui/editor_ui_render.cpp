@@ -116,13 +116,16 @@ void EditorUi::draw_render() {
       }
     }
     if (sec == 6) {
-      // 레이트레이싱 (C6): 소프트웨어 BVH (하드웨어 광선 추적 확장 없이 Vulkan·WebGPU에서 같은 셰이더)
+      // 레이트레이싱 (C6): 하드웨어 광선 질의가 되면 그것으로, 아니면 소프트웨어 BVH
       const Json& rt = info["rt"];
       if (rt.flag("active", false)) {
         std::snprintf(line, sizeof(line), "%s %d · %s %d · %s %d · %.1f MB · %.2f ms", tr("삼각형"),
                       int(rt.num("triangles", 0)), tr("인스턴스"), int(rt.num("instances", 0)), tr("메시"),
                       int(rt.num("meshes", 0)), rt.num("bytes", 0) / 1048576.0, rt.num("build_ms", 0));
         ImGui::TextColored(kDim, "%s", line);
+        ImGui::TextColored(kDim, "%s", tr(rt.flag("hardware", false)             ? "하드웨어 광선 추적"
+                                          : rt.flag("hardware_supported", false) ? "소프트웨어 광선 추적 (하드웨어를 껐다)"
+                                                                                 : "소프트웨어 광선 추적 (장치가 하드웨어를 받지 않는다)"));
         if (rt.flag("path_trace", false)) {
           std::snprintf(line, sizeof(line), "%s %d", tr("경로 추적 표본"), int(rt.num("path_samples", 0)));
           ImGui::TextColored(kAmber, "%s", line);

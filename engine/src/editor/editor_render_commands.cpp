@@ -151,6 +151,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rt_reflections", s.rt_reflections);
   j.set("rt_reflection_roughness", s.rt_reflection_roughness);
   j.set("rt_reflection_distance", s.rt_reflection_distance);
+  j.set("rt_hardware", s.rt_hardware);
   j.set("rt_ao", s.rt_ao);
   j.set("rt_ao_radius", s.rt_ao_radius);
   j.set("rt_ao_rays", double(s.rt_ao_rays));
@@ -294,6 +295,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rt_reflections = j.flag("rt_reflections", s.rt_reflections);
   s.rt_reflection_roughness = std::clamp(j.num("rt_reflection_roughness", s.rt_reflection_roughness), 0.0, 1.0);
   s.rt_reflection_distance = std::clamp(j.num("rt_reflection_distance", s.rt_reflection_distance), 1.0, 100000.0);
+  s.rt_hardware = j.flag("rt_hardware", s.rt_hardware);
   s.rt_ao = j.flag("rt_ao", s.rt_ao);
   s.rt_ao_radius = std::clamp(j.num("rt_ao_radius", s.rt_ao_radius), 0.05, 100.0);
   s.rt_ao_rays = std::clamp(int(j.num("rt_ao_rays", s.rt_ao_rays)), 1, 16);
@@ -442,6 +444,7 @@ constexpr const char* kSettingsProps = R"J(
   "rt_reflections":{"type":"boolean","title":"레이트레이싱 반사"},
   "rt_reflection_roughness":{"type":"number","minimum":0,"maximum":1,"title":"반사하는 거칠기 한계"},
   "rt_reflection_distance":{"type":"number","minimum":1,"maximum":100000,"title":"반사 광선 거리(m)","x-unit":"length"},
+  "rt_hardware":{"type":"boolean","title":"하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어)"},
   "rt_ao":{"type":"boolean","title":"레이트레이싱 가림 (구석 어둡게)"},
   "rt_ao_radius":{"type":"number","minimum":0.05,"maximum":100,"title":"가림 반지름(m)","x-unit":"length"},
   "rt_ao_rays":{"type":"integer","minimum":1,"maximum":16,"title":"가림 광선 수 (화소마다)"},
@@ -736,6 +739,8 @@ void Editor::Impl::register_render_commands() {
         {
           Json rt = Json::object();
           rt.set("active", v.rt_active);
+          rt.set("hardware", v.rt_hardware);
+          rt.set("hardware_supported", v.rt_hardware_supported);
           rt.set("path_trace", v.path_trace);
           rt.set("triangles", double(v.rt_triangles));
           rt.set("instances", double(v.rt_instances));

@@ -5962,6 +5962,8 @@ export interface PrismCommands {
         rt_gi_history?: number;
         /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
         rt_gi_resolution?: number;
+        /** 하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어) */
+        rt_hardware?: boolean;
         /** 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수) — 1~16 */
         rt_reflection_bounces?: number;
         /** 반사 광선 거리(m) — 1~100000, 단위 length */
@@ -6160,6 +6162,10 @@ export interface PrismCommands {
         gi_height?: number;
         /** 간접광 가로(픽셀) */
         gi_width?: number;
+        /** 하드웨어 광선으로 추적 */
+        hardware?: boolean;
+        /** 장치가 하드웨어 광선을 받음 */
+        hardware_supported?: boolean;
         /** 놓인 메시 */
         instances?: number;
         /** 메시 종류 */
@@ -6342,6 +6348,8 @@ export interface PrismCommands {
         rt_gi_history?: number;
         /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
         rt_gi_resolution?: number;
+        /** 하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어) */
+        rt_hardware?: boolean;
         /** 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수) — 1~16 */
         rt_reflection_bounces?: number;
         /** 반사 광선 거리(m) — 1~100000, 단위 length */
@@ -6725,6 +6733,8 @@ export interface PrismCommands {
       rt_gi_history?: number;
       /** 픽셀 GI 해상도 (장면 대비) — 0.25~1 */
       rt_gi_resolution?: number;
+      /** 하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어) */
+      rt_hardware?: boolean;
       /** 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수) — 1~16 */
       rt_reflection_bounces?: number;
       /** 반사 광선 거리(m) — 1~100000, 단위 length */

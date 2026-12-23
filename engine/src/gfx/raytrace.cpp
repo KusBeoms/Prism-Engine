@@ -335,7 +335,7 @@ bool refit_rt_mesh(const RtMesh& rest, std::span<const std::array<float, 3>> cor
 void RtScene::append(const Held& meshes) {
   for (const auto& [ptr, mesh] : meshes) {
     const uint32_t node_base = uint32_t(nodes_.size() / 8), tri_base = uint32_t(tris_.size() / kRtTriFloats);
-    root_[ptr] = node_base;
+    root_[ptr] = {node_base, tri_base};
     const size_t at = nodes_.size();
     nodes_.insert(nodes_.end(), mesh->nodes.begin(), mesh->nodes.end());
     for (size_t i = at; i < nodes_.size(); i += 8) {
@@ -393,9 +393,12 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
   // 위층: 인스턴스 월드 상자
   std::vector<Item> items;
   std::vector<std::array<float, 12>> inv;
-  std::vector<uint32_t> roots;
-  for (const RtInstance& in : instances) {
+  std::vector<Base> roots;
+  std::vector<uint32_t> source;
+  for (size_t n = 0; n < instances.size(); ++n) {
+    const RtInstance& in = instances[n];
     if (!in.mesh || !root_.count(in.mesh.get())) continue;
+    source.push_back(uint32_t(n));
     Item it;
     for (int c = 0; c < 8; ++c) {
       const F3 p{(c & 1) ? in.mesh->hi[0] : in.mesh->lo[0], (c & 2) ? in.mesh->hi[1] : in.mesh->lo[1],
@@ -415,6 +418,7 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
   const uint32_t tlas_nodes = uint32_t(tlas.size() / 8);
   const uint32_t inst_base = 1 + tlas_nodes * 2;
   top_.assign(size_t(inst_base) * 4 + order.size() * 16, 0.0f);
+  order_.clear();
   top_[0] = bits(tlas_nodes);
   top_[1] = bits(uint32_t(order.size()));
   top_[2] = bits(inst_base);
@@ -422,7 +426,9 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
   for (size_t i = 0; i < order.size(); ++i) {
     float* o = top_.data() + (size_t(inst_base) + i * 4) * 4;
     std::copy(inv[order[i]].begin(), inv[order[i]].end(), o);
-    o[12] = bits(roots[order[i]]);
+    o[12] = bits(roots[order[i]].node);
+    o[13] = bits(roots[order[i]].tri);
+    order_.push_back(source[order[i]]);
   }
   stats_.meshes = uint32_t(held_.size() + moving_.size());
   stats_.instances = uint32_t(order.size());

@@ -11,6 +11,16 @@
 
 `Draw::indirect`를 주면 간접 그리기다. 그릴 정점 수·인스턴스 수를 GPU가 `BufferUsage::Indirect` 버퍼에 적어 둔다.
 
+## 하드웨어 광선 추적
+
+`Device::ray_query()`가 참인 장치(Vulkan의 `VK_KHR_ray_query`와 `VK_KHR_acceleration_structure`)에서만 된다. 맥(MoltenVK)과 웹은 거짓이다.
+
+- `build_mesh_accels`가 메시마다 아래층을, `build_scene_accel`이 인스턴스 목록으로 위층을 짓는다. `Draw::accel`에 위층을 주면 셰이더의 광선 질의 판으로 그리고 binding 18에 묶는다. 비우면 소프트웨어 판이다.
+- 엔진에서 가속 구조를 만들고 지우는 곳은 `engine/apps/scene/rt_accel.cpp` 하나다. 소프트웨어 BVH(`gfx::RtScene`)와 같은 삼각형·인스턴스 순서를 쓰고, 재질은 그 버퍼에서 읽는다.
+- 셰이더는 원문 한 벌이다. `rt_trace` 안의 `rt sw begin … rt sw end` 구간을 빌드가 `shaders/rt_query.inc.wgsl`로 바꿔 두 번째 SPIR-V를 만든다(`prism_add_shaders`의 `RAY_QUERY`). 광선은 모두 이 함수를 지난다.
+- 짓는 시간은 성능 창에 `prism.render/accel`로 나온다. 가속 구조 메모리는 버퍼 메모리에 든다. 지은 뒤 압축은 아직 하지 않는다.
+- `gpu.material`은 장치가 광선 질의를 받으면 같은 장면을 두 방식으로 그려 견준다(`PRISM_REQUIRE_RAY_QUERY=1`이면 못 받을 때 실패). lavapipe는 광선 질의 셰이더에서 죽을 때가 있어(25.2.8은 늘, 26.3.2는 CPU에 따라) 엔진이 하드웨어 경로를 끈다. 그래서 CI는 하드웨어 경로를 검사하지 않는다.
+
 ## 계산 셰이더 (자연현상·효과 0단계)
 
 구름 잡음, 볼륨 안개, 바람 격자, 입자, 바다 파도처럼 GPU가 데이터를 만드는 일은 계산 셰이더로 한다.
