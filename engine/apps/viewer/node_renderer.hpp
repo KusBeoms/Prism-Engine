@@ -59,7 +59,7 @@ public:
                       const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out);
   // 레이트레이싱 인스턴스 (C6, 카메라 상대): 그림자를 드리우는 메시 노드마다 하나. BVH는 (모양, 재질)마다 한 번 짓는다.
   // 바탕색은 삼각형마다 하나 (정점색·재질 색). 재질 그림은 광선 아틀라스 칸과 꼭짓점 UV로 (칸이 모자라면 가운데 색).
-  // 뼈대 메시는 묶음 자세로 본다.
+  // 뼈대 메시는 지금 자세로 본다 (나무는 묶음 자세로 한 번 짓고, 자세가 바뀌면 상자만 다시 맞춘다).
   void rt_instances(const editor::Scene& scene, const Camera& camera, const NodeDrawOptions& options,
                     std::vector<gfx::RtInstance>& out);
   size_t rt_mesh_count() const { return rt_meshes_.size(); }
@@ -100,8 +100,20 @@ private:
     Shape shape;
     uint64_t revision = ~0ull;
     uintptr_t scene = 0;
+    editor::Primitive pose;  // 굽은 삼각형 (그리기와 광선이 같이 쓴다)
+    uint64_t pose_revision = ~0ull;
+    uintptr_t pose_scene = 0;
+    // 광선: 자세마다 번갈아 쓰는 메시 둘 (앞 프레임 것은 RtScene이 잡고 있다)
+    std::shared_ptr<gfx::RtMesh> rt[2];
+    int rt_now = -1;
+    uint64_t rt_revision = ~0ull;
+    const gfx::RtMesh* rt_rest = nullptr;
+    std::vector<std::array<float, 3>> rt_corners;  // 광선 메시에 든 자리 (다른 노드만 고쳤으면 다시 맞추지 않는다)
   };
+  // 지금 자세의 삼각형 (씬이 바뀔 때만 다시 굽는다). 뼈대가 없으면 nullptr
+  const editor::Primitive* skin_pose(const editor::Scene& scene, editor::NodeId id);
   std::map<editor::NodeId, SkinSlot> skins_;
+  std::vector<std::array<float, 3>> rt_corners_;  // 굽은 꼭짓점 (다시 쓰는 자리)
   struct Decal {
     gpu::BufferHandle vertices;
     uint32_t count = 0;

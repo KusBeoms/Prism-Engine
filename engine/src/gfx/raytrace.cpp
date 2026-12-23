@@ -215,6 +215,12 @@ std::array<float, 12> inverse3x4(const std::array<float, 12>& m) {
   return out;
 }
 
+// 다시 맞추기에 쓰는 삼각형 상자 (프레임마다 새로 잡지 않게)
+std::vector<Box>& refit_boxes() {
+  thread_local std::vector<Box> boxes;
+  return boxes;
+}
+
 }  // namespace
 
 uint32_t rt_pack_color(float r, float g, float b) {
@@ -236,7 +242,7 @@ uint32_t rt_pack_emission(float r, float g, float b) {
   return q(r) | (q(g) << 8) | (q(b) << 16) | (uint32_t(e + 64) << 24);
 }
 
-std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangles) {
+std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangles, bool keep_order) {
   if (triangles.empty()) return nullptr;
   std::vector<Item> items;
   items.reserve(triangles.size());
@@ -280,48 +286,109 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
   }
   mesh->lo = {mesh->nodes[0], mesh->nodes[1], mesh->nodes[2]};
   mesh->hi = {mesh->nodes[4], mesh->nodes[5], mesh->nodes[6]};
+  if (keep_order) mesh->order = std::move(order);
   return mesh;
 }
 
+bool refit_rt_mesh(const RtMesh& rest, std::span<const std::array<float, 3>> corners, RtMesh& out) {
+  const uint32_t n = rest.triangle_count();
+  if (!n || rest.order.size() != n || corners.size() != size_t(n) * 3) return false;
+  out.nodes = rest.nodes;
+  out.tris = rest.tris;
+  out.dynamic = true;
+  std::vector<Box>& boxes = refit_boxes();
+  boxes.resize(n);
+  for (uint32_t i = 0; i < n; ++i) {
+    const F3* v = &corners[size_t(rest.order[i]) * 3];
+    const F3 e1 = sub(v[1], v[0]), e2 = sub(v[2], v[0]);
+    float* o = out.tris.data() + size_t(i) * kRtTriFloats;
+    Box b;
+    for (size_t k = 0; k < 3; ++k) {
+      o[k] = v[0][k];
+      o[4 + k] = e1[k];
+      o[8 + k] = e2[k];
+      b.add(v[k]);
+    }
+    boxes[i] = b;
+  }
+  // 자식 번호는 늘 부모보다 크다: 뒤에서부터 돌면 자식이 먼저 맞는다
+  for (uint32_t i = out.node_count(); i-- > 0;) {
+    const float* p = out.nodes.data() + size_t(i) * 8;
+    const uint32_t a = ubits(p[3]), count = ubits(p[7]);
+    Box b;
+    if (count) {
+      for (uint32_t k = a; k < a + count; ++k) b.add(boxes[k]);
+    } else {
+      for (uint32_t c = a; c < a + 2; ++c) {
+        const float* q = out.nodes.data() + size_t(c) * 8;
+        b.add(F3{q[0], q[1], q[2]});
+        b.add(F3{q[4], q[5], q[6]});
+      }
+    }
+    put_node(out.nodes, i, b, a, count);
+  }
+  out.lo = {out.nodes[0], out.nodes[1], out.nodes[2]};
+  out.hi = {out.nodes[4], out.nodes[5], out.nodes[6]};
+  return true;
+}
+
+void RtScene::append(const Held& meshes) {
+  for (const auto& [ptr, mesh] : meshes) {
+    const uint32_t node_base = uint32_t(nodes_.size() / 8), tri_base = uint32_t(tris_.size() / kRtTriFloats);
+    root_[ptr] = node_base;
+    const size_t at = nodes_.size();
+    nodes_.insert(nodes_.end(), mesh->nodes.begin(), mesh->nodes.end());
+    for (size_t i = at; i < nodes_.size(); i += 8) {
+      const uint32_t count = ubits(nodes_[i + 7]);
+      nodes_[i + 3] = bits(ubits(nodes_[i + 3]) + (count ? tri_base : node_base));
+    }
+    tris_.insert(tris_.end(), mesh->tris.begin(), mesh->tris.end());
+  }
+}
+
 bool RtScene::pack(std::span<const RtInstance> instances) {
-  // 쓰는 메시들이 앞과 같은지
-  std::set<const RtMesh*> want;
+  // 쓰는 메시들이 앞과 같은지 (그대로인 것과 움직이는 것을 따로 본다)
+  std::set<const RtMesh*> want, want_moving;
   for (const RtInstance& in : instances)
-    if (in.mesh && in.mesh->node_count() && in.mesh->triangle_count()) want.insert(in.mesh.get());
-  bool same = want.size() == held_.size();
-  if (same)
-    for (const RtMesh* m : want)
-      if (!held_.count(m)) {
-        same = false;
-        break;
-      }
-  bool changed = false;
-  if (!same || nodes_.empty()) {
-    changed = true;
-    ++geometry_version_;
-    std::map<const RtMesh*, std::shared_ptr<const RtMesh>> next;
+    if (in.mesh && in.mesh->node_count() && in.mesh->triangle_count()) (in.mesh->dynamic ? want_moving : want).insert(in.mesh.get());
+  auto same = [](const std::set<const RtMesh*>& a, const Held& b) {
+    return a.size() == b.size() && std::all_of(a.begin(), a.end(), [&](const RtMesh* m) { return b.count(m) != 0; });
+  };
+  auto hold = [&](const std::set<const RtMesh*>& a, Held& b) {
+    Held next;
     for (const RtInstance& in : instances)
-      if (want.count(in.mesh.get())) next[in.mesh.get()] = in.mesh;
-    held_ = std::move(next);
+      if (a.count(in.mesh.get())) next[in.mesh.get()] = in.mesh;
+    b = std::move(next);
+  };
+  const bool still = same(want, held_) && !nodes_.empty();
+  const bool changed = !still || !same(want_moving, moving_);
+  if (changed) {
+    ++geometry_version_;
     root_.clear();
-    nodes_.clear();
-    tris_.clear();
-    for (const auto& [ptr, mesh] : held_) {
-      const uint32_t node_base = uint32_t(nodes_.size() / 8), tri_base = uint32_t(tris_.size() / kRtTriFloats);
-      root_[ptr] = node_base;
-      const size_t at = nodes_.size();
-      nodes_.insert(nodes_.end(), mesh->nodes.begin(), mesh->nodes.end());
-      for (size_t i = at; i < nodes_.size(); i += 8) {
-        const uint32_t count = ubits(nodes_[i + 7]);
-        nodes_[i + 3] = bits(ubits(nodes_[i + 3]) + (count ? tri_base : node_base));
+    if (!still) {
+      ++still_version_;
+      hold(want, held_);
+      nodes_.clear();
+      tris_.clear();
+      append(held_);
+      if (nodes_.empty()) nodes_.assign(8, 0.0f);
+      if (tris_.empty()) {
+        tris_.assign(kRtTriFloats, 0.0f);
+        tris_[15] = bits(kRtNoTile);
       }
-      tris_.insert(tris_.end(), mesh->tris.begin(), mesh->tris.end());
+      still_nodes_ = nodes_.size();
+      still_tris_ = tris_.size();
+      nodes_from_ = tris_from_ = 0;
+      still_root_ = root_;
+    } else {
+      root_ = still_root_;
+      nodes_.resize(still_nodes_);
+      tris_.resize(still_tris_);
+      nodes_from_ = still_nodes_;
+      tris_from_ = still_tris_;
     }
-    if (nodes_.empty()) nodes_.assign(8, 0.0f);
-    if (tris_.empty()) {
-      tris_.assign(kRtTriFloats, 0.0f);
-      tris_[15] = bits(kRtNoTile);
-    }
+    hold(want_moving, moving_);
+    append(moving_);
   }
   // 위층: 인스턴스 월드 상자
   std::vector<Item> items;
@@ -357,10 +424,10 @@ bool RtScene::pack(std::span<const RtInstance> instances) {
     std::copy(inv[order[i]].begin(), inv[order[i]].end(), o);
     o[12] = bits(roots[order[i]]);
   }
-  stats_.meshes = uint32_t(held_.size());
+  stats_.meshes = uint32_t(held_.size() + moving_.size());
   stats_.instances = uint32_t(order.size());
-  stats_.triangles = held_.empty() ? 0 : uint32_t(tris_.size() / kRtTriFloats);
-  stats_.nodes = held_.empty() ? 0 : uint32_t(nodes_.size() / 8);
+  stats_.triangles = held_.empty() && moving_.empty() ? 0 : uint32_t(tris_.size() / kRtTriFloats);
+  stats_.nodes = held_.empty() && moving_.empty() ? 0 : uint32_t(nodes_.size() / 8);
   stats_.top_nodes = tlas_nodes;
   stats_.bytes = (nodes_.size() + tris_.size() + top_.size()) * sizeof(float);
   return changed;

@@ -1822,7 +1822,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
   if (rt_gi_) {
     char buf[200];
     std::snprintf(buf, sizeof buf, "|rt %.4f %.4f %.4f %.4g %.4g %llu", light_dir_[0], light_dir_[1], light_dir_[2],
-                  direct_[0] * cloud_dim_, s.env_intensity, static_cast<unsigned long long>(rt_.geometry_version()));
+                  direct_[0] * cloud_dim_, s.env_intensity, static_cast<unsigned long long>(rt_.still_version()));
     key += buf;
   }
   if (key != probe_base_key_) {
@@ -2069,7 +2069,9 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
       rt_cap_[i] = std::max<uint64_t>(bytes + bytes / 2, 256);
       rt_buf_[i] = device.create_buffer({rt_cap_[i], gpu::BufferUsage::Storage}, gpu::as_bytes(std::span<const float>(src)));
     } else {
-      device.write_buffer(rt_buf_[i], 0, gpu::as_bytes(std::span<const float>(src)));
+      const size_t from = i == 0 ? rt_.nodes_from() : i == 1 ? rt_.tris_from() : 0;  // 움직이는 메시만 바뀌었으면 뒤쪽만
+      if (from < src.size())
+        device.write_buffer(rt_buf_[i], from * sizeof(float), gpu::as_bytes(std::span<const float>(src).subspan(from)));
     }
   }
   rt_uploaded_ = rt_.geometry_version();

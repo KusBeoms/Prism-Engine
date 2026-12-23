@@ -207,6 +207,18 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
 }
 
 // 뼈대 메시(486): 씬이 바뀔 때마다 지금 포즈로 CPU에서 굽는다 (노드마다 하나)
+const editor::Primitive* NodeRenderer::skin_pose(const editor::Scene& scene, editor::NodeId id) {
+  SkinSlot& slot = skins_[id];
+  const uintptr_t who = reinterpret_cast<uintptr_t>(&scene);
+  if (slot.pose_revision != scene.revision() || slot.pose_scene != who) {
+    slot.pose_revision = scene.revision();
+    slot.pose_scene = who;
+    editor::MeshData m;
+    slot.pose = editor::anim::skinned_mesh(scene, id, &m) ? editor::mesh_primitive(m) : editor::Primitive{};
+  }
+  return slot.pose.positions.empty() ? nullptr : &slot.pose;
+}
+
 const NodeRenderer::Shape* NodeRenderer::skin_shape(gpu::Device& device, const editor::Scene& scene, editor::NodeId id) {
   SkinSlot& slot = skins_[id];
   const uintptr_t who = reinterpret_cast<uintptr_t>(&scene);
@@ -216,8 +228,7 @@ const NodeRenderer::Shape* NodeRenderer::skin_shape(gpu::Device& device, const e
     slot.shape = {};
     slot.revision = scene.revision();
     slot.scene = who;
-    editor::MeshData m;
-    if (editor::anim::skinned_mesh(scene, id, &m)) slot.shape = build_shape(device, editor::mesh_primitive(m));
+    if (const editor::Primitive* p = skin_pose(scene, id)) slot.shape = build_shape(device, *p);
   }
   return slot.shape.vertices.id ? &slot.shape : nullptr;
 }
@@ -442,6 +453,8 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         slot_mats.push_back(m);
         key += m ? "|" + m->id + "@" + std::to_string(m->version) : "|-";
       }
+    const bool skinned = node.components["skin"].is_obj();
+    if (skinned) key += "|skin";
     std::shared_ptr<const gfx::RtMesh>& rm = rt_meshes_[key];
     if (!rm) {
       const editor::Primitive p = editor::primitive(name);
@@ -505,13 +518,32 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
           t.emission = gfx::rt_pack_emission(glow[0], glow[1], glow[2]);
         tris.push_back(t);
       }
-      rm = gfx::build_rt_mesh(tris);
+      rm = gfx::build_rt_mesh(tris, skinned);
       if (!rm) continue;
     }
     const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
     const DVec3 o = options.origin + w.t - camera.eye;
     gfx::RtInstance in;
     in.mesh = rm;
+    if (skinned) {
+      if (const editor::Primitive* pose = skin_pose(scene, id)) {
+        SkinSlot& slot = skins_[id];
+        if (slot.rt_now < 0 || slot.rt_revision != slot.pose_revision || slot.rt_rest != rm.get()) {
+          std::vector<std::array<float, 3>>& at = rt_corners_;
+          at.clear();
+          for (const DVec3& q : pose->positions) at.push_back({float(q.x), float(q.y), float(q.z)});
+          if (slot.rt_now < 0 || slot.rt_rest != rm.get() || at != slot.rt_corners) {
+            const int next = slot.rt_now == 0 ? 1 : 0;
+            if (!slot.rt[next] || slot.rt[next].use_count() > 1) slot.rt[next] = std::make_shared<gfx::RtMesh>();
+            slot.rt_now = gfx::refit_rt_mesh(*rm, at, *slot.rt[next]) ? next : -1;
+            std::swap(slot.rt_corners, at);
+          }
+          slot.rt_revision = slot.pose_revision;
+          slot.rt_rest = rm.get();
+        }
+        if (slot.rt_now >= 0) in.mesh = slot.rt[slot.rt_now];
+      }
+    }
     in.m = {float(w.l.m[0][0]), float(w.l.m[0][1]), float(w.l.m[0][2]), float(o.x),
             float(w.l.m[1][0]), float(w.l.m[1][1]), float(w.l.m[1][2]), float(o.y),
             float(w.l.m[2][0]), float(w.l.m[2][1]), float(w.l.m[2][2]), float(o.z)};
