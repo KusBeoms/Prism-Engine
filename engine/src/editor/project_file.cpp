@@ -58,7 +58,7 @@ bool hex_id(std::string_view s) {
 }
 
 // JSON 안에서 파일을 가리키는 칸
-constexpr std::string_view kFileKeys[] = {"clip", "sky_image", "base_map", "normal_map", "scrape_clip", "roll_clip"};
+constexpr std::string_view kFileKeys[] = {"clip", "sky_image", "base_map", "normal_map", "roughness_map", "metallic_map", "ao_map", "scrape_clip", "roll_clip"};
 constexpr std::string_view kFileListKeys[] = {"impact_clips"};
 
 using MapFile = std::function<std::string(const std::string&)>;
@@ -440,7 +440,7 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
         continue;
       }
       Material copy = *m;
-      for (std::string* map : {&copy.base_map, &copy.normal_map}) {
+      for (std::string* map : copy.maps()) {
         if (map->empty()) continue;
         const std::string real = material_store().resolve_map(*m, *map);
         const std::string name = pack(!real.empty() && media_file(real) ? real : *map);
@@ -689,11 +689,16 @@ std::string Editor::Impl::open_project(const std::string& path, Json* result) {
     h.word(uint64_t(std::streamoff(size)));
     return h.text();
   };
-  auto same_material = [&](const Material& a, const Material& b) {
+  auto same_material = [&](Material a, Material b) {
     Json x = material_json(a), y = material_json(b);
-    for (Json* j : {&x, &y})
-      for (const char* k : {"version", "base_map", "normal_map"}) j->erase(k);
-    return x == y && file_key(a, a.base_map) == file_key(b, b.base_map) && file_key(a, a.normal_map) == file_key(b, b.normal_map);
+    for (Json* j : {&x, &y}) {
+      j->erase("version");
+      for (const char* k : Material::kMapKeys) j->erase(k);
+    }
+    if (!(x == y)) return false;
+    for (size_t i = 0; i < Material::kMapKeys.size(); ++i)
+      if (file_key(a, *a.maps()[i]) != file_key(b, *b.maps()[i])) return false;
+    return true;
   };
   for (Material& m : materials) {
     if (m.id.empty()) continue;

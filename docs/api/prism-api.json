@@ -5524,7 +5524,7 @@
       "tool": "file_formats"
     },
     {
-      "description": "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도, 빛, 오려 내기)",
+      "description": "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도·가림(AO) 그림, 빛, 오려 내기)",
       "group": "file",
       "history": true,
       "human_only": false,
@@ -7795,6 +7795,18 @@
             "title": "오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)",
             "type": "number"
           },
+          "ao_map": {
+            "maxLength": 1000,
+            "title": "가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함)",
+            "type": "string",
+            "x-widget": "file"
+          },
+          "ao_strength": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "가림 그림 세기",
+            "type": "number"
+          },
           "base_color": {
             "items": {
               "maximum": 1,
@@ -7846,8 +7858,14 @@
           "metallic": {
             "maximum": 1,
             "minimum": 0,
-            "title": "금속도",
+            "title": "금속도 (그림이 있으면 그 값에 곱함)",
             "type": "number"
+          },
+          "metallic_map": {
+            "maxLength": 1000,
+            "title": "금속도 그림 파일 (B 채널)",
+            "type": "string",
+            "x-widget": "file"
           },
           "name": {
             "maxLength": 120,
@@ -7875,8 +7893,14 @@
           "roughness": {
             "maximum": 1,
             "minimum": 0,
-            "title": "거칠기",
+            "title": "거칠기 (그림이 있으면 그 값에 곱함)",
             "type": "number"
+          },
+          "roughness_map": {
+            "maxLength": 1000,
+            "title": "거칠기 그림 파일 (G 채널. glTF ORM·ARM처럼 묶은 그림이면 세 칸에 같은 파일)",
+            "type": "string",
+            "x-widget": "file"
           },
           "thin": {
             "title": "얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절)",
@@ -7997,6 +8021,18 @@
               "title": "알파 오려내기",
               "type": "number"
             },
+            "ao_map": {
+              "title": "가림 그림",
+              "type": "string"
+            },
+            "ao_map_file": {
+              "title": "가림 그림 파일",
+              "type": "string"
+            },
+            "ao_strength": {
+              "title": "가림 그림 세기",
+              "type": "number"
+            },
             "base_color": {
               "items": {
                 "type": "number"
@@ -8035,6 +8071,14 @@
               "title": "금속도",
               "type": "number"
             },
+            "metallic_map": {
+              "title": "금속도 그림",
+              "type": "string"
+            },
+            "metallic_map_file": {
+              "title": "금속도 그림 파일",
+              "type": "string"
+            },
             "name": {
               "title": "이름",
               "type": "string"
@@ -8062,6 +8106,14 @@
             "roughness": {
               "title": "거칠기",
               "type": "number"
+            },
+            "roughness_map": {
+              "title": "거칠기 그림",
+              "type": "string"
+            },
+            "roughness_map_file": {
+              "title": "거칠기 그림 파일",
+              "type": "string"
             },
             "thin": {
               "title": "얇은 유리",
@@ -8304,6 +8356,18 @@
             "title": "오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)",
             "type": "number"
           },
+          "ao_map": {
+            "maxLength": 1000,
+            "title": "가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함)",
+            "type": "string",
+            "x-widget": "file"
+          },
+          "ao_strength": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "가림 그림 세기",
+            "type": "number"
+          },
           "base_color": {
             "items": {
               "maximum": 1,
@@ -8356,8 +8420,14 @@
           "metallic": {
             "maximum": 1,
             "minimum": 0,
-            "title": "금속도",
+            "title": "금속도 (그림이 있으면 그 값에 곱함)",
             "type": "number"
+          },
+          "metallic_map": {
+            "maxLength": 1000,
+            "title": "금속도 그림 파일 (B 채널)",
+            "type": "string",
+            "x-widget": "file"
           },
           "name": {
             "maxLength": 120,
@@ -8380,8 +8450,14 @@
           "roughness": {
             "maximum": 1,
             "minimum": 0,
-            "title": "거칠기",
+            "title": "거칠기 (그림이 있으면 그 값에 곱함)",
             "type": "number"
+          },
+          "roughness_map": {
+            "maxLength": 1000,
+            "title": "거칠기 그림 파일 (G 채널. glTF ORM·ARM처럼 묶은 그림이면 세 칸에 같은 파일)",
+            "type": "string",
+            "x-widget": "file"
           },
           "thin": {
             "title": "얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절)",

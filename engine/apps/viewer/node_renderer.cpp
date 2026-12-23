@@ -35,7 +35,7 @@ static_assert(sizeof(NodeVertex) == 44);
 struct NodeUniforms {
   scene::MeshUniforms mesh;
   Vec4 maps{0, 0, 1, 0};  // x 바탕색 그림, y 법선 그림, z 법선 세기, w 오려 내기 문턱
-  Vec4 uv{1, 1, 0, 0};    // xy 되풀이, zw 밀기
+  Vec4 uv{1, 1, 0, 0};    // xy 되풀이, z 가림(AO) 그림 세기
 };
 static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
 
@@ -72,7 +72,7 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
   if (pbr) {
     pd.vertex.attribute_count = 4;
     pd.vertex.attributes[3] = {3, gpu::VertexFormat::Float32x2, offsetof(NodeVertex, u)};
-    pd.textures = 12;  // 17 유리 뒤 장면, 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브, 12 앞 장면, 13 평면 반사, 14 구름 그림자, 15 비 가림, 16 광선 그림 아틀라스
+    pd.textures = 12;  // 17 거칠기·AO·금속도 그림 (굴절하는 유리는 뒤 장면), 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브, 12 앞 장면, 13 평면 반사, 14 구름 그림자, 15 비 가림, 16 광선 그림 아틀라스
     pd.frame_uniform_size = sizeof(scene::FrameLightBlock);  // 8 광원·그림자 단계
     pd.storage = true;  // 9~11 레이트레이싱 BVH (C6)
     pd.repeat = true;
@@ -89,6 +89,14 @@ Vec4 vec3_of(const Json& j, Vec4 fallback) {
   if (j.is_arr() && j.size() == 3)
     return {float(j[0].as_num()), float(j[1].as_num()), float(j[2].as_num()), fallback.w};
   return fallback;
+}
+
+// 재질의 가림·거칠기·금속도 그림 열쇠 (없으면 빈 글)
+std::string material_orm(editor::MaterialStore& mats, const editor::Material& m) {
+  const std::string ao = m.ao_strength > 0 ? mats.resolve_map(m, m.ao_map) : std::string();
+  const std::string rough = m.roughness_map == m.ao_map && !ao.empty() ? ao : mats.resolve_map(m, m.roughness_map);
+  const std::string metal = m.metallic_map == m.roughness_map ? rough : mats.resolve_map(m, m.metallic_map);
+  return orm_files(ao, rough, metal);
 }
 
 }  // namespace
@@ -479,13 +487,13 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
   }
 }
 
-const NodeRenderer::RtThumb& NodeRenderer::rt_thumb(const std::string& path) {
+const NodeRenderer::RtThumb& NodeRenderer::rt_thumb(const std::string& path, bool orm) {
   auto it = rt_thumbs_.find(path);
   if (it != rt_thumbs_.end()) return it->second;
   RtThumb& t = rt_thumbs_[path];
   image::Image img;
   std::string error;
-  if (path.empty() || !image::load(path, &img, &error)) return t;
+  if (path.empty() || !(orm ? load_orm(path, &img, &error) : image::load(path, &img, &error))) return t;
   if (img.block != image::Block::None && !image::decompress_blocks(img, &error)) return t;
   if (img.empty() || (img.rgba8.empty() && img.rgbaf.empty())) return t;
   // 64×64 이하로 상자 평균 (선형으로 풀고 섞는다)
@@ -496,7 +504,7 @@ const NodeRenderer::RtThumb& NodeRenderer::rt_thumb(const std::string& path) {
   t.alpha.assign(size_t(t.w) * t.h, 1.0f);
   auto lin = [&](uint8_t v) {
     const float c = float(v) / 255.0f;
-    return img.srgb ? (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f)) : c;
+    return img.srgb && !orm ? (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f)) : c;
   };
   for (uint32_t y = 0; y < t.h; ++y)
     for (uint32_t x = 0; x < t.w; ++x) {
@@ -511,6 +519,11 @@ const NodeRenderer::RtThumb& NodeRenderer::rt_thumb(const std::string& path) {
       for (int c = 0; c < 3; ++c) t.rgb[(size_t(y) * t.w + x) * 3 + size_t(c)] = sum[c] / float(std::max(n, 1u));
       t.alpha[size_t(y) * t.w + x] = cover / float(std::max(n, 1u));
     }
+  for (size_t c = 0; c < 3; ++c) {
+    double sum = 0;
+    for (size_t i = c; i < t.rgb.size(); i += 3) sum += t.rgb[i];
+    t.average[c] = float(sum / double(size_t(t.w) * t.h));
+  }
   return t;
 }
 
@@ -557,6 +570,28 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
     std::shared_ptr<const gfx::RtMesh>& rm = rt_meshes_[key];
     if (!rm) {
       const editor::Primitive p = editor::primitive(name);
+      struct SlotMaps {
+        const RtThumb* base = nullptr;
+        const RtThumb* orm = nullptr;
+        uint32_t base_tile = gfx::kRtNoTile, orm_tile = gfx::kRtNoTile;
+      };
+      std::vector<SlotMaps> slot_maps(slot_mats.size());
+      for (size_t k = 0; k < slot_mats.size(); ++k) {
+        const editor::Material* m = slot_mats[k];
+        if (!m) continue;
+        SlotMaps& s = slot_maps[k];
+        if (const std::string map = mats.resolve_map(*m, m->base_map); !map.empty())
+          if (const RtThumb& th = rt_thumb(map); th.w) {
+            s.base = &th;
+            s.base_tile = rt_atlas_.add(map, th.w, th.h, th.rgb, th.alpha);
+          }
+        if (m->roughness_map.empty() && m->metallic_map.empty()) continue;
+        const std::string map = material_orm(mats, *m);
+        if (const RtThumb& th = rt_thumb(map, true); th.w) {
+          s.orm = &th;
+          if (m->transmission <= 0) s.orm_tile = rt_atlas_.add(map, th.w, th.h, th.rgb);
+        }
+      }
       std::vector<gfx::RtTriangle> tris;
       tris.reserve(p.positions.size() / 3);
       for (size_t i = 0; i + 2 < p.positions.size(); i += 3) {
@@ -571,41 +606,44 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         }
         const std::array<float, 3> base = m ? m->base_color : tint;
         for (size_t k = 0; k < 3; ++k) c[k] *= base[k];
-        if (m && !m->base_map.empty()) {
-          const std::string map = mats.resolve_map(*m, m->base_map);
-          const RtThumb& th = rt_thumb(map);
-          if (th.w) {
-            // 그리개와 같은 UV: 메시에 있으면 그것, 없으면 상자 투영
-            std::array<float, 2> uvs[3];
-            for (size_t k = 0; k < 3; ++k) {
-              uvs[k] = i + k < p.uvs.size() ? p.uvs[i + k]
-                                             : editor::box_uv(p.positions[i + k], i + k < p.normals.size() ? p.normals[i + k]
-                                                                                                          : DVec3{0, 1, 0});
-              uvs[k] = {uvs[k][0] * m->uv_scale[0], uvs[k][1] * m->uv_scale[1]};
-            }
-            const uint32_t tile = rt_atlas_.add(map, th.w, th.h, th.rgb, th.alpha);
-            if (tile != gfx::kRtNoTile) {
-              // 광선 아틀라스: 바탕색 × 칸 평균을 두고, 경로 추적·GI가 닿은 곳 그림 ÷ 평균을 곱한다
-              const std::array<float, 3> avg = rt_atlas_.average(tile);
-              for (size_t k = 0; k < 3; ++k) c[k] *= avg[k];
-              t.tile = tile;
-              t.alpha_cutoff = uint8_t(std::lround(std::clamp(m->alpha_cutoff, 0.0f, 1.0f) * 255.0f));
-              // 되풀이가 큰 UV는 반정밀(half)로 담을 때 잃지 않게 삼각형마다 정수 부분을 뺀다
-              const float su = std::floor(std::min({uvs[0][0], uvs[1][0], uvs[2][0]}));
-              const float sv = std::floor(std::min({uvs[0][1], uvs[1][1], uvs[2][1]}));
-              for (size_t k = 0; k < 3; ++k) t.uv[k] = {uvs[k][0] - su, uvs[k][1] - sv};
-            } else {
-              float u = (uvs[0][0] + uvs[1][0] + uvs[2][0]) / 3;
-              float v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3;
-              u -= std::floor(u);
-              v -= std::floor(v);
-              const uint32_t x = std::min(th.w - 1, uint32_t(u * float(th.w))), y = std::min(th.h - 1, uint32_t(v * float(th.h)));
-              for (size_t k = 0; k < 3; ++k) c[k] *= th.rgb[(size_t(y) * th.w + x) * 3 + k];
-            }
+        const SlotMaps maps = slot < slot_maps.size() ? slot_maps[slot] : SlotMaps{};
+        std::array<float, 2> uvs[3];
+        if (maps.base || maps.orm) {
+          // 그리개와 같은 UV: 메시에 있으면 그것, 없으면 상자 투영
+          for (size_t k = 0; k < 3; ++k) {
+            uvs[k] = i + k < p.uvs.size() ? p.uvs[i + k]
+                                           : editor::box_uv(p.positions[i + k], i + k < p.normals.size() ? p.normals[i + k]
+                                                                                                        : DVec3{0, 1, 0});
+            uvs[k] = {uvs[k][0] * m->uv_scale[0], uvs[k][1] * m->uv_scale[1]};
+          }
+          // 되풀이가 큰 UV는 반정밀(half)로 담을 때 잃지 않게 삼각형마다 정수 부분을 뺀다
+          const float su = std::floor(std::min({uvs[0][0], uvs[1][0], uvs[2][0]}));
+          const float sv = std::floor(std::min({uvs[0][1], uvs[1][1], uvs[2][1]}));
+          for (size_t k = 0; k < 3; ++k) t.uv[k] = {uvs[k][0] - su, uvs[k][1] - sv};
+        }
+        if (maps.base) {
+          const RtThumb& th = *maps.base;
+          const uint32_t tile = maps.base_tile;
+          if (tile != gfx::kRtNoTile) {
+            // 광선 아틀라스: 바탕색 × 칸 평균을 두고, 경로 추적·GI가 닿은 곳 그림 ÷ 평균을 곱한다
+            const std::array<float, 3> avg = rt_atlas_.average(tile);
+            for (size_t k = 0; k < 3; ++k) c[k] *= avg[k];
+            t.tile = tile;
+            t.alpha_cutoff = uint8_t(std::lround(std::clamp(m->alpha_cutoff, 0.0f, 1.0f) * 255.0f));
+          } else {
+            float u = (uvs[0][0] + uvs[1][0] + uvs[2][0]) / 3;
+            float v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3;
+            u -= std::floor(u);
+            v -= std::floor(v);
+            const uint32_t x = std::min(th.w - 1, uint32_t(u * float(th.w))), y = std::min(th.h - 1, uint32_t(v * float(th.h)));
+            for (size_t k = 0; k < 3; ++k) c[k] *= th.rgb[(size_t(y) * th.w + x) * 3 + k];
           }
         }
         t.albedo = gfx::rt_pack_color(c[0], c[1], c[2]);
-        t.material = m ? gfx::rt_pack_material(m->roughness, m->metallic) : gfx::rt_pack_material(rough, metal);
+        // 거칠기·금속도 그림: 삼각형에는 평균을 곱한 값, 칸은 경로 추적·GI가 닿은 곳에서 읽는다 (가림 그림은 광선이 직접 구하므로 쓰지 않는다)
+        const std::array<float, 3> orm = maps.orm ? maps.orm->average : std::array<float, 3>{1, 1, 1};
+        t.material = m ? gfx::rt_pack_material(m->roughness * orm[1], m->metallic * orm[2]) : gfx::rt_pack_material(rough, metal);
+        t.orm = maps.orm_tile;
         if (m && m->transmission > 0) {
           t.transmission = m->transmission;
           t.ior = m->thin ? 0.0f : m->ior;
@@ -672,6 +710,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     float dist = 0;  // 유리를 먼 것부터 그리는 차례
     gpu::BufferHandle instance_data{};  // 있으면 인스턴스 묶음
     uint32_t instances = 1;
+    gpu::TextureHandle orm{};  // 가림·거칠기·금속도를 묶은 그림
   };
   std::vector<Item> items;
   size_t wants_refract = 0;
@@ -723,7 +762,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
           it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
           it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
           it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->alpha_cutoff};
-          it.u.uv = {m->uv_scale[0], m->uv_scale[1], 0, 0};
+          it.orm = textures_.get(device, material_orm(mats, *m), TextureUse::Orm);
+          it.u.uv = {m->uv_scale[0], m->uv_scale[1], m->ao_strength, 0};
         }
         if (g) {
           it.instance_data = b.instances;
@@ -855,16 +895,30 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       mu.tint = {m->base_color[0], m->base_color[1], m->base_color[2], 0.6f};
       mu.params.y = 1.0f;  // 재질 색이 메시에 구운 색을 대신한다
       mu.material = {m->roughness, m->metallic, 0.5f, 0};
+      const std::string orm = material_orm(mats, *m);
+      // 그림을 화소마다 읽지 못하는 곳(예전 경로, 굴절하는 유리)은 그림 평균을 곱한다
+      auto averaged = [&] {
+        const std::array<float, 3> avg = orm.empty() ? std::array<float, 3>{1, 1, 1} : rt_thumb(orm, true).average;
+        return std::array<float, 2>{m->roughness * avg[1], m->metallic * avg[2]};
+      };
+      if (!pbr && !orm.empty()) {
+        const std::array<float, 2> mean = averaged();
+        mu.material.x = mean[0];
+        mu.material.y = mean[1];
+      }
       if (m->transmission > 0) {
+        const std::array<float, 2> mean = averaged();
         it.glass = true;
         mu.material.z = (m->ior - 1.0f) / (m->ior + 1.0f) / 0.4f;  // f0 = 0.16·반사율²
         mu.params.z = pbr ? m->transmission : 1.0f - 0.8f * m->transmission;  // 빛 없는 보기는 데칼처럼 덮는 정도
         const DVec3 c = options.origin + w.t + w.l * s->center - camera.eye;
         it.dist = float(xf::length(c));
-        if (pbr && (!m->thin || m->roughness > 0.1f)) {
+        if (pbr && (!m->thin || mean[0] > 0.1f)) {
           ++wants_refract;
           if (options.light.behind.id) {
             it.refract = true;
+            mu.material.x = mean[0];
+            mu.material.y = mean[1];
             if (!m->thin) {  // 두께: 감싸는 상자의 가장 짧은 변 (월드)
               double thick = 1e30;
               for (int k = 0; k < 3; ++k) {
@@ -882,7 +936,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
         it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
         it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
         it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->alpha_cutoff};
-        it.u.uv = {m->uv_scale[0], m->uv_scale[1], 0, 0};
+        if (!it.refract) it.orm = textures_.get(device, orm, TextureUse::Orm);
+        it.u.uv = {m->uv_scale[0], m->uv_scale[1], m->ao_strength, 0};
       }
     };
     bool any = false;
@@ -928,6 +983,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
         if (pbr) {
           it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
           it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
+          it.orm = textures_.get(device, material_orm(mats, *m), TextureUse::Orm);
+          it.u.uv.z = m->ao_strength;
           it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, 0};
         }
       }
@@ -982,7 +1039,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.more[7] = options.light.clouds;
       d.more[8] = options.light.rain;
       d.more[9] = options.light.atlas;
-      d.more[10] = options.light.behind.id ? options.light.behind : options.light.clouds;  // 읽는 것은 fs_refract뿐
+      d.more[10] = it.refract && refract.id && options.light.behind.id ? options.light.behind : it.orm.id ? it.orm : white;
       options.light.bind(d);
     }
     if (it.instance_data.id) {

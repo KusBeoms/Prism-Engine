@@ -72,6 +72,9 @@ test('재질 라이브러리: 찾고, 크기를 보고, 받아서 입힌다', as
   await act.click();
   const made = ((await call(page, 'asset.list', {kind: 'material'})) as {items: {id: string; name: string}[]}).items.find((m) => m.name === 'Red Brick');
   expect(made).toBeTruthy();
+  // ARM 그림은 거칠기·가림 그림 칸에 들어간다 (금속이 아니면 금속도 칸은 빈다)
+  const got = await call(page, 'material.get', {id: made!.id}) as {roughness: number; roughness_map: string; ao_map: string; metallic_map: string};
+  expect([got.roughness, got.roughness_map, got.ao_map, got.metallic_map]).toEqual([1, 'texlib/red_brick/red_brick_arm.tga', 'texlib/red_brick/red_brick_arm.tga', '']);
   const used = await call(page, 'asset.usages', {id: made!.id}) as {nodes: {name: string}[]};
   expect(used.nodes.map((n) => n.name)).toEqual(['벽']);
 

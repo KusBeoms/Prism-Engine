@@ -273,7 +273,7 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     const bool glass = t.water <= 0 && t.transmission > 0;
     const uint32_t ior = t.ior > 0 ? 1u + uint32_t(std::lround(std::clamp((t.ior - 1.0f) / 1.5f, 0.0f, 1.0f) * 254.0f)) : 0u;
     o[7] = bits(glass ? (t.material & 0xffffu) | (uint32_t(std::lround(std::clamp(t.transmission, 0.0f, 1.0f) * 255.0f)) << 16) | (ior << 24)
-                      : t.material);
+                      : t.water <= 0 && t.orm != kRtNoTile ? (t.material & 0xffffu) | ((t.orm + 1u) << 16) : t.material);
     o[8] = e2[0];
     o[9] = e2[1];
     o[10] = e2[2];

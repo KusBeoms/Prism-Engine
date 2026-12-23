@@ -137,6 +137,39 @@ TEST_CASE("재질: 만들기·고치기(되돌리기)·파일로 남기") {
   CHECK(!f.last_error.empty());
 }
 
+TEST_CASE("재질: 거칠기·금속도·가림 그림 칸 (되돌리기, 파일, 씬 옆 복사, 옛 파일)") {
+  Fx f("mat_orm");
+  spit(f.dir / "orm.png", "그림");
+  const std::string orm = q((f.dir / "orm.png").generic_string());
+  const std::string id = f.run("material.create", R"({"name":"철판"})").str("id");
+  CHECK(f.run("material.get", "{\"id\":" + q(id) + "}").num("ao_strength", 0) == 1);
+  Json s = f.run("material.set", "{\"id\":" + q(id) + ",\"roughness_map\":" + orm + ",\"metallic_map\":" + orm +
+                                     ",\"ao_map\":" + orm + ",\"ao_strength\":0.5}");
+  CHECK(f.last_error.empty());
+  CHECK(!s.str("roughness_map").empty() && s.num("ao_strength", 0) == 0.5);
+  f.run("edit.undo");
+  CHECK(f.run("material.get", "{\"id\":" + q(id) + "}").str("ao_map").empty());
+  f.run("edit.redo");
+  f.run("material.set", "{\"id\":" + q(id) + ",\"ao_strength\":2}");
+  CHECK(!f.last_error.empty());
+
+  // 씬 옆으로 복사: 같은 그림은 한 번만
+  auto& store = prism::editor::material_store();
+  const prism::editor::Material* m = store.resolve(id);
+  CHECK(m != nullptr);
+  if (!m) return;
+  std::string error;
+  CHECK(store.save_copy(*m, (f.dir / "copy").string(), &error));
+  int images = 0;
+  for (const auto& e : fs::recursive_directory_iterator(f.dir / "copy")) images += e.path().extension() == ".png";
+  CHECK(images == 1);
+
+  // 새 칸이 없는 옛 파일도 읽힌다
+  prism::editor::Material back;
+  prism::editor::apply_material_json(back, Json::parse(R"({"name":"옛것","roughness":0.4})"));
+  CHECK(back.roughness_map.empty() && back.metallic_map.empty() && back.ao_map.empty() && back.ao_strength == 1.0f);
+}
+
 TEST_CASE("재질: 슬롯 목록, 슬롯 하나·모두 입히기, 되돌리기, 쓰는 노드 수") {
   Fx f("mat_slots");
   const NodeId id = import_two_slots(f);
@@ -263,9 +296,10 @@ TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다
     "textures":[{"source":0},{"source":1},{"source":2}],
     "materials":[
       {"name":"나무 바닥","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.6,"roughnessFactor":0.8,
-        "metallicRoughnessTexture":{"index":1}},"normalTexture":{"index":0,"scale":0.5},
+        "metallicRoughnessTexture":{"index":1}},"normalTexture":{"index":0,"scale":0.5},"occlusionTexture":{"index":1,"strength":0.7},
         "emissiveFactor":[0.5,0.25,0],"extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4}}},
-      {"name":"잎","alphaMode":"MASK","alphaCutoff":0.4,"pbrMetallicRoughness":{"baseColorTexture":{"index":2},"metallicFactor":0},
+      {"name":"잎","alphaMode":"MASK","alphaCutoff":0.4,"pbrMetallicRoughness":{"baseColorTexture":{"index":2},"metallicFactor":0,"metallicRoughnessTexture":{"index":1,"texCoord":1}},
+        "occlusionTexture":{"index":1,"texCoord":1},
         "extensions":{"KHR_materials_transmission":{"transmissionFactor":0.9},"KHR_materials_ior":{"ior":1.33},"KHR_materials_volume":{"thicknessFactor":0.1}}}],
     "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]},
               {"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":1}]}]})");
@@ -278,7 +312,8 @@ TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다
   CHECK(leaves.size() == 32);
   Json m = f.run("material.get", "{\"id\":" + q(wood) + "}");
   CHECK(m.str("name") == "나무 바닥");
-  CHECK(std::fabs(m.num("roughness", 0) - 0.8 * 128 / 255) < 0.01);
+  CHECK(std::fabs(m.num("roughness", 0) - 0.8) < 1e-6);  // 그림을 화소마다 읽으니 값은 배수 그대로
+  CHECK(std::fabs(m.num("ao_strength", 0) - 0.7) < 1e-6);
   CHECK(std::fabs(m.num("metallic", 0) - 0.6) < 0.01);
   CHECK(std::fabs(m.num("normal_strength", 0) - 0.5) < 1e-6);
   CHECK(std::fabs(m.num("emissive_strength", 0) - 2.0) < 1e-6);  // 가장 큰 칸 0.5 × 세기 4
@@ -289,6 +324,8 @@ TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다
   if (wm) {
     CHECK(fs::equivalent(prism::editor::material_store().resolve_map(*wm, wm->base_map), f.dir / "wood.png"));
     CHECK(fs::equivalent(prism::editor::material_store().resolve_map(*wm, wm->normal_map), f.dir / "wood.png"));
+    for (const std::string& map : {wm->roughness_map, wm->metallic_map, wm->ao_map})
+      CHECK(fs::equivalent(prism::editor::material_store().resolve_map(*wm, map), f.dir / "orm.tga"));
   }
   // 파일 안 그림은 에셋 폴더의 <이름>_textures/로 꺼낸다. 오려 내기 문턱도 온다
   const prism::editor::Material* lm = prism::editor::material_store().resolve(leaves);
@@ -299,6 +336,9 @@ TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다
     CHECK(std::fabs(lm->transmission - 0.9f) < 1e-6f);
     CHECK(std::fabs(lm->ior - 1.33f) < 1e-6f);
     CHECK(!lm->thin);
+    // 둘째 UV를 쓰는 그림은 화소마다 읽지 못한다: 거칠기는 평균, 가림은 뺀다
+    CHECK(lm->roughness_map.empty() && lm->ao_map.empty());
+    CHECK(std::fabs(lm->roughness - 128.0f / 255.0f) < 0.01f);
     const std::string img = prism::editor::material_store().resolve_map(*lm, lm->base_map);
     CHECK(img.find("room_textures") != std::string::npos);
     std::ifstream in(img, std::ios::binary);

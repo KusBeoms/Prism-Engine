@@ -76,6 +76,8 @@ struct ImportedMaterial {
   // 그림: 밖 파일이면 절대 경로, 파일 안에 든 그림이면 "embedded:<images 번호>"
   std::string base_map, normal_map;
   float normal_strength = 1.0f;
+  std::string roughness_map, metallic_map, ao_map;  // Material과 같다 (R 가림, G 거칠기, B 금속도)
+  float ao_strength = 1.0f;
   std::array<float, 2> uv_scale{1, 1};
   float alpha_cutoff = 0.0f;  // 0 불투명
   float transmission = 0.0f, ior = 1.5f;  // KHR_materials_transmission·ior

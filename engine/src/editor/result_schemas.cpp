@@ -93,8 +93,8 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       "settings:@render=그리기 설정,effective:@render=품질까지 합친 실제 값";
   static const char* const kTexture =
       "id:s=재질 id,name:s,base_color:N=바탕색,roughness:n=거칠기,metallic:n=금속도,emissive:N=스스로 내는 빛,emissive_strength:n=내는 빛 세기,base_map:s=바탕색 그림,"
-      "normal_map:s=법선 그림,normal_strength:n=법선 세기,uv_scale:N=그림 반복,acoustic:*=소리 값,alpha_cutoff:n=알파 오려내기,transmission:n=빛 투과,ior:n=굴절률,thin:b=얇은 유리,version:i=형식 버전,path:s=파일,"
-      "base_map_file:s=바탕색 그림 파일,normal_map_file:s=법선 그림 파일,nodes:i=쓰는 노드 수";
+      "normal_map:s=법선 그림,normal_strength:n=법선 세기,roughness_map:s=거칠기 그림,metallic_map:s=금속도 그림,ao_map:s=가림 그림,ao_strength:n=가림 그림 세기,uv_scale:N=그림 반복,acoustic:*=소리 값,alpha_cutoff:n=알파 오려내기,transmission:n=빛 투과,ior:n=굴절률,thin:b=얇은 유리,version:i=형식 버전,path:s=파일,"
+      "base_map_file:s=바탕색 그림 파일,normal_map_file:s=법선 그림 파일,roughness_map_file:s=거칠기 그림 파일,metallic_map_file:s=금속도 그림 파일,ao_map_file:s=가림 그림 파일,nodes:i=쓰는 노드 수";
   static const char* const kPlugin =
       "name:s,version:s,source:s=붙은 방식,active:b=켜짐,enabled:b=켜기 설정,engine_api:i=엔진 API 버전,depends:S=의존 플러그인,commands:S=등록한 명령";
   static const std::string plugin_list = std::string("plugins:[") + kPlugin + "]=플러그인,hot_reload:b=실행 중 다시 불러오기";

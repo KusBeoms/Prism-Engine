@@ -83,6 +83,15 @@ int main(int argc, char** argv) {
     image::write_png(tex, px, 32, 32);
     Json ma = Json::parse(R"({"name":"무늬","base_color":[1,1,1],"roughness":0.8})");
     ma.set("base_map", tex);
+    // 가림 R·거칠기 G·금속도 B 그림: 묶어도 화소마다 읽어야 한다
+    const std::string orm = (dir / "orm.png").string();
+    for (size_t i = 0; i < 32 * 32; ++i) {
+      const bool a = (i % 32) < 16, b = i / 32 < 16;
+      px[i * 4] = a ? 255 : 60, px[i * 4 + 1] = b ? 40 : 255, px[i * 4 + 2] = a == b ? 255 : 0;
+    }
+    image::write_png(orm, px, 32, 32);
+    for (const char* k : {"ao_map", "roughness_map", "metallic_map"}) ma.set(k, orm);
+    ma.set("metallic", 1.0);
     const std::string mat = run("material.create", ma)["id"].as_str();
 
     // 씬에 바로 만든다 (명령 하나씩이면 느리다)
@@ -130,6 +139,8 @@ int main(int argc, char** argv) {
     tm.set("materials", slots);
     for (int i = 0; i < 14; ++i)  // 같은 재질, 다른 모양 → 한 묶음으로 이어진다
       texd.push_back(add(i % 2 ? "cylinder" : "stairs", 0, {double(i) * 1.6 - 11, 2, -12}, i * 5.0, 1, tm));
+    for (int i = 0; i < 12; ++i)  // 같은 재질·같은 모양 → 그림 있는 인스턴스
+      add("cylinder", 0, {double(i) * 1.8 - 11, 3.4, -12}, i * 9.0, 0.9, tm);
     runs("selection.set", "{\"ids\":[]}");
     runs("render.settings", R"({"auto_exposure":false,"taa":false,"shadow_distance":80})");
     runs("viewer.camera.set", R"({"eye":[16,14,22],"target":[0,0,0],"fov":50})");
@@ -243,6 +254,26 @@ int main(int argc, char** argv) {
     frames(70);
     std::printf("다시 묶기: %zu → 옮긴 뒤 %zu → 조용해진 뒤 %zu\n", before, moved, view.nodes().batched_nodes());
     if (moved >= before || view.nodes().batched_nodes() <= before) fail("조용해져도 다시 묶지 않음");
+
+    // 눈 깊이(fs_*snow)·속이 찬 유리·얇은 유리·ORM이 한 장면에 있어도 켬 = 끔. 광선으로 그릴 때도
+    const std::string thick = runs("material.create", R"({"name":"유리","base_color":[0.8,0.95,1],"roughness":0.02,"transmission":0.95,"ior":1.5})")["id"].as_str();
+    const std::string thin = runs("material.create", R"({"name":"창","base_color":[1,0.7,0.6],"roughness":0.02,"transmission":0.9,"thin":true})")["id"].as_str();
+    add("sphere", 0, {6, 3, 12}, 0, 3, Json::parse("{\"materials\":[\"" + thick + "\"]}"));
+    add("box", 0, {0, 3, 13}, 0, 2, Json::parse("{\"materials\":[\"" + thin + "\"]}"));
+    runs("selection.set", "{\"ids\":[]}");
+    batch(true);
+    const Image dry = shot("mix_dry");
+    runs("render.settings", R"({"snow_cover":0.7,"snow_depth":0.3})");
+    for (const char* mode : {"raster", "raytracing"}) {
+      runs("render.settings", std::string("{\"rt_gi\":false,\"mode\":\"") + mode + "\"}");
+      batch(true);
+      const Image on = shot(std::string("mix_on_") + mode);
+      batch(false);
+      const Image off = shot(std::string("mix_off_") + mode);
+      same(std::string("눈+유리+ORM ") + mode, on, off, 0.2);
+      if (differ(on, dry, 6) < 5) fail("눈 깊이가 보이지 않음");
+    }
+    runs("render.settings", R"({"snow_cover":0,"mode":"raster"})");
 
     // 멀리서: 줄인 모양을 써도 거의 같다
     runs("viewer.camera.set", R"({"eye":[320,180,440],"target":[0,0,0],"fov":12})");

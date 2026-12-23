@@ -136,7 +136,7 @@ void EditorUi::draw_material() {
           material_editing_ = false;
         }
         // 그림 파일이 실제로 어디인지 (상대 경로면 재질 파일 폴더 기준)
-        if ((k == "base_map" || k == "normal_map") && !info.str(k).empty()) {
+        if (k.ends_with("_map") && !info.str(k).empty()) {
           const std::string file = info.str(k + "_file");
           if (file != info.str(k)) ImGui::TextColored(kDim, "%s", file.c_str());
         }

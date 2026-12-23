@@ -7,7 +7,8 @@
 //       그림이 없는 슬롯에도 흰 1×1과 평평한 법선 1×1을 묶어 둔다(늘 같은 길로 읽는다).
 //       binding(6) 해 그림자 아틀라스, binding(8) 프레임 유니폼(광원 블록) — pbr.wgsl의 binding(4)·(8)과 같은 내용.
 //       binding(12) 앞 프레임 HDR 장면(화면 반사), binding(13) 평면 반사 그림 — pbr.wgsl의 binding(6)·(7)과 같은 내용.
-//       binding(17) 유리 뒤 장면 (fs_refract만 읽는다).
+//       binding(17) 두 몫: 거칠기·AO·금속도 그림(R 가림, G 거칠기, B 금속도, 선형. 없으면 흰 1×1)이고, fs_refract에서만 유리 뒤 장면이다
+//         (텍스처 열두 장을 넘기지 않으려고 같이 쓴다. 굴절하는 유리의 거칠기·금속도는 CPU가 그림 평균을 곱해 준다).
 // 탄젠트는 정점에 없다: 화면 미분(dpdx·dpdy)으로 위치와 UV에서 그 자리 틀을 세운다(cotangent frame).
 // 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m). fs_decal은 알파에 덮는 정도를 낸다. 유리(fs_tint·fs_glass·fs_refract)는 대상의 알파를 건드리지 않는다.
 
@@ -21,7 +22,7 @@ struct Uniforms {
   material: vec4<f32>,   // x: 거칠기, y: 금속도, z: 비금속 반사율(0.5 → f0 0.04), w: 평면 반사 거울 번호 + 1 (0 아님)
   emissive: vec4<f32>,   // rgb: 스스로 내는 빛(선형), w: 바람에 흔들림 세기 (자연현상 6단계, 0 끔)
   maps: vec4<f32>,       // x: 바탕색 그림 쓰기(0/1), y: 법선 그림 쓰기(0/1), z: 법선 세기, w: 오려 내기 문턱(0 끔)
-  uv: vec4<f32>,         // xy: 되풀이 배수, zw: 밀기
+  uv: vec4<f32>,         // xy: 되풀이 배수, z: 가림(AO) 그림 세기
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -114,7 +115,7 @@ fn vs_main(in: VsIn) -> VsOut {
   out.color = mix(in.color, vec3<f32>(1.0), u.params.y) * u.tint.rgb;
   let corner = in.index % 3u;
   out.bary = vec3<f32>(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
-  out.uv = in.uv * u.uv.xy + u.uv.zw;
+  out.uv = in.uv * u.uv.xy;
   return out;
 }
 
@@ -132,7 +133,7 @@ fn vs_instanced(in: VsIn, @location(5) r0: vec4<f32>, @location(6) r1: vec4<f32>
   out.color = mix(in.color, vec3<f32>(1.0), u.params.y) * u.tint.rgb;
   let corner = in.index % 3u;
   out.bary = vec3<f32>(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
-  out.uv = in.uv * u.uv.xy + u.uv.zw;
+  out.uv = in.uv * u.uv.xy;
   return out;
 }
 
@@ -219,9 +220,10 @@ var<private> shade_n: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);  // shade가 쓴 법
 struct Base {
   n: vec3<f32>,
   albedo: vec3<f32>,
+  orm: vec3<f32>,  // 가림·거칠기·금속도 그림 값 (재질 값에 곱한다)
 }
 
-fn base_surface(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: vec3<f32>, dp2: vec3<f32>,
+fn base_surface(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, orm: vec3<f32>, dp1: vec3<f32>, dp2: vec3<f32>,
                 duv1: vec2<f32>, duv2: vec2<f32>) -> Base {
   var n = normalize(in.normal);
   if (!front) { n = -n; }
@@ -232,25 +234,25 @@ fn base_surface(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>,
     n = perturb(n, dp1, dp2, duv1, duv2, normalize(t));
   }
   let tex = select(vec3<f32>(1.0), srgb_to_linear(base_tex.rgb), u.maps.x > 0.5);
-  return Base(n, in.color * tex);
+  return Base(n, in.color * tex, orm);
 }
 
 // 젖음·웅덩이 (5단계)와 눈 덮임: 바탕색·거칠기·법선을 바꾼다
 fn covered(in: VsOut, b: Base) -> SnowSurface {
-  return snow_surface(in.rel, b.n, wet_surface(in.rel, b.n, b.albedo, clamp(u.material.x, MIN_ROUGHNESS, 1.0), clamp(u.material.y, 0.0, 1.0)));
+  return snow_surface(in.rel, b.n, wet_surface(in.rel, b.n, b.albedo, clamp(u.material.x * b.orm.g, MIN_ROUGHNESS, 1.0), clamp(u.material.y * b.orm.b, 0.0, 1.0)));
 }
 
 fn shade(in: VsOut, front: bool, b: Base) -> vec4<f32> {
   let mode = u32(u.params.x + 0.5);
   if (mode != 0u) { return plain_view(in, b, mode); }
-  return lit(in, front, covered(in, b).w);
+  return lit(in, front, b.orm, covered(in, b).w);
 }
 
 // 눈 깊이가 있는 프레임 (frame.snow2.w > 0): shade에 벽 밑에 쌓인 눈과 자국을 더한다
 fn shade_snow(in: VsOut, front: bool, b: Base) -> vec4<f32> {
   let mode = u32(u.params.x + 0.5);
   if (mode != 0u) { return plain_view(in, b, mode); }
-  return lit(in, front, snow_relief(in.rel, b.n, covered(in, b)));
+  return lit(in, front, b.orm, snow_relief(in.rel, b.n, covered(in, b)));
 }
 
 // 빛 없이·선·법선 보기
@@ -268,10 +270,10 @@ fn plain_view(in: VsOut, b: Base, mode: u32) -> vec4<f32> {
   return vec4<f32>(mix(in.color * 0.12, mix(in.color, vec3<f32>(1.0), 0.5), line), dist);
 }
 
-fn lit(in: VsOut, front: bool, ws: WetSurface) -> vec4<f32> {
+fn lit(in: VsOut, front: bool, orm: vec3<f32>, ws: WetSurface) -> vec4<f32> {
   let dist = length(in.rel);
   let v = -in.rel / max(dist, 1e-6);
-  let metallic = clamp(u.material.y, 0.0, 1.0);
+  let metallic = clamp(u.material.y * orm.b, 0.0, 1.0);
   let n = ws.n;
   shade_n = n;
   let base = ws.base;
@@ -327,7 +329,10 @@ fn lit(in: VsOut, front: bool, ws: WetSurface) -> vec4<f32> {
     spec_env = mix(spec_env, ss.rgb * spec_k, ss.w);
   }
   let rta = rt_ambient(in.rel, n, r, in.position.xy, roughness, spec_k, irr, spec_env, l, u.sun_color.rgb, env_k);
-  color += rta.spec + diffuse_color * rta.irr / PI;
+  // 가림 그림은 둘레 빛에만 곱한다 (해·전등은 그대로). 반사는 거칠기와 보는 각에 맞춰 덜 가린다 (Lagarde, Frostbite)
+  let ao = mix(1.0, orm.r, u.uv.z);
+  let spec_ao = clamp(pow(NoV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+  color += rta.spec * spec_ao + diffuse_color * rta.irr * ao / PI;
   color += u.emissive.rgb;
   return vec4<f32>(color, dist);
 }
@@ -990,9 +995,10 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   // 그림 읽기와 미분은 갈래 앞에서 (늘 같은 흐름)
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
   // 오려 내기 (잎·철망): 바탕색 그림 알파가 문턱보다 작으면 버린다
   if (u.maps.w > 0.0 && u.maps.x > 0.5 && base_tex.a < u.maps.w) { discard; }
-  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   if (clipped(in.rel)) { discard; }
   return c;
 }
@@ -1002,14 +1008,15 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 fn fs_decal(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
-  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
+  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   if (clipped(in.rel)) { discard; }
   return decal_over(c, base_tex);
 }
 
 // ── 유리. 얇고 매끈한 유리는 두 번 그린다: fs_tint가 뒤 그림에 유리 색을 곱하고(Multiply), fs_glass가 반사를 더한다(Add).
 // 속이 찬 유리와 뿌연 유리는 fs_refract가 뒤 그림 복사본을 꺾거나 흐려 읽어 통째로 덮는다. params.z 투과, params.w 두께(m, 0 얇음) ──
-@group(0) @binding(17) var glass_scene: texture_2d<f32>;  // 유리 뒤 장면 (알파 = 거리)
+@group(0) @binding(17) var aux_map: texture_2d<f32>;  // fs_refract: 유리 뒤 장면 (알파 = 거리), 나머지: 거칠기·AO·금속도 그림
 
 struct Glass {
   keep: vec3<f32>,  // 뒤 빛이 지나오는 몫 (색 포함)
@@ -1038,8 +1045,9 @@ fn fs_tint(in: VsOut) -> @location(0) vec4<f32> {
 fn fs_glass(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
   glass_pass = clamp(u.params.z, 0.0, 1.0);
-  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   if (clipped(in.rel)) { discard; }
   return glass_over(in, c, base_tex);
 }
@@ -1057,8 +1065,8 @@ fn glass_over(in: VsOut, c: vec4<f32>, base_tex: vec4<f32>) -> vec4<f32> {
 
 // 화면 자리의 뒤 장면 (밖이면 가장자리)
 fn glass_load(uv: vec2<f32>) -> vec4<f32> {
-  let size = vec2<f32>(textureDimensions(glass_scene));
-  return textureLoad(glass_scene, vec2<i32>(clamp(floor(uv * size), vec2<f32>(0.0), size - 1.0)), 0);
+  let size = vec2<f32>(textureDimensions(aux_map));
+  return textureLoad(aux_map, vec2<i32>(clamp(floor(uv * size), vec2<f32>(0.0), size - 1.0)), 0);
 }
 
 // 카메라 상대 자리 → 화면 uv (z < 0이면 카메라 뒤)
@@ -1074,7 +1082,7 @@ fn glass_blur(uv: vec2<f32>, px: f32, near: f32, frag: vec2<f32>, fallback: vec3
     let s = glass_load(uv);
     return select(fallback, s.rgb, s.a >= near);
   }
-  let size = vec2<f32>(textureDimensions(glass_scene));
+  let size = vec2<f32>(textureDimensions(aux_map));
   let turn = 6.28318530718 * rt_noise(frag, frame.rt0.w + 5.0);
   var sum = vec3<f32>(0.0);
   var w = 0.0;
@@ -1105,12 +1113,12 @@ fn refract_color(in: VsOut, base_tex: vec4<f32>, c: vec4<f32>, bend_n: f32, bend
   let d = normalize(in.rel);
   let g = glass_of(in, base_tex, thick <= 0.0);
   if (u32(u.params.x + 0.5) != 0u) {
-    return vec4<f32>(c.rgb * (1.0 - g.keep) + glass_load(in.position.xy / vec2<f32>(textureDimensions(glass_scene))).rgb * g.keep, 1.0);
+    return vec4<f32>(c.rgb * (1.0 - g.keep) + glass_load(in.position.xy / vec2<f32>(textureDimensions(aux_map))).rgb * g.keep, 1.0);
   }
   var n = shade_n;
   if (dot(n, d) > -0.02) { n = normalize(n - d * (dot(n, d) + 0.02)); }
   let dist = length(in.rel);
-  let size = vec2<f32>(textureDimensions(glass_scene));
+  let size = vec2<f32>(textureDimensions(aux_map));
   let rough = clamp(u.material.x, 0.0, 1.0);
   let env_k = u.sun_color.w * frame.sky.rgb;
   let here = in.position.xy / size;
@@ -1229,7 +1237,7 @@ fn fs_refract(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec
   let bend_n = length(dpdx(in.normal)) + length(dpdy(in.normal));
   let bend_p = length(dpdx(in.rel)) + length(dpdy(in.rel));
   glass_pass = clamp(u.params.z, 0.0, 1.0);
-  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, vec3<f32>(1.0), dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   // 닫힌 덩어리의 뒷면과 자르기 상자 밖은 버린다. 버릴 화소의 광선은 쏘지 않는다
   let gone = (u.params.w > 0.0 && dot(in.normal, in.rel) > 0.0) || clipped(in.rel);
   var out = vec4<f32>(0.0);
@@ -1243,8 +1251,9 @@ fn fs_refract(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec
 fn fs_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
   if (u.maps.w > 0.0 && u.maps.x > 0.5 && base_tex.a < u.maps.w) { discard; }
-  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   if (clipped(in.rel)) { discard; }
   return c;
 }
@@ -1253,7 +1262,8 @@ fn fs_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 fn fs_decal_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
-  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
+  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   if (clipped(in.rel)) { discard; }
   return decal_over(c, base_tex);
 }
@@ -1262,8 +1272,9 @@ fn fs_decal_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) 
 fn fs_glass_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
   glass_pass = clamp(u.params.z, 0.0, 1.0);
-  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   if (clipped(in.rel)) { discard; }
   return glass_over(in, c, base_tex);
 }
@@ -1276,7 +1287,7 @@ fn fs_refract_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0
   let bend_n = length(dpdx(in.normal)) + length(dpdy(in.normal));
   let bend_p = length(dpdx(in.rel)) + length(dpdy(in.rel));
   glass_pass = clamp(u.params.z, 0.0, 1.0);
-  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, vec3<f32>(1.0), dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   let gone = (u.params.w > 0.0 && dot(in.normal, in.rel) > 0.0) || clipped(in.rel);
   var out = vec4<f32>(0.0);
   if (!gone) { out = refract_color(in, base_tex, c, bend_n, bend_p); }
@@ -1504,6 +1515,7 @@ struct RtHit {
   metal: f32,
   uv: vec2<f32>,      // 닿은 곳의 그림 좌표 (재질 되풀이 곱함)
   tile: u32,          // 광선 그림 아틀라스 칸 (0xffff 없음)
+  orm: u32,           // 거칠기·금속도 그림의 아틀라스 칸 + 1 (0 없음). rough·metal은 그 칸 평균을 곱한 값
   water: f32,         // 물 면이면 보이는 깊이(m), 아니면 0. albedo는 깊은 물 색
   slope: f32,         // 물 면: 물결 기울기 (0..1)
   front: bool,        // 앞면(물은 위쪽)에 닿았다
@@ -1539,6 +1551,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.metal = 0.0;
   h.uv = vec2<f32>(0.0);
   h.tile = 0xffffu;
+  h.orm = 0u;
   h.water = 0.0;
   h.slope = 0.0;
   h.front = true;
@@ -1674,9 +1687,11 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
       if ((bitcast<u32>(tx.w) & RT_GLASS_BIT) != 0u) {
         h.glass = m.z;
         h.ior = select(0.0, 1.0 + (m.w * 255.0 - 1.0) / 254.0 * 1.5, m.w > 0.0);
+      } else {
+        h.orm = bitcast<u32>(e1.w) >> 16u;
       }
     }
-    if (h.tile != 0xffffu) {
+    if (h.tile != 0xffffu || h.orm != 0u) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
       h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
              unpack2x16float(bitcast<u32>(tx.z)) * w.z;

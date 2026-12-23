@@ -1382,7 +1382,7 @@ MCP 도구 `file_formats` · 읽기만
 
 MCP 도구 `file_import`
 
-모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도, 빛, 오려 내기)
+모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도·가림(AO) 그림, 빛, 오려 내기)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -1861,18 +1861,22 @@ MCP 도구 `material_create` · 기록 안 남김
 |---|---|---|---|
 | `acoustic` | object |  | 소리 |
 | `alpha_cutoff` | number |  | 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔), 0~1 |
+| `ao_map` | string |  | 가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함) |
+| `ao_strength` | number |  | 가림 그림 세기, 0~1 |
 | `base_color` | number[] |  | 바탕색, 3개 |
 | `base_map` | string |  | 바탕색 그림 파일 |
 | `emissive` | number[] |  | 빛 색, 3개 |
 | `emissive_strength` | number |  | 빛 세기, 0~100000 |
 | `from` | string |  | 복사할 재질 |
 | `ior` | number |  | 굴절률 (유리 1.5, 물 1.33), 1~2.5 |
-| `metallic` | number |  | 금속도, 0~1 |
+| `metallic` | number |  | 금속도 (그림이 있으면 그 값에 곱함), 0~1 |
+| `metallic_map` | string |  | 금속도 그림 파일 (B 채널) |
 | `name` | string |  | 이름 |
 | `node` | integer |  | 값을 가져올 노드, 1~ |
 | `normal_map` | string |  | 법선 그림 파일 |
 | `normal_strength` | number |  | 법선 세기, 0~4 |
-| `roughness` | number |  | 거칠기, 0~1 |
+| `roughness` | number |  | 거칠기 (그림이 있으면 그 값에 곱함), 0~1 |
+| `roughness_map` | string |  | 거칠기 그림 파일 (G 채널. glTF ORM·ARM처럼 묶은 그림이면 세 칸에 같은 파일) |
 | `thin` | boolean |  | 얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절) |
 | `transmission` | number |  | 빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함), 0~1 |
 | `uv_scale` | number[] |  | 되풀이 (가로·세로), 2개 |
@@ -1904,6 +1908,9 @@ MCP 도구 `material_get` · 읽기만
 |---|---|---|
 | `acoustic` | any | 소리 값 |
 | `alpha_cutoff` | number | 알파 오려내기 |
+| `ao_map` | string | 가림 그림 |
+| `ao_map_file` | string | 가림 그림 파일 |
+| `ao_strength` | number | 가림 그림 세기 |
 | `base_color` | number[] | 바탕색 |
 | `base_map` | string | 바탕색 그림 |
 | `base_map_file` | string | 바탕색 그림 파일 |
@@ -1912,6 +1919,8 @@ MCP 도구 `material_get` · 읽기만
 | `id` | string | 재질 id |
 | `ior` | number | 굴절률 |
 | `metallic` | number | 금속도 |
+| `metallic_map` | string | 금속도 그림 |
+| `metallic_map_file` | string | 금속도 그림 파일 |
 | `name` | string | 이름 |
 | `nodes` | integer | 쓰는 노드 수 |
 | `normal_map` | string | 법선 그림 |
@@ -1919,6 +1928,8 @@ MCP 도구 `material_get` · 읽기만
 | `normal_strength` | number | 법선 세기 |
 | `path` | string | 파일 |
 | `roughness` | number | 거칠기 |
+| `roughness_map` | string | 거칠기 그림 |
+| `roughness_map_file` | string | 거칠기 그림 파일 |
 | `thin` | boolean | 얇은 유리 |
 | `transmission` | number | 빛 투과 |
 | `uv_scale` | number[] | 그림 반복 |
@@ -1956,17 +1967,21 @@ MCP 도구 `material_set`
 |---|---|---|---|
 | `acoustic` | object |  | 소리 |
 | `alpha_cutoff` | number |  | 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔), 0~1 |
+| `ao_map` | string |  | 가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함) |
+| `ao_strength` | number |  | 가림 그림 세기, 0~1 |
 | `base_color` | number[] |  | 바탕색, 3개 |
 | `base_map` | string |  | 바탕색 그림 파일 |
 | `emissive` | number[] |  | 빛 색, 3개 |
 | `emissive_strength` | number |  | 빛 세기, 0~100000 |
 | `id` | string | 예 | 재질 |
 | `ior` | number |  | 굴절률 (유리 1.5, 물 1.33), 1~2.5 |
-| `metallic` | number |  | 금속도, 0~1 |
+| `metallic` | number |  | 금속도 (그림이 있으면 그 값에 곱함), 0~1 |
+| `metallic_map` | string |  | 금속도 그림 파일 (B 채널) |
 | `name` | string |  | 이름 |
 | `normal_map` | string |  | 법선 그림 파일 |
 | `normal_strength` | number |  | 법선 세기, 0~4 |
-| `roughness` | number |  | 거칠기, 0~1 |
+| `roughness` | number |  | 거칠기 (그림이 있으면 그 값에 곱함), 0~1 |
+| `roughness_map` | string |  | 거칠기 그림 파일 (G 채널. glTF ORM·ARM처럼 묶은 그림이면 세 칸에 같은 파일) |
 | `thin` | boolean |  | 얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절) |
 | `transmission` | number |  | 빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함), 0~1 |
 | `uv_scale` | number[] |  | 되풀이 (가로·세로), 2개 |

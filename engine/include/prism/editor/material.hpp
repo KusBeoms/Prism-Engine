@@ -27,6 +27,10 @@ struct Material {
   std::string base_map;                    // 바탕색 그림 (sRGB). 상대 경로면 재질 파일 폴더 기준
   std::string normal_map;                  // 법선 그림 (탄젠트 공간, OpenGL 꼴 +Y)
   float normal_strength = 1.0f;
+  // 화소마다 거칠기·금속도·가림 (선형 그림). 가림은 R, 거칠기는 G, 금속도는 B를 읽는다: 흑백 그림 셋이어도 되고,
+  // glTF의 ORM·ARM처럼 한 장에 묶은 그림이면 세 칸에 같은 파일을 적는다. 거칠기·금속도는 위의 값에 곱한다
+  std::string roughness_map, metallic_map, ao_map;
+  float ao_strength = 1.0f;  // 가림 그림 세기 (0 끔)
   std::array<float, 2> uv_scale{1, 1};  // 그림을 몇 번 되풀이하나
   Json acoustic = Json::object();       // 소리 값 중 바꾼 칸 (acoustics.hpp). 비면 이름·PBR로 프리셋을 짐작
   // 오려 내기: 0보다 크면 바탕색 그림 알파가 이 값보다 작은 곳을 그리지 않는다 (잎·철망·발). 0이면 불투명
@@ -36,6 +40,10 @@ struct Material {
   float ior = 1.5f;   // 굴절률 (유리 1.5, 물 1.33, 다이아몬드 2.4)
   bool thin = true;   // 얇은 판(창유리): 꺾이지 않고 지나간다. 끄면 속이 찬 덩어리로 보고 굴절한다 (닫힌 메시)
   uint64_t version = 1;
+
+  // 그림 칸 모두 (저장·프로젝트에 담기처럼 그림 파일을 하나씩 다루는 곳이 쓴다)
+  std::array<std::string*, 5> maps() { return {&base_map, &normal_map, &roughness_map, &metallic_map, &ao_map}; }
+  static constexpr std::array<const char*, 5> kMapKeys{"base_map", "normal_map", "roughness_map", "metallic_map", "ao_map"};
 };
 
 Json material_json(const Material& m);  // id·이름·값 (version 포함)
