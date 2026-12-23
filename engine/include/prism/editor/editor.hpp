@@ -36,6 +36,7 @@
 
 #include "prism/editor/audio.hpp"
 #include "prism/editor/audio_space.hpp"
+#include "prism/editor/particles.hpp"
 #include "prism/editor/water.hpp"
 #include "prism/editor/fx.hpp"
 #include "prism/editor/nav.hpp"
@@ -425,6 +426,8 @@ public:
   void sound_explosion(DVec3 at, double size);
   // 들리는 물·불을 다시 고른다 (audio_space_tick이 초당 10번쯤 부르고, audio.ambience.info가 바로 부른다)
   void nature_tick();
+  // 물에 빠지는 소리 하나 (반지름 m, 수면에 닿은 빠르기 m/s)
+  void splash_sound(const DVec3& at, double radius, double speed);
   const audio::Space& audio_space() const { return *space_; }
   // 비·바람 바탕 소리의 날씨 고리 (소리 개편 4단계): 자연현상(날씨)이 매 프레임 듣는 자리 날씨를 넣는다.
   // 씬 소리 설정의 ambience.follow_weather가 켜져 있으면(기본) 바탕 소리가 이 값을 따른다
@@ -550,6 +553,7 @@ private:
   // 물·불 소리: 물 목록은 씬이 바뀌었을 때만 다시 만든다. 크기 배율은 audio.ambience.set
   float amb_water_gain_ = 1, amb_fire_gain_ = 1, amb_explosion_gain_ = 1;
   std::vector<WaterBody> nature_water_;
+  std::vector<ParticleEmitter> nature_flames_;
   std::string nature_scene_;
   uint64_t nature_rev_ = ~0ull;
   void thunder(const gfx::LightningFlash& f);

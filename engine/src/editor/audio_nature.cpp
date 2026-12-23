@@ -5,6 +5,7 @@
 //  - 폭포: 넓은 띠 잡음과 낮은 울림
 //  - 불: 낮은 너울, 쉬익, 타닥(짧은 울림, 크기가 들쭉날쭉). 타는 넓이가 넓을수록 잦다
 //  - 천둥: 번개까지의 거리만큼 늦게. 가까우면 찢는 소리와 밝은 우르릉, 멀면 공기가 높은 소리를 먹어 낮고 길다
+//  - 물에 빠짐: 철썩(수면을 치는 순간), 잠시 뒤 물속 빈자리가 닫히는 낮은 퐁(민나르트), 되떨어지는 물방울
 //  - 폭발: 터지는 순간의 딱, 내려가는 낮은 울림, 잦아드는 잡음, 떨어지는 부스러기
 // 오디오 스레드는 메모리를 잡지 않는다 (칸은 만들 때 한 번).
 #include <algorithm>
@@ -108,6 +109,7 @@ struct Nature {
   float step(Voice& v, int rate, const std::array<float, 4>& k);
   float thunder(Boom& b, int rate, float dt);
   float explosion(Boom& b, int rate, float dt);
+  float splash(Boom& b, int rate, float dt);
 };
 
 float Nature::step(Voice& v, int rate, const std::array<float, 4>& k) {
@@ -220,6 +222,30 @@ float Nature::explosion(Boom& b, int rate, float dt) {
   return (y * std::min(1.0f, t * 1000.0f) + b.debris.next()) * fade;
 }
 
+float Nature::splash(Boom& b, int rate, float dt) {
+  const float t = float(b.t), size = std::clamp(b.b.size, 0.03f, 5.0f), hard = std::min(1.0f, b.b.speed / 8.0f), n = rng.noise();
+  // 철썩: 클수록 낮고 길다
+  const float slow = std::cbrt(size / 0.3f);
+  const float k = dsp::one_pole((900 + 3500 * hard) / slow * std::exp(-5 * t / slow) + 250, rate);
+  b.lp1 += k * (n - b.lp1);
+  b.hp += dsp::one_pole(120 / slow, rate) * (b.lp1 - b.hp);
+  const float slap = std::min(1.0f, t * 400.0f) * std::exp(-9 * t / slow);
+  float y = (b.lp1 - b.hp) * 0.45f / std::sqrt(k * 0.5f + 1e-4f) * slap * (0.4f + 0.6f * hard);
+  // 빈자리가 닫히며 갇힌 공기의 울림: 반지름이 물체의 1/8쯤인 거품, 닫히며 조금 높아진다
+  const float at = 0.09f * slow;
+  if (t > at) {
+    const float s = t - at, hz = std::clamp(3.26f / (size * 0.125f), 45.0f, 900.0f) * (1.0f + 0.5f * std::min(1.0f, s / (0.15f * slow)));
+    b.sub += float(2 * dsp::kPi) * hz * dt;
+    y += 0.55f * std::sin(b.sub) * std::min(1.0f, s * 150.0f) * std::exp(-11 * s / slow);
+  }
+  // 되떨어지는 물방울과 잔거품
+  const float rest = 1.0f - t / float(b.length);
+  if (t > 0.12f && rng.uni() < (20.0f + 110.0f * hard * std::min(2.0f, slow)) * rest * rest / float(rate))
+    b.debris.add(500 + 2300 * rng.uni() * rng.uni(), 0.004f + 0.012f * rng.uni(), 0.16f * rng.uni() * rng.uni(), rate);
+  const float fade = std::min(1.0f, float(b.length - b.t) * 5.0f);
+  return (y + b.debris.next()) * fade;
+}
+
 Mixer::SpaceState::SpaceState() : send(16384, 0.0f), nature(std::make_unique<Nature>()) {}
 Mixer::SpaceState::~SpaceState() = default;
 
@@ -268,7 +294,7 @@ int Mixer::pending_blasts(BlastKind kind) const {
   for (const Nature::Boom& x : space_->nature->booms) n += x.active && x.b.kind == kind && (!x.started || x.wait > 0);
   return n;
 }
-int Mixer::pending_blasts() const { return pending_blasts(BlastKind::Thunder) + pending_blasts(BlastKind::Explosion); }
+int Mixer::pending_blasts() const { return pending_blasts(BlastKind::Thunder) + pending_blasts(BlastKind::Explosion) + pending_blasts(BlastKind::Splash); }
 
 void Mixer::mix_nature(float* out, int frames, int rate, float* send) {
   SpaceState& S = *space_;
@@ -344,7 +370,7 @@ void Mixer::mix_nature(float* out, int frames, int rate, float* send) {
   }
   for (Nature::Boom& x : N.booms) {
     if (!x.active) continue;
-    const bool thunder = x.b.kind == BlastKind::Thunder;
+    const bool thunder = x.b.kind == BlastKind::Thunder, splash = x.b.kind == BlastKind::Splash;
     if (!x.started) {
       if (wall_seconds() - x.pushed > 2.0) {  // 장치가 닫힌 동안 친 것
         x.active = false;
@@ -356,6 +382,9 @@ void Mixer::mix_nature(float* out, int frames, int rate, float* send) {
       if (thunder) {
         x.near = float(std::exp(-x.distance / 1800.0));
         x.length = 3.5 + 2.5 * double(N.rng.uni()) + std::min(5.0, x.distance / 1500.0);
+      } else if (splash) {
+        x.length = 0.9 + 0.8 * std::cbrt(double(std::clamp(x.b.size, 0.03f, 5.0f)));
+        x.sp.occ = x.b.occlusion;
       } else {
         x.length = 2.5 + 1.2 * std::cbrt(double(x.b.size) / 4.0);
         x.sp.occ = x.b.occlusion;
@@ -374,6 +403,10 @@ void Mixer::mix_nature(float* out, int frames, int rate, float* send) {
       // 닫힌 곳에서도 낮은 우르릉은 벽을 넘어온다
       constexpr Bands3 kLeak{0.35f, 0.1f, 0.03f};
       for (size_t b = 0; b < 3; ++b) x.sp.occ[b] = amb.sky + (1 - amb.sky) * std::max(amb.roof[b], kLeak[b]);
+    } else if (splash) {
+      // 물체가 클수록, 빠를수록 크다 (사람 크기가 5 m/s로 빠지면 가까이에서 0.6쯤)
+      const double size = std::clamp(double(x.b.size), 0.03, 5.0), ref = 2.0 + 6.0 * size;
+      amp = std::min(1.0, 0.9 * std::pow(size, 0.6) * std::min(1.5, 0.15 + double(x.b.speed) / 5.0)) * ref / (ref + x.distance);
     } else {
       const double ref = 5.0 * double(x.b.size);
       amp = std::min(1.2, std::pow(double(x.b.size) / 4.0, 0.3)) * ref / (ref + x.distance);
@@ -383,7 +416,7 @@ void Mixer::mix_nature(float* out, int frames, int rate, float* send) {
     amp *= double(x.b.gain) * master_;
     dsp::place(x.b.pos, listener_, amp, amp * 0.35, set, rate, x.sp);
     for (int i = at; i < frames && x.t < x.length; ++i) {
-      const float y = thunder ? N.thunder(x, rate, dt) : N.explosion(x, rate, dt);
+      const float y = thunder ? N.thunder(x, rate, dt) : splash ? N.splash(x, rate, dt) : N.explosion(x, rate, dt);
       dsp::emit(x.sp, y, float(i + 1) / float(frames), a_low, a_high, true, out, i, send);
       x.t += double(dt);
     }

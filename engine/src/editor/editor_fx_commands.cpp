@@ -213,7 +213,8 @@ void Editor::ripple_tick(double dt) {
     const gfx::RippleBody body = wake_body(scene(), n);
     double level = std::numeric_limits<double>::quiet_NaN();
     if (const auto hit = water_at(waters, body.center.x, body.center.z, t, w.wind_speed, w.wind_direction, seed, fft)) level = hit->height;
-    fx.ripples.move(walker, body, level, t, dt);
+    if (const gfx::RippleEntry e = fx.ripples.move(walker, body, level, t, dt); e.fell)
+      splash_sound({body.center.x, level, body.center.z}, std::cbrt(double(body.half_length) * body.half_width * body.half_height), e.speed);
   }
   std::erase_if(fx.wakes, [&](const auto& kv) { return kv.second.seen != fx.walk_tick; });
 }

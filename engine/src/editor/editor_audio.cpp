@@ -196,12 +196,30 @@ Nearest nearest_water(const WaterBody& w, const DVec3& eye) {
 
 }  // namespace
 
+void Editor::splash_sound(const DVec3& at, double radius, double speed) {
+  const float gain = amb_gain_ * amb_water_gain_;
+  if (gain <= 0) return;
+  audio::Blast b;
+  b.kind = audio::BlastKind::Splash;
+  b.pos = at + DVec3{0, 0.2, 0};
+  b.size = float(radius);
+  b.speed = float(speed);
+  b.gain = gain;
+  if (audio_->space_settings().occlusion) b.occlusion = space_->occlusion(b.pos, view_eye);
+  audio_->blast(b);
+}
+
 // 듣는 자리에서 들리는 물·불을 골라 섞기 엔진에 넣는다 (공간 살피기와 같은 때, 초당 10번쯤)
 void Editor::nature_tick() {
   if (nature_scene_ != active_scene() || nature_rev_ != scene().revision()) {
     nature_scene_ = active_scene();
     nature_rev_ = scene().revision();
     nature_water_ = water_bodies(scene());
+    nature_flames_ = particle_emitters(scene());
+    std::erase_if(nature_flames_, [](const ParticleEmitter& e) {
+      const gfx::ParticleParams& p = e.params;
+      return !e.emitting || p.rate < 1 || p.emissive <= 0 || p.gravity >= 0 || p.size_start < 0.1 || p.blend != gfx::ParticleBlend::Add;
+    });
   }
   std::array<audio::NatureSource, audio::kMaxNature> best;
   int count = 0;
@@ -320,6 +338,22 @@ void Editor::nature_tick() {
       s.id = a.id;
       s.pos = sum * (1 / weight) + DVec3{0, 0.5, 0};
       s.size = float(cells * a.cell_size * a.cell_size);
+      s.level = float(std::min(0.8, 0.12 * std::pow(double(s.size), 0.35))) * gain;
+      s.ref = float(2.5 + 0.35 * std::sqrt(double(s.size)));
+      offer(s);
+    }
+  }
+  // 불꽃 입자만 놓은 모닥불·횃불: 스스로 빛나며 떠오르는 굵은 입자를 불로 본다 (불티·연기·폭죽은 아니다)
+  if (const float gain = amb_gain_ * amb_fire_gain_; gain > 0) {
+    for (const ParticleEmitter& e : nature_flames_) {
+      const gfx::ParticleParams& p = e.params;
+      const double x = p.shape == gfx::EmitShape::Point ? 0 : p.shape_size[0] * xf::length(e.world.vector({1, 0, 0}));
+      const double z = p.shape == gfx::EmitShape::Point ? 0 : p.shape_size[2] * xf::length(e.world.vector({0, 0, 1}));
+      audio::NatureSource s;
+      s.kind = audio::NatureKind::Fire;
+      s.id = e.id;
+      s.pos = e.world.t + DVec3{0, 0.2, 0};
+      s.size = float((x + p.size_start) * (z + p.size_start));
       s.level = float(std::min(0.8, 0.12 * std::pow(double(s.size), 0.35))) * gain;
       s.ref = float(2.5 + 0.35 * std::sqrt(double(s.size)));
       offer(s);
