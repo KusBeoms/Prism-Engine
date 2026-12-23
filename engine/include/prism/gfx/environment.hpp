@@ -125,10 +125,24 @@ struct LightningFlash {
   double elevation = 30;    // 도
   double distance = 3000;   // m (천둥 늦음: 소리 쪽이 쓴다)
   double started = -1;      // 이 번개가 시작한 시각 (초, 없으면 -1)
+  uint32_t seed = 1;
 };
 LightningFlash lightning_flash(double seconds, double rate_per_minute, uint32_t seed = 1);
 // (t0, t1] 사이에 치기 시작한 번개를 out 뒤에 차례로 더한다 (화면 번쩍임과 같은 번개, 천둥이 쓴다)
 void lightning_strikes(double t0, double t1, double rate_per_minute, uint32_t seed, std::vector<LightningFlash>& out);
+// 번개 f가 친 지 dt초 뒤의 밝기 0..1 (깜박임 세 번). 0.6초 뒤에는 0
+double lightning_pulse(const LightningFlash& f, double dt);
+
+// 번개 줄기의 한 토막. 자리는 (보는 사람 x, 땅 0, 보는 사람 z)에서 잰 m
+struct BoltSegment {
+  std::array<float, 3> a{}, b{};
+  float width = 1;       // 본줄기 1, 가지는 가늘다
+  float brightness = 1;  // 가지 끝으로 갈수록 어둡다
+};
+// 번개 f의 줄기: 천둥이 나는 쪽·수평 거리에 구름 밑(cloud_base, m)에서 땅까지 꺾인 본줄기와 가지.
+// detail은 본줄기를 반씩 꺾는 횟수(2..8), 4 이하면 가지가 없다. 같은 번개면 늘 같은 모양이다
+std::vector<BoltSegment> lightning_bolt(const LightningFlash& f, double cloud_base, int detail = 7);
+
 // 번개가 보이는 쪽 (엔진 방위·높이에서 단위 벡터 x, y, z)
 std::array<double, 3> lightning_direction(const LightningFlash& f);
 

@@ -123,6 +123,7 @@ int main(int argc, char** argv) {
         }
       }
       view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
+      ed.run("weather.strike", editor::Json::object());
       if (frame == 1) {
         editor::Json a = editor::Json::parse(R"({"width":320,"height":200,"path":"editor_shot.png"})");
         if (argc > 1) a.set("path", std::string(argv[1]) + ".shot.png");
@@ -172,6 +173,10 @@ int main(int argc, char** argv) {
     }
     if (!ed.view().rain_cover || ed.view().rain_splashes == 0) {
       std::fprintf(stderr, "비 가림 지도나 튀는 물방울이 그려지지 않음\n");
+      code = 1;
+    }
+    if (ed.view().bolt_segments == 0) {
+      std::fprintf(stderr, "번개 줄기가 그려지지 않음\n");
       code = 1;
     }
     if (!ed.view().cloud_shadow) {

@@ -75,11 +75,15 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
     b.addEventListener('click', () => call('weather.preset', {name: p.name, seconds: Math.min(3600, Math.max(0, Number(seconds.value) || 0))}));
     presets.append(b);
   }
+  const strike = h('button', {title: '보는 쪽에 번개를 한 번 친다'}, '번개 치기');
+  strike.dataset.action = 'strike';
+  strike.addEventListener('click', () => call('weather.strike', {}));
   const weatherBox = section('날씨', true,
     rows({command: 'weather.set', key: 'enabled', label: '날씨 켜기', read: (s) => s.weather.enabled}),
     presets,
     h('div', {class: 'pr-field-row'}, h('span', {class: 'pr-label'}, '바뀌는 시간(초)'), h('div', {class: 'pr-cell pr-env-seconds'}, seconds, change)),
-    rows(weather('temperature', {min: -30, max: 45}), weather('humidity'), weather('lightning_rate', {max: 30}), weather('dust')));
+    rows(weather('temperature', {min: -30, max: 45}), weather('humidity'), weather('lightning_rate', {max: 30}), weather('dust'), look('lightning_bolts')),
+    h('div', {class: 'pr-env-line'}, strike));
 
   const el = h('div', {class: 'pr-env'}, timeBox, weatherBox,
     section('바람', true, rows(wind('speed', {max: 40}), wind('direction', {min: 0}), wind('gust'), look('vegetation_wind'))),

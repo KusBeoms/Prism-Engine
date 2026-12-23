@@ -73,6 +73,7 @@ void EditorUi::draw_environment() {
           run("weather.preset", a);
         }
       }
+      if (ImGui::SmallButton(tr("번개 치기"))) run("weather.strike", Json::object());
       if (auto m = ed_.meta("weather.set")) {
         Json cur = w["state"];
         cur.set("enabled", w["enabled"]);

@@ -4,6 +4,7 @@
 //   fs_up           : 블룸 업샘플(3×3 텐트, 더하기 섞기)
 //   fs_lum_first    : 장면 휘도의 log2를 64×64로              fs_lum  : 쌍선형 한 탭으로 반씩 줄이기 (1×1까지)
 //   fs_adapt        : 자동 노출 적응 (1×1, 지난 값과 번갈이)
+//   fs_lens_wet     : 렌즈가 비를 맞는 정도 (1×1, 지난 값과 번갈이). 지붕 밑이면 마른다
 //   fs_composite    : 블룸 섞기 → 노출 → 톤매핑 → sRGB (FXAA면 알파에 휘도)
 //   fs_fxaa         : FXAA (Lottes 간단판)
 // 공통 유니폼(192바이트)은 패스마다 칸 하나. a, b의 뜻은 패스마다 다르다(각 함수 위에 적었다).
@@ -30,6 +31,7 @@ struct Post {
 @group(0) @binding(2) var lin: sampler;
 @group(0) @binding(3) var src2: texture_2d<f32>;
 @group(0) @binding(4) var src3: texture_2d<f32>;
+@group(0) @binding(5) var src4: texture_2d<f32>;
 
 const SKY_DIST: f32 = 50000.0;
 
@@ -144,6 +146,32 @@ fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
   }
   let speed = select(u.b.y, u.b.x, target_ev > p);
   return vec4<f32>(p + (target_ev - p) * (1.0 - exp(-u.a.x * speed)), 0.0, 0.0, 1.0);
+}
+
+// ---- 렌즈 젖음 ----
+// src: 비 가림 깊이 지도, src2: 지난 값(1×1). rect: 1×1
+// a: (흐른 초, 1이면 처음부터, 1이면 가림 지도 있음, 1/지도 한 변), b: (칸 맞춤 밀기 xy, 깊이 0의 높이, 깊이 1까지의 높이)
+// 눈을 지나는 빗줄기(기울인 바닥 좌표 0) 둘레 다섯 곳에서 하늘이 트였는지 본다
+@fragment
+fn fs_lens_wet(in: VsOut) -> @location(0) vec4<f32> {
+  var open = 1.0;
+  if (u.a.z > 0.5) {
+    let size = vec2<i32>(textureDimensions(src));
+    var o = array<vec2<f32>, 5>(vec2<f32>(0.0), vec2<f32>(0.3, 0.0), vec2<f32>(-0.3, 0.0), vec2<f32>(0.0, 0.3), vec2<f32>(0.0, -0.3));
+    open = 0.0;
+    for (var i = 0; i < 5; i = i + 1) {
+      let uv = (o[i] + u.b.xy) * u.a.w + 0.5;
+      let e = textureLoad(src, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1), 0);
+      open = open + select(0.0, 0.2, (e.r + e.g / 1024.0) * u.b.w + u.b.z < 0.05);
+    }
+  }
+  var w = open;
+  if (u.a.y < 0.5) {
+    let p = textureLoad(src2, vec2<i32>(0, 0), 0).r;
+    // 맞기 시작하면 1초, 가려지면 3초쯤에 마른다
+    w = p + (open - p) * (1.0 - exp(-u.a.x * select(1.0, 3.0, open > p)));
+  }
+  return vec4<f32>(w, 0.0, 0.0, 1.0);
 }
 
 // ---- 톤매핑 (engine/src/gfx/tonemap.cpp와 같은 식) ----
@@ -308,7 +336,8 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
   // 렌즈 빗방울: 방울 아래는 장면을 굴절해 비틀어 읽는다
   var drop_cover = 0.0;
   if (lens2.y > 0.001) {
-    let dr = lens_drops(uv, lens2.y, lens2.z, aspect);
+    // 지붕 밑에서는 젖음(src4)이 줄어 방울이 성겨지다 사라진다
+    let dr = lens_drops(uv, lens2.y * textureLoad(src4, vec2<i32>(0, 0), 0).r, lens2.z, aspect);
     uv = uv + dr.xy;
     drop_cover = dr.z;
   }
