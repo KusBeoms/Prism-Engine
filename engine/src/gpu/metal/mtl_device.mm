@@ -22,6 +22,7 @@
 namespace prism::gpu {
 namespace {
 
+constexpr uint32_t kAccelSlot = 18;  // WGSL의 @binding(18) rt_accel
 constexpr uint32_t kVertexSlot = 29, kSizesSlot = 30;
 constexpr uint32_t kMaxTimed = 256;  // 묶음 하나에 담는 패스 수
 
@@ -109,6 +110,10 @@ bool bind_msl(std::string& msl, std::string_view wgsl, std::string* why) {
       out += "[[sampler(0)]]";
       continue;
     }
+    if (type.find("instance_acceleration_structure") != std::string_view::npos) {
+      out += "[[buffer(" + std::to_string(kAccelSlot) + ")]]";
+      continue;
+    }
     auto it = names.find(name);
     if (it == names.end()) {
       const size_t u = name.find_last_not_of("0123456789");
@@ -158,12 +163,24 @@ struct Buffer {
 struct Pipeline {
   id<MTLRenderPipelineState> state = nil;
   id<MTLDepthStencilState> depth = nil;
+  // 하드웨어 광선 질의 판: Draw::accel이 처음 올 때 만든다 (쓰지 않는 장면이 두 배로 컴파일하지 않게)
+  id<MTLRenderPipelineState> rq = nil;
+  MTLRenderPipelineDescriptor* make = nil;  // rq를 만들 설명 (만들었거나 못 만들면 nil)
+  const ShaderBlob* rq_shader = nullptr;
   PipelineDesc desc;
 };
 struct ComputePipeline {
   id<MTLComputePipelineState> state = nil;
   ComputePipelineDesc desc;
   MTLSize group{};
+};
+// 가속 구조: 아래층(메시 하나) 또는 위층(장면)
+struct Accel {
+  id<MTLAccelerationStructure> as = nil;
+  uint64_t bytes = 0;
+  uint32_t triangles = 0;                              // 아래층
+  bool scene = false;
+  std::vector<id<MTLResource>> meshes;                 // 위층이 가리키는 아래층 (그릴 때 GPU에 올려 둔다)
 };
 // 계산 파이프라인 핸들은 위 비트를 켜서 그리기 파이프라인과 나눈다
 constexpr uint32_t kComputeBit = 0x80000000u;
@@ -338,10 +355,16 @@ public:
       MTLRenderPipelineColorAttachmentDescriptor* c = d.colorAttachments[0];
       c.pixelFormat = to_mtl(desc.color_format);
       set_blend(c, desc.effective_blend());
+      c.writeMask = (desc.write_mask & 1 ? MTLColorWriteMaskRed : 0) | (desc.write_mask & 2 ? MTLColorWriteMaskGreen : 0) |
+                    (desc.write_mask & 4 ? MTLColorWriteMaskBlue : 0) | (desc.write_mask & 8 ? MTLColorWriteMaskAlpha : 0);
       if (desc.depth_format != Format::Undefined) d.depthAttachmentPixelFormat = to_mtl(desc.depth_format);
       Pipeline p;
       p.desc = desc;
       p.desc.shader = nullptr;
+      if (ray_query() && desc.storage && desc.shader->msl_rq) {
+        p.make = d;
+        p.rq_shader = desc.shader;
+      }
       NSError* err = nil;
       p.state = [device_ newRenderPipelineStateWithDescriptor:d error:&err];
       if (!p.state) return fail(std::string("pipeline ") + d.label.UTF8String + ": " + text(err)), PipelineHandle{};
@@ -379,6 +402,154 @@ public:
     }
   }
 
+  bool ray_query() const override { return device_.supportsRaytracing && device_.supportsRaytracingFromRender; }
+
+  bool build_mesh_accels(std::span<const MeshAccelDesc> meshes, std::span<AccelHandle> out) override {
+    if (!ray_query() || meshes.size() != out.size()) return fail("build_mesh_accels: not supported or bad size");
+    constexpr uint64_t kChunk = 256ull << 20;  // 한 번에 올리는 꼭짓점과 작업 메모리 (넘으면 끊어 보낸다)
+    @autoreleasepool {
+      bool ok = true;
+      for (size_t first = 0; first < meshes.size();) {
+        std::vector<MTLPrimitiveAccelerationStructureDescriptor*> descs;
+        std::vector<MTLAccelerationStructureTriangleGeometryDescriptor*> geos;
+        std::vector<uint64_t> vertex_at, scratch_at;
+        std::vector<size_t> which;
+        uint64_t vertex_bytes = 0, scratch_bytes = 0;
+        size_t next = first;
+        for (; next < meshes.size() && (next == first || vertex_bytes + scratch_bytes < kChunk); ++next) {
+          const MeshAccelDesc& m = meshes[next];
+          const uint32_t tris = uint32_t(m.positions.size() / 9);
+          Accel* old = accel(out[next]);
+          if (!tris || m.positions.size() % 9 || (out[next].id && (!old || old->scene || old->triangles != tris))) {
+            ok = fail("build_mesh_accels: empty mesh, or a rebuild that does not match");
+            if (!old) out[next] = {};
+            continue;
+          }
+          MTLAccelerationStructureTriangleGeometryDescriptor* g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+          g.vertexStride = 12;
+          g.triangleCount = tris;
+          g.opaque = m.opaque;
+          MTLPrimitiveAccelerationStructureDescriptor* d = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+          d.geometryDescriptors = @[ g ];
+          d.usage = m.fast_build ? MTLAccelerationStructureUsagePreferFastBuild : MTLAccelerationStructureUsageNone;
+          const MTLAccelerationStructureSizes sizes = [device_ accelerationStructureSizesWithDescriptor:d];
+          if (!old) {
+            Accel a;
+            a.triangles = tris;
+            a.as = [device_ newAccelerationStructureWithSize:sizes.accelerationStructureSize];
+            if (!a.as) {
+              ok = fail("build_mesh_accels: out of memory");
+              continue;
+            }
+            a.bytes = a.as.allocatedSize;
+            track_buffer(a.bytes, true);
+            accels_.push_back(std::move(a));
+            out[next] = {uint32_t(accels_.size())};
+          }
+          descs.push_back(d);
+          geos.push_back(g);
+          which.push_back(next);
+          vertex_at.push_back(vertex_bytes);
+          scratch_at.push_back(scratch_bytes);
+          vertex_bytes += (m.positions.size_bytes() + 255) & ~uint64_t(255);
+          scratch_bytes += (std::max<uint64_t>(sizes.buildScratchBufferSize, 4) + 255) & ~uint64_t(255);
+        }
+        first = next;
+        if (which.empty()) continue;
+        id<MTLBuffer> vertices = [device_ newBufferWithLength:vertex_bytes options:MTLResourceStorageModeShared];
+        id<MTLBuffer> scratch = [device_ newBufferWithLength:scratch_bytes options:MTLResourceStorageModePrivate];
+        id<MTLAccelerationStructureCommandEncoder> e = vertices && scratch ? accel_encoder() : nil;
+        if (!e) {
+          for (size_t i : which) drop(out[i]);
+          ok = fail("build_mesh_accels: out of memory");
+          continue;
+        }
+        for (size_t k = 0; k < which.size(); ++k) {
+          const auto& pos = meshes[which[k]].positions;
+          std::memcpy(static_cast<uint8_t*>(vertices.contents) + vertex_at[k], pos.data(), pos.size_bytes());
+          geos[k].vertexBuffer = vertices;
+          geos[k].vertexBufferOffset = vertex_at[k];
+          [e buildAccelerationStructure:accel(out[which[k]])->as descriptor:descs[k] scratchBuffer:scratch
+                    scratchBufferOffset:scratch_at[k]];
+        }
+        [e endEncoding];
+        end_pass("prism.render/accel");
+        pending_upload_ += vertex_bytes + scratch_bytes;
+        if (pending_upload_ > kChunk) ok = flush() && ok;
+      }
+      return ok;
+    }
+  }
+
+  bool build_scene_accel(AccelHandle& handle, std::span<const AccelInstance> instances) override {
+    if (!ray_query()) return fail("build_scene_accel: not supported");
+    @autoreleasepool {
+      const size_t n = instances.size();
+      id<MTLBuffer> rows = [device_ newBufferWithLength:std::max<size_t>(1, n) * sizeof(MTLAccelerationStructureUserIDInstanceDescriptor)
+                                                options:MTLResourceStorageModeShared];
+      if (!rows) return fail("build_scene_accel: out of memory");
+      auto* row = static_cast<MTLAccelerationStructureUserIDInstanceDescriptor*>(rows.contents);
+      NSMutableArray<id<MTLAccelerationStructure>>* list = [NSMutableArray array];
+      std::vector<id<MTLResource>> meshes;
+      std::vector<uint32_t> index(accels_.size() + 1, UINT32_MAX);
+      for (size_t i = 0; i < n; ++i) {
+        const AccelInstance& in = instances[i];
+        const Accel* mesh = accel(in.mesh);
+        MTLAccelerationStructureUserIDInstanceDescriptor r{};
+        for (int c = 0; c < 4; ++c)  // 3×4 행 우선 → 열 넷
+          r.transformationMatrix.columns[c] = MTLPackedFloat3Make(in.transform[c], in.transform[4 + c], in.transform[8 + c]);
+        r.userID = in.custom_index;
+        if (mesh && !mesh->scene) {  // 아니면 mask가 0이라 광선이 닿지 않는다
+          uint32_t& at = index[in.mesh.id];
+          if (at == UINT32_MAX) {
+            at = uint32_t(list.count);
+            [list addObject:mesh->as];
+            meshes.push_back(mesh->as);
+          }
+          r.mask = 0xff;
+          r.accelerationStructureIndex = at;
+        }
+        row[i] = r;
+      }
+      if (meshes.empty()) return fail("build_scene_accel: no mesh");
+      MTLInstanceAccelerationStructureDescriptor* d = [MTLInstanceAccelerationStructureDescriptor descriptor];
+      d.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeUserID;
+      d.instanceDescriptorBuffer = rows;
+      d.instanceDescriptorStride = sizeof(MTLAccelerationStructureUserIDInstanceDescriptor);
+      d.instanceCount = n;
+      d.instancedAccelerationStructures = list;
+      const MTLAccelerationStructureSizes sizes = [device_ accelerationStructureSizesWithDescriptor:d];
+      Accel* a = accel(handle);
+      if (!a || !a->scene || a->as.size < sizes.accelerationStructureSize) {
+        Accel next;
+        next.scene = true;
+        next.as = [device_ newAccelerationStructureWithSize:sizes.accelerationStructureSize + sizes.accelerationStructureSize / 2];
+        if (!next.as) return fail("build_scene_accel: out of memory");
+        next.bytes = next.as.allocatedSize;
+        track_buffer(next.bytes, true);
+        drop(handle);
+        accels_.push_back(std::move(next));
+        handle = {uint32_t(accels_.size())};
+        a = &accels_.back();
+      }
+      id<MTLBuffer> scratch = [device_ newBufferWithLength:std::max<uint64_t>(sizes.buildScratchBufferSize, 4)
+                                                   options:MTLResourceStorageModePrivate];
+      id<MTLAccelerationStructureCommandEncoder> e = scratch ? accel_encoder() : nil;
+      if (!e) return fail("build_scene_accel: encoder");
+      [e useResources:meshes.data() count:meshes.size() usage:MTLResourceUsageRead];
+      [e buildAccelerationStructure:a->as descriptor:d scratchBuffer:scratch scratchBufferOffset:0];
+      [e endEncoding];
+      end_pass("prism.render/accel");
+      a->meshes = std::move(meshes);
+      return true;
+    }
+  }
+
+  // 묶음이 아직 쓰는 것은 명령 버퍼가 잡고 있다
+  void destroy_accels(std::span<const AccelHandle> handles) override {
+    for (AccelHandle h : handles) drop(h);
+  }
+
   void render(const PassDesc& pass, std::span<const Draw> draws) override {
     Texture* t = texture(pass.color);
     if (!t || is_depth(t->desc.format) || t->desc.depth > 1) {
@@ -396,6 +567,11 @@ public:
     for (const Draw& d : draws)
       if (Pipeline* p = pipeline(d.pipeline); p && !check(d, *p, t)) return;
     @autoreleasepool {
+      // 광선 판은 기록하기 전에 만든다
+      std::vector<bool>& traced = traced_;
+      traced.assign(draws.size(), false);
+      for (size_t i = 0; i < draws.size(); ++i)
+        if (Pipeline* p = draws[i].accel.id ? pipeline(draws[i].pipeline) : nullptr) traced[i] = use_ray_query(draws[i], *p);
       if (!begin_pass()) return;
       MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
       rp.colorAttachments[0].texture = t->tex;
@@ -425,6 +601,7 @@ public:
       [e setFrontFacingWinding:MTLWindingCounterClockwise];
       const MTLScissorRect full{0, 0, t->desc.width, t->desc.height};
       bool clipped = false;
+      uint32_t bound_accel = 0;
       for (const Draw& d : draws) {
         Pipeline* p = pipeline(d.pipeline);
         if (!p) continue;
@@ -443,7 +620,14 @@ public:
           [e setScissorRect:full];
           clipped = false;
         }
-        [e setRenderPipelineState:p->state];
+        const bool rq = traced[size_t(&d - draws.data())];
+        [e setRenderPipelineState:rq ? p->rq : p->state];
+        if (rq && bound_accel != d.accel.id) {
+          const Accel* a = accel(d.accel);
+          [e setFragmentAccelerationStructure:a->as atBufferIndex:kAccelSlot];
+          [e useResources:a->meshes.data() count:a->meshes.size() usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
+          bound_accel = d.accel.id;
+        }
         [e setDepthStencilState:p->depth];
         [e setCullMode:p->desc.cull == CullMode::Back ? MTLCullModeBack : MTLCullModeNone];
         bind(e, d, *p);
@@ -575,12 +759,52 @@ private:
     return b->buf;
   }
 
+  Accel* accel(AccelHandle h) { Accel* a = at(accels_, h.id); return a && a->as ? a : nullptr; }
+  void drop(AccelHandle h) {
+    if (Accel* a = accel(h)) {
+      track_buffer(a->bytes, false);
+      *a = Accel{};
+    }
+  }
+  id<MTLAccelerationStructureCommandEncoder> accel_encoder() {
+    if (!begin_pass()) return nil;
+    MTLAccelerationStructurePassDescriptor* d = [MTLAccelerationStructurePassDescriptor accelerationStructurePassDescriptor];
+    if (samples_) {
+      d.sampleBufferAttachments[0].sampleBuffer = samples_;
+      d.sampleBufferAttachments[0].startOfEncoderSampleIndex = labels_.size() * 2;
+      d.sampleBufferAttachments[0].endOfEncoderSampleIndex = labels_.size() * 2 + 1;
+    }
+    return [cmd_ accelerationStructureCommandEncoderWithDescriptor:d];
+  }
+  // 이 그리기를 하드웨어 광선 판으로 할 수 있는가. 처음이면 그 판을 만든다. 못 만들면 소프트웨어 판으로 그린다
+  bool use_ray_query(const Draw& d, Pipeline& p) {
+    const Accel* a = accel(d.accel);
+    if (!a || !a->scene) return false;
+    if (p.make) {
+      MTLRenderPipelineDescriptor* make = std::exchange(p.make, nil);
+      if (id<MTLLibrary> lib = library(p.rq_shader, true)) {
+        make.vertexFunction = [lib newFunctionWithName:make.vertexFunction.name];
+        make.fragmentFunction = [lib newFunctionWithName:make.fragmentFunction.name];
+        NSError* err = nil;
+        p.rq = [device_ newRenderPipelineStateWithDescriptor:make error:&err];
+        if (!p.rq) fail(std::string("pipeline (ray query) ") + make.label.UTF8String + ": " + text(err));
+      }
+    }
+    return p.rq != nil;
+  }
+
   static void set_blend(MTLRenderPipelineColorAttachmentDescriptor* c, Blend mode) {
     if (mode == Blend::Off) return;
     c.blendingEnabled = YES;
     if (mode == Blend::Add) {
       c.sourceRGBBlendFactor = c.destinationRGBBlendFactor = MTLBlendFactorOne;
       c.sourceAlphaBlendFactor = c.destinationAlphaBlendFactor = MTLBlendFactorOne;
+      return;
+    }
+    if (mode == Blend::Multiply) {
+      c.sourceRGBBlendFactor = c.sourceAlphaBlendFactor = MTLBlendFactorZero;
+      c.destinationRGBBlendFactor = MTLBlendFactorSourceColor;
+      c.destinationAlphaBlendFactor = MTLBlendFactorOne;
       return;
     }
     c.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
@@ -590,10 +814,11 @@ private:
   }
 
   // 셰이더 하나는 한 번만 컴파일한다 (파이프라인 여럿이 나눠 쓴다)
-  id<MTLLibrary> library(const ShaderBlob* s) {
-    if (!s || !s->msl) return fail("pipeline: shader has no MSL"), nil;
-    if (auto it = libraries_.find(s->msl); it != libraries_.end()) return it->second;
-    std::string src = s->msl, why;
+  id<MTLLibrary> library(const ShaderBlob* s, bool ray_query = false) {
+    const char* msl = !s ? nullptr : ray_query ? s->msl_rq : s->msl;
+    if (!msl) return fail("pipeline: shader has no MSL"), nil;
+    if (auto it = libraries_.find(msl); it != libraries_.end()) return it->second;
+    std::string src = msl, why;
     if (!bind_msl(src, s->wgsl_text(), &why)) return fail(std::string(s->name) + ": " + why), nil;
     NSError* err = nil;
     MTLCompileOptions* o = [MTLCompileOptions new];
@@ -602,7 +827,7 @@ private:
     NSString* ns = [[NSString alloc] initWithBytes:src.data() length:src.size() encoding:NSUTF8StringEncoding];
     id<MTLLibrary> lib = [device_ newLibraryWithSource:ns options:o error:&err];
     if (!lib) return fail(std::string(s->name) + ": " + text(err)), nil;
-    libraries_[s->msl] = lib;
+    libraries_[msl] = lib;
     return lib;
   }
 
@@ -789,6 +1014,8 @@ private:
   std::vector<Buffer> buffers_;
   std::vector<Pipeline> pipelines_;
   std::vector<ComputePipeline> compute_pipelines_;
+  std::vector<Accel> accels_;
+  std::vector<bool> traced_;  // 다시 쓴다
   DeviceInfo info_{Backend::Metal, "", "", false};
   std::string error_;
 };

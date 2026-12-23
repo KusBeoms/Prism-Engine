@@ -244,6 +244,17 @@ bool ShaderLive::load(Entry& e, std::string* error) {
       return false;
     }
   }
+  // Metal이 쓰는 MSL도 같은 naga로 만든다. 빌드에 MSL을 넣은 판(macOS)에서만
+  const auto to_msl = [&](const std::string& in, const char* suffix, std::string* out) {
+    const std::string file = (fs::path(dir_) / ".build" / (e.st.name + suffix)).string();
+    fs::remove(file, ec);
+    const std::string cmd = quote(compiler_) + " --metal-version 2.4 " + quote(in) + " " + quote(file) + " > " + quote(file + ".log") + " 2>&1";
+    if (std::system(cmd.c_str()) == 0 && read_file(file, out) && !out->empty()) return true;
+    out->clear();
+    return false;
+  };
+  if (!compiler_.empty() && e.builtin && e.builtin->msl && !to_msl(path, ".metal", &v->msl))
+    emit("warn", "셰이더 " + e.st.name + "의 Metal 판을 만들지 못했다 (Vulkan에서만 돈다)");
   if (!compiler_.empty() && e.builtin && e.builtin->rq_inc) {
     // 하드웨어 광선 질의 판도 같이. 못 만들면 이 셰이더는 소프트웨어로 돈다 (그림은 같다)
     const fs::path build = fs::path(dir_) / ".build";
@@ -260,6 +271,7 @@ bool ShaderLive::load(Entry& e, std::string* error) {
         bytes.size() >= 20 && bytes.size() % 4 == 0) {
       v->spirv_rq.resize(bytes.size() / 4);
       std::memcpy(v->spirv_rq.data(), bytes.data(), bytes.size());
+      if (e.builtin->msl_rq) to_msl(in, ".rq.metal", &v->msl_rq);
     } else {
       emit("warn", "셰이더 " + e.st.name + "의 하드웨어 광선 판을 만들지 못해 소프트웨어로 추적한다");
     }
@@ -271,6 +283,8 @@ bool ShaderLive::load(Entry& e, std::string* error) {
   v->blob.spirv_words = v->spirv.size();
   v->blob.spirv_rq = v->spirv_rq.empty() ? nullptr : v->spirv_rq.data();
   v->blob.spirv_rq_words = v->spirv_rq.size();
+  v->blob.msl = v->msl.empty() ? nullptr : v->msl.c_str();
+  v->blob.msl_rq = v->msl_rq.empty() ? nullptr : v->msl_rq.c_str();
   Version* ver = v.get();
   e.versions.push_back(std::move(v));
   const uint64_t id = e.pending = ++seq_;
