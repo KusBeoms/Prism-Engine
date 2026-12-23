@@ -336,6 +336,8 @@ void Editor::apply(const HistoryEntry& e, bool forward) {
     if (d.whole) {
       const Json& target = forward ? d.whole_after : d.whole_before;
       impl_->replace_scene(d.scene, target);
+      // 연 파일의 씬이 이어받은 빈 씬으로 돌아가면 그 파일과의 연결도 끊는다 (저장이 빈 씬으로 덮어쓰지 않게)
+      if (!d.whole_before.is_null() && !d.whole_after.is_null()) impl_->files.erase(d.scene);
       return;
     }
     Scene* sc = scene(d.scene);

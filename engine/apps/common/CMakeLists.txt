@@ -21,6 +21,7 @@ function(prism_web_check_app target factory)
   endif()
   target_link_options(${target} PRIVATE
     -sMODULARIZE=1 -sEXPORT_NAME=${factory} -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1
+    -sSTACK_SIZE=1MB  # 기본 64KB는 에디터 명령에서 넘쳐 다른 값을 덮어쓴다 (네이티브는 8MB)
     -sEXPORTED_FUNCTIONS=${exports} -sEXPORTED_RUNTIME_METHODS=${runtime})
   set(PRISM_APP_SCRIPT ${target}.js)
   set(PRISM_APP_FACTORY ${factory})

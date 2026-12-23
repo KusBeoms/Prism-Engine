@@ -14,10 +14,16 @@ struct BitReader {
   uint64_t bits = 0;
   int count = 0;
   bool over = false;
+  const InflateSource* more = nullptr;  // 조각으로 읽을 때: 다 쓰면 다음 조각을 받는다 (빈 조각이면 끝)
 
   void fill() {
     while (count <= 56) {
       uint64_t b = 0;
+      if (more && pos >= in.size()) {
+        in = (*more)();
+        pos = 0;
+        if (in.empty()) more = nullptr;
+      }
       if (pos < in.size()) b = in[pos];
       else over = pos > in.size() + 8;
       ++pos;
@@ -121,8 +127,28 @@ uint32_t adler32(std::span<const uint8_t> d) {
 
 }  // namespace
 
-bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::string* error, size_t* used) {
-  BitReader br{in};
+namespace {
+// sink이 있으면 앞쪽을 흘려보내고 되짚을 32KB만 남긴다. 다 푼 크기가 max_out을 넘으면 멈춘다
+bool inflate_core(BitReader& br, std::vector<uint8_t>* out, const InflateSink* sink, uint64_t max_out, std::string* error) {
+  constexpr size_t kKeep = 32768, kFlush = size_t(1) << 20;
+  uint64_t sent = 0;
+  const char* stop = nullptr;
+  auto room = [&] {
+    if (sent + out->size() > max_out) {
+      stop = "풀린 크기가 정한 것보다 큼";
+      return false;
+    }
+    if (sink && out->size() >= kFlush) {
+      const size_t n = out->size() - kKeep;
+      if (!(*sink)({out->data(), n})) {
+        stop = "받는 쪽이 멈춤";
+        return false;
+      }
+      sent += n;
+      out->erase(out->begin(), out->begin() + std::ptrdiff_t(n));
+    }
+    return true;
+  };
   auto fail = [&](const char* why) {
     if (error) *error = std::string("deflate: ") + why;
     return false;
@@ -136,6 +162,7 @@ bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::st
       const uint32_t len = br.get(16), nlen = br.get(16);
       if ((len ^ 0xffff) != nlen) return fail("저장 블록 길이가 맞지 않음");
       for (uint32_t i = 0; i < len; ++i) out->push_back(uint8_t(br.get(8)));
+      if (!room()) return fail(stop);
     } else if (type == 1 || type == 2) {
       if (type == 1) {
         uint8_t l[288];
@@ -178,6 +205,7 @@ bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::st
       for (;;) {
         const int sym = lit.decode(br);
         if (sym < 0 || br.over) return fail("글자 부호가 틀림");
+        if (!room()) return fail(stop);
         if (sym < 256) out->push_back(uint8_t(sym));
         else if (sym == 256) break;
         else {
@@ -198,8 +226,24 @@ bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::st
     if (br.over) return fail("데이터가 모자람");
     if (final) break;
   }
+  if (!room()) return fail(stop);
+  if (sink && !out->empty() && !(*sink)({out->data(), out->size()})) return fail("받는 쪽이 멈춤");
+  return true;
+}
+}  // namespace
+
+bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::string* error, size_t* used) {
+  BitReader br{in};
+  if (!inflate_core(br, out, nullptr, UINT64_MAX, error)) return false;
   if (used) *used = std::min(br.used(), in.size());
   return true;
+}
+
+bool inflate_stream(const InflateSource& source, const InflateSink& sink, uint64_t max_out, std::string* error) {
+  BitReader br;
+  br.more = &source;
+  std::vector<uint8_t> window;
+  return inflate_core(br, &window, &sink, max_out, error);
 }
 
 bool inflate_zlib(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::string* error) {
@@ -247,72 +291,100 @@ void fixed_lit(BitWriter& bw, int sym) {
 }
 }  // namespace
 
-std::vector<uint8_t> deflate_zlib(std::span<const uint8_t> in, int level) {
-  std::vector<uint8_t> out{0x78, 0x9c};
-  if (level <= 0) {
-    size_t i = 0;
-    do {
-      const size_t n = std::min<size_t>(65535, in.size() - i);
-      out.push_back(i + n >= in.size() ? 1 : 0);
-      out.push_back(uint8_t(n));
-      out.push_back(uint8_t(n >> 8));
-      out.push_back(uint8_t(~n));
-      out.push_back(uint8_t(~n >> 8));
-      out.insert(out.end(), in.begin() + std::ptrdiff_t(i), in.begin() + std::ptrdiff_t(i + n));
-      i += n;
-    } while (i < in.size());
-  } else {
-    BitWriter bw{out};
-    bw.put(1, 1);
-    bw.put(1, 2);
-    constexpr size_t kWindow = 32768, kHash = 1 << 15;
-    std::vector<int32_t> head(kHash, -1), prev(in.size(), -1);
-    const int chain = std::clamp(level * 8, 4, 128);
-    auto hash = [&](size_t i) { return ((uint32_t(in[i]) << 10) ^ (uint32_t(in[i + 1]) << 5) ^ in[i + 2]) & uint32_t(kHash - 1); };
-    size_t i = 0;
-    while (i < in.size()) {
-      size_t best = 0, best_d = 0;
+namespace {
+void stored_blocks(BitWriter& bw, std::span<const uint8_t> in, bool last) {
+  size_t i = 0;
+  do {
+    const size_t n = std::min<size_t>(65535, in.size() - i);
+    bw.put(last && i + n >= in.size() ? 1 : 0, 1);
+    bw.put(0, 2);
+    bw.flush();
+    for (const uint32_t v : {uint32_t(n), uint32_t(~n)}) {
+      bw.out.push_back(uint8_t(v));
+      bw.out.push_back(uint8_t(v >> 8));
+    }
+    bw.out.insert(bw.out.end(), in.begin() + std::ptrdiff_t(i), in.begin() + std::ptrdiff_t(i + n));
+    i += n;
+  } while (i < in.size());
+}
+
+// 블록 하나 (앞 블록을 되짚지 않는다). 줄지 않으면 그대로 담는다
+void deflate_block(BitWriter& bw, std::span<const uint8_t> in, int level, bool last) {
+  if (level <= 0) return stored_blocks(bw, in, last);
+  const size_t start = bw.out.size();
+  const uint64_t bits = bw.bits;
+  const int count = bw.count;
+  bw.put(last ? 1 : 0, 1);
+  bw.put(1, 2);
+  constexpr size_t kWindow = 32768, kHash = 1 << 15;
+  std::vector<int32_t> head(kHash, -1), prev(in.size(), -1);
+  const int chain = std::clamp(level * 8, 4, 128);
+  auto hash = [&](size_t i) { return ((uint32_t(in[i]) << 10) ^ (uint32_t(in[i + 1]) << 5) ^ in[i + 2]) & uint32_t(kHash - 1); };
+  size_t i = 0;
+  while (i < in.size()) {
+    size_t best = 0, best_d = 0;
+    if (i + 3 <= in.size()) {
+      const uint32_t h = hash(i);
+      int32_t c = head[h];
+      const size_t lim = std::min<size_t>(258, in.size() - i);
+      for (int k = 0; k < chain && c >= 0 && i - size_t(c) <= kWindow; ++k, c = prev[size_t(c)]) {
+        if (best && in[size_t(c) + best] != in[i + best]) continue;  // 더 길 수 없는 자리는 건너뛴다
+        size_t l = 0;
+        while (l < lim && in[size_t(c) + l] == in[i + l]) ++l;
+        if (l > best) {
+          best = l;
+          best_d = i - size_t(c);
+          if (l == lim) break;
+        }
+      }
+    }
+    size_t step = 1;
+    if (best >= 3) {
+      int li = 0;
+      while (li < 28 && kLenBase[li + 1] <= best) ++li;
+      fixed_lit(bw, 257 + li);
+      bw.put(uint32_t(best - kLenBase[li]), kLenExtra[li]);
+      int di = 0;
+      while (di < 29 && kDistBase[di + 1] <= best_d) ++di;
+      bw.code(uint32_t(di), 5);
+      bw.put(uint32_t(best_d - kDistBase[di]), kDistExtra[di]);
+      step = best;
+    } else {
+      fixed_lit(bw, in[i]);
+    }
+    for (size_t k = 0; k < step; ++k, ++i)
       if (i + 3 <= in.size()) {
         const uint32_t h = hash(i);
-        int32_t c = head[h];
-        for (int k = 0; k < chain && c >= 0 && i - size_t(c) <= kWindow; ++k, c = prev[size_t(c)]) {
-          size_t l = 0;
-          const size_t lim = std::min<size_t>(258, in.size() - i);
-          while (l < lim && in[size_t(c) + l] == in[i + l]) ++l;
-          if (l > best) {
-            best = l;
-            best_d = i - size_t(c);
-            if (l == lim) break;
-          }
-        }
+        prev[i] = head[h];
+        head[h] = int32_t(i);
       }
-      size_t step = 1;
-      if (best >= 3) {
-        int li = 0;
-        while (li < 28 && kLenBase[li + 1] <= best) ++li;
-        fixed_lit(bw, 257 + li);
-        bw.put(uint32_t(best - kLenBase[li]), kLenExtra[li]);
-        int di = 0;
-        while (di < 29 && kDistBase[di + 1] <= best_d) ++di;
-        bw.code(uint32_t(di), 5);
-        bw.put(uint32_t(best_d - kDistBase[di]), kDistExtra[di]);
-        step = best;
-      } else {
-        fixed_lit(bw, in[i]);
-      }
-      for (size_t k = 0; k < step; ++k, ++i)
-        if (i + 3 <= in.size()) {
-          const uint32_t h = hash(i);
-          prev[i] = head[h];
-          head[h] = int32_t(i);
-        }
-    }
-    fixed_lit(bw, 256);
-    bw.flush();
   }
+  fixed_lit(bw, 256);
+  if (bw.out.size() - start > in.size() + in.size() / 65535 * 5 + 5) {
+    bw.out.resize(start);
+    bw.bits = bits;
+    bw.count = count;
+    stored_blocks(bw, in, last);
+  }
+}
+}  // namespace
+
+std::vector<uint8_t> deflate_zlib(std::span<const uint8_t> in, int level) {
+  std::vector<uint8_t> out{0x78, 0x9c};
+  BitWriter bw{out};
+  deflate_block(bw, in, level, true);
+  bw.flush();
   const uint32_t a = adler32(in);
   for (int s = 24; s >= 0; s -= 8) out.push_back(uint8_t(a >> s));
   return out;
+}
+
+void DeflateWriter::write(std::span<const uint8_t> chunk, bool last, std::vector<uint8_t>* out) {
+  BitWriter bw{*out, bits_, count_};
+  deflate_block(bw, chunk, level_, last);
+  if (last) bw.flush();
+  bits_ = bw.bits;
+  count_ = bw.count;
 }
 
 }  // namespace prism::image

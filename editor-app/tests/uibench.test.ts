@@ -42,6 +42,10 @@ describe('2D 화면 묶기', () => {
   it('없는 파일과 TS 오류는 problems에', () => {
     const r = composeDocument({'index.html': '<link rel="stylesheet" href="x.css"><script src="a.js"></script>', 'a.ts': 'let = ;'}, 'index.html', '');
     expect(r.problems.length).toBe(2);
+    // 막아 둔 화면: 정책이 화면 글보다 먼저 서고, 화면의 스크립트에는 nonce가 없다
+    const off = composeDocument({'i.html': '<!doctype html><script src="a.js"></script><img onerror="x()">', 'a.js': 'x()'}, 'i.html', 'BOOT()', false).html;
+    expect(off).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src 'nonce-([^']+)'"><script nonce="\1"/);
+    expect(off.match(/nonce="/g)).toHaveLength(1);
     expect(composeDocument({}, 'index.html', '').problems[0]).toMatch(/진입 파일/);
   });
 

@@ -6,6 +6,7 @@
 //   셀 폴더   <폴더>/scene.json {"format":"prism.world","version":3,"name","next_id","roots","layers","render","environment","audio","cells":["0_0",...]}
 //             <폴더>/cells/<cx>_<cz>.json {"format":"prism.cell","version":3,"cell":[cx,cz],"nodes":[...]}
 //   render(그리기 설정)·environment(시간대·날씨·바람)·audio(소리 설정)는 있을 때만 쓴다.
+//   프로젝트(.prism)는 project_file.cpp. 안의 씬은 위의 한 파일 꼴이다.
 //   버전 2    render·environment가 없다 (그 값은 기본값). 열면 3으로 바꾸고 <파일>.v2.bak 백업을 남긴다.
 //   버전 1    {"name","next_id","roots","nodes"} (형식 이름 없음). 열면 3으로 바꾸고 <파일>.v1.bak 백업을 남긴다.
 // 노드 꼴은 Scene::node_json 그대로다. 셀은 맨 위 노드의 월드 위치로 정하고, 그 아래는 함께 간다.
@@ -17,71 +18,17 @@
 #include <sstream>
 
 #include "editor_impl.hpp"
+#include "file_internal.hpp"
+#include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/prefab.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
 
 namespace prism::editor {
 namespace fs = std::filesystem;
 namespace {
-// 같은 파일인가: 윈도우의 \\ 와 / 차이, ./ 같은 꼴을 맞춰 본다.
-bool same_file(const std::string& a, const std::string& b) {
-  if (a == b) return true;
-  std::error_code ec;
-  if (std::filesystem::equivalent(a, b, ec) && !ec) return true;
-  return std::filesystem::path(a).lexically_normal().generic_string() ==
-         std::filesystem::path(b).lexically_normal().generic_string();
-}
-
-using Out = Editor::Impl::Out;
-Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
-Out err(std::string why) { return {false, nullptr, std::move(why)}; }
-
 constexpr int kVersion = 3;
-constexpr const char* kRecoveryFile = "recovery.json";
-
-bool read_text(const fs::path& path, std::string* out) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) return false;
-  std::ostringstream ss;
-  ss << in.rdbuf();
-  *out = ss.str();
-  return bool(in) || in.eof();
-}
-
-// 다 쓴 뒤 바꿔 넣는다: 쓰다가 꺼져도 옛 파일이 남는다
-bool write_text(const fs::path& path, const std::string& text, std::string* error) {
-  std::error_code ec;
-  if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
-  const fs::path tmp = path.string() + ".tmp";
-  {
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    if (!out) {
-      if (error) *error = "파일을 쓸 수 없음: " + path.string();
-      return false;
-    }
-    out << text;
-    if (!out) {
-      if (error) *error = "파일을 다 쓰지 못함: " + path.string();
-      return false;
-    }
-  }
-  fs::rename(tmp, path, ec);
-  if (ec) {
-    fs::remove(path, ec);
-    fs::rename(tmp, path, ec);
-  }
-  if (ec && error) *error = "파일을 바꿔 넣지 못함: " + path.string();
-  return !ec;
-}
-
-bool is_world_path(const std::string& path) {
-  if (path.empty()) return false;
-  if (path.back() == '/' || path.back() == '\\') return true;
-  if (fs::path(path).extension() == ".pworld") return true;
-  std::error_code ec;
-  return fs::is_directory(path, ec);
-}
 
 Json head(const char* format, const Json& scene) {
   Json j = Json::object();
@@ -97,15 +44,26 @@ Json head(const char* format, const Json& scene) {
   if (scene["audio"].is_obj()) j.set("audio", scene["audio"]);
   return j;
 }
+}  // namespace
+
+namespace file {
+
+// 같은 파일인가: 윈도우의 \\ 와 / 차이, ./ 같은 꼴을 맞춰 본다.
+bool same_file(const std::string& a, const std::string& b) {
+  if (a == b) return true;
+  std::error_code ec;
+  if (std::filesystem::equivalent(a, b, ec) && !ec) return true;
+  return std::filesystem::path(a).lexically_normal().generic_string() ==
+         std::filesystem::path(b).lexically_normal().generic_string();
+}
 
 // 씬 JSON(Scene::to_json) → 한 파일 꼴
-Json file_json(const Json& scene) {
+Json scene_file(const Json& scene) {
   Json j = head("prism.scene", scene);
   j.set("nodes", scene["nodes"]);
   return j;
 }
 
-// 읽은 파일 → Scene::from_json 꼴. 버전 1이면 *from에 1.
 // 저장 안 된 것인지 볼 내용: next_id는 빼고 잰다 (만들고 되돌리면 같은 내용이어야 하므로)
 uint64_t scene_content_hash(const Scene& sc) {
   Json j = sc.to_json();
@@ -113,6 +71,7 @@ uint64_t scene_content_hash(const Scene& sc) {
   return content_hash(j.stringify());
 }
 
+// 읽은 파일 → Scene::from_json 꼴. 버전 1이면 *from에 1.
 bool scene_from_file(const Json& j, Json* scene, int* from, std::string* error) {
   if (!j.is_obj()) {
     *error = "씬 파일이 JSON 객체가 아님";
@@ -161,6 +120,60 @@ std::string unique_scene_name(Editor& E, const std::string& want) {
   }
 }
 
+}  // namespace file
+
+namespace {
+using namespace file;
+
+using Out = Editor::Impl::Out;
+Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
+Out err(std::string why) { return {false, nullptr, std::move(why)}; }
+
+constexpr const char* kRecoveryFile = "recovery.json";
+
+bool read_text(const fs::path& path, std::string* out) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return false;
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  *out = ss.str();
+  return bool(in) || in.eof();
+}
+
+// 다 쓴 뒤 바꿔 넣는다: 쓰다가 꺼져도 옛 파일이 남는다
+bool write_text(const fs::path& path, const std::string& text, std::string* error) {
+  std::error_code ec;
+  if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
+  const fs::path tmp = path.string() + ".tmp";
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out) {
+      if (error) *error = "파일을 쓸 수 없음: " + path.string();
+      return false;
+    }
+    out << text;
+    if (!out) {
+      if (error) *error = "파일을 다 쓰지 못함: " + path.string();
+      return false;
+    }
+  }
+  fs::rename(tmp, path, ec);
+  if (ec) {
+    fs::remove(path, ec);
+    fs::rename(tmp, path, ec);
+  }
+  if (ec && error) *error = "파일을 바꿔 넣지 못함: " + path.string();
+  return !ec;
+}
+
+bool is_world_path(const std::string& path) {
+  if (path.empty()) return false;
+  if (path.back() == '/' || path.back() == '\\') return true;
+  if (fs::path(path).extension() == ".pworld") return true;
+  std::error_code ec;
+  return fs::is_directory(path, ec);
+}
+
 Json strings(const std::vector<std::string>& v) {
   Json a = Json::array();
   for (auto& s : v) a.push(s);
@@ -201,8 +214,23 @@ uint64_t Editor::Impl::scene_hash(const std::string& name) {
   if (c.key != key) {
     c.key = key;
     c.hash = scene_content_hash(*sc);
+    c.extra_key = 0;
   }
   return c.hash;
+}
+
+// 프로젝트의 재질·화면이 저장한 뒤 바뀌었는가 (기록이나 창고가 바뀔 때만 다시 잰다)
+bool Editor::Impl::project_changed(const std::string& name) {
+  const SceneFile& f = files[name];
+  if (!projects.count(f.path)) return false;
+  scene_hash(name);
+  HashCache& c = hash_cache[name];
+  const uint64_t key = 1 + material_store().revision() * 1000003ull + prefab_store().revision();
+  if (c.extra_key != key) {
+    c.extra_key = key;
+    c.extra = project_extra(name);
+  }
+  return c.extra != f.saved_extra;
 }
 
 void Editor::set_data_dir(std::string dir) {
@@ -260,7 +288,7 @@ bool Editor::scene_dirty(std::string_view scene) {
   if (!sc) return false;
   auto it = impl_->files.find(name);
   if (it == impl_->files.end() || !it->second.saved) return sc->size() > 0 || !sc->layers().arr().empty() || sc->city().is_obj();
-  return impl_->scene_hash(name) != it->second.saved_hash;
+  return impl_->scene_hash(name) != it->second.saved_hash || impl_->project_changed(name);
 }
 
 bool Editor::autosave_now(std::string* error) {
@@ -274,7 +302,8 @@ bool Editor::autosave_now(std::string* error) {
     s.set("name", name);
     s.set("path", scene_path(name));
     s.set("dirty", scene_dirty(name));
-    s.set("data", file_json(scene(name)->to_json()));
+    if (auto p = impl_->projects.find(scene_path(name)); p != impl_->projects.end()) s.set("project", p->second.id);
+    s.set("data", scene_file(scene(name)->to_json()));
     scenes.push(std::move(s));
   }
   Json j = Json::object();
@@ -383,7 +412,7 @@ void Editor::Impl::register_file_commands() {
       r.set("cells_kept", strings(kept));
       r.set("cells_removed", strings(removed));
     } else {
-      if (!write_text(path, file_json(whole).stringify(), &error)) return error;
+      if (!write_text(path, scene_file(whole).stringify(), &error)) return error;
     }
     f.path = path;
     f.saved = true;
@@ -398,11 +427,24 @@ void Editor::Impl::register_file_commands() {
     if (!E.scene(name)) return err("없는 씬: " + name);
     std::string path = a.str("path");
     if (path.empty()) path = E.scene_path(name);
+    if (path.empty()) {  // 프로젝트를 하나 열어 두고 만든 새 씬은 그 프로젝트에 넣는다
+      std::set<std::string> open;
+      for (auto& n : E.scene_order_)
+        if (const std::string p = E.scene_path(n); projects.count(p)) open.insert(p);
+      if (open.size() == 1) path = *open.begin();
+    }
     if (path.empty()) return err("처음 저장하는 씬이라 경로가 필요함 (다른 이름으로 저장)");
     Json r;
-    std::string error = save_to(name, path, &r);
+    const bool project = is_project_path(path);
+    std::string error = project ? save_project(name, path, &r) : save_to(name, path, &r);
     if (!error.empty()) return err(error);
-    store_assets_near(name, path);
+    if (!project) {
+      store_assets_near(name, path);
+      // 프로젝트에서 푼 소리·하늘 그림은 씬 파일 옆으로 가지 않는다
+      std::string list;
+      for (auto& m : file::media_under(E.scene(name)->to_json(), projects_dir())) list += (list.empty() ? "" : ", ") + m;
+      if (!list.empty()) E.notify("warn", "씬 파일에 담기지 않은 소리·하늘 그림: " + list + ". 다른 컴퓨터로 옮기려면 .prism으로 저장하세요", "file.save");
+    }
     // 저장했으면 복구 파일은 필요 없다 (다른 씬도 다 저장됐을 때)
     bool any = false;
     for (auto& n : E.scene_order_) any = any || E.scene_dirty(n);
@@ -414,19 +456,19 @@ void Editor::Impl::register_file_commands() {
     return ok(std::move(r));
   };
 
-  def("file.save", "지금 씬을 파일로 저장한다. path가 없으면 지난번 경로. .pworld나 폴더 경로면 셀마다 나눠 바뀐 셀만 쓴다",
+  def("file.save", "파일로 저장한다. path가 없으면 지난번 경로. .prism이면 열린 씬 모두와 쓰는 메시·재질·그림·소리·2D 화면을 파일 하나에 담는다(담지 못한 것은 missing). .pscene은 지금 씬만, .pworld나 폴더 경로면 셀마다 나눠 바뀐 셀만 쓴다",
       R"J({"type":"object","title":"저장","x-history":false,"x-group":"file","additionalProperties":false,
-          "properties":{"path":{"type":"string","title":"경로 (.pscene 한 파일, .pworld 셀 폴더)"},
+          "properties":{"path":{"type":"string","title":"경로 (.prism 프로젝트, .pscene 씬만, .pworld 셀 폴더)"},
                         "scene":{"type":"string","title":"씬 이름(없으면 지금 씬)"}}})J",
       save_cmd);
-  def("file.save.as", "지금 씬을 새 경로로 저장한다. 그다음부터 저장은 그 경로로 간다",
+  def("file.save.as", "새 경로로 저장한다(.prism 프로젝트, .pscene, .pworld). 그다음부터 저장은 그 경로로 간다",
       R"J({"type":"object","title":"다른 이름으로 저장","x-history":false,"x-group":"file","additionalProperties":false,
           "required":["path"],
-          "properties":{"path":{"type":"string","minLength":1,"title":"경로 (.pscene 한 파일, .pworld 셀 폴더)"},
+          "properties":{"path":{"type":"string","minLength":1,"title":"경로 (.prism 프로젝트, .pscene 씬만, .pworld 셀 폴더)"},
                         "scene":{"type":"string","title":"씬 이름(없으면 지금 씬)"}}})J",
       save_cmd);
 
-  def("file.open", "씬 파일(.pscene)이나 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다",
+  def("file.open", "프로젝트(.prism, 안의 씬 모두)나 씬 파일(.pscene), 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다",
       R"J({"type":"object","title":"열기","x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{"path":{"type":"string","minLength":1,"title":"경로"},
                         "upgrade":{"type":"boolean","default":true,"title":"예전 형식이면 새 형식으로 다시 쓰기(백업 남김)"}}})J",
@@ -442,6 +484,12 @@ void Editor::Impl::register_file_commands() {
             r.set("already_open", true);
             return ok(std::move(r));
           }
+        if (is_project_path(path)) {
+          Json r;
+          if (const std::string why = open_project(path, &r); !why.empty()) return err(why);
+          E.set_label("열기: " + fs::path(path).filename().string());
+          return ok(std::move(r));
+        }
         use_assets_near(path);
         Json scene;
         int from = 0;
@@ -614,6 +662,23 @@ void Editor::Impl::register_file_commands() {
           SceneFile& f = files[name];
           f.path = s.str("path");
           f.saved = false;
+          // 프로젝트에서 연 씬이면 풀어 둔 에셋을 다시 잇는다
+          if (const std::string id = s.str("project"); id.size() == 32 && id.find_first_not_of("0123456789abcdef") == std::string::npos) {
+            Project p;
+            p.id = id;
+            p.dir = (fs::path(projects_dir()) / id).string();
+            std::error_code e2;
+            if (fs::is_directory(p.dir, e2)) {
+              mesh_store().add_folder((fs::path(p.dir) / "assets").string());
+              if (!projects.count(f.path) && fs::exists(fs::path(p.ui_dir()) / "screens.json", e2)) {
+                Json ui = Json::object();
+                ui.set("path", p.ui_dir());
+                ui.set("load", true);
+                plugin_call("ui.root.set", ui);
+              }
+              projects.try_emplace(f.path, std::move(p));
+            }
+          }
           opened.push(name);
           if (first.empty()) first = name;
         }

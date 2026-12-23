@@ -1,6 +1,10 @@
 import {describe, expect, it} from 'vitest';
 import {changedTopics, Topics, type ChangeStamp} from '../src/app/topics.js';
-import {isInside, resolveAppUrl, sceneWriteTargets} from '../src/main/paths.js';
+import {mkdtempSync, readdirSync, readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import * as path from 'node:path';
+import {replaceFile} from '../src/main/atomic-json.js';
+import {isInside, openableArgs, resolveAppUrl, sceneWriteTargets} from '../src/main/paths.js';
 import {collectSaved, makeEngine, openFileSet, save, saveAs, type EngineFs} from '../src/app/engine.js';
 import {browserPlatform, LAYOUT_KEY, type Platform} from '../src/app/platform.js';
 import {Documents} from '../src/app/documents.js';
@@ -40,8 +44,24 @@ describe('main 경로 규칙', () => {
     expect(sceneWriteTargets(scene, '../x')).toBeNull();
     expect(sceneWriteTargets(scene, 'city.assets/../../etc')).toBeNull();
     expect(sceneWriteTargets(scene, 'evil.assets/a')).toBeNull();
+    expect(sceneWriteTargets('/w/city.prism', 'city.prism')).toBe('/w/city.prism');
+    expect(sceneWriteTargets('/w/city.prism', 'city.assets/a.pmesh')).toBeNull();  // 프로젝트는 파일 하나뿐
     expect(isInside('/a/b', '/a/b/c')).toBe(true);
     expect(isInside('/a/b', '/a/bc')).toBe(false);
+  });
+  it('운영체제가 넘긴 인자에서 여는 파일만 고른다', () => {
+    expect(openableArgs(['app', '--flag=x.prism', 'a.prism', '/b/c.PSCENE', 'd.txt', 'file:///e%20f.prism', 'file://bad host/x.prism'], '/w'))
+      .toEqual(['/w/a.prism', '/b/c.PSCENE', '/e f.prism']);
+  });
+  it('쓰다가 실패하면 있던 파일이 그대로 남는다', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'prism-replace-'));
+    const file = path.join(dir, 'a.prism');
+    await replaceFile(file, new Uint8Array([1, 2]));
+    await replaceFile(file, new Uint8Array([3]));
+    expect([...readFileSync(file)]).toEqual([3]);
+    await expect(replaceFile(file, {from: path.join(dir, '없음')})).rejects.toThrow();
+    expect([...readFileSync(file)]).toEqual([3]);
+    expect(readdirSync(dir)).toEqual(['a.prism']);  // 임시 파일이 남지 않는다
   });
   it('prism://app/ 주소를 페이지·엔진 폴더 안 파일로만 바꾼다', () => {
     expect(resolveAppUrl('prism://app/', '/p', '/e')).toBe('/p/index.html');
@@ -68,6 +88,7 @@ function fakeFs(): EngineFs & {files: Map<string, Uint8Array>} {
     },
     isDir: (p) => dirs.has(p),
     exists: (p) => dirs.has(p) || files.has(p),
+    stamp: (p) => `${files.get(p)!.length}:${[...files.keys()].indexOf(p)}`,
   };
 }
 
@@ -97,11 +118,40 @@ describe('열기·저장 (엔진 FS 거울)', () => {
     expect(fs.files.get(doc.enginePath.replace('city.pscene', 'city.assets/a.pmesh'))).toBeDefined();
     const saved = save(engine, doc).map((f) => f.rel).sort();
     expect(saved).toEqual(['city.assets/a.pmesh', 'city.assets/m.pmesh', 'city.pscene']);
-    const as = saveAs(engine, 'C:\\maps\\new');
+    const as = saveAs(engine, 'C:\\maps\\new.pscene');
     expect(as.doc.name).toBe('new.pscene');
     expect(as.files.map((f) => f.rel).sort()).toEqual(['new.assets/m.pmesh', 'new.pscene']);
     expect(collectSaved(engine, as.doc.enginePath)).toHaveLength(2);
     expect(() => openFileSet(engine, {path: 'x', name: 'x.pscene', files: [{rel: '../x', bytes: enc('')}]})).toThrow();
+  });
+  it('프로젝트는 파일 하나로 오가고, 든 씬 모두가 그 문서다. 화면 스크립트는 막아 둔다', async () => {
+    const fs = fakeFs();
+    let scenes: {name: string; path: string}[] = [], active = '씬 1', saves = 0;
+    const calls: string[] = [];
+    const engine = makeEngine({list: () => [], call(name, args) {
+      calls.push(name);
+      const p = (args as {path?: string}).path;
+      if (name === 'file.open') {scenes = [{name: '가', path: p!}, {name: '나', path: p!}]; active = '가';}
+      if (name === 'file.save') fs.writeFile(p!, new Uint8Array(10 + ++saves));
+      if (name === 'scene.tree') return {ok: true, result: {scene: active}};
+      if (name === 'file.status') return {ok: true, result: {scenes}};
+      if (name === 'ui.get') return {ok: true, result: {screens: [{name: 'hud'}]}};
+      return {ok: true, result: {}};
+    }}, fs, () => '');
+    const wrote: [string, string[]][] = [];
+    const set = {path: '/w/a.prism', name: 'a.prism', files: [{rel: 'a.prism', bytes: enc('PK')}]};
+    const platform = {kind: 'electron', pickOpen: async () => set,
+      writeFiles: async (t: string, f: {rel: string}[]) => {wrote.push([t, f.map((x) => x.rel)]);}} as unknown as Platform;
+    const docs = new Documents(engine, platform, () => {});
+    expect(await docs.open()).toBe(true);
+    expect(calls).not.toContain('ui.root.set');  // 2D 화면은 엔진이 파일에서 연다
+    expect(engine.scriptsBlocked).toBe(true);
+    active = '나';
+    expect(docs.title(false)).toContain('a.prism');
+    active = '새 씬';                              // 파일이 없는 새 씬도 연 프로젝트에 들어간다
+    expect(await docs.save()).toBe(true);
+    expect(await docs.syncSaved()).toBeNull();
+    expect(wrote).toEqual([['/w/a.prism', ['a.prism']]]);
   });
   it('실패한 명령은 CommandError로 던진다', () => {
     const engine = makeEngine({list: () => [], call: () => ({ok: false, error: '안 됨'})}, fakeFs(), () => '');

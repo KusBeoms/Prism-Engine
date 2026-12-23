@@ -1,13 +1,13 @@
 // Electron main: 창, 운영체제 메뉴, 파일 읽기·쓰기, 배치 저장, 페이지·엔진 파일 내주기(prism://app/).
 // 페이지는 contextIsolation·sandbox를 켜고 nodeIntegration을 끈 채로 띄운다. 파일은 사용자가 대화 상자에서 고른
-// 씬 파일과 그 옆 <이름>.assets/ 폴더만 다룬다.
+// (또는 운영체제에서 두 번 누른) 프로젝트 파일 .prism, 씬 파일과 그 옆 <이름>.assets/ 폴더만 다룬다.
 import {app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, type MenuItemConstructorOptions} from 'electron';
-import {promises as fsp, existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync} from 'node:fs';
+import {constants, promises as fsp, existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync} from 'node:fs';
 import * as path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {connect} from 'node:net';
-import {saveJson} from './atomic-json.js';
-import {isInside, resolveAppUrl, sceneWriteTargets} from './paths.js';
+import {replaceFile, saveJson} from './atomic-json.js';
+import {isInside, openableArgs, resolveAppUrl, sceneWriteTargets} from './paths.js';
 import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
 import {macMenuTemplate} from './mac-menu.js';
 import type {MenuSpec} from '../app/platform.js';
@@ -69,6 +69,28 @@ app.on('will-quit', () => host?.stop());
 /** 이번 실행에서 사용자가 대화 상자로 고른 씬 파일들. 여기 있는 곳에만 쓴다. */
 const chosen = new Set<string>();
 
+/** 운영체제에서 두 번 누른 파일들. 페이지가 준비되면 하나씩 가져간다 */
+const opened: string[] = [];
+let mainWindow: BrowserWindow | null = null;
+function openFromSystem(files: string[]) {
+  opened.push(...files);
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+  if (files.length) mainWindow.webContents.send('file:opened');
+}
+// 맥은 이 사건으로(켜기 전에도 온다), 윈도우·리눅스는 실행 인자로 온다. 이미 켜져 있으면 켜진 창에 넘기고 끝난다
+app.on('open-file', (e, file) => {
+  e.preventDefault();
+  openFromSystem(openableArgs(['', file], '/'));
+});
+opened.push(...openableArgs(process.argv.slice(app.isPackaged ? 0 : 1), process.cwd()));
+const firstInstance = app.requestSingleInstanceLock({files: opened});
+app.on('second-instance', (_e, argv, cwd, data) => {
+  const files = (data as {files?: unknown} | null)?.files;
+  openFromSystem(Array.isArray(files) ? openableArgs(['', ...files.map(String)], cwd) : openableArgs(argv, cwd));
+});
+
 function send(win: BrowserWindow | null, action: string) {
   win?.webContents.send('menu', action);
 }
@@ -78,7 +100,7 @@ function switchEngine(kind: 'wasm' | 'native') {
   if (kind === wantedEngine()) return;
   mkdirSync(path.dirname(engineFile()), {recursive: true});
   writeFileSync(engineFile(), JSON.stringify({engine: kind}));
-  app.relaunch();
+  app.relaunch({args: process.argv.slice(1).filter((a) => !/\.(prism|pscene)$/i.test(a))});
   app.exit(0);
 }
 
@@ -90,6 +112,7 @@ function buildMenu(win: BrowserWindow) {
     {label: '파일', submenu: [
       item('새 씬', 'file.new', 'CmdOrCtrl+N'), item('열기…', 'file.open', 'CmdOrCtrl+O'), {type: 'separator'},
       item('저장', 'file.save', 'CmdOrCtrl+S'), item('다른 이름으로 저장…', 'file.saveAs', 'CmdOrCtrl+Shift+S'),
+      item('이 씬만 저장 (.pscene)…', 'file.saveScene'),
       {type: 'separator'}, item('모델 가져오기…', 'file.import'), item('모델 내보내기…', 'file.export'),
       {type: 'separator'}, process.platform === 'darwin' ? {role: 'close'} : {role: 'quit', label: '끝내기'},
     ]},
@@ -108,9 +131,17 @@ function buildMenu(win: BrowserWindow) {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+let openSeq = 0;
 async function readSceneSet(scenePath: string) {
   const dir = path.dirname(scenePath);
   const name = path.basename(scenePath);
+  if (/\.prism$/i.test(name) && host?.alive) {
+    // 네이티브 엔진: 큰 파일을 페이지로 읽지 않고 엔진 파일 자리에 바로 둔다
+    const placed = path.join(host.root, 'work', `open-${++openSeq}`, name);
+    await fsp.mkdir(path.dirname(placed), {recursive: true});
+    await fsp.copyFile(scenePath, placed, constants.COPYFILE_FICLONE);
+    return {path: scenePath, name, files: [], placed};
+  }
   const files = [{rel: name, bytes: new Uint8Array(await fsp.readFile(scenePath))}];
   const assets = path.join(dir, `${name.replace(/\.pscene$/, '')}.assets`);
   const walk = async (abs: string, rel: string) => {
@@ -120,7 +151,7 @@ async function readSceneSet(scenePath: string) {
       else if (e.isFile()) files.push({rel: r, bytes: new Uint8Array(await fsp.readFile(a))});
     }
   };
-  if (existsSync(assets)) await walk(assets, path.basename(assets));
+  if (!/\.prism$/i.test(name) && existsSync(assets)) await walk(assets, path.basename(assets));
   return {path: scenePath, name, files};
 }
 
@@ -130,9 +161,17 @@ function registerIpc(win: BrowserWindow) {
   });
   ipcMain.handle('layout:save', (_e, layout: unknown) => saveJson(layoutFile(), layout));
   ipcMain.handle('file:pick-open', async () => {
-    const r = await dialog.showOpenDialog(win, {properties: ['openFile'], filters: [{name: 'Prism 씬', extensions: ['pscene']}]});
+    const r = await dialog.showOpenDialog(win, {properties: ['openFile'], filters: [{name: 'Prism 프로젝트·씬', extensions: ['prism', 'pscene']}]});
     if (r.canceled || !r.filePaths[0]) return null;
     const p = path.resolve(r.filePaths[0]);
+    chosen.add(p);
+    return readSceneSet(p);
+  });
+  ipcMain.handle('file:take-opened', async () => {
+    const p = opened.shift();
+    if (!p) return null;
+    const st = await fsp.stat(p).catch(() => null);
+    if (!st?.isFile()) throw new Error(`파일을 열 수 없음: ${p}`);
     chosen.add(p);
     return readSceneSet(p);
   });
@@ -155,22 +194,24 @@ function registerIpc(win: BrowserWindow) {
     return p;
   });
   ipcMain.handle('file:pick-save', async (_e, suggested: string) => {
-    const r = await dialog.showSaveDialog(win, {defaultPath: path.basename(String(suggested || 'scene.pscene')),
-      filters: [{name: 'Prism 씬', extensions: ['pscene']}]});
+    const name = path.basename(String(suggested || 'scene.prism'));
+    const kinds = [{name: 'Prism 프로젝트 (모두 담은 파일 하나)', extensions: ['prism']}, {name: 'Prism 씬', extensions: ['pscene']}];
+    const r = await dialog.showSaveDialog(win, {defaultPath: name, filters: name.endsWith('.pscene') ? kinds.reverse() : kinds});
     if (r.canceled || !r.filePath) return null;
     let p = path.resolve(r.filePath);
-    if (!p.endsWith('.pscene')) p += '.pscene';
+    if (!/\.(prism|pscene)$/i.test(p)) p += name.endsWith('.pscene') ? '.pscene' : '.prism';
     chosen.add(p);
     return p;
   });
-  ipcMain.handle('file:write', async (_e, target: string, files: {rel: string; bytes: Uint8Array}[]) => {
+  ipcMain.handle('file:write', async (_e, target: string, files: {rel: string; bytes?: Uint8Array; from?: string}[]) => {
     const scene = path.resolve(String(target));
     if (!chosen.has(scene)) throw new Error('대화 상자로 고른 파일에만 쓸 수 있음');
-    for (const f of files) {
+    // 고른 파일을 맨 나중에: 에셋을 쓰다 실패하면 옛 씬 파일이 그대로 남는다
+    for (const f of [...files].reverse()) {
       const out = sceneWriteTargets(scene, String(f.rel));
       if (!out || !isInside(path.dirname(scene), out)) throw new Error(`씬 파일과 에셋 폴더 밖에는 쓰지 않음: ${f.rel}`);
-      await fsp.mkdir(path.dirname(out), {recursive: true});
-      await fsp.writeFile(out, Buffer.from(f.bytes));
+      if (f.from !== undefined && !host) throw new Error('네이티브 엔진이 켜져 있지 않음');
+      await replaceFile(out, f.from !== undefined ? {from: host!.resolve(String(f.from))} : new Uint8Array(f.bytes ?? []));
     }
   });
   // MCP 서버가 떠 있는지만 본다(127.0.0.1 포트에 TCP로 붙어 보고 바로 끊음)
@@ -221,6 +262,7 @@ function registerIpc(win: BrowserWindow) {
         case 'fs.readFile': value = new Uint8Array(readFileSync(p())); break;
         case 'fs.readdir': value = readdirSync(p()); break;
         case 'fs.isDir': value = statSync(p()).isDirectory(); break;
+        case 'fs.stamp': {const s = statSync(p()); value = `${s.size}:${s.mtimeMs}`; break;}
         case 'fs.exists': value = existsSync(p()); break;
         default: throw new Error(`모르는 일: ${op}`);
       }
@@ -285,13 +327,15 @@ async function createWindow() {
   // 페이지 밖으로 나가는 이동과 새 창은 막는다
   win.webContents.on('will-navigate', (e, url) => {if (!url.startsWith('prism://app/')) e.preventDefault();});
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+  mainWindow = win;
   buildMenu(win);
   registerIpc(win);
   if (app.isPackaged) startUpdates(win);
   await win.loadURL('prism://app/index.html');
 }
 
-app.whenReady().then(() => {
+if (!firstInstance) app.quit();
+else app.whenReady().then(() => {
   if (!app.isPackaged) app.dock?.setIcon(appIcon);  // 소스에서 켜면 Electron 아이콘이라 바꿔 둔다
   return createWindow();
 });

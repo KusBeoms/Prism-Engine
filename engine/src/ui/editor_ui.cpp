@@ -624,7 +624,7 @@ void EditorUi::drop_file(const std::string& path, const std::optional<DVec3>& po
   for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
   Json a = Json::object();
   a.set("path", path);
-  if (ext == ".pscene" || ext == ".pworld") {
+  if (ext == ".prism" || ext == ".pscene" || ext == ".pworld") {
     run("file.open", a);
     return;
   }

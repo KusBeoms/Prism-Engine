@@ -129,7 +129,31 @@ struct Editor::Impl {
     uint64_t saved_hash = 0;     // 저장·연 때의 내용
     bool saved = false;          // saved_hash가 뜻이 있는가
     std::map<std::string, uint64_t> cells;  // 셀 폴더 저장: 셀 이름 → 마지막으로 쓴 내용
+    uint64_t saved_extra = 0;    // 프로젝트: 저장할 때의 재질·화면 (project_extra)
   };
+  // 프로젝트 파일 .prism (project_file.cpp)
+  struct Project {
+    std::string id;       // project.json의 id. 푼 자리의 이름
+    std::string dir;      // <작업 폴더>/projects/<id>: assets/, ui/
+    int64_t stamp = 0;    // 마지막으로 읽거나 쓴 파일의 시각 (그대로면 에셋을 압축된 채 옮긴다)
+    uint64_t ui_hash = 0;
+    std::string ui_dir() const { return dir + "/ui"; }
+  };
+  struct FileHash {
+    uint64_t size = 0;
+    int64_t stamp = 0;
+    std::string hash;
+  };
+  std::map<std::string, Project> projects;        // 파일 경로 → 연 프로젝트
+  std::map<std::string, FileHash> file_hashes;    // 에셋 파일 → 내용 해시
+  std::string projects_dir() const;
+  void prune_projects();
+  uint64_t project_extra(const std::string& name);
+  bool project_changed(const std::string& name);
+  std::string save_project(const std::string& scene, const std::string& path, Json* result);  // 실패하면 까닭
+  std::string open_project(const std::string& path, Json* result);
+  // 다른 플러그인의 명령 (기록 없이). 없거나 실패하면 null
+  Json plugin_call(const std::string& name, const Json& args = Json::object());
   std::map<std::string, SceneFile, std::less<>> files;
   std::string data_dir;
   double last_autosave = -1;
@@ -138,6 +162,7 @@ struct Editor::Impl {
   struct HashCache {
     uint64_t key = ~0ull;
     uint64_t hash = 0;
+    uint64_t extra_key = 0, extra = 0;
   };
   std::map<std::string, HashCache, std::less<>> hash_cache;
   uint64_t scene_hash(const std::string& name);

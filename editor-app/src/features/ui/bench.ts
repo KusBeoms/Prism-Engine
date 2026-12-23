@@ -20,6 +20,7 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
   let editing = false;  // 코드 칸에 아직 넣지 않은 글이 있다
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   let loadedHash = '';
+  let loadedBlocked = false;
 
   const engine = () => ctx.engine();
   const call = (name: string, args: unknown) => {
@@ -56,10 +57,14 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
   pickBtn.setAttribute('aria-pressed', 'true');
   const picking = () => pickBtn.getAttribute('aria-pressed') === 'true';
   const backdrop = h('img', {class: 'pr-ui-backdrop', alt: ''});
+  // 연 파일에 든 스크립트는 사람이 켜야 돈다
+  const trustBtn = h('button', {class: 'pr-btn', textContent: '스크립트 켜기'});
+  const trustBar = h('div', {class: 'pr-ui-trust', hidden: true},
+    h('span', {textContent: '연 파일에 든 화면이라 스크립트를 막아 두었다. 스크립트는 엔진 명령을 부를 수 있으니 믿는 파일만 켜세요.'}), trustBtn);
   const stageInner = h('div', {class: 'pr-ui-stage-inner'}, backdrop, frame.iframe);
   const stage = h('div', {class: 'pr-ui-stage'}, stageInner);
   const center = h('div', {class: 'pr-ui-center'},
-    h('div', {class: 'pr-ui-toolbar'}, sizeSel, pickBtn, bgBtn, visBtn, shotBtn), stage);
+    h('div', {class: 'pr-ui-toolbar'}, sizeSel, pickBtn, bgBtn, visBtn, shotBtn), trustBar, stage);
 
   const selSel = h('select', {class: 'pr-select', title: '고칠 규칙 (CSS 선택자)'});
   const cssFileSel = h('select', {class: 'pr-select', title: '규칙을 쓸 CSS 파일'});
@@ -99,14 +104,23 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
       frame.iframe.removeAttribute('src');
       return;
     }
-    const {html, problems} = composeDocument(s.files, s.entry, RUNTIME);
+    const blocked = engine()?.scriptsBlocked ?? false;
+    loadedBlocked = blocked;
+    trustBar.hidden = !blocked;
+    const {html, problems} = composeDocument(s.files, s.entry, RUNTIME, !blocked);
     loadedHash = JSON.stringify(s.files);
     setStatus(problems.length ? problems.join(' · ') : `${s.name}: 미리보기 새로 그림`, problems.length > 0);
     const st = engine()?.tryCall('ui.state.get');
     if (st?.ok) frame.setState((st.result as {values?: Record<string, unknown>}).values ?? {});
     void frame.load(html).then(() => frame.setPicking(picking()));
   };
+  trustBtn.onclick = () => {
+    const e = engine();
+    if (e) e.scriptsBlocked = false;
+    reload();
+  };
   frame.onCall = (name, args) => {
+    if (loadedBlocked) throw new Error('스크립트를 막아 둔 화면');
     const r = engine()?.tryCall(name, args);
     if (!r) throw new Error('엔진이 아직 없음');
     if (!r.ok) throw new Error(r.error);
@@ -319,7 +333,7 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
       const text = s.files[file] ?? '';
       if (code.value !== text) code.value = text;
     }
-    if (s && JSON.stringify(s.files) !== loadedHash) reload();
+    if (s && (JSON.stringify(s.files) !== loadedHash || loadedBlocked !== e.scriptsBlocked)) reload();
     else if (!s) reload();
     drawStyle();
   };

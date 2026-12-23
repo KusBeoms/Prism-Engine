@@ -1401,7 +1401,7 @@ MCP 도구 `file_import`
 
 MCP 도구 `file_open`
 
-씬 파일(.pscene)이나 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다
+프로젝트(.prism, 안의 씬 모두)나 씬 파일(.pscene), 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -1428,22 +1428,22 @@ MCP 도구 `file_recover_discard` · 되돌릴 수 없음: 저장하지 않은 �
 
 MCP 도구 `file_save` · 기록 안 남김
 
-지금 씬을 파일로 저장한다. path가 없으면 지난번 경로. .pworld나 폴더 경로면 셀마다 나눠 바뀐 셀만 쓴다
+파일로 저장한다. path가 없으면 지난번 경로. .prism이면 열린 씬 모두와 쓰는 메시·재질·그림·소리·2D 화면을 파일 하나에 담는다(담지 못한 것은 missing). .pscene은 지금 씬만, .pworld나 폴더 경로면 셀마다 나눠 바뀐 셀만 쓴다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
-| `path` | string |  | 경로 (.pscene 한 파일, .pworld 셀 폴더) |
+| `path` | string |  | 경로 (.prism 프로젝트, .pscene 씬만, .pworld 셀 폴더) |
 | `scene` | string |  | 씬 이름(없으면 지금 씬) |
 
 ### `file.save.as` — 다른 이름으로 저장
 
 MCP 도구 `file_save_as` · 기록 안 남김
 
-지금 씬을 새 경로로 저장한다. 그다음부터 저장은 그 경로로 간다
+새 경로로 저장한다(.prism 프로젝트, .pscene, .pworld). 그다음부터 저장은 그 경로로 간다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
-| `path` | string | 예 | 경로 (.pscene 한 파일, .pworld 셀 폴더) |
+| `path` | string | 예 | 경로 (.prism 프로젝트, .pscene 씬만, .pworld 셀 폴더) |
 | `scene` | string |  | 씬 이름(없으면 지금 씬) |
 
 ### `file.status` — 파일 상태
