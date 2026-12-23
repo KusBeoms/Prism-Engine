@@ -2885,6 +2885,7 @@ MCP 도구 `render_settings`
 | `milky_way` | number |  | 은하수 세기, 0~2 |
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
 | `night_key` | number |  | 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다), 0.05~1 |
+| `particle_collision` | boolean |  | 입자가 건물·지형에 부딪히기 |
 | `path` | `"classic"` \\| `"pbr"` |  | 그리기 경로 (예전 모습, PBR) |
 | `path_bounces` | integer |  | 경로 추적 튕김 수, 1~8 |
 | `path_denoise` | boolean |  | 경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다) |

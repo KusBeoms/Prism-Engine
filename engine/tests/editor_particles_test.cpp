@@ -211,3 +211,10 @@ TEST_CASE("particles.* 명령: 방출기 만들기, 미리 설정, 정보, 한�
   CHECK(near(loaded[0].params.speed, 6));
   fs::remove_all(dir);
 }
+
+TEST_CASE("입자: 장면에 부딪히기는 설정으로 끄고 품질 낮음에서 저절로 꺼진다") {
+  gfx::RenderSettings s;
+  CHECK(s.particle_collision);
+  CHECK(gfx::effective(s, gfx::quality_profile("high")).particle_collision);
+  CHECK(!gfx::effective(s, gfx::quality_profile("low")).particle_collision);
+}

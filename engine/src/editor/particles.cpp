@@ -54,7 +54,7 @@ const char* particle_emitter_schema() {
       "drag":{"type":"number","minimum":0,"maximum":100,"default":0.4,"title":"공기 저항(1/s)"},
       "wind":{"type":"number","minimum":0,"maximum":1,"default":0.8,"title":"바람 따르기"},
       "spin":{"type":"number","minimum":0,"maximum":3600,"default":20,"title":"돌기(도/s)"},
-      "collide":{"type":"boolean","default":false,"title":"땅(y=0)에 부딪히기"},
+      "collide":{"type":"boolean","default":false,"title":"장면에 부딪히기","description":"건물·지형·메시에 튄다. 품질 낮음이나 그리기 설정 particle_collision을 끄면 월드 y=0 땅만"},
       "bounce":{"type":"number","minimum":0,"maximum":1,"default":0.3,"title":"튀는 비율"},
       "blend":{"type":"string","enum":["alpha","add"],"default":"alpha","title":"섞기 (알파, 더하기)","description":"알파는 연기·먼지, 더하기는 불·불꽃"},
       "lit":{"type":"boolean","default":true,"title":"해·하늘빛 받기"},

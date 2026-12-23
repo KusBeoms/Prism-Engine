@@ -13,6 +13,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.fog_steps_max = 0;
     q.precip_max = 3000;
     q.bolt_detail = 4;
+    q.particle_collision = false;
     q.water_rings = 64;
     q.ssr_steps_max = 0;
     q.planar = false;
@@ -64,6 +65,7 @@ RenderSettings effective(const RenderSettings& look, const QualityProfile& quali
   if (s.fog_steps <= 0) s.fog_volumetric = false;
   s.ssr_steps = std::clamp(std::min(s.ssr_steps, quality.ssr_steps_max), 0, 64);
   if (s.ssr_steps <= 0) s.ssr = false;
+  if (!quality.particle_collision) s.particle_collision = false;
   if (quality.bolt_detail <= 0) s.lightning_bolts = false;
   if (!quality.planar) s.planar_reflections = false;
   return s;

@@ -399,12 +399,8 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   shadow_atlas_ = shadow_depth_ = {};
   shadow_uniforms_ = {};
   shadow_w_ = shadow_h_ = shadow_capacity_ = 0;
-  if (rain_map_.id) device.destroy_texture(rain_map_);
-  if (rain_depth_.id) device.destroy_texture(rain_depth_);
-  if (rain_uniforms_.id) device.destroy_buffer(rain_uniforms_);
-  rain_map_ = rain_depth_ = {};
-  rain_uniforms_ = {};
-  rain_n_ = rain_capacity_ = 0;
+  release_top_map(device, rain_);
+  release_top_map(device, part_map_);
   shadow_active_ = false;
   frame_block_ = {};
   no_shadow_ = {};
@@ -784,39 +780,44 @@ bool FrameRenderer::caster_draws(gpu::Device& device, std::span<const CasterItem
   return true;
 }
 
-bool FrameRenderer::render_rain_cover(gpu::Device& device, CityRenderer& city, const FrameInput& in,
-                                      const gfx::RenderSettings& s, const Camera& cam) {
-  const uint32_t n = in.quality.precip_max >= 9000 ? 1024 : 512;
-  if (n != rain_n_) {
-    if (rain_map_.id) device.destroy_texture(rain_map_);
-    if (rain_depth_.id) device.destroy_texture(rain_depth_);
-    rain_map_ = device.create_texture({n, n, gpu::Format::RGBA16Float});
-    rain_depth_ = device.create_texture({n, n, gpu::Format::Depth32Float});
-    rain_n_ = rain_map_.id && rain_depth_.id ? n : 0;
-    if (!rain_n_) return false;
+bool FrameRenderer::render_top_map(gpu::Device& device, CityRenderer& city, const FrameInput& in, const Camera& cam, TopMap& map,
+                                   const Vec3& fall, uint32_t n, const char* label) {
+  if (n != map.n) {
+    if (map.color.id) device.destroy_texture(map.color);
+    if (map.depth.id) device.destroy_texture(map.depth);
+    map.color = device.create_texture({n, n, gpu::Format::RGBA16Float});
+    map.depth = device.create_texture({n, n, gpu::Format::Depth32Float});
+    map.n = map.color.id && map.depth.id ? n : 0;
+    if (!map.n) return false;
   }
-  const Vec3 fall = precip_fall(s.precip_kind, ground_wind(s));
-  rain_cover_ = gfx::rain_cover({cam.eye.x, cam.eye.y, cam.eye.z}, {fall.x, fall.y, fall.z}, kRainCoverExtent, int(n));
-  const Mat4 clip = rain_cover_.clip();
+  map.at = gfx::rain_cover({cam.eye.x, cam.eye.y, cam.eye.z}, {fall.x, fall.y, fall.z}, kRainCoverExtent, int(n));
+  const Mat4 clip = map.at.clip();
   const gpu::Rect rect{0, 0, n, n};
   std::vector<CasterItem> items;
   for (const ShadowCaster& c : frame_casters(city, in, cam)) {
     if (!c.count) continue;
     const Vec4 q = clip * Vec4{c.center.x, c.center.y, c.center.z, 1.0f};
-    const float k = 1.0f + c.radius * (1 + float(std::hypot(rain_cover_.k[0], rain_cover_.k[1]))) * 2 / float(kRainCoverExtent);
+    const float k = 1.0f + c.radius * (1 + float(std::hypot(map.at.k[0], map.at.k[1]))) * 2 / float(kRainCoverExtent);
     if (std::abs(q.x) > k || std::abs(q.y) > k) continue;
     items.push_back({&c, clip * c.model, rect});
   }
   std::vector<gpu::Draw> draws;
-  if (!caster_draws(device, items, rain_uniforms_, rain_capacity_, draws)) return false;
+  if (!caster_draws(device, items, map.uniforms, map.capacity, draws)) return false;
   gpu::PassDesc pass;
-  pass.color = rain_map_;
-  pass.depth = rain_depth_;
+  pass.color = map.color;
+  pass.depth = map.depth;
   for (float& c : pass.clear) c = 0;  // 깊이 0 = 막는 것이 없음
   pass.clear_depth = 0;
-  pass.label = "prism.render/rain_cover";
+  pass.label = label;
   device.render(pass, draws);
   return true;
+}
+
+void FrameRenderer::release_top_map(gpu::Device& device, TopMap& map) {
+  if (map.color.id) device.destroy_texture(map.color);
+  if (map.depth.id) device.destroy_texture(map.depth);
+  if (map.uniforms.id) device.destroy_buffer(map.uniforms);
+  map = {};
 }
 
 double FrameRenderer::sky_luminance(const gfx::RenderSettings& s) const {
@@ -1156,16 +1157,17 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     // 비 가림: 내리거나 젖었거나 눈이 쌓였을 때 위에서 본 깊이 지도를 만든다
     block_.rain0[2] = 0;
     if (s.rain_cover && in.mode == 0 && (s.rain > 0.001 || s.surface_wetness > 0 || s.puddles > 0 || s.snow_cover > 0) &&
-        render_rain_cover(device, city, in, s, in.camera)) {
-      light.rain = rain_map_;
+        render_top_map(device, city, in, in.camera, rain_, precip_fall(s.precip_kind, ground_wind(s)),
+                       in.quality.precip_max >= 9000 ? 1024 : 512, "prism.render/rain_cover")) {
+      light.rain = rain_.color;
       info_.rain_cover = true;
-      block_.rain0[0] = float(rain_cover_.k[0]);
-      block_.rain0[1] = float(rain_cover_.k[1]);
-      block_.rain0[2] = float(1.0 / rain_cover_.extent);
-      block_.rain0[3] = float(rain_cover_.height);
-      block_.rain1[0] = float(rain_cover_.off[0]);
-      block_.rain1[1] = float(rain_cover_.off[1]);
-      block_.rain1[2] = float(rain_cover_.floor);
+      block_.rain0[0] = float(rain_.at.k[0]);
+      block_.rain0[1] = float(rain_.at.k[1]);
+      block_.rain0[2] = float(1.0 / rain_.at.extent);
+      block_.rain0[3] = float(rain_.at.height);
+      block_.rain1[0] = float(rain_.at.off[0]);
+      block_.rain1[1] = float(rain_.at.off[1]);
+      block_.rain1[2] = float(rain_.at.floor);
     }
     // 구름 그림자: 볼륨 구름과 같은 구름으로 해빛 비율 지도를 만든다. 없으면 구름 양만큼 고르게 줄인 해빛 그대로
     block_.cloud0[2] = 0;
@@ -1658,7 +1660,22 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     info_.water = water_.draw(device, hdr_, depth_, prev_scene_, env_, w, h, in.camera, cam.view_proj(aspect), in.water, wl);
   }
   // 3¼. 입자: 계산 셰이더로 움직이고 (경로 추적 중에도 시간은 흐른다) 장면 깊이로 가려 그린다
-  particles_.simulate(device, in.particles, in.dt);
+  // 부딪히는 방출기가 있으면 이번 프레임 장면(물 포함, 알파 = 거리)과 위에서 본 지도를 준다
+  ParticleScene pscene;
+  const bool collide = s.particle_collision && in.mode == 0 && !in.camera.ortho &&
+                       std::any_of(in.particles.emitters.begin(), in.particles.emitters.end(),
+                                   [](const ParticleEmitterInput& e) { return e.params.collide; });
+  if (collide) {
+    if (!path) pscene.color = hdr_;
+    pscene.view_proj = cam.view_proj(aspect);
+    pscene.eye = in.camera.eye;
+    if (render_top_map(device, city, in, in.camera, part_map_, {0, -1, 0}, in.quality.precip_max >= 9000 ? 512 : 256,
+                       "prism.fx/particle_ground")) {
+      pscene.ground_map = part_map_.color;
+      pscene.ground = &part_map_.at;
+    }
+  }
+  particles_.simulate(device, in.particles, in.dt, pscene);
   info_.particles = particles_.stats();
   if (!path && !particles_.empty()) {
     const double amb = pbr ? 0.282095 / gfx::kPiD * s.env_intensity : 0.0;
@@ -1681,7 +1698,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pf.kind = s.precip_kind;
     pf.wind = ground_wind(s);
     pf.cover_map = light.rain;
-    pf.cover = info_.rain_cover ? &rain_cover_ : nullptr;
+    pf.cover = info_.rain_cover ? &rain_.at : nullptr;
     pf.streaks = s.rain_streaks;
     pf.splashes = s.rain_splashes;
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;

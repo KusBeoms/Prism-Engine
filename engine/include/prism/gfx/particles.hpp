@@ -43,7 +43,7 @@ struct ParticleParams {
   double drag = 0.3;                      // 공기 저항 (1/s, 바람 속도로 끌려간다)
   double wind = 0.5;                      // 바람을 따르는 정도 0..1
   double spin = 0;                        // 돌기 (도/s, 방향은 입자마다 무작위)
-  bool collide = false;                   // 땅(월드 y = 0)에 부딪히면 튄다
+  bool collide = false;                   // 장면(건물·지형·메시, 없으면 월드 y = 0)에 부딪히면 튄다
   double bounce = 0.3;                    // 튀는 비율 0..1
   ParticleBlend blend = ParticleBlend::Alpha;
   bool lit = true;                        // 해와 하늘빛을 받는다 (거짓이면 색 그대로)
@@ -80,8 +80,13 @@ struct ParticleSimBlock {
   float wind2[4];    // x 시각 (초), y 땅 높이 (닻 기준), z 부딪힘(1), w 0
   float anchor[4];   // xyz 닻 (월드, 바람 잡음 자리에), w 0
   uint32_t spawn[4]; // x 이어 낼 자리(cursor), y 낼 수, z 풀 크기, w 씨앗
+  // 장면에 부딪히기 (그리기 쪽이 채운다. 0이면 월드 y = 0 땅만)
+  float view_proj[16];  // 카메라 상대 (투영 × 보기)
+  float eye[4];      // xyz 닻 - 눈, w 화면 거리(장면 알파)를 쓴다 (1)
+  float ground[4];   // xy 위에서 본 지도의 칸 맞춤 밀기 (m), z 1/지도 한 변 (0이면 지도 없음), w 깊이 0의 높이 (눈 기준)
+  float ground2[4];  // x 깊이 1까지의 높이 (m), yzw 0
 };
-static_assert(sizeof(ParticleSimBlock) == 192);
+static_assert(sizeof(ParticleSimBlock) == 304);
 
 // 시뮬레이션 블록 만들기 (월드 → 닻 기준). node는 방출기 노드의 월드 변형 (열 우선 3×3 + 자리)
 struct EmitterFrame {
