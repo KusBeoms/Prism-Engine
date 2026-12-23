@@ -284,6 +284,7 @@ public:
     double lightning = 0;            // 번개 밝기 (5단계)
     uint32_t bolt_segments = 0;      // 그린 번개 줄기 토막 수
     bool night_sky = false;          // 밤하늘 패스를 그렸는가 (8단계)
+    uint32_t stars_drawn = 0, planets_drawn = 0;  // 그린 별·행성 수
     double star_limit = 0;           // 보이는 가장 흐린 별 등급 (별을 안 그리면 0)
     double rainbow = 0;              // 무지개 세기
     // 반사 (자연현상 4R)

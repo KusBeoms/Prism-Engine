@@ -1,6 +1,5 @@
 // 밤하늘·무지개·오로라 (자연현상 8단계): 하늘 패스 바로 뒤에 하늘 위에 더한다 (더하기 섞기, 장면은 그 뒤에 덮는다).
-//   별: 적도 좌표로 돌린 방향을 정육면체 칸으로 나눠 칸마다 별 하나(밝은 겹·흐린 겹). 등급이 한계 등급(빛 공해·달·박명)보다
-//       밝은 것만 그리고, 화소 하나 크기의 점으로 퍼뜨린다. 지평선 가까이는 반짝이고 흐려진다
+//   별·행성은 뒤이어 점으로 그린다 (shaders/stars.wgsl)
 //   은하수: 은하 적도 둘레 띠, 은하 중심 쪽이 밝고 먼지 줄무늬가 있다
 //   달: 진짜 자리에 위상(해 쪽이 밝은 반구)과 지구 반사광, 바다(어두운 무늬)
 //   무지개: 해 반대쪽 40.6~42.4도(1차, 바깥이 빨강), 50.4~53.5도(2차, 거꾸로·옅게)
@@ -44,20 +43,6 @@ fn view_dir(ndc: vec2<f32>) -> vec3<f32> {
   return normalize(b.xyz / b.w - a.xyz / a.w);
 }
 
-fn hash3(p: vec3<u32>) -> vec4<f32> {
-  var x = p.x * 1664525u + p.y * 1013904223u + p.z * 2654435761u;
-  var o: vec4<f32>;
-  for (var i = 0; i < 4; i = i + 1) {
-    x ^= x >> 16u;
-    x *= 0x7feb352du;
-    x ^= x >> 15u;
-    x *= 0x846ca68bu;
-    x ^= x >> 16u;
-    o[i] = f32(x) / 4294967296.0;
-  }
-  return o;
-}
-
 fn vhash(c: vec3<f32>) -> f32 {
   let q = fract(c * 0.1031);
   let r = q + dot(q, q.yzx + 33.33);
@@ -87,43 +72,6 @@ fn fbm3(p0: vec3<f32>) -> f32 {
   return s;
 }
 
-// 별 색 (온도): 0 푸른 흰색 .. 1 주황
-fn star_tint(t: f32) -> vec3<f32> {
-  return mix(vec3<f32>(0.75, 0.85, 1.0), vec3<f32>(1.0, 0.72, 0.45), t * t);
-}
-
-// 정육면체 칸 하나의 별: 방향 e(적도 좌표), 한 면 칸 수 res, 별이 있을 몫, 등급 범위
-fn star_layer(e: vec3<f32>, res: f32, density: f32, mag0: f32, mag1: f32, px: f32, seed: u32) -> vec3<f32> {
-  let a = abs(e);
-  var face: u32;
-  var uv: vec2<f32>;
-  if (a.x >= a.y && a.x >= a.z) {
-    face = select(1u, 0u, e.x > 0.0);
-    uv = e.yz / a.x;
-  } else if (a.y >= a.z) {
-    face = select(3u, 2u, e.y > 0.0);
-    uv = e.xz / a.y;
-  } else {
-    face = select(5u, 4u, e.z > 0.0);
-    uv = e.xy / a.z;
-  }
-  let g = (uv * 0.5 + 0.5) * res;
-  let cell = floor(g);
-  let h = hash3(vec3<u32>(u32(cell.x), u32(cell.y), face * 7919u + seed));
-  if (h.x > density) { return vec3<f32>(0.0); }
-  // 등급: 하늘 전체 별 수는 등급마다 약 3배 (N(<m) ∝ 10^(0.48 m)), 그 분포를 되돌려 고른다
-  let c0 = pow(10.0, 0.48 * mag0);
-  let c1 = pow(10.0, 0.48 * mag1);
-  let mag = log2(mix(c0, c1, h.y)) / (0.48 * 3.321928);
-  if (mag > n.stars.y) { return vec3<f32>(0.0); }
-  let center = cell + vec2<f32>(0.15, 0.15) + vec2<f32>(h.z, h.w) * 0.7;
-  // 칸 한 개의 각도 ≈ 2/res (라디안, 정육면체 면 가운데). 화소 크기로 퍼뜨린다
-  let d = length(g - center) * (2.0 / res) / max(px, 1e-5);
-  let flux = pow(10.0, -0.4 * mag) * smoothstep(n.stars.y, n.stars.y - 0.6, mag);
-  let spot = exp(-d * d * 1.6);
-  return star_tint(fract(h.y * 7.3 + h.z * 3.1)) * flux * spot;
-}
-
 // 무지개 색: t 0 보라 .. 1 빨강
 fn spectrum(t: f32) -> vec3<f32> {
   let r = smoothstep(0.45, 0.8, t) * (1.0 - smoothstep(0.95, 1.0, t)) + smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.05, 0.2, t)) * 0.5;
@@ -136,18 +84,12 @@ fn spectrum(t: f32) -> vec3<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let uv = (in.position.xy - n.rect.xy) / n.rect.zw;
   let d = view_dir(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
-  let px = max(length(fwidth(d)), 1e-5);
   var col = vec3<f32>(0.0);
   let above = smoothstep(-0.01, 0.03, d.y);
-  // ── 별·은하수 ──
+  // ── 은하수 ──
   if (n.stars.x > 0.0) {
     let e = normalize(vec3<f32>(dot(n.rot0.xyz, d), dot(n.rot1.xyz, d), dot(n.rot2.xyz, d)));
-    // 지평선 가까이는 공기가 두꺼워 흐려지고 반짝인다
-    let air = smoothstep(0.0, 0.25, d.y);
-    // 밝은 겹 (−1.4~3.5등, 하늘 전체 약 250개)과 흐린 겹 (3.5~7등, 약 15000개)
-    var s = star_layer(e, 9.0, 0.5, -1.4, 3.5, px, 11u) + star_layer(e, 64.0, 0.6, 3.5, 7.0, px, 23u);
-    let tw = 1.0 + (0.35 - 0.25 * air) * sin(n.stars.z * (9.0 + 5.0 * vhash(floor(e * 400.0))) + dot(e, vec3<f32>(311.0, 173.0, 97.0)));
-    col = col + s * tw * (0.25 + 0.75 * air) * n.stars.x;
+    let air = smoothstep(0.0, 0.25, d.y);  // 지평선 가까이는 공기가 두꺼워 흐려진다
     // 은하수: 은하 북극 (RA 192.86°, Dec 27.13°), 은하 중심 (RA 266.40°, Dec −28.94°)
     if (n.stars.w > 0.0) {
       let gnp = vec3<f32>(-0.8676, -0.1981, 0.4560);

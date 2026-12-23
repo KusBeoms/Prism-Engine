@@ -184,7 +184,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "lightning") return lightning_.set_shader(device, shader, error);
   if (name == "precip") return precip_.set_shader(device, shader, error);
   if (name == "water") return water_.set_shader(device, shader, error);
-  if (name == "night_sky") return night_.set_shader(device, shader, error);
+  if (name == "night_sky" || name == "stars") return night_.set_shader(device, name, shader, error);
   if (name == "fx") return fx_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
@@ -1450,6 +1450,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   if (pbr && !path && in.mode == 0 && !in.camera.ortho) {
     NightSkyFrame nf;
     nf.inv_view_proj = inv_view_proj;
+    nf.view_proj = cam.view_proj(aspect);
+    nf.pixel = 2.0f * std::tan(cam.fov_y * 0.5f) / float(h);
     nf.rect = rect_full(w, h);
     nf.sun_dir = gfx::sun_direction(s.sun_elevation, s.sun_azimuth);
     nf.moon_dir = s.moon_real ? gfx::sun_direction(s.moon_elevation, s.moon_azimuth)

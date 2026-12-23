@@ -1,10 +1,13 @@
 #include "night_sky.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <span>
+#include <vector>
 
 #include "prism/gfx/environment.hpp"
+#include "prism/gfx/stars.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::scene {
@@ -16,6 +19,22 @@ struct NightBlock {
 };
 static_assert(sizeof(NightBlock) <= gpu::kUniformAlign);
 
+// shaders/stars.wgsl의 Stars와 같은 배치
+struct StarBlock {
+  Mat4 view_proj;
+  Vec4 rot0, rot1, rot2, look;
+};
+static_assert(sizeof(StarBlock) <= gpu::kUniformAlign);
+
+struct StarVertex {
+  float dir[3];
+  float corner, mag, bv;
+};
+
+void put_star(StarVertex* v, float x, float y, float z, float mag, float bv) {
+  for (int c = 0; c < 6; ++c) v[c] = {{x, y, z}, float(c), mag, bv};
+}
+
 double smooth(double a, double b, double x) {
   const double t = std::clamp((x - a) / (b - a), 0.0, 1.0);
   return t * t * (3 - 2 * t);
@@ -26,24 +45,46 @@ constexpr double kMoonRadiusCos = 0.99998971;  // cos(0.26°)
 }  // namespace
 
 bool NightSkyRenderer::init(gpu::Device& device, std::string* error) {
-  uniforms_ = device.create_buffer({gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+  uniforms_ = device.create_buffer({2 * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
   if (!uniforms_.id) {
     if (error) *error = "밤하늘 유니폼: " + device.last_error();
     return false;
   }
-  return set_shader(device, shaders::night_sky, error);
+  const auto catalog = gfx::star_catalog();
+  std::vector<StarVertex> v(catalog.size() * 6);
+  for (size_t i = 0; i < catalog.size(); ++i) {
+    const gfx::CatalogStar& c = catalog[i];
+    put_star(&v[i * 6], float(c.x) / 32767.0f, float(c.y) / 32767.0f, float(c.z) / 32767.0f, float(c.mag) / 100.0f, float(c.bv) / 100.0f);
+  }
+  star_vertices_ = device.create_buffer({v.size() * sizeof(StarVertex), gpu::BufferUsage::Vertex},
+                                        gpu::as_bytes(std::span<const StarVertex>(v)));
+  planet_vertices_ = device.create_buffer({gfx::kPlanetCount * 6 * sizeof(StarVertex), gpu::BufferUsage::Vertex});
+  if (!star_vertices_.id || !planet_vertices_.id) {
+    if (error) *error = "별 정점: " + device.last_error();
+    return false;
+  }
+  return set_shader(device, "night_sky", shaders::night_sky, error) && set_shader(device, "stars", shaders::stars, error);
 }
 
 void NightSkyRenderer::shutdown(gpu::Device& device) {
-  if (uniforms_.id) device.destroy_buffer(uniforms_);
-  uniforms_ = {};
+  for (gpu::BufferHandle* b : {&uniforms_, &star_vertices_, &planet_vertices_}) {
+    if (b->id) device.destroy_buffer(*b);
+    *b = {};
+  }
 }
 
-bool NightSkyRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
+bool NightSkyRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error) {
   gpu::PipelineDesc pd;
   pd.shader = &shader;
   pd.color_format = gpu::Format::RGBA16Float;
-  pd.uniform_size = sizeof(NightBlock);
+  const bool stars = name == "stars";
+  pd.uniform_size = stars ? sizeof(StarBlock) : sizeof(NightBlock);
+  if (stars) {
+    pd.vertex.stride = sizeof(StarVertex);
+    pd.vertex.attribute_count = 2;
+    pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x3, 0};
+    pd.vertex.attributes[1] = {1, gpu::VertexFormat::Float32x3, 12};
+  }
   pd.blend_mode = gpu::Blend::Add;
   pd.depth_write = false;
   const gpu::PipelineHandle h = device.create_pipeline(pd);
@@ -51,7 +92,7 @@ bool NightSkyRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& sh
     if (error) *error = "밤하늘 파이프라인: " + device.last_error();
     return false;
   }
-  pipeline_ = h;
+  (stars ? star_pipeline_ : pipeline_) = h;
   return true;
 }
 
@@ -70,7 +111,14 @@ NightSkyStats NightSkyRenderer::draw(gpu::Device& device, gpu::TextureHandle col
   NightBlock b{};
   b.inv_view_proj = f.inv_view_proj;
   b.rect = f.rect;
-  const std::array<double, 9> r = gfx::equatorial_from_world(s.sky_lst, s.sky_latitude, s.sky_north);
+  // 월드 → 그날 적도 → J2000 적도 (별 목록과 은하수가 J2000이다). 시간대가 꺼져 있으면 세차 없이
+  const std::array<double, 9> w = gfx::equatorial_from_world(s.sky_lst, s.sky_latitude, s.sky_north);
+  std::array<double, 9> r = w;
+  if (s.sky_day > 0) {
+    const std::array<double, 9> p = gfx::precession(s.sky_day);
+    for (size_t i = 0; i < 3; ++i)
+      for (size_t j = 0; j < 3; ++j) r[i * 3 + j] = p[i] * w[j] + p[i + 3] * w[j + 3] + p[i + 6] * w[j + 6];
+  }
   b.rot0 = {float(r[0]), float(r[1]), float(r[2]), 0};
   b.rot1 = {float(r[3]), float(r[4]), float(r[5]), 0};
   b.rot2 = {float(r[6]), float(r[7]), float(r[8]), 0};
@@ -87,16 +135,47 @@ NightSkyStats NightSkyRenderer::draw(gpu::Device& device, gpu::TextureHandle col
                float(any_aurora ? s.aurora * dark : 0.0)};
   b.aurora = {float(std::fmod(f.time, 3600.0)), 0, 0, 0};
   device.write_buffer(uniforms_, 0, gpu::as_bytes(b));
+  std::array<gpu::Draw, 3> draws;
+  size_t draw_count = 0;
   gpu::Draw d;
   d.pipeline = pipeline_;
   d.count = 3;
   d.uniforms = uniforms_;
   d.uniform_offset = 0;
+  draws[draw_count++] = d;
+  if (star_k > 0 && star_pipeline_.id) {
+    StarBlock sb;
+    sb.view_proj = f.view_proj;
+    sb.rot0 = {float(r[0]), float(r[3]), float(r[6]), 0};
+    sb.rot1 = {float(r[1]), float(r[4]), float(r[7]), 0};
+    sb.rot2 = {float(r[2]), float(r[5]), float(r[8]), 0};
+    sb.look = {float(star_k * 0.6), float(limit), float(std::fmod(f.time, 3600.0)), f.pixel};
+    device.write_buffer(uniforms_, gpu::kUniformAlign, gpu::as_bytes(sb));
+    d.pipeline = star_pipeline_;
+    d.uniform_offset = gpu::kUniformAlign;
+    // 목록은 밝은 것부터라 한계 등급까지만 그린다 (도시 하늘에서는 수백 개)
+    st.stars = gfx::stars_brighter_than(limit);
+    d.vertices = star_vertices_;
+    d.count = st.stars * 6;
+    if (d.count) draws[draw_count++] = d;
+    if (s.planets && s.sky_day > 0) {
+      std::array<StarVertex, gfx::kPlanetCount * 6> v;
+      for (const gfx::Planet& p : gfx::planets(s.sky_day))
+        if (p.magnitude < limit)
+          put_star(&v[st.planets++ * 6], float(p.dir[0]), float(p.dir[1]), float(p.dir[2]), float(p.magnitude), float(p.bv + 10));
+      if (st.planets) {
+        device.write_buffer(planet_vertices_, 0, gpu::as_bytes(std::span<const StarVertex>(v.data(), st.planets * 6)));
+        d.vertices = planet_vertices_;
+        d.count = st.planets * 6;
+        draws[draw_count++] = d;
+      }
+    }
+  }
   gpu::PassDesc pass;
   pass.color = color;
   pass.load = true;
   pass.label = "prism.render/night_sky";
-  device.render(pass, std::span<const gpu::Draw>(&d, 1));
+  device.render(pass, std::span<const gpu::Draw>(draws.data(), draw_count));
   st.drawn = true;
   st.limiting_magnitude = star_k > 0 ? limit : 0.0;
   st.rainbow = s.rainbow;

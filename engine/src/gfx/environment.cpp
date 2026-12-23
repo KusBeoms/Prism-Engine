@@ -196,7 +196,7 @@ std::array<double, 9> equatorial_from_world(double lst_deg, double latitude_deg,
   const double Z[3] = {std::cos(ph) * std::cos(th), std::cos(ph) * std::sin(th), std::sin(ph)};
   const double N[3] = {-std::sin(ph) * std::cos(th), -std::sin(ph) * std::sin(th), std::cos(ph)};
   const double E[3] = {-std::sin(th), std::cos(th), 0};
-  const double north[3] = {std::sin(na), 0, std::cos(na)}, east[3] = {std::cos(na), 0, -std::sin(na)}, up[3] = {0, 1, 0};
+  const double north[3] = {std::sin(na), 0, std::cos(na)}, east[3] = {-std::cos(na), 0, std::sin(na)}, up[3] = {0, 1, 0};
   std::array<double, 9> r{};
   for (int i = 0; i < 3; ++i)
     for (int j = 0; j < 3; ++j) r[size_t(i * 3 + j)] = N[i] * north[j] + E[i] * east[j] + Z[i] * up[j];
@@ -223,9 +223,9 @@ SkyBodies sky_bodies(const TimeOfDay& t) {
   const auto sh = horizon(sun, b.julian_day, t.latitude, t.longitude);
   const auto mh = horizon(moon, b.julian_day, t.latitude, t.longitude);
   b.sun_elevation = sh[0];
-  b.sun_azimuth = wrap360(t.north_azimuth + sh[1]);
+  b.sun_azimuth = wrap360(t.north_azimuth - sh[1]);
   b.moon_elevation = mh[0];
-  b.moon_azimuth = wrap360(t.north_azimuth + mh[1]);
+  b.moon_azimuth = wrap360(t.north_azimuth - mh[1]);
   const double elong = wrap360(moon_lambda - sun_lambda);
   b.moon_phase = elong / 360.0;
   b.moon_illumination = (1 - std::cos(elong * kDeg)) / 2;
@@ -478,6 +478,7 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
     if (env.auto_street_lights && b.sun_elevation < 2) r.street_lights = true;
     // 밤하늘 (자연현상 8단계): 별이 항성시로 돌고, 달은 진짜 자리·위상
     r.sky_lst = local_sidereal_time(now);
+    r.sky_day = b.julian_day;
     r.sky_latitude = now.latitude;
     r.sky_north = now.north_azimuth;
     r.moon_real = true;

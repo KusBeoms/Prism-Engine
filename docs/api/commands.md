@@ -2891,6 +2891,7 @@ MCP 도구 `render_settings`
 | `path_mirror_bounces` | integer |  | 경로 추적: 거울 튕김 수 (보통 튕김과 따로), 0~32 |
 | `planar_reflections` | boolean |  | 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) |
 | `planar_resolution` | number |  | 평면 반사 해상도 (장면 대비), 0.25~1 |
+| `planets` | boolean |  | 행성 (시간대를 켰을 때) |
 | `precip_kind` | `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 (비, 진눈깨비, 눈) |
 | `puddle_size` | number |  | 웅덩이 크기(m), 0.2~50, 단위 length |
 | `puddles` | number |  | 웅덩이 물 높이 (평평한 위 면에 고인다), 0~1 |
@@ -3709,7 +3710,7 @@ MCP 도구 `texlib_status` · 읽기만
 
 MCP 도구 `time_get` · 읽기만
 
-시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지
+시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달·행성의 자리(고도·방위, 도), 달 위상, 밤인지
 
 인자 없음.
 
@@ -3725,6 +3726,7 @@ MCP 도구 `time_get` · 읽기만
 | `night` | boolean | 해가 지평선 6도 아래 |
 | `north_azimuth` | number | 북쪽 방위각(도) |
 | `now` | object | 지금 장면 시각 (흐르는 중이면 설정과 다르다) |
+| `planets` | object[] | 맨눈 행성 (수성·금성·화성·목성·토성·천왕성) |
 | `running` | boolean | 시간이 흐르는가 |
 | `sun` | object | 해 |
 | `time_scale` | number | 실제 1초에 흐르는 장면 초 |
@@ -3761,6 +3763,7 @@ MCP 도구 `time_set`
 | `night` | boolean | 해가 지평선 6도 아래 |
 | `north_azimuth` | number | 북쪽 방위각(도) |
 | `now` | object | 지금 장면 시각 (흐르는 중이면 설정과 다르다) |
+| `planets` | object[] | 맨눈 행성 (수성·금성·화성·목성·토성·천왕성) |
 | `running` | boolean | 시간이 흐르는가 |
 | `sun` | object | 해 |
 | `time_scale` | number | 실제 1초에 흐르는 장면 초 |
