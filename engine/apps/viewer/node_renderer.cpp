@@ -365,10 +365,13 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
       rough = float(ms.roughness);
       metal = 1.0f;
     }
+    std::array<float, 3> glow{0, 0, 0};  // 재질 없는 노드의 빛 (래스터의 u.emissive와 같다)
+    if (const Json& c = mesh["emissive"]; c.is_arr() && c.size() == 3)
+      for (size_t i = 0; i < 3; ++i) glow[i] = float(c[i].as_num());
     std::string key = name;
-    char buf[128];
-    std::snprintf(buf, sizeof buf, "|%.3f,%.3f,%.3f,%.3f,%.3f", double(tint[0]), double(tint[1]), double(tint[2]),
-                  double(rough), double(metal));
+    char buf[192];
+    std::snprintf(buf, sizeof buf, "|%.3f,%.3f,%.3f,%.3f,%.3f|%.3g,%.3g,%.3g", double(tint[0]), double(tint[1]), double(tint[2]),
+                  double(rough), double(metal), double(glow[0]), double(glow[1]), double(glow[2]));
     key += buf;
     std::vector<const editor::Material*> slot_mats;
     if (const Json& list = mesh["materials"]; list.is_arr() && !ms.mirror)
@@ -429,6 +432,11 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         }
         t.albedo = gfx::rt_pack_color(c[0], c[1], c[2]);
         t.material = m ? gfx::rt_pack_material(m->roughness, m->metallic) : gfx::rt_pack_material(rough, metal);
+        if (m && m->emissive_strength > 0)
+          t.emission = gfx::rt_pack_emission(m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
+                                             m->emissive[2] * m->emissive_strength);
+        else if (!m && !ms.mirror)
+          t.emission = gfx::rt_pack_emission(glow[0], glow[1], glow[2]);
         tris.push_back(t);
       }
       rm = gfx::build_rt_mesh(tris);

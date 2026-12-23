@@ -12602,6 +12602,10 @@
                   "title": "경로 추적 튕김 수",
                   "type": "integer"
                 },
+                "path_denoise": {
+                  "title": "경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다)",
+                  "type": "boolean"
+                },
                 "path_mirror_bounces": {
                   "maximum": 32,
                   "minimum": 0,
@@ -13546,6 +13550,10 @@
                   "minimum": 1,
                   "title": "경로 추적 튕김 수",
                   "type": "integer"
+                },
+                "path_denoise": {
+                  "title": "경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다)",
+                  "type": "boolean"
                 },
                 "path_mirror_bounces": {
                   "maximum": 32,
@@ -14503,6 +14511,10 @@
             "minimum": 1,
             "title": "경로 추적 튕김 수",
             "type": "integer"
+          },
+          "path_denoise": {
+            "title": "경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다)",
+            "type": "boolean"
           },
           "path_mirror_bounces": {
             "maximum": 32,

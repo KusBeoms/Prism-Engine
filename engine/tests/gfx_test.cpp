@@ -1,5 +1,6 @@
 // 그리기 수식의 CPU 판 검사: BRDF 백색로, DFG LUT, SH 조도, 환경 아틀라스, 톤매핑, 품질 단계.
 // GPU 셰이더(pbr.wgsl·post.wgsl)는 같은 식을 쓰고, GPU 시험(prism_editor_check)이 셰이더 결과를 이 값과 비교한다.
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -652,6 +653,19 @@ TEST_CASE("raytrace: 인스턴스 변환(돌림·늘림·옮김)을 거쳐도 �
   RtScene empty;
   empty.pack({});
   CHECK(empty.nodes().size() == 8 && empty.tris().size() == prism::gfx::kRtTriFloats && !empty.trace({0, 0, 0}, {0, 0, 1}, 10).hit);
+}
+
+TEST_CASE("raytrace: 재질의 빛은 8비트 셋과 지수로 담기고, 물이 아닌 삼각형 자리에 실린다") {
+  auto unpack = [](uint32_t e, int c) {
+    return double((e >> (8 * c)) & 255u) / 255.0 * std::exp2(double(e >> 24) - 64.0);
+  };
+  for (const std::array<float, 3> c : {std::array<float, 3>{0.5f, 0.25f, 0.1f}, {7000.f, 4312.f, 2673.f}, {1.f, 1.f, 1.f}, {0.003f, 0.f, 0.001f}}) {
+    const uint32_t e = rt_pack_emission(c[0], c[1], c[2]);
+    const double top = std::max({c[0], c[1], c[2]});
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(unpack(e, k) - double(c[size_t(k)])) <= top / 200.0);
+  }
+  CHECK(rt_pack_emission(0, 0, 0) == 0);
+  CHECK(rt_pack_emission(-1, 0, 0) == 0);
 }
 
 TEST_CASE("raytrace: 셰이더 셋의 광선 추적 블록(rt begin … rt end)이 똑같다") {

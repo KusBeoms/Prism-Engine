@@ -226,6 +226,15 @@ uint32_t rt_pack_material(float roughness, float metallic) {
   return q(metallic) | (q(roughness) << 8);
 }
 
+uint32_t rt_pack_emission(float r, float g, float b) {
+  const float top = std::max({r, g, b});
+  if (!(top > 1e-6f) || !std::isfinite(top)) return 0;
+  const int e = std::clamp(int(std::ceil(std::log2(top))), -63, 62);  // 지수 칸이 127이 되지 않아 NaN 무늬가 없다
+  const float k = 255.0f / std::exp2(float(e));
+  auto q = [k](float v) { return uint32_t(std::lround(std::clamp(v * k, 0.0f, 255.0f))); };
+  return q(r) | (q(g) << 8) | (q(b) << 16) | (uint32_t(e + 64) << 24);
+}
+
 std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangles) {
   if (triangles.empty()) return nullptr;
   std::vector<Item> items;
@@ -257,7 +266,7 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[8] = e2[0];
     o[9] = e2[1];
     o[10] = e2[2];
-    o[11] = t.water;
+    o[11] = t.water > 0 ? t.water : bits(t.emission);
     o[12] = bits(pack_uv(t.uv[0]));
     o[13] = bits(pack_uv(t.uv[1]));
     o[14] = bits(pack_uv(t.uv[2]));
@@ -402,7 +411,7 @@ RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax,
             best.albedo = ubits(t[3]);
             best.material = ubits(t[7]);
             best.tile = ubits(t[15]) & 0xffffu;
-            best.water = t[11];
+            best.water = (ubits(t[15]) & kRtWaterBit) ? t[11] : 0.0f;
             const auto a0 = unpack_uv(ubits(t[12])), a1 = unpack_uv(ubits(t[13])), a2 = unpack_uv(ubits(t[14]));
             for (size_t c = 0; c < 2; ++c) best.uv[c] = a0[c] * (1 - bu - bv) + a1[c] * bu + a2[c] * bv;
             const F3 nn = cross(F3{t[4], t[5], t[6]}, F3{t[8], t[9], t[10]});

@@ -150,6 +150,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rt_gi_resolution", s.rt_gi_resolution);
   j.set("rt_gi_history", double(s.rt_gi_history));
   j.set("path_bounces", double(s.path_bounces));
+  j.set("path_denoise", s.path_denoise);
   return j;
 }
 
@@ -284,6 +285,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rt_gi_resolution = std::clamp(j.num("rt_gi_resolution", s.rt_gi_resolution), 0.25, 1.0);
   s.rt_gi_history = std::clamp(int(j.num("rt_gi_history", s.rt_gi_history)), 1, 128);
   s.path_bounces = std::clamp(int(j.num("path_bounces", s.path_bounces)), 1, 8);
+  s.path_denoise = j.flag("path_denoise", s.path_denoise);
   if (s.auto_min_ev > s.auto_max_ev) std::swap(s.auto_min_ev, s.auto_max_ev);
 }
 
@@ -421,7 +423,8 @@ constexpr const char* kSettingsProps = R"J(
   "rt_gi":{"type":"boolean","title":"프로브 GI를 광선으로 굽기 (여러 번 튕김)"},
   "rt_gi_resolution":{"type":"number","minimum":0.25,"maximum":1,"title":"픽셀 GI 해상도 (장면 대비)"},
   "rt_gi_history":{"type":"integer","minimum":1,"maximum":128,"title":"픽셀 GI 시간 쌓기 프레임 수"},
-  "path_bounces":{"type":"integer","minimum":1,"maximum":8,"title":"경로 추적 튕김 수"})J";
+  "path_bounces":{"type":"integer","minimum":1,"maximum":8,"title":"경로 추적 튕김 수"},
+  "path_denoise":{"type":"boolean","title":"경로 추적 잡티 거르기 (표본이 쌓일수록 저절로 약해진다)"})J";
 
 }  // namespace
 

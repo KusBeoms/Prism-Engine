@@ -55,7 +55,7 @@ TEST_CASE("반사: 품질 단계가 화면 반사 걸음과 평면 반사를 막
 TEST_CASE("반사: render.settings로 바꾸고 끝값을 막고 되돌린다") {
   Fx f;
   f.run("render.settings", R"({"ssr":false,"ssr_steps":32,"ssr_roughness":0.2,"planar_resolution":0.75,
-                               "rt_reflection_bounces":12,"path_mirror_bounces":24})");
+                               "rt_reflection_bounces":12,"path_mirror_bounces":24,"path_denoise":false})");
   CHECK(f.last_error.empty());
   const gfx::RenderSettings& s = f.ed.render_settings();
   CHECK(!s.ssr);
@@ -64,6 +64,8 @@ TEST_CASE("반사: render.settings로 바꾸고 끝값을 막고 되돌린다") 
   CHECK(near(s.planar_resolution, 0.75));
   CHECK(s.rt_reflection_bounces == 12);
   CHECK(s.path_mirror_bounces == 24);
+  CHECK(!s.path_denoise);
+  CHECK(gfx::RenderSettings{}.path_denoise);  // 기본은 켬
   f.run("render.settings", R"({"rt_reflection_bounces":20})");
   CHECK(!f.last_error.empty());  // 스키마가 16을 넘지 못하게 막는다
   CHECK(f.ed.render_settings().rt_reflection_bounces == 12);

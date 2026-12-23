@@ -464,6 +464,40 @@ int main(int argc, char** argv) {
         const double pt_shaded = luma_at(shade_pt), pt_open = luma_at(spot_pt);
         const editor::Json pti = ed.run("render.info", editor::Json::object(), "editor", &err);
         read("경로 추적", argc > 1 ? std::string(argv[1]) + ".path.png" : "");
+        // 빛 골라 쏘기: 빨간 점광원을 켜면 경로 추적 바닥도 붉어진다. 거르기를 끄면 잡티가 더 거칠다
+        auto rough_at = [&](DVec3 p) {  // 이웃 화소 밝기 차의 평균
+          float sx = 0, sy = 0;
+          double sum = 0;
+          int count = 0;
+          if (!vp.camera().project(p, vp.view(), &sx, &sy)) return -1.0;
+          device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+            if (!ok) return;
+            for (int y = int(sy) - 6; y <= int(sy) + 6; ++y)
+              for (int x = int(sx) - 6; x <= int(sx) + 6; ++x) {
+                if (x < 0 || y < 0 || x + 1 >= int(kW) || y >= int(kH)) continue;
+                const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+                sum += std::abs(double(rgba[i + 1]) - double(rgba[i + 5]));
+                ++count;
+              }
+          });
+          return count ? sum / count : -1.0;
+        };
+        const double pt_red0 = red_at(spot_pt);
+        light_enabled(true);
+        if (!frames(4)) return 1;
+        const double pt_red1 = red_at(spot_pt), smooth = rough_at(spot_pt);
+        read("경로 추적 광원", argc > 1 ? std::string(argv[1]) + ".pathlight.png" : "");
+        ed.run("render.settings", editor::Json::parse(R"({"path_denoise":false})"), "editor", &err);
+        light_enabled(false);  // 켜고 끄며 처음부터 다시 쌓는다 (같은 표본 수로 견준다)
+        if (!frames(1)) return 1;
+        light_enabled(true);
+        if (!frames(4)) return 1;
+        const double noisy = rough_at(spot_pt);
+        ed.run("render.settings", editor::Json::parse(R"({"path_denoise":true})"), "editor", &err);
+        light_enabled(false);
+        std::printf("경로 추적 광원: 빨강-초록 %.1f → %.1f, 이웃 차 거름 %.2f, 안 거름 %.2f\n", pt_red0, pt_red1, smooth, noisy);
+        if (!(pt_red1 > pt_red0 + 12)) fail("경로 추적에서 점광원이 바닥을 밝히지 않음");
+        if (!(smooth < noisy)) fail("경로 추적 잡티 거르기가 잡티를 줄이지 않음");
         ed.run("render.settings", editor::Json::parse(R"({"mode":"raster","shadow_strength":1})"),
                "editor", &err);
         std::printf("레이트레이싱: 가린 자리 %.1f, 트인 자리 %.1f (가림 켜면 %.1f), 삼각형 %d, 인스턴스 %d, %.2f ms · "

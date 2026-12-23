@@ -324,7 +324,14 @@ private:
   std::string probe_base_key_;    // 튕김 수를 빼고 본 굽기 열쇠 (바뀌면 튕김을 처음부터)
   gpu::PipelineHandle rt_probe_, rt_path_, rt_resolve_;
   gpu::BufferHandle rt_uniforms_;  // RtPass 칸 셋 (경로, 풀기, 프로브)
-  Target pt_[2];                  // 경로 추적 쌓기 (번갈아)
+  Target pt_[2], pt_raw_;         // 경로 추적 평균 (번갈아), 이번 표본
+  // 잡티 거르기: 밝기 모멘트(번갈아), 길잡이(법선·거리, 바탕색), 거르기(번갈아)
+  Target pt_mom_[2], pt_gbuf_, pt_albedo_[2], pt_filt_[2];
+  std::array<Target*, 10> pt_targets() {
+    return {&pt_[0], &pt_[1], &pt_raw_, &pt_mom_[0], &pt_mom_[1], &pt_gbuf_, &pt_albedo_[0], &pt_albedo_[1],
+            &pt_filt_[0], &pt_filt_[1]};
+  }
+  std::array<gpu::PipelineHandle, 6> pt_pipes_;  // fs_pt_accum, moments, gbuf, albedo, variance, filter
   // 픽셀 GI (C6b): G-버퍼(법선·거리, 번갈아), 표본, 시간 쌓기(번갈아), 공간 필터(번갈아)
   Target gi_gbuf_[2], gi_raw_, gi_hist_[2], gi_filt_[2];
   int gi_ping_ = 0;

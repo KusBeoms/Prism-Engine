@@ -223,7 +223,7 @@ fn shade(in: VsOut, front: bool, base_tex: vec4<f32>, nrm_tex: vec4<f32>, dp1: v
   let env_k = u.sun_color.w * frame.sky.rgb;
   var irr = max(sh_irradiance(n), vec3<f32>(0.0)) * env_k;
   var spec_env = env_radiance(r, roughness) * mix(vec3<f32>(dfg.x), vec3<f32>(dfg.y), f0) * comp * env_k;
-  let gi = probe_irradiance(in.rel, n);
+  let gi = probe_irradiance(in.rel, n, false);
   if (gi.w > 0.5) {
     let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
     let occ = clamp(dot(gi.rgb, lw) / max(dot(irr, lw), 1e-4), 0.0, 1.0);
@@ -503,7 +503,8 @@ fn probe_coef(idx: vec3<i32>, k: i32) -> vec3<f32> {
 }
 
 // 볼륨 밖이면 w = 0. 안이면 rgb 조도(세기 곱함), w = 1
-fn probe_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+// see: 프로브마다 광선을 쏘아 벽 너머(바깥·벽 속) 프로브를 뺀다. 하나도 안 보이면 w = -1
+fn probe_irradiance(p: vec3<f32>, n: vec3<f32>, see: bool) -> vec4<f32> {
   if (frame.probe0.w < 0.5) { return vec4<f32>(0.0); }
   let q = p + n * frame.probe2.w;
   let g = (q - frame.probe0.xyz) / frame.probe2.xyz;
@@ -525,12 +526,18 @@ fn probe_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
     let dv = frame.probe0.xyz + idx * frame.probe2.xyz - q;
     let facing = dot(dv, n) / max(length(dv), 1e-4);
     w = w * ((facing + 1.0) * (facing + 1.0) * 0.25 + 0.2);
+    if (see) {
+      let far = length(dv);
+      w = w - 0.01;  // 몫이 아주 작은 프로브는 재지 않는다 (0으로 이어져 경계가 안 보인다)
+      if (w <= 0.0 || rt_trace(q, dv / max(far, 1e-4), far, true).hit) { continue; }
+    }
     let ii = vec3<i32>(idx + 0.5);
     var e = vec3<f32>(0.0);
     for (var k = 0; k < 9; k = k + 1) { e += probe_coef(ii, k) * b[k]; }
     irr += w * e;
     sum += w;
   }
+  if (sum <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, -1.0); }
   return vec4<f32>(max(irr / max(sum, 1e-5), vec3<f32>(0.0)) * frame.probe1.w, 1.0);
 }
 
@@ -791,10 +798,18 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
         got = true;
         break;
       }
+      // 닿은 곳 조도: 프로브 볼륨 안이면 보이는 프로브만 (벽 너머 바깥 프로브의 빛이 새면 거울 속 벽이 하얘진다),
+      // 볼륨 밖이면 하늘. 전구·면광은 화면의 직접광과 같은 식
       var hirr = max(sh_irradiance(h.n), vec3<f32>(0.0)) * env_k;
-      let pg = probe_irradiance(hp, h.n);
-      if (pg.w > 0.5) { hirr = pg.rgb; }
-      acc += through * rt_shade_hit(hp, h, l, sun, hirr);
+      let pg = probe_irradiance(hp, h.n, true);
+      if (pg.w > 0.5) {
+        hirr = pg.rgb;
+      } else if (pg.w < 0.0) {
+        let hu = vec2<f32>(rt_noise(frag + vec2<f32>(47.0), seed + f32(b)), rt_noise(frag.yx + vec2<f32>(13.0), seed + f32(b) + 4.1));
+        hirr = rt_irradiance(hp, h.n, l, sun, env_k, hu);
+      }
+      acc += through * (rt_shade_hit(hp, h, l, sun, hirr) + select(rt_emit_soft(h.emit), h.emit, roughness < 0.15) +
+                        local_lights(hp, h.n, -rd, rd, 1.0, 1.0, vec3<f32>(0.0), h.albedo * (1.0 - h.metal), vec3<f32>(0.0)));
       got = true;
       let hr = reflect(rd, h.n);
       if (h.metal < 0.5 || h.rough > 0.15 || b + 1u >= bounces) {
@@ -843,6 +858,7 @@ struct RtHit {
   water: f32,         // 물 면이면 보이는 깊이(m), 아니면 0. albedo는 깊은 물 색
   slope: f32,         // 물 면: 물결 기울기 (0..1)
   front: bool,        // 앞면(물은 위쪽)에 닿았다
+  emit: vec3<f32>,    // 스스로 내는 빛 (선형, 물 면은 0)
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -875,6 +891,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.water = 0.0;
   h.slope = 0.0;
   h.front = true;
+  h.emit = vec3<f32>(0.0);
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -983,6 +1000,9 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     if ((bitcast<u32>(tx.w) & RT_WATER_BIT) != 0u) {
       h.water = e2.w;
       h.slope = m.z;
+    } else {
+      let em = bitcast<u32>(e2.w);  // 8비트 셋 + 함께 쓰는 지수 (gfx::rt_pack_emission)
+      if (em != 0u) { h.emit = vec3<f32>(vec3<u32>(em, em >> 8u, em >> 16u) & vec3<u32>(255u)) / 255.0 * exp2(f32(em >> 24u) - 64.0); }
     }
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
@@ -1041,6 +1061,21 @@ fn rt_shade_hit(p: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, irr: vec3<
   }
   let diffuse = h.albedo * (1.0 - h.metal);
   return diffuse / 3.14159265359 * (direct + irr);
+}
+
+// 흩어진 광선이 닿은 곳의 센 빛을 묶는다: 전구 알처럼 작고 센 면(그런 빛은 광원 노드가 맡는다)과
+// 광원에 바싹 붙은 면은 드물게 맞아 흰 점과 얼룩으로 튄다
+fn rt_emit_soft(e: vec3<f32>) -> vec3<f32> {
+  return e * min(1.0, 2.0 / max(max(e.r, max(e.g, e.b)), 1e-4));
+}
+
+// 닿은 곳의 조도를 코사인 광선 하나로 (하늘이 보이면 하늘, 막히면 그 면의 빛): 프로브가 없는 실내가 하늘빛으로 밝아지지 않게
+fn rt_irradiance(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>, u: vec2<f32>) -> vec3<f32> {
+  let o = p + n * rt_bias(p);
+  let d = rt_cosine(n, u);
+  let h = rt_trace(o, d, 1e4, false);
+  if (!h.hit) { return env_radiance(d, 0.6) * env_k * 3.14159265359; }
+  return (rt_shade_hit(o + d * h.t, h, l, sun, vec3<f32>(0.0)) + rt_emit_soft(h.emit)) * 3.14159265359;
 }
 
 // 물이 1 m에 빛을 줄이는 정도 (water.wgsl sigma_of와 같다)

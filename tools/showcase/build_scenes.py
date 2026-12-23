@@ -68,12 +68,12 @@ def bistro(assets):
         {"command": "file.import", "args": {"path": os.path.join(d, "bistro.gltf"), "unit": "m", "up": "y"}},
         {"command": "view.isolate", "args": {"on": True}},
     ]
-    settings = {"sky_mode": "image" if sky.get("hdr") else "physical", "auto_exposure": True, "auto_key": 0.12,
+    settings = {"sky_mode": "image" if sky.get("hdr") else "physical", "auto_exposure": True, "auto_key": 0.08,
                 "grade_contrast": 1.12, "grade_saturation": 1.06, "grade_temperature": 0.05,
                 "bloom": 0.04, "tonemap": "aces", "taa": True, "shadow_distance": 120, "shadow_resolution": 2048,
                 "sun_intensity": 3, "env_intensity": 0.85}
     if sky.get("hdr"):
-        settings.update({"sky_image": os.path.join(d, sky["hdr"]), "sky_image_rotation": 0, "sky_image_intensity": 3,
+        settings.update({"sky_image": os.path.join(d, sky["hdr"]), "sky_image_rotation": 0, "sky_image_intensity": 1.5,
                          "sun_elevation": round(sky["sun_elevation"], 2), "sun_azimuth": round(sky["sun_azimuth"], 2)})
     else:
         settings.update({"sun_elevation": 50, "sun_azimuth": 160})
