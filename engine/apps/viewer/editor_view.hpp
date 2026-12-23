@@ -108,6 +108,7 @@ private:
   std::vector<gfx::Light> scene_lights();
   bool poll_textures_ = false;
   gfx::Culler culler_;
+  gfx::Culler probe_culler_;  // 프로브 굽기 면의 절두체
   bool cull_show_ = false;
   std::vector<std::array<DVec3, 8>> building_boxes_;  // 건물 가리개 (월드, 조금 줄인 것)
   uint64_t boxes_rev_ = ~0ull;
