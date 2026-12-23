@@ -9280,6 +9280,8 @@ export interface PrismCommands {
       drawn?: {
         /** 물 판 */
         bodies?: number;
+        /** 강 LOD */
+        river_lods?: number[];
         /** 카메라가 물 밑 */
         underwater?: boolean;
         /** 정점 */
