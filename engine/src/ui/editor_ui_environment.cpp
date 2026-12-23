@@ -233,6 +233,20 @@ void EditorUi::draw_environment() {
         }
         ImGui::PopID();
       }
+      for (const Json& f : items(info["flammables"])) {
+        ImGui::PushID(int(f.num("id", 0)));
+        std::snprintf(line, sizeof(line), "%s · %s %d / %d · %s %d", f.str("name").c_str(), tr("타는 자리"), int(f.num("burning", 0)),
+                      int(f.num("points", 0)), tr("다 탄 자리"), int(f.num("burnt", 0)));
+        ImGui::TextUnformatted(line);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("불 붙이기"))) {
+          Json a = Json::object(), ids = Json::array();
+          ids.push(f.num("id", 0));
+          a.set("ids", ids);
+          run("fire.ignite", a);
+        }
+        ImGui::PopID();
+      }
       if (ImGui::SmallButton(tr("불 영역 만들기"))) {
         Json a = Json::object();
         a.set("shape", "fire");

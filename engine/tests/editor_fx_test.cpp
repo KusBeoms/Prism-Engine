@@ -1,7 +1,10 @@
 // 자연현상 9단계: 불·폭발·자국. 불 번짐 격자가 결정적이고 바람 쪽으로 더 번지며 비에 꺼지는지,
 // fx.* / fire.* 명령, 자국 수 한도, 폭발이 둘레 불 영역에 불을 붙이는지, fire 컴포넌트와 그리기 설정 렌즈 칸.
 // 그리기 자체(자국·열 아지랑이·렌즈)는 gpu.editor.vulkan이 검증 오류 없이 그렸는지 본다.
+#include <array>
+#include <cmath>
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
@@ -177,4 +180,98 @@ TEST_CASE("렌즈·열 아지랑이·흔들림: 그리기 설정 칸이 바뀌�
   CHECK(f.ed.render_settings().lens_dirt == 2);
   f.run("render.settings", R"({"heat_haze":5})");
   CHECK(!f.last_error.empty());  // 스키마가 1 넘게는 받지 않는다
+}
+
+TEST_CASE("겉면 불: 점이 고르게 뿌려지고 같은 씨앗이면 같게, 위쪽으로 더 번진다") {
+  // 폭 10 m × 높이 20 m 벽
+  const std::vector<std::array<double, 3>> wall{{0, 0, 0}, {10, 0, 0}, {10, 20, 0}, {0, 0, 0}, {10, 20, 0}, {0, 20, 0}};
+  double spacing = 1;
+  const auto pts = gfx::fire_surface_points(wall, spacing, 400);
+  CHECK(pts.size() > 150);
+  CHECK(pts.size() <= 400);
+  for (const auto& p : pts) CHECK(std::abs(p.n[2] - 1) < 1e-9);
+  double tight = 0.01;
+  CHECK(gfx::fire_surface_points(wall, tight, 100).size() <= 100);
+  CHECK(tight > 1);  // 한도에 맞춰 간격이 넓어졌다
+  auto burn_wall = [&](double rain, int steps) {
+    gfx::FireSurface f;
+    f.reset(pts, spacing);
+    size_t mid = 0;
+    for (size_t i = 0; i < pts.size(); ++i)
+      if (std::hypot(pts[i].p[0] - 5, pts[i].p[1] - 10) < std::hypot(pts[mid].p[0] - 5, pts[mid].p[1] - 10)) mid = i;
+    CHECK(f.ignite(mid));
+    gfx::FireParams p;
+    p.burn_time = 1000;
+    for (int i = 0; i < steps; ++i) f.step(0.5, p, {0, 0, 0}, {0, 1, 0}, 0, rain, 3);
+    return f;
+  };
+  const gfx::FireSurface a = burn_wall(0, 12), b = burn_wall(0, 12);
+  double above = 0, below = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    CHECK(a.state(i) == b.state(i));
+    if (a.state(i) == gfx::FireGrid::kBurning) (a.point(i).p[1] > 10 ? above : below) += 1;
+  }
+  CHECK(above > 5);
+  CHECK(above > below * 1.5);
+  CHECK(burn_wall(1, 60).count(gfx::FireGrid::kBurning) == 0);
+}
+
+TEST_CASE("겉면 불: 풀밭의 불이 상자로, 상자에서 옆 상자로 옮고, 타지 않는 상자는 그대로다") {
+  Fx f;
+  const auto id_of = [](const Json& j) { return std::to_string(int(j["id"].as_num())); };
+  const std::string grass = id_of(f.run("scene.create", R"({"name":"풀밭","shape":"fire"})"));
+  const std::string a = id_of(f.run("scene.create", R"({"name":"나무 상자","shape":"box","position":[0,1,0]})"));
+  const std::string b = id_of(f.run("scene.create", R"({"name":"옆 상자","shape":"box","position":[1.4,1,0]})"));
+  f.run("scene.create", R"({"name":"돌","shape":"box","position":[-1.4,1,0]})");
+  for (const std::string& id : {a, b}) f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"flammable","value":{"spread":1,"burn_time":4}})");
+  CHECK(f.last_error.empty());
+  Json info = f.run("fx.info");
+  CHECK(info["flammables"].size() == 2);
+  CHECK(info["flammables"][0].num("points", -1) == 0);  // 불이 오기 전에는 아무것도 만들지 않는다
+  f.run("fire.ignite", R"({"ids":[)" + grass + "]}");
+  for (int i = 0; i < 120; ++i) f.ed.environment_tick(0.25);
+  info = f.run("fx.info");
+  for (size_t i = 0; i < 2; ++i)
+    CHECK(info["flammables"][i].num("burning", 0) + info["flammables"][i].num("burnt", 0) > 10);
+  CHECK(info["decals"]["by_kind"].num("soot", 0) > 10);
+  CHECK(f.ed.fx.surfaces.size() == 2);
+  // 옮기면 불도 따라간다
+  f.run("fx.clear");
+  f.run("fire.ignite", R"({"ids":[)" + a + R"(],"position":[0,1.5,0]})");
+  const prism::DVec3 before = editor::fire_point_now(f.ed.fx.surfaces.begin()->second, 0);
+  f.run("scene.set", R"({"ids":[)" + a + R"(],"component":"transform","key":"position","value":[50,1,0]})");
+  f.ed.environment_tick(0.1);
+  CHECK(std::abs(editor::fire_point_now(f.ed.fx.surfaces.begin()->second, 0).x - before.x - 50) < 1e-6);
+  CHECK(f.run("fire.extinguish").num("extinguished", 0) >= 1);
+  // 노드를 지우면 불도 사라진다
+  f.run("scene.delete", R"({"ids":[)" + a + "]}");
+  f.ed.environment_tick(0.1);
+  CHECK(f.ed.fx.surfaces.empty());
+}
+
+TEST_CASE("겉면 불: 도시 건물에 붙고, 풀밭의 불이 옆 건물로 옮는다") {
+  Fx f;
+  f.run("city.new", R"({"from":"sample"})");
+  CHECK(f.last_error.empty());
+  const auto boxes = f.ed.city_model().building_boxes();
+  CHECK(!boxes.empty());
+  if (boxes.empty()) return;
+  const auto& b = boxes[0];
+  const std::string at = "[" + std::to_string(b.cx) + "," + std::to_string(b.y0) + "," + std::to_string(b.cz) + "]";
+  CHECK(f.run("fire.ignite", R"({"position":)" + at + "}").num("ignited", 0) == 1);
+  Json info = f.run("fx.info");
+  CHECK(info["buildings"].num("count", 0) == 1);
+  for (int i = 0; i < 80; ++i) f.ed.environment_tick(0.5);
+  CHECK(f.run("fx.info")["buildings"].num("burning", 0) > 10);
+  f.run("fx.clear");
+  CHECK(f.run("fx.info")["buildings"].num("count", -1) == 0);
+  // 건물을 덮는 풀밭: 켜면 옮고 끄면 옮지 않는다
+  const std::string grass = std::to_string(int(f.run("scene.create", R"({"shape":"fire","position":)" + at + "}")["id"].as_num()));
+  for (const bool on : {false, true}) {
+    f.run("fx.clear");
+    f.run("scene.set", R"({"ids":[)" + grass + R"(],"component":"fire","value":{"spread":1.5,"buildings":)" + (on ? "true" : "false") + "}}");
+    f.run("fire.ignite", R"({"ids":[)" + grass + "]}");
+    for (int i = 0; i < 80; ++i) f.ed.environment_tick(0.5);
+    CHECK((f.run("fx.info")["buildings"].num("count", 0) > 0) == on);
+  }
 }

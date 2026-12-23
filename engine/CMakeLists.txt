@@ -185,6 +185,7 @@ prism_add_shaders(prism_shaders SHADERS
   post=shaders/post.wgsl
   compute_check=shaders/compute_check.wgsl
   particles=shaders/particles.wgsl
+  smoke_shadow=shaders/smoke_shadow.wgsl
   clouds=shaders/clouds.wgsl
   clouds_noise=shaders/clouds_noise.wgsl
   precip=shaders/precip.wgsl

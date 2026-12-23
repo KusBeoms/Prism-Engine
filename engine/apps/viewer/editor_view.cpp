@@ -68,7 +68,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
   // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기, particles는 입자
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
-                                    &shaders::raytrace, &shaders::particles, &shaders::clouds,
+                                    &shaders::raytrace, &shaders::particles, &shaders::smoke_shadow, &shaders::clouds,
                                     &shaders::clouds_noise, &shaders::precip, &shaders::lightning, &shaders::night_sky, &shaders::stars,
                                     &shaders::water, &shaders::fx})
     editor.shaders().add(*b);
@@ -76,7 +76,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "clouds", "clouds_noise", "precip", "lightning",
+  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "smoke_shadow", "clouds", "clouds_noise", "precip", "lightning",
                         "night_sky", "stars", "water", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
@@ -485,6 +485,57 @@ void EditorView::add_fx(scene::FrameInput& in) {
     const double dist = xf::length(p - in.camera.eye);
     shake += s * 0.035 * std::exp(-age * 3.0) / (1.0 + dist / (s * 8.0));
   }
+  // 겉면 불 (메시·건물): 타는 자리마다 불꽃 (모두 합쳐 64개쯤까지 물체끼리 고르게 나눈다), 물체마다 연기 하나와 깜박이는 빛 하나
+  const auto lit_surfaces = std::count_if(fx.surfaces.begin(), fx.surfaces.end(),
+                                          [](const auto& kv) { return kv.second.fire.count(gfx::FireGrid::kBurning) > 0; });
+  const size_t flames = std::clamp<size_t>(64 / size_t(std::max<std::ptrdiff_t>(1, lit_surfaces)), 3, 20);
+  for (const auto& [key, s] : fx.surfaces) {
+    if (key < editor::kFireBuilding && !node_drawn(editor::NodeId(key))) continue;
+    if (key >= editor::kFireBuilding && !viewport_->city_visible()) continue;
+    const size_t burning = size_t(s.fire.count(gfx::FireGrid::kBurning));
+    if (burning == 0) continue;
+    const size_t step = (burning + flames - 1) / flames;
+    const double k = s.fire.spacing() * std::sqrt(double(step));
+    const uint64_t base = kFireEmitter | (1ull << 61) | (uint64_t(s.serial) << 20);
+    DVec3 sum{0, 0, 0}, lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+    size_t seen = 0;
+    for (size_t i = 0; i < s.fire.size(); ++i) {
+      if (s.fire.state(i) != gfx::FireGrid::kBurning) continue;
+      DVec3 n;
+      const DVec3 q = editor::fire_point_now(s, i, &n) + o + n * (k * 0.12);
+      sum = sum + q;
+      lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+      hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+      if (seen++ % step) continue;
+      scene::ParticleEmitterInput e = fx_emitter(base | uint64_t(i), "fire", q);
+      // 불꽃은 면을 따라 퍼진다 (면 법선 쪽으로는 얇게)
+      auto flat = [k](double c) { return std::max(0.03, k * 0.8 * (1 - std::abs(c))); };
+      e.params.shape_size = {flat(n.x), flat(n.y), flat(n.z)};
+      e.params.size_start = std::max(0.12, k * 0.55), e.params.size_end = std::max(0.05, k * 0.14);
+      e.params.speed = 0.6 + k * 0.5, e.params.rate = 24 + 8 * k;
+      e.params.max_particles = int(e.params.rate * 1.5) + 8;  // 산 것은 1초 어치 남짓이라 풀을 작게
+      in.particles.emitters.push_back(std::move(e));
+    }
+    const DVec3 mid = sum * (1.0 / double(burning));
+    const double extent = std::max({hi.x - lo.x, hi.z - lo.z, s.fire.spacing()});
+    scene::ParticleEmitterInput smoke = fx_emitter(base | 0xFFFFF, "smoke", {mid.x, (mid.y + hi.y) / 2, mid.z});
+    smoke.params.shape = gfx::EmitShape::Box;
+    smoke.params.shape_size = {extent, std::max(0.2, (hi.y - lo.y) * 0.5), extent};
+    smoke.params.rate = std::min(90.0, 5.0 + 0.6 * double(burning));
+    smoke.params.size_start = std::max(0.3, k * 0.6), smoke.params.size_end = std::max(1.5, k * 3.0);
+    smoke.params.color_start = {0.16, 0.15, 0.15, 0.6}, smoke.params.color_end = {0.3, 0.29, 0.29, 0};
+    smoke.params.lifetime = 9, smoke.params.max_particles = 1000;
+    in.particles.emitters.push_back(std::move(smoke));
+    const double flicker = 0.8 + 0.2 * std::sin(t * 12.0 + double(s.serial)) * std::sin(t * 7.9);
+    gfx::Light l;
+    l.type = gfx::LightType::Point;
+    l.position = {mid.x, mid.y + s.fire.spacing() * 0.5, mid.z};
+    l.color = {1.0, 0.5, 0.18};
+    l.candela = gfx::to_candela(gfx::LightType::Point, 5.0e3 * s.fire.spacing() * std::sqrt(double(burning)) * flicker, gfx::LightUnit::Lumen);
+    l.range = extent + 12 + 6 * s.fire.spacing();
+    in.lights.insert(in.lights.begin(), l);
+    if (int(in.fx.hot.size()) < scene::kMaxHotSpheres) in.fx.hot.push_back({mid.x, hi.y, mid.z, extent * 0.5 + k});
+  }
   // 불 영역: 타는 칸마다 불꽃 (영역당 32개까지 고르게), 영역마다 연기 하나와 깜박이는 빛 하나
   for (const editor::FireArea& a : editor::fire_areas(editor_->scene())) {
     if (!node_drawn(a.id)) continue;
@@ -512,6 +563,7 @@ void EditorView::add_fx(scene::FrameInput& in) {
       e.params.shape_size = {k * 0.7, 0.1, k * 0.7};
       e.params.size_start = std::max(0.3, k * 0.45), e.params.size_end = std::max(0.1, k * 0.12);
       e.params.speed = 1.2 + k * 0.4, e.params.rate = 30 + 10 * k;
+      e.params.max_particles = std::min(1000, int(e.params.rate * 1.5) + 8);
       in.particles.emitters.push_back(std::move(e));
     }
     const DVec3 mid = sum * (1.0 / double(burning.size()));
@@ -726,6 +778,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.particle_capacity = fi.particles.capacity;
   st.particle_bytes = fi.particles.bytes;
   st.particle_colliding = fi.particles.colliding;
+  st.smoke_shadows = fi.particles.smoke_shadows;
   st.particle_spawned = fi.particles.spawned;
   st.water_bodies = fi.water.bodies;
   st.water_vertices = fi.water.vertices;
