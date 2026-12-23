@@ -137,6 +137,7 @@ struct Editor::Impl {
     std::string dir;      // <작업 폴더>/projects/<id>: assets/, ui/
     int64_t stamp = 0;    // 마지막으로 읽거나 쓴 파일의 시각 (그대로면 에셋을 압축된 채 옮긴다)
     uint64_t ui_hash = 0;
+    Json game;            // 게임 설정 (game 플러그인). 다른 프로젝트를 연 동안 이 프로젝트의 것을 지킨다
     std::string ui_dir() const { return dir + "/ui"; }
   };
   struct FileHash {

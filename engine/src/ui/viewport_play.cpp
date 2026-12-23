@@ -67,7 +67,7 @@ void Viewport::play_frame(bool hovered) {
   const double dt = double(io.DeltaTime);
   if (!driving) {
     // 멈췄거나 몸체만 돌릴 때는 평소처럼 카메라를 움직인다
-    camera_input(hovered);
+    if (!game_mode) camera_input(hovered);
     if (!play_ui_.asking) ed_.play_tick(dt, nullptr);
     return;
   }

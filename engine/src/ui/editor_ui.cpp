@@ -871,6 +871,13 @@ void EditorUi::draw() {
   time_ = now_seconds();
   ImGuiIO& io = ImGui::GetIO();
   apply_style();
+  if (game_mode) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    view_ = {vp->WorkPos.x, vp->WorkPos.y, std::max(1.0f, vp->WorkSize.x), std::max(1.0f, vp->WorkSize.y)};
+    view_hovered_ = view_.contains(io.MousePos.x, io.MousePos.y);
+    anim_tick(io.DeltaTime);
+    return;
+  }
   sync_plugin_panels();
   pump_log();
   handle_shortcuts();

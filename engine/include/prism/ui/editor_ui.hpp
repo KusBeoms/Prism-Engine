@@ -61,6 +61,8 @@ public:
   // 바깥 에디터(Electron·브라우저의 HTML 창)가 메뉴·패널·상태 줄을 그릴 때 켠다.
   // 켜면 캔버스 전체가 3D 뷰이고, 뷰 위 손잡이·오버레이·오른쪽 메뉴·입력 창만 그린다.
   bool host_mode = false;
+  // 내보낸 게임: 3D 뷰만 그린다. 편집 단축키·메뉴·알림·자동 저장이 없다 (host_mode와 같이 켠다)
+  bool game_mode = false;
   // 런타임 디버그 화면만 (에디터 재구성 5단계): 편집 패널은 끄고 3D 뷰 위에 성능·알림 창만 띄운다.
   // 편집은 새 에디터(editor-app)가 한다. 독립 실행 뷰어가 켜고, --edit-panels면 예전 ImGui 편집 화면.
   bool debug_only = false;

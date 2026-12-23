@@ -1669,7 +1669,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
     const editor::PlayInfo& pi = ed_.play();
     person_driving = (pi.mode == "walk" || pi.mode == "fly") && !pi.paused && !play_ui_.asking;
     play_frame(hovered);
-  } else {
+  } else if (!game_mode) {
     camera_input(hovered);
   }
   ed_.view_eye = camera_.eye();
@@ -1678,6 +1678,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   ed_.sockets_tick();  // 소켓에 붙은 노드가 겉면(뼈대 포즈)을 따라간다
   ed_.audio_tick();  // 듣는 자리 = 카메라
   ed_.nav_tick(double(ImGui::GetIO().DeltaTime));  // 길 찾기 칸·군중 미리보기
+  if (game_mode) return;
   if (!person_driving) handle_mouse(hovered);
   draw_overlays();
   draw_play_bar();

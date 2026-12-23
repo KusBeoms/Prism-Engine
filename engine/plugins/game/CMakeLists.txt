@@ -1,0 +1,13 @@
+# 게임 설정과 앱으로 내보내기(game) 플러그인. 엔진 앱에 기본으로 붙는다(engine/CMakeLists의 PRISM_ENGINE_PLUGINS).
+prism_add_plugin(prism_plugin_game ID prism_plugin_game SOURCES game.cpp LINK prism_city)
+if(PRISM_BUILD_TESTS)
+  add_executable(prism_game_tests ${PROJECT_SOURCE_DIR}/engine/tests/main.cpp game_test.cpp)
+  target_include_directories(prism_game_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/tests)
+  target_link_libraries(prism_game_tests PRIVATE prism_editor prism_plugin_ui prism_plugin_game prism_warnings)
+  prism_link_plugins(prism_game_tests prism_plugin_ui prism_plugin_game)
+  if(EMSCRIPTEN)
+    add_test(NAME prism_game_tests COMMAND node $<TARGET_FILE:prism_game_tests>)
+  else()
+    add_test(NAME prism_game_tests COMMAND prism_game_tests)
+  endif()
+endif()

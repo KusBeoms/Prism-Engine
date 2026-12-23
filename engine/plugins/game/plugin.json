@@ -1,0 +1,7 @@
+{
+  "name": "prism.game",
+  "version": "0.1.0",
+  "engine_api": 2,
+  "depends": [],
+  "description": "앱으로 내보낼 때 쓰는 게임 설정(이름, 첫 씬, 창, 아이콘)과 내보내기 부탁. 앱을 만드는 일은 editor-app/src/export가 한다"
+}
