@@ -492,6 +492,36 @@ int main(int argc, char** argv) {
               if (off_n != 0 || int(li.num("local_shadows", -1)) != 1) fail("render.info의 그림자 지는 광원 수가 틀림");
             }
           }
+          // 안개 속 빛: 짙은 안개에서 판 아래 그늘 속 공기만 어두워진다 (그늘과 눈 사이 안개의 밝기)
+          {
+            const editor::Json before_fog = ed.run("render.settings", editor::Json::object(), "editor", &err)["settings"];
+            set_light("type", editor::Json("spot"));
+            isolate({1, lamp_id, board_id});  // 바닥은 숨긴다: 바닥 그늘이 톤매핑을 거쳐 안개 밝기 재기에 섞인다
+            for (const char* mode : {"raster", "raytracing"}) {
+              ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + mode +
+                     R"(","fog":true,"fog_volumetric":true,"fog_lights":true,"fog_distance_density":120,"fog_height_density":0,
+                         "fog_noise":0,"fog_start":0,"fog_steps":48,"fog_vol_distance":30})"), "editor", &err);
+              if (!err.empty()) fail(("안개 설정: " + err).c_str());
+              const DVec3 air{shade_pt.x + sun[0] * 0.4 / sun[1], 0.4, shade_pt.z + sun[2] * 0.4 / sun[1]};  // 판과 바닥 사이
+              // 광원이 안개에 남긴 빛만: 안개 속 광원 빛을 켠 밝기 - 끈 밝기
+              auto glow = [&](bool cast) {
+                set_light("cast_shadow", editor::Json(cast));
+                double v[2] = {0, 0};
+                for (int on = 0; on < 2; ++on) {
+                  ed.run("render.settings", editor::Json::parse(on ? R"({"fog_lights":true})" : R"({"fog_lights":false})"), "editor", &err);
+                  if (!frames(4)) return -1.0;
+                  v[on] = luma_at(air);
+                }
+                return v[1] - v[0];
+              };
+              const double lit_air = glow(false), dark_air = glow(true);
+              read("안개 속 그림자", argc > 1 ? std::string(argv[1]) + ".foglight." + mode + ".png" : "");
+              std::printf("안개 속 그림자 %s: 판 아래 공기에 남은 빛 %.1f → %.1f\n", mode, lit_air, dark_air);
+              if (!(lit_air > 4 && dark_air < lit_air * 0.85)) fail("안개 속 광원 빛이 가려지지 않음");
+            }
+            ed.run("render.settings", before_fog, "editor", &err);
+            isolate({1, floor_id, lit_id, board_id, lamp_id});
+          }
           // 정한 수를 0으로 내리면 그림자가 없다
           ed.run("render.settings", editor::Json::parse(R"({"mode":"raster","local_shadows":0})"), "editor", &err);
           if (!frames(3)) return 1;

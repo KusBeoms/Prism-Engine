@@ -909,10 +909,13 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   for (int i : chosen) locals.push_back(in.lights[pick_[size_t(i)]]);
   gfx::LocalShadowPlan plan;
   const uint32_t width = std::max(tile * 2, locals.empty() ? 0u : 2048u);
-  if (gfx::uses_rays(s)) {  // 광선으로 가린다: 켰다는 표시만 (칸 크기 0)
+  const bool rays = gfx::uses_rays(s);
+  if (rays) {  // 면은 광선으로 가린다: 켰다는 표시만 (칸 크기 0)
     for (size_t k = 0; k < chosen.size(); ++k) block_.lights[chosen[k]].shape[3] = float(k * gfx::kLocalShadowFaces);
     info_.local_shadows = int(chosen.size());
-  } else if (!locals.empty()) {
+  }
+  // 안개 속 빛은 어느 방식에서나 그림자 지도로 가린다 (걸음마다 광선을 쏘면 너무 무겁다)
+  if (!locals.empty() && (!rays || (s.fog && s.fog_volumetric && s.fog_steps > 0 && s.fog_lights))) {
     plan = gfx::plan_local_shadows(locals, width, uint32_t(in.quality.shadow_max) * 2, uint32_t(in.quality.shadow_max));
   }
   if (!set.count && plan.faces.empty()) return;
@@ -978,8 +981,10 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   }
   std::vector<gpu::Draw> draws;
   if (!caster_draws(device, items, shadow_uniforms_, shadow_capacity_, draws)) {
-    for (int i : chosen) block_.lights[i].shape[3] = -1;
-    info_.local_shadows = 0;
+    if (!rays) {
+      for (int i : chosen) block_.lights[i].shape[3] = -1;
+      info_.local_shadows = 0;
+    }
     return;
   }
   gpu::PassDesc pass;
