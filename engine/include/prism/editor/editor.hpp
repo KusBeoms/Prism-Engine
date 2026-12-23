@@ -310,7 +310,7 @@ public:
     int probes_total = 0, probes_baked = 0;
     bool probes_active = false;
     // GPU 입자 (자연현상 2단계): 그린 방출기 수, 풀 칸 합, 버퍼 바이트, 지난 프레임에 낸 수
-    int particle_emitters = 0, particle_colliding = 0;
+    int particle_emitters = 0, particle_colliding = 0, smoke_shadows = 0;
     uint64_t particle_capacity = 0, particle_bytes = 0, particle_spawned = 0;
     // 물 (자연현상 7단계): 그린 물 수, 수면 정점 수, 카메라가 바다 밑인지
     int water_bodies = 0;
@@ -371,6 +371,8 @@ public:
   void strike_lightning(double azimuth, double elevation, double distance);
   // 불 번짐을 dt초 걷고 끝난 폭발·자국을 버린다 (environment_tick이 부른다, editor_fx_commands.cpp)
   void fx_tick(double dt);
+  // 메시·건물 겉면의 불 (fx_tick이 부른다)
+  void fx_surface_tick(double dt, const std::vector<FireArea>& areas);
   // 점 p(에디터 좌표)의 날씨: 전체 날씨 위에 날씨 구역(weather_zone 컴포넌트)을 섞는다
   gfx::WeatherState weather_at(DVec3 p);
   // 그리기가 쓰는 값: 그리기 설정에 시간대(해 자리·가로등)와 view_eye의 날씨(구름·안개·해 세기)를 덮는다

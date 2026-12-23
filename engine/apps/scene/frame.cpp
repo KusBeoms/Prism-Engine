@@ -179,7 +179,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
     fog_ = h;
     return true;
   }
-  if (name == "particles") return particles_.set_shader(device, shader, error);
+  if (name == "particles" || name == "smoke_shadow") return particles_.set_shader(device, name, shader, error);
   if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
   if (name == "lightning") return lightning_.set_shader(device, shader, error);
   if (name == "precip") return precip_.set_shader(device, shader, error);
@@ -653,6 +653,8 @@ FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& 
   b.cloud1[0] += shift.x - b.cloud0[0] * shift.y;
   b.cloud1[1] += shift.z - b.cloud0[1] * shift.y;
   b.cloud1[2] -= shift.y;
+  b.snow[1] += shift.x - b.cloud0[0] * shift.y;
+  b.snow[2] += shift.z - b.cloud0[1] * shift.y;
   b.rain1[0] += shift.x - b.rain0[0] * shift.y;
   b.rain1[1] += shift.z - b.rain0[1] * shift.y;
   b.rain1[2] -= shift.y;
@@ -1186,6 +1188,24 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
         block_.cloud1[1] = float(map.off[1]);
         block_.cloud1[2] = float(map.base);
         block_.cloud1[3] = float(1.0 / std::max(50.0, s.cloud_thickness));
+      }
+    }
+    // 연기 그림자: 연기 두께를 구름 그림자 지도의 빈 채널에 얹는다 (바인딩을 더 쓰지 않는다)
+    block_.snow[1] = block_.snow[2] = block_.snow[3] = 0;
+    if (s.smoke_shadows && in.mode == 0 && !particles_.empty() && light_dir_[1] > 0) {
+      const double sy = std::max(double(light_dir_[1]), gfx::kCloudShadowMinSun);
+      const std::array<double, 2> k{light_dir_[0] / sy, light_dir_[2] / sy};
+      std::array<double, 2> off{};
+      double extent = 0;
+      const gpu::TextureHandle t = particles_.render_smoke_shadow(device, in.camera.eye, k, gfx::cloud_shadow_fade(light_dir_[1]),
+                                                                  info_.cloud_shadow ? light.clouds : gpu::TextureHandle{}, s.cloud_steps >= 64 ? 512 : 256, off, extent);
+      if (t.id) {
+        light.clouds = t;
+        block_.cloud0[0] = float(k[0]);
+        block_.cloud0[1] = float(k[1]);
+        block_.snow[1] = float(off[0]);
+        block_.snow[2] = float(off[1]);
+        block_.snow[3] = float(1 / extent);
       }
     }
     // 물빛 무늬 (자연현상 7단계): 바다가 있으면 그 수면 아래 면에
@@ -1993,6 +2013,7 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     pb.refl1[2] = 0;
     pb.clip[0] = pb.clip[1] = pb.clip[2] = pb.clip[3] = 0;
     pb.rain0[2] = 0;   // 비 가림 지도는 본 카메라 둘레뿐이다
+    pb.snow[3] = 0;
     pb.cloud0[2] = 0;  // 프로브는 오래 남으니 흐르는 그림자 대신 고른 어두움
     pb.wet[0] = pb.wet[1] = 0;  // 프로브 굽기는 젖음 없이 (눈 자리가 달라 웅덩이가 어긋난다)
     const int cc = std::clamp(int(pb.info[1] + 0.5f), 0, 4);

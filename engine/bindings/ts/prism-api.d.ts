@@ -2653,7 +2653,7 @@ export interface PrismCommands {
   /**
    * 불 끄기
    *
-   * 불 영역(ids, 없으면 씬의 모두)의 타는 칸을 모두 끈다 (다 탄 칸은 그대로)
+   * 불 영역·타는 메시(ids, 없으면 건물까지 씬의 모두)의 불을 끈다 (다 탄 자리는 그대로)
    *
    * MCP 도구 `fire_extinguish` · 묶음 fire
    */
@@ -2672,7 +2672,7 @@ export interface PrismCommands {
   /**
    * 불 붙이기
    *
-   * 불 영역(ids, 없으면 고른 것)에 불을 붙인다. position(에디터 좌표)을 주면 그 칸, 아니면 가운데 칸. 씬에 남지 않는다
+   * 불 영역이나 flammable 메시(ids, 없으면 고른 것)에 불을 붙인다. position(에디터 좌표)을 주면 그 칸(메시는 가장 가까운 자리), 아니면 가운데 칸(메시는 맨 아래). position만 주고 고른 불 영역·메시가 없으면 3 m 안의 도시 건물에 붙인다. 씬에 남지 않는다
    *
    * MCP 도구 `fire_ignite` · 묶음 fire
    */
@@ -2693,7 +2693,7 @@ export interface PrismCommands {
   /**
    * 불·폭발·자국 지우기
    *
-   * 폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역과 거기 남은 검댕만 처음으로 돌린다
+   * 폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역·타는 메시와 거기 남은 검댕만 처음으로 돌린다
    *
    * MCP 도구 `fx_clear` · 묶음 fx
    */
@@ -2738,13 +2738,13 @@ export interface PrismCommands {
   /**
    * 폭발
    *
-   * 자리(position, 에디터 좌표)에서 폭발한다: 불덩이·연기·불꽃 입자, 번쩍이는 빛, 그을음 자국(scorch), 화면 흔들림, 열 아지랑이. ignite가 참이면 둘레(크기 × 1.5) 불 영역 칸에 불이 붙는다. size는 불덩이 반지름 어림(m). 씬에 남지 않고 되돌리기 기록에도 남지 않는다
+   * 자리(position, 에디터 좌표)에서 폭발한다: 불덩이·연기·불꽃 입자, 번쩍이는 빛, 그을음 자국(scorch), 화면 흔들림, 열 아지랑이. ignite가 참이면 둘레(크기 × 1.5) 불 영역 칸과 flammable 메시·도시 건물에 불이 붙는다. size는 불덩이 반지름 어림(m). 씬에 남지 않고 되돌리기 기록에도 남지 않는다
    *
    * MCP 도구 `fx_explode` · 묶음 fx
    */
   "fx.explode": {
     args: {
-      /** 둘레 불 영역에 불 붙이기 — 기본 true */
+      /** 둘레 불 영역·타는 메시·건물에 불 붙이기 — 기본 true */
       ignite?: boolean;
       /** 자리 — 3개 */
       position: [number, number, number];
@@ -2766,13 +2766,23 @@ export interface PrismCommands {
   /**
    * 불·폭발·자국 정보
    *
-   * 지금 폭발(자리·크기·지난 시간), 자국 수(종류별), 불 영역(칸 수, 타는 칸, 다 탄 칸)
+   * 지금 폭발(자리·크기·지난 시간), 자국 수(종류별), 불 영역(칸 수, 타는 칸, 다 탄 칸), 불이 붙은 메시·건물 겉면(자리 수)
    *
    * MCP 도구 `fx_info` · 묶음 fx · 읽기만
    */
   "fx.info": {
     args: Record<string, never>;
     result: {
+      /** 타는 건물 */
+      buildings?: {
+        /** 타는 칸 */
+        burning?: number;
+        /** 탄 칸 */
+        burnt?: number;
+        /** 개수 */
+        count?: number;
+        [key: string]: unknown;
+      };
       /** 자국 */
       decals: {
         /** 종류마다 */
@@ -2815,6 +2825,22 @@ export interface PrismCommands {
         id?: number;
         /** 이름 */
         name?: string;
+        /** 위치 */
+        position?: number[];
+        [key: string]: unknown;
+      }[];
+      /** 타는 메시 */
+      flammables?: {
+        /** 타는 칸 */
+        burning?: number;
+        /** 탄 칸 */
+        burnt?: number;
+        /** 번호 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        /** 불 자리 수 */
+        points?: number;
         /** 위치 */
         position?: number[];
         [key: string]: unknown;
@@ -4734,6 +4760,8 @@ export interface PrismCommands {
         colliding?: number;
         /** 방출기 */
         emitters?: number;
+        /** 그림자를 드리운 연기 방출기 수 */
+        smoke_shadows?: number;
         /** 새로 생긴 수 */
         spawned?: number;
         [key: string]: unknown;
@@ -5960,6 +5988,8 @@ export interface PrismCommands {
         sky_image_rotation?: number;
         /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
         sky_mode?: "simple" | "physical" | "image";
+        /** 연기 그림자 */
+        smoke_shadows?: boolean;
         /** 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값) — 0~1 */
         snow_cover?: number;
         /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */
@@ -6332,6 +6362,8 @@ export interface PrismCommands {
         sky_image_rotation?: number;
         /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
         sky_mode?: "simple" | "physical" | "image";
+        /** 연기 그림자 */
+        smoke_shadows?: boolean;
         /** 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값) — 0~1 */
         snow_cover?: number;
         /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */
@@ -6707,6 +6739,8 @@ export interface PrismCommands {
       sky_image_rotation?: number;
       /** 하늘 (간단, 물리 대기 산란, HDR 그림) */
       sky_mode?: "simple" | "physical" | "image";
+      /** 연기 그림자 */
+      smoke_shadows?: boolean;
       /** 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값) — 0~1 */
       snow_cover?: number;
       /** 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) */

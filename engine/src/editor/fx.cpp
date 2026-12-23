@@ -16,8 +16,45 @@ const char* fire_schema() {
       "cell_size":{"type":"number","minimum":0.5,"maximum":20,"default":2,"title":"칸 크기 (m)"},
       "burn_time":{"type":"number","minimum":2,"maximum":600,"default":40,"title":"칸 하나가 타는 시간 (초)"},
       "spread":{"type":"number","minimum":0,"maximum":2,"default":0.3,"title":"번지는 빠르기 (1초에 이웃으로 옮을 확률)"},
-      "wind_factor":{"type":"number","minimum":0,"maximum":3,"default":1,"title":"바람이 미는 정도"}
+      "wind_factor":{"type":"number","minimum":0,"maximum":3,"default":1,"title":"바람이 미는 정도"},
+      "buildings":{"type":"boolean","default":true,"title":"도시 건물에도 옮기"}
     }})J";
+}
+
+const char* flammable_schema() {
+  return R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "enabled":{"type":"boolean","default":true,"title":"불에 탄다"},
+      "burn_time":{"type":"number","minimum":2,"maximum":3600,"default":60,"title":"한 자리가 타는 시간 (초)"},
+      "spread":{"type":"number","minimum":0,"maximum":2,"default":0.3,"title":"번지는 빠르기 (1초에 이웃으로 옮을 확률)"},
+      "wind_factor":{"type":"number","minimum":0,"maximum":3,"default":1,"title":"바람이 미는 정도"},
+      "spacing":{"type":"number","minimum":0.05,"maximum":10,"default":0.5,"title":"불 자리 간격 (m, 큰 메시는 저절로 넓어진다)","x-unit":"length"}
+    }})J";
+}
+
+std::vector<Flammable> flammables(const Scene& scene) {
+  std::vector<Flammable> out;
+  for (const auto& [id, node] : scene.nodes()) {
+    const Json& c = node.components["flammable"];
+    if (!c.is_obj() || !c.flag("enabled", true) || !node.components["mesh"].is_obj()) continue;
+    if (effective_flags(scene, id).hidden) continue;
+    Flammable f;
+    f.id = id;
+    f.world = node_world(scene, id);
+    f.params.burn_time = std::clamp(c.num("burn_time", 60), 2.0, 3600.0);
+    f.params.spread = std::clamp(c.num("spread", 0.3), 0.0, 2.0);
+    f.params.wind_factor = std::clamp(c.num("wind_factor", 1), 0.0, 3.0);
+    f.spacing = std::clamp(c.num("spacing", 0.5), 0.05, 10.0);
+    out.push_back(f);
+  }
+  return out;
+}
+
+DVec3 fire_point_now(const FxRuntime::Surface& s, size_t i, DVec3* normal) {
+  const gfx::FirePoint& p = s.fire.point(i);
+  if (normal) *normal = xf::normalize(s.moved.vector({p.n[0], p.n[1], p.n[2]}));
+  return s.moved.point({p.p[0], p.p[1], p.p[2]});
 }
 
 std::vector<FireArea> fire_areas(const Scene& scene) {
@@ -33,6 +70,7 @@ std::vector<FireArea> fire_areas(const Scene& scene) {
     a.params.burn_time = std::clamp(c.num("burn_time", 40), 2.0, 600.0);
     a.params.spread = c.flag("enabled", true) ? std::clamp(c.num("spread", 0.3), 0.0, 2.0) : 0.0;
     a.params.wind_factor = std::clamp(c.num("wind_factor", 1), 0.0, 3.0);
+    a.buildings = c.flag("buildings", true);
     out.push_back(a);
   }
   return out;

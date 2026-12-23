@@ -271,7 +271,30 @@ void Editor::nature_tick() {
       offer(s);
     }
   }
-  if (const float gain = amb_gain_ * amb_fire_gain_; gain > 0 && !fx.fires.empty()) {
+  if (const float gain = amb_gain_ * amb_fire_gain_; gain > 0 && !(fx.fires.empty() && fx.surfaces.empty())) {
+    auto surface = [&](uint64_t key, const FxRuntime::Surface& f) {
+      DVec3 sum{0, 0, 0};
+      double weight = 0;
+      int n = 0;
+      for (size_t i = 0; i < f.fire.size(); ++i) {
+        if (f.fire.state(i) != gfx::FireGrid::kBurning) continue;
+        const DVec3 p = fire_point_now(f, i), d = p - eye;
+        const double w = 1 / (1 + xf::dot(d, d));
+        sum = sum + p * w;
+        weight += w;
+        ++n;
+      }
+      if (n == 0) return;
+      audio::NatureSource s;
+      s.kind = audio::NatureKind::Fire;
+      s.id = key;
+      s.pos = sum * (1 / weight);
+      s.size = float(n * f.fire.spacing() * f.fire.spacing());
+      s.level = float(std::min(0.8, 0.12 * std::pow(double(s.size), 0.35))) * gain;
+      s.ref = float(2.5 + 0.35 * std::sqrt(double(s.size)));
+      offer(s);
+    };
+    for (const auto& [key, f] : fx.surfaces) surface(key, f);
     for (const FireArea& a : fire_areas(scene())) {
       const auto it = fx.fires.find(a.id);
       if (it == fx.fires.end()) continue;
