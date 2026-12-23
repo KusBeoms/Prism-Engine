@@ -43,8 +43,8 @@ bool slab(const DVec3& o, const DVec3& d, const DVec3& lo, const DVec3& hi, doub
   return true;
 }
 
-DVec3 rot_y(const DVec3& v, double a) {
-  const double c = std::cos(a), s = std::sin(a);
+// y축으로 돌린다 (c = cos, s = sin). 거꾸로는 s의 부호를 바꾼다
+DVec3 rot_y(const DVec3& v, double c, double s) {
   return {v.x * c + v.z * s, v.y, -v.x * s + v.z * c};
 }
 
@@ -82,7 +82,8 @@ void Space::rebuild(const Scene& sc, const std::vector<city::BuildingBox>& build
       x.obb = true;
       x.cx = bb.cx;
       x.cz = bb.cz;
-      x.rot = bb.rot_deg * kPi / 180.0;
+      x.c = std::cos(bb.rot_deg * kPi / 180.0);
+      x.s = std::sin(bb.rot_deg * kPi / 180.0);
       x.lo = {-bb.hw, bb.y0, -bb.hd};
       x.hi = {bb.hw, bb.y1, bb.hd};
       x.mat = concrete;
@@ -90,16 +91,84 @@ void Space::rebuild(const Scene& sc, const std::vector<city::BuildingBox>& build
     }
   }
   ground_ = std::move(ground);
+  build_grid();
+}
+
+void Space::build_grid() {
+  grid_.clear();
+  always_.clear();
+  min_x_ = min_z_ = std::numeric_limits<double>::infinity();
+  max_x_ = max_z_ = -std::numeric_limits<double>::infinity();
+  for (uint32_t i = 0; i < boxes_.size(); ++i) {
+    const Box& b = boxes_[i];
+    double x0 = b.lo.x, x1 = b.hi.x, z0 = b.lo.z, z1 = b.hi.z;
+    if (b.obb) {
+      const double ex = std::abs(b.hi.x * b.c) + std::abs(b.hi.z * b.s), ez = std::abs(b.hi.x * b.s) + std::abs(b.hi.z * b.c);
+      x0 = b.cx - ex, x1 = b.cx + ex, z0 = b.cz - ez, z1 = b.cz + ez;
+    }
+    constexpr double kPad = 1e-3;  // 면에 딱 닿는 광선도 놓치지 않게
+    x0 -= kPad, z0 -= kPad, x1 += kPad, z1 += kPad;
+    const double ix0 = std::floor(x0 / kCell), ix1 = std::floor(x1 / kCell), iz0 = std::floor(z0 / kCell), iz1 = std::floor(z1 / kCell);
+    if (!(ix1 - ix0 < kMaxSpan && iz1 - iz0 < kMaxSpan && std::abs(ix0) < 1e9 && std::abs(iz0) < 1e9)) {
+      always_.push_back(i);
+      continue;
+    }
+    min_x_ = std::min(min_x_, x0), max_x_ = std::max(max_x_, x1);
+    min_z_ = std::min(min_z_, z0), max_z_ = std::max(max_z_, z1);
+    for (int64_t ix = int64_t(ix0); ix <= int64_t(ix1); ++ix)
+      for (int64_t iz = int64_t(iz0); iz <= int64_t(iz1); ++iz) grid_[cell_key(ix, iz)].push_back(i);
+  }
+}
+
+const std::vector<uint32_t>& Space::gather(const DVec3& from, const DVec3& dir, double len) const {
+  near_ = always_;
+  if (grid_.empty()) return near_;
+  // 선분을 격자에 든 것을 감싸는 네모로 자른다
+  double t0 = 0, t1 = len;
+  const double o[2] = {from.x, from.z}, d[2] = {dir.x, dir.z}, lo[2] = {min_x_, min_z_}, hi[2] = {max_x_, max_z_};
+  for (int a = 0; a < 2; ++a) {
+    if (std::abs(d[a]) < 1e-12) {
+      if (o[a] < lo[a] || o[a] > hi[a]) return near_;
+      continue;
+    }
+    double ta = (lo[a] - o[a]) / d[a], tb = (hi[a] - o[a]) / d[a];
+    if (ta > tb) std::swap(ta, tb);
+    t0 = std::max(t0, ta);
+    t1 = std::min(t1, tb);
+  }
+  if (t0 > t1) return near_;
+  // x 칸마다 그 칸 안에서 선분이 지나는 z 칸들
+  constexpr double kPad = 1e-6;
+  const double xa = o[0] + d[0] * t0, xb = o[0] + d[0] * t1;
+  const int64_t ix0 = int64_t(std::floor((std::min(xa, xb) - kPad) / kCell)), ix1 = int64_t(std::floor((std::max(xa, xb) + kPad) / kCell));
+  for (int64_t ix = ix0; ix <= ix1; ++ix) {
+    double s0 = t0, s1 = t1;
+    if (std::abs(d[0]) >= 1e-12) {
+      double ta = (double(ix) * kCell - o[0]) / d[0], tb = (double(ix + 1) * kCell - o[0]) / d[0];
+      if (ta > tb) std::swap(ta, tb);
+      s0 = std::clamp(ta, t0, t1);
+      s1 = std::clamp(tb, t0, t1);
+    }
+    const double za = o[1] + d[1] * s0, zb = o[1] + d[1] * s1;
+    const int64_t iz0 = int64_t(std::floor((std::min(za, zb) - kPad) / kCell)), iz1 = int64_t(std::floor((std::max(za, zb) + kPad) / kCell));
+    for (int64_t iz = iz0; iz <= iz1; ++iz)
+      if (const auto it = grid_.find(cell_key(ix, iz)); it != grid_.end()) near_.insert(near_.end(), it->second.begin(), it->second.end());
+  }
+  // 상자 하나가 여러 칸에 들어 있다. 번호 순서면 거리가 같을 때도 늘 같은 상자를 고른다
+  std::sort(near_.begin(), near_.end());
+  near_.erase(std::unique(near_.begin(), near_.end()), near_.end());
+  return near_;
 }
 
 bool Space::cast(const DVec3& from, const DVec3& dir, double max_t, Hit* hit) const {
   double best = max_t;
   bool any = false;
-  for (const Box& b : boxes_) {
+  for (const uint32_t i : gather(from, dir, max_t)) {
+    const Box& b = boxes_[i];
     DVec3 o = from, d = dir;
     if (b.obb) {
-      o = rot_y({from.x - b.cx, from.y, from.z - b.cz}, b.rot);
-      d = rot_y(dir, b.rot);
+      o = rot_y({from.x - b.cx, from.y, from.z - b.cz}, b.c, b.s);
+      d = rot_y(dir, b.c, b.s);
     }
     double t0, t1;
     DVec3 n0, n1;
@@ -120,7 +189,7 @@ bool Space::cast(const DVec3& from, const DVec3& dir, double max_t, Hit* hit) co
     any = true;
     if (hit) {
       hit->t = t;
-      hit->normal = b.obb ? rot_y(n, -b.rot) : n;
+      hit->normal = b.obb ? rot_y(n, b.c, -b.s) : n;
       hit->mat = b.mat;
     }
   }
@@ -250,11 +319,12 @@ Bands3 Space::occlusion(const DVec3& from, const DVec3& to) const {
     const Bands3 t3 = bands3(mats_[size_t(mat)].transmission_db);
     for (int b = 0; b < 3; ++b) tl[b] += double(t3[size_t(b)]);
   };
-  for (const Box& b : boxes_) {
+  for (const uint32_t i : gather(from, d, len)) {
+    const Box& b = boxes_[i];
     DVec3 o = from, dd = d;
     if (b.obb) {
-      o = rot_y({from.x - b.cx, from.y, from.z - b.cz}, b.rot);
-      dd = rot_y(d, b.rot);
+      o = rot_y({from.x - b.cx, from.y, from.z - b.cz}, b.c, b.s);
+      dd = rot_y(d, b.c, b.s);
     }
     double t0, t1;
     DVec3 n0, n1;
