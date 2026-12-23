@@ -1,5 +1,6 @@
 #pragma once
 // 도로 해석 (city/gen/roads.ts + road-profile.ts 이식): RoadSource → 조밀 표본(s·좌표·종단·단면·구간).
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -58,13 +59,14 @@ struct RoadGeo {
 struct Edges { double e0, e1, e2, e3, e4, e5; };
 Edges side_edges(const double* sec, bool right);
 inline Edges side_edges(const std::vector<double>& sec, std::size_t o, bool right) { return side_edges(sec.data() + o, right); }
+inline Edges side_edges(const std::array<double, sec::kN>& sec, bool right) { return side_edges(sec.data(), right); }
 
 struct ResolveResult { std::optional<RoadGeo> road; std::vector<Rej> rejected, warnings; };
 ResolveResult resolve_road(const RoadSource& src, const Terrain& terrain, const BuildOpts& o = {});
 
 struct Loc { int i; double f; };
 Loc locate(const RoadGeo& r, double s);
-struct PointAt { double s, x, y, z, tx, tz; std::vector<double> sec; int seg; };
+struct PointAt { double s, x, y, z, tx, tz; std::array<double, sec::kN> sec; int seg; };
 PointAt point_at(const RoadGeo& r, double s);
 std::pair<double, double> half_widths(const RoadGeo& r, int i);
 struct Nearest { double s, dist; };

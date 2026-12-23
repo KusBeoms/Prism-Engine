@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <set>
 #include <tuple>
+#include <unordered_map>
 
 #include "prism/city/placement.hpp"
 
@@ -82,22 +83,37 @@ struct UF {
   int f(int i) { while (p[static_cast<std::size_t>(i)] != i) { p[static_cast<std::size_t>(i)] = p[static_cast<std::size_t>(p[static_cast<std::size_t>(i)])]; i = p[static_cast<std::size_t>(i)]; } return i; }
   void u(int a, int b) { p[static_cast<std::size_t>(f(a))] = f(b); }
 };
+/** 노드 격자. 칸마다 노드의 무리(group)가 모두 같은지 적어 두어, 같은 무리뿐인 칸은 통째로 건너뛴다 */
 struct SGrid {
+  struct Cell { std::vector<int> ids; int group = 0; bool mixed = false; };
   const std::vector<GNode>& nodes;
   double cellSz;
-  std::map<std::pair<long long, long long>, std::vector<int>> m;
-  void add(int id) {
+  std::unordered_map<std::int64_t, Cell> m;
+  static std::int64_t key(std::int64_t i, std::int64_t j) { return i * (std::int64_t{1} << 32) + j; }
+  void add(int id, int group) {
     const auto& n = nodes[static_cast<std::size_t>(id)];
-    m[{static_cast<long long>(std::floor(n.x / cellSz)), static_cast<long long>(std::floor(n.z / cellSz))}].push_back(id);
+    auto& c = m[key(static_cast<std::int64_t>(std::floor(n.x / cellSz)), static_cast<std::int64_t>(std::floor(n.z / cellSz)))];
+    if (c.ids.empty()) c.group = group;
+    else if (c.group != group) c.mixed = true;
+    c.ids.push_back(id);
   }
-  std::vector<int> near(double x, double z, double r) const {
-    std::vector<int> out;
-    const auto n = static_cast<long long>(std::ceil(r / cellSz));
-    const auto cx = static_cast<long long>(std::floor(x / cellSz)), cz = static_cast<long long>(std::floor(z / cellSz));
-    for (long long i = -n; i <= n; ++i)
-      for (long long j = -n; j <= n; ++j)
-        if (auto it = m.find({cx + i, cz + j}); it != m.end()) out.insert(out.end(), it->second.begin(), it->second.end());
-    return out;
+  /** 정해진 칸 차례로 fn(노드). bd 는 fn 이 줄여 가는 지금까지의 최단 거리이고, 그보다 먼 칸은 보지 않는다 */
+  template <class F>
+  void near(double x, double z, double r, int skipGroup, const double& bd, F&& fn) const {
+    const auto n = static_cast<std::int64_t>(std::ceil(r / cellSz));
+    const auto cx = static_cast<std::int64_t>(std::floor(x / cellSz)), cz = static_cast<std::int64_t>(std::floor(z / cellSz));
+    const auto gap = [&](std::int64_t c, double v) {
+      const double lo = static_cast<double>(c) * cellSz;
+      return std::max({lo - v, v - (lo + cellSz), 0.0});
+    };
+    for (std::int64_t i = cx - n; i <= cx + n; ++i)
+      for (std::int64_t j = cz - n; j <= cz + n; ++j) {
+        const double gx = gap(i, x), gz = gap(j, z), lim = bd + 1e-6;
+        if (gx * gx + gz * gz > lim * lim) continue;
+        const auto it = m.find(key(i, j));
+        if (it == m.end() || (!it->second.mixed && it->second.group == skipGroup)) continue;
+        for (const int id : it->second.ids) fn(id);
+      }
   }
 };
 double gdist(const GNode& a, const GNode& b) { return js::hypot({a.x - b.x, a.z - b.z, (a.y - b.y) * 0.5}); }
@@ -109,19 +125,20 @@ int stitch_ped(G& g, double maxD = 60) {
   for (const auto& e : g.edges) if (e.mode == "ped") { u.u(e.a, e.b); inG[static_cast<std::size_t>(e.a)] = inG[static_cast<std::size_t>(e.b)] = 1; }
   SGrid grid{g.nodes, 10, {}};
   std::vector<int> ids;
-  for (std::size_t i = 0; i < n; ++i) if (inG[i] && g.nodes[i].door.empty()) { grid.add(static_cast<int>(i)); ids.push_back(static_cast<int>(i)); }
+  for (std::size_t i = 0; i < n; ++i) if (inG[i] && g.nodes[i].door.empty()) { grid.add(static_cast<int>(i), u.f(static_cast<int>(i))); ids.push_back(static_cast<int>(i)); }
   struct C { double d; int a, b; };
   std::vector<C> cand;
   for (int a : ids) {
     const auto& A = g.nodes[static_cast<std::size_t>(a)];
     int best = -1;
     double bd = maxD;
-    for (int b : grid.near(A.x, A.z, maxD)) {
+    const int ga = u.f(a);
+    grid.near(A.x, A.z, maxD, ga, bd, [&](int b) {
       const auto& B = g.nodes[static_cast<std::size_t>(b)];
-      if (B.layer != A.layer || u.f(a) == u.f(b)) continue;
+      if (B.layer != A.layer || ga == u.f(b)) return;
       const double d = gdist(A, B);
       if (d < bd) { bd = d; best = b; }
-    }
+    });
     if (best >= 0) cand.push_back({bd, a, best});
   }
   std::stable_sort(cand.begin(), cand.end(), [](const C& p, const C& q) { const double d = p.d - q.d; return (d != 0 ? d : static_cast<double>(p.a - q.a)) < 0; });
@@ -149,7 +166,7 @@ int stitch_car(G& g, double maxD = 30) {
   std::vector<int> sinks;
   for (std::size_t i = 0; i < n; ++i) {
     if (!inG[i]) continue;
-    if (ind[i] == 0) grid.add(static_cast<int>(i));
+    if (ind[i] == 0) grid.add(static_cast<int>(i), static_cast<int>(i));
     if (outd[i] == 0) sinks.push_back(static_cast<int>(i));
   }
   int made = 0;
@@ -157,12 +174,13 @@ int stitch_car(G& g, double maxD = 30) {
     const auto A = g.nodes[static_cast<std::size_t>(s)];
     int best = -1;
     double bd = maxD;
-    for (int t : grid.near(A.x, A.z, maxD)) {
+    // 여기서는 잇는 대로 무리가 합쳐지므로 칸을 무리로 건너뛰지 않는다 (-1)
+    grid.near(A.x, A.z, maxD, -1, bd, [&](int t) {
       const auto& B = g.nodes[static_cast<std::size_t>(t)];
-      if ((B.layer != A.layer && std::fabs(A.y - B.y) > 4) || u.f(s) == u.f(t)) continue;
+      if ((B.layer != A.layer && std::fabs(A.y - B.y) > 4) || u.f(s) == u.f(t)) return;
       const double d = gdist(A, B);
       if (d < bd) { bd = d; best = t; }
-    }
+    });
     if (best >= 0) { g.link(s, best, "car", true); u.u(s, best); made++; }
   }
   return made;
@@ -211,7 +229,7 @@ GraphOut build_graph(const PlaceCtx& ctx, const std::vector<DoorRef>& doors) {
         int prev = -1;
         for (const double s : s_list(pc[0], pc[1], kStepPed, extras)) {
           const auto p = point_at(r, s);
-          const Edges e = side_edges(p.sec, 0, right);
+          const Edges e = side_edges(p.sec, right);
           const auto& seg = r.segs[static_cast<std::size_t>(p.seg)];
           if (e.e4 - e.e3 < kWalkMin) { prev = -1; continue; }
           const double lat = (e.e3 + e.e4) / 2, ls = right ? lat : -lat;
@@ -240,7 +258,7 @@ GraphOut build_graph(const PlaceCtx& ctx, const std::vector<DoorRef>& doors) {
     const std::string c = right ? "R" : "L";
     if (auto ex = find(ped, K(ri, c, s))) return ex;
     const auto p = point_at(r, s);
-    const Edges e = side_edges(p.sec, 0, right);
+    const Edges e = side_edges(p.sec, right);
     if (e.e4 - e.e3 < kWalkMin) return std::nullopt;
     const double lat = (e.e3 + e.e4) / 2, ls = right ? lat : -lat;
     const int id = g.node(p.x - p.tz * ls, p.y + 0.15, p.z + p.tx * ls, r.segs[static_cast<std::size_t>(p.seg)].layer);
@@ -331,7 +349,7 @@ GraphOut build_graph(const PlaceCtx& ctx, const std::vector<DoorRef>& doors) {
   }
 
   // ── 차량: 차로 축 ──
-  auto laneLat = [](const PointAt& p, bool right) { const Edges e = side_edges(p.sec, 0, right); return p.sec[8] > 0.5 ? 0 : (e.e0 + e.e1) / 2; };
+  auto laneLat = [](const PointAt& p, bool right) { const Edges e = side_edges(p.sec, right); return p.sec[8] > 0.5 ? 0 : (e.e0 + e.e1) / 2; };
   auto oneWayRoad = [](const RoadGeo& r) { for (const auto& s : r.segs) if (s.oneWay) return true; return false; };
   for (int ri = 0; ri < nr; ++ri) {
     const auto& r = ctx.roads[static_cast<std::size_t>(ri)];

@@ -163,7 +163,6 @@ BuildResult build_roads_and_terrain(const CitySource& source, const BuildOptions
   st.junctions = static_cast<double>(juncs.size());
   st.ribbonChunks = static_cast<double>(c["ribbons"].size());
   st.ribbonVertices = ms.vertices; st.ribbonTriangles = ms.triangles; st.verticesBySurface = ms.bySurface; st.overflow = ms.overflow;
-  st.compiledJsonBytes = static_cast<double>(utf16_length(c.stringify()));
   res.compiled = std::move(c);
   res.debug.roads = std::move(geos);
   res.debug.junctions = std::move(juncs);

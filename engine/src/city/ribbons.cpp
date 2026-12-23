@@ -118,7 +118,7 @@ namespace {
 constexpr double kMarkY = 0.012, kDashLen = 3, kDashPeriod = 9, kDeckT = 0.8;
 struct Slice {
   double s, x, y, z, tx, tz;
-  std::vector<double> sec;
+  std::array<double, sec::kN> sec;
   double kappa;
   int kind, layer;
 };
@@ -149,7 +149,7 @@ V5 lat_pt(const Slice& sl, double lat, double dy, double uvu) {
   return {sl.x - sl.tz * l, sl.y + dy, sl.z + sl.tx * l, uvu, sl.s};
 }
 struct Lines { std::array<double, 5> l, r; double walkL, walkR, med; bool medRaised, one; };
-Lines lines_of(const std::vector<double>& sec) {
+Lines lines_of(const std::array<double, sec::kN>& sec) {
   const Edges L = side_edges(sec.data(), false), R = side_edges(sec.data(), true);
   return {{L.e0, L.e1, L.e2, L.e3, L.e4}, {R.e0, R.e1, R.e2, R.e3, R.e4}, sec[sec::kWalk], sec[sec::kWalk], sec[sec::kMed], sec[sec::kMed] >= 1.0, sec[sec::kOneWay] > 0.5};
 }

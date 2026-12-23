@@ -25,7 +25,6 @@ struct BuildStats {
   double roadsIn = 0, roadsOut = 0, roadsRejected = 0, roadLengthM = 0, junctions = 0, ribbonChunks = 0, ribbonVertices = 0, ribbonTriangles = 0;
   std::map<std::string, double> verticesBySurface;
   bool overflow = false;
-  double compiledJsonBytes = 0;
 };
 struct BuildDebug {
   std::vector<RoadGeo> roads;

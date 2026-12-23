@@ -60,8 +60,18 @@ class PlaceCtx {
   AtPt at(int ri, double s, double lat) const;
 
  private:
+  /** 도로를 kStride 표본씩 끊은 조각. (mx, mz)를 중심으로 reach 안에 조각의 폭(e5)까지 모두 든다 */
+  struct RoadPiece { double mx, mz, reach, x, z, dx, dz, l2; int ri, i, j; };
+  template <class F>
+  void near_junctions(double x0, double z0, double x1, double z1, F&& fn) const {
+    seenJ_.begin(juncs.size());
+    jIdx_.visit(x0, z0, x1, z1, [&](int k) { return !seenJ_.first(k) || fn(k); });
+  }
   SpatialHash<int> idx_{24}, jIdx_{32}, obs_{16};
+  std::vector<RoadPiece> pieces_;
   std::vector<Obstacle> obsList_;
+  // 조회마다 다시 쓰는 자리 (PlaceCtx 하나는 스레드 하나만 쓴다)
+  mutable SeenIds seenP_, seenJ_, seenO_;
   mutable std::vector<std::int16_t> zr_;
   mutable bool zrBuilt_ = false;
   mutable int zrCols_ = 0;
