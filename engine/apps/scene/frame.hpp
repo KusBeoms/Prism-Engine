@@ -94,7 +94,7 @@ struct FrameInput {
   bool shadows = true;  // 거짓이면 그림자 패스를 건너뛴다 (재질 미리보기)
   // HDR 그림 하늘 (look.sky_mode가 그림일 때). 포인터가 바뀌면 다시 올리고 환경광을 다시 굽는다.
   std::shared_ptr<const gfx::SkyImage> sky_image;
-  // 프로브 GI (C4 186). probe_extra는 굽기에서 그릴 노드 (보기 컬링 없이). 비면 extra를 쓴다.
+  // 프로브 GI (C4 186). probe_extra는 굽기에서 그릴 노드 (본 카메라 컬링 없이, 굽는 면의 절두체로만). 비면 extra를 쓴다.
   ProbeVolumeInput probes;
   ExtraDraws probe_extra;
   // 레이트레이싱 (C6): 도시 칸 말고 BVH에 넣을 것 (에디터 메시 노드, 카메라 상대). 비면 도시만.
@@ -318,6 +318,7 @@ private:
   gfx::ProbeGrid probe_tex_grid_;   // probe_tex_에 든 격자 (월드)
   bool probe_ready_ = false;        // probe_tex_를 쓸 수 있다
   gpu::TextureHandle probe_tex_, probe_face_, probe_face_depth_, probe_atlas_;
+  gfx::Culler probe_cull_;  // 굽는 면의 절두체
   gpu::BufferHandle probe_uniforms_, probe_frame_;
   gpu::PipelineHandle copy_;
   uint32_t probe_tex_w_ = 0, probe_tex_h_ = 0;

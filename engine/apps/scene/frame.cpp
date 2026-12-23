@@ -2000,6 +2000,9 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
       co.target = DrawTarget::HdrPbr;
       co.light = pl;
       co.load = true;
+      // 면마다 90도 밖의 칸은 뺀다 (절두체만, 가리개 없이)
+      probe_cull_.begin(c, 1.0f, false, 8, 8);
+      co.cull = {&probe_cull_};
       city.draw(device, probe_face_, probe_face_depth_, F, F, c, co);
       if (extra) {
         const std::vector<gpu::Draw> nodes = extra(c, 1.0f, DrawTarget::HdrPbr, pl);

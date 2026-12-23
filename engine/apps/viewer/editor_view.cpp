@@ -605,7 +605,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     last_nodes_ = draws.size() - nodes_.depth_draws();
     return draws;
   };
-  // 프로브 GI (186): 켜진 볼륨 중 첫째. 굽기는 보기 컬링 없이 노드를 그린다
+  // 프로브 GI (186): 켜진 볼륨 중 첫째. 굽기는 본 카메라 컬링 없이, 굽는 면의 절두체로만 노드를 뺀다
   if (const auto pv = editor::active_probe_volume(editor_->scene())) {
     const gfx::ProbeGrid g = editor::probe_grid(*pv);
     in.probes.on = true;
@@ -619,6 +619,9 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     in.probe_extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
       NodeDrawOptions no;
       no.origin = viewport_->world_origin;
+      // 굽는 면(90도) 밖의 노드는 뺀다. 면마다 모든 노드를 그리면 유니폼이 커져 면마다 제출하고 기다린다
+      probe_culler_.begin(c, aspect, false, 8, 8);
+      no.cull = &probe_culler_;
       no.mode = 0;
       no.visible = [this](editor::NodeId id) { return node_drawn(id); };
       no.target = target;
