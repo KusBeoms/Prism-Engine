@@ -19,6 +19,7 @@
 #include "prism/editor/scene.hpp"
 #include "prism/editor/xform.hpp"
 #include "prism/gfx/fire.hpp"
+#include "prism/gfx/ripples.hpp"
 #include "prism/gfx/snow_tracks.hpp"
 #include "prism/math.hpp"
 
@@ -73,6 +74,8 @@ struct FxRuntime {
   gfx::SnowTracks snow;        // 눈 위 자국 (에디터 좌표)
   std::map<NodeId, gfx::TrackWalker> walkers;
   uint64_t walk_tick = 0;
+  gfx::Ripples ripples;        // 물을 민 것들 (에디터 좌표)
+  std::map<NodeId, gfx::RippleWalker> wakes;
   double catch_wait = 0;       // 옮아 붙기를 셈한 뒤 지난 시간 (초)
   uint64_t building_rev = 0;   // 건물 겉면을 만든 도시 판
 };
@@ -92,6 +95,16 @@ struct Tracker {
   NodeId id = 0;
   gfx::TrackParams params;
 };
+// 물결을 일으키는 것 (wake 컴포넌트): 수면에 닿은 채 움직이거나 물에 떨어지면 물결과 거품을 남긴다
+struct WakeNode {
+  NodeId id = 0;
+  double strength = 1, foam = 1;
+};
+const char* wake_schema();
+std::vector<WakeNode> wake_nodes(const Scene& scene);
+// 노드 상자를 물결이 쓰는 모습으로 (에디터 좌표)
+gfx::RippleBody wake_body(const Scene& scene, const WakeNode& w);
+
 const char* tracks_schema();
 std::vector<Tracker> trackers(const Scene& scene);
 

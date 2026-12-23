@@ -43,6 +43,7 @@ add_library(prism_gfx STATIC
   src/gfx/snow_tracks.cpp
   src/gfx/water.cpp
   src/gfx/ocean_fft.cpp
+  src/gfx/ripples.cpp
   src/gfx/fire.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism_gfx PRIVATE prism_warnings)
@@ -195,6 +196,7 @@ prism_add_shaders(prism_shaders SHADERS
   lightning=shaders/lightning.wgsl
   water=shaders/water.wgsl
   ocean_fft=shaders/ocean_fft.wgsl
+  ripples=shaders/ripples.wgsl
   night_sky=shaders/night_sky.wgsl
   stars=shaders/stars.wgsl
   fx=shaders/fx.wgsl

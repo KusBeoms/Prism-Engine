@@ -13332,6 +13332,11 @@
                   "description": "바다만. 품질 낮음에서는 늘 파도 12개다",
                   "title": "FFT 바다 파도 (끄면 파도 12개)",
                   "type": "boolean"
+                },
+                "water_ripples": {
+                  "description": "wake 컴포넌트가 붙은 노드와 water.splash. 품질 낮음에서는 없다",
+                  "title": "배·사람이 만드는 물결",
+                  "type": "boolean"
                 }
               },
               "title": "품질까지 합친 실제 값",
@@ -14322,6 +14327,11 @@
                 "water_fft": {
                   "description": "바다만. 품질 낮음에서는 늘 파도 12개다",
                   "title": "FFT 바다 파도 (끄면 파도 12개)",
+                  "type": "boolean"
+                },
+                "water_ripples": {
+                  "description": "wake 컴포넌트가 붙은 노드와 water.splash. 품질 낮음에서는 없다",
+                  "title": "배·사람이 만드는 물결",
                   "type": "boolean"
                 }
               },
@@ -15333,6 +15343,11 @@
           "water_fft": {
             "description": "바다만. 품질 낮음에서는 늘 파도 12개다",
             "title": "FFT 바다 파도 (끄면 파도 12개)",
+            "type": "boolean"
+          },
+          "water_ripples": {
+            "description": "wake 컴포넌트가 붙은 노드와 water.splash. 품질 낮음에서는 없다",
+            "title": "배·사람이 만드는 물결",
             "type": "boolean"
           }
         },
@@ -21081,6 +21096,11 @@
                   "title": "물 판",
                   "type": "integer"
                 },
+                "ripples": {
+                  "description": "배·사람이 만든 물결을 풀고 있다",
+                  "title": "물결",
+                  "type": "boolean"
+                },
                 "river_lods": {
                   "description": "LOD 단계(0 가까이 .. 3 멀리)마다 그린 곡선 강 토막 수",
                   "items": {
@@ -21312,6 +21332,72 @@
       },
       "title": "곡선 강",
       "tool": "water_river"
+    },
+    {
+      "description": "점 (x, z)(에디터 좌표, m)의 수면을 눌렀다 놓아 물결 고리를 일으킨다 (돌·물고기·총알이 물에 떨어진 자리). 노드가 지나며 저절로 물결을 남기려면 wake 컴포넌트를 붙인다. 씬에 남지 않는다. 물이 없으면 실패한다",
+      "group": "water",
+      "history": false,
+      "human_only": false,
+      "name": "water.splash",
+      "plugin": "prism.water",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "default": 0.4,
+            "maximum": 2,
+            "minimum": 0.01,
+            "title": "누르는 깊이 (m)",
+            "type": "number",
+            "x-unit": "length"
+          },
+          "radius": {
+            "default": 0.6,
+            "maximum": 20,
+            "minimum": 0.05,
+            "title": "반지름 (m)",
+            "type": "number",
+            "x-unit": "length"
+          },
+          "x": {
+            "title": "x (m)",
+            "type": "number"
+          },
+          "z": {
+            "title": "z (m)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "z"
+        ],
+        "title": "물결 일으키기",
+        "type": "object",
+        "x-group": "water",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "id": {
+              "description": "그 자리의 물 노드",
+              "title": "번호",
+              "type": "integer"
+            },
+            "position": {
+              "description": "물결이 인 자리",
+              "items": {
+                "type": "number"
+              },
+              "title": "위치",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "물결 일으키기",
+      "tool": "water_splash"
     },
     {
       "description": "날씨를 읽는다: 설정한 값(state), 지금 값(current: 바뀌는 중이면 섞는 중, 쌓인 젖음·웅덩이·눈), 카메라 자리의 값(at_view: 날씨 구역을 섞은 값), 바뀌는 진행, 날씨 구역 목록",

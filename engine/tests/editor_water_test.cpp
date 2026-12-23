@@ -9,6 +9,7 @@
 #include "prism/editor/editor.hpp"
 #include "prism/editor/water.hpp"
 #include "prism/gfx/ocean_fft.hpp"
+#include "prism/gfx/ripples.hpp"
 #include "prism/gfx/water.hpp"
 #include "prism/kernel/kernel.hpp"
 
@@ -374,4 +375,82 @@ TEST_CASE("물: 판 강을 곡선 강으로 바꾸면 자리·폭·길이·흐�
     if (w.params.kind == gfx::WaterKind::Ocean) CHECK(w.strip == nullptr);
   f.run("water.river", R"({"points":[[0,0,0]]})");
   CHECK(!f.last_error.empty());
+}
+
+TEST_CASE("물결: 민 물은 들고 난 양이 같고, 서 있으면 밀지 않고, 떨어지면 빠르기를 알린다") {
+  gfx::Ripples r;
+  gfx::RippleWalker w;
+  gfx::RippleBody b;
+  b.center = {0, 0, 0};
+  b.half_height = 0.5;
+  const double dt = 1.0 / 60;
+  CHECK(!r.move(w, b, 0, 0, dt).fell);  // 이미 떠 있던 것
+  CHECK(r.pushes().empty());
+  for (int i = 0; i < 30; ++i) r.move(w, b, 0, i * dt, dt);
+  CHECK(r.pushes().empty());
+  for (int i = 1; i <= 30; ++i) {
+    b.center.x = i * 0.1;  // 6 m/s
+    r.move(w, b, 0, i * dt, dt);
+  }
+  CHECK(r.pushes().size() == 30);
+  for (size_t i = 1; i < r.pushes().size(); ++i) {
+    CHECK(r.pushes()[i].push_from == r.pushes()[i - 1].push_to);
+    CHECK(r.pushes()[i].from.x == r.pushes()[i - 1].to.x);
+  }
+  CHECK(r.pushes().back().foam > 0.9f);
+  b.center.x = 100;  // 순간이동
+  r.move(w, b, 0, 1, dt);
+  CHECK(r.pushes().size() == 30);
+  // 물 위에서 떨어진다
+  gfx::RippleWalker f;
+  b.center = {0, 2, 0};
+  int fell = 0;
+  double speed = 0;
+  for (int i = 0; i < 60; ++i) {
+    b.center.y = std::max(-0.2, 2 - i * dt * 4);
+    const gfx::RippleEntry e = r.move(f, b, 0, 1 + i * dt, dt);
+    fell += e.fell;
+    if (e.fell) speed = e.speed;
+  }
+  CHECK(fell == 1);
+  CHECK(std::abs(speed - 4) < 0.01);
+  // 물 밖이거나 깊이 잠기면 밀지 않는다
+  r.clear();
+  gfx::RippleWalker deep;
+  for (int i = 0; i < 10; ++i) {
+    b.center = {i * 0.1, -20, 0};
+    r.move(deep, b, 0, i * dt, dt);
+    b.center.y = 5;
+    r.move(f, b, std::nan(""), i * dt, dt);
+  }
+  CHECK(r.pushes().size() <= 1);  // f가 물에서 나온 한 번
+  r.forget(100);
+  CHECK(r.pushes().empty());
+}
+
+TEST_CASE("물결: wake 노드가 호수를 지나면 물을 밀고, water.splash는 물이 있는 자리에만 된다") {
+  Fx f;
+  f.run("scene.create", R"({"name":"호수","shape":"water","components":{"water":{"kind":"lake"},"transform":{"position":[0,1,0],"scale":[40,1,40]}}})");
+  const std::string id = std::to_string(int(f.run("scene.create", R"({"shape":"box","position":[0,1,0]})")["id"].as_num()));
+  auto drive = [&] {
+    f.ed.fx.ripples.clear();
+    for (int i = 0; i <= 20; ++i) {
+      f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"transform","key":"position","value":[0,1,)" + std::to_string(i * 0.25) + "]}");
+      f.ed.environment_tick(0.05);
+    }
+    return f.ed.fx.ripples.pushes().size();
+  };
+  CHECK(drive() == 0);
+  f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"wake","value":{}})");
+  CHECK(f.last_error.empty());
+  CHECK(drive() >= 19);
+  f.ed.fx.ripples.clear();
+  const Json hit = f.run("water.splash", R"({"x":3,"z":4})");
+  CHECK(std::abs(hit["position"][1].as_num() - 1) < 0.5);
+  CHECK(f.ed.fx.ripples.pushes().size() == 1);
+  f.run("water.splash", R"({"x":300,"z":4})");
+  CHECK(!f.last_error.empty());
+  f.run("render.quality", R"({"profile":"low"})");
+  CHECK(f.ed.render_settings().water_ripples);
+  CHECK(!gfx::effective(f.ed.render_settings(), f.ed.render_quality()).water_ripples);
 }

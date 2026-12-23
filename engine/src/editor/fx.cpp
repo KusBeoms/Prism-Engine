@@ -50,6 +50,49 @@ std::vector<Tracker> trackers(const Scene& scene) {
   return out;
 }
 
+const char* wake_schema() {
+  return R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "enabled":{"type":"boolean","default":true,"title":"물결을 일으킨다"},
+      "strength":{"type":"number","minimum":0,"maximum":4,"default":1,"title":"물결 세기 (잠긴 깊이에 곱한다)"},
+      "foam":{"type":"number","minimum":0,"maximum":1,"default":1,"title":"지나간 자리의 거품"}
+    }})J";
+}
+
+std::vector<WakeNode> wake_nodes(const Scene& scene) {
+  std::vector<WakeNode> out;
+  for (const auto& [id, node] : scene.nodes()) {
+    const Json& c = node.components["wake"];
+    if (!c.is_obj() || !c.flag("enabled", true) || effective_flags(scene, id).hidden) continue;
+    out.push_back({id, std::clamp(c.num("strength", 1), 0.0, 4.0), std::clamp(c.num("foam", 1), 0.0, 1.0)});
+  }
+  return out;
+}
+
+gfx::RippleBody wake_body(const Scene& scene, const WakeNode& w) {
+  gfx::RippleBody b;
+  b.strength = w.strength;
+  b.foam = w.foam;
+  const Node* n = scene.get(w.id);
+  if (!n) return b;
+  const xf::Box local = node_local_bounds(*n);
+  const xf::Affine world = node_world(scene, w.id);
+  const xf::Box box = xf::transform_box(world, local);
+  b.center = {(box.lo.x + box.hi.x) / 2, (box.lo.y + box.hi.y) / 2, (box.lo.z + box.hi.z) / 2};
+  b.half_height = std::max(0.01, (box.hi.y - box.lo.y) / 2);
+  // 앞뒤 축은 노드의 z축을 수평으로 눕힌 쪽
+  const DVec3 z = world.vector({0, 0, local.hi.z - local.lo.z}), x = world.vector({local.hi.x - local.lo.x, 0, 0});
+  const double lz = std::hypot(z.x, z.z), lx = std::hypot(x.x, x.z);
+  if (lz > 1e-6) {
+    b.dir_x = float(z.x / lz);
+    b.dir_z = float(z.z / lz);
+  }
+  b.half_length = float(std::max(0.05, lz / 2));
+  b.half_width = float(std::max(0.05, lx / 2));
+  return b;
+}
+
 const char* flammable_schema() {
   return R"J({
     "type":"object","additionalProperties":false,
