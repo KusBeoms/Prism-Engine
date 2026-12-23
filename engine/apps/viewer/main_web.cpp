@@ -47,6 +47,7 @@ struct App {
   uint32_t validation_errors = 0;
   bool check = false;
   bool host = false;      // --host: 바깥 HTML 에디터(editor-app)가 패널을 그린다. 캔버스는 3D 뷰만
+  bool game = false;      // --game: 내보낸 게임. 편집 화면·에디터 저장소 없이 플레이만 돈다
   bool edit_panels = false;  // --edit-panels: 예전 ImGui 편집 화면 (기본은 디버그 화면만, 편집은 editor-app 브라우저 판)
   bool checking = false;  // 픽셀 읽기를 기다리는 중
   bool stopped = false;
@@ -466,11 +467,12 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (std::strcmp(argv[i], "--check") == 0) g_app->check = true;
     else if (std::strcmp(argv[i], "--host") == 0) g_app->host = true;
+    else if (std::strcmp(argv[i], "--game") == 0) g_app->host = g_app->game = true;
     else if (std::strcmp(argv[i], "--edit-panels") == 0) g_app->edit_panels = true;
   g_app->state.backend = "webgpu";
   g_app->state.city = &g_app->city;
   viewer::register_commands(g_app->kernel, g_app->state);
-  mount_storage();
+  if (!g_app->game) mount_storage();  // 게임은 에디터의 설정·자동 저장·복구를 쓰지 않는다
   std::string plugin_error;
   if (!g_app->kernel.plugins().add_builtin(&plugin_error) || !g_app->kernel.plugins().start(&plugin_error))
     std::fprintf(stderr, "플러그인: %s\n", plugin_error.c_str());
@@ -501,6 +503,7 @@ int main(int argc, char** argv) {
         }
         a.state.view = a.view.get();
         a.view->ui().host_mode = a.host;
+        a.view->ui().game_mode = a.view->viewport().game_mode = a.game;
         a.view->ui().debug_only = !a.host && !a.check && !a.edit_panels;
         a.view->viewport().html_chrome = a.host;  // 3D 뷰 도구 줄·플레이 막대도 HTML이 그린다
         // 바깥 에디터는 저장한 파일을 자기 Platform으로 쓴다(내려받기 대신)
@@ -511,7 +514,7 @@ int main(int argc, char** argv) {
           pending_picks()[token] = std::move(done);
           pick_file_js(token, save ? 1 : 0, current.c_str());
         });
-        install_file_input();
+        if (!a.game) install_file_input();
         install_audio();
         std::printf("UI 글꼴: %s\n", a.view->font().empty() ? "(기본 글꼴, 한글 없음)" : a.view->font().c_str());
         emscripten_set_mousemove_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, on_mouse_move);

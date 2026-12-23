@@ -1,6 +1,6 @@
 // 프로젝트 파일 .prism: 열린 씬과 그 씬이 쓰는 것을 모두 담은 ZIP 하나. 파일 하나만 옮기면 다른 컴퓨터에서 그대로 열린다.
 //
-//   project.json          {"format":"prism.project","version":1,"id","engine","start","scenes":[{"name","file"}]}
+//   project.json          {"format":"prism.project","version":1,"id","engine","start","scenes":[{"name","file"}],"game":{앱으로 내보낼 때의 설정}}
 //   scenes/<이름>.pscene  한 파일 씬과 같은 꼴
 //   assets/<이름>-<내용 해시>.<확장자>  메시(.pmesh)·재질(.pmat)·프리팹(.pprefab)·그림·소리. 같은 내용은 한 번만
 //   ui/                   2D 화면 (screens.json과 화면마다 폴더)
@@ -284,8 +284,11 @@ uint64_t Editor::Impl::project_extra(const std::string& name) {
       j.erase("version");  // 고쳤다 되돌리면 같은 것으로
       text += j.stringify();
     }
-  if (plugin_call("ui.root.get").str("path") == p->second.ui_dir()) p->second.ui_hash = content_hash(plugin_call("ui.get").stringify());
-  return content_hash(text + std::to_string(p->second.ui_hash));
+  if (plugin_call("ui.root.get").str("path") == p->second.ui_dir()) {
+    p->second.ui_hash = content_hash(plugin_call("ui.get").stringify());
+    p->second.game = plugin_call("game.settings.get");
+  }
+  return content_hash(text + std::to_string(p->second.ui_hash) + p->second.game.stringify());
 }
 
 // ---------------------------------------------------------------- 저장
@@ -456,6 +459,8 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
   // 2D 화면: 지금 표가 이 프로젝트의 것이면 표를 쓰고, 다른 파일의 것으로 바뀌어 있으면 지난번에 푼 것을 그대로 담는다
   const std::string root = plugin_call("ui.root.get").str("path");
   const fs::path ui = next.ui_dir();
+  // 게임 설정도 화면 표처럼 지금 것이 이 프로젝트의 것일 때만 담는다
+  next.game = old && root != old->ui_dir() ? old->game : plugin_call("game.settings.get");
   if (old && root != old->ui_dir() && fs::exists(fs::path(old->ui_dir()) / "screens.json", ec)) {
     if (!same) fs::copy(old->ui_dir(), ui, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
   } else if (plugin_call("ui.get")["screens"].size()) {
@@ -473,6 +478,8 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
       plugin_call("ui.root.set", a);
     }
   }
+  Json game = next.game;
+  if (game.is_obj() && media_file(game.str("icon"))) game.set("icon", pack(game.str("icon")));
   std::vector<Item> screens;
   for (auto it = fs::recursive_directory_iterator(ui, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
     if (std::error_code e2; it->is_regular_file(e2) && !it->is_symlink(e2))
@@ -488,6 +495,7 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
   head.set("engine", PRISM_ENGINE_VERSION);
   head.set("start", start);
   head.set("scenes", std::move(list));
+  if (game.is_obj()) head.set("game", std::move(game));
   const fs::path target = path, tmp = path + ".tmp";
   if (target.has_parent_path()) fs::create_directories(target.parent_path(), ec);
   std::string error;
@@ -715,6 +723,18 @@ std::string Editor::Impl::open_project(const std::string& path, Json* result) {
     else prefab_store().put(std::move(pf));
   }
   ed.touch_assets();
+
+  // 게임 설정. 없는 예전 파일은 기본값, 값이 틀리면 기본값으로 두고 알린다
+  Json game = head["game"].is_obj() ? head["game"] : Json::object();
+  if (!game.str("icon").empty()) {
+    const std::string icon = unpack(game.str("icon"));
+    game.set("icon", icon.find('/') == std::string::npos ? std::string() : icon);  // 담기지 못한 아이콘
+  }
+  p.game = plugin_call("game.settings.put", game);
+  if (p.game.is_null()) {
+    p.game = plugin_call("game.settings.put");
+    if (!p.game.is_null()) ed.notify("warn", "게임 설정이 맞지 않아 기본값으로 엶", "file.open");
+  }
 
   // 5. 씬
   p.stamp = stamp_of(path);
