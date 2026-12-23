@@ -194,3 +194,19 @@ TEST_CASE("audio space: 머리 전달을 끄면 좌우 크기 차이만 남고 �
   auto [ol, orr] = room.energy(4800);
   CHECK(ol + orr < (tl + tr) * 0.01);
 }
+
+TEST_CASE("audio space: 언덕 너머 소리는 작고 둔하고, 언덕이 높을수록 더 준다. 마루에 서면 그대로") {
+  const prism::editor::Scene scene{"언덕"};
+  auto across = [&](double hill, double ear) {
+    audio::Space s;
+    s.rebuild(scene, {}, [hill](double x, double) { return hill * std::exp(-x * x / 200); }, "grass");
+    return s.occlusion({-40, 1, 0}, {ear, hill * std::exp(-ear * ear / 200) + 1.7, 0});
+  };
+  const auto flat = across(0, 40), low = across(4, 40), high = across(15, 40), top = across(15, 0);
+  for (size_t b = 0; b < 3; ++b) CHECK(flat[b] > 0.99f);
+  CHECK(low[2] < low[0]);
+  CHECK(high[0] < low[0]);
+  CHECK(high[2] < 0.1f);
+  CHECK(high[0] > 0.03f);
+  CHECK(top[0] > 0.8f);
+}

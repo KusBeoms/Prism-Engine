@@ -243,3 +243,58 @@ TEST_CASE("폭발 소리: 거리만큼 늦고, 클수록 크다. 크기 0이면 
   CHECK(h.run("audio.ambience.info")["settings"].num("water_gain", 0) == 1);
   CHECK(h.hear().all() > 0.1);
 }
+
+TEST_CASE("물에 빠지는 소리: 클수록 낮고 크며, water.splash와 떨어진 wake 노드가 하나씩 낸다") {
+  auto plop = [](float size, float speed) {
+    audio::Mixer m;
+    audio::Blast b;
+    b.kind = audio::BlastKind::Splash;
+    b.pos = {0, 0, -3};
+    b.size = size;
+    b.speed = speed;
+    m.blast(b);
+    return listen(m, 2);
+  };
+  const Energy pebble = plop(0.05f, 4), man = plop(0.4f, 4), slow = plop(0.4f, 1);
+  CHECK(pebble.finite && man.finite);
+  CHECK(pebble.all() > 1e-3);
+  CHECK(man.all() > pebble.all() * 2);
+  CHECK(man.all() > slow.all() * 2);
+  CHECK(man.bright() < pebble.bright());
+  Fx f;
+  f.run("scene.create", R"({"name":"호수","shape":"water","components":{"water":{"kind":"lake","waves":0},"transform":{"position":[0,1,0],"scale":[40,1,40]}}})");
+  f.run("water.splash", R"({"x":3,"z":4})");
+  CHECK(f.ed.audio().pending_blasts(audio::BlastKind::Splash) == 1);
+  const std::string id = std::to_string(int(f.run("scene.create", R"({"shape":"box","position":[0,4,0]})")["id"].as_num()));
+  f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"wake","value":{}})");
+  for (int i = 0; i <= 40; ++i) {
+    f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"transform","key":"position","value":[0,)" + std::to_string(4 - i * 0.1) + ",0]}");
+    f.ed.environment_tick(0.02);
+  }
+  CHECK(f.ed.audio().pending_blasts(audio::BlastKind::Splash) == 2);
+  f.run("audio.ambience.set", R"({"water_gain":0})");
+  f.run("water.splash", R"({"x":3,"z":4})");
+  CHECK(f.ed.audio().pending_blasts(audio::BlastKind::Splash) == 2);
+}
+
+TEST_CASE("불 소리: 불꽃 입자만 놓은 모닥불도 내고, 연기·불티는 내지 않는다") {
+  Fx f;
+  auto place = [&](const char* preset) {
+    const std::string id = std::to_string(int(f.run("scene.create", R"({"shape":"empty","position":[4,0,0]})")["id"].as_num()));
+    f.run("particles.preset", R"({"ids":[)" + id + R"(],"name":")" + preset + "\"}");
+    return id;
+  };
+  place("smoke");
+  place("embers");
+  place("sparks");
+  CHECK(f.run("audio.ambience.info")["sources"].size() == 0);
+  const std::string id = place("fire");
+  const Json s = f.run("audio.ambience.info")["sources"];
+  CHECK(s.size() == 1);
+  CHECK(s[0].str("kind") == "fire");
+  const Energy e = f.hear();
+  CHECK(e.finite && e.all() > 1e-3);
+  CHECK(e.r > e.l);
+  f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"particle_emitter","key":"enabled","value":false})");
+  CHECK(f.run("audio.ambience.info")["sources"].size() == 0);
+}

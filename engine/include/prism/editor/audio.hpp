@@ -178,13 +178,14 @@ struct NatureSource {
   // 지금 듣는 자리에서의 크기
   double gain(double distance) const { return level * ref / (ref + distance); }
 };
-enum class BlastKind : uint8_t { Thunder, Explosion };
+enum class BlastKind : uint8_t { Thunder, Explosion, Splash };
 struct Blast {
   BlastKind kind = BlastKind::Thunder;
   DVec3 pos{0, 0, 0};     // 듣는 자리까지의 거리 ÷ 소리 빠르기만큼 늦게 들린다
-  float size = 4;         // 폭발: 불덩이 반지름 m
+  float size = 4;         // 폭발: 불덩이 반지름 m, 물에 빠짐: 물체 반지름 m
+  float speed = 0;        // 물에 빠짐: 수면에 닿은 빠르기 m/s
   float gain = 1;
-  Bands3 occlusion{1, 1, 1};  // 폭발만. 천둥은 넓은 하늘에서 오므로 지붕(Ambience의 sky·roof)이 막는다
+  Bands3 occlusion{1, 1, 1};  // 폭발·물에 빠짐만. 천둥은 넓은 하늘에서 오므로 지붕(Ambience의 sky·roof)이 막는다
 };
 
 struct VoiceInfo {
