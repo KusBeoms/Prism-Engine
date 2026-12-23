@@ -333,8 +333,32 @@ Bands3 Space::occlusion(const DVec3& from, const DVec3& to) const {
     if (t0 < 1e-6 && t1 > len - 1e-6) continue;  // 둘 다 같은 상자 안 (같은 방)
     add(b.mat);
   }
+  // 언덕: 소리가 마루를 넘어 휘어 온다. 가장 높이 가리는 마루를 넘는 길이 곧은 길보다 얼마나 긴가로 줄인다
+  // (마에카와 10·log10(1 + 20N), N = 2δ/파장). 높은 소리일수록 더 준다. 둘 중 하나가 땅속이면 아래의 땅 투과로 본다
+  auto depth = [&](const DVec3& p) {
+    const double h = ground_ ? ground_(p.x, p.z) : 0.0;
+    return std::isnan(h) ? -1e9 : h - p.y;
+  };
+  const bool hill = ground_ && depth(from) < 1 && depth(to) < 1;
+  if (hill) {
+    const int n = std::clamp(int(len / 2), 8, 96);
+    double most = 0.3;
+    DVec3 top = from;
+    for (int i = 1; i < n; ++i) {
+      DVec3 p = from + seg * (double(i) / n);
+      if (const double e = depth(p); e > most) {
+        most = e;
+        top = {p.x, p.y + e, p.z};
+      }
+    }
+    if (most > 0.3) {
+      const double extra = xf::length(top - from) + xf::length(to - top) - len;
+      constexpr double kHz[3] = {150, 1000, 5000};
+      for (int b = 0; b < 3; ++b) tl[b] += std::min(30.0, 10 * std::log10(1 + 20 * 2 * extra * kHz[b] / 343.0));
+    }
+  }
   // 땅 밑을 지나면 땅이 막는다
-  if (Hit h; d.y < -1e-6 || from.y < 0 || to.y < 0) {
+  if (Hit h; !hill && (d.y < -1e-6 || from.y < 0 || to.y < 0)) {
     if (cast(from, d, len, &h) && h.mat == ground_mat_ && h.t < len - 1e-3) add(ground_mat_);
   }
   for (int b = 0; b < 3; ++b) g[size_t(b)] = float(std::max(0.003, std::pow(10.0, -tl[b] / 20.0)));

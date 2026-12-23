@@ -232,7 +232,7 @@ void Editor::Impl::register_water_commands() {
       }, "prism.water");
 
   def("water.splash",
-      "점 (x, z)(에디터 좌표, m)의 수면을 눌렀다 놓아 물결 고리를 일으킨다 (돌·물고기·총알이 물에 떨어진 자리). "
+      "점 (x, z)(에디터 좌표, m)의 수면을 눌렀다 놓아 물결 고리와 물에 빠지는 소리를 일으킨다 (돌·물고기·총알이 물에 떨어진 자리). "
       "노드가 지나며 저절로 물결을 남기려면 wake 컴포넌트를 붙인다. 씬에 남지 않는다. 물이 없으면 실패한다",
       R"J({"type":"object","title":"물결 일으키기","x-group":"water","x-history":false,"additionalProperties":false,
           "required":["x","z"],"properties":{"x":{"type":"number","title":"x (m)"},"z":{"type":"number","title":"z (m)"},
@@ -246,6 +246,7 @@ void Editor::Impl::register_water_commands() {
         const auto hit = water_at(water_bodies(E.scene()), x, z, t, w.wind_speed, w.wind_direction, E.environment_settings().seed, E.ocean_fft());
         if (!hit) return err("그 자리에 물이 없음");
         E.fx.ripples.splash({x, hit->height, z}, a.num("radius", 0.6), a.num("height", 0.4), t);
+        E.splash_sound({x, hit->height, z}, a.num("radius", 0.6), 10 * a.num("height", 0.4));
         const double p[3] = {x, hit->height, z};
         Json r = Json::object();
         r.set("id", double(hit->id));
