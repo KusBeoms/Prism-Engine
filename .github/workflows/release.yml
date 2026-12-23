@@ -13,6 +13,7 @@ on:
       - 'editor-app/e2e/packaged.mjs'
       - 'editor-app/package.json'
       - 'editor-app/installer/**'
+      - 'editor-app/icons/**'
 permissions:
   contents: read
 env:

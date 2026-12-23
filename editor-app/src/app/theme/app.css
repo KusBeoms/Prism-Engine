@@ -50,8 +50,7 @@ kbd { font: var(--pr-fs-xs) var(--pr-font); color: var(--pr-fg-3); }
 .pr-titlebar-left { display: flex; align-items: center; gap: var(--pr-sp-4); min-width: 0; }
 .pr-titlebar-right { display: flex; align-items: center; gap: var(--pr-sp-3); justify-content: flex-end; min-width: 0; }
 .pr-brand { display: flex; align-items: center; gap: var(--pr-sp-3); font-weight: var(--pr-fw-strong); font-size: var(--pr-fs-md); padding-right: var(--pr-sp-2); }
-.pr-brand-mark { width: 14px; height: 14px; border-radius: 3px; transform: rotate(45deg) scale(.85);
-  background: linear-gradient(135deg, #8fa3ff, #b48cff 55%, #6fd3ff); }
+.pr-brand-mark { width: 16px; height: 16px; background: url(../../../icons/logo.svg) center / 135% no-repeat; }
 .pr-play > .pr-ibtn[aria-pressed="true"] { background: var(--pr-accent-soft); color: var(--pr-accent-hover); }
 .pr-searchbtn { width: 220px; justify-content: flex-start; background: var(--pr-bg-1); border-color: var(--pr-line); color: var(--pr-fg-3); }
 .pr-searchbtn span { flex: 1; text-align: left; }
