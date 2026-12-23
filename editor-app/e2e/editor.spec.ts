@@ -63,8 +63,8 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   const scenePath = path.join(work, 'e2e.pscene');
   await stubDialogs(app, null, scenePath);
   await clickMenu(app, page, '파일', '다른 이름으로 저장');
-  await expect.poll(() => existsSync(scenePath)).toBeTruthy();
-  expect(readFileSync(scenePath, 'utf8')).toContain('E2E 상자');
+  // 파일은 빈 채로 먼저 생긴다. 내용이 써질 때까지 본다
+  await expect.poll(() => existsSync(scenePath) ? readFileSync(scenePath, 'utf8') : '').toContain('E2E 상자');
   await shot(page, 'editor-stage1.png');
 
   // 되돌리기: 창(캔버스 밖)에서 Ctrl+Z
