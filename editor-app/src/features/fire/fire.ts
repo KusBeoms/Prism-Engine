@@ -6,6 +6,7 @@ interface FxInfo {
   decals: {count: number};
   fires: {id: number; name: string; position: number[]; cells: number; burning: number; burnt: number}[];
   flammables: {id: number; name: string; points: number; burning: number; burnt: number}[];
+  snow_tracks: number;
   buildings: {count: number; burning: number; burnt: number};
 }
 
@@ -13,12 +14,13 @@ export function firePanel(ctx: PanelContext): CustomPanel {
   const f = field<FxInfo>('fire');
   const blast: Record<string, unknown> = {size: 4, scorch: true, ignite: true};
   const mark: Record<string, unknown> = {kind: 'scorch', size: 2, lifetime: 120};
+  const step: Record<string, unknown> = {kind: 'feet', length: 0.3, width: 0.11};
   const arg = (command: string, bag: Record<string, unknown>, key: string, more: Partial<NodeRow<FxInfo>> = {}): NodeRow<FxInfo> =>
     ({command, key, read: () => bag[key], local: (v) => {bag[key] = v;}, ...more});
   return nodePanel<FxInfo>(ctx, {
     component: 'fire', shape: 'fire', noun: '불 영역', info: 'fx.info',
     items: (i) => i.fires.map((a) => ({id: a.id, name: a.name, detail: `타는 칸 ${a.burning} · 탄 칸 ${a.burnt} / ${a.cells}`})),
-    summary: (i) => `불 영역 ${i.fires.length}곳 · 폭발 ${i.explosions.length} · 자국 ${i.decals.count} · 타는 메시 ${i.flammables.filter((m) => m.burning > 0).length}/${i.flammables.length} · 불난 건물 ${i.buildings.count}`,
+    summary: (i) => `불 영역 ${i.fires.length}곳 · 폭발 ${i.explosions.length} · 자국 ${i.decals.count} · 눈 자국 ${i.snow_tracks} · 타는 메시 ${i.flammables.filter((m) => m.burning > 0).length}/${i.flammables.length} · 불난 건물 ${i.buildings.count}`,
     actions: ({call, state}) => [
       ['불 붙이기', () => call('fire.ignite', {ids: state()!.ids}), true],
       ['불 끄기', () => call('fire.extinguish', {ids: state()!.ids}), true],
@@ -60,6 +62,11 @@ export function firePanel(ctx: PanelContext): CustomPanel {
             mesh('고른 메시를 타게', (ids) => call('scene.set', {ids, component: 'flammable', value: {enabled: true}})),
             mesh('고른 메시에 불', (ids) => call('fire.ignite', {ids})),
             at('3D 커서 옆 건물에 불', (position) => call('fire.ignite', {ids: [], position})))),
+        section('눈 위 자국', false,
+          rows(arg('snow.track', step, 'kind'), arg('snow.track', step, 'length', {max: 3}), arg('snow.track', step, 'width', {max: 3}), look('snow_depth', {max: 0.5})),
+          h('div', {class: 'pr-fx-actions'},
+            at('3D 커서에 찍기', (position) => call('snow.track', {...step, position})),
+            mesh('고른 노드가 자국을 남기게', (ids) => call('scene.set', {ids, component: 'tracks', value: {enabled: true}})))),
         section('자국', false,
           rows(arg('fx.decal', mark, 'kind'), arg('fx.decal', mark, 'size', {max: 10}), arg('fx.decal', mark, 'lifetime', {max: 600})),
           h('div', {class: 'pr-fx-actions'}, at('3D 커서에 자국 찍기', (position) => call('fx.decal', {...mark, position})))),

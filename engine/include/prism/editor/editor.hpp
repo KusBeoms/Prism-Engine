@@ -371,6 +371,8 @@ public:
   void strike_lightning(double azimuth, double elevation, double distance);
   // 불 번짐을 dt초 걷고 끝난 폭발·자국을 버린다 (environment_tick이 부른다, editor_fx_commands.cpp)
   void fx_tick(double dt);
+  // 눈 위 자국 (fx_tick이 부른다)
+  void snow_tick(double dt);
   // 메시·건물 겉면의 불 (fx_tick이 부른다)
   void fx_surface_tick(double dt, const std::vector<FireArea>& areas);
   // 점 p(에디터 좌표)의 날씨: 전체 날씨 위에 날씨 구역(weather_zone 컴포넌트)을 섞는다

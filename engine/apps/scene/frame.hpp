@@ -29,6 +29,7 @@
 #include "clouds.hpp"
 #include "particles.hpp"
 #include "lightning.hpp"
+#include "prism/gfx/snow_tracks.hpp"
 #include "precip.hpp"
 #include "fx.hpp"
 #include "night_sky.hpp"
@@ -111,6 +112,9 @@ struct FrameInput {
   WaterFrameInput water;
   // 자국·열 아지랑이 (자연현상 9단계)
   FxFrameInput fx;
+  // 눈 위 자국 (에디터 좌표 + snow_origin = 월드). 없으면 비운다
+  const std::deque<gfx::SnowTrack>* snow_tracks = nullptr;
+  DVec3 snow_origin{};
 };
 
 struct FrameInfo {
@@ -136,6 +140,7 @@ struct FrameInfo {
   bool fog_volumetric = false;     // 볼륨 안개로 그렸는가 (자연현상 4단계)
   uint32_t precip_drops = 0;       // 그린 빗줄기·눈송이 수 (5단계)
   bool rain_cover = false;         // 비 가림 지도를 썼는가
+  uint32_t snow_tracks = 0;        // 그린 눈 위 자국 수
   uint32_t rain_splashes = 0;      // 그린 튀는 물방울 수
   double lightning = 0;            // 이번 프레임 번개 밝기 (5단계)
   uint32_t bolt_segments = 0;      // 그린 번개 줄기 토막 수
@@ -270,6 +275,15 @@ private:
   std::vector<ShadowCaster> casters_;
   bool casters_ready_ = false;
   TopMap rain_, part_map_;
+  // 눈 위 자국: 비 가림 지도의 b 채널에 더한다 (패스 prism.fx/snow_tracks). 그린 자국 수
+  uint32_t draw_snow_tracks(gpu::Device& device, const FrameInput& in);
+  bool make_snow_pipeline(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
+  struct SnowVertex {
+    float at[4], look[2];
+  };
+  gpu::PipelineHandle snow_p_;
+  gpu::BufferHandle snow_vertices_;
+  std::vector<SnowVertex> snow_v_;
   gpu::TextureHandle shadow_atlas_, shadow_depth_;
   uint32_t shadow_w_ = 0, shadow_h_ = 0;  // 위 2×2 칸은 해 단계, 그 아래는 점·스포트·면광 칸
   gpu::PipelineHandle shadow_city_, shadow_node_;  // 정점 stride 36, 44

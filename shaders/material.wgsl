@@ -289,6 +289,7 @@ struct Frame {
   rain0: vec4<f32>,  // xy 높이 1 m에 비가 밀리는 길이, z 1/비 가림 지도 한 변(0이면 끔), w 깊이 1까지의 높이(m)
   rain1: vec4<f32>,  // xy 칸 맞춤 밀기(m), z 깊이 0의 높이(카메라 상대)
   local_tiles: array<vec4<f32>, 48>,  // 점·스포트·면광 그림자 칸 (광원 8개 × 면 6개): xy 자리(px), z 크기(px, 0 없음), w 반각의 cot
+  snow2: vec4<f32>,  // 눈 위 자국 (비 가림 지도의 b): xy 자국 지도 밀기(m), z 1/그 지도 한 변(0이면 끔), w 눈 깊이(m)
 }
 // ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
 struct WetSurface {
@@ -361,6 +362,14 @@ fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, rough: f32, metal: f
   return w;
 }
 
+// 눌린 정도 (0 새 눈 .. 1 다 눌림, 음수면 둘레에 솟은 눈). q는 카메라 상대 xz (snow_tracks.wgsl이 비 가림 지도의 b에 그린다)
+fn snow_pressed(q: vec2<f32>) -> f32 {
+  let uv = (q + frame.snow2.xy) * frame.snow2.z + 0.5;
+  let edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+  if (edge >= 0.5) { return 0.0; }
+  return clamp(textureSampleLevel(rain_map, lin, uv, 0.0).b, -0.3, 1.0) * (1.0 - smoothstep(0.42, 0.5, edge));
+}
+
 // ── 눈 덮임 (자연현상 6단계): 위를 보는 면부터 하얗고 거칠게. 가장자리는 잡음으로 들쭉날쭉 ──
 fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
   var w = s;
@@ -374,6 +383,50 @@ fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
   w.base = mix(w.base, vec3<f32>(0.9, 0.92, 0.95), m);
   w.rough = mix(w.rough, 0.7, m);
   w.puddle = w.puddle * (1.0 - m);
+  let deep = frame.snow2.w * cover;  // 쌓인 깊이 (m)
+  if (deep <= 0.0 || frame.rain0.z <= 0.0) { return w; }
+  if (n.y < 0.7 && n.y > -0.5) {
+    // 벽 밑: 바로 앞 바닥에 쌓인 높이까지 묻힌다. 벽에 붙은 눈은 조금 더 높다
+    let o = p + n * 0.35;
+    let uv = (o.xz - frame.rain0.xy * o.y + frame.rain1.xy) * frame.rain0.z + 0.5;
+    if (all(uv > vec2<f32>(0.01)) && all(uv < vec2<f32>(0.99))) {
+      let e = textureLoad(rain_map, vec2<i32>(uv * vec2<f32>(textureDimensions(rain_map))), 0);
+      let ground = (e.r + e.g / 1024.0) * frame.rain0.w + frame.rain1.z;
+      // 그 바닥이 비 그늘(처마 밑, 바람 반대쪽)이라 맨땅이면 벽에도 없다
+      let fuv = uv + frame.rain0.xy * (o.y - ground) * frame.rain0.z;
+      let fe = textureLoad(rain_map, vec2<i32>(fuv * vec2<f32>(textureDimensions(rain_map))), 0);
+      let open = 1.0 - step(0.15, (fe.r + fe.g / 1024.0) * frame.rain0.w + frame.rain1.z - ground);
+      let top = ground + deep * (0.9 + 0.7 * h);
+      let b = smoothstep(0.0, -0.02, p.y - top) * smoothstep(-0.12, -0.04, p.y - ground) * open;
+      w.base = mix(w.base, vec3<f32>(0.9, 0.92, 0.95), b);
+      w.rough = mix(w.rough, 0.7, b);
+      w.n = normalize(mix(w.n, normalize(n + vec3<f32>(0.0, 1.5, 0.0)), b));
+    }
+    return w;
+  }
+  if (frame.snow2.z <= 0.0 || m <= 0.01 || n.y < 0.7) { return w; }
+  // 자국: 눈길을 따라 눌린 바닥까지 내려가 (시차) 그 자리의 기울기로 법선을 만든다
+  let v = normalize(p);
+  let slide = v.xz / max(-v.y, 0.25);
+  var at = p.xz;
+  var above = snow_pressed(at) * deep;  // 눈길에서 눌린 바닥까지 남은 깊이 (m)
+  for (var i = 1; i <= 8; i = i + 1) {
+    if (above <= 0.0) { break; }
+    let d = deep * f32(i) / 8.0;
+    let q = p.xz + slide * d;
+    let left = snow_pressed(q) * deep - d;
+    at = mix(at, q, above / max(above - min(left, 0.0), 1e-5));  // 지나쳤으면 사이를 잇는다
+    above = left;
+  }
+  let k = snow_pressed(at);
+  let t = 1.0 / (frame.snow2.z * f32(textureDimensions(rain_map).x));
+  let g = vec2<f32>(snow_pressed(at + vec2<f32>(t, 0.0)) - snow_pressed(at - vec2<f32>(t, 0.0)),
+                    snow_pressed(at + vec2<f32>(0.0, t)) - snow_pressed(at - vec2<f32>(0.0, t))) * deep / (2.0 * t);
+  w.n = normalize(w.n + vec3<f32>(g.x, 0.0, g.y) * m);
+  // 구덩이 안은 하늘을 덜 보고, 해 쪽 벽이 그늘을 드리운다
+  let l = u.sun_dir.xyz;
+  let wall = k - snow_pressed(at + l.xz / max(l.y, 0.2) * deep * max(k, 0.0) * 0.6);
+  w.base = w.base * (1.0 - m * (0.22 * max(k, 0.0) + 0.3 * clamp(wall, 0.0, 1.0)));
   return w;
 }
 

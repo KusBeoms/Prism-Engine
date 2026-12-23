@@ -19,6 +19,7 @@
 #include "prism/editor/scene.hpp"
 #include "prism/editor/xform.hpp"
 #include "prism/gfx/fire.hpp"
+#include "prism/gfx/snow_tracks.hpp"
 #include "prism/math.hpp"
 
 namespace prism::editor {
@@ -69,6 +70,9 @@ struct FxRuntime {
   };
   std::map<uint64_t, Surface> surfaces;
   uint32_t next_surface = 1;
+  gfx::SnowTracks snow;        // 눈 위 자국 (에디터 좌표)
+  std::map<NodeId, gfx::TrackWalker> walkers;
+  uint64_t walk_tick = 0;
   double catch_wait = 0;       // 옮아 붙기를 셈한 뒤 지난 시간 (초)
   uint64_t building_rev = 0;   // 건물 겉면을 만든 도시 판
 };
@@ -83,6 +87,14 @@ struct Flammable {
   gfx::FireParams params;
   double spacing = 0.5;
 };
+// 지나간 자국 (tracks 컴포넌트): 눈이 쌓였을 때 노드가 움직인 자리에 자국을 남긴다
+struct Tracker {
+  NodeId id = 0;
+  gfx::TrackParams params;
+};
+const char* tracks_schema();
+std::vector<Tracker> trackers(const Scene& scene);
+
 const char* flammable_schema();
 std::vector<Flammable> flammables(const Scene& scene);
 // 겉면 점 하나의 지금 자리·법선 (에디터 좌표)

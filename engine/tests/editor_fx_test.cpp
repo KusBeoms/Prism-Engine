@@ -182,6 +182,53 @@ TEST_CASE("렌즈·열 아지랑이·흔들림: 그리기 설정 칸이 바뀌�
   CHECK(!f.last_error.empty());  // 스키마가 1 넘게는 받지 않는다
 }
 
+TEST_CASE("눈 위 자국: 걸음마다 왼발·오른발, 순간이동은 잇지 않고, 눈이 오면 메워진다") {
+  gfx::SnowTracks s;
+  gfx::TrackWalker w;
+  gfx::TrackParams p;
+  s.walk(w, p, {0, 0, 0});
+  for (int i = 1; i <= 100; ++i) s.walk(w, p, {0, 0, i * 0.07 + 0.001});
+  CHECK(s.tracks().size() == 10);  // 7 m를 0.7 m 걸음으로
+  CHECK(s.tracks()[0].at.x * s.tracks()[1].at.x < 0);
+  CHECK(std::abs(s.tracks()[1].at.z - s.tracks()[0].at.z - 0.7) < 1e-9);
+  CHECK(s.walk(w, p, {500, 0, 0}) == 0);
+  s.fill(1, 90);
+  CHECK(std::abs(s.tracks()[0].press - 0.5f) < 0.01f);
+  s.fill(1, 100);
+  CHECK(s.tracks().empty());
+}
+
+TEST_CASE("눈 위 자국: tracks 노드가 쌓인 눈을 지나가면 남고, 눈이 없거나 떠 있으면 남지 않는다") {
+  Fx f;
+  const std::string id = std::to_string(int(f.run("scene.create", R"({"shape":"box","position":[0,0.5,0]})")["id"].as_num()));
+  f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"tracks","value":{"kind":"wheels","width":1.6,"size":0.25}})");
+  CHECK(f.last_error.empty());
+  auto drive = [&](double y) {
+    for (int i = 0; i <= 20; ++i) {
+      f.run("scene.set", R"({"ids":[)" + id + R"(],"component":"transform","key":"position","value":[0,)" + std::to_string(y) + "," + std::to_string(i * 0.25) + "]}");
+      f.ed.environment_tick(0.05);
+    }
+    return f.run("fx.info").num("snow_tracks", -1);
+  };
+  CHECK(drive(0.5) == 0);
+  f.run("render.settings", R"({"snow_cover":1})");
+  CHECK(drive(0.5) >= 36);  // 5 m, 바퀴 둘
+  f.run("fx.clear");
+  CHECK(drive(3) == 0);
+  CHECK(f.run("snow.track", R"({"position":[0,0,0],"direction":[1,0,0]})").num("count", 0) == 1);
+  // 비는 메우지 않고 눈은 메운다
+  f.run("render.settings", R"({"rain":1,"precip_kind":"rain"})");
+  for (int i = 0; i < 200; ++i) f.ed.environment_tick(1);
+  CHECK(f.run("fx.info").num("snow_tracks", -1) == 1);
+  f.run("render.settings", R"({"precip_kind":"snow"})");
+  for (int i = 0; i < 200; ++i) f.ed.environment_tick(1);
+  CHECK(f.run("fx.info").num("snow_tracks", -1) == 0);
+  CHECK(f.run("snow.track", R"({"position":[0,0,0],"direction":[1,0,0]})").num("count", 0) == 1);
+  f.run("render.settings", R"({"snow_cover":0})");
+  f.ed.environment_tick(0.05);
+  CHECK(f.run("fx.info").num("snow_tracks", -1) == 0);
+}
+
 TEST_CASE("겉면 불: 점이 고르게 뿌려지고 같은 씨앗이면 같게, 위쪽으로 더 번진다") {
   // 폭 10 m × 높이 20 m 벽
   const std::vector<std::array<double, 3>> wall{{0, 0, 0}, {10, 0, 0}, {10, 20, 0}, {0, 0, 0}, {10, 20, 0}, {0, 20, 0}};

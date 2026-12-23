@@ -130,6 +130,7 @@ struct RenderSettings {
   bool rain_splashes = true;          // 비가 떨어진 자리에 튀는 물방울
   // 눈·바람 (자연현상 6단계)
   double snow_cover = 0;              // 눈 덮임 0..1 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)
+  double snow_depth = 0.12;           // 눈 덮임 1일 때 쌓인 깊이 (m, 0이면 깊이와 자국을 끈다)
   bool vegetation_wind = true;        // 메시의 wind_sway만큼 바람에 흔들린다
   // 밤하늘·무지개·오로라 (자연현상 8단계)
   bool planets = true;                // 맨눈 행성 여섯 (시간대가 켜져 있을 때)
@@ -211,6 +212,7 @@ struct QualityProfile {
   int cloud_steps_max = 96;       // 볼륨 구름 시선 걸음 최대 (0이면 판 구름만)
   int fog_steps_max = 48;         // 볼륨 안개 걸음 최대 (0이면 닫힌 식 안개만)
   int precip_max = 16000;         // 빗줄기·눈송이 최대 수
+  bool snow_relief = true;        // 거짓이면 눈 깊이·자국을 그리지 않는다
   bool smoke_shadows = true;      // 거짓이면 연기 그림자를 그리지 않는다
   bool particle_collision = true; // 거짓이면 입자는 월드 y = 0 땅에만 부딪힌다
   int bolt_detail = 7;            // 번개 줄기를 반씩 꺾는 횟수 (4 이하면 가지 없음, 0이면 줄기 없음)

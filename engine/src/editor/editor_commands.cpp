@@ -323,6 +323,8 @@ void Editor::Impl::register_builtin_components() {
       "미리 설정은 particles.preset, 한꺼번에 내기는 particles.burst", particle_emitter_schema());
   add("fire", "불 영역", "노드 로컬 XZ 판(크기 = 노드 크기 x·z)을 칸으로 나눠 불이 바람·젖음을 따라 번지고 비에 꺼진다. "
       "불은 fire.ignite·fx.explode가 붙이고 fire.extinguish가 끈다 (타는 상태는 저장하지 않는다)", fire_schema());
+  add("tracks", "지나간 자국", "눈이 쌓인 곳을 노드가 지나가면(플레이·애니메이션·끌기) 발자국·바큇자국·끌린 자국을 남긴다. 눈이 오면 메워진다. "
+      "손으로 찍기는 snow.track (자국은 저장하지 않는다)", tracks_schema());
   add("flammable", "불에 타기", "메시 겉면이 불에 탄다. 가까이서 타는 불 영역·다른 메시·건물에서 옮아 붙어 겉면을 타고(위쪽으로 더 잘) 번지고, "
       "다 탄 자리에는 검댕이 남는다. fire.ignite로 바로 붙일 수도 있다 (타는 상태는 저장하지 않는다)", flammable_schema());
   add("water", "물", "바다(끝없는 수면, 노드 높이)·호수·강·폭포(노드 로컬 XZ 판, 크기 = 노드 크기 x·z, 흐름은 -Z 쪽). "
