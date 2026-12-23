@@ -12,7 +12,11 @@ cpSync('icons/logo.svg', 'dist/app/logo.svg');
 cpSync('src/app/ui-preview.html', 'dist/app/ui-preview.html');
 const common = {bundle: true, metafile: true, sourcemap: true, logLevel: 'warning', target: 'es2022'};
 const page = await esbuild.build({...common, entryPoints: {app: 'src/app/main.ts'}, outdir: 'dist/app', platform: 'browser', format: 'iife',
+<<<<<<< HEAD
   loader: {'.svg': 'dataurl'}, alias: {'@prism/editor': editorApi}, nodePaths: [path.resolve('node_modules')], plugins: [featuresPlugin]});
+=======
+  loader: {'.svg': 'dataurl'}});
+>>>>>>> origin/main
 const main = await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts'},
   outdir: 'dist/main', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']});
 // 묶음에 들어간 파일 목록. 앱 포장(package.mjs)이 남의 라이선스를 모을 때 읽는다
