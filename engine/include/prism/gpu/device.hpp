@@ -66,9 +66,9 @@ struct BufferHandle { uint32_t id = 0; };
 // 유니폼 동적 오프셋은 이 값의 배수여야 한다 (두 백엔드 공통 하한).
 inline constexpr uint32_t kUniformAlign = 256;
 // 파이프라인 하나가 쓰는 텍스처 수 상한, 프레임 유니폼 블록 크기 상한
-inline constexpr uint32_t kMaxTextures = 11;
-// 그리기 파이프라인의 i번째 텍스처 binding: 첫째 1, 둘째~여섯째 3~7, 일곱째~열한째 12~16
-// (2는 샘플러, 8은 프레임 유니폼, 9~11은 저장 버퍼). 일곱째·여덟째는 반사(자연현상 4R단계), 아홉째는 구름 그림자, 열째는 비 가림, 열한째는 광선 그림 아틀라스가 쓴다.
+inline constexpr uint32_t kMaxTextures = 12;
+// 그리기 파이프라인의 i번째 텍스처 binding: 첫째 1, 둘째~여섯째 3~7, 일곱째~열두째 12~17
+// (2는 샘플러, 8은 프레임 유니폼, 9~11은 저장 버퍼). 일곱째·여덟째는 반사(자연현상 4R단계), 아홉째는 구름 그림자, 열째는 비 가림, 열한째는 광선 그림 아틀라스, 열두째는 유리 뒤 장면이 쓴다.
 // 정점 셰이더에서는 샘플러 없이 textureLoad로만 읽는다.
 constexpr uint32_t texture_binding(uint32_t i) { return i == 0 ? 1 : i < 6 ? 2 + i : 6 + i; }
 inline constexpr uint32_t kMaxFrameUniform = 16384;
@@ -153,7 +153,8 @@ struct VertexLayout {
 enum class CullMode { None, Back };
 // 섞기: Alpha = src*a + dst*(1-a) (알파도 같은 식), Add = src + dst (블룸 합치기),
 // Over = 색은 Alpha처럼 섞고 대상의 알파는 그대로 둔다(HDR 장면의 알파 칸에 든 거리를 지키는 데칼).
-enum class Blend { Off, Alpha, Add, Over };
+// Multiply = src * dst, 대상의 알파는 그대로 (색유리).
+enum class Blend { Off, Alpha, Add, Over, Multiply };
 enum class CompareOp { Always, Greater, GreaterEqual };
 
 struct PipelineDesc {
@@ -171,7 +172,7 @@ struct PipelineDesc {
   uint32_t uniform_size = 0;
   // group(0) binding(1) 텍스처와 binding(2) 샘플러를 쓴다. 유니폼도 있어야 한다(uniform_size > 0).
   bool texture = false;
-  // 텍스처를 여럿 쓸 때 그 수(1~11). binding(1)이 첫째, binding(3)~(7)이 둘째~여섯째, (12)~(16)이 일곱째~열한째,
+  // 텍스처를 여럿 쓸 때 그 수(1~12). binding(1)이 첫째, binding(3)~(7)이 둘째~여섯째, (12)~(17)이 일곱째~열두째,
   // 샘플러는 binding(2) 하나 (texture_binding).
   // 0이면 texture가 참일 때 1이다.
   uint32_t textures = 0;
@@ -186,6 +187,7 @@ struct PipelineDesc {
   // 알파 섞기(곧은 알파): 색 = src*a + dst*(1-a), 알파 = src + dst*(1-a). blend_mode가 Off가 아니면 그것을 쓴다.
   bool blend = false;
   Blend blend_mode = Blend::Off;
+  uint8_t write_mask = 15;  // 쓰는 칸: 1 r, 2 g, 4 b, 8 a
 
   uint32_t texture_count() const { return textures ? textures : texture ? 1u : 0u; }
   Blend effective_blend() const { return blend_mode != Blend::Off ? blend_mode : blend ? Blend::Alpha : Blend::Off; }
@@ -208,7 +210,7 @@ struct Draw {
   uint32_t uniform_offset = 0;  // kUniformAlign의 배수
   uint32_t instances = 1;
   TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (색 텍스처, 이 패스의 색 타깃이면 안 됨)
-  TextureHandle more[kMaxTextures - 1];  // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~열한째 (binding 3~7, 12~16)
+  TextureHandle more[kMaxTextures - 1];  // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~열두째 (binding 3~7, 12~17)
   BufferHandle frame_uniforms;  // 파이프라인에 frame_uniform_size가 있으면 필요 (binding 8, 앞에서부터)
   BufferHandle storage[kStorageBuffers];  // 파이프라인이 storage를 쓰면 필요 (binding 9~11, BufferUsage::Storage, 통째로)
   uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스

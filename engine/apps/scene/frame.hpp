@@ -86,6 +86,8 @@ struct FrameInput {
   CityDrawOptions::Lod city_lod;  // 월드 셀 LOD (합친 메시·LOD 보기)
   CityDrawOptions::Cull city_cull;  // 컬링 (429)
   ExtraDraws extra;             // 노드
+  // 방금 extra가 돌려준 목록의 뒤쪽 몇 개가 뒤 장면을 읽는 유리인가 (그 앞까지 그린 장면을 복사해 두고 그린다). 비면 없음
+  std::function<size_t()> glass_tail;
   // 0 이상이면 하늘과 환경광이 모든 방향에서 이 휘도다 (흰 노 시험: 에너지가 보존되면 흰 금속 공이 배경과 같아진다)
   double uniform_sky = -1;
   // 광원 (월드 자리, PBR 경로만). 하늘 광원은 환경광 색·세기를 바꾸고, 나머지는 가깝고 센 것부터 gfx::kMaxFrameLights개
@@ -287,6 +289,7 @@ private:
   gpu::TextureHandle shadow_atlas_, shadow_depth_;
   uint32_t shadow_w_ = 0, shadow_h_ = 0;  // 위 2×2 칸은 해 단계, 그 아래는 점·스포트·면광 칸
   gpu::PipelineHandle shadow_city_, shadow_node_;  // 정점 stride 36, 44
+  gpu::PipelineHandle shadow_glass_;               // stride 44, 색유리 (b·a 칸)
   gpu::PipelineHandle shadow_cutout_;              // stride 44, 바탕색 그림의 빈 곳을 버린다
   gpu::BufferHandle shadow_uniforms_;
   uint32_t shadow_capacity_ = 0;  // 유니폼 칸 수
@@ -390,6 +393,7 @@ private:
   gpu::TextureHandle cloud_tex_;  // 구름을 합친 HDR 장면 (장면 크기)
   bool clouds_prev_ = false;      // 앞 프레임에 볼륨 구름을 그렸는가
   // 반사 (자연현상 4R)
+  gpu::TextureHandle glass_tex_;     // 유리 뒤 장면 (굴절하는 유리가 보일 때 처음 만든다)
   gpu::TextureHandle prev_scene_;    // 앞 프레임 HDR 장면 (화면 반사, 장면 크기)
   bool prev_scene_valid_ = false;
   gpu::TextureHandle planar_tex_, planar_depth_;

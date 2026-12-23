@@ -101,9 +101,9 @@ struct TextureSetKey {
   uint32_t storage[kStorageBuffers] = {0, 0, 0};  // 저장 버퍼 (binding 9~11)
   bool repeat = false;
   auto tie() const {
-    static_assert(kMaxTextures == 11, "열쇠에 텍스처를 모두 넣는다");
+    static_assert(kMaxTextures == 12, "열쇠에 텍스처를 모두 넣는다");
     return std::tie(buffer, range, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5],
-                    textures[6], textures[7], textures[8], textures[9], textures[10], count, frame, frame_range, storage[0], storage[1], storage[2], repeat);
+                    textures[6], textures[7], textures[8], textures[9], textures[10], textures[11], count, frame, frame_range, storage[0], storage[1], storage[2], repeat);
   }
   bool uses_buffer(uint32_t b) const {
     return buffer == b || frame == b || storage[0] == b || storage[1] == b || storage[2] == b;
@@ -571,6 +571,11 @@ public:
       if (mode == Blend::Add) {
         blend.srcColorBlendFactor = blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
         blend.srcAlphaBlendFactor = blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+      } else if (mode == Blend::Multiply) {
+        blend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+        blend.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+        blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
       } else {
         blend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
         blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
@@ -578,8 +583,9 @@ public:
         blend.dstAlphaBlendFactor = mode == Blend::Over ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
       }
     }
-    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
-                           VK_COLOR_COMPONENT_A_BIT;
+    static_assert(VK_COLOR_COMPONENT_R_BIT == 1 && VK_COLOR_COMPONENT_G_BIT == 2 && VK_COLOR_COMPONENT_B_BIT == 4 &&
+                  VK_COLOR_COMPONENT_A_BIT == 8);
+    blend.colorWriteMask = desc.write_mask;
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = 1;
     cb.pAttachments = &blend;
