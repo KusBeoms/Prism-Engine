@@ -30,7 +30,7 @@
 | 파일 > 모델 가져오기·내보내기: glTF·FBX·OBJ·USD 등을 함께 쓰는 .bin·그림과 같이 골라 `file.import`, 대화 상자로 고른 파일 하나에 `file.export`. 패널에서도 F·T·Shift+H(3D 뷰 보기)가 먹는다 | `src/app/documents.ts`, `src/main/main.ts` |
 | 작업 공간 탭(편집·도시·조명·애니메이션·성능): 공간마다 기능 창을 더한 기본 배치, 배치는 공간마다 따로 남음 | `src/app/dock.ts`, 자리는 기능마다 `places` |
 | 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 기록·알림(누르면 원인 노드를 고름), 되돌리기 기록, 도움말(도움말 메뉴) | `src/features/view/`, `records/`, `help/` |
-| 2D 화면 작업대(8단계, "2D 화면" 작업 공간): 화면·파일·요소 나무, 게임 화면(3D 뷰 카메라) 위 미리보기(1280×720·1920×1080·폰), 고른 요소의 스타일 칸(CSS 규칙 고치기), 코드 칸(HTML·CSS·TS). TS는 sucrase(MIT)로 타입만 지운 JS를 함께 넣는다. 미리보기는 격리된 iframe(`ui-preview.html`). AI의 `ui_preview_capture`도 여기서 그린다. 화면 파일은 씬 옆 `<씬>.assets/ui`에 씬과 같이 저장 | `src/features/ui/` |
+| 2D 화면 작업대(8단계, "2D 화면" 작업 공간): 화면·파일·요소 나무, 게임 화면(3D 뷰 카메라) 위 미리보기(1280×720·1920×1080·폰), 고른 요소의 스타일 칸(CSS 규칙 고치기), 코드 칸(HTML·CSS·TS). 코드 칸은 monaco-editor(MIT)이고 `prism.call('…')`의 명령 이름·인자가 자동완성되고 틀린 인자에 밑줄이 선다(타입은 `prism-api.d.ts`, `engine/apps/app/ui/prism.d.ts`). 묶음은 `dist/app/code/`에 따로 두고 작업대를 처음 열 때 읽는다. TS는 sucrase(MIT)로 타입만 지운 JS를 함께 넣는다. 미리보기는 격리된 iframe(`ui-preview.html`). AI의 `ui_preview_capture`도 여기서 그린다. 화면 파일은 씬 옆 `<씬>.assets/ui`에 씬과 같이 저장 | `src/features/ui/` |
 
 
 ## 실행하기

@@ -1,6 +1,7 @@
 // 2D 화면 작업대 (8단계): 왼쪽 화면·파일·요소 나무, 가운데 게임 화면 위 미리보기, 오른쪽 스타일, 아래 코드.
 // 모든 고침은 ui.* 명령으로 한다(되돌리기·MCP와 같은 기록). 글을 고치면 조금 뒤 ui.file.set으로 넣고 미리보기를 다시 그린다.
 import {h, subscribe, type PanelContext, type PanelView} from '@prism/editor';
+import {codeBox} from './code.js';
 import {composeDocument, getDeclarations, selectorsFor, setDeclaration, STYLE_FIELDS} from './compose.js';
 import {PreviewFrame, type PickedElement, type TreeNode} from './frame.js';
 import {RUNTIME} from './runtime.js';
@@ -70,8 +71,8 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
     h('label', {class: 'pr-ui-field'}, h('span', {textContent: '파일'}), cssFileSel), styleRows);
 
   const tabs = h('div', {class: 'pr-ui-tabs', role: 'tablist'});
-  const code = h('textarea', {class: 'pr-ui-code', spellcheck: false, ariaLabel: '코드'});
-  const bottom = h('div', {class: 'pr-ui-bottom'}, h('div', {class: 'pr-ui-codebar'}, tabs, status), code);
+  const code = codeBox();
+  const bottom = h('div', {class: 'pr-ui-bottom'}, h('div', {class: 'pr-ui-codebar'}, tabs, status), code.element);
   const root = h('div', {class: 'pr-ui-bench'}, left, center, right, bottom);
 
   // ---- 미리보기
@@ -170,13 +171,18 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
     walk(t, 0);
     treeEl.replaceChildren(...rows);
   };
+  let shown = '';  // 코드 칸에 연 파일
+  const showFile = (s: UiScreen | undefined, f: string) => {
+    const readOnly = !!s && f.endsWith('.js') && (f.slice(0, -3) + '.ts') in s.files;
+    shown = `${screen}/${f}`;
+    code.open(shown, s?.files[f] ?? '', readOnly);
+    code.element.title = readOnly ? '.ts를 바꿔 만든 파일이라 읽기만 한다' : '';
+  };
   const openFile = (f: string) => {
     flush();
     file = f;
     const s = cur();
-    code.value = s?.files[f] ?? '';
-    code.readOnly = !!s && f.endsWith('.js') && (f.slice(0, -3) + '.ts') in s.files;
-    code.title = code.readOnly ? '.ts를 바꿔 만든 파일이라 읽기만 한다' : '';
+    showFile(s, f);
     editing = false;
     drawFiles();
   };
@@ -200,24 +206,13 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
     editing = false;
     call('ui.file.set', {name: screen, path: file, text: code.value});
   };
-  code.addEventListener('input', () => {
+  code.onInput(() => {
     editing = true;
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(flush, 700);
   });
-  code.addEventListener('blur', flush);
-  code.addEventListener('keydown', (e) => {
-    e.stopPropagation();  // 에디터 단축키(지우기 등)가 글 칸을 건드리지 않게
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end');
-      code.dispatchEvent(new Event('input'));
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      flush();
-    }
-  });
+  code.onBlur(flush);
+  code.onSave(flush);
 
   // ---- 스타일: 고른 요소 규칙의 속성 (빈 칸이면 규칙에서 뺀다)
   const drawStyle = () => {
@@ -315,10 +310,8 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
     if (s && !(file in s.files)) file = s.entry in s.files ? s.entry : Object.keys(s.files)[0] ?? '';
     drawScreens();
     drawFiles();
-    if (s && !editing && document.activeElement !== code) {
-      const text = s.files[file] ?? '';
-      if (code.value !== text) code.value = text;
-    }
+    if (shown !== `${screen}/${file}`) showFile(s, file);
+    else if (s && !editing && !code.focused()) code.value = s.files[file] ?? '';
     if (s && JSON.stringify(s.files) !== loadedHash) reload();
     else if (!s) reload();
     drawStyle();
@@ -346,6 +339,7 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
       ro.disconnect();
       clearInterval(stateTimer);
       frame.dispose();
+      code.dispose();
     },
   };
 }

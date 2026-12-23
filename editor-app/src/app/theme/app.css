@@ -365,6 +365,8 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-ui-tab.on { background: var(--pr-bg-2); color: var(--pr-fg); box-shadow: inset 0 -2px 0 var(--pr-accent); }
 .pr-ui-status { color: var(--pr-fg-3); font-size: var(--pr-fs-xs); padding-right: var(--pr-sp-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pr-ui-status.bad { color: var(--pr-warn); }
+.pr-ui-codehost { flex: 1; min-height: 0; display: flex; }
+.pr-ui-codehost > :not(textarea) { flex: 1; min-width: 0; }
 .pr-ui-code { flex: 1; min-height: 0; resize: none; border: 0; outline: none; padding: var(--pr-sp-3) var(--pr-sp-4); tab-size: 2;
   background: var(--pr-field-bg); color: var(--pr-fg); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .pr-ui-code[readonly] { color: var(--pr-fg-2); }

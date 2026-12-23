@@ -39,9 +39,12 @@ test('2D 화면 작업대와 MCP 미리보기 그림', async () => {
 
   // 코드 칸: app.ts를 고치면 app.js가 저절로 바뀐다
   await bench.locator('.pr-ui-tab', {hasText: 'app.ts'}).click();
-  const code = bench.locator('.pr-ui-code');
-  await code.fill("const msg: string = '안녕';\ndocument.body.dataset.msg = msg;\n");
-  await code.blur();
+  const code = bench.locator('.pr-ui-codehost .monaco-editor').first();
+  await expect(code).toBeVisible();
+  await code.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText("const msg: string = '안녕';\ndocument.body.dataset.msg = msg;\n");
+  await page.keyboard.press('ControlOrMeta+s');
   await expect.poll(async () => (await call(page, 'ui.file.get', {name: 'hud', path: 'app.js'})).text).toContain("const msg = '안녕'");
   await expect.poll(() => frame.locator('body').getAttribute('data-msg')).toBe('안녕');
 

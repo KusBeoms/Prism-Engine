@@ -2,7 +2,7 @@
 //   node build.mjs              Electron 판과 브라우저 판이 같이 쓰는 dist/app, Electron main
 //   node build.mjs --web [엔진]  브라우저 판 올릴 폴더 dist/web(페이지 + engine/에 WASM 엔진)
 import * as esbuild from 'esbuild';
-import {cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import * as path from 'node:path';
 import {editorApi, featuresPlugin} from './features.mjs';
 
@@ -13,10 +13,28 @@ cpSync('src/app/ui-preview.html', 'dist/app/ui-preview.html');
 const common = {bundle: true, metafile: true, sourcemap: true, logLevel: 'warning', target: 'es2022'};
 const page = await esbuild.build({...common, entryPoints: {app: 'src/app/main.ts'}, outdir: 'dist/app', platform: 'browser', format: 'iife',
   loader: {'.svg': 'dataurl'}, alias: {'@prism/editor': editorApi}, nodePaths: [path.resolve('node_modules')], plugins: [featuresPlugin]});
+// 코드 편집기(monaco)와 언어 워커: dist/app/code/. 코드 칸을 처음 열 때만 읽는다. CSP(script-src 'self') 안에서 도는 보통 스크립트로 묶는다
+const LANGS = ['css', 'html', 'javascript', 'json', 'markdown', 'typescript', 'xml'];
+const monacoParts = {
+  name: 'monaco-parts',
+  setup(b) {
+    b.onResolve({filter: /^virtual:text\//}, (a) => ({path: path.resolve('..', a.path.slice('virtual:text/'.length)), namespace: 'text'}));
+    b.onLoad({filter: /.*/, namespace: 'text'}, (a) => ({contents: readFileSync(a.path, 'utf8'), loader: 'text', watchFiles: [a.path]}));
+    // 쓰지 않는 언어 80여 개와 외부 언어 서버(LSP) 연결은 뺀다
+    b.onLoad({filter: /monaco-editor[\\/]esm[\\/]vs[\\/]languages[\\/]definitions[\\/][^\\/]+[\\/]register\.js$/}, (a) =>
+      LANGS.includes(path.basename(path.dirname(a.path))) ? null : {contents: ''});
+    b.onLoad({filter: /monaco-lsp-client[\\/]out[\\/]index\.js$/}, () => ({contents: 'export {};'}));
+  },
+};
+const code = await esbuild.build({...common, sourcemap: false, minify: true, outdir: 'dist/app/code', platform: 'browser', format: 'iife',
+  loader: {'.ttf': 'file'}, plugins: [monacoParts], entryPoints: {
+    monaco: 'src/code/monaco.ts', 'editor.worker': 'monaco-editor/editor/editor.worker.js',
+    ...Object.fromEntries([['ts', 'typescript'], ['css', 'css'], ['html', 'html'], ['json', 'json']]
+      .map(([w, l]) => [`${w}.worker`, `monaco-editor/language/${l}/${w}.worker.js`]))}});
 const main = await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts'},
   outdir: 'dist/main', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']});
 // 묶음에 들어간 파일 목록. 앱 포장(package.mjs)이 남의 라이선스를 모을 때 읽는다
-writeFileSync('dist/inputs.json', JSON.stringify([page, main].flatMap((r) => Object.keys(r.metafile.inputs))));
+writeFileSync('dist/inputs.json', JSON.stringify([page, code, main].flatMap((r) => Object.keys(r.metafile.inputs))));
 console.log('editor-app: dist/ 묶음 완료');
 
 const web = process.argv.indexOf('--web');
