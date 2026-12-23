@@ -1,4 +1,4 @@
-// RHI: 엔진이 GPU를 다루는 얇은 층. 백엔드는 Vulkan(네이티브)과 WebGPU(웹) 두 개다.
+// RHI: 엔진이 GPU를 다루는 얇은 층. 백엔드는 Vulkan(네이티브), Metal(macOS에서 고를 때), WebGPU(웹)다.
 // 지금 담은 것: 오프스크린 색·깊이 타깃, 정점·인덱스·유니폼 버퍼, 그래픽 파이프라인, 패스 하나 그리기, 픽셀 읽기,
 // 색 텍스처를 셰이더에서 읽기(에디터 UI 글꼴, 뷰포트 그림), 알파 섞기, 그리기마다 잘라내기 사각형.
 // 원칙: 이 헤더에는 Vulkan이나 WebGPU 타입이 나오지 않는다. 핸들은 정수다(0은 없음).
@@ -19,7 +19,7 @@
 
 namespace prism::gpu {
 
-enum class Backend { Vulkan, WebGPU };
+enum class Backend { Vulkan, WebGPU, Metal };
 // BC1·BC3·BC5·BC7은 블록 압축(4×4 화소 묶음) 그림 꼴이다: 셰이더에서 읽기만 하고 그리기 대상은 안 된다.
 // 장치가 받는지는 Device::supports로 묻는다 (Apple Silicon·데스크톱 GPU·데스크톱 크롬은 받는다).
 // R16Float·RG16Float·R32Float·RGBA32Float는 날씨·물·입자 계산용이다 (C7 0단계).
@@ -432,6 +432,11 @@ void create_webgpu_device(const DeviceDesc& desc, DeviceReadyFn ready);
 #else
 // 장치가 없으면 nullptr를 돌려주고 이유를 error에 적는다.
 std::unique_ptr<Device> create_vulkan_device(const DeviceDesc& desc, std::string* error);
+#if defined(__APPLE__)
+std::unique_ptr<Device> create_metal_device(const DeviceDesc& desc, std::string* error);
+#endif
+// 환경 변수 PRISM_GPU(vulkan 또는 macOS의 metal)로 고른다. 없으면 Vulkan.
+std::unique_ptr<Device> create_native_device(const DeviceDesc& desc, std::string* error);
 #endif
 
 }  // namespace prism::gpu

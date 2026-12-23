@@ -69,9 +69,9 @@ struct VulkanRenderer final : prism::host::Renderer {
   std::vector<Json> pending;  // 다음 프레임에 넣을 입력 (ImGui 컨텍스트는 begin_frame이 고른다)
 
   bool init(prism::Kernel& kernel, prism::editor::Editor& ed, std::string* error) {
-    device = prism::gpu::create_vulkan_device({}, error);
+    device = prism::gpu::create_native_device({}, error);
     if (!device) return false;
-    state.backend = "vulkan";
+    state.backend = device->info().backend == prism::gpu::Backend::Metal ? "metal" : "vulkan";
     if (!city.init(*device, error)) return false;
     state.city = &city;  // 이 뒤로 뷰어 명령이 이 상태를 쓴다
     prism::viewer::register_commands(kernel, state);

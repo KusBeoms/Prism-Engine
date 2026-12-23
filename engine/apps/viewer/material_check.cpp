@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IOLBF, 1 << 12);  // 드라이버가 죽어도 어디까지 했는지 남는다
   std::string error;
   uint32_t validation_errors = 0;
-  auto device = gpu::create_vulkan_device({.validation = true, .validation_error_sink = &validation_errors}, &error);
+  auto device = gpu::create_native_device({.validation = true, .validation_error_sink = &validation_errors}, &error);
   if (!device) {
     std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
     return std::getenv("PRISM_REQUIRE_GPU") ? 1 : 2;
