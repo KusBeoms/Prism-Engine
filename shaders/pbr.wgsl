@@ -237,10 +237,16 @@ fn snow_pressed(q: vec2<f32>) -> f32 {
 }
 
 // ── 눈 덮임 (자연현상 6단계): 위를 보는 면부터 하얗고 거칠게. 가장자리는 잡음으로 들쭉날쭉 ──
-fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
+struct SnowSurface {
+  w: WetSurface,
+  h: f32,  // 가장자리 잡음 0..1
+  m: f32,  // 덮인 정도 0..1
+}
+
+fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> SnowSurface {
   var w = s;
   let cover = frame.snow.x;
-  if (cover <= 0.0) { return w; }
+  if (cover <= 0.0) { return SnowSurface(w, 0.0, 0.0); }
   let q = (p.xz + frame.wet2.xz) * 1.7;
   let h = wet_noise(q) * 0.6 + wet_noise(q * 3.1 + vec2<f32>(9.0, 4.0)) * 0.4;
   // 덮임이 클수록 비스듬한 면까지 덮는다
@@ -249,7 +255,16 @@ fn snow_surface(p: vec3<f32>, n: vec3<f32>, s: WetSurface) -> WetSurface {
   w.base = mix(w.base, vec3<f32>(0.9, 0.92, 0.95), m);
   w.rough = mix(w.rough, 0.7, m);
   w.puddle = w.puddle * (1.0 - m);
-  let deep = frame.snow2.w * cover;  // 쌓인 깊이 (m)
+  return SnowSurface(w, h, m);
+}
+
+// 눈 깊이와 자국. 눈 깊이가 있을 때만 쓰는 진입점(fs_*snow)에서만 부른다: 갈래로 꺼 두어도 이 코드가 든 것만으로
+// 모든 화소가 느려지고(4K에서 도시 패스 8~10%) 셰이더 준비도 길어진다. 늘 쓰는 진입점에서 부르지 않는다
+fn snow_relief(p: vec3<f32>, n: vec3<f32>, s: SnowSurface) -> WetSurface {
+  var w = s.w;
+  let h = s.h;
+  let m = s.m;
+  let deep = frame.snow2.w * frame.snow.x;  // 쌓인 깊이 (m)
   if (deep <= 0.0 || frame.rain0.z <= 0.0) { return w; }
   if (n.y < 0.7 && n.y > -0.5) {
     // 벽 밑: 바로 앞 바닥에 쌓인 높이까지 묻힌다. 벽에 붙은 눈은 조금 더 높다
@@ -747,27 +762,51 @@ fn sun_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  var n = normalize(in.normal);
-  if (!front) { n = -n; }
-  let dist = length(in.rel);
+  let n = facing_normal(in, front);
   let mode = u32(u.params.x + 0.5);
+  if (mode != 0u) { return plain_view(in, n, mode); }
+  return lit(in, front, covered(in, n).w);
+}
+
+// 눈 깊이가 있는 프레임 (frame.snow2.w > 0): fs_main에 벽 밑에 쌓인 눈과 자국을 더한다
+@fragment
+fn fs_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let n = facing_normal(in, front);
+  let mode = u32(u.params.x + 0.5);
+  if (mode != 0u) { return plain_view(in, n, mode); }
+  return lit(in, front, snow_relief(in.rel, n, covered(in, n)));
+}
+
+fn facing_normal(in: VsOut, front: bool) -> vec3<f32> {
+  let n = normalize(in.normal);
+  return select(-n, n, front);
+}
+
+// 젖음·웅덩이 (5단계)와 눈 덮임: 바탕색·거칠기·법선을 바꾼다
+fn covered(in: VsOut, n: vec3<f32>) -> SnowSurface {
+  return snow_surface(in.rel, n, wet_surface(in.rel, n, in.color, clamp(u.material.x, MIN_ROUGHNESS, 1.0), clamp(u.material.y, 0.0, 1.0)));
+}
+
+// 빛 없이·선·법선 보기
+fn plain_view(in: VsOut, n: vec3<f32>, mode: u32) -> vec4<f32> {
+  let dist = length(in.rel);
   if (mode == 1u) {
     return vec4<f32>(in.color, dist);
   }
   if (mode == 3u) {
     return vec4<f32>(n * 0.5 + 0.5, dist);
   }
-  if (mode == 2u) {
-    let w = fwidth(in.bary) * 1.2;
-    let edge = smoothstep(vec3<f32>(0.0), w, in.bary);
-    let line = 1.0 - min(min(edge.x, edge.y), edge.z);
-    return vec4<f32>(mix(in.color * 0.12, mix(in.color, vec3<f32>(1.0), 0.5), line), dist);
-  }
+  let w = fwidth(in.bary) * 1.2;
+  let edge = smoothstep(vec3<f32>(0.0), w, in.bary);
+  let line = 1.0 - min(min(edge.x, edge.y), edge.z);
+  return vec4<f32>(mix(in.color * 0.12, mix(in.color, vec3<f32>(1.0), 0.5), line), dist);
+}
+
+fn lit(in: VsOut, front: bool, ws: WetSurface) -> vec4<f32> {
+  let dist = length(in.rel);
   let v = -in.rel / max(dist, 1e-6);
   let metallic = clamp(u.material.y, 0.0, 1.0);
-  // 젖음·웅덩이 (5단계): 바탕색·거칠기·법선을 바꾼다
-  let ws = snow_surface(in.rel, n, wet_surface(in.rel, n, in.color, clamp(u.material.x, MIN_ROUGHNESS, 1.0), metallic));
-  n = ws.n;
+  let n = ws.n;
   let base = ws.base;
   let roughness = clamp(ws.rough, MIN_ROUGHNESS, 1.0);
   let a = roughness * roughness;

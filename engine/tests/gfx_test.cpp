@@ -768,6 +768,23 @@ TEST_CASE("raytrace: 재질의 빛은 8비트 셋과 지수로 담기고, 물이
   CHECK(rt_pack_emission(-1, 0, 0) == 0);
 }
 
+TEST_CASE("눈: 늘 쓰는 진입점은 눈 깊이·자국 코드를 부르지 않는다") {
+  // 갈래로 꺼 두어도 코드가 든 것만으로 모든 화소가 느려진다. 눈용 진입점(fs_snow, 재질은 shade_snow)만 부른다
+  for (const prism::gpu::ShaderBlob& b : {prism::shaders::pbr, prism::shaders::material}) {
+    const std::string s(b.wgsl);
+    CHECK(s.find("fn fs_snow(") != std::string::npos);
+    size_t calls = 0;
+    for (size_t at = s.find("snow_relief("); at != std::string::npos; at = s.find("snow_relief(", at + 1)) {
+      const size_t fn = s.rfind("\nfn ", at);
+      const std::string name = s.substr(fn + 4, s.find('(', fn) - fn - 4);
+      if (name == "snow_relief") continue;  // 정의
+      ++calls;
+      CHECK((name == "fs_snow" || name == "shade_snow"));
+    }
+    CHECK(calls == 1);
+  }
+}
+
 TEST_CASE("raytrace: 셰이더 셋의 광선 추적 블록(rt begin … rt end)이 똑같다") {
   auto block = [](const prism::gpu::ShaderBlob& b) {
     const std::string s(b.wgsl);

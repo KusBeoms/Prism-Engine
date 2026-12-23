@@ -39,6 +39,12 @@ gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget t
 }
 
 namespace {
+gpu::PipelineHandle snow_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader) {
+  gpu::PipelineDesc pd = mesh_pipeline_desc(shader, DrawTarget::HdrPbr);
+  pd.fragment_entry = "fs_snow";
+  return device.create_pipeline(pd);
+}
+
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
 
 // 레이트레이싱 BVH (C6): 정점 셋이 삼각형 하나, 바탕색은 세 정점색의 평균 (선형)
@@ -91,6 +97,8 @@ bool CityRenderer::set_shader(gpu::Device& device, const std::string& name, cons
       return false;
     }
     hdr_pbr_ = p;
+    snow_pbr_ = snow_pipeline(device, &shader);
+    if (!snow_pbr_.id) snow_pbr_ = p;  // 고친 셰이더에 fs_snow가 없으면 눈 깊이 없이 그린다
     return true;
   }
   const gpu::PipelineHandle a = device.create_pipeline(mesh_pipeline_desc(&shader, DrawTarget::Ldr));
@@ -182,7 +190,13 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
     if (!options.cull.show) return -1;
     return int64_t(r == gfx::Culler::Result::Frustum ? 4 : 5) * gpu::kUniformAlign;
   };
-  const gpu::PipelineHandle pipeline = options.target == DrawTarget::HdrPbr       ? hdr_pbr_
+  const bool snow = options.target == DrawTarget::HdrPbr && options.light.snow_relief;
+  if (snow && !snow_pbr_.id) {
+    snow_pbr_ = snow_pipeline(device, nullptr);
+    if (!snow_pbr_.id) snow_pbr_ = hdr_pbr_;
+  }
+  const gpu::PipelineHandle pipeline = snow                                       ? snow_pbr_
+                                       : options.target == DrawTarget::HdrPbr     ? hdr_pbr_
                                        : options.target == DrawTarget::HdrClassic ? hdr_classic_
                                                                                   : pipeline_;
   const bool pbr = options.target == DrawTarget::HdrPbr;

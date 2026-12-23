@@ -1309,6 +1309,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       block_.rain1[2] = float(rain_.at.floor);
       if (s.snow_cover > 0 && s.snow_depth > 0) {
         block_.snow2[3] = float(s.snow_depth);
+        light.snow_relief = true;
         if (in.snow_tracks && !in.snow_tracks->empty()) info_.snow_tracks = draw_snow_tracks(device, in);
       }
     }

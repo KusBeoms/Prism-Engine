@@ -209,6 +209,12 @@ private:
   size_t depth_draws_ = 0;
   size_t glass_tail_ = 0;
   gpu::PipelineHandle depth_pbr_, visible_pbr_;  // 깊이만 먼저(fs_depth), 그 깊이와 같은 화소만 (둘 다 있어야 쓴다)
+  // 눈 깊이가 있는 프레임(SceneLighting::snow_relief)에 hdr_pbr_·visible_pbr_·decal_pbr_·glass_pbr_·inst_* 대신 쓴다. 처음 쓸 때 만든다
+  struct SnowPipelines {
+    gpu::PipelineHandle main, visible, decal, glass, inst, inst_visible;
+    gpu::PipelineHandle refract;  // 굴절하는 유리가 처음 나올 때 만든다
+  } snow_;
+  void make_snow(gpu::Device& device, const gpu::ShaderBlob* shader);
   gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_, glass_pbr_, tint_pbr_, refract_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)
   std::map<editor::NodeId, Decal> decals_;
   uint64_t decal_key_[3] = {~0ull, ~0ull, ~0ull};  // 씬 revision, 바깥 표면 revision, 씬 주소

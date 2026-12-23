@@ -126,6 +126,7 @@ struct SceneLighting {
   gpu::TextureHandle rain;           // 비 가림 깊이 지도 (r+g/1024). 끄면 1×1 (frame.rain0.z = 0이라 읽지 않는다)
   gpu::TextureHandle atlas;          // 광선 그림 아틀라스 (gfx::RtAtlas): 광선이 잎 그림의 빈 곳을 지나간다. 끄면 1×1
   gpu::TextureHandle behind;         // 유리 뒤 장면 복사본 (굴절). 없으면 유리는 꺾지 않고 섞는다
+  bool snow_relief = false;          // 이 프레임에 눈 깊이가 있다 (frame.snow2.w > 0): 눈용 파이프라인(fs_*snow)으로 그린다
   // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
   void bind(gpu::Draw& d) const {
     d.frame_uniforms = frame;
@@ -270,6 +271,7 @@ private:
   gpu::PipelineHandle pipeline_;      // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;   // RGBA16F, mesh
   gpu::PipelineHandle hdr_pbr_;       // RGBA16F, pbr
+  gpu::PipelineHandle snow_pbr_;      // 같은 것에 눈 깊이·자국 (fs_snow). 눈 깊이를 처음 쓸 때 만든다
   gpu::BufferHandle vertices_;
   gpu::BufferHandle uniforms_;
 };
