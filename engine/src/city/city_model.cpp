@@ -167,6 +167,9 @@ bool CityModel::update(const Json& city, double cell) {
       build_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
       mesh_ = preview_mesh(*built_, &source_json_["terrain"]);
       next = split_cells(mesh_, cell);
+      // 나눈 뒤에는 칸(cells)만 쓴다. 온 도시 삼각형과, 메시로 만든 도로 띠 JSON을 들고 있지 않는다 (4 km에서 1 GB)
+      std::vector<PreviewVertex>().swap(mesh_.triangles);
+      built_->base.compiled.erase("ribbons");
     }
   }
   if (!built_) mesh_ = PreviewMesh{};

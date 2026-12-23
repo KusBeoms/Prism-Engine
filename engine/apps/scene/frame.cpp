@@ -2083,7 +2083,7 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
   }
   const auto t0 = std::chrono::steady_clock::now();
   std::vector<gfx::RtInstance> insts;
-  if (in.city) city.rt_instances(in.camera, insts);
+  if (in.city) city.rt_instances(in.camera, in.city_cells, insts);
   if (in.rt_instances) in.rt_instances(in.camera, insts);
   if (s.water) water_.rt_instances(in.water, in.camera, insts);
   rt_.pack(insts);

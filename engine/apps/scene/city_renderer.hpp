@@ -205,8 +205,10 @@ public:
   const CullCount& culled() const { return culled_; }
   // 그림자를 드리우는 칸들 (카메라 상대). 표본 메시면 하나.
   void shadow_casters(const Camera& camera, std::vector<ShadowCaster>& out) const;
-  // 레이트레이싱 인스턴스 (C6, 카메라 상대): 칸마다 BVH 하나. 칸 BVH는 sync에서 바뀐 칸만 다시 짓는다.
-  void rt_instances(const Camera& camera, std::vector<gfx::RtInstance>& out);
+  // 레이트레이싱 인스턴스 (C6, 카메라 상대): 칸마다 BVH 하나. 처음 쓸 때 칸 BVH를 짓고, 그 뒤에는 바뀐 칸만 다시 짓는다
+  // (래스터만 쓰면 짓지도 들고 있지도 않는다). cells는 sync에 준 칸들이고, 해시가 다른 칸은 건너뛴다.
+  void rt_instances(const Camera& camera, const std::map<city::CellKey, city::PreviewCell>* cells,
+                    std::vector<gfx::RtInstance>& out);
   size_t cell_count() const { return cells_.size(); }
   size_t triangle_count() const;  // 지금 그리는 삼각형 수
   // GPU에 올린 정점 바이트 (424): 도시 칸(처음 표본 메시 포함), 합친 메시

@@ -81,6 +81,7 @@ struct FrameInput {
   gfx::QualityProfile quality;  // 품질 단계 (look과 합쳐 쓴다)
   int mode = 0;                 // 에디터 보기 (0 빛, 1 빛 없이, 2 선, 3 법선)
   bool city = true;             // 도시를 그릴지
+  const std::map<city::CellKey, city::PreviewCell>* city_cells = nullptr;  // 도시 칸 원본 (레이트레이싱 BVH를 처음 지을 때 읽는다)
   CityDrawOptions::Lod city_lod;  // 월드 셀 LOD (합친 메시·LOD 보기)
   CityDrawOptions::Cull city_cull;  // 컬링 (429)
   ExtraDraws extra;             // 노드
