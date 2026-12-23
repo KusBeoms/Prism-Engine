@@ -25,6 +25,7 @@ mkdirSync(path.join(stage, 'licenses'));
 const noMaps = {recursive: true, filter: (f) => !f.endsWith('.map')};
 cpSync('dist/app', path.join(stage, 'app/dist/app'), noMaps);
 cpSync('dist/main', path.join(stage, 'app/dist/main'), noMaps);
+cpSync('icons/icon.png', path.join(stage, 'app/icons/icon.png'));  // 리눅스 창 아이콘
 writeFileSync(path.join(stage, 'app/package.json'),
   JSON.stringify({name: 'prism-engine', productName: 'Prism Engine', version, main: 'dist/main/main.cjs', license: 'MIT',
     author: 'Prism Engine', description: 'Prism 엔진 에디터',  // author: 윈도우 실행 파일 정보에 꼭 있어야 한다
@@ -49,10 +50,13 @@ for (const dir of packages) {
 const project = path.join(stage, 'installer');  // electron-builder는 이 폴더 밖의 파일을 받지 않는다
 const mac = path.join(project, 'mac');
 cpSync('installer/mac', mac, {recursive: true});
+cpSync('icons', path.join(project, 'icons'), {recursive: true});
 cpSync(path.join(stage, 'app/package.json'), path.join(project, 'package.json'));
 const targets = {darwin: ['dmg'], win32: ['nsis'], linux: ['deb', 'AppImage']}[process.platform];
 const installer = {
   appId: 'io.github.kusbeoms.prism-engine', productName: 'Prism Engine',
+  mac: {icon: path.join(project, 'icons/icon.icns')},
+  win: {icon: path.join(project, 'icons/icon.ico')},
   dmg: {
     title: `Prism Engine ${version}`, background: path.join(mac, 'background.png'), window: {width: 660, height: 512},  // 배경 480 + 제목 막대 32
     iconSize: 96, iconTextSize: 13, sign: false, writeUpdateInfo: false,
@@ -64,7 +68,7 @@ const installer = {
   },
   // 관리자 권한 없이 내 계정에 깔고, 폴더를 고를 수 있다. 시작 메뉴·바탕화면 바로 가기와 제거 프로그램이 생긴다
   nsis: {oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, differentialPackage: false},
-  linux: {executableName: 'prism-engine', category: 'Development', maintainer: 'Prism Engine <kusbeoms@users.noreply.github.com>'},
+  linux: {icon: path.join(project, 'icons/icon.png'), executableName: 'prism-engine', category: 'Development', maintainer: 'Prism Engine <kusbeoms@users.noreply.github.com>'},
 };
 
 const os = {darwin: 'mac', win32: 'win', linux: 'linux'}[process.platform];
@@ -73,6 +77,7 @@ for (const arch of process.argv.length > 2 ? process.argv.slice(2) : [process.ar
     dir: path.join(stage, 'app'), out: 'release', overwrite: true, platform: process.platform, arch, electronVersion, prune: false,
     name: 'Prism Engine', executableName: process.platform === 'linux' ? 'prism-engine' : undefined,
     appBundleId: 'io.github.kusbeoms.prism-engine', appVersion: version, asar: true,
+    icon: path.resolve('icons/icon'),  // 확장자는 운영체제에 맞게 붙는다(.icns, .ico). 리눅스는 데스크톱 파일이 정한다
     extraResource: [path.join(stage, 'engine'), path.join(stage, 'licenses')],
   });
   chmodSync(dir, 0o755);  // packager는 0700으로 만든다. 그대로 deb에 담기면 깐 뒤 일반 사용자가 켤 수 없다

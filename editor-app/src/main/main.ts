@@ -14,6 +14,7 @@ import {findHostExe, HostProcess} from './host.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
 const pageDir = path.join(appRoot, 'dist', 'app');
+const appIcon = path.join(appRoot, 'icons', 'icon.png');
 const engineDir = process.env.PRISM_ENGINE_DIR
   ? path.resolve(process.env.PRISM_ENGINE_DIR)
   : app.isPackaged ? path.join(process.resourcesPath, 'engine')
@@ -247,6 +248,7 @@ async function createWindow() {
   });
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 600, title: 'Prism Editor', backgroundColor: '#191919',
+    icon: process.platform === 'linux' ? appIcon : undefined,  // 맥·윈도우는 실행 파일의 아이콘을 쓴다
     webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
       // MCP 다리: AI 클라이언트가 띄운 mcp/server.mjs --token-file <같은 파일>에 127.0.0.1로 붙는다
       additionalArguments: [`--prism-mcp=${Number(process.env.PRISM_MCP_PORT) || 7357}:${readOrCreateToken(defaultTokenFile())}`]},
@@ -259,5 +261,8 @@ async function createWindow() {
   await win.loadURL('prism://app/index.html');
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  if (!app.isPackaged) app.dock?.setIcon(appIcon);  // 소스에서 켜면 Electron 아이콘이라 바꿔 둔다
+  return createWindow();
+});
 app.on('window-all-closed', () => app.quit());
