@@ -1,6 +1,8 @@
 // 게임 입력. 규칙은 prism/editor/game_input.hpp 머리말에 있다.
 #include "prism/editor/game_input.hpp"
 
+#include "prism/editor/input_defaults.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -21,11 +23,7 @@ GameInput::GameInput() {
 }
 
 Json GameInput::default_actions() {
-  return Json::parse(R"J({
-    "forward":["KeyW","ArrowUp","PadAxis1-","Pad12"],"back":["KeyS","ArrowDown","PadAxis1+","Pad13"],
-    "left":["KeyA","ArrowLeft","PadAxis0-","Pad14"],"right":["KeyD","ArrowRight","PadAxis0+","Pad15"],
-    "jump":["Space","Pad0"],"run":["ShiftLeft","ShiftRight","Pad10"],"use":["KeyE","Pad2"],"fire":["Mouse0","Pad7"],
-    "look-left":["PadAxis2-"],"look-right":["PadAxis2+"],"look-up":["PadAxis3-"],"look-down":["PadAxis3+"]})J");
+  return Json::parse(kDefaultActions);
 }
 
 bool GameInput::set_actions(const Json& table, std::string* error) {

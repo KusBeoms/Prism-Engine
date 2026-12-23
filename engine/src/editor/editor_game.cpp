@@ -1,0 +1,780 @@
+// 게임 방식 플레이: 스크립트 실행기(prism/game_abi.h)에 주는 함수, 캐릭터 이동, 접촉 알림, input.send와 physics.raycast.
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <optional>
+
+#include "editor_impl.hpp"
+#include "prism/editor/geometry.hpp"
+#include "prism/editor/state.hpp"
+
+namespace prism::editor {
+namespace {
+
+using Out = Editor::Impl::Out;
+Out ok(Json v = Json::object()) { return {true, std::move(v), {}}; }
+Out err(std::string why) { return {false, nullptr, std::move(why)}; }
+
+constexpr double kGravity = 9.81;
+constexpr double kWalkable = 0.6;    // 디딜 수 있는 면의 법선 y (약 53도)
+constexpr double kTouchGap = 0.1;    // 이만큼(초) 안 닿으면 떨어진 것
+
+DVec3 vec(const double v[3]) { return {v[0], v[1], v[2]}; }
+void put(double out[3], DVec3 v) {
+  out[0] = v.x;
+  out[1] = v.y;
+  out[2] = v.z;
+}
+bool finite(const double v[3]) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); }
+Json num3(DVec3 v) {
+  Json a = Json::array();
+  for (double x : {v.x, v.y, v.z}) a.push(std::round(x * 10000.0) / 10000.0);
+  return a;
+}
+
+// 광선이 상자를 지나는가
+bool ray_box(const xf::Box& b, DVec3 o, DVec3 d, double max) {
+  double t0 = 0, t1 = max;
+  for (int k = 0; k < 3; ++k) {
+    const double ok = xf::get(o, k), dk = xf::get(d, k), lo = xf::get(b.lo, k) - 1e-6, hi = xf::get(b.hi, k) + 1e-6;
+    if (std::abs(dk) < 1e-12) {
+      if (ok < lo || ok > hi) return false;
+      continue;
+    }
+    double a = (lo - ok) / dk, c = (hi - ok) / dk;
+    if (a > c) std::swap(a, c);
+    t0 = std::max(t0, a);
+    t1 = std::min(t1, c);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+// 월드에 광선. skip(번호)가 참인 몸체는 지나간다. body는 맞은 번호 (땅이면 -1)
+template <class Skip>
+bool cast(const phys::World& w, const std::vector<xf::Box>& boxes, DVec3 from, DVec3 dir, double max, Skip&& skip, phys::RayHit* hit, int* body) {
+  bool found = false;
+  phys::RayHit h;
+  if (phys::raycast_ground(w, from, dir, max, &h)) {
+    *hit = h;
+    *body = -1;
+    max = h.t + 1e-6;  // 땅에 딱 맞춰 놓은 바닥이면 바닥 노드를 고른다
+    found = true;
+  }
+  for (size_t i = 0; i < w.bodies.size(); ++i) {
+    if (!ray_box(boxes[i], from, dir, max) || skip(i)) continue;
+    if (!phys::raycast(w.bodies[i], from, dir, max, &h)) continue;
+    *hit = h;
+    *body = int(i);
+    max = h.t;
+    found = true;
+  }
+  return found;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- 캐릭터
+
+// 캐릭터 몸은 발에서 step 위부터 머리까지 놓인 구 몇 개다. 발 쪽은 비워 두고 아래로 쏜 광선으로 디딘다:
+// 계단과 경사를 따로 다루지 않아도 step 높이까지 올라선다.
+void Editor::play_characters(double dt) {
+  PlayData& pd = *play_data_;
+  Scene* sc = scene(play_info_.scene);
+  phys::World& w = pd.world;
+  pd.char_contacts.clear();
+  pd.char_contact_nodes.clear();
+  bool moved = false;
+  std::vector<phys::Contact> cs;
+  for (auto it = pd.characters.begin(); it != pd.characters.end();) {
+    PlayData::Character& c = it->second;
+    if (!sc->has(c.id)) {
+      it = pd.characters.erase(it);
+      continue;
+    }
+    ++it;
+    auto own = [&](size_t i) { return pd.body_owner[i] == c.id; };
+    c.vel.x = c.wish.x;
+    c.vel.z = c.wish.z;
+    const bool jumping = c.jump > 0;
+    if (jumping) c.vel.y = c.jump;
+    c.jump = 0;
+    if (jumping) c.ground = false;
+    c.vel.y -= kGravity * c.gravity * dt;
+    DVec3 next = c.feet + c.vel * dt;
+    // 몸: 벽과 천장에서 밀려난다
+    phys::Body ball;
+    ball.col.shape = phys::Shape::Sphere;
+    ball.col.radius = c.radius;
+    const double low = std::min(c.step + c.radius, c.height - c.radius), high = std::max(low, c.height - c.radius);
+    const int balls = std::max(1, int(std::ceil((high - low) / c.radius)) + 1);
+    for (int iter = 0; iter < 4; ++iter) {
+      bool pushed = false;
+      for (int k = 0; k < balls; ++k) {
+        const double up = balls > 1 ? low + (high - low) * k / (balls - 1) : low;
+        ball.pos = next + DVec3{0, up, 0};
+        for (size_t i = 0; i < w.bodies.size(); ++i) {
+          const xf::Box& b = pd.body_box[i];
+          const DVec3 p = ball.pos;
+          if (p.x + c.radius < b.lo.x || p.x - c.radius > b.hi.x || p.y + c.radius < b.lo.y || p.y - c.radius > b.hi.y ||
+              p.z + c.radius < b.lo.z || p.z - c.radius > b.hi.z || own(i))
+            continue;
+          cs.clear();
+          phys::contacts_between(ball, w.bodies[i], cs);
+          if (cs.empty()) continue;
+          const phys::Contact& deep = *std::max_element(cs.begin(), cs.end(), [](auto& a, auto& b2) { return a.depth < b2.depth; });
+          DVec3 n = deep.normal;
+          if (std::abs(n.y) < 0.7) n.y = 0;  // 벽은 옆으로만 민다
+          const double l = xf::length(n);
+          if (l < 1e-6) continue;
+          n = n * (1.0 / l);
+          next = next + n * deep.depth;
+          ball.pos = ball.pos + n * deep.depth;
+          pushed = true;
+          const double into = -(c.vel.x * n.x + c.vel.y * n.y + c.vel.z * n.z);
+          if (n.y < -0.5 && c.vel.y > 0) c.vel.y = 0;
+          if (iter == 0) {
+            pd.char_contacts.push_back(deep);
+            pd.char_contacts.back().b = int(i);
+            pd.char_contacts.back().approach = std::max(0.0, into);
+            pd.char_contact_nodes.push_back(c.id);
+          }
+          phys::Body& o = w.bodies[i];
+          if (o.dynamic && into > 0) {  // 움직이는 몸체는 밀어 준다: 걷는 빠르기까지만
+            const double away = -xf::dot(o.vel, n);
+            if (away < into) o.vel = o.vel - n * ((into - away) * std::min(1.0, 20.0 / o.mass));
+            o.sleeping = false;
+            o.still = 0;
+          }
+        }
+      }
+      if (!pushed) break;
+    }
+    // 발: 아래로 다섯 줄을 쏴 가장 높은 디딜 자리
+    const double top = std::max(c.feet.y, next.y) + c.step;
+    const double reach = top - next.y + (c.ground ? c.step : 0.0) + 1e-3;
+    double g = -1e300;
+    int under = -2;
+    phys::RayHit best;
+    for (int k = 0; k < 5; ++k) {
+      const double r = c.radius * 0.6;
+      const DVec3 from{next.x + (k == 1 ? r : k == 2 ? -r : 0), top, next.z + (k == 3 ? r : k == 4 ? -r : 0)};
+      phys::RayHit h;
+      int body = -2;
+      if (!cast(w, pd.body_box, from, {0, -1, 0}, reach, own, &h, &body) || h.normal.y < kWalkable || h.point.y <= g) continue;
+      g = h.point.y;
+      under = body;
+      best = h;
+    }
+    if (under != -2 && c.vel.y <= 0) {
+      if (under >= 0) {  // 움직이는 발판을 따라간다
+        const phys::Body& o = w.bodies[size_t(under)];
+        if (o.kinematic) next = next + o.vel * dt;
+      }
+      phys::Contact k;
+      k.b = under;
+      k.point = best.point;
+      k.normal = best.normal;
+      k.approach = std::max(0.0, -c.vel.y);
+      pd.char_contacts.push_back(k);
+      pd.char_contact_nodes.push_back(c.id);
+      next.y = g;
+      c.vel.y = 0;
+      c.ground = true;
+    } else {
+      c.ground = false;
+    }
+    if (xf::length(next - c.feet) < 1e-9) continue;
+    c.vel.x = (next.x - c.feet.x) / dt;  // 막힌 만큼 뺀 진짜 빠르기
+    c.vel.z = (next.z - c.feet.z) / dt;
+    c.feet = next;
+    // 노드 원점을 발 위 origin에
+    const Node* n = sc->get(c.id);
+    DVec3 p = c.feet + DVec3{0, c.origin, 0};
+    if (n->parent) p = xf::inverse(node_world(*sc, n->parent)).point(p);
+    if (pd.live_rev != sc->revision()) {
+      pd.live.clear();
+      pd.live_rev = sc->revision();
+    }
+    auto [li, fresh] = pd.live.try_emplace(c.id);
+    if (fresh) li->second.trs = node_trs(*n);
+    li->second.trs.position = p;
+    li->second.dirty = true;
+    pd.live_dirty = moved = true;
+  }
+  if (moved) play_flush_nodes();
+}
+
+// ---------------------------------------------------------------- 노드 쓰기
+
+void Editor::play_pose_nodes(NodeId id) {
+  PlayData& pd = *play_data_;
+  const Scene& sc = *scene(play_info_.scene);
+  if (auto it = pd.body_of.find(id); it != pd.body_of.end()) {
+    const auto [trigger, i] = it->second;
+    NodeBody& nb = trigger ? pd.triggers[i] : pd.world_nodes[i];
+    phys::Body& b = trigger ? nb.body : pd.world.bodies[i];
+    nb.body = b;
+    if (!pose_body(sc, nb)) {
+      pd.world_built = false;  // 크기가 바뀌었다: 다음 단계에 새로 만든다
+    } else {
+      b.pos = nb.body.pos;
+      b.rot = nb.body.rot;
+      b.sleeping = false;
+      b.still = 0;
+      if (!trigger) pd.body_box[i] = phys::world_bounds(b);
+    }
+  }
+  if (const Node* n = sc.get(id))
+    for (NodeId c : n->children) play_pose_nodes(c);
+}
+
+void Editor::play_flush_nodes() {
+  PlayData& pd = *play_data_;
+  Scene* sc = scene(play_info_.scene);
+  if (!sc || !pd.live_dirty) return;
+  pd.live_dirty = false;
+  const bool synced = pd.world_built && pd.world_rev == sc->revision();
+  for (auto& [id, l] : pd.live) {
+    if (!l.dirty) continue;
+    l.dirty = false;
+    const Node* n = sc->get(id);
+    if (!n) continue;
+    Json t = n->components["transform"].is_obj() ? n->components["transform"] : Json::object();
+    set_trs(t, l.trs);
+    sc->set_component(id, "transform", std::move(t));
+    pd.sim_nodes.insert(id);
+    if (synced) play_pose_nodes(id);
+  }
+  // 옮기기만 했으면 물리 월드를 다시 만들지 않는다
+  if (synced && pd.world_built) pd.world_rev = pd.obstacles_rev = sc->revision();
+  pd.live_rev = sc->revision();
+}
+
+// ---------------------------------------------------------------- 접촉
+
+void Editor::play_contacts() {
+  PlayData& pd = *play_data_;
+  const double now = play_info_.time;
+  auto touch = [&](NodeId a, NodeId b, DVec3 point, DVec3 normal, double speed, bool trigger) {
+    if (a == b) return;
+    const bool flip = a > b;
+    auto [it, fresh] = pd.touches.try_emplace(flip ? std::pair{b, a} : std::pair{a, b});
+    it->second.last = now;
+    it->second.trigger = trigger;
+    if (fresh) pd.touch_events.push_back({flip ? b : a, flip ? a : b, point, flip ? -normal : normal, speed, trigger, true});
+  };
+  auto node_at = [&](int i) { return i < 0 ? NodeId(0) : pd.world_nodes[size_t(i)].id; };
+  for (const phys::Contact& c : pd.world.contacts) touch(node_at(c.a), node_at(c.b), c.point, c.normal, c.approach, false);
+  for (size_t i = 0; i < pd.char_contacts.size(); ++i) {
+    const phys::Contact& c = pd.char_contacts[i];
+    touch(pd.char_contact_nodes[i], node_at(c.b), c.point, c.normal, c.approach, false);
+  }
+  if (!pd.triggers.empty()) {
+    std::vector<phys::Contact> cs;
+    for (NodeBody& t : pd.triggers) {
+      const xf::Box tb = phys::world_bounds(t.body);
+      auto near = [&](const xf::Box& b) {
+        return b.lo.x <= tb.hi.x && tb.lo.x <= b.hi.x && b.lo.y <= tb.hi.y && tb.lo.y <= b.hi.y && b.lo.z <= tb.hi.z && tb.lo.z <= b.hi.z;
+      };
+      for (const auto& [id, c] : pd.characters) {
+        phys::Body ball;
+        ball.col.shape = phys::Shape::Sphere;
+        ball.col.radius = c.radius;
+        const double lo = c.radius, hi = std::max(lo, c.height - c.radius);
+        const int n = int(std::ceil((hi - lo) / c.radius)) + 1;
+        for (int k = 0; k < n; ++k) {
+          ball.pos = c.feet + DVec3{0, n > 1 ? lo + (hi - lo) * k / (n - 1) : lo, 0};
+          if (!near(phys::world_bounds(ball))) continue;
+          cs.clear();
+          phys::contacts_between(ball, t.body, cs);
+          if (cs.empty()) continue;
+          touch(id, t.id, cs[0].point, cs[0].normal, xf::length(c.vel), true);
+          break;
+        }
+      }
+      for (size_t i = 0; i < pd.world.bodies.size(); ++i) {
+        const phys::Body& b = pd.world.bodies[i];
+        if ((!b.dynamic && !b.kinematic) || !near(pd.body_box[i])) continue;
+        cs.clear();
+        phys::contacts_between(b, t.body, cs);
+        if (!cs.empty()) touch(pd.world_nodes[i].id, t.id, cs[0].point, cs[0].normal, xf::length(b.vel), true);
+      }
+    }
+  }
+  auto asleep = [&](NodeId id) {
+    auto it = pd.body_of.find(id);
+    return it != pd.body_of.end() && !it->second.first && pd.world.bodies[it->second.second].sleeping;
+  };
+  const Scene& sc = *scene(play_info_.scene);
+  for (auto it = pd.touches.begin(); it != pd.touches.end();) {
+    const auto [a, b] = it->first;
+    const bool gone = (a && !sc.has(a)) || (b && !sc.has(b));
+    if (!gone && (now - it->second.last < kTouchGap || (!it->second.trigger && (asleep(a) || asleep(b))))) {  // 잠든 몸체는 접촉을 새로 찾지 않는다
+      ++it;
+      continue;
+    }
+    if (!gone) pd.touch_events.push_back({a, b, {}, {0, 1, 0}, 0, it->second.trigger, false});
+    it = pd.touches.erase(it);
+  }
+}
+
+void Editor::play_default_camera() {
+  PlayData& pd = *play_data_;
+  Scene* sc = scene(play_info_.scene);
+  const Node* n = sc && pd.camera_node && !pd.camera_set ? sc->get(pd.camera_node) : nullptr;
+  if (!n) return;
+  const xf::Affine w = node_world(*sc, pd.camera_node);
+  const DVec3 f = xf::normalize(-w.l.col(2));  // 카메라는 -z를 본다
+  play_info_.camera = {true, w.t, std::atan2(-f.x, -f.z) / xf::kDeg, -std::asin(std::clamp(f.y, -1.0, 1.0)) / xf::kDeg,
+                       n->components["camera"].num("fov", 60)};
+}
+
+// ---------------------------------------------------------------- 실행기에 주는 함수
+
+struct GameHost {
+  static Editor& ed(void* h) { return *static_cast<Editor*>(h); }
+  static Editor::PlayData& data(void* h) { return *ed(h).play_data_; }
+  static Scene& sc(void* h) { return *ed(h).scene(ed(h).play_info_.scene); }
+
+  static Editor::PlayData::Live* live(void* h, NodeId id) {
+    Editor::PlayData& pd = data(h);
+    Scene& s = sc(h);
+    if (pd.live_rev != s.revision()) {
+      if (pd.live_dirty) ed(h).play_flush_nodes();
+      pd.live.clear();
+      pd.live_rev = s.revision();
+    }
+    if (auto it = pd.live.find(id); it != pd.live.end()) return &it->second;
+    const Node* n = s.get(id);
+    if (!n) return nullptr;
+    auto& l = pd.live[id];
+    l.trs = node_trs(*n);
+    return &l;
+  }
+  static void structural(void* h) { ed(h).play_flush_nodes(); }
+  static phys::Body* body(void* h, NodeId id) {
+    Editor::PlayData& pd = data(h);
+    if (!ed(h).play_sync_world()) return nullptr;
+    auto it = pd.body_of.find(id);
+    return it == pd.body_of.end() || it->second.first ? nullptr : &pd.world.bodies[it->second.second];
+  }
+
+  static int32_t node(void* h, uint64_t id, PrismGameNode* out) {
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    *out = {n->id, n->parent, n->name.c_str()};
+    return 1;
+  }
+  static uint32_t children(void* h, uint64_t id, uint64_t* out, uint32_t cap) {
+    const Node* n = id ? sc(h).get(id) : nullptr;
+    if (id && !n) return 0;
+    const std::vector<NodeId>& l = n ? n->children : sc(h).roots();
+    std::copy_n(l.begin(), std::min<size_t>(cap, l.size()), out);
+    return uint32_t(l.size());
+  }
+  static uint32_t find(void* h, const char* name, uint64_t* out, uint32_t cap) {
+    uint32_t n = 0;
+    for (const auto& [id, nd] : sc(h).nodes())
+      if (nd.name == name) {
+        if (n < cap) out[n] = id;
+        ++n;
+      }
+    return n;
+  }
+  static void scripts(void* h, uint64_t under, PrismGameScriptFn fn, void* user) {
+    Scene& s = sc(h);
+    struct Item {
+      NodeId id;
+      std::string file, values;
+    };
+    std::vector<Item> list;  // fn이 씬을 바꿀 수 있다
+    auto look = [&](const Node& n) {
+      const Json& c = n.components["script"];
+      if (c.is_obj() && c.flag("enabled", true) && !c.str("file").empty()) list.push_back({n.id, c.str("file"), c["values"].is_obj() ? c["values"].stringify() : "{}"});
+    };
+    if (under) {
+      for (NodeId id : s.subtree(under))
+        if (const Node* n = s.get(id)) look(*n);
+    } else {
+      for (const auto& [id, n] : s.nodes()) look(n);
+    }
+    for (const Item& i : list) fn(user, i.id, i.file.c_str(), i.values.c_str());
+  }
+  static int32_t get(void* h, uint64_t id, PrismGameVec what, double out[3]) {
+    if (what == PRISM_GAME_VELOCITY || what == PRISM_GAME_ANGULAR) {
+      if (auto it = data(h).characters.find(id); it != data(h).characters.end()) {
+        put(out, what == PRISM_GAME_VELOCITY ? it->second.vel : DVec3{});
+        return 1;
+      }
+      const phys::Body* b = body(h, id);
+      if (!b) return 0;
+      put(out, what == PRISM_GAME_VELOCITY ? b->vel : b->ang * (1.0 / xf::kDeg));
+      return 1;
+    }
+    const auto* l = live(h, id);
+    if (!l) return 0;
+    if (what == PRISM_GAME_WORLD) {
+      const Node* n = sc(h).get(id);
+      if (!n->parent) {
+        put(out, l->trs.position);
+        return 1;
+      }
+      ed(h).play_flush_nodes();
+      put(out, node_world(sc(h), id).t);
+      return 1;
+    }
+    put(out, what == PRISM_GAME_POSITION ? l->trs.position : what == PRISM_GAME_ROTATION ? l->trs.rotation : l->trs.scale);
+    return 1;
+  }
+  static int32_t set(void* h, uint64_t id, PrismGameVec what, const double v[3]) {
+    if (!finite(v)) return 0;
+    if (what == PRISM_GAME_VELOCITY || what == PRISM_GAME_ANGULAR) {
+      phys::Body* b = body(h, id);
+      if (!b || (!b->dynamic && !b->kinematic)) return 0;
+      (what == PRISM_GAME_VELOCITY ? b->vel : b->ang) = what == PRISM_GAME_VELOCITY ? vec(v) : vec(v) * xf::kDeg;
+      b->sleeping = false;
+      b->still = 0;
+      return 1;
+    }
+    auto* l = live(h, id);
+    if (!l) return 0;
+    DVec3 to = vec(v);
+    if (what == PRISM_GAME_WORLD) {
+      if (const NodeId parent = sc(h).get(id)->parent) {
+        ed(h).play_flush_nodes();
+        to = xf::inverse(node_world(sc(h), parent)).point(to);
+        l = live(h, id);
+      }
+      l->trs.position = to;
+    } else if (what == PRISM_GAME_POSITION) {
+      l->trs.position = to;
+    } else if (what == PRISM_GAME_ROTATION) {
+      l->trs.rotation = to;
+    } else {
+      l->trs.scale = {std::max(1e-6, to.x), std::max(1e-6, to.y), std::max(1e-6, to.z)};
+    }
+    l->dirty = true;
+    data(h).live_dirty = true;
+    return 1;
+  }
+  static int32_t visible(void* h, uint64_t id, int32_t on) {
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    const bool shown = !n->components["state"].flag("hidden", false);
+    if (on < 0 || shown == (on != 0)) return shown;
+    structural(h);
+    Json s = n->components["state"].is_obj() ? n->components["state"] : Json::object();
+    s.set("hidden", on == 0);
+    sc(h).set_component(id, "state", std::move(s));
+    return on;
+  }
+  static int32_t impulse(void* h, uint64_t id, const double v[3]) {
+    phys::Body* b = finite(v) ? body(h, id) : nullptr;
+    if (!b || !b->dynamic) return 0;
+    b->vel = b->vel + vec(v) * (1.0 / b->mass);
+    b->sleeping = false;
+    b->still = 0;
+    return 1;
+  }
+  static uint64_t spawn(void* h, uint64_t from, const double* world) {
+    Scene& s = sc(h);
+    const Node* n = s.get(from);
+    if (!n || (world && !finite(world))) return 0;
+    structural(h);
+    Json tree = s.export_subtree(from);
+    Json comps = tree["components"];
+    if (comps["state"].flag("hidden", false)) {  // 숨겨 둔 본보기를 복사하면 보인다
+      Json st = comps["state"];
+      st.set("hidden", false);
+      comps.set("state", std::move(st));
+      tree.set("components", std::move(comps));
+    }
+    const NodeId id = s.import_subtree(tree, n->parent);
+    if (id && world) {
+      set(h, id, PRISM_GAME_WORLD, world);
+      structural(h);
+    }
+    return id;
+  }
+  static int32_t destroy(void* h, uint64_t id) {
+    structural(h);
+    if (!sc(h).remove(id)) return 0;
+    data(h).live.clear();
+    return 1;
+  }
+
+  static int32_t character(void* h, uint64_t id, const PrismGameCharacter* c) {
+    Editor::PlayData& pd = data(h);
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    structural(h);
+    if (!c) {
+      pd.characters.erase(id);
+      pd.world_built = false;
+      return 1;
+    }
+    auto [it, fresh] = pd.characters.try_emplace(id);
+    Editor::PlayData::Character& k = it->second;
+    k.id = id;
+    k.radius = std::clamp(c->radius, 0.05, 10.0);
+    k.height = std::clamp(c->height, k.radius * 2, 50.0);
+    k.step = std::clamp(c->step, 0.0, std::max(0.0, k.height - 2 * k.radius));
+    k.gravity = std::clamp(c->gravity, -10.0, 10.0);
+    if (fresh) {
+      const DVec3 o = node_world(sc(h), id).t;
+      const xf::Box b = node_world_bounds(sc(h), id);
+      k.origin = b.empty() ? 0 : o.y - b.lo.y;
+      k.feet = o - DVec3{0, k.origin, 0};
+      pd.world_built = false;  // 이 노드의 몸체를 캐릭터 것으로
+    }
+    return 1;
+  }
+  static Editor::PlayData::Character* chr(void* h, uint64_t id) {
+    auto it = data(h).characters.find(id);
+    return it == data(h).characters.end() ? nullptr : &it->second;
+  }
+  static int32_t character_state(void* h, uint64_t id, PrismGameCharacterState* out) {
+    const auto* c = chr(h, id);
+    if (!c) return 0;
+    put(out->feet, c->feet);
+    put(out->velocity, c->vel);
+    out->on_ground = c->ground;
+    return 1;
+  }
+  static void character_move(void* h, uint64_t id, double vx, double vz) {
+    if (auto* c = chr(h, id); c && std::isfinite(vx) && std::isfinite(vz)) c->wish = {std::clamp(vx, -200.0, 200.0), 0, std::clamp(vz, -200.0, 200.0)};
+  }
+  static void character_jump(void* h, uint64_t id, double speed) {
+    if (auto* c = chr(h, id); c && std::isfinite(speed)) c->jump = std::clamp(speed, 0.0, 200.0);
+  }
+  static void character_teleport(void* h, uint64_t id, const double feet[3]) {
+    auto* c = chr(h, id);
+    if (!c || !finite(feet)) return;
+    c->feet = vec(feet);
+    c->vel = {};
+    c->ground = false;
+    const DVec3 p = c->feet + DVec3{0, c->origin, 0};
+    double w[3];
+    put(w, p);
+    set(h, id, PRISM_GAME_WORLD, w);
+  }
+  static int32_t raycast(void* h, const double from[3], const double dir[3], double max, uint64_t ignore, PrismGameHit* out) {
+    if (!finite(from) || !finite(dir) || !std::isfinite(max) || max <= 0) return 0;
+    const double l = xf::length(vec(dir));
+    if (l < 1e-9) return 0;
+    ed(h).play_flush_nodes();
+    if (!ed(h).play_sync_world()) return 0;
+    Editor::PlayData& pd = data(h);
+    const Scene& s = sc(h);
+    phys::RayHit hit;
+    int body = -1;
+    auto skip = [&](size_t i) { return ignore && pd.world_nodes[i].id && s.is_ancestor(ignore, pd.world_nodes[i].id); };
+    if (!cast(pd.world, pd.body_box, vec(from), vec(dir) * (1.0 / l), std::min(max, 1e5), skip, &hit, &body)) return 0;
+    out->node = body < 0 ? 0 : pd.world_nodes[size_t(body)].id;
+    put(out->point, hit.point);
+    put(out->normal, hit.normal);
+    out->distance = hit.t;
+    return 1;
+  }
+  static void camera_set(void* h, const PrismGameCamera* c) {
+    if (!finite(c->position) || !std::isfinite(c->yaw) || !std::isfinite(c->pitch) || !std::isfinite(c->fov)) return;
+    data(h).camera_set = true;
+    ed(h).play_info_.camera = {true, vec(c->position), std::fmod(c->yaw, 360.0), std::clamp(-c->pitch, -89.0, 89.0), std::clamp(c->fov, 5.0, 150.0)};
+  }
+  static void camera_get(void* h, PrismGameCamera* c) {
+    const PlayCamera& k = ed(h).play_info_.camera;
+    put(c->position, k.on ? k.eye : ed(h).view_eye);
+    c->yaw = k.yaw;
+    c->pitch = -k.pitch;
+    c->fov = k.fov;
+  }
+
+  static int32_t input_actions(void* h, const char* table) {
+    std::string why;
+    return Json::valid(table) && ed(h).game_input_.set_actions(Json::parse(table), &why);
+  }
+  static int32_t input_action(void* h, const char* name) { return ed(h).game_input_.action_id(name); }
+  static void input_get(void* h, int32_t id, double* value, int32_t* pressed, int32_t* released) {
+    const GameInput::Action a = ed(h).game_input_.action(id);
+    *value = a.value;
+    *pressed = a.pressed;
+    *released = a.released;
+  }
+  static void input_mouse(void* h, double out[3]) {
+    const GameInput& i = ed(h).game_input_;
+    out[0] = i.mouse_dx();
+    out[1] = i.mouse_dy();
+    out[2] = i.wheel_delta();
+  }
+  static int32_t mouse_lock(void* h, int32_t on) {
+    if (on >= 0) ed(h).game_input_.set_mouse_lock(on != 0);
+    return ed(h).game_input_.want_mouse_lock();
+  }
+  static const char* command(void* h, const char* name, const char* args, int32_t* good) {
+    ed(h).play_flush_nodes();
+    const CommandResult r = ed(h).call(name, args, "script");
+    if (!ed(h).play_data_) {  // 플레이를 끝내는 명령은 실행기가 거르지만, 그래도 끝났으면
+      *good = 0;
+      return "플레이가 끝남";
+    }
+    *good = r.ok;
+    data(h).text = r.ok ? (r.json.empty() ? "null" : r.json) : r.error;
+    return data(h).text.c_str();
+  }
+  static void restart(void* h, const char* scene) {
+    data(h).restart = true;
+    data(h).restart_scene = scene ? scene : "";
+  }
+  static void notify(void* h, int32_t level, uint64_t node, const char* message) {
+    const char* names[] = {"info", "info", "warn", "error"};
+    ed(h).notify(names[std::clamp(level, 0, 3)], message, "script", node);
+    ed(h).kernel_.log().write(PrismLogLevel(std::clamp(level, 0, 3)), "prism.script", message);
+  }
+
+  static const PrismGameHostV1* table(Editor* e) {
+    static PrismGameHostV1 t;
+    t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
+         character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
+         mouse_lock, command, restart, notify};
+    return &t;
+  }
+};
+
+void Editor::play_game_frame(int steps, double dt) {
+  PlayData& pd = *play_data_;
+  if (!pd.runner_tried) {
+    pd.runner_tried = true;
+    game_input_.reset();
+    play_refresh_obstacles();
+    play_sync_world();
+    const auto* r = static_cast<const PrismGameRunnerV1*>(kernel_.service(PRISM_GAME_RUNNER_SERVICE));
+    if (!r) notify("warn", "스크립트 실행기(prism.script 플러그인)가 없어 몸체만 돈다", "play");
+    else if (r->start(r->user, GameHost::table(this)) == 0) pd.runner = r;
+    play_flush_nodes();
+  }
+  const PrismGameRunnerV1* r = pd.runner;
+  for (int i = 0; i < steps; ++i) {
+    if (r) r->fixed_update(r->user, kPlayStep);
+    play_flush_nodes();
+    play_step_once(nullptr);
+    if (r && !pd.touch_events.empty()) {
+      pd.game_contacts.clear();
+      for (const PlayData::TouchEvent& e : pd.touch_events) {
+        PrismGameContact c{e.a, e.b, {}, {}, e.speed, e.trigger, e.begin};
+        put(c.point, e.point);
+        put(c.normal, e.normal);
+        pd.game_contacts.push_back(c);
+      }
+      r->contacts(r->user, pd.game_contacts.data(), uint32_t(pd.game_contacts.size()));
+    }
+    pd.touch_events.clear();
+  }
+  if (r) r->update(r->user, dt);
+  play_flush_nodes();
+  game_input_.end_frame();
+  play_default_camera();
+}
+
+// ---------------------------------------------------------------- 명령
+
+void Editor::Impl::register_game_commands() {
+  Editor& E = ed;
+  def("input.send",
+      "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. "
+      "events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), "
+      "[\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1], [\"axis\", 번호, -1~1], [\"release\"] (모두 떼기). "
+      "눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지",
+      R"J({"type":"object","title":"게임 입력 넣기","x-history":false,"x-group":"play","x-ui":"none","x-ui-why":"사람은 게임 화면에서 키와 마우스로 넣는다",
+          "additionalProperties":false,"required":["events"],
+          "properties":{"events":{"type":"array","maxItems":1000,"items":{"type":"array","minItems":1,"maxItems":3},"title":"입력 사건"}},
+          "x-result":{"type":"object","properties":{"active":{"type":"boolean","title":"게임이 도는가"},"mouse_lock":{"type":"boolean","title":"마우스 가두기"}}}})J",
+      [&E](const Json& a) -> Out {
+        const bool on = E.play_info_.active && E.play_info_.mode == "game";
+        GameInput& in = E.game_input_;
+        if (on)
+          for (const Json& e : a["events"].arr()) {
+            const std::string kind = e[0].is_str() ? e[0].as_str() : "";
+            auto num = [&](size_t i) { return e.size() > i && e[i].is_num() ? e[i].as_num() : 0.0; };
+            if (kind == "key" && e.size() > 1 && e[1].is_str()) in.key(e[1].as_str(), num(2) != 0);
+            else if (kind == "button") in.mouse_button(int(num(1)), num(2) != 0);
+            else if (kind == "move") in.mouse_move(num(1), num(2));
+            else if (kind == "wheel") in.wheel(num(1));
+            else if (kind == "pad") in.pad_button(int(num(1)), num(2));
+            else if (kind == "axis") in.pad_axis(int(num(1)), num(2));
+            else if (kind == "release") in.release_all();
+            else return err("모르는 입력: " + e.stringify());
+          }
+        Json r = Json::object();
+        r.set("active", on);
+        r.set("mouse_lock", on && in.want_mouse_lock());
+        return ok(std::move(r));
+      });
+
+  def("physics.raycast",
+      "광선을 쏴 처음 맞는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). node가 0이면 땅이나 건물. ignore 노드와 그 아래는 지나간다",
+      R"J({"type":"object","title":"광선 쏘기","x-readonly":true,"x-group":"physics","additionalProperties":false,"required":["from","direction"],
+          "properties":{"from":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"시작점 (m)"},
+                        "direction":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"방향"},
+                        "distance":{"type":"number","exclusiveMinimum":0,"maximum":100000,"default":1000,"title":"닿는 거리 (m)"},
+                        "ignore":{"type":"integer","minimum":0,"default":0,"title":"지나갈 노드"}},
+          "x-result":{"type":"object","properties":{"hit":{"type":"boolean","title":"맞음"},"node":{"type":"integer","title":"맞은 노드"},"name":{"type":"string","title":"이름"},
+            "point":{"type":"array","items":{"type":"number"},"title":"맞은 자리"},"normal":{"type":"array","items":{"type":"number"},"title":"면 방향"},"distance":{"type":"number","title":"거리 (m)"}}}})J",
+      [&E](const Json& a) -> Out {
+        auto v3 = [](const Json& j) { return DVec3{j[0].as_num(), j[1].as_num(), j[2].as_num()}; };
+        const DVec3 from = v3(a["from"]);
+        DVec3 dir = v3(a["direction"]);
+        const double l = xf::length(dir);
+        if (l < 1e-9) return err("direction의 길이가 0임");
+        dir = dir * (1.0 / l);
+        const NodeId ignore = NodeId(a.num("ignore", 0));
+        const Scene& sc = E.scene();
+        // 플레이 중인 월드를 고치지 않게 따로 만든다 (단계마다 부르는 길은 스크립트의 physics.raycast)
+        phys::World w;
+        std::vector<NodeId> ids;
+        std::vector<xf::Box> boxes;
+        for (NodeBody& nb : scene_bodies(sc)) {
+          if (nb.spec.trigger || (ignore && sc.is_ancestor(ignore, nb.id))) continue;
+          ids.push_back(nb.id);
+          boxes.push_back(phys::world_bounds(nb.body));
+          w.bodies.push_back(std::move(nb.body));
+        }
+        const city::CityModel& m = E.city_model();
+        if (m.ok())
+          for (const city::BuildingBox& bb : m.building_boxes()) {
+            phys::Body b;
+            b.dynamic = false;
+            b.pos = {bb.cx, (bb.y0 + bb.y1) * 0.5, bb.cz};
+            b.rot = xf::rot_y(bb.rot_deg * xf::kDeg);
+            b.col.half = {std::max(0.01, bb.hw), std::max(0.01, (bb.y1 - bb.y0) * 0.5), std::max(0.01, bb.hd)};
+            ids.push_back(0);
+            boxes.push_back(phys::world_bounds(b));
+            w.bodies.push_back(b);
+          }
+        if (E.ground_height) w.ground = [&E](double x, double z) { return E.ground_height(x, z, 1e9); };
+        phys::RayHit h;
+        int body = -1;
+        Json r = Json::object();
+        const bool hit = cast(w, boxes, from, dir, a.num("distance", 1000), [](size_t) { return false; }, &h, &body);
+        r.set("hit", hit);
+        if (hit) {
+          const NodeId id = body < 0 ? 0 : ids[size_t(body)];
+          r.set("node", double(id));
+          r.set("name", id ? sc.get(id)->name : std::string(body < 0 ? "땅" : "건물"));
+          r.set("point", num3(h.point));
+          r.set("normal", num3(h.normal));
+          r.set("distance", std::round(h.t * 10000.0) / 10000.0);
+        }
+        return ok(std::move(r));
+      });
+
+  ed.add_component_type({"script", "스크립트",
+                         "게임(play.start mode game)에서 이 노드를 움직이는 TS 파일. 파일은 script.file.* 명령으로 읽고 쓰고, values는 파일의 공개 값(export const values)을 덮는다",
+                         Json::parse(R"J({"type":"object","additionalProperties":false,"properties":{
+    "file":{"type":"string","maxLength":200,"default":"","title":"파일","x-widget":"script"},
+    "enabled":{"type":"boolean","default":true,"title":"켜기"},
+    "values":{"type":"object","additionalProperties":true,"default":{},"title":"공개 값","x-widget":"script-values"}}})J"),
+                         "prism.editor"});
+}
+
+}  // namespace prism::editor

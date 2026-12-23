@@ -4,6 +4,7 @@
 //   scenes/<이름>.pscene  한 파일 씬과 같은 꼴
 //   assets/<이름>-<내용 해시>.<확장자>  메시(.pmesh)·재질(.pmat)·프리팹(.pprefab)·그림·소리. 같은 내용은 한 번만
 //   ui/                   2D 화면 (screens.json과 화면마다 폴더)
+//   scripts/              게임 스크립트와 입력 표 (scripts.json과 파일)
 //
 // JSON 안에서 파일을 가리키는 칸(아래 kFileKeys)은 담을 때 "assets/…"로, 열 때 푼 자리의 경로로 바꾼다.
 // 열면 <작업 폴더>/projects/<프로젝트 id>/에 푼다(웹은 저장되지 않는 임시 폴더). 거기 있는 큰 파일은 다시 풀지 않는다.
@@ -288,7 +289,17 @@ uint64_t Editor::Impl::project_extra(const std::string& name) {
     p->second.ui_hash = content_hash(plugin_call("ui.get").stringify());
     p->second.game = plugin_call("game.settings.get");
   }
-  return content_hash(text + std::to_string(p->second.ui_hash) + p->second.game.stringify());
+  // 스크립트와 입력 표. 바꾼 JS는 에디터가 만든 것이라 고친 것으로 세지 않는다
+  if (plugin_call("script.root.get").str("path") == p->second.scripts_dir()) {
+    const Json all = plugin_call("script.get");
+    std::string t = all["input"].stringify();
+    if (all["files"].is_obj())
+      for (const auto& [file, body] : all["files"].obj())
+        if (!file.ends_with(".js") || !all["files"].has(file.substr(0, file.size() - 2) + "ts")) t += file + '\n' + body.as_str();
+    p->second.scripts_hash = content_hash(t);
+  }
+  return content_hash(text + std::to_string(p->second.ui_hash) + (p->second.scripts_hash ? std::to_string(p->second.scripts_hash) : "") +
+                      p->second.game.stringify());
 }
 
 // ---------------------------------------------------------------- 저장
@@ -456,35 +467,41 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
     }
   }
 
-  // 2D 화면: 지금 표가 이 프로젝트의 것이면 표를 쓰고, 다른 파일의 것으로 바뀌어 있으면 지난번에 푼 것을 그대로 담는다
-  const std::string root = plugin_call("ui.root.get").str("path");
-  const fs::path ui = next.ui_dir();
-  // 게임 설정도 화면 표처럼 지금 것이 이 프로젝트의 것일 때만 담는다
-  next.game = old && root != old->ui_dir() ? old->game : plugin_call("game.settings.get");
-  if (old && root != old->ui_dir() && fs::exists(fs::path(old->ui_dir()) / "screens.json", ec)) {
-    if (!same) fs::copy(old->ui_dir(), ui, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-  } else if (plugin_call("ui.get")["screens"].size()) {
-    fs::remove_all(ui, ec);
-    Json a = Json::object();
-    a.set("path", ui.string());
-    a.set("load", false);
-    if (plugin_call("ui.root.set", a).is_null()) return "2D 화면을 쓰지 못함: " + ui.string();
-  } else {
-    fs::remove_all(ui, ec);
-    if (root != ui.string()) {  // 나중에 만든 화면이 이 프로젝트에 남게
-      Json a = Json::object();
-      a.set("path", ui.string());
-      a.set("load", false);
-      plugin_call("ui.root.set", a);
-    }
-  }
+  // 게임 설정: 2D 화면 표처럼 지금 것이 이 프로젝트의 것일 때만 담는다
+  next.game = old && plugin_call("ui.root.get").str("path") != old->ui_dir() ? old->game : plugin_call("game.settings.get");
   Json game = next.game;
   if (game.is_obj() && media_file(game.str("icon"))) game.set("icon", pack(game.str("icon")));
+
+  // 2D 화면과 스크립트: 지금 표가 이 프로젝트의 것이면 표를 쓰고, 다른 파일의 것으로 바뀌어 있으면 지난번에 푼 것을 그대로 담는다
   std::vector<Item> screens;
-  for (auto it = fs::recursive_directory_iterator(ui, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-    if (std::error_code e2; it->is_regular_file(e2) && !it->is_symlink(e2))
-      screens.push_back({"ui/" + it->path().lexically_relative(ui).generic_string(), {}, it->path()});
-  if (screens.size() == 1) screens.clear();  // 빈 screens.json뿐
+  auto folder = [&](const char* root_get, const char* root_set, bool has, const std::string& to, const std::string& before, const char* index,
+                    const std::string& prefix) -> std::string {
+    const std::string root = plugin_call(root_get).str("path");
+    if (old && root != before && fs::exists(fs::path(before) / index, ec)) {
+      if (!same) fs::copy(before, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    } else {
+      fs::remove_all(to, ec);
+      if (has || root != to) {  // 비어 있어도 폴더는 정한다: 나중에 만든 것이 이 프로젝트에 남게
+        Json a = Json::object();
+        a.set("path", to);
+        a.set("load", false);
+        if (plugin_call(root_set, a).is_null() && has) return "쓰지 못함: " + to;
+      }
+    }
+    std::vector<Item> found;
+    for (auto it = fs::recursive_directory_iterator(to, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+      if (std::error_code e2; it->is_regular_file(e2) && !it->is_symlink(e2))
+        found.push_back({prefix + it->path().lexically_relative(to).generic_string(), {}, it->path()});
+    if (found.size() > 1 || has) screens.insert(screens.end(), found.begin(), found.end());  // 하나면 빈 목록 파일뿐
+    return {};
+  };
+  if (std::string e = folder("ui.root.get", "ui.root.set", plugin_call("ui.get")["screens"].size() > 0, next.ui_dir(), old ? old->ui_dir() : "", "screens.json", "ui/"); !e.empty())
+    return e;
+  const Json scripts = plugin_call("script.get");
+  if (std::string e = folder("script.root.get", "script.root.set", scripts["files"].size() + scripts["input"].size() > 0, next.scripts_dir(),
+                             old ? old->scripts_dir() : "", "scripts.json", "scripts/");
+      !e.empty())
+    return e;
   std::sort(screens.begin(), screens.end(), [](auto& a, auto& b) { return a.name < b.name; });
 
   // 쓰기: 옆에 다 쓴 뒤 바꿔 넣는다
@@ -523,7 +540,10 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
   }
 
   next.stamp = stamp_of(target);
-  if (same) next.ui_hash = old->ui_hash;
+  if (same) {
+    next.ui_hash = old->ui_hash;
+    next.scripts_hash = old->scripts_hash;
+  }
   projects[path] = std::move(next);
   for (const std::string& n : own) {
     SceneFile& f = files[n];
@@ -672,8 +692,9 @@ std::string Editor::Impl::open_project(const std::string& path, Json* result) {
     }
   }
   fs::remove_all(p.ui_dir(), ec);
+  fs::remove_all(p.scripts_dir(), ec);
   for (const ZipEntry& e : zip.entries())
-    if (e.name.starts_with("ui/") && !zip.extract(e, fs::path(p.dir) / e.name, &error)) return error;
+    if ((e.name.starts_with("ui/") || e.name.starts_with("scripts/")) && !zip.extract(e, fs::path(p.dir) / e.name, &error)) return error;
 
   // 4. 창고. 이미 연 씬이 쓰는 에셋이 다르면 그 씬을 바꾸지 않는다
   mesh_store().add_folder(assets.string());
@@ -744,6 +765,8 @@ std::string Editor::Impl::open_project(const std::string& path, Json* result) {
   ui.set("path", p.ui_dir());
   ui.set("load", true);
   plugin_call("ui.root.set", ui);
+  ui.set("path", p.scripts_dir());
+  plugin_call("script.root.set", ui);  // 읽은 스크립트는 사람이 켤 때까지 막힌다
   std::string start;
   Json names = Json::array();
   double nodes = 0;

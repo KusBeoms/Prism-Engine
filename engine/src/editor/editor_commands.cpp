@@ -1614,6 +1614,7 @@ void Editor::Impl::register_commands() {
   register_paint_commands();
   register_world_commands();
   register_play_commands();
+  register_game_commands();
   register_physics_commands();
   register_anim_commands();
   register_audio_commands();

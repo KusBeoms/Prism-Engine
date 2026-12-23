@@ -769,6 +769,145 @@ void World::step(double dt) {
 
 xf::Box world_bounds(const Body& b) { return pose(b).box; }
 
+void contacts_between(const Body& a, const Body& b, std::vector<Contact>& out) {
+  Out o{out, 0, 1};
+  collide(pose(a), pose(b), o);
+}
+
+bool raycast(const Body& b, DVec3 from, DVec3 dir, double max, RayHit* hit) {
+  const M3 rt = b.rot.transposed();
+  const DVec3 o = rt * (from - b.pos), d = rt * dir;  // 몸체 기준
+  const Collider& col = b.col;
+  double best = max;
+  DVec3 n{0, 1, 0};
+  bool found = false;
+  // 볼록: 평면마다 들어가는 때와 나가는 때
+  double in = -1e300, out = 1e300;
+  DVec3 in_n{0, 1, 0};
+  bool miss = false;
+  auto clip = [&](DVec3 pn, double off) {
+    const double den = dot(pn, d), num = off - dot(pn, o);
+    if (std::abs(den) < 1e-12) {
+      if (num < 0) miss = true;
+      return;
+    }
+    const double t = num / den;
+    if (den < 0) {
+      if (t > in) {
+        in = t;
+        in_n = pn;
+      }
+    } else {
+      out = std::min(out, t);
+    }
+  };
+  Shape shape = col.shape;
+  if (shape == Shape::Mesh && !col.mesh) return false;
+  if (shape == Shape::Convex && (!col.hull || col.hull->faces.empty())) shape = Shape::Box;
+  switch (shape) {
+    case Shape::Sphere: {
+      const DVec3 m = o - col.center;
+      const double k = dot(m, d), c = dot(m, m) - col.radius * col.radius, disc = k * k - c;
+      if (c <= 0 || k > 0 || disc < 0) return false;
+      const double t = -k - std::sqrt(disc);
+      if (t < 0 || t > max) return false;
+      best = t;
+      n = normalize(m + d * t);
+      found = true;
+      break;
+    }
+    case Shape::Box:
+      for (int k = 0; k < 3; ++k) {
+        DVec3 ax{0, 0, 0};
+        xf::set(ax, k, 1);
+        const double c = xf::get(col.center, k), h = xf::get(col.half, k);
+        clip(ax, c + h);
+        clip(-ax, h - c);
+      }
+      break;
+    case Shape::Convex:
+      for (size_t f = 0; f < col.hull->normals.size(); ++f) clip(col.hull->normals[f], col.hull->offsets[f]);
+      break;
+    case Shape::Mesh: {
+      const TriMesh& tm = *col.mesh;
+      xf::Box seg;
+      seg.add(o);
+      seg.add(o + d * max);
+      if (!overlap(seg, tm.bounds, 1e-6)) return false;
+      for (size_t i = 0; i + 2 < tm.idx.size(); i += 3) {
+        const DVec3 a = tm.v[tm.idx[i]], e1 = tm.v[tm.idx[i + 1]] - a, e2 = tm.v[tm.idx[i + 2]] - a;
+        const DVec3 p = cross(d, e2);
+        const double det = dot(e1, p);
+        if (std::abs(det) < 1e-14) continue;
+        const DVec3 s = o - a;
+        const double u = dot(s, p) / det;
+        if (u < -1e-9 || u > 1 + 1e-9) continue;
+        const DVec3 q = cross(s, e1);
+        const double v = dot(d, q) / det;
+        if (v < -1e-9 || u + v > 1 + 1e-9) continue;
+        const double t = dot(e2, q) / det;
+        if (t < 0 || t >= best) continue;
+        best = t;
+        n = normalize(cross(e1, e2));
+        if (dot(n, d) > 0) n = -n;
+        found = true;
+      }
+      break;
+    }
+  }
+  if (shape == Shape::Box || shape == Shape::Convex) {
+    if (miss || in > out || in < 0 || in > max) return false;
+    best = in;
+    n = in_n;
+    found = true;
+  }
+  if (!found) return false;
+  *hit = {best, from + dir * best, b.rot * n};
+  return true;
+}
+
+bool raycast_ground(const World& w, DVec3 from, DVec3 dir, double max, RayHit* hit) {
+  if (!w.has_ground) return false;
+  if (!w.ground) {
+    if (from.y < 0 || dir.y > -1e-12) return false;
+    const double t = -from.y / dir.y;
+    if (t > max) return false;
+    *hit = {t, from + dir * t, {0, 1, 0}};
+    return true;
+  }
+  auto above = [&](double t) {  // 땅에서 솟은 높이. 땅이 없는 곳은 위에 있는 것으로 본다
+    const DVec3 p = from + dir * t;
+    const double g = w.ground(p.x, p.z);
+    return std::isnan(g) ? 1e300 : p.y - g;
+  };
+  if (above(0) < 0) return false;
+  const double flat = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+  if (flat < 1e-9) {  // 곧장 위아래
+    const double t = above(0);
+    if (dir.y > 0 || t > max) return false;
+    const DVec3 p = from + dir * t;
+    *hit = {t, p, ground_normal(w.ground, p.x, p.z)};
+    return true;
+  }
+  const double step = std::clamp(max / 256.0, 0.25, 4.0);
+  double lo = 0;
+  while (lo < max) {
+    double hi = std::min(max, lo + step);
+    if (above(hi) >= 0) {
+      lo = hi;
+      continue;
+    }
+    for (int i = 0; i < 24; ++i) {
+      const double mid = (lo + hi) * 0.5;
+      (above(mid) >= 0 ? lo : hi) = mid;
+    }
+    const DVec3 p = from + dir * lo;
+    *hit = {lo, p, ground_normal(w.ground, p.x, p.z)};
+    return true;
+  }
+  return false;
+}
+
 std::vector<std::pair<DVec3, DVec3>> wire_lines(const Body& b, int seg) {
   std::vector<std::pair<DVec3, DVec3>> out;
   const Posed p = pose(b);

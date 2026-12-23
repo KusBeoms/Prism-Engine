@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 317개.
+// 엔진 API 3, 명령 334개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -2910,6 +2910,71 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 입력 표 보기
+   *
+   * 입력 표: 동작 이름마다 키 이름들. changed는 기본 표에서 바꾼 것만
+   *
+   * MCP 도구 `input_get` · 묶음 script · 읽기만
+   */
+  "input.get": {
+    args: Record<string, never>;
+    result: {
+      /** 동작 → 키 이름들 */
+      actions?: Record<string, unknown>;
+      /** 기본 표에서 바꾼 것 */
+      changed?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 입력 넣기
+   *
+   * 게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1], ["axis", 번호, -1~1], ["release"] (모두 떼기). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+   *
+   * MCP 도구 `input_send` · 묶음 play
+   */
+  "input.send": {
+    args: {
+      /** 입력 사건 */
+      events: unknown[][];
+    };
+    result: {
+      /** 게임이 도는가 */
+      active?: boolean;
+      /** 마우스 가두기 */
+      mouse_lock?: boolean;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 입력 표
+   *
+   * 입력 표를 바꾼다. 넣은 동작만 바뀌고, null이면 기본값으로 돌아가고(새 동작이면 없어지고), reset이면 먼저 모두 기본값으로 돌린다. 키 이름은 KeyW·Space·ShiftLeft(KeyboardEvent.code), Mouse0~2, Pad0~16, PadAxis0-·PadAxis0+
+   *
+   * MCP 도구 `input_set` · 묶음 script
+   */
+  "input.set": {
+    args: {
+      /** 동작 → 키 이름들 */
+      actions: Record<string, unknown>;
+      /** 기본값으로 — 기본 false */
+      reset?: boolean;
+    };
+    result: {
+      /** 동작 → 키 이름들 */
+      actions?: Record<string, unknown>;
+      /** 기본 표에서 바꾼 것 */
+      changed?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
    * 값 검사
    *
    * 값을 넣기 전에 컴포넌트 스키마에 맞는지 본다. 안 맞으면 이유
@@ -5299,6 +5364,42 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 광선 쏘기
+   *
+   * 광선을 쏴 처음 맞는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). node가 0이면 땅이나 건물. ignore 노드와 그 아래는 지나간다
+   *
+   * MCP 도구 `physics_raycast` · 묶음 physics · 읽기만
+   */
+  "physics.raycast": {
+    args: {
+      /** 방향 — 3개 */
+      direction: [number, number, number];
+      /** 닿는 거리 (m) — ~100000, 기본 1000 */
+      distance?: number;
+      /** 시작점 (m) — 3개 */
+      from: [number, number, number];
+      /** 지나갈 노드 — 0~, 기본 0 */
+      ignore?: number;
+    };
+    result: {
+      /** 거리 (m) */
+      distance?: number;
+      /** 맞음 */
+      hit?: boolean;
+      /** 이름 */
+      name?: string;
+      /** 맞은 노드 */
+      node?: number;
+      /** 면 방향 */
+      normal?: number[];
+      /** 맞은 자리 */
+      point?: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
    * 칠해 놓기
    *
    * 붓 한 획으로 나무(tree)·덤불(bush)·바위(rock)·상자(box)나 고른 노드(node)를 땅 위에 밀도대로 놓는다. 자리는 세상에 고정된 흔들린 격자라 같은 곳을 다시 칠하면 빈자리만 채운다. erase는 획 반경 안의 칠해 놓은 것(같은 붓만, all이면 모두)을 지운다
@@ -5384,7 +5485,7 @@ export interface PrismCommands {
   /**
    * 플레이
    *
-   * 지금 자리에서 플레이를 시작한다 (410): from camera는 3D 뷰 카메라 아래 땅(걷기) 또는 카메라 자리(날기), point는 준 발 자리. mode walk(WASD·스페이스 점프), fly(날기), none(플레이어 없이 몸체만). paused면 멈춘 채 시작해 play.step으로 넘긴다. 플레이 중 고친 것과 시뮬레이션이 옮긴 것은 play.stop에서 남길지 고른다
+   * 지금 자리에서 플레이를 시작한다 (410): from camera는 3D 뷰 카메라 아래 땅(걷기) 또는 카메라 자리(날기), point는 준 발 자리. mode walk(WASD·스페이스 점프), fly(날기), none(플레이어 없이 몸체만), game(게임: 노드의 script 컴포넌트가 움직인다. 스크립트는 에디터나 내보낸 앱이 돌린다). paused면 멈춘 채 시작해 play.step으로 넘긴다. 플레이 중 고친 것과 시뮬레이션이 옮긴 것은 play.stop에서 남길지 고른다
    *
    * MCP 도구 `play_start` · 묶음 play
    */
@@ -5393,7 +5494,7 @@ export interface PrismCommands {
       /** 시작 자리 — 기본 "camera" */
       from?: "camera" | "point";
       /** 방식 — 기본 "walk" */
-      mode?: "walk" | "fly" | "none";
+      mode?: "walk" | "fly" | "none" | "game";
       /** 멈춘 채 시작 — 기본 false */
       paused?: boolean;
       /** 발 자리 (m) — 3개 */
@@ -7290,6 +7391,310 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: false;
     readonly: false;
+  };
+  /**
+   * 스크립트 만들기
+   *
+   * 새 스크립트를 만든다. template: empty 빈 틀, third-person 3인칭 캐릭터, first-person 1인칭 캐릭터, collect 모으는 물건, platform 오가는 발판. 노드에는 scene.create나 component.add로 script 컴포넌트를 붙이고 file에 이름을 넣는다
+   *
+   * MCP 도구 `script_add` · 묶음 script
+   */
+  "script.add": {
+    args: {
+      /** 파일 */
+      path: string;
+      /** 틀 — 기본 "empty" */
+      template?: "empty" | "third-person" | "first-person" | "collect" | "platform";
+    };
+    result: {
+      /** 파일 */
+      path?: string;
+      /** 글 */
+      text?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 받은 스크립트 켜기
+   *
+   * 받은 파일의 스크립트를 켜거나 막는다. 사람만 할 수 있다
+   *
+   * MCP 도구 `script_allow` · 묶음 script · 사람만 (MCP 불가)
+   */
+  "script.allow": {
+    args: {
+      /** 켜기 — 기본 true */
+      on?: boolean;
+    };
+    result: {
+      /** 막힘 */
+      blocked?: boolean;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 스크립트에 알리기
+   *
+   * 도는 게임의 스크립트에 일을 알린다. 스크립트는 ui.on(name, fn)으로 받는다. 2D 화면의 단추가 prism.call('script.event', {name, data})로 부른다
+   *
+   * MCP 도구 `script_event` · 묶음 script
+   */
+  "script.event": {
+    args: {
+      /** 값 */
+      data?: unknown;
+      /** 이름 */
+      name: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 스크립트의 JS 넣기
+   *
+   * TS를 바꾼 JS를 넣는다 (짝 .ts가 있는 .js만, 기록 안 함)
+   *
+   * MCP 도구 `script_file_compiled` · 묶음 script · 사람만 (MCP 불가)
+   */
+  "script.file.compiled": {
+    args: {
+      /** 파일 */
+      path: string;
+      /** 글 */
+      text: string;
+    };
+    result: {
+      /** 바뀜 */
+      changed?: boolean;
+      /** 파일 */
+      path?: string;
+      /** 크기(바이트) */
+      size?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 스크립트 읽기
+   *
+   * 스크립트 글을 읽는다
+   *
+   * MCP 도구 `script_file_get` · 묶음 script · 읽기만
+   */
+  "script.file.get": {
+    args: {
+      /** 파일 */
+      path: string;
+    };
+    result: {
+      /** 파일 */
+      path?: string;
+      /** 글 */
+      text?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 스크립트 쓰기
+   *
+   * 스크립트를 쓴다 (없으면 만든다). TS나 JS, 512KB까지. export default class extends Script 하나에 start·update(dt)·fixedUpdate(dt)·onContact(other, contact)·onContactEnd·stop을 두고, export const values로 인스펙터에서 바꿀 값을 낸다. 쓸 수 있는 것은 docs/guide/game.md와 engine/bindings/ts/prism-game.d.ts. 도는 게임에는 다시 시작할 때 들어간다
+   *
+   * MCP 도구 `script_file_set` · 묶음 script
+   */
+  "script.file.set": {
+    args: {
+      /** 파일 */
+      path: string;
+      /** 글 */
+      text: string;
+    };
+    result: {
+      /** 바뀜 */
+      changed?: boolean;
+      /** 파일 */
+      path?: string;
+      /** 크기(바이트) */
+      size?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 스크립트 모두 읽기
+   *
+   * 스크립트와 입력 표 전체 (되돌리기용 날것)
+   *
+   * MCP 도구 `script_get` · 묶음 script · 읽기만
+   */
+  "script.get": {
+    args: Record<string, never>;
+    result: {
+      /** 파일 (경로 → 글) */
+      files?: Record<string, string>;
+      /** 입력 표 */
+      input?: unknown;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 스크립트 목록
+   *
+   * 게임 스크립트 파일 목록. values는 파일의 공개 값(export const values), blocked면 사람이 켜기 전에는 돌지 않는다
+   *
+   * MCP 도구 `script_list` · 묶음 script · 읽기만
+   */
+  "script.list": {
+    args: Record<string, never>;
+    result: {
+      /** 막힘 */
+      blocked?: boolean;
+      /** 파일 */
+      files?: {
+        /** JS 있음 */
+        compiled?: boolean;
+        /** 파일 */
+        path?: string;
+        /** 노드에 붙일 수 있음 */
+        script?: boolean;
+        /** 크기(바이트) */
+        size?: number;
+        /** 공개 값 */
+        values?: Record<string, unknown>;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 스크립트 모두 쓰기
+   *
+   * 스크립트와 입력 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+   *
+   * MCP 도구 `script_put` · 묶음 script
+   */
+  "script.put": {
+    args: {
+      /** 파일 (경로 → 글) */
+      files: Record<string, string>;
+      /** 입력 표 */
+      input?: unknown;
+    };
+    result: {
+      /** 파일 수 */
+      files?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 스크립트 빼기
+   *
+   * 스크립트를 프로젝트에서 뺀다 (폴더에 이미 쓴 파일은 지우지 않는다)
+   *
+   * MCP 도구 `script_remove` · 묶음 script
+   */
+  "script.remove": {
+    args: {
+      /** 파일 */
+      path: string;
+    };
+    result: {
+      /** 파일 */
+      path?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 스크립트 폴더 읽기
+   *
+   * 스크립트 폴더
+   *
+   * MCP 도구 `script_root_get` · 묶음 script · 읽기만
+   */
+  "script.root.get": {
+    args: Record<string, never>;
+    result: {
+      /** 폴더 */
+      path?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 스크립트 폴더
+   *
+   * 스크립트 폴더를 정한다. load(기본)면 폴더에서 읽고(읽은 스크립트는 사람이 켤 때까지 막힌다), 아니면 지금 것을 폴더에 쓴다. 빈 글이면 메모리에만 둔다
+   *
+   * MCP 도구 `script_root_set` · 묶음 script · 사람만 (MCP 불가)
+   */
+  "script.root.set": {
+    args: {
+      /** 폴더에서 읽기 — 기본 true */
+      load?: boolean;
+      /** 폴더 */
+      path: string;
+    };
+    result: {
+      /** 막힘 */
+      blocked?: boolean;
+      /** 파일 수 */
+      files?: number;
+      /** 폴더 */
+      path?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 스크립트 상태
+   *
+   * 게임 스크립트가 도는 모습: 스크립트 수, 지난 프레임에 쓴 시간, 오류 (끝난 뒤에는 마지막 게임의 오류)
+   *
+   * MCP 도구 `script_status` · 묶음 script · 읽기만
+   */
+  "script.status": {
+    args: Record<string, never>;
+    result: {
+      /** 막힘 */
+      blocked?: boolean;
+      /** 오류 */
+      errors?: {
+        /** 내용 */
+        message?: string;
+        /** 노드 */
+        node?: number;
+        [key: string]: unknown;
+      }[];
+      /** 프레임 시간 (ms) */
+      frame_ms?: number;
+      /** JS 메모리 (바이트) */
+      memory?: number;
+      /** 도는 중 */
+      running?: boolean;
+      /** 스크립트 수 */
+      scripts?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
   };
   /**
    * 모두 고르기
@@ -10361,4 +10766,4 @@ export type PrismArgs<K extends PrismCommandName> = PrismCommands[K]['args'];
 /** 명령 결과 (스키마에 x-result가 없으면 unknown) */
 export type PrismResult<K extends PrismCommandName> = PrismCommands[K]['result'];
 /** 엔진 API 판 (PRISM_ENGINE_API_VERSION) */
-export declare const PRISM_ENGINE_API: 2;
+export declare const PRISM_ENGINE_API: 3;

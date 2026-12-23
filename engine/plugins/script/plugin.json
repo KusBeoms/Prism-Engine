@@ -1,0 +1,7 @@
+{
+  "name": "prism.script",
+  "version": "0.1.0",
+  "engine_api": 3,
+  "depends": [],
+  "description": "게임 스크립트(TS)와 입력 표. play.start mode game에서 노드에 붙은 스크립트를 QuickJS로 돌린다"
+}

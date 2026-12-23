@@ -1194,6 +1194,8 @@ bool Viewport::key_filter(const std::string& key) {
       if (key == "Escape") finish_play_stop("continue");
       return key == "Escape";
     }
+    // 게임은 모든 키를 스크립트가 쓴다. 끝내기는 창(에디터의 플레이 단추, 플레이어 앱)이 정한다
+    if (ed_.play().mode == "game" && !ed_.play().paused) return true;
     if (key == "Escape" || key == "Alt+P") {
       request_play_stop();
       return true;
@@ -1686,7 +1688,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
     else fly_step(double(ImGui::GetIO().DeltaTime));
   } else if (playing) {
     const editor::PlayInfo& pi = ed_.play();
-    person_driving = (pi.mode == "walk" || pi.mode == "fly") && !pi.paused && !play_ui_.asking;
+    person_driving = (pi.mode == "walk" || pi.mode == "fly" || pi.mode == "game") && !pi.paused && !play_ui_.asking;
     play_frame(hovered);
   } else if (!game_mode) {
     camera_input(hovered);
@@ -1702,7 +1704,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   ed_.nav_tick(double(ImGui::GetIO().DeltaTime));  // 길 찾기 칸·군중 미리보기
   if (game_mode) return;
   if (!person_driving) handle_mouse(hovered);
-  draw_overlays();
+  if (!(ed_.play().mode == "game" && !ed_.play().paused)) draw_overlays();
   draw_play_bar();
   draw_play_stop_window();
   if (html_chrome) draw_elem_window();

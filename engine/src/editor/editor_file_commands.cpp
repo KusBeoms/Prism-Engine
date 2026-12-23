@@ -676,6 +676,12 @@ void Editor::Impl::register_file_commands() {
                 ui.set("load", true);
                 plugin_call("ui.root.set", ui);
               }
+              if (!projects.count(f.path) && fs::exists(fs::path(p.scripts_dir()) / "scripts.json", e2)) {
+                Json scripts = Json::object();
+                scripts.set("path", p.scripts_dir());
+                scripts.set("load", true);
+                plugin_call("script.root.set", scripts);
+              }
               projects.try_emplace(f.path, std::move(p));
             }
           }

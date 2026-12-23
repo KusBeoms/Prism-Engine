@@ -79,7 +79,7 @@ template <class I, class... A>
 class Callback final : public I {
 public:
   explicit Callback(std::function<HRESULT(A...)> f) : f_(std::move(f)) {}
-  virtual ~Callback() = default;
+  ~Callback() = default;
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
     if (id != __uuidof(IUnknown) && id != __uuidof(I)) return *out = nullptr, E_NOINTERFACE;
     *out = static_cast<I*>(this);

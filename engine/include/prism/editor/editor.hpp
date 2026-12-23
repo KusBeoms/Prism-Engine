@@ -500,7 +500,9 @@ private:
   void play_contacts();
   void play_pose_nodes(NodeId id);  // 노드를 옮긴 뒤 그 아래 몸체 자리를 맞춘다
   void play_default_camera();
-  Json play_frame(const Json& args, std::string* error);
+  void play_game_frame(int steps, double dt);  // 고정 단계 steps번과 update 한 번
+  void play_flush_nodes();                     // 스크립트가 옮긴 노드를 씬과 물리 월드에 쓴다
+  friend struct GameHost;
   void play_contact_sounds();  // editor_audio.cpp: 물리 접촉 → 부딪힘·긁힘·굴림 소리 사건
   void play_refresh_obstacles();
   double play_support(DVec3 p, double radius, double below, NodeId skip) const;

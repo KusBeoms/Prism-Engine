@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 317개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 334개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2594,7 +2594,44 @@ MCP 도구 `physics_info` · 읽기만
 | `sleeping` | integer | 잠듦 |
 | `static` | integer | 멈춘 몸체 |
 
+### `physics.raycast` — 광선 쏘기
+
+MCP 도구 `physics_raycast` · 읽기만
+
+광선을 쏴 처음 맞는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). node가 0이면 땅이나 건물. ignore 노드와 그 아래는 지나간다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `direction` | number[] | 예 | 방향, 3개 |
+| `distance` | number |  | 닿는 거리 (m), ~100000, 기본 1000 |
+| `from` | number[] | 예 | 시작점 (m), 3개 |
+| `ignore` | integer |  | 지나갈 노드, 0~, 기본 0 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `distance` | number | 거리 (m) |
+| `hit` | boolean | 맞음 |
+| `name` | string | 이름 |
+| `node` | integer | 맞은 노드 |
+| `normal` | number[] | 면 방향 |
+| `point` | number[] | 맞은 자리 |
+
 ## play
+
+### `input.send` — 게임 입력 넣기
+
+MCP 도구 `input_send` · 기록 안 남김
+
+게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1], ["axis", 번호, -1~1], ["release"] (모두 떼기). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `events` | any[][] | 예 | 입력 사건 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `active` | boolean | 게임이 도는가 |
+| `mouse_lock` | boolean | 마우스 가두기 |
 
 ### `play.changes` — 플레이에서 바뀐 것
 
@@ -2623,12 +2660,12 @@ MCP 도구 `play_pause` · 기록 안 남김
 
 MCP 도구 `play_start` · 기록 안 남김
 
-지금 자리에서 플레이를 시작한다 (410): from camera는 3D 뷰 카메라 아래 땅(걷기) 또는 카메라 자리(날기), point는 준 발 자리. mode walk(WASD·스페이스 점프), fly(날기), none(플레이어 없이 몸체만). paused면 멈춘 채 시작해 play.step으로 넘긴다. 플레이 중 고친 것과 시뮬레이션이 옮긴 것은 play.stop에서 남길지 고른다
+지금 자리에서 플레이를 시작한다 (410): from camera는 3D 뷰 카메라 아래 땅(걷기) 또는 카메라 자리(날기), point는 준 발 자리. mode walk(WASD·스페이스 점프), fly(날기), none(플레이어 없이 몸체만), game(게임: 노드의 script 컴포넌트가 움직인다. 스크립트는 에디터나 내보낸 앱이 돌린다). paused면 멈춘 채 시작해 play.step으로 넘긴다. 플레이 중 고친 것과 시뮬레이션이 옮긴 것은 play.stop에서 남길지 고른다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `from` | `"camera"` \\| `"point"` |  | 시작 자리, 기본 "camera" |
-| `mode` | `"walk"` \\| `"fly"` \\| `"none"` |  | 방식, 기본 "walk" |
+| `mode` | `"walk"` \\| `"fly"` \\| `"none"` \\| `"game"` |  | 방식, 기본 "walk" |
 | `paused` | boolean |  | 멈춘 채 시작, 기본 false |
 | `point` | number[] |  | 발 자리 (m), 3개 |
 
@@ -3224,6 +3261,228 @@ MCP 도구 `scene_ungroup`
 |---|---|---|---|
 | `ids` | integer[] |  |  |
 | `keep_group` | boolean |  | 빈 그룹 남기기, 기본 false |
+
+## script
+
+### `input.get` — 입력 표 보기
+
+MCP 도구 `input_get` · 읽기만
+
+입력 표: 동작 이름마다 키 이름들. changed는 기본 표에서 바꾼 것만
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `actions` | object | 동작 → 키 이름들 |
+| `changed` | object | 기본 표에서 바꾼 것 |
+
+### `input.set` — 입력 표
+
+MCP 도구 `input_set`
+
+입력 표를 바꾼다. 넣은 동작만 바뀌고, null이면 기본값으로 돌아가고(새 동작이면 없어지고), reset이면 먼저 모두 기본값으로 돌린다. 키 이름은 KeyW·Space·ShiftLeft(KeyboardEvent.code), Mouse0~2, Pad0~16, PadAxis0-·PadAxis0+
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `actions` | object | 예 | 동작 → 키 이름들 |
+| `reset` | boolean |  | 기본값으로, 기본 false |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `actions` | object | 동작 → 키 이름들 |
+| `changed` | object | 기본 표에서 바꾼 것 |
+
+### `script.add` — 스크립트 만들기
+
+MCP 도구 `script_add`
+
+새 스크립트를 만든다. template: empty 빈 틀, third-person 3인칭 캐릭터, first-person 1인칭 캐릭터, collect 모으는 물건, platform 오가는 발판. 노드에는 scene.create나 component.add로 script 컴포넌트를 붙이고 file에 이름을 넣는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `path` | string | 예 | 파일 |
+| `template` | `"empty"` \\| `"third-person"` \\| `"first-person"` \\| `"collect"` \\| `"platform"` |  | 틀, 기본 "empty" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `path` | string | 파일 |
+| `text` | string | 글 |
+
+### `script.allow` — 받은 스크립트 켜기
+
+MCP 도구 `script_allow` · 사람만 (MCP 불가) · 기록 안 남김
+
+받은 파일의 스크립트를 켜거나 막는다. 사람만 할 수 있다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `on` | boolean |  | 켜기, 기본 true |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `blocked` | boolean | 막힘 |
+
+### `script.event` — 스크립트에 알리기
+
+MCP 도구 `script_event` · 기록 안 남김
+
+도는 게임의 스크립트에 일을 알린다. 스크립트는 ui.on(name, fn)으로 받는다. 2D 화면의 단추가 prism.call('script.event', {name, data})로 부른다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `data` | any |  | 값 |
+| `name` | string | 예 | 이름 |
+
+### `script.file.compiled` — 스크립트의 JS 넣기
+
+MCP 도구 `script_file_compiled` · 사람만 (MCP 불가) · 기록 안 남김
+
+TS를 바꾼 JS를 넣는다 (짝 .ts가 있는 .js만, 기록 안 함)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `path` | string | 예 | 파일 |
+| `text` | string | 예 | 글 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `changed` | boolean | 바뀜 |
+| `path` | string | 파일 |
+| `size` | integer | 크기(바이트) |
+
+### `script.file.get` — 스크립트 읽기
+
+MCP 도구 `script_file_get` · 읽기만
+
+스크립트 글을 읽는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `path` | string | 예 | 파일 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `path` | string | 파일 |
+| `text` | string | 글 |
+
+### `script.file.set` — 스크립트 쓰기
+
+MCP 도구 `script_file_set`
+
+스크립트를 쓴다 (없으면 만든다). TS나 JS, 512KB까지. export default class extends Script 하나에 start·update(dt)·fixedUpdate(dt)·onContact(other, contact)·onContactEnd·stop을 두고, export const values로 인스펙터에서 바꿀 값을 낸다. 쓸 수 있는 것은 docs/guide/game.md와 engine/bindings/ts/prism-game.d.ts. 도는 게임에는 다시 시작할 때 들어간다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `path` | string | 예 | 파일 |
+| `text` | string | 예 | 글 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `changed` | boolean | 바뀜 |
+| `path` | string | 파일 |
+| `size` | integer | 크기(바이트) |
+
+### `script.get` — 스크립트 모두 읽기
+
+MCP 도구 `script_get` · 읽기만
+
+스크립트와 입력 표 전체 (되돌리기용 날것)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `files` | object | 파일 (경로 → 글) |
+| `input` | any | 입력 표 |
+
+### `script.list` — 스크립트 목록
+
+MCP 도구 `script_list` · 읽기만
+
+게임 스크립트 파일 목록. values는 파일의 공개 값(export const values), blocked면 사람이 켜기 전에는 돌지 않는다
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `blocked` | boolean | 막힘 |
+| `files` | object[] | 파일 |
+
+### `script.put` — 스크립트 모두 쓰기
+
+MCP 도구 `script_put` · 기록 안 남김
+
+스크립트와 입력 표를 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `files` | object | 예 | 파일 (경로 → 글) |
+| `input` | any |  | 입력 표 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `files` | integer | 파일 수 |
+
+### `script.remove` — 스크립트 빼기
+
+MCP 도구 `script_remove`
+
+스크립트를 프로젝트에서 뺀다 (폴더에 이미 쓴 파일은 지우지 않는다)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `path` | string | 예 | 파일 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `path` | string | 파일 |
+
+### `script.root.get` — 스크립트 폴더 읽기
+
+MCP 도구 `script_root_get` · 읽기만
+
+스크립트 폴더
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `path` | string | 폴더 |
+
+### `script.root.set` — 스크립트 폴더
+
+MCP 도구 `script_root_set` · 사람만 (MCP 불가) · 기록 안 남김
+
+스크립트 폴더를 정한다. load(기본)면 폴더에서 읽고(읽은 스크립트는 사람이 켤 때까지 막힌다), 아니면 지금 것을 폴더에 쓴다. 빈 글이면 메모리에만 둔다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `load` | boolean |  | 폴더에서 읽기, 기본 true |
+| `path` | string | 예 | 폴더 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `blocked` | boolean | 막힘 |
+| `files` | integer | 파일 수 |
+| `path` | string | 폴더 |
+
+### `script.status` — 스크립트 상태
+
+MCP 도구 `script_status` · 읽기만
+
+게임 스크립트가 도는 모습: 스크립트 수, 지난 프레임에 쓴 시간, 오류 (끝난 뒤에는 마지막 게임의 오류)
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `blocked` | boolean | 막힘 |
+| `errors` | object[] | 오류 |
+| `frame_ms` | number | 프레임 시간 (ms) |
+| `memory` | integer | JS 메모리 (바이트) |
+| `running` | boolean | 도는 중 |
+| `scripts` | integer | 스크립트 수 |
 
 ## selection
 

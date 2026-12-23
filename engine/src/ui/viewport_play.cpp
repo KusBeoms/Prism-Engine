@@ -65,6 +65,20 @@ void Viewport::play_frame(bool hovered) {
   const bool person = pi.mode == "walk" || pi.mode == "fly";
   const bool driving = person && !pi.paused && !play_ui_.asking;
   const double dt = double(io.DeltaTime);
+  if (pi.mode == "game" && !pi.paused) {  // 카메라와 입력은 게임 스크립트가 맡는다
+    look_active_ = false;
+    drag_ = Drag::None;
+    ed_.play_tick(dt, nullptr);
+    const editor::PlayCamera& c = ed_.play().camera;
+    if (!c.on) return;
+    camera_.ortho = false;
+    camera_.yaw = c.yaw;
+    camera_.pitch = c.pitch;
+    camera_.fov_deg = float(c.fov);
+    camera_.distance = kEyeGap;
+    camera_.target = c.eye + camera_.forward() * kEyeGap;
+    return;
+  }
   if (!driving) {
     // 멈췄거나 몸체만 돌릴 때는 평소처럼 카메라를 움직인다
     if (!game_mode) camera_input(hovered);
