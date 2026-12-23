@@ -26,6 +26,11 @@ if(NOT EMSCRIPTEN)
       # 명령만(장치 없이): 웹 판과 같은 명령 목록·되돌리기·변경 묶음
       add_test(NAME prism_editor_host.commands COMMAND ${PRISM_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/host_check.mjs
                $<TARGET_FILE:prism_editor_host> --no-gpu)
+      if(NOT WIN32)
+        # 에디터가 쓰는 관(FIFO)으로도: 짧은 요청에 바로 답하는지
+        add_test(NAME prism_editor_host.fifo COMMAND ${PRISM_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/host_check.mjs
+                 $<TARGET_FILE:prism_editor_host> --fifo)
+      endif()
       # 그림: Vulkan 장치가 없으면 건너뛴다
       add_test(NAME gpu.editor_host.frame COMMAND ${PRISM_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/host_check.mjs
                $<TARGET_FILE:prism_editor_host> --frame ${CMAKE_CURRENT_BINARY_DIR}/host_frame.bin)

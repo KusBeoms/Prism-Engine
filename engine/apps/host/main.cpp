@@ -152,6 +152,17 @@ std::string take(char* p) {
 
 }  // namespace
 
+// 한 줄을 읽는다. 맥의 std::ifstream은 버퍼(4KB)가 다 찰 때까지 기다려, 관(FIFO)으로 온 짧은 요청에서 멈춘다.
+// getc는 온 만큼만 받는다.
+bool read_line(std::FILE* in, std::string& line) {
+  line.clear();
+  for (int c = 0; (c = std::getc(in)) != EOF;) {
+    if (c == '\n') return true;
+    line.push_back(static_cast<char>(c));
+  }
+  return !line.empty();
+}
+
 int main(int argc, char** argv) {
   std::string in_path, out_path, frames_path;
   bool gpu = true;
@@ -196,11 +207,9 @@ int main(int argc, char** argv) {
        .tick = [&] { kernel.frame(); }},
       renderer, frames_path);
 
-  std::ifstream fin;
+  std::FILE* in = in_path.empty() ? stdin : std::fopen(in_path.c_str(), "rb");
   std::ofstream fout;
-  if (!in_path.empty()) fin.open(in_path, std::ios::binary);
   if (!out_path.empty()) fout.open(out_path, std::ios::binary);
-  std::istream& in = in_path.empty() ? std::cin : fin;
   std::ostream& out = out_path.empty() ? std::cout : fout;
   if (!in || !out) {
     std::fprintf(stderr, "[host] 요청·답 통로를 열지 못함\n");
@@ -208,7 +217,7 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "[host] 준비됨 (%s)\n", renderer ? "Vulkan" : "장치 없음");
   std::string line;
-  while (!host.done() && std::getline(in, line)) {
+  while (!host.done() && read_line(in, line)) {
     if (line.empty()) continue;
     out << host.handle(line) << '\n';
     out.flush();
