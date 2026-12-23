@@ -330,6 +330,8 @@ void Editor::Impl::register_builtin_components() {
       "다 탄 자리에는 검댕이 남는다. fire.ignite로 바로 붙일 수도 있다 (타는 상태는 저장하지 않는다)", flammable_schema());
   add("water", "물", "바다(끝없는 수면, 노드 높이)·호수·강·폭포(노드 로컬 XZ 판, 크기 = 노드 크기 x·z, 흐름은 -Z 쪽). "
       "파도는 바람(wind.*)을 따른다. 미리 설정은 water.preset, 수면 높이는 water.height", water_schema());
+  add("wake", "물결 일으키기", "노드가 물에 닿은 채 움직이거나(배, 헤엄치는 사람) 물에 떨어지면 물결과 거품을 남긴다. 크기는 노드 상자, 세기는 잠긴 깊이를 따른다. "
+      "물결은 카메라 둘레에서만 보이고 저장하지 않는다. 손으로 일으키기는 water.splash", wake_schema());
   add("probe_volume", "프로브 볼륨", "상자(노드 위치 가운데, 축에 맞춤) 안에 축마다 counts개씩 프로브를 놓고, 프로브마다 둘레를 그려 "
       "조도를 굽는다. 상자 안 표면은 하늘 환경광 대신 이 조도를 쓴다 (가림·튕긴 빛). 켜진 것 중 첫째만 쓴다. 다시 굽기는 probe.bake",
       probe_volume_schema());

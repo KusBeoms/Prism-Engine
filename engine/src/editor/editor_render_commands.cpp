@@ -138,6 +138,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("smoke_shadows", s.smoke_shadows);
   j.set("water", s.water);
   j.set("water_fft", s.water_fft);
+  j.set("water_ripples", s.water_ripples);
   j.set("water_caustics", s.water_caustics);
   j.set("underwater", s.underwater);
   j.set("grade_saturation", s.grade_saturation);
@@ -271,6 +272,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.smoke_shadows = j.flag("smoke_shadows", s.smoke_shadows);
   s.water = j.flag("water", s.water);
   s.water_fft = j.flag("water_fft", s.water_fft);
+  s.water_ripples = j.flag("water_ripples", s.water_ripples);
   s.water_caustics = j.flag("water_caustics", s.water_caustics);
   s.underwater = j.flag("underwater", s.underwater);
   s.grade_saturation = std::clamp(j.num("grade_saturation", s.grade_saturation), 0.0, 2.0);
@@ -426,6 +428,7 @@ constexpr const char* kSettingsProps = R"J(
   "particle_collision":{"type":"boolean","title":"입자가 건물·지형에 부딪히기"},
   "smoke_shadows":{"type":"boolean","title":"연기 그림자"},
   "water":{"type":"boolean","title":"물 그리기 (바다·호수·강·폭포)"},
+  "water_ripples":{"type":"boolean","title":"배·사람이 만드는 물결","description":"wake 컴포넌트가 붙은 노드와 water.splash. 품질 낮음에서는 없다"},
   "water_fft":{"type":"boolean","title":"FFT 바다 파도 (끄면 파도 12개)","description":"바다만. 품질 낮음에서는 늘 파도 12개다"},
   "water_caustics":{"type":"boolean","title":"물빛 무늬 (바다 밑 면)"},
   "underwater":{"type":"boolean","title":"물 밑 안개 (카메라가 바다 밑일 때)"},

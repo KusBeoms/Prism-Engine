@@ -5,7 +5,7 @@
 // 해빛에는 그림자 단계 지도와 구름 그림자를, 빗방울 고리에는 비 가림을 곱한다. 반사(화면 반사 + 하늘 지도), 굴절(지금 장면 복사본을 비틀어 읽기), 물 두께만큼 흡수·산란, 해 반짝임, 거품을 칠한다.
 // 입력: binding(0) 유니폼 Body (물 하나, 아래), binding(1) 지금 장면 복사본 (RGBA16F, 알파 = 거리 m),
 //       binding(2) 샘플러, binding(3) 환경 텍스처 (pbr.wgsl과 같은 팔면체 6단계 + SH 줄),
-//       binding(4) 해 그림자 아틀라스, binding(5) 구름 그림자 지도, binding(6) 비 가림 깊이 지도, binding(7)·(12) FFT 바다 지도,
+//       binding(4) 해 그림자 아틀라스, binding(5) 구름 그림자 지도, binding(6) 비 가림 깊이 지도, binding(7)·(12) FFT 바다 지도, binding(13) 물결 지도,
 //       binding(8) 프레임 유니폼 WFrame (카메라·해·파도 묶음·그림자), 정점 번호.
 //       곡선 강: location 0 자리(띠 원점 기준), 1 (가로 m, −길이 m, 가장자리까지 m), 2 흐름 반대쪽.
 // 출력: location 0 색 (선형 HDR), 알파는 카메라까지 거리(m). 깊이를 쓴다 (reverse-Z).
@@ -39,6 +39,7 @@ struct WFrame {
   sea: vec4<f32>,              // FFT 바다: x 조각 한 변 칸 수 (0이면 바다도 Gerstner), y 접힘(1 − 야코비안)의 표준편차, z 흰 물마루가 되는 접힘(표준편차의 배)
   sea_tile: array<vec4<f32>, 3>, // 조각마다 xy 눈 자리(되풀이 길이로 접음), z 1/한 변, w 격자·화소가 이보다 성기면 빼는 파장(m)
   sea_slope: vec4<f32>,        // xyz 조각마다 기울기 제곱 평균
+  ripple: vec4<f32>,           // 물결 격자: xy 첫 칸 모서리(카메라 상대 xz), z 1/한 변(m), w 칸 수 (0이면 물결 없음)
 }
 
 @group(0) @binding(0) var<uniform> u: Body;
@@ -50,6 +51,7 @@ struct WFrame {
 @group(0) @binding(6) var rain_map: texture_2d<f32>;
 @group(0) @binding(7) var sea_move: texture_2d<f32>;    // FFT 바다 옮김 지도 (ocean_fft.wgsl)
 @group(0) @binding(12) var sea_slopes: texture_2d<f32>;  // FFT 바다 기울기 지도
+@group(0) @binding(13) var ripple_map: texture_2d<f32>;  // 배·사람이 만든 물결 (ripples.wgsl)
 @group(0) @binding(8) var<uniform> wf: WFrame;
 
 const PI: f32 = 3.14159265359;
@@ -161,6 +163,26 @@ fn sea_normal(xz: vec2<f32>, spacing: f32, spread: ptr<function, f32>) -> vec4<f
   return vec4<f32>(s.y * jxz - jz * s.x, max(j, 0.05), s.x * jxz - jx * s.y, j);
 }
 
+// ── 물결 (배·사람이 지나며 만든 것): x 높이, yz 기울기, w 거품 ──
+fn ripple_uv(xz: vec2<f32>) -> vec2<f32> { return (xz - wf.ripple.xy) * wf.ripple.z; }
+
+fn ripple_height(xz: vec2<f32>, spacing: f32) -> f32 {
+  let uv = ripple_uv(xz);
+  if (wf.ripple.w < 1.0 || any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return 0.0; }
+  let p = uv * wf.ripple.w - 0.5;
+  let i = vec2<i32>(floor(p));
+  let w = fract(p);
+  let a = mix(textureLoad(ripple_map, max(i, vec2<i32>(0)), 0).x, textureLoad(ripple_map, max(i + vec2<i32>(1, 0), vec2<i32>(0)), 0).x, w.x);
+  let b = mix(textureLoad(ripple_map, max(i + vec2<i32>(0, 1), vec2<i32>(0)), 0).x, textureLoad(ripple_map, max(i + vec2<i32>(1, 1), vec2<i32>(0)), 0).x, w.x);
+  return mix(a, b, w.y) * (1.0 - smoothstep(0.7, 2.0, spacing));  // 성긴 수면 격자는 기울기만 쓴다
+}
+
+fn ripple_at(xz: vec2<f32>) -> vec4<f32> {
+  let uv = ripple_uv(xz);
+  if (wf.ripple.w < 1.0 || any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return vec4<f32>(0.0); }
+  return textureSampleLevel(ripple_map, lin, uv, 0.0);
+}
+
 fn corner(c: u32) -> vec2<u32> {
   // 두 세모: (0,0) (1,0) (0,1) / (0,1) (1,0) (1,1)
   switch c {
@@ -212,6 +234,7 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
   } else {
     out.rel = rel + gerstner(rel.xz, spacing) * edge;
   }
+  if (kind != 3u) { out.rel.y = out.rel.y + ripple_height(out.rel.xz, spacing) * edge; }
   out.edge = edge;
   out.back = vec3<f32>(0.0, 0.0, 1.0);
   out.position = wf.view_proj * vec4<f32>(out.rel, 1.0);
@@ -232,6 +255,7 @@ fn vs_strip(in: StripIn) -> VsOut {
   out.edge = smoothstep(0.0, max(u.look.w, 1e-3), in.coord.z);
   out.orig = rel.xz;
   out.rel = rel + gerstner(rel.xz, u.ring.x) * out.edge;
+  out.rel.y = out.rel.y + ripple_height(out.rel.xz, u.ring.x) * out.edge;
   out.nxy = in.coord.xy + u.flow.zw;
   out.back = in.back;
   out.position = wf.view_proj * vec4<f32>(out.rel, 1.0);
@@ -476,7 +500,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   if (wf.env.w > 0.001 && kind != 3u) {
     g = g + rain_ring(in.nxy, wf.sun_color.w) * 0.6 * wf.env.w * rain_open(in.rel, up) * (1.0 - smoothstep(10.0, 40.0, dist));
   }
-  var n = normalize(up * mix(1.0, gn.y, calm) + vec3<f32>(gn.x, 0.0, gn.z) * calm - ax * g.x - az * g.y);
+  var wake = vec4<f32>(0.0);
+  if (kind != 3u) { wake = ripple_at(in.rel.xz) * calm; }
+  var n = normalize(up * mix(1.0, gn.y, calm) + vec3<f32>(gn.x, 0.0, gn.z) * calm - ax * g.x - az * g.y - vec3<f32>(wake.y, 0.0, wake.z));
   let below = dot(v, up) < 0.0;
   if (below) { n = -n; }
   let sigma = sigma_of();
@@ -537,6 +563,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     foam = foam + smoothstep(0.5, 0.85, streak) * clamp(u.look.z / 4.0, 0.0, 1.0);
   }
   foam = clamp(foam * u.look.y * (0.4 + fnoise), 0.0, 1.0) * (1.0 - smoothstep(200.0, 800.0, dist));
+  foam = max(foam, smoothstep(0.25, 0.8, wake.w * (0.15 + 1.2 * fnoise)) * 0.85);
   let foam_col = vec3<f32>(0.85) * (max(sky_up(), vec3<f32>(0.0)) * wf.env.rgb + wf.sun_color.rgb * max(NoL, 0.0) * open) / PI;
   let water = body * (1.0 - fres) + refl * fres + spec;
   return vec4<f32>(mix(water, foam_col, foam), dist);

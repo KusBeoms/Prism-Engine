@@ -70,14 +70,14 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
                                     &shaders::raytrace, &shaders::particles, &shaders::smoke_shadow, &shaders::snow_tracks, &shaders::clouds,
                                     &shaders::clouds_noise, &shaders::precip, &shaders::lightning, &shaders::night_sky, &shaders::stars,
-                                    &shaders::water, &shaders::ocean_fft, &shaders::fx})
+                                    &shaders::water, &shaders::ocean_fft, &shaders::ripples, &shaders::fx})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
   for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "smoke_shadow", "snow_tracks", "clouds", "clouds_noise", "precip", "lightning",
-                        "night_sky", "stars", "water", "ocean_fft", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
+                        "night_sky", "stars", "water", "ocean_fft", "ripples", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -358,6 +358,8 @@ scene::WaterFrameInput EditorView::water_input() {
   wi.seed = editor_->environment_settings().seed;
   wi.time = env.seconds;
   const DVec3 o = viewport_->world_origin;
+  wi.ripples = &editor_->fx.ripples.pushes();
+  wi.ripple_origin = o;
   // 씬이 그대로면 앞에서 읽은 물을 다시 쓴다. 다른 노드만 바뀌었으면 띠는 앞의 것을 그대로 둔다 (격자와 BVH를 다시 만들지 않게)
   const editor::Scene& sc = editor_->scene();
   if (&sc != water_scene_ || sc.revision() != water_revision_) {
@@ -782,6 +784,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.water_vertices = fi.water.vertices;
   st.water_lods = fi.water.strip_lods;
   st.underwater = fi.water.underwater;
+  st.water_ripples = fi.water.ripples;
   st.fx_decals = fi.fx_decals;
   st.heat_haze = fi.heat_haze;
   st.probe_bakes = fi.probe_bakes;

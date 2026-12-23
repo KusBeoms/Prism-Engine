@@ -18,6 +18,7 @@
 #include "city_renderer.hpp"
 #include "prism/gfx/ocean_fft.hpp"
 #include "prism/gfx/raytrace.hpp"
+#include "prism/gfx/ripples.hpp"
 #include "prism/gfx/water.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
@@ -44,6 +45,8 @@ struct WaterFrameInput {
   double wind_speed = 0, wind_direction = 0;  // 파도를 정하는 바람 (날씨 전체 값, 돌풍 없이)
   uint32_t seed = 1;
   double time = 0;                            // 장면 초 (water.height와 같은 시각)
+  const std::deque<gfx::RipplePush>* ripples = nullptr;  // 물을 민 것들 (ripple_origin을 더하면 camera.eye와 같은 공간)
+  DVec3 ripple_origin{0, 0, 0};
 };
 
 struct WaterLook {
@@ -54,6 +57,7 @@ struct WaterLook {
   int ssr_steps = 24;         // 화면 반사 걸음 (0이면 하늘 지도만)
   int rings = 192;            // 품질 단계
   int fft = 0;                // FFT 바다 칸 수 (0이면 Gerstner 파도)
+  int ripples = 0;            // 물결 격자 한 변 칸 수 (0이면 물결 없음)
   bool underwater = true;     // 물 밑 안개를 쓴다
   // 해 그림자 단계·구름 그림자·비 가림 (장면 면과 같은 값과 지도). light가 없으면 모두 끈다
   const FrameLightBlock* light = nullptr;
@@ -64,6 +68,7 @@ struct WaterStats {
   int bodies = 0;
   uint64_t vertices = 0;  // 그린 정점 (곡선 강은 인덱스) 수
   bool underwater = false;
+  bool ripples = false;   // 물결 격자를 풀었다
   std::array<int, kStripLods> strip_lods{};  // LOD마다 그린 곡선 강 토막 수
 };
 
@@ -105,6 +110,18 @@ private:
   // FFT 바다 (패스 prism.render/ocean_fft): 옮김·기울기 지도를 채운다. 못 만들면 거짓 (Gerstner로 그린다)
   bool ocean_maps(gpu::Device& device, const gfx::OceanSea& sea, int n, double time);
 
+  // 물결 (패스 prism.render/ripples): 밀린 물이 있을 때만 카메라 둘레 격자를 풀어 지도에 쓴다. 쓸 지도가 있으면 참
+  bool ripple_map(gpu::Device& device, const WaterFrameInput& in, const DVec3& eye, int n);
+
+  std::array<gpu::PipelineHandle, 2> ripple_{};  // 한 걸음, 지도 쓰기
+  gpu::BufferHandle ripple_uniforms_, ripple_pushes_;
+  std::array<gpu::BufferHandle, 2> ripple_state_{};
+  gpu::TextureHandle ripple_map_;
+  int ripple_n_ = 0, ripple_at_ = 0;     // 칸 수, 마지막 걸음이 든 버퍼
+  bool ripple_on_ = false;               // 격자에 물결이 남아 있다
+  double ripple_time_ = 0, ripple_last_push_ = 0, ripple_wait_ = 0;
+  uint64_t ripple_serial_ = 0;           // 넣은 마지막 것
+  std::array<int64_t, 2> ripple_cell_{}; // 격자 첫 칸의 월드 칸 번호
   std::array<gpu::PipelineHandle, 3> fft_{};  // 스펙트럼, 역변환 한 단계, 지도 쓰기
   gpu::BufferHandle fft_uniforms_, fft_h0_, fft_work_;
   gpu::TextureHandle fft_move_, fft_slope_;

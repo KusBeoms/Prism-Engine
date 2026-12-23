@@ -25,8 +25,13 @@ struct WaterFrameBlock {
   Vec4 shadow, splits, texel;
   Mat4 cascades[4];
   Vec4 cloud0, cloud1, rain0, rain1;
-  Vec4 sea, sea_tile[gfx::kOceanCascades], sea_slope;
+  Vec4 sea, sea_tile[gfx::kOceanCascades], sea_slope, ripple;
 };
+struct RippleBlock {
+  Vec4 a, b;
+};
+constexpr int kRippleSteps = 4;  // 한 프레임에 푸는 걸음 (많아야)
+double ripple_cell_size(int n) { return n >= 256 ? 0.25 : 0.4; }
 struct SeaBlock {
   Vec4 a, size, stage;
 };
@@ -68,7 +73,8 @@ bool WaterRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "물 유니폼: " + device.last_error();
     return false;
   }
-  return set_shader(device, "ocean_fft", shaders::ocean_fft, error) && set_shader(device, "water", shaders::water, error);
+  return set_shader(device, "ocean_fft", shaders::ocean_fft, error) && set_shader(device, "ripples", shaders::ripples, error) &&
+         set_shader(device, "water", shaders::water, error);
 }
 
 void WaterRenderer::shutdown(gpu::Device& device) {
@@ -81,6 +87,11 @@ void WaterRenderer::shutdown(gpu::Device& device) {
     if (t->id) device.destroy_texture(*t), *t = {};
   fft_n_ = 0;
   fft_ready_ = false;
+  for (gpu::BufferHandle* b : {&ripple_uniforms_, &ripple_pushes_, &ripple_state_[0], &ripple_state_[1]})
+    if (b->id) device.destroy_buffer(*b), *b = {};
+  if (ripple_map_.id) device.destroy_texture(ripple_map_), ripple_map_ = {};
+  ripple_n_ = 0;
+  ripple_on_ = false;
   for (auto& [id, m] : strips_) {
     device.destroy_buffer(m.vertices);
     device.destroy_buffer(m.indices);
@@ -109,12 +120,30 @@ bool WaterRenderer::set_shader(gpu::Device& device, const std::string& name, con
     fft_ = made;
     return true;
   }
+  if (name == "ripples") {
+    std::array<gpu::PipelineHandle, 2> made{};
+    for (size_t i = 0; i < made.size(); ++i) {
+      gpu::ComputePipelineDesc cd;
+      cd.shader = &shader;
+      cd.entry = i ? "cs_resolve" : "cs_step";
+      cd.uniform_size = sizeof(RippleBlock);
+      cd.buffers = 3;
+      cd.images = 1;
+      made[i] = device.create_compute_pipeline(cd);
+      if (!made[i].id) {
+        if (error) *error = "물결 파이프라인: " + device.last_error();
+        return false;
+      }
+    }
+    ripple_ = made;
+    return true;
+  }
   gpu::PipelineDesc pd;
   pd.shader = &shader;
   pd.color_format = gpu::Format::RGBA16Float;
   pd.depth_format = gpu::Format::Depth32Float;
   pd.uniform_size = sizeof(BodyBlock);
-  pd.textures = 7;
+  pd.textures = 8;
   pd.frame_uniform_size = sizeof(WaterFrameBlock);
   pd.cull = gpu::CullMode::None;
   const gpu::PipelineHandle surface = device.create_pipeline(pd);
@@ -201,6 +230,80 @@ bool WaterRenderer::ocean_maps(gpu::Device& device, const gfx::OceanSea& sea, in
   add(2, (uint32_t(gfx::kOceanCascades * (n + 2)) + 7) / 8, (uint32_t(n) + 2 + 7) / 8, 0, 0);
   device.write_buffer(fft_uniforms_, 0, staging);
   device.compute(std::span<const gpu::Dispatch>(ds.data(), count), "prism.render/ocean_fft");
+  return true;
+}
+
+bool WaterRenderer::ripple_map(gpu::Device& device, const WaterFrameInput& in, const DVec3& eye, int n) {
+  if (!ripple_[0].id || !in.ripples) return false;
+  const double dt = in.time - ripple_time_;
+  ripple_time_ = in.time;
+  if (dt < 0 || dt > 2) ripple_on_ = false;  // 시각을 옮겼다
+  const bool fresh = !in.ripples->empty() && in.ripples->back().serial > ripple_serial_;
+  if (!ripple_on_ && !fresh) return false;
+  if (n != ripple_n_) {
+    for (gpu::BufferHandle& b : ripple_state_)
+      if (b.id) device.destroy_buffer(b), b = {};
+    if (ripple_map_.id) device.destroy_texture(ripple_map_), ripple_map_ = {};
+    ripple_n_ = 0;
+    ripple_on_ = false;
+    for (gpu::BufferHandle& b : ripple_state_) b = device.create_buffer({uint64_t(n) * uint64_t(n) * 16, gpu::BufferUsage::Storage});
+    ripple_map_ = device.create_texture({.width = uint32_t(n), .height = uint32_t(n), .format = gpu::Format::RGBA16Float, .storage = true});
+    if (!ripple_uniforms_.id) ripple_uniforms_ = device.create_buffer({gpu::kUniformAlign * (kRippleSteps + 1), gpu::BufferUsage::Uniform});
+    if (!ripple_pushes_.id) ripple_pushes_ = device.create_buffer({uint64_t(gfx::kMaxRipplePushes) * 3 * sizeof(Vec4), gpu::BufferUsage::Storage});
+    if (!ripple_state_[0].id || !ripple_state_[1].id || !ripple_map_.id || !ripple_uniforms_.id || !ripple_pushes_.id) return false;
+    ripple_n_ = n;
+  }
+  const bool start = !ripple_on_;
+  if (start) ripple_wait_ = gfx::kRippleStep;
+  else ripple_wait_ += dt;
+  int steps = int(ripple_wait_ / gfx::kRippleStep + 1e-3);
+  if (steps == 0) return true;  // 앞 지도를 그대로 쓴다
+  ripple_wait_ = steps > kRippleSteps ? 0 : std::max(0.0, ripple_wait_ - steps * gfx::kRippleStep);
+  steps = std::min(steps, kRippleSteps);
+  const double cell = ripple_cell_size(n);
+  const std::array<int64_t, 2> at{int64_t(std::floor(eye.x / cell)) - n / 2, int64_t(std::floor(eye.z / cell)) - n / 2};
+  const double moved[2] = {double(at[0] - ripple_cell_[0]), double(at[1] - ripple_cell_[1])};
+  const bool lost = start || std::abs(moved[0]) >= n || std::abs(moved[1]) >= n;
+  ripple_cell_ = at;
+  // 새로 밀린 물 (격자 첫 칸 기준 자리). 많으면 새것부터
+  std::array<Vec4, size_t(gfx::kMaxRipplePushes) * 3> list{};
+  int count = 0;
+  const double ox = in.ripple_origin.x - double(at[0]) * cell, oz = in.ripple_origin.z - double(at[1]) * cell;
+  const float least = float(cell * 1.2);  // 칸보다 작은 것은 칸에 맞춘다
+  for (auto it = in.ripples->rbegin(); it != in.ripples->rend() && it->serial > ripple_serial_ && count < gfx::kMaxRipplePushes; ++it) {
+    const double x = it->to.x + ox, z = it->to.z + oz, reach = 2.0 * std::max(it->half_length, it->half_width), side = n * cell;
+    if (x < -reach || z < -reach || x > side + reach || z > side + reach) continue;
+    Vec4* q = &list[size_t(count++) * 3];
+    q[0] = {float(it->from.x + ox), float(it->from.z + oz), float(x), float(z)};
+    q[1] = {it->dir_x, it->dir_z, std::max(it->half_length, least), std::max(it->half_width, least)};
+    q[2] = {it->push_from, it->push_to, it->foam, 0};
+  }
+  if (!in.ripples->empty()) ripple_serial_ = std::max(ripple_serial_, in.ripples->back().serial);
+  if (count) ripple_last_push_ = in.time;
+  ripple_on_ = (count || !start) && in.time - ripple_last_push_ < gfx::kRippleRest;
+  if (!ripple_on_) return false;
+  if (count) device.write_buffer(ripple_pushes_, 0, gpu::as_bytes(std::span<const Vec4>(list.data(), size_t(count) * 3)));
+  std::array<gpu::Dispatch, kRippleSteps + 1> ds{};
+  std::array<uint8_t, gpu::kUniformAlign*(kRippleSteps + 1)> staging{};
+  for (int i = 0; i <= steps; ++i) {
+    const bool first = i == 0, last = i == steps;
+    RippleBlock b;
+    b.a = {float(n), float(cell), float(gfx::kRippleStep), first ? float(count) : 0.0f};
+    b.b = {first && !lost ? float(moved[0]) : 0.0f, first && !lost ? float(moved[1]) : 0.0f, first && lost ? 1.0f : 0.0f, float(gfx::kRippleSpeed)};
+    std::memcpy(staging.data() + size_t(i) * gpu::kUniformAlign, &b, sizeof b);
+    gpu::Dispatch& d = ds[size_t(i)];
+    d.pipeline = ripple_[last ? 1 : 0];
+    d.x = d.y = uint32_t(n + 7) / 8;
+    d.uniforms = ripple_uniforms_;
+    d.uniform_offset = uint32_t(i) * gpu::kUniformAlign;
+    d.buffers[0] = ripple_state_[size_t(ripple_at_)];
+    d.buffers[1] = ripple_state_[size_t(1 - ripple_at_)];
+    d.buffers[2] = ripple_pushes_;
+    d.images[0] = ripple_map_;
+    if (!last) ripple_at_ = 1 - ripple_at_;
+  }
+  device.write_buffer(ripple_uniforms_, 0, staging);
+  device.compute(std::span<const gpu::Dispatch>(ds.data(), size_t(steps) + 1), "prism.render/ripples");
   return true;
 }
 
@@ -385,6 +488,11 @@ WaterStats WaterRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gp
         fb.sea_slope = {float(fft_variance_[0]), float(fft_variance_[1]), float(fft_variance_[2]), 0};
         break;
       }
+  if (look.ripples > 0) st.ripples = ripple_map(device, in, cam.eye, look.ripples >= 256 ? 256 : 128);
+  if (st.ripples) {
+    const double cell = ripple_cell_size(ripple_n_);
+    fb.ripple = {float(double(ripple_cell_[0]) * cell - cam.eye.x), float(double(ripple_cell_[1]) * cell - cam.eye.z), float(1 / (cell * ripple_n_)), float(ripple_n_)};
+  }
   gfx::Culler culler;
   culler.begin(cam, h ? float(w) / float(h) : 1.0f, false);
   const int rings = std::clamp(look.rings, 16, 512);
@@ -417,6 +525,7 @@ WaterStats WaterRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gp
     d.more[3] = look.rain_cover;
     d.more[4] = fft ? fft_move_ : env;  // 바다만 읽는다
     d.more[5] = fft ? fft_slope_ : env;
+    d.more[6] = st.ripples ? ripple_map_ : env;
     d.frame_uniforms = frame_;
     const double wa = in.wind_direction * 3.14159265358979 / 180.0;
     if (p.kind == gfx::WaterKind::Ocean) {

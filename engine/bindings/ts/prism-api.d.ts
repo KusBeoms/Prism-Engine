@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 316개.
+// 엔진 API 2, 명령 317개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -6042,6 +6042,8 @@ export interface PrismCommands {
         water_caustics?: boolean;
         /** FFT 바다 파도 (끄면 파도 12개) */
         water_fft?: boolean;
+        /** 배·사람이 만드는 물결 */
+        water_ripples?: boolean;
         [key: string]: unknown;
       };
       /** 환경광 굽기(ms) */
@@ -6420,6 +6422,8 @@ export interface PrismCommands {
         water_caustics?: boolean;
         /** FFT 바다 파도 (끄면 파도 12개) */
         water_fft?: boolean;
+        /** 배·사람이 만드는 물결 */
+        water_ripples?: boolean;
         [key: string]: unknown;
       };
       /** 그림자 단계 */
@@ -6801,6 +6805,8 @@ export interface PrismCommands {
       water_caustics?: boolean;
       /** FFT 바다 파도 (끄면 파도 12개) */
       water_fft?: boolean;
+      /** 배·사람이 만드는 물결 */
+      water_ripples?: boolean;
     };
     result: unknown;
     argsRequired: false;
@@ -9286,6 +9292,8 @@ export interface PrismCommands {
       drawn?: {
         /** 물 판 */
         bodies?: number;
+        /** 물결 */
+        ripples?: boolean;
         /** 강 LOD */
         river_lods?: number[];
         /** 카메라가 물 밑 */
@@ -9385,6 +9393,34 @@ export interface PrismCommands {
       [key: string]: unknown;
     };
     argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 물결 일으키기
+   *
+   * 점 (x, z)(에디터 좌표, m)의 수면을 눌렀다 놓아 물결 고리를 일으킨다 (돌·물고기·총알이 물에 떨어진 자리). 노드가 지나며 저절로 물결을 남기려면 wake 컴포넌트를 붙인다. 씬에 남지 않는다. 물이 없으면 실패한다
+   *
+   * MCP 도구 `water_splash` · 묶음 water
+   */
+  "water.splash": {
+    args: {
+      /** 누르는 깊이 (m) — 0.01~2, 기본 0.4, 단위 length */
+      height?: number;
+      /** 반지름 (m) — 0.05~20, 기본 0.6, 단위 length */
+      radius?: number;
+      /** x (m) */
+      x: number;
+      /** z (m) */
+      z: number;
+    };
+    result: {
+      /** 번호 */
+      id?: number;
+      /** 위치 */
+      position?: number[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
     readonly: false;
   };
   /**

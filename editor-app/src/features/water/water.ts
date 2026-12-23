@@ -54,6 +54,23 @@ function riverPath({call, state}: NodePanelApi<WaterInfo>) {
   }};
 }
 
+/** 배·사람이 만드는 물결: 고른 노드에 붙이기, 3D 커서 자리에 일으키기 */
+function ripples(call: NodePanelApi<WaterInfo>['call'], refresh: () => void) {
+  const wake = h('button', {title: '고른 노드가 물을 지나거나 물에 떨어지면 물결과 거품을 남긴다'}, '고른 노드가 물결을 일으키게');
+  wake.addEventListener('click', () => {
+    const ids = call<{ids: number[]}>('selection.get')?.ids ?? [];
+    if (ids.length) call('scene.set', {ids, component: 'wake', value: {enabled: true}});
+    refresh();
+  });
+  const drop = h('button', {}, '3D 커서에 물결');
+  drop.addEventListener('click', () => {
+    const p = call<{position: number[]}>('cursor.get')?.position;
+    if (p) call('water.splash', {x: p[0], z: p[2]});
+    refresh();
+  });
+  return {wake, drop};
+}
+
 export function waterPanel(ctx: PanelContext): CustomPanel {
   const f = field<WaterInfo>('water');
   return nodePanel<WaterInfo>(ctx, {
@@ -67,8 +84,12 @@ export function waterPanel(ctx: PanelContext): CustomPanel {
         f('width', {max: 60, show: (s) => s.info.bodies.some((b) => b.curved && s.ids.includes(b.id))})]],
     ],
     extra: riverPath,
-    always: ({rows}) => [section('모든 물', true, rows(
+    always: ({rows, call, refresh}) => {
+      const {wake, drop} = ripples(call, refresh);
+      return [section('모든 물', true, rows(
       wind('speed', {label: '바람 세기(m/s)', max: 40}), wind('direction', {label: '바람이 불어 가는 쪽(도)', min: 0}),
-      look('water'), look('water_fft'), look('water_caustics'), look('underwater')))],
+      look('water'), look('water_fft'), look('water_ripples'), look('water_caustics'), look('underwater')),
+      h('div', {class: 'pr-fx-actions'}, wake, drop))];
+    },
   });
 }

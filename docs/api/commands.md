@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 316개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 317개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2970,6 +2970,7 @@ MCP 도구 `render_settings`
 | `water` | boolean |  | 물 그리기 (바다·호수·강·폭포) |
 | `water_caustics` | boolean |  | 물빛 무늬 (바다 밑 면) |
 | `water_fft` | boolean |  | FFT 바다 파도 (끄면 파도 12개) |
+| `water_ripples` | boolean |  | 배·사람이 만드는 물결 |
 
 ## scene
 
@@ -4527,6 +4528,24 @@ MCP 도구 `water_river`
 | `length` | number | 가운데 선 길이 (m) |
 | `points` | integer | 점 수 |
 | `width` | number | 가로 |
+
+### `water.splash` — 물결 일으키기
+
+MCP 도구 `water_splash` · 기록 안 남김
+
+점 (x, z)(에디터 좌표, m)의 수면을 눌렀다 놓아 물결 고리를 일으킨다 (돌·물고기·총알이 물에 떨어진 자리). 노드가 지나며 저절로 물결을 남기려면 wake 컴포넌트를 붙인다. 씬에 남지 않는다. 물이 없으면 실패한다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `height` | number |  | 누르는 깊이 (m), 0.01~2, 기본 0.4, 단위 length |
+| `radius` | number |  | 반지름 (m), 0.05~20, 기본 0.6, 단위 length |
+| `x` | number | 예 | x (m) |
+| `z` | number | 예 | z (m) |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 그 자리의 물 노드 |
+| `position` | number[] | 물결이 인 자리 |
 
 ## weather
 

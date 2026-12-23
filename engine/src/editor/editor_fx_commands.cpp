@@ -8,6 +8,7 @@
 // 모두 프레임 일이라 씬에 남지 않고 되돌리기 기록에도 남지 않는다. 불 영역 값(fire 컴포넌트)은 scene.set으로 바꾼다.
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 
 #include "editor_impl.hpp"
@@ -15,6 +16,7 @@
 #include "prism/editor/fx.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/water.hpp"
 #include "prism/gfx/particles.hpp"
 
 namespace prism::editor {
@@ -192,6 +194,30 @@ void Editor::snow_tick(double dt) {
   }
 }
 
+void Editor::ripple_tick(double dt) {
+  const double t = env_.seconds;
+  fx.ripples.forget(t);
+  const std::vector<WakeNode> nodes = wake_nodes(scene());
+  if (nodes.empty()) {
+    fx.wakes.clear();
+    return;
+  }
+  ++fx.walk_tick;
+  const std::vector<WaterBody> waters = water_bodies(scene());
+  const gfx::WeatherState& w = env_.weather.current;
+  const uint32_t seed = environment_settings().seed;
+  const bool fft = ocean_fft();
+  for (const WakeNode& n : nodes) {
+    gfx::RippleWalker& walker = fx.wakes[n.id];
+    walker.seen = fx.walk_tick;
+    const gfx::RippleBody body = wake_body(scene(), n);
+    double level = std::numeric_limits<double>::quiet_NaN();
+    if (const auto hit = water_at(waters, body.center.x, body.center.z, t, w.wind_speed, w.wind_direction, seed, fft)) level = hit->height;
+    fx.ripples.move(walker, body, level, t, dt);
+  }
+  std::erase_if(fx.wakes, [&](const auto& kv) { return kv.second.seen != fx.walk_tick; });
+}
+
 void Editor::fx_surface_tick(double dt, const std::vector<FireArea>& areas) {
   const bool fire_on = std::any_of(fx.fires.begin(), fx.fires.end(),
                                    [](const auto& kv) { return kv.second.grid.count(gfx::FireGrid::kBurning) > 0; });
@@ -299,6 +325,7 @@ void Editor::fx_tick(double dt) {
   std::erase_if(fx.explosions, [t](const FxExplosion& e) { return t - e.start > kExplosionLife; });
   std::erase_if(fx.decals, [t](const FxDecal& d) { return d.lifetime > 0 && t - d.start > d.lifetime; });
   snow_tick(dt);
+  ripple_tick(dt);
   const std::vector<FireArea> areas = fire_areas(scene());
   std::erase_if(fx.fires, [&areas](const auto& kv) {
     return std::none_of(areas.begin(), areas.end(), [&](const FireArea& a) { return a.id == kv.first; });

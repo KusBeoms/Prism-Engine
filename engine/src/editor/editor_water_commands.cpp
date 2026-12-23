@@ -44,7 +44,7 @@ void Editor::Impl::register_water_commands() {
             "count":{"type":"integer"},"ocean":{"type":"boolean","description":"바다가 있다"},
             "wind":{"type":"object","properties":{"speed":{"type":"number"},"direction":{"type":"number"}}},
             "drawn":{"type":"object","description":"지난 프레임에 3D 뷰가 그린 값","properties":{
-              "bodies":{"type":"integer"},"vertices":{"type":"integer"},"underwater":{"type":"boolean"},
+              "bodies":{"type":"integer"},"vertices":{"type":"integer"},"underwater":{"type":"boolean"},"ripples":{"type":"boolean","title":"물결","description":"배·사람이 만든 물결을 풀고 있다"},
               "river_lods":{"type":"array","items":{"type":"integer"},"title":"강 LOD","description":"LOD 단계(0 가까이 .. 3 멀리)마다 그린 곡선 강 토막 수"}}},
             "bodies":{"type":"array","items":{"type":"object","properties":{
               "id":{"type":"integer"},"name":{"type":"string"},"kind":{"type":"string"},"preset":{"type":"string"},
@@ -92,6 +92,7 @@ void Editor::Impl::register_water_commands() {
         d.set("vertices", double(v.water_vertices));
         d.set("river_lods", Json::numbers(v.water_lods.begin(), v.water_lods.end()));
         d.set("underwater", v.underwater);
+        d.set("ripples", v.water_ripples);
         r.set("drawn", std::move(d));
         return ok(std::move(r));
       }, "prism.water");
@@ -227,6 +228,28 @@ void Editor::Impl::register_water_commands() {
         r.set("width", width);
         r.set("length", strip ? strip->length : 0.0);
         r.set("points", double(pts.size()));
+        return ok(std::move(r));
+      }, "prism.water");
+
+  def("water.splash",
+      "점 (x, z)(에디터 좌표, m)의 수면을 눌렀다 놓아 물결 고리를 일으킨다 (돌·물고기·총알이 물에 떨어진 자리). "
+      "노드가 지나며 저절로 물결을 남기려면 wake 컴포넌트를 붙인다. 씬에 남지 않는다. 물이 없으면 실패한다",
+      R"J({"type":"object","title":"물결 일으키기","x-group":"water","x-history":false,"additionalProperties":false,
+          "required":["x","z"],"properties":{"x":{"type":"number","title":"x (m)"},"z":{"type":"number","title":"z (m)"},
+          "radius":{"type":"number","minimum":0.05,"maximum":20,"default":0.6,"title":"반지름 (m)","x-unit":"length"},
+          "height":{"type":"number","minimum":0.01,"maximum":2,"default":0.4,"title":"누르는 깊이 (m)","x-unit":"length"}},
+          "x-result":{"type":"object","properties":{"id":{"type":"integer","description":"그 자리의 물 노드"},
+            "position":{"type":"array","items":{"type":"number"},"description":"물결이 인 자리"}}}})J",
+      [&E](const Json& a) {
+        const gfx::WeatherState& w = E.environment().weather.current;
+        const double x = a.num("x", 0), z = a.num("z", 0), t = E.environment().seconds;
+        const auto hit = water_at(water_bodies(E.scene()), x, z, t, w.wind_speed, w.wind_direction, E.environment_settings().seed, E.ocean_fft());
+        if (!hit) return err("그 자리에 물이 없음");
+        E.fx.ripples.splash({x, hit->height, z}, a.num("radius", 0.6), a.num("height", 0.4), t);
+        const double p[3] = {x, hit->height, z};
+        Json r = Json::object();
+        r.set("id", double(hit->id));
+        r.set("position", Json::numbers(p, p + 3));
         return ok(std::move(r));
       }, "prism.water");
 
