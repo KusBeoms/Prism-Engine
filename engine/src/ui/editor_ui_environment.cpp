@@ -211,6 +211,12 @@ void EditorUi::draw_environment() {
         a.set("size", 2);
         run("fx.decal", a);
       }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("3D 커서 눈에 발자국"))) {
+        Json a = Json::object();
+        a.set("position", cur["position"]);
+        run("snow.track", a);
+      }
       for (const Json& f : items(info["fires"])) {
         const std::string id = std::to_string(int(f.num("id", 0)));
         ImGui::PushID(id.c_str());

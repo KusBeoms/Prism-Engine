@@ -5953,7 +5953,7 @@
       "tool": "fire_ignite"
     },
     {
-      "description": "폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역·타는 메시와 거기 남은 검댕만 처음으로 돌린다",
+      "description": "폭발과 자국(눈 위 자국까지)을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역·타는 메시와 거기 남은 검댕만 처음으로 돌린다",
       "group": "fx",
       "history": false,
       "human_only": false,
@@ -6304,6 +6304,10 @@
               },
               "title": "타는 메시",
               "type": "array"
+            },
+            "snow_tracks": {
+              "title": "눈 위 자국 수",
+              "type": "integer"
             }
           },
           "required": [
@@ -13194,6 +13198,13 @@
                   "title": "눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)",
                   "type": "number"
                 },
+                "snow_depth": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "title": "눈 깊이 (덮임 1일 때, m)",
+                  "type": "number",
+                  "x-unit": "length"
+                },
                 "ssr": {
                   "title": "화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)",
                   "type": "boolean"
@@ -14172,6 +14183,13 @@
                   "minimum": 0,
                   "title": "눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)",
                   "type": "number"
+                },
+                "snow_depth": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "title": "눈 깊이 (덮임 1일 때, m)",
+                  "type": "number",
+                  "x-unit": "length"
                 },
                 "ssr": {
                   "title": "화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)",
@@ -15171,6 +15189,13 @@
             "minimum": 0,
             "title": "눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)",
             "type": "number"
+          },
+          "snow_depth": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "눈 깊이 (덮임 1일 때, m)",
+            "type": "number",
+            "x-unit": "length"
           },
           "ssr": {
             "title": "화면 반사 (매끈한 면에 화면에 보이는 것이 비친다)",
@@ -17657,6 +17682,93 @@
       },
       "title": "셰이더 쓰기",
       "tool": "shader_write"
+    },
+    {
+      "description": "눈 위에 자국 하나를 찍는다 (눈이 쌓였을 때만 보이고 남는다). direction은 나아가는 쪽, kind는 feet 발자국, wheels 바퀴 한 토막, body 끌린 자국. 저절로 남기려면 노드에 tracks 컴포넌트를 붙인다. 씬에 남지 않는다",
+      "group": "fx",
+      "history": false,
+      "human_only": false,
+      "name": "snow.track",
+      "plugin": "prism.fx",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "default": [
+              0,
+              0,
+              1
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "나아가는 쪽",
+            "type": "array"
+          },
+          "kind": {
+            "default": "feet",
+            "enum": [
+              "feet",
+              "wheels",
+              "body"
+            ],
+            "title": "자국 종류 (발, 바퀴, 끌린 몸)",
+            "type": "string"
+          },
+          "length": {
+            "default": 0.3,
+            "maximum": 20,
+            "minimum": 0.05,
+            "title": "길이 (m)",
+            "type": "number"
+          },
+          "position": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리",
+            "type": "array"
+          },
+          "press": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "title": "눌린 정도",
+            "type": "number"
+          },
+          "width": {
+            "default": 0.11,
+            "maximum": 20,
+            "minimum": 0.02,
+            "title": "폭 (m)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "눈에 자국 찍기",
+        "type": "object",
+        "x-group": "fx",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "count": {
+              "description": "지금 자국 수",
+              "title": "자국 수",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "눈에 자국 찍기",
+      "tool": "snow_track"
     },
     {
       "description": "노드 메시 겉면에 소켓을 둔다. point(월드, 없으면 3D 커서)에 가장 가까운 겉면 점이나 vertex(정점 번호)에. 같은 이름이 있으면 바꾼다. 뼈대 메시면 지금 포즈에서 찾고, 그 뒤로 포즈를 따라간다",

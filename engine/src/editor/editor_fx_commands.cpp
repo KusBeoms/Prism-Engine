@@ -163,6 +163,35 @@ FxDecal soot_at(DVec3 p, DVec3 n, double size, double t, int angle) {
 
 }  // namespace
 
+void Editor::snow_tick(double dt) {
+  if (!fx.snow.tracks().empty() || !fx.walkers.empty() || scene().nodes().size()) {
+    const gfx::RenderSettings look = look_settings();
+    const double cover = look.snow_cover;
+    if (cover <= 0.05) {  // 눈이 녹으면 자국도 없다
+      fx.snow.clear();
+      fx.walkers.clear();
+      return;
+    }
+    // 새 눈이 자국을 메운다 (진눈깨비는 반)
+    if (look.precip_kind >= 1) fx.snow.fill(look.rain * (look.precip_kind == 1 ? 0.5 : 1.0), dt);
+    ++fx.walk_tick;
+    for (const Tracker& t : trackers(scene())) {
+      const xf::Box b = node_world_bounds(scene(), t.id);
+      if (b.empty()) continue;
+      DVec3 foot{(b.lo.x + b.hi.x) / 2, b.lo.y, (b.lo.z + b.hi.z) / 2};
+      const double g = ground_height ? ground_height(foot.x, foot.z, foot.y + 0.5) : 0;
+      gfx::TrackWalker& w = fx.walkers[t.id];
+      w.seen = fx.walk_tick;
+      if (!std::isnan(g) && foot.y - g > 0.35 + look.snow_depth) {  // 떠 있으면 자국이 끊긴다
+        w.on = false;
+        continue;
+      }
+      fx.snow.walk(w, t.params, foot);
+    }
+    std::erase_if(fx.walkers, [&](const auto& kv) { return kv.second.seen != fx.walk_tick; });
+  }
+}
+
 void Editor::fx_surface_tick(double dt, const std::vector<FireArea>& areas) {
   const bool fire_on = std::any_of(fx.fires.begin(), fx.fires.end(),
                                    [](const auto& kv) { return kv.second.grid.count(gfx::FireGrid::kBurning) > 0; });
@@ -269,6 +298,7 @@ void Editor::fx_tick(double dt) {
   const double t = env_.seconds;
   std::erase_if(fx.explosions, [t](const FxExplosion& e) { return t - e.start > kExplosionLife; });
   std::erase_if(fx.decals, [t](const FxDecal& d) { return d.lifetime > 0 && t - d.start > d.lifetime; });
+  snow_tick(dt);
   const std::vector<FireArea> areas = fire_areas(scene());
   std::erase_if(fx.fires, [&areas](const auto& kv) {
     return std::none_of(areas.begin(), areas.end(), [&](const FireArea& a) { return a.id == kv.first; });
@@ -378,8 +408,38 @@ void Editor::Impl::register_fx_commands() {
         return ok(std::move(r));
       }, "prism.fx");
 
+  def("snow.track",
+      "눈 위에 자국 하나를 찍는다 (눈이 쌓였을 때만 보이고 남는다). direction은 나아가는 쪽, kind는 feet 발자국, wheels 바퀴 한 토막, body 끌린 자국. "
+      "저절로 남기려면 노드에 tracks 컴포넌트를 붙인다. 씬에 남지 않는다",
+      R"J({"type":"object","title":"눈에 자국 찍기","x-group":"fx","x-history":false,"additionalProperties":false,"required":["position"],
+          "properties":{"position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"자리"},
+            "direction":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,1],"title":"나아가는 쪽"},
+            "kind":{"type":"string","enum":["feet","wheels","body"],"default":"feet","title":"자국 종류 (발, 바퀴, 끌린 몸)"},
+            "length":{"type":"number","minimum":0.05,"maximum":20,"default":0.3,"title":"길이 (m)"},
+            "width":{"type":"number","minimum":0.02,"maximum":20,"default":0.11,"title":"폭 (m)"},
+            "press":{"type":"number","minimum":0,"maximum":1,"default":1,"title":"눌린 정도"}},
+          "x-result":{"type":"object","properties":{"count":{"type":"integer","title":"자국 수","description":"지금 자국 수"}}}})J",
+      [&E](const Json& a) {
+        const DVec3 d = vec_of(a["direction"], {0, 0, 1});
+        const double l = std::hypot(d.x, d.z);
+        if (l < 1e-6) return err("direction이 수평으로 0");
+        gfx::SnowTrack t;
+        t.at = vec_of(a["position"], {});
+        t.dir_x = float(d.x / l);
+        t.dir_z = float(d.z / l);
+        t.half_length = float(std::clamp(a.num("length", 0.3), 0.05, 20.0) / 2);
+        t.half_width = float(std::clamp(a.num("width", 0.11), 0.02, 20.0) / 2);
+        t.press = float(std::clamp(a.num("press", 1), 0.0, 1.0));
+        for (size_t i = 0; i < gfx::kTrackKindNames.size(); ++i)
+          if (gfx::kTrackKindNames[i] == a.str("kind", "feet")) t.kind = gfx::TrackKind(int(i));
+        E.fx.snow.add(t);
+        Json r = Json::object();
+        r.set("count", double(E.fx.snow.tracks().size()));
+        return ok(std::move(r));
+      }, "prism.fx");
+
   def("fx.clear",
-      "폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역·타는 메시와 거기 남은 검댕만 처음으로 돌린다",
+      "폭발과 자국(눈 위 자국까지)을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역·타는 메시와 거기 남은 검댕만 처음으로 돌린다",
       R"J({"type":"object","title":"불·폭발·자국 지우기","x-group":"fx","x-history":false,"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [&E](const Json& a) {
@@ -410,6 +470,7 @@ void Editor::Impl::register_fx_commands() {
         E.fx.decals.clear();
         E.fx.fires.clear();
         E.fx.surfaces.clear();
+        E.fx.snow.clear();
         return ok();
       }, "prism.fx");
 
@@ -423,6 +484,7 @@ void Editor::Impl::register_fx_commands() {
             "fires":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"},
               "position":{"type":"array","items":{"type":"number"}},"cells":{"type":"integer"},"burning":{"type":"integer"},"burnt":{"type":"integer"},
               "grid":{"type":"array","items":{"type":"integer"}}}}},
+            "snow_tracks":{"type":"integer","title":"눈 위 자국 수"},
             "flammables":{"type":"array","title":"타는 메시","description":"flammable 컴포넌트가 있는 메시","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"},
               "position":{"type":"array","items":{"type":"number"}},"points":{"type":"integer","title":"불 자리 수","description":"불이 붙기 전에는 0"},"burning":{"type":"integer"},"burnt":{"type":"integer"}}}},
             "buildings":{"type":"object","title":"타는 건물","properties":{"count":{"type":"integer"},"burning":{"type":"integer"},"burnt":{"type":"integer"}}}}}})J",
@@ -466,6 +528,7 @@ void Editor::Impl::register_fx_commands() {
         r.set("explosions", std::move(ex));
         r.set("decals", std::move(dec));
         r.set("fires", std::move(fires));
+        r.set("snow_tracks", double(E.fx.snow.tracks().size()));
         auto counts = [](Json& j, double burning, double burnt) {
           j.set("burning", burning);
           j.set("burnt", burnt);

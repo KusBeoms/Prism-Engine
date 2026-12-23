@@ -40,6 +40,7 @@ add_library(prism_gfx STATIC
   src/gfx/environment.cpp
   src/gfx/stars.cpp
   src/gfx/particles.cpp
+  src/gfx/snow_tracks.cpp
   src/gfx/water.cpp
   src/gfx/fire.cpp)
 target_include_directories(prism_gfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -186,6 +187,7 @@ prism_add_shaders(prism_shaders SHADERS
   compute_check=shaders/compute_check.wgsl
   particles=shaders/particles.wgsl
   smoke_shadow=shaders/smoke_shadow.wgsl
+  snow_tracks=shaders/snow_tracks.wgsl
   clouds=shaders/clouds.wgsl
   clouds_noise=shaders/clouds_noise.wgsl
   precip=shaders/precip.wgsl

@@ -44,7 +44,7 @@ const Names& names() {
       {"now", "지금"}, {"sun", "해"}, {"moon", "달"}, {"elevation", "고도(도)"}, {"azimuth", "방위각(도)"}, {"phase", "위상"},
       {"illumination", "밝은 비율"}, {"night", "밤"}, {"time.get:running", "시간 흐름"}, {"time.set:running", "시간 흐름"},
       {"cloud_cover", "구름 양"}, {"cloud_type", "구름 종류"}, {"precipitation", "비·눈 세기"}, {"precip_kind", "강수 종류"},
-      {"wetness", "젖음"}, {"puddles", "웅덩이"}, {"snow_cover", "눈 덮임"}, {"temperature", "기온(℃)"}, {"humidity", "습도"}, {"fog", "안개"},
+      {"wetness", "젖음"}, {"puddles", "웅덩이"}, {"snow_cover", "눈 덮임"}, {"snow_depth", "눈 깊이(m)"}, {"temperature", "기온(℃)"}, {"humidity", "습도"}, {"fog", "안개"},
       {"wind_direction", "바람 방향(도)"}, {"wind_speed", "바람 빠르기(m/s)"}, {"gust", "돌풍"}, {"lightning_rate", "1분 번개 수"},
       {"dust", "먼지"}, {"current", "지금 값"}, {"at_view", "카메라 자리의 값"}, {"changing", "바뀌는 중"}, {"progress", "진행"},
       {"seconds_left", "남은 시간(초)"}, {"accumulation", "쌓이고 마르는 빠르기"}, {"zones", "날씨 구역"}, {"weight_at_view", "카메라 자리에서 먹는 정도"},

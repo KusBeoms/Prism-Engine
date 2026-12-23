@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 315개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 316개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1500,7 +1500,7 @@ MCP 도구 `fire_ignite` · 기록 안 남김
 
 MCP 도구 `fx_clear` · 기록 안 남김
 
-폭발과 자국을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역·타는 메시와 거기 남은 검댕만 처음으로 돌린다
+폭발과 자국(눈 위 자국까지)을 모두 지우고 불 영역을 처음(타지 않은 상태)으로 돌린다. ids를 주면 그 불 영역·타는 메시와 거기 남은 검댕만 처음으로 돌린다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -1559,6 +1559,26 @@ MCP 도구 `fx_info` · 읽기만
 | `explosions` | object[] | 폭발 |
 | `fires` | object[] | 불 영역 |
 | `flammables` | object[] | flammable 컴포넌트가 있는 메시 |
+| `snow_tracks` | integer | 눈 위 자국 수 |
+
+### `snow.track` — 눈에 자국 찍기
+
+MCP 도구 `snow_track` · 기록 안 남김
+
+눈 위에 자국 하나를 찍는다 (눈이 쌓였을 때만 보이고 남는다). direction은 나아가는 쪽, kind는 feet 발자국, wheels 바퀴 한 토막, body 끌린 자국. 저절로 남기려면 노드에 tracks 컴포넌트를 붙인다. 씬에 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `direction` | number[] |  | 나아가는 쪽, 3개, 기본 [0,0,1] |
+| `kind` | `"feet"` \\| `"wheels"` \\| `"body"` |  | 자국 종류 (발, 바퀴, 끌린 몸), 기본 "feet" |
+| `length` | number |  | 길이 (m), 0.05~20, 기본 0.3 |
+| `position` | number[] | 예 | 자리, 3개 |
+| `press` | number |  | 눌린 정도, 0~1, 기본 1 |
+| `width` | number |  | 폭 (m), 0.02~20, 기본 0.11 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `count` | integer | 지금 자국 수 |
 
 ## help
 
@@ -2926,6 +2946,7 @@ MCP 도구 `render_settings`
 | `sky_mode` | `"simple"` \\| `"physical"` \\| `"image"` |  | 하늘 (간단, 물리 대기 산란, HDR 그림) |
 | `smoke_shadows` | boolean |  | 연기 그림자 |
 | `snow_cover` | number |  | 눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값), 0~1 |
+| `snow_depth` | number |  | 눈 깊이 (덮임 1일 때, m), 0~1, 단위 length |
 | `ssr` | boolean |  | 화면 반사 (매끈한 면에 화면에 보이는 것이 비친다) |
 | `ssr_roughness` | number |  | 화면 반사를 하는 거칠기 한계, 0~1 |
 | `ssr_steps` | integer |  | 화면 반사 걸음 수 (품질 단계 최대까지), 8~64 |
