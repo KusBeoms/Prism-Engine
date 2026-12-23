@@ -335,6 +335,42 @@ TEST_CASE("DAE: polylist, translate·rotate·scale, instance_node, 단위·Z 위
   CHECK(has_warning(r, "애니메이션") || has_warning(r, "animation"));
 }
 
+TEST_CASE("DAE: 그림 경로의 %20 풀기, 위 폴더 textures/와 jpg·jpeg") {
+  const fs::path dir = temp_dir("dae_tex");
+  fs::create_directories(dir / "source" / "My Model1.2");
+  fs::create_directories(dir / "textures");
+  spit(dir / "source" / "My Model1.2" / "a b.png", "x");
+  spit(dir / "textures" / "wood.jpeg", "x");
+  auto dae = [](const std::string& image) {
+    return R"(<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+ <library_images><image id="img"><init_from>)" + image + R"(</init_from></image></library_images>
+ <library_effects><effect id="fx"><profile_COMMON><technique sid="c"><lambert>
+  <diffuse><texture texture="img" texcoord="UV"/></diffuse></lambert></technique></profile_COMMON></effect></library_effects>
+ <library_materials><material id="mat" name="m"><instance_effect url="#fx"/></material></library_materials>
+ <library_geometries><geometry id="g"><mesh>
+  <source id="p"><float_array id="pa" count="9">0 0 0 1 0 0 0 1 0</float_array>
+   <technique_common><accessor source="#pa" count="3" stride="3"/></technique_common></source>
+  <vertices id="v"><input semantic="POSITION" source="#p"/></vertices>
+  <triangles material="s" count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles>
+ </mesh></geometry></library_geometries>
+ <library_visual_scenes><visual_scene id="s1"><node><instance_geometry url="#g"><bind_material><technique_common>
+  <instance_material symbol="s" target="#mat"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+ <scene><instance_visual_scene url="#s1"/></scene>
+</COLLADA>)";
+  };
+  const std::pair<const char*, const char*> cases[] = {
+      {"My%20Model1.2/a%20b.png", "My Model1.2/a b.png"}, {"C:/x/wood.jpg", "../textures/wood.jpeg"}, {"none%2.png", ""}};
+  for (auto [written, want] : cases) {
+    spit(dir / "source" / "m.dae", dae(written));
+    ImportResult r;
+    CHECK(import(dir / "source" / "m.dae", &r));
+    CHECK(r.report.missing_textures.size() == (*want ? 0u : 1u));
+    CHECK(!r.meshes.empty() && !r.meshes[0].data.materials.empty());
+    if (!r.meshes.empty() && !r.meshes[0].data.materials.empty())
+      CHECK(r.meshes[0].data.materials[0].texture == (*want ? want : written));
+  }
+}
+
 TEST_CASE("USDA: xformOp 순서, orient·pivot·transform, leftHanded, 바인딩, 시간 표본, 부분 집합") {
   const fs::path dir = temp_dir("usda");
   spit(dir / "a.usda", R"(#usda 1.0

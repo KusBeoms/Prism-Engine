@@ -164,6 +164,40 @@ MeshData PolyBuilder::build(std::vector<MeshMaterial> materials) const {
   return m;
 }
 
+// %20 같은 것을 푼다. 16진수 두 자리가 아니면 그대로 둔다
+std::string unescape_uri(std::string_view uri) {
+  auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+  std::string out;
+  out.reserve(uri.size());
+  for (size_t i = 0; i < uri.size(); ++i) {
+    const int hi = uri[i] == '%' && i + 2 < uri.size() ? hex(uri[i + 1]) : -1;
+    const int lo = hi >= 0 ? hex(uri[i + 2]) : -1;
+    if (lo >= 0) {
+      out.push_back(char(hi * 16 + lo));
+      i += 2;
+    } else {
+      out.push_back(uri[i]);
+    }
+  }
+  return out;
+}
+
+std::string find_texture(const std::string& base_dir, const std::string& written) {
+  std::error_code ec;
+  const fs::path base(base_dir);
+  const std::string plain = unescape_uri(written);
+  for (const std::string& p : {written, plain})
+    if (fs::is_regular_file(base / p, ec)) return p;  // 절대 경로면 base는 무시된다
+  const fs::path name = fs::path(plain).filename();
+  std::vector<fs::path> names{name};
+  const std::string ext = lower(name.extension().string());
+  if (ext == ".jpg" || ext == ".jpeg") names.push_back(fs::path(name).replace_extension(ext == ".jpg" ? ".jpeg" : ".jpg"));
+  for (const char* dir : {"", "textures", "../textures"})
+    for (const fs::path& n : names)
+      if (fs::is_regular_file(base / dir / n, ec)) return (fs::path(dir) / n).generic_string();
+  return {};
+}
+
 }  // namespace mio
 
 namespace {
@@ -678,30 +712,12 @@ bool load_uri(const std::string& uri, const std::string& base_dir, std::string* 
     if (comma == std::string::npos) return false;
     return base64_decode(std::string_view(uri).substr(comma + 1), out);
   }
-  // %20 같은 것을 푼다
-  std::string path;
-  for (size_t i = 0; i < uri.size(); ++i) {
-    if (uri[i] == '%' && i + 2 < uri.size()) {
-      path.push_back(char(std::strtol(uri.substr(i + 1, 2).c_str(), nullptr, 16)));
-      i += 2;
-    } else {
-      path.push_back(uri[i]);
-    }
-  }
-  return read_file(fs::path(base_dir) / path, out);
+  return read_file(fs::path(base_dir) / mio::unescape_uri(uri), out);
 }
 
 // glTF 그림 uri(%xx 풀기) → 절대 경로
 std::string gltf_image_path(const std::string& uri, const std::string& base_dir) {
-  std::string path;
-  for (size_t i = 0; i < uri.size(); ++i) {
-    if (uri[i] == '%' && i + 2 < uri.size()) {
-      path.push_back(char(std::strtol(uri.substr(i + 1, 2).c_str(), nullptr, 16)));
-      i += 2;
-    } else {
-      path.push_back(uri[i]);
-    }
-  }
+  const std::string path = mio::unescape_uri(uri);
   std::error_code ec;
   const fs::path abs = fs::absolute(fs::path(base_dir) / path, ec);
   return (ec ? fs::path(base_dir) / path : abs).lexically_normal().string();
@@ -785,7 +801,7 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
     for (const Json& im : g.doc["images"].arr()) {
       const std::string uri = im.str("uri");
       image_names.push_back(uri.empty() ? im.str("name", "(내장 그림)") : (uri.rfind("data:", 0) == 0 ? "(내장 그림)" : uri));
-      if (!uri.empty() && uri.rfind("data:", 0) != 0 && !fs::exists(fs::path(base_dir) / uri))
+      if (!uri.empty() && uri.rfind("data:", 0) != 0 && !fs::exists(gltf_image_path(uri, base_dir)))
         out->report.missing_textures.push_back(uri);
     }
   // 그림 참조: 밖 파일은 절대 경로, 안에 든 것(data URI·bufferView)은 out->images로 꺼내 "embedded:N"

@@ -600,12 +600,7 @@ bool read_fbx(std::string_view bytes, const std::string& base_dir, const std::st
         if (const FNode* f = t->child("FileName")) file = f->str(0);
       std::replace(file.begin(), file.end(), '\\', '/');
       if (!file.empty()) {
-        std::error_code ec;
-        const fs::path fp(file);
-        std::string found;
-        if (fp.is_absolute() && fs::exists(fp, ec)) found = file;
-        else if (fs::exists(fs::path(base_dir) / fp, ec)) found = file;
-        else if (fs::exists(fs::path(base_dir) / fp.filename(), ec)) found = fp.filename().string();
+        const std::string found = find_texture(base_dir, file);
         if (found.empty()) out->report.missing_textures.push_back(file);
         mm.texture = found.empty() ? file : found;
       }

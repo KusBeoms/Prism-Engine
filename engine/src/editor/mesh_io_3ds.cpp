@@ -143,6 +143,11 @@ bool read_3ds(std::string_view bytes, const std::string& base_dir, const std::st
             });
           }
         });
+        if (!m.texture.empty()) {
+          const std::string found = find_texture(base_dir, m.texture);
+          if (found.empty()) out->report.missing_textures.push_back(m.texture);
+          else m.texture = found;
+        }
         mats[m.name] = m;
       } else if (eid == kObject) {
         Obj3ds ob;
@@ -225,11 +230,6 @@ bool read_3ds(std::string_view bytes, const std::string& base_dir, const std::st
     out->nodes.push_back({a.name, -1, {}, int(out->meshes.size())});
     out->meshes.push_back(std::move(a));
   }
-  for (auto& [n, m] : mats)
-    if (!m.texture.empty()) {
-      std::error_code ec;
-      if (!fs::exists(fs::path(base_dir) / m.texture, ec)) out->report.missing_textures.push_back(m.texture);
-    }
   if (std::abs(master - 1.0) > 1e-9) {
     char buf[96];
     std::snprintf(buf, sizeof buf, "3DS 기준 크기(master scale) %.6g는 쓰지 않음", master);
