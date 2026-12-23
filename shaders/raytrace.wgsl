@@ -597,7 +597,9 @@ fn pt_half(v: vec4<f32>, ip: vec2<i32>) -> vec4<f32> {
   var rng: Rng;
   rng.s = pcg(u32(ip.x) + pcg(u32(ip.y) + pcg(u32(u.params.z) ^ 0x5bd1e995u)));
   let r = vec4<f32>(rnd(&rng), rnd(&rng), rnd(&rng), rnd(&rng));
-  let ulp = exp2(floor(log2(max(v, vec4<f32>(6.2e-5)))) - 10.0);
+  // 한 칸 크기는 지수 비트에서 바로 얻는다. exp2·log2는 GPU에 따라 정확한 2의 거듭제곱이 아니어서,
+  // 조금 작게 나오면 16비트로 저장할 때 매번 한 칸씩 깎인다
+  let ulp = bitcast<vec4<f32>>((bitcast<vec4<u32>>(max(v, vec4<f32>(6.2e-5))) & vec4<u32>(0x7f800000u)) - vec4<u32>(10u << 23u));
   return floor(v / ulp + r) * ulp;
 }
 
