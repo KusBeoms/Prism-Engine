@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Prism Engine 여는 법</title>
+<!-- DMG 안의 "여는 법". DMG 창에는 단추를 넣을 수 없어 이 화면에 복사 단추를 둔다. 네트워크를 쓰지 않는다 -->
+<style>
+  :root{color-scheme:light dark;--bg:#f4f6fa;--fg:#1d2433;--sub:#4a5468;--card:#fff;--line:#d5dbe6;--accent:#2b5fd9}
+  @media (prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#eceff5;--sub:#a9b2c3;--card:#20242c;--line:#343a46;--accent:#3f74ee}}
+  body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 -apple-system,"Apple SD Gothic Neo",sans-serif}
+  main{max-width:620px;margin:0 auto;padding:56px 24px}
+  h1{font-size:28px;margin:0 0 24px}
+  ol{padding-left:26px} li{margin:0 0 22px}
+  .cmd{display:flex;gap:10px;margin-top:10px}
+  code{flex:1;min-width:0;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;background:var(--card);border:1px solid var(--line);
+    border-radius:10px;padding:12px 14px;font:14px/1.5 ui-monospace,Menlo,monospace}
+  button{border:0;border-radius:10px;padding:0 24px;background:var(--accent);color:#fff;font:600 16px -apple-system,sans-serif;cursor:pointer;white-space:nowrap}
+  button:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+  small{display:block;color:var(--sub);font-size:14px} kbd{font:inherit;font-weight:600}
+</style>
+<main>
+  <h1>Prism Engine 여는 법</h1>
+  <ol>
+    <li>앱을 <b>Applications</b> 폴더로 끌어다 놓습니다.</li>
+    <li>아래 명령을 복사합니다.
+      <div class="cmd"><code id="cmd">xattr -dr com.apple.quarantine "/Applications/Prism Engine.app" &amp;&amp; open "/Applications/Prism Engine.app"</code>
+      <button id="copy" type="button" aria-live="polite">복사</button></div></li>
+    <li><b>터미널</b>을 열고 붙여 넣은 뒤 Return을 누릅니다. 앱이 바로 열립니다.
+      <small>터미널 찾기: <kbd>⌘ Space</kbd> → ‘터미널’ 입력 → Return. 붙여 넣기: <kbd>⌘ V</kbd></small></li>
+  </ol>
+  <small>처음 한 번만 하면 됩니다. 이 앱에는 애플 개발자 서명이 없어 macOS가 막습니다. 이 명령은 Prism Engine에만 붙은 ‘인터넷에서 받음’ 표시를 지우며, 다른 앱의 보안 설정은 바꾸지 않습니다.</small>
+</main>
+<script>
+  const button = document.getElementById('copy'), cmd = document.getElementById('cmd');
+  button.onclick = async () => {
+    const range = document.createRange();
+    range.selectNodeContents(cmd);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    let ok = document.execCommand('copy');
+    if (!ok) ok = await navigator.clipboard.writeText(cmd.textContent).then(() => true, () => false);
+    button.textContent = ok ? '복사됨' : '⌘C를 누르세요';
+    setTimeout(() => {button.textContent = '복사';}, 2500);
+  };
+</script>
+</html>

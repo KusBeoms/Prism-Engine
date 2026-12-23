@@ -1,9 +1,11 @@
-// 앱 포장: dist/(node build.mjs)와 웹 빌드의 WASM 엔진을 Electron 앱 하나로 묶어 zip으로 낸다. 릴리즈 워크플로가 운영체제마다 부른다.
+// 앱 포장: dist/(node build.mjs)와 웹 빌드의 WASM 엔진을 Electron 앱 하나로 묶고, 운영체제에 맞는 설치 파일로 낸다. 릴리즈 워크플로가 운영체제마다 부른다.
 //   node package.mjs [arch…]   지금 운영체제용. arch는 x64, arm64 (비우면 이 컴퓨터). 엔진 폴더는 PRISM_ENGINE_DIR
-// 결과: release/PrismEngine_v<버전>_<mac|win|linux>-<arch>.zip
+// 결과: release/PrismEngine_v<버전>_<mac|win|linux>-<arch>.<확장자>
+//   맥 dmg(Applications로 끌어 놓기, 복사 단추가 있는 '여는 법'), 윈도우 exe(NSIS), 리눅스 deb·AppImage
 import {packager} from '@electron/packager';
+import {Arch, build, Platform} from 'electron-builder';
 import {execFileSync} from 'node:child_process';
-import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import * as path from 'node:path';
 
 const {version} = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -25,7 +27,8 @@ cpSync('dist/app', path.join(stage, 'app/dist/app'), noMaps);
 cpSync('dist/main', path.join(stage, 'app/dist/main'), noMaps);
 writeFileSync(path.join(stage, 'app/package.json'),
   JSON.stringify({name: 'prism-engine', productName: 'Prism Engine', version, main: 'dist/main/main.cjs', license: 'MIT',
-    author: 'Prism Engine'}));  // author: 윈도우 실행 파일 정보에 꼭 있어야 한다
+    author: 'Prism Engine', description: 'Prism 엔진 에디터',  // author: 윈도우 실행 파일 정보에 꼭 있어야 한다
+    homepage: 'https://github.com/KusBeoms/Prism-Engine'}));
 for (const f of readdirSync(engineDir))
   if (/^prism_viewer\.(js|wasm|data)$/.test(f)) cpSync(path.join(engineDir, f), path.join(stage, 'engine', f));
 
@@ -42,6 +45,28 @@ for (const dir of packages) {
     `${p.name} ${p.version}\n라이선스: ${p.license}\n${who}\n${p.homepage ?? ''}\n\n${file ? readFileSync(path.join(dir, file), 'utf8') : ''}`);
 }
 
+// 설치 파일 모양. 앱은 위에서 이미 묶었으므로 electron-builder는 설치 파일만 만든다
+const project = path.join(stage, 'installer');  // electron-builder는 이 폴더 밖의 파일을 받지 않는다
+const mac = path.join(project, 'mac');
+cpSync('installer/mac', mac, {recursive: true});
+cpSync(path.join(stage, 'app/package.json'), path.join(project, 'package.json'));
+const targets = {darwin: ['dmg'], win32: ['nsis'], linux: ['deb', 'AppImage']}[process.platform];
+const installer = {
+  appId: 'io.github.kusbeoms.prism-engine', productName: 'Prism Engine',
+  dmg: {
+    title: `Prism Engine ${version}`, background: path.join(mac, 'background.png'), window: {width: 660, height: 512},  // 배경 480 + 제목 막대 32
+    iconSize: 96, iconTextSize: 13, sign: false, writeUpdateInfo: false,
+    contents: [  // 자리는 background.html과 맞춘다. 이름은 디스크와 같은 자모 분리형이어야 자리가 먹는다
+      {x: 170, y: 130, type: 'file'},
+      {x: 490, y: 130, type: 'link', path: '/Applications'},
+      {x: 330, y: 342, type: 'file', name: '여는 법.html'.normalize('NFD'), path: path.join(mac, 'open-help.html')},
+    ],
+  },
+  // 관리자 권한 없이 내 계정에 깔고, 폴더를 고를 수 있다. 시작 메뉴·바탕화면 바로 가기와 제거 프로그램이 생긴다
+  nsis: {oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, differentialPackage: false},
+  linux: {executableName: 'prism-engine', category: 'Development', maintainer: 'Prism Engine <kusbeoms@users.noreply.github.com>'},
+};
+
 const os = {darwin: 'mac', win32: 'win', linux: 'linux'}[process.platform];
 for (const arch of process.argv.length > 2 ? process.argv.slice(2) : [process.arch]) {
   const [dir] = await packager({
@@ -50,17 +75,22 @@ for (const arch of process.argv.length > 2 ? process.argv.slice(2) : [process.ar
     appBundleId: 'io.github.kusbeoms.prism-engine', appVersion: version, asar: true,
     extraResource: [path.join(stage, 'engine'), path.join(stage, 'licenses')],
   });
-  const zip = path.resolve(`release/PrismEngine_v${version}_${os}-${arch}.zip`);
+  const file = `PrismEngine_v${version}_${os}-${arch}.\${ext}`;
   if (process.platform === 'darwin') {
     // 개발자 인증서가 없어 임시 서명만 한다. 서명이 아예 없으면 애플 실리콘에서 켜지지 않는다
     run('codesign', ['--force', '--deep', '--sign', '-', 'Prism Engine.app'], dir);
     run('codesign', ['--verify', '--deep', '--strict', 'Prism Engine.app'], dir);
-    run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', 'Prism Engine.app', zip], dir);
-  } else if (process.platform === 'win32') {
-    run('powershell', ['-NoProfile', '-Command', `Compress-Archive -Path '${dir}\\*' -DestinationPath '${zip}'`]);
-  } else {
-    run('zip', ['-qry', zip, path.basename(dir)], path.dirname(dir));  // -y: 심볼릭 링크 그대로
   }
-  console.log(`포장: ${zip}`);
+  const made = await build({
+    targets: Platform.current().createTarget(targets, Arch[arch]),
+    prepackaged: path.resolve(dir, process.platform === 'darwin' ? 'Prism Engine.app' : '.'),
+    projectDir: project, publish: 'never',
+    config: {...installer, electronVersion, artifactName: file, directories: {output: path.resolve('release/out')}},
+  });
+  for (const f of made.filter((f) => /\.(dmg|exe|deb|AppImage)$/.test(f))) {
+    renameSync(f, path.resolve('release', path.basename(f)));
+    console.log(`설치 파일: release/${path.basename(f)}`);
+  }
 }
+rmSync('release/out', {recursive: true, force: true});
 rmSync(stage, {recursive: true});
