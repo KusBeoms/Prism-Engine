@@ -45,7 +45,7 @@ struct VsIn {
 }
 
 struct VsOut {
-  @builtin(position) position: vec4<f32>,
+  @invariant @builtin(position) position: vec4<f32>,  // fs_depth로 먼저 그린 깊이와 똑같아야 한다
   @location(0) normal: vec3<f32>,
   @location(1) color: vec3<f32>,
   @location(2) bary: vec3<f32>,
@@ -661,6 +661,15 @@ fn sun_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
   let end = frame.splits[count - 1u];
   let fade = clamp((end - dist) / max(end * 0.1, 1e-3), 0.0, 1.0);
   return mix(1.0, lit, frame.info.z * fade);
+}
+
+// 깊이만 먼저: 오려 낼 곳만 버린다. 색은 뒤이어 fs_main이 보이는 화소에서만 계산해 덮어쓴다.
+@fragment
+fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
+  let base_tex = textureSample(base_map, lin, in.uv);
+  if (u.maps.w > 0.0 && u.maps.x > 0.5 && base_tex.a < u.maps.w) { discard; }
+  if (clipped(in.rel)) { discard; }
+  return vec4<f32>(0.0);
 }
 
 @fragment

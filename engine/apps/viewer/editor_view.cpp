@@ -585,13 +585,14 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     no.mode = viewport_->render_mode();
     no.visible = [this](editor::NodeId id) { return node_drawn(id); };
     no.lod_colors = viewport_->lod_view();
+    no.depth_first = gfx::effective(editor_->render_settings(), editor_->render_quality()).mode == gfx::RenderMode::RayTraced;
     no.target = target;
     no.light = light;
     const bool city = viewport_->city_visible();
     no.decal_world = editor::editor_decal_world(*editor_, city);
     no.decal_world_revision = editor_->city_model().revision() * 2 + (city ? 1 : 0);
     std::vector<gpu::Draw> draws = nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
-    last_nodes_ = draws.size();
+    last_nodes_ = draws.size() - nodes_.depth_draws();
     return draws;
   };
   // 프로브 GI (186): 켜진 볼륨 중 첫째. 굽기는 보기 컬링 없이 노드를 그린다

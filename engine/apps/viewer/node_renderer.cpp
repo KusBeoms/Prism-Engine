@@ -50,6 +50,13 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
     pd.depth_compare = gpu::CompareOp::GreaterEqual;
     pd.blend_mode = gpu::Blend::Over;
   }
+  if (over && !std::strcmp(over, "fs_depth")) {
+    pd.depth_write = true;
+    pd.depth_compare = gpu::CompareOp::Greater;
+    pd.blend_mode = gpu::Blend::Off;
+  } else if (over && !std::strcmp(over, "fs_main")) {
+    pd.blend_mode = gpu::Blend::Off;
+  }
   pd.cull = gpu::CullMode::None;  // 거울 크기(음수)도 보이게
   pd.vertex.stride = sizeof(NodeVertex);
   if (pbr) {
@@ -90,7 +97,9 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
   decal_classic_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrClassic, "fs_decal");
   decal_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_decal");
   glass_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_glass");
-  if (!decal_ldr_.id || !decal_classic_.id || !decal_pbr_.id || !glass_pbr_.id) {
+  depth_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_depth");
+  visible_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_main");
+  if (!decal_ldr_.id || !decal_classic_.id || !decal_pbr_.id || !glass_pbr_.id || !depth_pbr_.id || !visible_pbr_.id) {
     if (error) *error = "데칼·유리 파이프라인: " + device.last_error();
     return false;
   }
@@ -107,6 +116,9 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
       return false;
     }
     hdr_pbr_ = p;
+    // 깊이 먼저는 둘을 같이 바꾼다. 고친 셰이더에 fs_depth가 없으면 깊이 먼저를 쓰지 않는다
+    depth_pbr_ = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_depth");
+    visible_pbr_ = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_main");
     // 고친 셰이더에 fs_decal이 없으면 데칼은 앞의 것을 그대로 쓴다
     if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_decal"); d.id) decal_pbr_ = d;
     if (const gpu::PipelineHandle g = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_glass"); g.id) glass_pbr_ = g;
@@ -143,7 +155,7 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   capacity_ = 0;
   textures_.clear(device);
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
-  decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = {};
+  decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = depth_pbr_ = visible_pbr_ = {};
 }
 
 void NodeRenderer::clear_decals(gpu::Device& device) {
@@ -475,6 +487,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   const gpu::PipelineHandle pipeline = pbr                                                ? hdr_pbr_
                                        : options.target == scene::DrawTarget::HdrClassic ? hdr_classic_
                                                                                          : pipeline_;
+  depth_draws_ = 0;
   if (!pipeline.id) return draws;
   struct Item {
     const Shape* shape;
@@ -722,6 +735,18 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     d.clip = options.clip;
     d.clip_rect = options.clip_rect;
     draws.push_back(d);
+  }
+  if (options.depth_first && pbr && options.mode == 0 && depth_pbr_.id && visible_pbr_.id) {
+    // 불투명한 것은 깊이만 먼저 그리고, 같은 목록을 그 깊이와 같은 화소에서만 다시 그린다
+    std::vector<gpu::Draw> first;
+    for (gpu::Draw& d : draws)
+      if (d.pipeline.id == hdr_pbr_.id) {
+        first.push_back(d);
+        first.back().pipeline = depth_pbr_;
+        d.pipeline = visible_pbr_;
+      }
+    depth_draws_ = first.size();
+    draws.insert(draws.begin(), first.begin(), first.end());
   }
   device.write_buffer(uniforms_, 0, std::span<const uint8_t>(staging_));
   return draws;
