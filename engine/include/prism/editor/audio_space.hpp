@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "prism/city/city_model.hpp"
@@ -38,9 +39,21 @@ class Space {
   struct Box {
     DVec3 lo, hi;    // 축 정렬 (건물은 돌리기 전 자리 기준)
     bool obb = false;
-    double cx = 0, cz = 0, rot = 0;  // 건물: 가운데와 y축 돌림 (라디안)
+    double cx = 0, cz = 0;           // 건물: 가운데
+    double c = 1, s = 0;             // 건물: y축 돌림의 cos·sin
     int mat = 0;
   };
+  // 큰 도시는 건물이 수만 개라 광선마다 다 볼 수 없다. xz 격자 칸에 나눠 담고 선분이 지나는 칸만 본다.
+  static constexpr double kCell = 32;   // 격자 한 칸 (m)
+  static constexpr int kMaxSpan = 16;   // 한 변이 이 칸 수를 넘게 걸치는 상자는 격자에 넣지 않고 늘 본다
+  void build_grid();
+  // from에서 dir로 len까지 닿을 수 있는 상자 번호 (작은 것부터, 겹침 없이). 다음에 부를 때까지 쓸 수 있다
+  const std::vector<uint32_t>& gather(const DVec3& from, const DVec3& dir, double len) const;
+  static uint64_t cell_key(int64_t x, int64_t z) { return (uint64_t(uint32_t(x)) << 32) | uint64_t(uint32_t(z)); }
+  std::unordered_map<uint64_t, std::vector<uint32_t>> grid_;
+  std::vector<uint32_t> always_;
+  double min_x_ = 0, min_z_ = 0, max_x_ = 0, max_z_ = 0;  // 격자에 든 상자를 감싸는 네모
+  mutable std::vector<uint32_t> near_;  // 매번 새로 잡지 않게 다시 쓴다 (본 스레드에서만 부른다)
   std::vector<Box> boxes_;
   std::vector<acoustics::Acoustic> mats_;
   std::function<double(double, double)> ground_;
