@@ -8,9 +8,7 @@
 //   검증 오류가 있으면 실패한다.
 // 종료 코드: 0 통과, 1 실패, 2 창이나 Vulkan 장치를 못 만듦(테스트는 건너뜀).
 //   PRISM_REQUIRE_WINDOW가 있으면(CI) 창이나 장치를 못 만들어도 1로 실패한다.
-#include <vulkan/vulkan.h>
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -23,6 +21,7 @@
 #include <string>
 
 #include "city_renderer.hpp"
+#include "sdl_surface.hpp"
 #include "editor_view.hpp"
 #include "image.hpp"
 #include "prism/editor/editor.hpp"
@@ -76,7 +75,7 @@ int main(int argc, char** argv) {
     return kSkip;
   }
   SDL_Window* window = SDL_CreateWindow("Prism Engine", 1280, 800,
-                                        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                                        app::surface_window_flag() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (!window) {
     std::fprintf(stderr, "창을 만들지 못함: %s\n", SDL_GetError());
     SDL_Quit();
@@ -84,27 +83,14 @@ int main(int argc, char** argv) {
   }
   std::printf("SDL 영상 드라이버: %s\n", SDL_GetCurrentVideoDriver());
 
-  gpu::SurfaceDesc surface;
-  Uint32 ext_count = 0;
-  const char* const* exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
-  if (exts) surface.instance_extensions.assign(exts, exts + ext_count);
-  surface.create_surface = [window](void* instance) -> uint64_t {
-    VkSurfaceKHR s = VK_NULL_HANDLE;
-    if (!SDL_Vulkan_CreateSurface(window, static_cast<VkInstance>(instance), nullptr, &s)) {
-      std::fprintf(stderr, "SDL_Vulkan_CreateSurface: %s\n", SDL_GetError());
-      return 0;
-    }
-    uint64_t raw = 0;
-    std::memcpy(&raw, &s, sizeof s);
-    return raw;
-  };
+  const gpu::SurfaceDesc surface = app::sdl_surface(window);
 
   uint32_t validation_errors = 0;
   std::string error;
-  auto device = gpu::create_vulkan_device(
+  auto device = gpu::create_native_device(
       {.validation = true, .validation_error_sink = &validation_errors, .surface = &surface}, &error);
   if (!device) {
-    std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
+    std::fprintf(stderr, "GPU 장치를 만들지 못함: %s\n", error.c_str());
     SDL_DestroyWindow(window);
     SDL_Quit();
     return kSkip;
@@ -129,7 +115,7 @@ int main(int argc, char** argv) {
   Kernel kernel;
   viewer::ViewerState state;
   state.city = &city;
-  state.backend = "vulkan";
+  state.backend = gpu::native_backend() == gpu::Backend::Metal ? "metal" : "vulkan";
   state.adapter = info.adapter;
   viewer::register_commands(kernel, state);
   // 에디터 코어: 모든 명령 호출이 실행 취소 기록·MCP 규칙·인자 검사를 지난다.

@@ -44,5 +44,5 @@ if(PRISM_BUILD_TESTS)
   # 맥에서는 웹뷰가 떠서 페이지가 엔진에 말을 거는지까지 본다. 다른 곳은 3D만 본다.
   add_test(NAME gpu.app.window COMMAND prism_app --frames 30 --expect-ui)
   set_tests_properties(gpu.app.window PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    ENVIRONMENT "MTL_DEBUG_LAYER=1;ASAN_OPTIONS=detect_leaks=0")
 endif()

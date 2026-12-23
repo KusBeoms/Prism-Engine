@@ -87,6 +87,8 @@ struct SurfaceDesc {
   // Vulkan: 만든 인스턴스(VkInstance)를 받아 VkSurfaceKHR를 정수로 돌려준다. 0이면 실패.
   // 장치가 표면을 가져가 지울 때 함께 지운다.
   std::function<uint64_t(void* vk_instance)> create_surface;
+  // Metal: 그릴 CAMetalLayer를 돌려준다. nullptr이면 실패.
+  std::function<void*()> metal_layer;
   // WebGPU: 그릴 캔버스의 CSS 선택자(예: "#canvas").
   std::string canvas_selector;
 };
@@ -435,7 +437,8 @@ std::unique_ptr<Device> create_vulkan_device(const DeviceDesc& desc, std::string
 #if defined(__APPLE__)
 std::unique_ptr<Device> create_metal_device(const DeviceDesc& desc, std::string* error);
 #endif
-// 환경 변수 PRISM_GPU(vulkan 또는 macOS의 metal)로 고른다. 없으면 Vulkan.
+// 이 기계에서 create_native_device가 쓸 백엔드: macOS는 Metal, 그 밖은 Vulkan. 환경 변수 PRISM_GPU=vulkan|metal이 앞선다.
+Backend native_backend();
 std::unique_ptr<Device> create_native_device(const DeviceDesc& desc, std::string* error);
 #endif
 

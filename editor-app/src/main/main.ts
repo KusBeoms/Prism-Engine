@@ -124,7 +124,7 @@ function buildMenu(win: BrowserWindow) {
     {label: '창', submenu: [item('배치 되돌리기', 'layout.reset'), {type: 'separator'},
       {label: '엔진', submenu: [
         {label: '웹 (WASM·WebGPU)로 다시 켜기', type: 'radio', checked: wantedEngine() === 'wasm', click: () => switchEngine('wasm')},
-        {label: '네이티브 (Vulkan)로 다시 켜기', type: 'radio', checked: wantedEngine() === 'native', click: () => switchEngine('native')},
+        {label: '네이티브로 다시 켜기', type: 'radio', checked: wantedEngine() === 'native', click: () => switchEngine('native')},
       ]}, {type: 'separator'},
       {role: 'toggleDevTools', label: '개발자 도구'}, {role: 'minimize', label: '최소화'}]},
   ];

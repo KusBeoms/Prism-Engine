@@ -12,9 +12,7 @@
 // 검사: prism_app --frames N [--expect-ui]
 //   --expect-ui: 웹뷰를 띄웠다면 페이지가 엔진에 첫 메시지를 보낼 때까지(최대 20초) 기다리고, 안 오면 실패한다.
 // 종료 코드: 0 통과, 1 실패, 2 창이나 Vulkan 장치를 못 만듦(테스트는 건너뜀).
-#include <vulkan/vulkan.h>
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +21,7 @@
 #include <string>
 
 #include "city_renderer.hpp"
+#include "sdl_surface.hpp"
 #include "prism/city/json.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "prism/plugin_abi.h"
@@ -67,30 +66,20 @@ int main(int argc, char** argv) {
   const Args args = parse(argc, argv);
   SDL_SetAppMetadata("Prism App", "0.1", "dev.prism.app");
   SDL_Window* window =
-      SDL_CreateWindow("Prism App", 1280, 800, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+      SDL_CreateWindow("Prism App", 1280, 800, app::surface_window_flag() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (!window) {
     std::fprintf(stderr, "창을 만들지 못함: %s\n", SDL_GetError());
     SDL_Quit();
     return kSkip;
   }
 
-  gpu::SurfaceDesc surface;
-  Uint32 ext_count = 0;
-  const char* const* exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
-  if (exts) surface.instance_extensions.assign(exts, exts + ext_count);
-  surface.create_surface = [window](void* instance) -> uint64_t {
-    VkSurfaceKHR s = VK_NULL_HANDLE;
-    if (!SDL_Vulkan_CreateSurface(window, static_cast<VkInstance>(instance), nullptr, &s)) return 0;
-    uint64_t raw = 0;
-    std::memcpy(&raw, &s, sizeof s);
-    return raw;
-  };
+  const gpu::SurfaceDesc surface = app::sdl_surface(window);
   uint32_t validation_errors = 0;
   std::string error;
-  auto device = gpu::create_vulkan_device(
+  auto device = gpu::create_native_device(
       {.validation = true, .validation_error_sink = &validation_errors, .surface = &surface}, &error);
   if (!device) {
-    std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
+    std::fprintf(stderr, "GPU 장치를 만들지 못함: %s\n", error.c_str());
     SDL_DestroyWindow(window);
     SDL_Quit();
     return kSkip;
@@ -105,7 +94,7 @@ int main(int argc, char** argv) {
   Kernel kernel;
   viewer::ViewerState state;
   state.city = &city;
-  state.backend = "vulkan";
+  state.backend = gpu::native_backend() == gpu::Backend::Metal ? "metal" : "vulkan";
   state.adapter = device->info().adapter;
   viewer::register_commands(kernel, state);
   std::string plugin_error;

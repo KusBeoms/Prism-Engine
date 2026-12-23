@@ -6,11 +6,24 @@
 
 namespace prism::gpu {
 
-std::unique_ptr<Device> create_native_device(const DeviceDesc& desc, std::string* error) {
-  const char* want = std::getenv("PRISM_GPU");
-  const std::string_view w = want ? want : "";
+namespace {
+std::string_view wanted() {
+  const char* v = std::getenv("PRISM_GPU");
+  return v ? v : "";
+}
+}  // namespace
+
+Backend native_backend() {
 #if defined(__APPLE__)
-  if (w == "metal") return create_metal_device(desc, error);
+  if (wanted() != "vulkan") return Backend::Metal;
+#endif
+  return Backend::Vulkan;
+}
+
+std::unique_ptr<Device> create_native_device(const DeviceDesc& desc, std::string* error) {
+  const std::string_view w = wanted();
+#if defined(__APPLE__)
+  if (w.empty() || w == "metal") return create_metal_device(desc, error);
 #endif
   if (!w.empty() && w != "vulkan") {
     if (error) *error = "PRISM_GPU: 모르는 백엔드 " + std::string(w);

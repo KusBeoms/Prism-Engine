@@ -114,7 +114,7 @@ async function boot() {
     {label: '배치 되돌리기', action: act('layout.reset')},
     ...(platform.switchEngine ? [
       {sep: true, label: ''},
-      {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브(Vulkan)로 다시 켜기',
+      {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브로 다시 켜기',
         action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
     ] : []),
   ];
