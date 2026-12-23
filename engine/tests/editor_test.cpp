@@ -408,6 +408,7 @@ TEST_CASE("플러그인 관리: 켜기·끄기, 다시 불러와도 상태 유�
   CHECK(f.last_error.empty());
   CHECK(fs::exists(out / "trees.cpp"));
   CHECK(fs::exists(out / "editor" / "README.md"));
+  CHECK(fs::exists(out / "editor" / "index.ts"));
   CHECK(fs::exists(out / "mcp" / "README.md"));
   std::string text;
   {  // 윈도우는 열린 파일이 있는 폴더를 지우지 못한다

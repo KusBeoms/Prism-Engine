@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
-import {composeDocument, getDeclarations, resolveRef, scriptFor, selectorsFor, setDeclaration, tsToJs} from '../src/app/uibench/compose.js';
-import {compileChanged, hashText} from '../src/app/uibench/service.js';
-import {RUNTIME} from '../src/app/uibench/runtime.js';
+import {composeDocument, getDeclarations, resolveRef, scriptFor, selectorsFor, setDeclaration, tsToJs} from '../src/features/ui/compose.js';
+import {compileChanged, hashText} from '../src/features/ui/service.js';
+import {RUNTIME} from '../src/features/ui/runtime.js';
 import type {Engine} from '../src/app/engine.js';
 
 describe('2D 화면 묶기', () => {

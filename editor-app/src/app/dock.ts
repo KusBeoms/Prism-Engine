@@ -1,14 +1,10 @@
 // 도킹: 창(패널)을 탭으로 묶고 끌어 옮긴다. 배치는 바뀔 때마다 Platform에 저장하고 다시 켜면 그대로 연다.
 // 도킹 라이브러리는 dockview-core(MIT, https://github.com/mathuo/dockview)를 쓴다.
 import {createDockview, type DockviewApi, type IContentRenderer} from 'dockview-core';
+import {h} from '../api/dom.js';
+import type {EditorApp, PanelSpec, PanelView} from '../api/feature.js';
 import type {Platform} from './platform.js';
-
-/** 창 하나: 이름(component)으로 만들고, 탭 제목은 title */
-export interface PanelDef {
-  component: string;
-  title: string;
-  create(): {element: HTMLElement; dispose?(): void};
-}
+import {autoPanel, type WorkspaceDef} from './registry.js';
 
 /** 배치 형식 판. 기본 배치나 창 이름이 바뀌면 올려서 예전 배치를 버린다. 2: 작업 공간마다 배치 */
 export const LAYOUT_VERSION = 2;
@@ -21,29 +17,6 @@ export interface SavedLayout {
   workspaces: Record<string, unknown>;
 }
 
-/** 작업 공간: 툴바 아래 탭. 기본 배치에 그 일의 기능 창을 더한다(인스펙터 옆 탭이나 아래 독 탭) */
-export interface WorkspaceDef {
-  id: string;
-  title: string;
-  /** 인스펙터 묶음에 탭으로 더할 창(앞 것이 보임) */
-  right?: string[];
-  /** 아래 독에 탭으로 더할 창(앞 것이 보임) */
-  bottom?: string[];
-  /** 3D 뷰 왼쪽에 나란히 둘 창 (3D 뷰는 오른쪽에 작게 남아 계속 그린다). 앞 것이 보인다 */
-  center?: string[];
-  /** 이 공간에서 닫아 둘 기본 창 (자리를 넓힌다. 창 메뉴로 다시 연다) */
-  hide?: string[];
-}
-
-export const WORKSPACES: WorkspaceDef[] = [
-  {id: 'edit', title: '편집'},
-  {id: 'city', title: '도시', right: ['f-city', 'f-world'], bottom: ['v-cells']},
-  {id: 'light', title: '조명', right: ['f-light', 'f-env', 'f-material']},
-  {id: 'anim', title: '애니메이션', right: ['f-socket'], bottom: ['v-timeline', 'f-anim', 'f-audio', 'f-fx', 'f-water', 'f-fire']},
-  {id: 'perf', title: '성능', right: ['v-perf', 'f-perf', 'f-mcp']},
-  {id: 'ui', title: '2D 화면', center: ['ui-bench'], right: ['f-ui'], hide: ['outliner', 'project', 'console', 'history', 'inspector']},
-];
-
 /** 기본 배치: 사진 3(Unity 2022.3)에서 잰 비율. 왼쪽 23%, 오른쪽 28%(위에서 아래까지), 아래 26%(왼쪽+가운데 밑) */
 export const DEFAULT_RATIO = {left: 0.23, right: 0.28, bottom: 0.26};
 
@@ -55,7 +28,7 @@ export function defaultSizes(width: number, height: number) {
   };
 }
 
-export function applyDefaultLayout(api: DockviewApi, width: number, height: number, ws: WorkspaceDef = WORKSPACES[0],
+export function applyDefaultLayout(api: DockviewApi, width: number, height: number, ws?: WorkspaceDef,
   titles: Map<string, string> = new Map()): void {
   api.clear();
   api.layout(width, height, true);
@@ -78,13 +51,13 @@ export function applyDefaultLayout(api: DockviewApi, width: number, height: numb
     if (!titles.has(id)) return;
     api.addPanel({id, component: id, title: titles.get(id)!, position: {referencePanel: ref, direction: 'within'}, inactive: i > 0});
   });
-  add(ws.right, 'inspector');
-  add(ws.bottom, 'project');
-  for (const id of ws.hide ?? []) {
+  add(ws?.right, 'inspector');
+  add(ws?.bottom, 'project');
+  for (const id of ws?.hide ?? []) {
     const p = api.getPanel(id);
     if (p) api.removePanel(p);
   }
-  const center = (ws.center ?? []).filter((id) => titles.has(id));
+  const center = (ws?.center ?? []).filter((id) => titles.has(id));
   if (center.length) {
     const first = center[0];
     api.addPanel({id: first, component: first, title: titles.get(first)!, position: {referencePanel: 'scene', direction: 'left'}});
@@ -106,25 +79,36 @@ export interface Dock {
   flush(): Promise<void>;
 }
 
-export async function createDock(root: HTMLElement, panels: PanelDef[], platform: Platform): Promise<Dock> {
-  const byName = new Map(panels.map((p) => [p.component, p]));
+/** 창 하나를 만든다. 실패하면 그 창에만 까닭을 보이고 나머지 에디터는 그대로 돈다 */
+export function createPanel(spec: PanelSpec | undefined, name: string, app: EditorApp): PanelView {
+  if (!spec) return {element: h('div', {class: 'pr-empty'}, `알 수 없는 창: ${name}`)};
+  try {
+    return spec.create(app);
+  } catch (e) {
+    console.error(`창 ${spec.id}을(를) 만들지 못함`, e);
+    return {element: h('div', {class: 'pr-empty'}, `이 창을 열지 못했습니다: ${(e as Error).message}`)};
+  }
+}
+
+export async function createDock(root: HTMLElement, panels: PanelSpec[], workspaces: WorkspaceDef[], app: EditorApp, platform: Platform): Promise<Dock> {
+  const byName = new Map(panels.map((p) => [p.id, p]));
+  const find = (id: string) => byName.get(id) ?? autoPanel(id);
   const api = createDockview(root, {
     theme: {name: 'prism', className: 'dockview-theme-prism'},
     disableFloatingGroups: false,
     createComponent: (opts): IContentRenderer => {
-      const def = byName.get(opts.name);
-      const made = def ? def.create() : {element: Object.assign(document.createElement('div'), {className: 'pr-empty', textContent: `알 수 없는 창: ${opts.name}`})};
-      return {element: made.element, init() {}, dispose: made.dispose};
+      const made = createPanel(find(opts.name), opts.name, app);
+      return {element: made.element, init() {}, dispose: () => made.dispose?.()};
     },
   });
   const size = () => ({w: root.clientWidth || 1280, h: root.clientHeight || 720});
   api.layout(size().w, size().h, true);
 
-  const titles = new Map(panels.map((p) => [p.component, p.title]));
+  const titles = new Map(panels.map((p) => [p.id, p.title]));
   const saved = (await platform.loadLayout()) as SavedLayout | null;
   const store: Record<string, unknown> = saved?.version === LAYOUT_VERSION && saved.workspaces ? {...saved.workspaces} : {};
-  let active = saved?.version === LAYOUT_VERSION && WORKSPACES.some((w) => w.id === saved.active) ? saved.active : WORKSPACES[0].id;
-  const wsOf = (id: string) => WORKSPACES.find((w) => w.id === id) ?? WORKSPACES[0];
+  let active = saved?.version === LAYOUT_VERSION && workspaces.some((w) => w.id === saved.active) ? saved.active : workspaces[0].id;
+  const wsOf = (id: string) => workspaces.find((w) => w.id === id) ?? workspaces[0];
   const open = (id: string) => {
     let restored = false;
     const json = store[id];
@@ -132,7 +116,7 @@ export async function createDock(root: HTMLElement, panels: PanelDef[], platform
       try {
         api.fromJSON(json as Parameters<DockviewApi['fromJSON']>[0]);
         // 모르는 창 이름이 있거나 꼭 있어야 할 3D 뷰가 없으면 기본 배치로
-        restored = !!api.getPanel('scene') && api.panels.every((p) => byName.has(p.api.component));
+        restored = !!api.getPanel('scene') && api.panels.every((p) => !!find(p.api.component));
       } catch (e) {
         console.warn('저장된 배치를 읽지 못해 기본 배치로 엶', e);
       }
