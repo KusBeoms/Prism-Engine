@@ -1,15 +1,18 @@
 // 에셋 브라우저(Unity Project 창 자리): 왼쪽 폴더, 오른쪽 타일(메시·프리팹·재질). 찾기·종류 거르기·타일 크기.
 // 두 번 누르면 씬에 놓고(asset.place), 타일을 폴더에 끌어 놓으면 옮기고(asset.move), 재질 타일을 아웃라이너 줄에
 // 놓으면 그 노드에 입힌다(material.assign). F2 이름 바꾸기(asset.rename), 쓰는 곳 고르기(asset.usages).
-import {askText, h, panelFrame, subscribe, type PanelContext, type PanelView} from '@prism/editor';
+import {askText, h, panelFrame, subscribe, type EditorApp, type PanelContext, type PanelView} from '@prism/editor';
+import {libraryView} from './library.js';
+import {ASSET_MIME} from './mime.js';
 import {cssColor, Thumbs} from './thumbs.js';
+
+export {ASSET_MIME};
 
 export interface AssetItem {id: string; kind: 'mesh' | 'prefab' | 'material'; name: string; folder: string; path: string;
   triangles?: number; nodes?: number; color?: number[]; base_map?: string; version?: number}
 interface AssetList {root: string; items: AssetItem[]; folders: string[]}
 
 const KIND_TEXT: Record<string, string> = {mesh: '메시', prefab: '프리팹', material: '재질'};
-export const ASSET_MIME = 'application/x-prism-asset';
 
 /** 폴더 목록 → 들여쓰기 나무 줄([경로, 깊이, 이름]) */
 export function folderRows(folders: string[]): [string, number, string][] {
@@ -19,7 +22,35 @@ export function folderRows(folders: string[]): [string, number, string][] {
   });
 }
 
-export function assetsPanel(ctx: PanelContext): PanelView {
+/** 에셋 창: 내 에셋과 온라인 재질 라이브러리를 위쪽 단추로 오간다. 라이브러리는 처음 누를 때 만든다(그 전에는 인터넷을 쓰지 않는다) */
+export function assetsPanel(ctx: EditorApp): PanelView {
+  const mine = myAssets(ctx);
+  let library: PanelView | null = null;
+  const root = h('div', {class: 'pr-assets'});
+  const tabs = h('div', {class: 'pr-seg pr-asset-source', role: 'tablist'});
+  const show = (which: 'mine' | 'library') => {
+    if (which === 'library' && !library) {
+      library = libraryView(ctx, (id) => {show('mine'); mine.reveal(id);});
+      root.append(library.element);
+    }
+    mine.element.hidden = which !== 'mine';
+    if (library) library.element.hidden = which !== 'library';
+    (which === 'mine' ? mine : library!).element.querySelector('.pr-panel-toolbar')!.prepend(tabs);  // 낮은 창에서 줄을 아낀다
+    tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.source === which)));
+  };
+  for (const [id, title, tip] of [['mine', '내 에셋', '이 작업의 메시·프리팹·재질'],
+    ['library', '재질 라이브러리', '온라인 CC0 재질을 찾아 받기 (인터넷 사용)']] as const) {
+    const b = h('button', {textContent: title, title: tip, role: 'tab'});
+    b.dataset.source = id;
+    b.addEventListener('click', () => show(id));
+    tabs.append(b);
+  }
+  root.append(mine.element);
+  show('mine');
+  return {element: root, dispose: () => {mine.dispose?.(); library?.dispose?.();}};
+}
+
+function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
   const search = h('input', {type: 'search', className: 'pr-search', placeholder: '에셋 찾기'});
   const kind = h('select', {className: 'pr-input'});
   for (const [v, t] of [['all', '모두'], ['mesh', '메시'], ['prefab', '프리팹'], ['material', '재질']])
@@ -118,5 +149,11 @@ export function assetsPanel(ctx: PanelContext): PanelView {
   size.addEventListener('input', () => grid.style.setProperty('--pr-tile', `${size.value}px`));
   const off = subscribe(ctx, ['history', 'assets', 'engine'], load);
   load();
-  return {element: root, dispose: () => {off(); thumbs.dispose();}};
+  // 다른 화면에서 온 에셋 하나를 보여 준다: 거르기를 풀고 그 타일로 간다
+  const reveal = (id: string) => {
+    folder = ''; search.value = ''; kind.value = 'material'; selected = id;
+    load();
+    grid.querySelector(`.pr-asset-tile[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block: 'nearest'});
+  };
+  return {element: root, reveal, dispose: () => {off(); thumbs.dispose();}};
 }

@@ -3641,7 +3641,7 @@ MCP 도구 `terrain_path`
 
 MCP 도구 `texlib_catalog` · 기록 안 남김
 
-재질 목록 (찾기·분류·쪽). 처음 부르면 목록을 받기 시작하고 state가 loading이다. 항목마다 id, 이름, 분류, 태그, 출처 페이지, 받아 둔 미리보기 경로(preview), 원본을 받았는지(cached), 만든 재질 id(material)
+재질 목록 (찾기·분류·쪽). 처음 부르면 목록을 받기 시작하고 state가 loading이다. 항목마다 id, 이름, 분류, 태그, 출처 페이지, 받아 둔 미리보기 경로(preview), 원본을 받았는지(cached), 앞으로 받을 바이트 수(bytes, 크기를 모르면 없음), 만든 재질 id(material). sizes_pending이 참이면 크기 표를 받는 중이라 조금 뒤 다시 부르면 bytes가 생긴다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -3674,10 +3674,11 @@ MCP 도구 `texlib_fetch` · 기록 안 남김
 
 MCP 도구 `texlib_preview` · 기록 안 남김
 
-재질 미리보기 그림을 받는다 (데이터셋의 previews/<id>.jpg, 없으면 바탕색 그림). 이미 받은 것의 경로를 ready에 준다
+재질 미리보기 그림을 받는다 (데이터셋의 previews/<id>.jpg, 없으면 바탕색 그림). 이미 받은 것의 경로를 ready에 준다. data가 참이면 경로 대신 화면에 바로 쓰는 그림 데이터 주소를 준다. 받지 못한 것은 failed에 넣고, 나머지는 조금 뒤 같은 id로 다시 부른다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
+| `data` | boolean |  | 그림 데이터 주소로 받기, 기본 false |
 | `ids` | string[] | 예 | 재질 id들 |
 
 ### `texlib.status` — 재질 라이브러리 상태
