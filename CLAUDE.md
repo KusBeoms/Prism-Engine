@@ -16,6 +16,7 @@ TS 판에서 만들다 멈춘 기능은 [docs/ts-reference/](docs/ts-reference/)
 
 - 커널(`engine/src/kernel/`)은 작게 둔다: 플러그인 로더, ECS, 잡 시스템, 메시지 버스, 명령 층, 리소스 핸들, 로그와 계측만.
 - 플러그인끼리 다른 플러그인의 내부 파일을 import하지 않는다. 공개된 컴포넌트, 토픽, 서비스, 명령만 쓴다.
+- 에디터 화면도 같다: 기능은 UI API(`@prism/editor`)와 자기 폴더만 가져다 쓰고, 다른 기능과는 명령과 토픽으로만 이어진다(`editor-app/tests/features.test.ts`가 막는다). 배치에 남는 창 id는 바꾸지 않는다.
 - 데이터는 ECS 컴포넌트로 복사 없이 함께 쓴다. 시스템은 읽는 컴포넌트와 쓰는 컴포넌트를 선언하고, 잡 시스템이 그걸 보고 병렬로 돌린다.
 - 매 프레임 도는 코드(핫 패스)에는 네트워크, 프로세스 간 통신, JSON 직렬화, 문자열 조회, 엔티티마다 가상 호출, 메시지마다 메모리 할당을 넣지 않는다.
 - 플러그인 경계를 넘는 호출은 엔티티마다가 아니라 시스템마다 프레임당 한 번 묶어서 한다.
@@ -44,7 +45,7 @@ C++ Dear ImGui 화면(`engine/src/ui/`, `prism_viewer`)은 성능·알림 같은
 
 | 바꾸는 것 | 고칠 곳 |
 |---|---|
-| 새 창(패널)이나 새 기능의 창 | `editor-app/`. ImGui 쪽 자리는 스키마 `x-panel`로 저절로 생기는 플러그인 패널이면 된다(`tools/check-ui-coverage.mjs`) |
+| 새 창(패널)이나 새 기능의 창 | 기능 폴더 하나: `editor-app/src/features/<이름>/index.ts`, C++ 플러그인이면 `engine/plugins/<이름>/editor/index.ts`. 창·메뉴·작업 공간을 거기서 선언하면 빌드가 찾아 붙인다([쓰는 법](docs/guide/editor-features.md)). ImGui 쪽 자리는 스키마 `x-panel`로 저절로 생기는 플러그인 패널이면 된다(`tools/check-ui-coverage.mjs`) |
 | 예전 ImGui 편집 패널의 고장 | 같은 기능이 `editor-app/`에 있으면 그쪽을 고친다. ImGui에만 남은 창은 고장만 고친다 |
 | 3D 뷰 안 손잡이·오버레이 | 엔진(`engine/src/ui/viewport*.cpp`). 두 화면이 같이 쓴다(`EditorUi::host_mode`) |
 | 런타임 디버그 화면(성능·알림) | ImGui(`EditorUi::draw_debug`). 게임 빌드(`prism_app`)에는 들어가지 않는다 |

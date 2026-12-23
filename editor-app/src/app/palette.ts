@@ -3,7 +3,7 @@
 import {buildForm} from '../../../editor/forms.js';
 import type {ObjectSchema} from '../../../kernel/schema.js';
 import type {Engine} from './engine.js';
-import {h} from './panels/common.js';
+import {h} from '../api/dom.js';
 
 export interface PaletteEntry {name: string; title: string; description: string; keys: string[]; readonly: boolean; needs_args: boolean}
 

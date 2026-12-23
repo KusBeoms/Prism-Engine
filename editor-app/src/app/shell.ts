@@ -1,6 +1,6 @@
 // 위 띠 한 줄(로고·메뉴·작업 공간 | 플레이 | AI·명령 찾기)과 아래 상태 줄. 버튼은 모두 명령이나 파일 일을 부른다.
-import {icon} from './icons.js';
-import {h} from './panels/common.js';
+import {icon} from '../api/icons.js';
+import {h} from '../api/dom.js';
 import type {MenuAction, MenuSpec, Platform} from './platform.js';
 
 export interface MenuItem {

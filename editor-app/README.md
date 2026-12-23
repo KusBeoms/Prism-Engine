@@ -11,25 +11,26 @@
 | Electron 껍데기: 창, 운영체제 메뉴, 파일 읽기·쓰기, 배치 저장, 페이지·엔진 파일 내주기(`prism://app/`) | `src/main/main.ts`, `paths.ts` |
 | preload: 페이지에 정해 둔 함수만 내보냄(contextIsolation·sandbox 켬, nodeIntegration 끔) | `src/main/preload.ts` |
 | Platform 접점: Electron 판과 브라우저 판이 같은 창 코드를 씀 | `src/app/platform.ts` |
+| UI API(`@prism/editor`)와 기능 모으기: 기능마다 폴더 하나가 창·메뉴·작업 공간을 선언하고 빌드가 찾아 붙인다. [기능 더하는 법](../docs/guide/editor-features.md) | `src/api/`, `src/features/`, `src/app/registry.ts`, `features.mjs` |
 | 도킹·탭·배치 저장(dockview-core, MIT) | `src/app/dock.ts` |
 | 디자인 토큰: 회색 단계, 강조색 하나, 글자 크기·간격·모서리·높이 한 벌. 3D 뷰 위 엔진 창(ImGui)도 같은 색(`apply_prism_colors`) | `src/app/theme/tokens.css` |
-| 위 띠 한 줄(로고·메뉴·작업 공간 / 플레이 / AI 연결·명령 찾기), 아이콘(직접 그린 SVG) | `src/app/shell.ts`, `src/app/icons.ts` |
-| 3D 뷰 도구 줄(HTML): 기즈모, 축·중심, 붙이기, 고르기, 재기·요소 편집, 도시 도구, 보기 방식, 셀·치수·충돌체·평면도·고른 것만, 가기·화면 저장. 엔진은 이 줄을 숨긴다(`Viewport::html_chrome`) | `src/app/panels/viewtools.ts` |
+| 위 띠 한 줄(로고·메뉴·작업 공간 / 플레이 / AI 연결·명령 찾기), 아이콘(직접 그린 SVG) | `src/app/shell.ts`, `src/api/icons.ts` |
+| 3D 뷰 도구 줄(HTML): 기즈모, 축·중심, 붙이기, 고르기, 재기·요소 편집, 도시 도구, 보기 방식, 셀·치수·충돌체·평면도·고른 것만, 가기·화면 저장. 엔진은 이 줄을 숨긴다(`Viewport::html_chrome`) | `src/features/view/viewtools.ts` |
 | WASM+WebGPU 엔진을 3D 뷰 캔버스에 띄우기(`prism_viewer --host`) | `src/app/engine.ts` |
 | 네이티브 엔진(4단계): 창 > 엔진에서 고르면 `prism_editor_host`(Vulkan, 창 없이 그림)를 띄워 같은 Engine 접점으로 붙는다. 명령은 이름 있는 관(FIFO)으로 한 줄 JSON을 막고 묻고, 3D 뷰는 그림 파일 복사(방식 B)로 받아 캔버스에 놓는다. 마우스·휠·키는 프레임마다 묶어 보낸다. 리눅스·맥만(윈도는 웹 엔진) | `src/main/host.ts`, `src/app/native-engine.ts`, `engine/apps/host/` |
 | 명령 다리와 변경 토픽(엔진이 프레임마다 한 번 묶어 보내는 `prism_changes()`) | `src/app/engine.ts`, `topics.ts` |
 | 파일 메뉴(새로·열기·저장·다른 이름으로 저장), 되돌리기·다시 하기 | `src/app/documents.ts`, `shell.ts` |
 | 켜진 에디터에 MCP 잇기: `mcp/server.mjs`의 127.0.0.1 웹소켓에 토큰 파일(`~/.prism/mcp-token`)로 붙어 엔진 명령을 도구로 내놓음. AI가 한 것도 같은 되돌리기 기록. 툴바의 연결 표시와 "읽기만"(`mcp.set`) | `src/app/mcp.ts`, `src/main/mcp-token.ts` |
-| 아웃라이너: 가상 목록(보이는 줄만 DOM, 노드 13만 개에서 DOM 줄 42개·스크롤 그리기 1ms대), 찾기(이름·t:·tag:·mat:·layer:), 펼치기, 눈·자물쇠, 끌어 놓아 부모 바꾸기, F2 이름, Delete, 화살표, H | `src/app/panels/outliner.ts`, `outliner-model.ts` |
-| 인스펙터: 엔진 컴포넌트 스키마로 만든 칸(숫자·끌기·벡터·색·선택·글·JSON), 여러 개 고르면 다른 값은 —, 이름, 컴포넌트 붙이기·떼기. 끌기는 되돌리기 한 번 | `src/app/panels/inspector.ts` |
-| 에셋 브라우저: 왼쪽 폴더·오른쪽 타일(메시·프리팹·재질), 찾기·종류·타일 크기, 두 번 눌러 놓기, 폴더로 끌어 옮기기, 재질을 아웃라이너 줄에 놓아 입히기, 3D 뷰에 놓기, F2 이름, Shift+U 쓰는 곳 고르기 | `src/app/panels/assets.ts` |
+| 아웃라이너: 가상 목록(보이는 줄만 DOM, 노드 13만 개에서 DOM 줄 42개·스크롤 그리기 1ms대), 찾기(이름·t:·tag:·mat:·layer:), 펼치기, 눈·자물쇠, 끌어 놓아 부모 바꾸기, F2 이름, Delete, 화살표, H | `src/features/outliner/` |
+| 인스펙터: 엔진 컴포넌트 스키마로 만든 칸(숫자·끌기·벡터·색·선택·글·JSON), 여러 개 고르면 다른 값은 —, 이름, 컴포넌트 붙이기·떼기. 끌기는 되돌리기 한 번 | `src/features/inspector/` |
+| 에셋 브라우저: 왼쪽 폴더·오른쪽 타일(메시·프리팹·재질), 찾기·종류·타일 크기, 두 번 눌러 놓기, 폴더로 끌어 옮기기, 재질을 아웃라이너 줄에 놓아 입히기, 3D 뷰에 놓기, F2 이름, Shift+U 쓰는 곳 고르기 | `src/features/assets/` |
 | 메뉴(파일·편집·만들기·창·도움말. macOS 앱은 시스템 메뉴바에, 윈도·리눅스와 브라우저 판은 창 위 띠에), 명령 찾기(Ctrl+K, 입력이 필요한 명령은 스키마 칸), 3D 뷰 밖에서도 엔진 키맵의 Ctrl 단축키(Ctrl+D 복제 등) | `src/app/shell.ts`, `palette.ts`, `main.ts`, `src/main/mac-menu.ts` |
-| 기능 창 14개(광원·그리기, 물리, 애니메이션, 소리, 길 찾기·군중, 도시·지형, 월드 셀, 성능, 셰이더·재질, 플러그인, 레이어, MCP, 편집 도구, 설정·단축키): 위에는 상태 명령 값, 아래에는 그 기능의 명령과 스키마 칸. 창 메뉴에서 연다. MCP 창에는 사람 확인을 켰을 때 기다리는 AI 요청마다 승인·거절 단추 | `src/app/panels/features.ts` |
-| 아웃라이너와 3D 뷰의 오른쪽 클릭 메뉴: `context.commands` 목록, 인자가 필요한 명령은 스키마 칸 | `src/app/panels/context-menu.ts` |
+| 기능 창 14개(광원·그리기, 물리, 애니메이션, 소리, 길 찾기·군중, 도시·지형, 월드 셀, 성능, 셰이더·재질, 플러그인, 레이어, MCP, 편집 도구, 설정·단축키): 위에는 상태 명령 값, 아래에는 그 기능의 명령과 스키마 칸. 창 메뉴에서 연다. MCP 창에는 사람 확인을 켰을 때 기다리는 AI 요청마다 승인·거절 단추 | `src/api/command-panel.ts`, `src/features/` |
+| 아웃라이너와 3D 뷰의 오른쪽 클릭 메뉴: `context.commands` 목록, 인자가 필요한 명령은 스키마 칸 | `src/api/context-menu.ts` |
 | 파일 > 모델 가져오기·내보내기: glTF·FBX·OBJ·USD 등을 함께 쓰는 .bin·그림과 같이 골라 `file.import`, 대화 상자로 고른 파일 하나에 `file.export`. 패널에서도 F·T·Shift+H(3D 뷰 보기)가 먹는다 | `src/app/documents.ts`, `src/main/main.ts` |
-| 작업 공간 탭(편집·도시·조명·애니메이션·성능): 공간마다 기능 창을 더한 기본 배치, 배치는 공간마다 따로 남음 | `src/app/dock.ts` |
-| 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 기록·알림(누르면 원인 노드를 고름), 되돌리기 기록, 도움말(도움말 메뉴) | `src/app/panels/panels.ts` |
-| 2D 화면 작업대(8단계, "2D 화면" 작업 공간): 화면·파일·요소 나무, 게임 화면(3D 뷰 카메라) 위 미리보기(1280×720·1920×1080·폰), 고른 요소의 스타일 칸(CSS 규칙 고치기), 코드 칸(HTML·CSS·TS). TS는 sucrase(MIT)로 타입만 지운 JS를 함께 넣는다. 미리보기는 격리된 iframe(`ui-preview.html`). AI의 `ui_preview_capture`도 여기서 그린다. 화면 파일은 씬 옆 `<씬>.assets/ui`에 씬과 같이 저장 | `src/app/panels/uibench.ts`, `src/app/uibench/` |
+| 작업 공간 탭(편집·도시·조명·애니메이션·성능): 공간마다 기능 창을 더한 기본 배치, 배치는 공간마다 따로 남음 | `src/app/dock.ts`, 자리는 기능마다 `places` |
+| 그 밖의 창: 3D 뷰, 플레이 뷰(자리만), 기록·알림(누르면 원인 노드를 고름), 되돌리기 기록, 도움말(도움말 메뉴) | `src/features/view/`, `records/`, `help/` |
+| 2D 화면 작업대(8단계, "2D 화면" 작업 공간): 화면·파일·요소 나무, 게임 화면(3D 뷰 카메라) 위 미리보기(1280×720·1920×1080·폰), 고른 요소의 스타일 칸(CSS 규칙 고치기), 코드 칸(HTML·CSS·TS). TS는 sucrase(MIT)로 타입만 지운 JS를 함께 넣는다. 미리보기는 격리된 iframe(`ui-preview.html`). AI의 `ui_preview_capture`도 여기서 그린다. 화면 파일은 씬 옆 `<씬>.assets/ui`에 씬과 같이 저장 | `src/features/ui/` |
 
 
 ## 실행하기

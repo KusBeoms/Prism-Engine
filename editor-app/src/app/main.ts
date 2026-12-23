@@ -3,32 +3,26 @@
 import 'dockview-core/dist/styles/dockview.css';
 import './theme/tokens.css';
 import './theme/app.css';
-import {createDock, WORKSPACES} from './dock.js';
-import {FEATURES, featurePanel} from './panels/features.js';
+import features from 'virtual:features';
+import {h} from '../api/dom.js';
+import type {EditorApp, MenuEntry, PanelSpec} from '../api/feature.js';
+import {createDock} from './dock.js';
 import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
-import {h} from './panels/common.js';
-import {cellMapPanel, perfGraphPanel, timelinePanel} from './panels/views.js';
-import {consolePanel, historyPanel, playPanel, helpPanel, scenePanel} from './panels/panels.js';
-import {assetsPanel} from './panels/assets.js';
-import {inspectorPanel} from './panels/inspector.js';
-import {outlinerPanel} from './panels/outliner.js';
 import {detectPlatform, type MenuAction} from './platform.js';
-import {keyString, menuBar, nativeMenuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs, type Menu} from './shell.js';
+import {keyString, menuBar, nativeMenuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs, type Menu, type MenuItem} from './shell.js';
 import {connectMcp, type McpStatus} from './mcp.js';
 import {openPalette} from './palette.js';
+import {autoPanels, collect, menuItems} from './registry.js';
 import {loadNativeEngine} from './native-engine.js';
 import {changedTopics, Topics, type ChangeStamp, type EditorTopics} from './topics.js';
-import {uiBenchPanel} from './panels/uibench.js';
-import {UiService} from './uibench/service.js';
 
 async function boot() {
   const platform = detectPlatform();
   const topics = new Topics<EditorTopics>();
   let engine: Engine | null = null;
-  let uiService: UiService | null = null;
   let docs: Documents | null = null;
-  const ctx = {engine: () => engine, topics};
+  const reg = collect(features);
 
   const canvas = h('canvas', {id: 'canvas', tabIndex: 0});
   const viewMessage = h('div', {class: 'pr-view-message', textContent: '엔진을 읽는 중…'});
@@ -59,19 +53,30 @@ async function boot() {
     const r = engine?.tryCall(name, args);
     if (r && !r.ok) notify('warn', r.error);
   };
-  const create = (shape: string, name: string) => cmd('scene.create', {shape, name});
   const hasSelection = () => {
     const r = engine?.tryCall('selection.get');
     return !!r?.ok && ((r.result as {ids?: number[]}).ids?.length ?? 0) > 0;
   };
-  const panelTitles: [string, string][] = [['scene', '3D 뷰'], ['play', '플레이 뷰'], ['outliner', '아웃라이너'], ['inspector', '인스펙터'],
-    ['project', '에셋'], ['console', '기록·알림'], ['history', '되돌리기 기록'], ['v-timeline', '타임라인'], ['v-cells', '셀 지도'], ['v-perf', '성능 그래프'], ['ui-bench', '2D 화면 작업대'],
-    ...FEATURES.map((f): [string, string] => [f.id, f.title])];
-  const showPanel = (id: string, title: string) => () => {
-    const p = dock.api.getPanel(id);
-    if (p) p.api.setActive();
-    else dock.api.addPanel({id, component: id, title, floating: {width: 420, height: 360}});
+  const panels: PanelSpec[] = [...reg.panels];  // 엔진이 뜬 뒤 플러그인의 저절로 만든 창이 더해진다
+  const editor: EditorApp = {
+    engine: () => engine, topics, notify,
+    run: (command, args = {}) => cmd(command, args)(),
+    showPanel(id) {
+      const open = dock.api.getPanel(id);
+      const spec = panels.find((p) => p.id === id);
+      if (open) open.api.setActive();
+      else if (spec) dock.api.addPanel({id, component: id, title: spec.title, floating: {width: 420, height: 360}});
+    },
+    syncFiles: () => docs?.syncSaved() ?? Promise.resolve(null),
+    view: {canvas, message: viewMessage},
   };
+  // 기능이 선언한 메뉴 칸 → 메뉴 항목
+  const item = (e: MenuEntry): MenuItem => ({
+    label: e.label, keys: e.keys,
+    action: () => e.command ? editor.run(e.command, e.args) : e.panel ? editor.showPanel(e.panel) : e.action?.(editor),
+    enabled: e.needs === 'selection' ? hasSelection : e.needs === 'engine' || e.command ? ready : undefined,
+  });
+  const from = (menu: string, own: MenuEntry[] = []) => menuItems([...own, ...reg.menus.filter((m) => m.menu === menu)], item);
 
   const app = document.getElementById('app')!;
   const syncPlay = () => {
@@ -99,7 +104,19 @@ async function boot() {
     syncMcp();
   }, act('ui.palette'));
   const dockRoot = h('div', {class: 'pr-dock'});
-  const workspaces = workspaceTabs(WORKSPACES, () => dock?.workspace() ?? 'edit', (id) => dock.switchWorkspace(id));
+  const workspaces = workspaceTabs(reg.workspaces, () => dock?.workspace() ?? 'edit', (id) => dock.switchWorkspace(id));
+  const windowMenuItems = (): MenuItem[] => [
+    ...panels.filter((p) => p.menu !== false).map((p) => ({label: p.title, action: () => editor.showPanel(p.id)})),
+    ...(reg.menus.some((m) => m.menu === '창') ? [{sep: true, label: ''}, ...from('창')] : []),
+    {sep: true, label: ''},
+    {label: '배치 되돌리기', action: act('layout.reset')},
+    ...(platform.switchEngine ? [
+      {sep: true, label: ''},
+      {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브(Vulkan)로 다시 켜기',
+        action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
+    ] : []),
+  ];
+  const windowMenu: Menu = {title: '창', items: windowMenuItems()};
   const menus: Menu[] = [
     {title: '파일', items: [
       {label: '새 씬', action: act('file.new'), keys: 'Ctrl+N', enabled: ready},
@@ -122,43 +139,17 @@ async function boot() {
       {sep: true, label: ''},
       {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
     ]},
-    {title: '만들기', items: [
-      {label: '빈 노드', action: create('empty', '빈 노드'), enabled: ready},
-      {sep: true, label: ''},
-      {label: '상자', action: create('box', '상자'), enabled: ready},
-      {label: '구', action: create('sphere', '구'), enabled: ready},
-      {label: '평면', action: create('plane', '평면'), enabled: ready},
-      {label: '원기둥', action: create('cylinder', '원기둥'), enabled: ready},
-      {label: '원뿔', action: create('cone', '원뿔'), enabled: ready},
-      {sep: true, label: ''},
-      {label: '광원', action: create('light', '광원'), enabled: ready},
-      {label: '카메라', action: create('camera', '카메라'), enabled: ready},
-      {label: '소리', action: create('sound', '소리'), enabled: ready},
-      {label: '데칼', action: create('decal', '데칼'), enabled: ready},
-      {label: '날씨 구역', action: create('weather_zone', '날씨 구역'), enabled: ready},
-      {label: '입자 방출기', action: create('particle_emitter', '입자 방출기'), enabled: ready},
-      {label: '물', action: create('water', '물'), enabled: ready},
-      {label: '불 영역', action: create('fire', '불 영역'), enabled: ready},
-      // 서 있는 판 거울: 노드 +Y가 비추는 쪽이라 X로 90도 세운다 (자연현상 4R)
-      {label: '거울', action: cmd('scene.create', {name: '거울', shape: 'plane', components: {
-        transform: {rotation: [90, 0, 0], scale: [2, 1, 3]}, mesh: {shape: 'plane', mirror: true}}}), enabled: ready},
-    ]},
-    {title: '창', items: [
-      ...panelTitles.map(([id, title]) => ({label: title, action: showPanel(id, title)})),
-      {sep: true, label: ''},
-      {label: '배치 되돌리기', action: act('layout.reset')},
-      ...(platform.switchEngine ? [
-        {sep: true, label: ''},
-        {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브(Vulkan)로 다시 켜기',
-          action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
-      ] : []),
-    ]},
-    {title: '도움말', items: [
-      {label: '에디터 도움말', action: showPanel('help', '도움말')},
-      {label: '명령 찾기…', action: act('ui.palette'), keys: 'Ctrl+K', enabled: ready},
-      {label: '설정·단축키', action: showPanel('f-settings', FEATURES.find((f) => f.id === 'f-settings')?.title ?? '설정')},
-    ]},
+    {title: '만들기', items: from('만들기')},
+    windowMenu,
+    {title: '도움말', items: from('도움말', [
+      {menu: '도움말', label: '명령 찾기…', order: 150, action: act('ui.palette'), keys: 'Ctrl+K', needs: 'engine'}])},
   ];
+  // 기능이 넣은 새 메뉴와, 파일·편집 메뉴에 더한 칸
+  for (const title of new Set(reg.menus.map((m) => m.menu))) {
+    const known = menus.find((m) => m.title === title);
+    if (!known) menus.splice(-1, 0, {title, items: from(title)});
+    else if (title === '파일' || title === '편집') known.items.push({sep: true, label: ''}, ...from(title));
+  }
   // macOS는 시스템 메뉴바, 다른 운영체제와 브라우저 판은 창 위 띠
   const syncMenu = platform.nativeMenu ? nativeMenuBar(menus, platform.nativeMenu) : null;
   app.append(
@@ -166,11 +157,7 @@ async function boot() {
     dockRoot,
     status.el,
   );
-  const dock = await createDock(dockRoot, [
-    scenePanel(ctx, canvas, viewMessage), playPanel(), outlinerPanel(ctx), inspectorPanel(ctx),
-    assetsPanel(ctx), consolePanel(ctx), historyPanel(ctx), timelinePanel(ctx), cellMapPanel(ctx), perfGraphPanel(ctx), uiBenchPanel(ctx), helpPanel(),
-    ...FEATURES.map((f) => featurePanel(f, ctx)),
-  ], platform);
+  const dock = await createDock(dockRoot, reg.panels, reg.workspaces, editor, platform);
   (workspaces as HTMLElement & {mark(): void}).mark();
   platform.onMenu((a) => void run(a));
   if (syncMenu) for (const t of ['engine', 'selection', 'nodes', 'history'] as const) topics.on(t, syncMenu);
@@ -208,10 +195,24 @@ async function boot() {
     docs = new Documents(engine, platform, notify);
     viewMessage.hidden = true;  // 작업 공간을 바꾸면 3D 뷰 창을 다시 만들며 이 요소를 다시 붙인다. 지우지 않고 숨긴다
     topics.emit('engine', {ready: true});
-    // 2D 화면 뒷일: .ts → .js, 화면 파일을 씬과 같이 디스크에, AI가 부른 미리보기 그림
-    uiService = new UiService(engine, () => docs!.syncSaved(), notify);
-    uiService.start();
-    topics.on('history', () => uiService?.onHistory());
+    // 화면 코드가 없는 플러그인의 명령은 저절로 만든 창으로 창 메뉴에 넣는다
+    const extra = autoPanels(engine.list(), panels);
+    if (extra.length) {
+      panels.push(...extra);
+      windowMenu.items = windowMenuItems();
+      syncMenu?.();
+    }
+    for (const f of reg.features) {
+      try {
+        f.activate?.(editor);
+      } catch (e) {
+        reg.problems.push(`기능 ${f.id}: ${(e as Error).message}`);
+      }
+    }
+    for (const p of reg.problems) {
+      console.error(p);
+      notify('warn', p);
+    }
     if (platform.mcp?.token)
       mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();},
         hooks: {
@@ -248,7 +249,7 @@ async function boot() {
   };
   requestAnimationFrame(tick);
   // 검사(Playwright)가 상태를 읽을 수 있게 남긴다
-  (globalThis as {prismEditor?: unknown}).prismEditor = {engine, dock, run, topics, lastStamp: () => last, mcpStatus: () => mcpStatus};
+  (globalThis as {prismEditor?: unknown}).prismEditor = {engine, dock, run, topics, lastStamp: () => last, panels: () => panels.map((p) => p.id), mcpStatus: () => mcpStatus};
 }
 
 void boot();

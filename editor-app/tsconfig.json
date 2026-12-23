@@ -9,7 +9,8 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": false,
     "types": ["node"],
-    "isolatedModules": true
+    "isolatedModules": true,
+    "paths": {"@prism/editor": ["./src/api/index.ts"]}
   },
-  "include": ["src", "tests", "e2e", "*.ts"]
+  "include": ["src", "tests", "e2e", "*.ts", "../engine/plugins/*/editor/*.ts"]
 }

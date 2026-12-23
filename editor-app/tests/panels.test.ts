@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {flatten, kindOf, parentMap, rangeIds, visibleRange, withAncestors, type TreeNode} from '../src/app/panels/outliner-model.js';
-import {clamp, fieldKind, fromHex, toHex} from '../src/app/panels/inspector.js';
+import {flatten, kindOf, parentMap, rangeIds, visibleRange, withAncestors, type TreeNode} from '../src/features/outliner/model.js';
+import {clamp, fieldKind, fromHex, toHex} from '../src/api/fields.js';
 
 const n = (id: number, name: string, children: TreeNode[] = [], extra: Partial<TreeNode> = {}): TreeNode =>
   ({id, name, components: ['transform'], children, ...extra});
@@ -47,7 +47,7 @@ describe('인스펙터 칸', () => {
   });
 });
 
-import {folderRows} from '../src/app/panels/assets.js';
+import {folderRows} from '../src/features/assets/assets.js';
 import {keyString} from '../src/app/shell.js';
 
 describe('에셋 폴더와 키 글', () => {
@@ -63,7 +63,7 @@ describe('에셋 폴더와 키 글', () => {
 
 describe('MCP 사람 확인 칸과 오른쪽 클릭 메뉴', () => {
   it('기다리는 AI 요청마다 승인·거절 단추가 그 명령을 부른다', async () => {
-    const {mcpPendingBox} = await import('../src/app/panels/features.js');
+    const {mcpPendingBox} = await import('../src/features/mcp/pending.js');
     const calls: [string, unknown][] = [];
     let pending = [{id: 7, title: '노드 만들기', command: 'scene.create', args: {}, seconds_ago: 3}];
     const engine = {
@@ -85,7 +85,7 @@ describe('MCP 사람 확인 칸과 오른쪽 클릭 메뉴', () => {
   });
 
   it('오른쪽 클릭 메뉴는 context.commands를 보이고, 인자 없는 명령은 바로 부른다', async () => {
-    const {openContextMenu} = await import('../src/app/panels/context-menu.js');
+    const {openContextMenu} = await import('../src/api/context-menu.js');
     const calls: string[] = [];
     const engine = {
       list: () => [],
@@ -105,8 +105,8 @@ describe('MCP 사람 확인 칸과 오른쪽 클릭 메뉴', () => {
   });
 });
 
-import {enumLabels, shortTitle, sliderStep} from '../src/app/panels/controls.js';
-import {clockText} from '../src/app/panels/environment.js';
+import {enumLabels, shortTitle, sliderStep} from '../src/api/controls.js';
+import {clockText} from '../src/features/environment/environment.js';
 
 describe('값 칸과 환경 패널', () => {
   it('이름과 고를 것을 스키마 제목에서', () => {
