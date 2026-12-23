@@ -9,7 +9,7 @@
 //   해 그림자 지도(가장 넓은 칸까지)를 읽어 빛줄기를 만들고, 앞쪽 광원(점·스포트·면광)이 안개에 남기는 빛을 더한다.
 //   걸음 거리(vol.z) 뒤는 위의 닫힌 식으로 이어 붙이고, 구름 그림자가 있으면 해빛 비율만 먼 곳까지 걸어 구름 사이 빛줄기를 만든다. 걸음 시작을 화소·프레임마다 흔들어 TAA가 고르게 편다.
 // 입력: binding(0) 유니폼(240바이트), binding(1) HDR 장면, binding(2) 쌍선형, binding(3) 하늘 보기 LUT,
-//       binding(4) 해 그림자 아틀라스 (r + g/1024 = 깊이), binding(5) 구름 그림자 지도,
+//       binding(4) 그림자 아틀라스 (해 단계 + 점·스포트·면광 칸, r + g/1024 = 깊이), binding(5) 구름 그림자 지도,
 //       binding(8) 프레임 유니폼 (scene::FrameLightBlock 앞부분: 그림자 단계·광원).
 
 struct Fog {
@@ -32,8 +32,8 @@ struct Light {
   pos: vec4<f32>,    // xyz 카메라 상대 위치, w 닿는 거리
   color: vec4<f32>,  // rgb 색 × 세기, w 종류 (0 점, 1 스포트, 2 방향, 3 사각 면광, 4 원판 면광)
   dir: vec4<f32>,    // xyz 빛이 나가는 쪽, w 바깥 원뿔 cos(반각)
-  shape: vec4<f32>,  // x 안쪽 원뿔 cos(반각)
-  right: vec4<f32>,
+  shape: vec4<f32>,  // x 안쪽 원뿔 cos(반각), w 그림자 칸의 첫 번호 (없으면 -1)
+  right: vec4<f32>,  // xyz 가로 축
 }
 struct Frame {
   info: vec4<f32>,    // x 광원 수, y 그림자 단계 수, z 그림자 세기, w 아틀라스 한 칸 크기(px)
@@ -50,6 +50,8 @@ struct Frame {
   rest: array<vec4<f32>, 15>,  // 반사·젖음·눈·물 (읽지 않는다)
   cloud0: vec4<f32>, // xy 해 xz / 해 y, z 1/구름 그림자 지도 한 변(0이면 끔), w 구름 위의 비율
   cloud1: vec4<f32>, // xy 칸 맞춤 밀기(m), z 구름 밑면(카메라 상대), w 1/구름 두께
+  rain: array<vec4<f32>, 2>,  // 비 가림 (읽지 않는다)
+  local_tiles: array<vec4<f32>, 48>,  // 점·스포트·면광 그림자 칸: xy 자리(px), z 크기(px, 0 없음), w 반각의 cot
 }
 
 @group(0) @binding(0) var<uniform> u: Fog;
@@ -174,6 +176,38 @@ fn fog_shadow(p: vec3<f32>, t: f32) -> f32 {
   return mix(1.0, lit, frame.info.z);
 }
 
+// 점·스포트·면광 그림자 (한 점 읽기). 칸과 면 축은 pbr.wgsl의 local_shadow와 같다
+fn fog_light_shadow(L: Light, p: vec3<f32>) -> f32 {
+  if (L.shape.w < 0.0) { return 1.0; }
+  let first = u32(L.shape.w + 0.5);
+  if (first + 5u >= 48u) { return 1.0; }
+  let rel = p - L.pos.xyz;
+  let c = vec3<f32>(dot(rel, L.right.xyz), dot(rel, cross(L.dir.xyz, L.right.xyz)), dot(rel, L.dir.xyz));
+  let k = abs(c);
+  var face = 0u;
+  var x = c;
+  if (frame.local_tiles[first + 1u].z > 0.5) {  // 칸이 여럿이면 큐브
+    if (k.x > k.y && k.x > k.z) {
+      face = select(2u, 1u, c.x > 0.0);
+      x = vec3<f32>(c.y, c.z, k.x);
+    } else if (k.y > k.z) {
+      face = select(4u, 3u, c.y > 0.0);
+      x = vec3<f32>(c.z, c.x, k.y);
+    } else if (c.z < 0.0) {
+      face = 5u;
+      x.z = k.z;
+    }
+  }
+  let tile = frame.local_tiles[first + face];
+  if (tile.z < 0.5 || x.z <= 0.05) { return 1.0; }
+  let half = 0.5 * tile.w * tile.z;
+  let at = clamp(floor(tile.xy + 0.5 * tile.z + x.xy / x.z * half), tile.xy, tile.xy + tile.z - 1.0);
+  let e = textureLoad(shadow_map, vec2<i32>(at), 0);
+  let inv = 1.0 / max(L.pos.w, 0.01);
+  let lit = select(0.0, 1.0, 1.0 - (x.z - x.z / half) * inv + 2e-5 >= e.r + e.g / 1024.0);
+  return mix(1.0, lit, frame.info.z);
+}
+
 // 광원이 안개 한 점에 남기는 빛 (위상은 고르게 1/4π)
 fn fog_lights(p: vec3<f32>) -> vec3<f32> {
   var sum = vec3<f32>(0.0);
@@ -195,7 +229,7 @@ fn fog_lights(p: vec3<f32>) -> vec3<f32> {
     } else if (kind >= 3u) {
       att = att * max(dot(-l, L.dir.xyz), 0.0);  // 면광은 한쪽으로만
     }
-    sum += L.color.rgb * att;
+    if (att > 0.0) { sum += L.color.rgb * att * fog_light_shadow(L, p); }
   }
   return sum * (0.25 / PI);
 }
