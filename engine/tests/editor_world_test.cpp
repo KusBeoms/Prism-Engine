@@ -229,6 +229,17 @@ TEST_CASE("world: 멀리 셀 합친 메시, 낡음, 그리는 단계 (289)") {
   CHECK(f.fails("world.hlod.build", R"({"cells":["x"]})"));
 }
 
+TEST_CASE("world: 센 뒤에 편집 원점이 바뀌면 셀을 다시 센다") {
+  Fx f;
+  f.box(10, 10);
+  f.run("world.cells");  // 뷰의 첫 프레임이 원점을 넣기 전에 명령이 셀을 센다
+  f.ed.world().set_offset({4096, 0, -4096});
+  CHECK(f.run("world.hlod.build").num("built", 0) >= 1);  // 셀 열쇠가 어긋나면 0개였다
+  f.frame({10, 0, 10});
+  CHECK(f.state(16, -16) == "loaded");
+  CHECK(f.cell(0, 0) == nullptr);
+}
+
 TEST_CASE("mesh: LOD 단계 만들기와 거리로 고르기 (428)") {
   Fx f;
   const NodeId s = NodeId(f.run("scene.create", R"({"shape":"sphere","position":[0,1,0]})")["id"].as_num());

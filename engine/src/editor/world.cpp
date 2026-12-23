@@ -259,49 +259,61 @@ int World::build_hlod(const Scene& scene, const city::CityModel* city, const std
   if (want.empty())
     for (const auto& [k, c] : cells_)
       if (c.city_triangles || c.node_triangles) want.insert(k);
-  // 셀마다 삼각형 모으기 (편집 좌표)
-  std::map<Key, std::vector<city::PreviewVertex>> soup;
+  // 셀마다 든 도시 칸과 노드를 먼저 나누고, 삼각형은 한 셀씩 모아 바로 줄인다.
+  // 온 도시를 한꺼번에 모으면 4 km에서 삼각형만 450 MB가 한 벌 더 든다 (웹은 메모리가 한 번 늘면 줄지 않는다)
+  struct Source {
+    std::vector<const city::PreviewCell*> city;
+    std::vector<NodeId> nodes;
+  };
+  std::map<Key, Source> sources;
   if (city && city->ok()) {
     const double cs = city->cell_size();
     for (const auto& [key, pc] : city->cells()) {
       const Key k = cell_of_local((double(key.first) + 0.5) * cs, (double(key.second) + 0.5) * cs);
-      if (!want.count(k)) continue;
-      auto& v = soup[k];
-      v.insert(v.end(), pc.triangles.begin(), pc.triangles.end());
+      if (want.count(k)) sources[k].city.push_back(&pc);
     }
   }
   for (const auto& [id, n] : scene.nodes()) {
     if (!n.components["mesh"].is_obj()) continue;
     auto kit = node_cell_.find(id);
-    if (kit == node_cell_.end() || !want.count(kit->second)) continue;
+    if (kit != node_cell_.end() && want.count(kit->second)) sources[kit->second].nodes.push_back(id);
+  }
+  std::vector<city::PreviewVertex> soup;  // 편집 좌표. 셀마다 다시 쓴다
+  auto add_node = [&](NodeId id) {
+    const Node& n = *scene.get(id);
     const std::string name = node_shape(n);
-    if (name.empty()) continue;
+    if (name.empty()) return;
     const Primitive& p = primitive(name);
     const xf::Affine w = node_world(scene, id) * shape_local(n);
     const xf::M3 nm = xf::inverse(w.l).transposed();
     const Json& col = n.components["mesh"]["color"];
     DVec3 tint{0.8, 0.8, 0.8};
     if (col.is_arr() && col.size() == 3) tint = {col[0].as_num(), col[1].as_num(), col[2].as_num()};
-    auto& v = soup[kit->second];
     for (size_t i = 0; i < p.positions.size(); ++i) {
       const DVec3 q = w.point(p.positions[i]);
       const DVec3 nn = xf::normalize(nm * (i < p.normals.size() ? p.normals[i] : DVec3{0, 1, 0}));
       const DVec3 c = i < p.colors.size() ? DVec3{p.colors[i].x * tint.x, p.colors[i].y * tint.y, p.colors[i].z * tint.z} : tint;
-      v.push_back({float(q.x), float(q.y), float(q.z), float(nn.x), float(nn.y), float(nn.z), float(c.x), float(c.y), float(c.z)});
+      soup.push_back({float(q.x), float(q.y), float(q.z), float(nn.x), float(nn.y), float(nn.z), float(c.x), float(c.y), float(c.z)});
     }
-  }
+  };
   int built = 0;
   for (const Key& k : want) {
-    auto it = soup.find(k);
-    if (it == soup.end() || it->second.empty()) {
+    soup.clear();
+    if (auto it = sources.find(k); it != sources.end()) {
+      for (const city::PreviewCell* pc : it->second.city) soup.insert(soup.end(), pc->triangles.begin(), pc->triangles.end());
+      for (NodeId id : it->second.nodes) add_node(id);
+    }
+    if (soup.empty()) {
       hlod_.erase(k);
       continue;
     }
     WorldHlod h;
-    h.source_triangles = it->second.size() / 3;
-    h.lod1 = cluster_soup(it->second, cluster);
+    h.source_triangles = soup.size() / 3;
+    h.lod1 = cluster_soup(soup, cluster);
+    h.lod1.shrink_to_fit();  // 오래 들고 있을 것이라 늘리다 남은 자리를 돌려준다
     const double x0 = double(k.first) * kCellSize - offset_.x, z0 = double(k.second) * kCellSize - offset_.z;
-    h.lod2 = column_impostor(it->second, x0, z0, kCellSize, grid);
+    h.lod2 = column_impostor(soup, x0, z0, kCellSize, grid);
+    h.lod2.shrink_to_fit();
     h.signature = cell(k).signature;
     h.serial = ++hlod_serial_;
     hlod_[k] = std::move(h);
