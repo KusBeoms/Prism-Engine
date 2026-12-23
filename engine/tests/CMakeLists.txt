@@ -69,6 +69,11 @@ else()
   add_test(NAME prism_editor_tests COMMAND prism_editor_tests)
 endif()
 
+# 소리 CPU 시간을 재는 도구. 검사가 아니라 ctest에 넣지 않는다 (tools/bench/run.sh)
+add_executable(prism_audio_bench audio_bench.cpp)
+target_link_libraries(prism_audio_bench PRIVATE prism_editor prism_warnings)
+prism_link_plugins(prism_audio_bench)
+
 # 에디터 화면: GPU 없이 ImGui 프레임을 돌려 패널·단축키·팔레트·폼이 에디터 명령으로 이어지는지 본다
 add_executable(prism_editor_ui_tests main.cpp editor_ui_test.cpp editor_ui_panels_test.cpp editor_ui_mesh_test.cpp editor_ui_assets_test.cpp editor_ui_perf_test.cpp ui_font_test.cpp viewport_test.cpp)
 target_link_libraries(prism_editor_ui_tests PRIVATE prism_ui prism_template prism_warnings)
