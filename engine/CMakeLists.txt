@@ -117,6 +117,7 @@ add_library(prism_editor STATIC
   src/editor/editor_terrain_commands.cpp
   src/editor/editor_paint_commands.cpp
   src/editor/editor_world_commands.cpp
+  src/editor/game_input.cpp
   src/editor/editor_play.cpp
   src/editor/world.cpp
   src/editor/simplify.cpp
