@@ -380,3 +380,9 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 
 /* 한 글자 탭("물")에서도 가운데를 누르면 닫기 단추가 아니라 이름이 눌리게 */
 .dv-default-tab .dv-default-tab-content { min-width: 30px; }
+
+/* 자동 업데이트 */
+.pr-update { height: var(--pr-control-h); padding: 0 var(--pr-sp-4); background: var(--pr-accent-soft); color: var(--pr-accent-hover); }
+.pr-update-panel { display: flex; flex-direction: column; gap: var(--pr-sp-4); padding: var(--pr-sp-5, 12px); }
+.pr-update-version { font-weight: var(--pr-fw-strong); font-size: var(--pr-fs-md); }
+.pr-update-panel progress { width: 100%; }

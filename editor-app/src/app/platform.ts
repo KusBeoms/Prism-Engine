@@ -31,6 +31,33 @@ export interface NativeHostApi {
     Promise<{seq: number; width: number; height: number; pixels: Uint8Array} | {error: string}>;
 }
 
+/** 자동 업데이트의 지금 상태 */
+export interface UpdateState {
+  /** idle 아직 안 봄, latest 새것 없음, ready 받아 둠(끄거나 다시 시작하면 바뀐다), manual 새것이 있지만 직접 받아야 함 */
+  phase: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'manual' | 'error';
+  /** 지금 앱의 버전 */
+  current: string;
+  /** 새 버전 */
+  version?: string;
+  progress?: number;
+  message?: string;
+  /** 켤 때와 몇 시간마다 저절로 확인 */
+  auto: boolean;
+}
+
+/** 자동 업데이트 (설치한 Electron 앱에만 있다) */
+export interface UpdateApi {
+  get(): Promise<UpdateState>;
+  check(): void;
+  /** 받아 둔 새 버전으로 다시 시작 */
+  apply(): void;
+  setAuto(auto: boolean): void;
+  /** 브라우저로 릴리즈 쪽을 연다 */
+  openPage(): void;
+  /** 돌려주는 함수를 부르면 끊는다 */
+  onChange(fn: (s: UpdateState) => void): () => void;
+}
+
 /** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
 export interface PrismHost {
   version: string;
@@ -56,6 +83,7 @@ export interface PrismHost {
   /** 이번 실행의 엔진 (main이 정한다: 설정과 호스트 실행 파일이 있는지) */
   engineChoice?(): EngineChoice;
   nativeHost?: NativeHostApi;
+  updates?: UpdateApi;
   /** 엔진을 바꿔 앱을 다시 켠다 */
   switchEngine?(kind: 'wasm' | 'native'): void;
 }
@@ -86,6 +114,7 @@ export interface Platform {
   engine?: EngineChoice;
   /** 네이티브 엔진일 때만 */
   nativeHost?: NativeHostApi;
+  updates?: UpdateApi;
   /** 엔진을 바꿔 다시 켠다 (Electron만) */
   switchEngine?(kind: 'wasm' | 'native'): void;
 }
@@ -116,6 +145,7 @@ export function electronPlatform(host: PrismHost): Platform {
     mcpReachable: () => host.mcpReachable(),
     engine: host.engineChoice ? host.engineChoice() : {kind: 'wasm'},
     nativeHost: host.nativeHost,
+    updates: host.updates,
     switchEngine: host.switchEngine ? (k) => host.switchEngine!(k) : undefined,
   };
 }
