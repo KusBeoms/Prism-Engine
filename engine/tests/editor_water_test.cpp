@@ -169,6 +169,83 @@ TEST_CASE("물: 곡선 강 띠는 점을 따라 고른 폭으로 이어지고 �
   CHECK(gfx::water_strip({{{0, 0, 0}, {50000, 0, 0}}}, 30, false)->rows.size() <= size_t(gfx::kWaterStripRows) + 1);
 }
 
+TEST_CASE("물: 급하게 꺾은 강 안쪽은 겹치지 않고 빈틈도 없다") {
+  auto area = [&](std::array<double, 2> a, std::array<double, 2> b, std::array<double, 2> c) {
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  };
+  // 거의 되돌아가는 V자와 직각, 왼쪽·오른쪽, 모서리가 줄 사이 여러 자리에 오게. 폭 12
+  for (double turn : {-150.0, -90.0, 90.0, 143.0, 165.0})
+    for (double len : {40.0, 40.37}) {
+      const double a = turn * 3.14159265358979 / 180;
+      const std::vector<std::array<double, 3>> pts{{0, 0, 0}, {len, 0, 0}, {len + 50 * std::cos(a), 0, 50 * std::sin(a)}};
+      const auto s = gfx::water_strip(pts, 12, false), narrow = gfx::water_strip(pts, 11.4, false);
+      const int nx = 16, rows = int(s->rows.size());
+      std::vector<std::array<double, 2>> v;
+      for (const auto& r : s->rows) {
+        CHECK(r.left >= 0 && r.left <= 6 && r.reach >= 0 && r.reach <= 6);
+        for (int i = 0; i <= nx; ++i) {
+          const double x = std::clamp((double(i) / nx - 0.5) * 12, -r.left, r.reach);
+          v.push_back({r.p[0] + r.right[0] * x, r.p[2] + r.right[1] * x});
+        }
+      }
+      std::vector<uint32_t> idx;
+      gfx::water_strip_indices(0, rows - 1, nx, 1, idx);
+      double sum = 0, folded = 0;
+      for (size_t t = 0; t < idx.size(); t += 3) {
+        const double k = area(v[idx[t]], v[idx[t + 1]], v[idx[t + 2]]) / 2;
+        sum += std::abs(k);
+        folded += std::max(0.0, -k);
+      }
+      CHECK(std::min(folded, sum - folded) < sum * 0.002);  // 뒤집힌 세모(겹침)가 거의 없다
+      // 물이라고 답한 자리(둥근 바깥이 조금 깎이므로 좁게 묻는다)는 한 겹으로 덮는다
+      int points = 0, bad = 0;
+      for (double x = -1; x < len + 8; x += 0.73)
+        for (double z = -50; z < 50; z += 0.61) {
+          if (!gfx::water_strip_at(*narrow, x, z)) continue;
+          int cover = 0;
+          for (size_t t = 0; t < idx.size(); t += 3) {
+            const auto &p0 = v[idx[t]], &p1 = v[idx[t + 1]], &p2 = v[idx[t + 2]];
+            const double p = area(p0, p1, {x, z}), q = area(p1, p2, {x, z}), r = area(p2, p0, {x, z});
+            cover += std::abs(area(p0, p1, p2)) > 1e-9 && ((p > 0 && q > 0 && r > 0) || (p < 0 && q < 0 && r < 0));
+          }
+          ++points;
+          bad += cover != 1;
+        }
+      if (bad * 100 >= points) std::printf("turn %g len %g: %d/%d, folded %g/%g\n", turn, len, bad, points, folded, sum);
+      CHECK(bad * 100 < points);  // 모서리 둘레 1% 안
+    }
+}
+
+TEST_CASE("물: 곡선 강 LOD는 세모를 줄이되 토막 끝 줄은 그대로다") {
+  const int nx = 11, r0 = 64, r1 = 128;
+  size_t before = 0;
+  for (int skip : {1, 2, 4, 8}) {
+    std::vector<uint32_t> idx;
+    const size_t n = gfx::water_strip_indices(r0, r1, nx, skip, idx);
+    CHECK(n == idx.size() && n % 3 == 0);
+    if (skip == 1) CHECK(n == size_t((r1 - r0) * nx * 6));
+    if (before) CHECK(n < before * 6 / 10);
+    before = n;
+    double area = 0;
+    std::vector<int> ends(size_t(nx + 1) * 2, 0);
+    for (size_t t = 0; t < n; t += 3) {
+      double p[3][2];
+      for (size_t k = 0; k < 3; ++k) {
+        const int row = int(idx[t + k]) / (nx + 1), col = int(idx[t + k]) % (nx + 1);
+        CHECK(row >= r0 && row <= r1);
+        if (row == r0) ends[size_t(col)] = 1;
+        if (row == r1) ends[size_t(nx + 1 + col)] = 1;
+        p[k][0] = col, p[k][1] = row;
+      }
+      const double a = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+      CHECK(a > 0);
+      area += a / 2;
+    }
+    CHECK(std::abs(area - double((r1 - r0) * nx)) < 1e-9);  // 빈틈도 겹침도 없다
+    CHECK(std::count(ends.begin(), ends.end(), 1) == (nx + 1) * 2);
+  }
+}
+
 TEST_CASE("물: water.river로 곡선 강을 만들고, 점을 옮기고 끼우고 빼고, 되돌린다") {
   Fx f;
   const Json made = f.run("water.river", R"({"name":"한강","points":[[100,2,0],[140,2,10],[180,1,0]],"width":12})");

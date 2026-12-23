@@ -61,12 +61,14 @@ double water_phase(const WaterWave& w, double ox, double oz, double t);
 
 // 곡선 강: 점을 이은 가운데 선을 고른 간격으로 자른 띠. 물은 첫 점에서 끝 점 쪽으로 흐른다.
 // 화면 격자, 수면 높이, 광선 추적 BVH가 모두 이 줄들을 쓴다. 좌표는 받은 점과 같은 공간이다
-inline constexpr int kWaterStripRows = 4096;  // 줄 수 한계 (아주 긴 강은 간격이 넓어진다)
+inline constexpr int kWaterStripRows = 16384;  // 줄 수 한계 (아주 긴 강은 간격이 넓어진다)
 struct WaterStripRow {
   std::array<double, 3> p{0, 0, 0};       // 가운데 선
   std::array<double, 2> right{1, 0};      // 흐름 오른쪽 (수평 단위 벡터, x·z)
   std::array<double, 3> flow{0, 0, -1};   // 흐르는 쪽 (단위 벡터, 기울기 포함)
   double along = 0;                       // 첫 점부터의 길이 (m)
+  // 왼쪽·오른쪽으로 뻗는 길이 (m). 보통 폭의 절반이고, 급하게 꺾인 안쪽은 옆 줄과 만나는 데서 멈춘다 (띠가 겹치지 않게)
+  double left = 0, reach = 0;
   bool operator==(const WaterStripRow&) const = default;
 };
 struct WaterStrip {
@@ -78,6 +80,9 @@ struct WaterStrip {
 };
 // 점이 둘보다 적거나 길이가 없으면 nullptr
 std::shared_ptr<const WaterStrip> water_strip(std::span<const std::array<double, 3>> points, double width, bool closed);
+// 띠 토막(줄 r0..r1, 줄마다 정점 nx + 1개)의 세모 인덱스. skip(1, 2, 4, 8)이 LOD: 안쪽 줄은 그만큼 성기게, 두 끝 줄은 늘
+// 모든 정점을 써서 LOD가 다른 옆 토막과 틈이 생기지 않는다. out 뒤에 붙이고 붙인 수를 돌려준다
+size_t water_strip_indices(int r0, int r1, int nx, int skip, std::vector<uint32_t>& out);
 // (x, z)가 띠 안이면 그 자리의 파도 없는 수면 높이
 std::optional<double> water_strip_at(const WaterStrip& s, double x, double z);
 // 물결이 만드는 면 기울기 어림 (제곱 평균의 제곱근, 광선 추적의 물 법선이 쓴다)

@@ -780,6 +780,7 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.particle_spawned = fi.particles.spawned;
   st.water_bodies = fi.water.bodies;
   st.water_vertices = fi.water.vertices;
+  st.water_lods = fi.water.strip_lods;
   st.underwater = fi.water.underwater;
   st.fx_decals = fi.fx_decals;
   st.heat_haze = fi.heat_haze;

@@ -130,31 +130,24 @@ WaterRenderer::StripMesh* WaterRenderer::strip_mesh(gpu::Device& device, const W
   if (m.strip == b.strip && m.vertices.id) return &m;
   const gfx::WaterStrip& s = *b.strip;
   const auto& o = s.rows.front().p;  // 정점은 첫 줄 기준 (먼 곳에서도 float로 떨리지 않게)
-  const int rows = int(s.rows.size()), nx = std::clamp(int(std::ceil(s.width / 0.75)), 2, std::max(2, 131072 / rows));
+  const int rows = int(s.rows.size()), nx = std::clamp(int(std::ceil(s.width / 0.75)), 2, std::max(8, 262144 / rows));
   std::vector<StripVertex> v;
   v.reserve(size_t(rows) * size_t(nx + 1));
   for (const gfx::WaterStripRow& r : s.rows) {
     const double end = s.closed ? 1e6 : std::min(r.along, s.length - r.along);
     for (int i = 0; i <= nx; ++i) {
-      const double x = (double(i) / nx - 0.5) * s.width;
+      const double x = std::clamp((double(i) / nx - 0.5) * s.width, -r.left, r.reach);
       v.push_back({{float(r.p[0] - o[0] + r.right[0] * x), float(r.p[1] - o[1]), float(r.p[2] - o[2] + r.right[1] * x)},
                    {float(x), float(-r.along), float(std::min(end, s.width / 2 - std::abs(x)))},
                    {float(-r.flow[0]), float(-r.flow[1]), float(-r.flow[2])}});
     }
   }
   std::vector<uint32_t> idx;
-  idx.reserve(size_t(rows - 1) * size_t(nx) * 6);
+  idx.reserve(size_t(rows - 1) * size_t(nx) * 8);
   m.chunks.clear();
   for (int r0 = 0; r0 + 1 < rows; r0 += kChunkRows) {
     const int r1 = std::min(r0 + kChunkRows, rows - 1);
     Chunk c;
-    c.first = uint32_t(idx.size());
-    for (int r = r0; r < r1; ++r)
-      for (int i = 0; i < nx; ++i) {
-        const uint32_t a = uint32_t(r * (nx + 1) + i), d = a + uint32_t(nx) + 1;
-        for (uint32_t k : {a, a + 1, d, d, a + 1, d + 1}) idx.push_back(k);
-      }
-    c.count = uint32_t(idx.size()) - c.first;
     for (size_t k = 0; k < 3; ++k) c.center[k] = 0.5 * (s.rows[size_t(r0)].p[k] + s.rows[size_t(r1)].p[k]);
     for (int r = r0; r <= r1; ++r) {
       const auto& p = s.rows[size_t(r)].p;
@@ -163,6 +156,13 @@ WaterRenderer::StripMesh* WaterRenderer::strip_mesh(gpu::Device& device, const W
     c.radius += s.width / 2 + 2;  // 폭과 파도
     m.chunks.push_back(c);
   }
+  // 같은 LOD의 토막끼리 이어 둔다 (이어진 토막은 한 번에 그린다)
+  for (int l = 0; l < kStripLods; ++l)
+    for (size_t k = 0; k < m.chunks.size(); ++k) {
+      m.chunks[k].first[l] = uint32_t(idx.size());
+      m.chunks[k].count[l] =
+          uint32_t(gfx::water_strip_indices(int(k) * kChunkRows, std::min(int(k + 1) * kChunkRows, rows - 1), nx, 1 << l, idx));
+    }
   if (m.vertices.id) device.destroy_buffer(m.vertices);
   if (m.indices.id) device.destroy_buffer(m.indices);
   m.vertices = device.create_buffer({v.size() * sizeof(StripVertex), gpu::BufferUsage::Vertex},
@@ -216,7 +216,7 @@ void WaterRenderer::rt_instances(const WaterFrameInput& in, const Camera& cam, s
         const auto& o = s.rows.front().p;
         auto at = [&](size_t i, double side) {
           const gfx::WaterStripRow& w = s.rows[i];
-          const double x = side * s.width / 2;
+          const double x = side < 0 ? -w.left : w.reach;
           return std::array<float, 3>{float(w.p[0] - o[0] + w.right[0] * x), float(w.p[1] - o[1]), float(w.p[2] - o[2] + w.right[1] * x)};
         };
         for (size_t i = 0; i + 1 < s.rows.size(); ++i) quad(at(i + 1, -1), at(i, -1), at(i, 1), at(i + 1, 1));
@@ -338,18 +338,21 @@ WaterStats WaterRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gp
       d.vertices = m->vertices;
       d.indices = m->indices;
       for (const Chunk& c : m->chunks) {
-        if (!culler.frustum_visible({c.center[0] + b.strip_origin[0], c.center[1] + b.strip_origin[1], c.center[2] + b.strip_origin[2]},
-                                    c.radius))
-          continue;
+        const std::array<double, 3> at{c.center[0] + b.strip_origin[0], c.center[1] + b.strip_origin[1], c.center[2] + b.strip_origin[2]};
+        if (!culler.frustum_visible({at[0], at[1], at[2]}, c.radius)) continue;
+        // LOD: 격자 간격이 거리의 1.2%를 넘지 않는 데까지 성기게
+        const double near = std::hypot(at[0] - cam.eye.x, at[1] - cam.eye.y, at[2] - cam.eye.z) - c.radius;
+        const int lod = near > 0 ? std::clamp(int(std::floor(std::log2(std::max(1.0, near * 0.012 / m->spacing)))), 0, kStripLods - 1) : 0;
+        ++st.strip_lods[size_t(lod)];
+        st.vertices += c.count[lod];
         // 이어진 토막은 한 번에 그린다
-        if (!draws.empty() && draws.back().indices.id == d.indices.id && draws.back().first_index + draws.back().count == c.first) {
-          draws.back().count += c.count;
+        if (!draws.empty() && draws.back().indices.id == d.indices.id && draws.back().first_index + draws.back().count == c.first[lod]) {
+          draws.back().count += c.count[lod];
         } else {
-          d.first_index = c.first;
-          d.count = c.count;
+          d.first_index = c.first[lod];
+          d.count = c.count[lod];
           draws.push_back(d);
         }
-        st.vertices += c.count;
       }
       continue;
     } else {

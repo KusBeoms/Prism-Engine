@@ -21066,6 +21066,14 @@
                   "title": "물 판",
                   "type": "integer"
                 },
+                "river_lods": {
+                  "description": "LOD 단계(0 가까이 .. 3 멀리)마다 그린 곡선 강 토막 수",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "강 LOD",
+                  "type": "array"
+                },
                 "underwater": {
                   "title": "카메라가 물 밑",
                   "type": "boolean"
