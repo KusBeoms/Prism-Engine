@@ -40,6 +40,7 @@
 #include "prism/editor/water.hpp"
 #include "prism/editor/fx.hpp"
 #include "prism/editor/nav.hpp"
+#include "prism/editor/game_input.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
 #include "prism/gfx/environment.hpp"
@@ -409,6 +410,8 @@ public:
 
   // --- 플레이 (410·411·412, editor_play.cpp). 명령: play.start·stop·pause·step·state·changes ---
   const PlayInfo& play() const { return play_info_; }
+  // 게임 입력: 창이 키·마우스·패드를 넣고 게임 스크립트가 읽는다
+  GameInput& game_input() { return game_input_; }
   bool playing() const { return play_info_.active; }
   // 앱이 매 프레임 부른다: 멈춘 동안은 시간이 가지 않는다. input이 없으면 플레이어는 서 있다.
   void play_tick(double dt, const PlayInput* input = nullptr);
@@ -491,6 +494,13 @@ private:
   void play_step_once(const PlayInput* input);
   void play_walk(const PlayInput* input, double dt);
   void play_bodies(double dt);
+  bool play_sync_world();  // 물리 월드를 씬에 맞춘다 (바뀐 것이 있을 때만 다시 만든다)
+  // editor_game.cpp: 게임 방식 (캐릭터 이동, 접촉 알림, 프레임 묶음)
+  void play_characters(double dt);
+  void play_contacts();
+  void play_pose_nodes(NodeId id);  // 노드를 옮긴 뒤 그 아래 몸체 자리를 맞춘다
+  void play_default_camera();
+  Json play_frame(const Json& args, std::string* error);
   void play_contact_sounds();  // editor_audio.cpp: 물리 접촉 → 부딪힘·긁힘·굴림 소리 사건
   void play_refresh_obstacles();
   double play_support(DVec3 p, double radius, double below, NodeId skip) const;
@@ -498,6 +508,7 @@ private:
   struct PlayData;
   std::unique_ptr<PlayData> play_data_;
   PlayInfo play_info_;
+  GameInput game_input_;
 
   Kernel& kernel_;
   std::unique_ptr<Impl> impl_;
