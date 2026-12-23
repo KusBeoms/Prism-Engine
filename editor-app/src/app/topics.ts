@@ -27,6 +27,8 @@ export interface ChangeStamp {
   history: {position: number; size: number};
   log: number;
   dirty: boolean;
+  /** 기록에 안 남는 에셋 바꾸기(재질 만들기 등)의 번호 */
+  assets?: number;
 }
 
 /** 창들이 구독하는 토픽들 */
@@ -36,6 +38,8 @@ export interface EditorTopics extends Record<string, unknown> {
   selection: ChangeStamp;
   history: ChangeStamp;
   log: ChangeStamp;
+  /** 되돌리기 기록에 안 남는 에셋 바꾸기(재질 만들기, 새 폴더). 기록에 남는 것은 history로 온다 */
+  assets: ChangeStamp;
   /** 저장 안 함 표시나 연 씬 이름이 바뀜 */
   document: ChangeStamp;
   /** 엔진이 준비됨, 또는 준비하지 못함(error) */
@@ -44,7 +48,7 @@ export interface EditorTopics extends Record<string, unknown> {
 
 /** 앞 묶음과 비교해 바뀐 토픽 이름들. 첫 묶음(prev 없음)은 모두 바뀐 것으로 본다. */
 export function changedTopics(prev: ChangeStamp | null, next: ChangeStamp): (keyof EditorTopics)[] {
-  if (!prev) return ['nodes', 'selection', 'history', 'log', 'document'];
+  if (!prev) return ['nodes', 'selection', 'history', 'log', 'document', 'assets'];
   const out: (keyof EditorTopics)[] = [];
   if (prev.revision !== next.revision || prev.active !== next.active || prev.scenes !== next.scenes) out.push('nodes');
   if (prev.selection.length !== next.selection.length || prev.selection.some((v, i) => v !== next.selection[i]))
@@ -52,5 +56,6 @@ export function changedTopics(prev: ChangeStamp | null, next: ChangeStamp): (key
   if (prev.history.position !== next.history.position || prev.history.size !== next.history.size) out.push('history');
   if (prev.log !== next.log) out.push('log');
   if (prev.dirty !== next.dirty || prev.active !== next.active) out.push('document');
+  if (prev.assets !== next.assets) out.push('assets');
   return out;
 }

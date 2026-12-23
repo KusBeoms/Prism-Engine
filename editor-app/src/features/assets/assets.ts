@@ -116,8 +116,7 @@ export function assetsPanel(ctx: PanelContext): PanelView {
   search.addEventListener('input', () => {if (timer) clearTimeout(timer); timer = setTimeout(load, 150);});
   kind.addEventListener('change', load);
   size.addEventListener('input', () => grid.style.setProperty('--pr-tile', `${size.value}px`));
-  // 에셋은 프리팹·재질 만들기, 가져오기 같은 명령 뒤에 바뀐다(되돌리기 기록이 움직인다)
-  const off = subscribe(ctx, ['history', 'engine'], load);
+  const off = subscribe(ctx, ['history', 'assets', 'engine'], load);
   load();
   return {element: root, dispose: () => {off(); thumbs.dispose();}};
 }

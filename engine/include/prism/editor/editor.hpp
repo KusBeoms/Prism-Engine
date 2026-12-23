@@ -154,6 +154,9 @@ public:
 
   // --- 기록 ---
   const std::vector<HistoryEntry>& history() const { return history_; }
+  // 되돌리기 기록에 남지 않는 에셋 바꾸기(재질 만들기, 새 폴더, 재질 내려받기)의 수. 에셋 창이 다시 읽을 때를 안다
+  uint64_t asset_changes() const { return asset_changes_; }
+  void touch_assets() { ++asset_changes_; }
   size_t history_pos() const { return pos_; }  // 이 앞까지가 적용된 기록
   bool undo();
   bool redo();
@@ -479,6 +482,7 @@ private:
 
   std::vector<HistoryEntry> history_;
   size_t pos_ = 0;
+  uint64_t asset_changes_ = 0;
   uint64_t seq_ = 0;
   uint64_t saved_seq_ = 0;
 

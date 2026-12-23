@@ -118,7 +118,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"asset.list",
        "root:s=에셋 폴더,items:[id:s=에셋 id,kind:s,name:s,folder:s,path:s=파일,color:N,roughness:n=거칠기,metallic:n=금속도,version:i=형식 버전,nodes:i=노드 수,"
        "triangles:i,vertices:i,materials:i=재질 슬롯 수,size:N,source:s=원본 파일,base_map:s=바탕색 그림]=에셋,folders:S"},
-      {"asset.preview", "ready:[id:s=에셋 id,url:s=PNG 데이터 주소],pending:S=만드는 중,none:S=그림이 없거나 못 읽음"},
+      {"asset.preview", "ready:[id:s=에셋 id,url:s=PNG 데이터 주소]=만든 그림,pending:S=만드는 중,none:S=그림이 없거나 못 읽음"},
       {"asset.usages", "nodes:[scene:s,id:i,name:s,kind:s]=쓰는 노드,prefabs:[id:s=프리팹 id,name:s]=담은 프리팹"},
       {"audio.clip.check", "seconds:n=길이(초),rate:i=표본율(Hz),channels:i=채널"},
       {"audio.contact.info",

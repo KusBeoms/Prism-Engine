@@ -720,6 +720,7 @@ export interface PrismCommands {
       none?: string[];
       /** 만드는 중 */
       pending?: string[];
+      /** 만든 그림 */
       ready?: {
         /** 에셋 id */
         id?: string;

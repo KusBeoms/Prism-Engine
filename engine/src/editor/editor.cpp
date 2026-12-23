@@ -209,6 +209,7 @@ CommandResult Editor::execute(const CommandMeta& m, std::string_view args, std::
   const bool record = !m.readonly && m.history && !applying_;
   if (!record) {
     CommandResult r = kernel_.commands().call(m.name, args);
+    if (r.ok && !m.readonly && (m.group == "asset" || m.group == "material")) touch_assets();
     if (!r.ok && !m.readonly) notify("error", m.title + ": " + r.error, m.name, node_of(Json::parse(args)));
     return r;
   }

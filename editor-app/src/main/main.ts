@@ -6,6 +6,7 @@ import {promises as fsp, existsSync, readFileSync, mkdirSync, writeFileSync, rea
 import * as path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {connect} from 'node:net';
+import {saveJson} from './atomic-json.js';
 import {isInside, resolveAppUrl, sceneWriteTargets} from './paths.js';
 import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
 import {macMenuTemplate} from './mac-menu.js';
@@ -127,10 +128,7 @@ function registerIpc(win: BrowserWindow) {
   ipcMain.handle('layout:load', async () => {
     try {return JSON.parse(await fsp.readFile(layoutFile(), 'utf8'));} catch {return null;}
   });
-  ipcMain.handle('layout:save', async (_e, layout: unknown) => {
-    await fsp.mkdir(path.dirname(layoutFile()), {recursive: true});
-    await fsp.writeFile(layoutFile(), JSON.stringify(layout));
-  });
+  ipcMain.handle('layout:save', (_e, layout: unknown) => saveJson(layoutFile(), layout));
   ipcMain.handle('file:pick-open', async () => {
     const r = await dialog.showOpenDialog(win, {properties: ['openFile'], filters: [{name: 'Prism 씬', extensions: ['pscene']}]});
     if (r.canceled || !r.filePaths[0]) return null;

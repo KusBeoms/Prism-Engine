@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <deque>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -86,7 +85,7 @@ struct ImagePreviewer::Shared {
   std::map<std::string, std::string> done;  // 열쇠 → 주소 (빈 글이면 못 읽음)
 #if !defined(__EMSCRIPTEN__)
   std::map<std::string, bool> queued;
-  std::deque<std::pair<std::string, Want>> jobs;
+  std::vector<std::pair<std::string, Want>> jobs;
   std::condition_variable cv;
   bool stop = false;
   std::thread worker;
@@ -96,8 +95,9 @@ struct ImagePreviewer::Shared {
     for (;;) {
       cv.wait(lock, [&] { return stop || !jobs.empty(); });
       if (stop) return;
-      auto [key, want] = std::move(jobs.front());
-      jobs.pop_front();
+      // 마지막에 물은 것부터: 큰 목록을 빨리 넘기면 지나간 타일보다 지금 보이는 타일이 먼저다
+      auto [key, want] = std::move(jobs.back());
+      jobs.pop_back();
       lock.unlock();
       std::string url = make_image_preview(want);
       lock.lock();

@@ -383,7 +383,7 @@ MCP 도구 `asset_preview` · 읽기만
 |---|---|---|
 | `none` | string[] | 그림이 없거나 못 읽음 |
 | `pending` | string[] | 만드는 중 |
-| `ready` | object[] |  |
+| `ready` | object[] | 만든 그림 |
 
 ### `asset.rename` — 에셋 이름 바꾸기
 

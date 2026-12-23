@@ -69,7 +69,8 @@ export async function launch(userData: string): Promise<{app: Session; page: Pag
     const swiftshader = process.env.PRISM_WEBGPU_SWIFTSHADER ?? (process.platform === 'darwin' ? '0' : '1');
     const app = await electron.launch({
       args, cwd: root,
-      env: {...process.env, PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
+      // 네이티브 엔진의 자료실·설정도 임시 폴더에: 쓰는 사람의 것을 건드리지 않는다
+      env: {...process.env, PRISM_HOME: process.env.PRISM_HOME ?? path.join(userData, 'prism'), PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
         PRISM_MCP_TOKEN_FILE: process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'),
         PRISM_WEBGPU_SWIFTSHADER: swiftshader},
     });

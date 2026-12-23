@@ -1629,6 +1629,7 @@
                 },
                 "type": "object"
               },
+              "title": "만든 그림",
               "type": "array"
             }
           },
