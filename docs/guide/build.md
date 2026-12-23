@@ -99,3 +99,20 @@ cd editor-app && PRISM_ENGINE=native npm start      # 또는 에디터의 창 > 
 말은 한 줄에 JSON 하나다([`engine/apps/host/host_protocol.hpp`](../../engine/apps/host/host_protocol.hpp)): 명령(`call`), 목록(`list`), 변경 묶음(`changes`), 프레임(`frame` + 입력 사건). 그림은 머리 16바이트(`PRFM`, 차례, 가로, 세로) 뒤 RGBA8을 파일로 넘긴다(방식 B: 복사). GPU 공유(방식 C)는 다음 단계다.
 지금은 리눅스·맥에서 이름 있는 관(FIFO)으로 잇는다. 윈도는 웹 엔진을 쓴다.
 
+## 에디터 앱 묶기와 릴리즈
+
+```sh
+cd editor-app && npm run package      # release/PrismEngine_v<버전>_<mac|win|linux>-<arch>.zip (엔진은 위 웹 빌드)
+node e2e/packaged.mjs "<실행 파일>"   # 묶은 앱을 켜서 명령·되돌리기·3D 뷰 확인
+```
+
+앱에는 웹(WASM·WebGPU) 엔진이 들어가고 네이티브(Vulkan) 호스트는 아직 넣지 않는다. 지금 운영체제용만 만든다.
+
+릴리즈는 `.github/workflows/release.yml`이 만든다.
+
+1. `editor-app/package.json`의 버전을 올리고 `docs/releases/v<버전>.md`에 설명을 쓴다.
+2. main에 합친 뒤 `git tag v<버전> && git push origin v<버전>`.
+3. 맥(arm64·x64)·윈도우·리눅스 앱을 만들어 켜 본 뒤 GitHub 릴리즈 초안에 붙인다. 확인하고 공개한다.
+
+앱에 개발자 서명이 없다. 처음 켤 때 맥은 `시스템 설정 > 개인정보 보호 및 보안 > 그래도 열기`, 윈도우는 `추가 정보 > 실행`을 눌러야 한다.
+크로미움 샌드박스를 막는 리눅스(우분투 24.04 등)에서는 켜지지 않을 수 있다. 그때는 AppArmor에서 이 앱을 허용한다.

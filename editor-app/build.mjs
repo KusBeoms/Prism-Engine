@@ -2,16 +2,18 @@
 //   node build.mjs              Electron 판과 브라우저 판이 같이 쓰는 dist/app, Electron main
 //   node build.mjs --web [엔진]  브라우저 판 올릴 폴더 dist/web(페이지 + engine/에 WASM 엔진)
 import * as esbuild from 'esbuild';
-import {cpSync, existsSync, mkdirSync, readdirSync, rmSync} from 'node:fs';
+import {cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import * as path from 'node:path';
 
 mkdirSync('dist/app', {recursive: true});
 cpSync('src/app/index.html', 'dist/app/index.html');
 cpSync('src/app/ui-preview.html', 'dist/app/ui-preview.html');
-const common = {bundle: true, sourcemap: true, logLevel: 'warning', target: 'es2022'};
-await esbuild.build({...common, entryPoints: {app: 'src/app/main.ts'}, outdir: 'dist/app', platform: 'browser', format: 'iife'});
-await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts'},
+const common = {bundle: true, metafile: true, sourcemap: true, logLevel: 'warning', target: 'es2022'};
+const page = await esbuild.build({...common, entryPoints: {app: 'src/app/main.ts'}, outdir: 'dist/app', platform: 'browser', format: 'iife'});
+const main = await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts'},
   outdir: 'dist/main', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']});
+// 묶음에 들어간 파일 목록. 앱 포장(package.mjs)이 남의 라이선스를 모을 때 읽는다
+writeFileSync('dist/inputs.json', JSON.stringify([page, main].flatMap((r) => Object.keys(r.metafile.inputs))));
 console.log('editor-app: dist/ 묶음 완료');
 
 const web = process.argv.indexOf('--web');
