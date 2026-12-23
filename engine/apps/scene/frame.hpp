@@ -204,7 +204,7 @@ private:
   };
   bool ensure(gpu::Device& device, uint32_t w, uint32_t h, int bloom_levels, bool taa);
   void release(gpu::Device& device);
-  void bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky);
+  void bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky, bool thick_clouds);
   bool make_post_pipelines(gpu::Device& device, const gpu::ShaderBlob& post, std::string* error);
   void upload_sky_image(gpu::Device& device, const std::shared_ptr<const gfx::SkyImage>& img);
   // 하늘 패스 유니폼 (본 화면과 프로브 굽기가 같이 쓴다). 반환은 SkyUniforms 바이트.
@@ -320,6 +320,7 @@ private:
   gfx::V3 light_dir_{0, 1, 0};   // 해(달) 쪽
   gfx::V3 direct_{0, 0, 0};      // 직사광 (구름 가림 빼고)
   gfx::V3 ground_{0, 0, 0};      // 물리 하늘의 땅 휘도
+  gfx::SH9 clear_sh_{};           // 구름을 뺀 하늘의 조도 SH: 구름에 닿는 하늘빛 (env_sh_는 구름이 덮인 하늘)
   double cloud_dim_ = 1;         // 구름이 해를 가리는 정도 (직사광에 곱한다)
   double wind_off_[2] = {0, 0};  // 바람에 흘러간 구름 (m)
   double fog_wind_[2] = {0, 0};  // 바람에 흘러간 안개 덩어리 (m)

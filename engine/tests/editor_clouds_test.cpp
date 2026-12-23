@@ -123,6 +123,22 @@ TEST_CASE("구름 그림자: 카메라가 조금 움직여도 칸은 같은 자�
   }
 }
 
+TEST_CASE("환경광 굽기의 구름: 덮은 만큼 하늘이 구름 색으로 바뀌고 땅 쪽은 그대로다") {
+  CHECK(gfx::cloud_haze_alpha(0.1, 1) == 0);
+  CHECK(gfx::cloud_haze_alpha(1, 0.5) == 0.5);
+  gfx::CloudHaze h;
+  h.alpha = 1;
+  h.sun = {10, 10, 10};
+  h.amb = {0.5, 0.5, 0.5};
+  const std::array<double, 3> blue{0.1, 0.2, 0.8};
+  CHECK(gfx::cloud_haze_over(h, {0, -1, 0}, blue) == blue);
+  const auto side = gfx::cloud_haze_over(h, {1, 0.5, 0}, blue);
+  CHECK(std::abs(side[0] - (0.5 + 1.5 * (1 + 2.5 * std::pow(0.5, 8)))) < 1e-9);
+  CHECK(std::abs(side[0] - side[2]) < 1e-9);
+  h.alpha = 0;
+  CHECK(gfx::cloud_haze_over(h, {0, 1, 0}, blue) == blue);
+}
+
 TEST_CASE("구름 그림자: 해질녘에는 고른 어두움으로 돌아간다") {
   CHECK(gfx::cloud_shadow_fade(0.5) == 1);
   CHECK(gfx::cloud_shadow_fade(0.02) == 0);

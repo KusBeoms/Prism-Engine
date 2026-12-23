@@ -12,9 +12,9 @@ namespace {
 // shaders/particles.wgsl의 Draw와 같은 배치
 struct DrawBlock {
   Mat4 view_proj;
-  Vec4 anchor, right, up, c0, c1, sun_dir, sun_color, ambient, misc;
+  Vec4 anchor, right, up, c0, c1, sun_dir, sun_color, ambient, misc, cloud0, cloud1;
 };
-static_assert(sizeof(DrawBlock) == 208 && sizeof(DrawBlock) <= gpu::kUniformAlign);
+static_assert(sizeof(DrawBlock) == 240 && sizeof(DrawBlock) <= gpu::kUniformAlign);
 constexpr uint32_t kSimSlot = 2 * gpu::kUniformAlign;  // 시뮬레이션 칸 하나
 static_assert(sizeof(gfx::ParticleSimBlock) <= kSimSlot);
 
@@ -217,7 +217,8 @@ void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& i
 }
 
 void ParticleRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, const Camera& cam,
-                            const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient) {
+                            const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient,
+                            gpu::TextureHandle cloud_map, const float (&cloud0)[4], const float (&cloud1)[4]) {
   if (drawn_.empty() || !draw_alpha_.id || uniform_slots_ < drawn_.size() * 3) return;
   // 카메라 오른쪽·위 (월드)
   const Vec3 f = normalize(to_float(cam.target - cam.eye));
@@ -251,13 +252,15 @@ void ParticleRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::
     b.sun_color = {sun_color.x, sun_color.y, sun_color.z, float(std::max(0.0, pp.emissive))};
     b.ambient = {ambient.x, ambient.y, ambient.z, pp.lit ? 1.0f : 0.0f};
     b.misc = {pp.blend == gfx::ParticleBlend::Add ? 1.0f : 0.0f, 0, 0, 0};
+    b.cloud0 = {cloud0[0], cloud0[1], cloud_map.id ? cloud0[2] : 0.0f, cloud0[3]};
+    b.cloud1 = {cloud1[0], cloud1[1], cloud1[2], cloud1[3]};
     std::memcpy(staging.data() + k * gpu::kUniformAlign, &b, sizeof b);
     gpu::Draw d;
     d.pipeline = pp.blend == gfx::ParticleBlend::Add ? draw_add_ : draw_alpha_;
     d.count = p.capacity * 6;
     d.uniforms = uniforms_;
     d.uniform_offset = uint32_t((base + k) * gpu::kUniformAlign);
-    d.texture = tex_dummy_;
+    d.texture = cloud_map.id ? cloud_map : tex_dummy_;
     d.frame_uniforms = frame_dummy_;
     for (auto& s : d.storage) s = p.buffer;
     draws.push_back(d);

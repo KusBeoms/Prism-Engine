@@ -192,7 +192,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
-      gpu::PipelineDesc pd = full_screen(&shader, fs, gpu::Format::RGBA16Float, 6, sizeof(RtPassUniforms));
+      gpu::PipelineDesc pd = full_screen(&shader, fs, gpu::Format::RGBA16Float, 7, sizeof(RtPassUniforms));
       pd.frame_uniform_size = sizeof(FrameLightBlock);
       pd.storage = true;
       return device.create_pipeline(pd);
@@ -493,7 +493,7 @@ void FrameRenderer::upload_sky_image(gpu::Device& device, const std::shared_ptr<
   sky_bake_ = gfx::downsample_equirect(gpu_img, 256);
 }
 
-void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky) {
+void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, double uniform_sky, bool thick_clouds) {
   gfx::DirectLight dl = gfx::direct_light(s.sun_elevation, s.sun_azimuth);
   // 달빛 (자연현상 8단계): 시간대가 진짜 달 자리를 주면 그쪽에서, 위상(비치는 몫)과 달 높이만큼
   auto moon_scale = [&s]() {
@@ -566,13 +566,32 @@ void FrameRenderer::bake_env(gpu::Device& device, const gfx::RenderSettings& s, 
                         p.horizon[1], p.horizon[2], p.ground[0], p.ground[1], p.ground[2], p.halo[0], p.halo[1],
                         p.halo[2], p.halo_power, p.horizon_sharpness, uniform_sky});
   }
+  // 구름이 덮은 하늘: 보이는 하늘과 같은 식의 고른 구름을 섞어 굽는다. 날씨가 바뀌는 동안 프레임마다 굽지 않게 64단계로 끊는다
+  const double haze = uniform_sky < 0 && s.clouds
+                          ? std::round(gfx::cloud_haze_alpha(s.cloud_cover, s.cloud_density) * 64) / 64 : 0;
+  if (haze > 0) key += "c" + key_of({haze, thick_clouds ? 1.0 : 0.0, direct_[0], direct_[1], direct_[2]});
   if (env_baked_ && key == env_key_) return;
+  if (!radiance) radiance = [p](gfx::V3 d) { return gfx::sky_radiance(p, d); };
+  if (haze > 0) {
+    clear_sh_ = gfx::irradiance_sh(gfx::project_sh(radiance, 2048));
+    gfx::CloudHaze h;
+    h.alpha = haze;
+    if (thick_clouds) {
+      h.sun_gain = 0.06;
+      h.amb_gain = 0.5;
+    }
+    h.sun = direct_;
+    h.sun_dir = light_dir_;
+    const double amb = 0.282095 / gfx::kPiD;
+    h.amb = {clear_sh_[0] * amb, clear_sh_[1] * amb, clear_sh_[2] * amb};
+    radiance = [h, clear = std::move(radiance)](gfx::V3 d) { return gfx::cloud_haze_over(h, d, clear(d)); };
+  }
   const gfx::EnvBake bake = uniform_sky >= 0 ? gfx::bake_uniform_environment(uniform_sky)
-                            : radiance       ? gfx::bake_environment(radiance)
-                                             : gfx::bake_environment(p);
+                                            : gfx::bake_environment(radiance);
   if (device.write_texture(env_, gpu::as_bytes(std::span<const uint16_t>(bake.half)))) {
     sky_params_ = p;
     env_sh_ = bake.sh;
+    if (haze <= 0) clear_sh_ = bake.sh;
     env_key_ = key;
     env_baked_ = true;
     info_.env_bake_ms = bake.ms;
@@ -610,7 +629,7 @@ std::vector<uint8_t> FrameRenderer::sky_uniform_bytes(const gfx::RenderSettings&
                  float(eye.y), 1};
     su.cloud_sun = v4(direct_, 0);
     const double amb = 0.282095 / gfx::kPiD;  // 조도 SH 0차 → 평균 휘도
-    su.cloud_amb = v4({env_sh_[0] * amb, env_sh_[1] * amb, env_sh_[2] * amb}, 0);
+    su.cloud_amb = v4({clear_sh_[0] * amb, clear_sh_[1] * amb, clear_sh_[2] * amb}, 0);
   }
   std::vector<uint8_t> out(sizeof su);
   std::memcpy(out.data(), &su, sizeof su);
@@ -1130,12 +1149,15 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   const bool taa = s.taa && !in.camera.ortho && !path;
   const int levels = pbr && (s.bloom > 0 || s.view == 2) ? std::clamp(in.quality.bloom_levels, 0, 8) : 0;
   if (!ensure(device, w, h, levels, taa)) return;
+  // 볼륨 구름 (자연현상 3단계): 원근 빛 보기에서. 그리는 프레임에는 하늘의 판 구름을 끈다
+  const bool vclouds = pbr && s.clouds && s.cloud_volumetric && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 &&
+                       !path && s.cloud_cover > 0.001;
   if (pbr) {
     upload_sky_image(device, s.sky_mode == 2 ? in.sky_image : nullptr);
-    bake_env(device, s, in.uniform_sky);
-    // 구름은 바람을 따라 흐른다 (덩어리 256개마다 되풀이되니 그 길이로 접는다)
+    bake_env(device, s, in.uniform_sky, vclouds);
+    // 구름은 바람을 따라 흐른다. 경로 추적은 표본을 쌓으므로 물결처럼 구름도 멈춘다 (덩어리 256개마다 되풀이되니 그 길이로 접는다)
     const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
-    const double wa = s.cloud_wind * gfx::kPiD / 180, step = s.cloud_speed * std::clamp(double(in.dt), 0.0, 0.25);
+    const double wa = s.cloud_wind * gfx::kPiD / 180, step = path ? 0 : s.cloud_speed * std::clamp(double(in.dt), 0.0, 0.25);
     precip_time_ += std::clamp(double(in.dt), 0.0, 0.25);
     wind_off_[0] = std::fmod(wind_off_[0] + std::sin(wa) * step, period);
     wind_off_[1] = std::fmod(wind_off_[1] + std::cos(wa) * step, period);
@@ -1148,9 +1170,6 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
                    (s.fog || (sky_mode_ == 1 && s.atmo_aerial > 0));
   info_.sky_mode = pbr ? sky_mode_ : 0;
   info_.clouds = pbr && s.clouds;
-  // 볼륨 구름 (자연현상 3단계): 원근 빛 보기에서. 그리는 프레임에는 하늘의 판 구름을 끈다
-  const bool vclouds = pbr && s.clouds && s.cloud_volumetric && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 &&
-                       !path && s.cloud_cover > 0.001;
   info_.clouds_volumetric = vclouds;
   info_.cloud_shadow = false;
   info_.rain_cover = false;
@@ -1284,12 +1303,19 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
         if (in.snow_tracks && !in.snow_tracks->empty()) info_.snow_tracks = draw_snow_tracks(device, in);
       }
     }
-    // 구름 그림자: 볼륨 구름과 같은 구름으로 해빛 비율 지도를 만든다. 없으면 구름 양만큼 고르게 줄인 해빛 그대로
+    // 구름 그림자: 보이는 구름(볼륨, 아니면 판)과 같은 구름으로 해빛 비율 지도를 만든다. 없으면 구름 양만큼 고르게 줄인 해빛 그대로
     block_.cloud0[2] = 0;
     const double shade = s.cloud_shadow * gfx::cloud_shadow_fade(light_dir_[1]);
-    if (vclouds && shade > 0) {
+    const bool plate = !vclouds && s.clouds && !in.camera.ortho && in.mode == 0 && in.uniform_sky < 0 && s.cloud_cover > 0.001;
+    if ((vclouds || plate) && shade > 0) {
       gfx::CloudShadowMap map;
-      const gpu::TextureHandle t = clouds_.render_shadow(device, s, cloud_frame(s, in.camera.eye), cloud_dim_, shade, map);
+      CloudFrame cf = cloud_frame(s, in.camera.eye);
+      if (plate) {  // 판 구름의 되풀이 길이로 접는다 (sky_uniform_bytes와 같다)
+        const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
+        cf.noise_x = std::fmod(in.camera.eye.x + wind_off_[0], period);
+        cf.noise_z = std::fmod(in.camera.eye.z + wind_off_[1], period);
+      }
+      const gpu::TextureHandle t = clouds_.render_shadow(device, s, cf, cloud_dim_, shade, map, plate);
       if (t.id) {
         light.clouds = t;
         info_.cloud_shadow = true;
@@ -1300,7 +1326,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
         block_.cloud1[0] = float(map.off[0]);
         block_.cloud1[1] = float(map.off[1]);
         block_.cloud1[2] = float(map.base);
-        block_.cloud1[3] = float(1.0 / std::max(50.0, s.cloud_thickness));
+        block_.cloud1[3] = float(1.0 / (plate ? 50.0 : std::max(50.0, s.cloud_thickness)));
       }
     }
     // 연기 그림자: 연기 두께를 구름 그림자 지도의 빈 채널에 얹는다 (바인딩을 더 쓰지 않는다)
@@ -1626,7 +1652,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     key += buf;
     for (double v : {light_dir_[0], light_dir_[1], light_dir_[2], direct_[0] * cloud_dim_, s.env_intensity,
                      s.rt_sun_angle, double(s.path_bounces), double(s.path_mirror_bounces), double(rt_.geometry_version()),
-                     double(rt_.stats().instances)}) {
+                     double(rt_.stats().instances), double(info_.env_bakes), double(block_.cloud0[2] > 0),
+                     s.cloud_cover, s.cloud_height, s.cloud_density, s.cloud_scale, s.cloud_shadow, wind_off_[0], wind_off_[1]}) {
       std::snprintf(buf, sizeof buf, "|%.5g", v);
       key += buf;
     }
@@ -1677,6 +1704,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       d.more[0] = light.probes;
       for (size_t i = 0; i < 3; ++i) d.more[1 + i] = in_tex[i].id ? in_tex[i] : no_shadow_;
       d.more[4] = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
+      d.more[5] = light.clouds;
       light.bind(d);
       gpu::PassDesc pass;
       pass.color = target;
@@ -1836,7 +1864,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     const Vec3 ambient = pbr ? Vec3{float(env_sh_[0] * amb), float(env_sh_[1] * amb), float(env_sh_[2] * amb)}
                              : Vec3{0.6f, 0.6f, 0.6f};
     const Vec4 sun_color = pbr ? light.sun_color : Vec4{0.6f, 0.6f, 0.6f, 1};
-    particles_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient);
+    particles_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient,
+                    light.clouds, block_.cloud0, block_.cloud1);
   }
   // 3⅕. 다음 프레임의 화면 반사가 읽을 장면 (구름·안개 앞, 알파 = 거리)
   if (keep_scene || haze_on) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
@@ -1876,10 +1905,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
     // 번개 (5단계): 구름 속에서 번쩍여 구름 전체가 밝아진다
     const double fl = flash_light(s) * 3.0;
-    cf.amb_top = {float(env_sh_[0] * amb + fl * 0.8), float(env_sh_[1] * amb + fl * 0.85), float(env_sh_[2] * amb + fl)};
+    cf.amb_top = {float(clear_sh_[0] * amb + fl * 0.8), float(clear_sh_[1] * amb + fl * 0.85), float(clear_sh_[2] * amb + fl)};
     const double g = 0.35;  // 밑은 땅에서 튄 빛 (하늘빛의 일부)
-    cf.amb_bottom = {float(env_sh_[0] * amb * g + fl * 0.5), float(env_sh_[1] * amb * g + fl * 0.5),
-                     float(env_sh_[2] * amb * g + fl * 0.6)};
+    cf.amb_bottom = {float(clear_sh_[0] * amb * g + fl * 0.5), float(clear_sh_[1] * amb * g + fl * 0.5),
+                     float(clear_sh_[2] * amb * g + fl * 0.6)};
     cf.reset = !clouds_prev_;
     if (clouds_.render(device, s, cf, hdr_, cloud_tex_, w, h)) scene = cloud_tex_;
   }
@@ -2339,6 +2368,7 @@ void FrameRenderer::trace_probes(gpu::Device& device, const FrameInput& in, cons
   device.write_buffer(rt_uniforms_, 2 * kRtSlot, gpu::as_bytes(pu));
   // 여러 번 튕김: 닿은 곳에서 앞서 구운 프로브 조도를 읽는다 (본 카메라 상대 격자)
   FrameLightBlock pb = block_;
+  pb.cloud0[2] = 0;  // 프로브는 오래 남으니 흐르는 그림자 대신 고른 어두움
   if (probe_ready_) write_probe_fields(pb, in);
   device.write_buffer(probe_frame_, 0, gpu::as_bytes(pb));
   gpu::Draw d;
@@ -2350,6 +2380,7 @@ void FrameRenderer::trace_probes(gpu::Device& device, const FrameInput& in, cons
   d.more[0] = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
   d.more[1] = d.more[2] = d.more[3] = no_shadow_;
   d.more[4] = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
+  d.more[5] = no_shadow_;
   d.frame_uniforms = probe_frame_;
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) d.storage[i] = rt_buf_[i];
   gpu::PassDesc pass;
@@ -2415,6 +2446,7 @@ gpu::TextureHandle FrameRenderer::render_gi(gpu::Device& device, const gfx::Rend
     d.more[2] = b.id ? b : no_shadow_;
     d.more[3] = c.id ? c : no_shadow_;
     d.more[4] = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
+    d.more[5] = light.clouds;
     light.bind(d);
     gpu::PassDesc pd;
     pd.color = target;
