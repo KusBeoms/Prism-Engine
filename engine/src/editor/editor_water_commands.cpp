@@ -44,7 +44,8 @@ void Editor::Impl::register_water_commands() {
             "count":{"type":"integer"},"ocean":{"type":"boolean","description":"바다가 있다"},
             "wind":{"type":"object","properties":{"speed":{"type":"number"},"direction":{"type":"number"}}},
             "drawn":{"type":"object","description":"지난 프레임에 3D 뷰가 그린 값","properties":{
-              "bodies":{"type":"integer"},"vertices":{"type":"integer"},"underwater":{"type":"boolean"}}},
+              "bodies":{"type":"integer"},"vertices":{"type":"integer"},"underwater":{"type":"boolean"},
+              "river_lods":{"type":"array","items":{"type":"integer"},"title":"강 LOD","description":"LOD 단계(0 가까이 .. 3 멀리)마다 그린 곡선 강 토막 수"}}},
             "bodies":{"type":"array","items":{"type":"object","properties":{
               "id":{"type":"integer"},"name":{"type":"string"},"kind":{"type":"string"},"preset":{"type":"string"},
               "level":{"type":"number"},"size":{"type":"array","items":{"type":"number"}},
@@ -89,6 +90,7 @@ void Editor::Impl::register_water_commands() {
         Json d = Json::object();
         d.set("bodies", v.water_bodies);
         d.set("vertices", double(v.water_vertices));
+        d.set("river_lods", Json::numbers(v.water_lods.begin(), v.water_lods.end()));
         d.set("underwater", v.underwater);
         r.set("drawn", std::move(d));
         return ok(std::move(r));

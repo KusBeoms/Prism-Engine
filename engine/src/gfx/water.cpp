@@ -217,6 +217,51 @@ std::shared_ptr<const WaterStrip> water_strip(std::span<const std::array<double,
     s->lo = {std::min(s->lo[0], r.p[0]), std::min(s->lo[1], r.p[2])};
     s->hi = {std::max(s->hi[0], r.p[0]), std::max(s->hi[1], r.p[2])};
   }
+  // 급하게 꺾인 바깥쪽: 옆 줄과 15도 넘게 벌어지면 사이에 부채꼴 줄을 넣어 둥글게 잇는다
+  const double half = s->width / 2, gap = s->length / n;
+  std::vector<WaterStripRow> rows;
+  rows.reserve(s->rows.size() + 16);
+  for (size_t i = 0; i < s->rows.size(); ++i) {
+    const WaterStripRow& r = s->rows[i];
+    if (i) {
+      const WaterStripRow q = rows.back();
+      const double turn = std::atan2(q.right[0] * r.right[1] - q.right[1] * r.right[0], q.right[0] * r.right[0] + q.right[1] * r.right[1]);
+      const int k = int(std::abs(turn) / (15 * kPi / 180));
+      for (int j = 1; j <= k; ++j) {
+        const double t = double(j) / (k + 1), c = std::cos(turn * t), z = std::sin(turn * t);
+        WaterStripRow m = q;
+        for (size_t d = 0; d < 3; ++d) m.p[d] += (r.p[d] - q.p[d]) * t;
+        m.right = {q.right[0] * c - q.right[1] * z, q.right[0] * z + q.right[1] * c};
+        const double fy = q.flow[1] + (r.flow[1] - q.flow[1]) * t, h = std::sqrt(std::max(0.0, 1 - fy * fy));
+        m.flow = {m.right[1] * h, fy, -m.right[0] * h};
+        m.along = q.along + (r.along - q.along) * t;
+        rows.push_back(m);
+      }
+    }
+    rows.push_back(r);
+  }
+  s->rows = std::move(rows);
+  // 안쪽: 가운데 선의 다른 자리가 더 가까워지는 데(중심축)까지만 뻗는다. 그 너머는 그 자리의 줄이 덮는다
+  for (WaterStripRow& r : s->rows) r.left = r.reach = half;
+  const size_t last = s->rows.size() - 1;
+  const double window = std::min(half * 16 + gap, s->closed ? s->length / 2 : s->length);
+  auto limit = [&](WaterStripRow& a, const WaterStripRow& b, bool order) {  // order: b가 a보다 아래쪽(하류)
+    const double dx = b.p[0] - a.p[0], dz = b.p[2] - a.p[2], side = dx * a.right[0] + dz * a.right[1];
+    if (std::abs(side) < 1e-9) return;
+    // 꺾인 바깥쪽은 자르지 않는다 (모서리 옆 줄의 기운 방향 때문에 잘못 걸린다). 거의 마주 보는 줄은 늘 안쪽이다
+    const double cross = a.right[0] * b.right[1] - a.right[1] * b.right[0], dot = a.right[0] * b.right[0] + a.right[1] * b.right[1];
+    if (dot > -0.9 && side * cross * (order ? 1 : -1) <= 0) return;
+    double& reach = side > 0 ? a.reach : a.left;
+    reach = std::min(reach, (dx * dx + dz * dz) / (2 * std::abs(side)));
+  };
+  for (size_t i = 0; i <= last; ++i)
+    for (size_t j = i + 1;; ++j) {
+      if (j > last && (!s->closed || j - last >= i)) break;
+      WaterStripRow &a = s->rows[i], &b = s->rows[j > last ? j - last : j];
+      if (b.along + (j > last ? s->length : 0.0) - a.along > window) break;
+      limit(a, b, true);
+      limit(b, a, false);
+    }
   for (size_t k = 0; k < 2; ++k) {
     s->lo[k] -= s->width / 2;
     s->hi[k] += s->width / 2;
@@ -224,11 +269,38 @@ std::shared_ptr<const WaterStrip> water_strip(std::span<const std::array<double,
   return s;
 }
 
+size_t water_strip_indices(int r0, int r1, int nx, int skip, std::vector<uint32_t>& out) {
+  const size_t before = out.size();
+  // 줄 r의 k번째로 쓰는 정점의 칸 (끝 줄은 모두, 안쪽 줄은 skip마다 하나와 마지막)
+  auto step_of = [&](int r) { return r == r0 || r == r1 ? 1 : skip; };
+  auto next = [&](int c, int step) { return std::min(nx, c + step); };
+  for (int r = r0; r < r1;) {
+    const int q = std::min(r1, r + skip);
+    const uint32_t a = uint32_t(r) * uint32_t(nx + 1), b = uint32_t(q) * uint32_t(nx + 1);
+    const int sa = step_of(r), sb = step_of(q);
+    int i = 0, j = 0;
+    while (i < nx || j < nx) {
+      // 다음 정점이 더 가까운 쪽을 먼저 나아간다
+      const int ni = next(i, sa), nj = next(j, sb);
+      if (j == nx || (i < nx && ni <= nj)) {
+        out.insert(out.end(), {a + uint32_t(i), a + uint32_t(ni), b + uint32_t(j)});
+        i = ni;
+      } else {
+        out.insert(out.end(), {b + uint32_t(j), a + uint32_t(i), b + uint32_t(nj)});
+        j = nj;
+      }
+    }
+    r = q;
+  }
+  return out.size() - before;
+}
+
 std::optional<double> water_strip_at(const WaterStrip& s, double x, double z) {
   if (x < s.lo[0] || x > s.hi[0] || z < s.lo[1] || z > s.hi[1]) return std::nullopt;
   double best = s.width * s.width / 4 + 1e-9;
   std::optional<double> level;
   const size_t n = s.rows.size() - 1;
+  const double gap = s.length / double(n), half = s.width / 2;
   for (size_t i = 0; i < n; ++i) {
     const auto &a = s.rows[i].p, &b = s.rows[i + 1].p;
     const double ux = b[0] - a[0], uz = b[2] - a[2], uu = ux * ux + uz * uz;
@@ -237,7 +309,11 @@ std::optional<double> water_strip_at(const WaterStrip& s, double x, double z) {
     const bool past_end = !s.closed && ((i == 0 && t < 0) || (i + 1 == n && t > 1));  // 양 끝은 곧게 자른다
     t = std::clamp(t, 0.0, 1.0);
     const double dx = x - a[0] - ux * t, dz = z - a[2] - uz * t, d = dx * dx + dz * dz;
-    if (d >= best) continue;
+    if (d >= best) {
+      // 멀면 띠에 닿을 수 없는 줄을 건너뛴다 (가운데 선은 한 줄에 gap보다 멀리 가지 않는다)
+      if (const double far = std::sqrt(d) - half; far > 2 * gap) i += size_t(far / gap) - 1;
+      continue;
+    }
     best = d;
     level = past_end ? std::nullopt : std::optional<double>(a[1] + (b[1] - a[1]) * t);
   }

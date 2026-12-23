@@ -315,6 +315,7 @@ public:
     // 물 (자연현상 7단계): 그린 물 수, 수면 정점 수, 카메라가 바다 밑인지
     int water_bodies = 0;
     uint64_t water_vertices = 0;
+    std::array<int, 4> water_lods{};  // LOD 단계마다 그린 곡선 강 토막 수
     bool underwater = false;
     // 불·폭발·자국 (자연현상 9단계): 그린 자국 수, 열 아지랑이를 그렸는지
     int fx_decals = 0;
