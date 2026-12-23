@@ -13,6 +13,8 @@ namespace prism::scene {
 
 struct NightSkyFrame {
   Mat4 inv_view_proj;
+  Mat4 view_proj;   // 카메라 상대 (별 네모)
+  float pixel = 1e-3f;  // 화소 하나의 각 (rad)
   Vec4 rect;
   std::array<double, 3> sun_dir{0, 1, 0};     // 진짜 해 쪽 (지평선 아래여도)
   std::array<double, 3> moon_dir{0, 1, 0};
@@ -27,18 +29,21 @@ struct NightSkyStats {
   bool drawn = false;
   double limiting_magnitude = 0;  // 보이는 가장 흐린 별 등급 (별을 안 그리면 0)
   double rainbow = 0;
+  uint32_t stars = 0, planets = 0;  // 그린 수
 };
 
 class NightSkyRenderer {
 public:
   bool init(gpu::Device& device, std::string* error);
   void shutdown(gpu::Device& device);
-  bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
+  bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
   NightSkyStats draw(gpu::Device& device, gpu::TextureHandle color, const gfx::RenderSettings& s, const NightSkyFrame& f);
 
 private:
   gpu::PipelineHandle pipeline_;
-  gpu::BufferHandle uniforms_;
+  gpu::PipelineHandle star_pipeline_;
+  gpu::BufferHandle uniforms_;  // 칸 둘: 밤하늘, 별
+  gpu::BufferHandle star_vertices_, planet_vertices_;
 };
 
 }  // namespace prism::scene

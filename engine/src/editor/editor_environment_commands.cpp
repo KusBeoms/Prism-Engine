@@ -15,6 +15,7 @@
 #include <string_view>
 #include <utility>
 
+#include "prism/gfx/stars.hpp"
 #include "editor_impl.hpp"
 #include "prism/editor/weather_zones.hpp"
 
@@ -211,6 +212,20 @@ Json time_result(Editor& E) {
   r.set("sun", b["sun"]);
   r.set("moon", b["moon"]);
   r.set("night", b["night"]);
+  Json planets = Json::array();
+  const gfx::TimeOfDay& t = rt.now;
+  for (const gfx::Planet& p : gfx::planets(gfx::julian_day(t.year, t.month, t.day, t.hour - t.utc_offset))) {
+    const auto at = gfx::horizon_position(p.dir, t);
+    Json j = Json::object();
+    j.set("name", std::string(p.name));
+    j.set("title", std::string(p.title));
+    j.set("elevation", r3(at[0]));
+    j.set("azimuth", r3(at[1]));
+    j.set("magnitude", r3(p.magnitude));
+    j.set("elongation", r3(p.elongation));
+    planets.push(std::move(j));
+  }
+  r.set("planets", std::move(planets));
   return r;
 }
 
@@ -308,7 +323,10 @@ std::string time_result_schema() {
     "sun":{"type":"object","properties":{"elevation":{"type":"number","description":"도"},"azimuth":{"type":"number","description":"도 (엔진 방위)"}}},
     "moon":{"type":"object","properties":{"elevation":{"type":"number"},"azimuth":{"type":"number"},
       "phase":{"type":"number","description":"0 삭, 0.5 보름"},"illumination":{"type":"number","description":"비치는 쪽 비율"}}},
-    "night":{"type":"boolean","description":"해가 지평선 6도 아래"}}})J";
+    "night":{"type":"boolean","description":"해가 지평선 6도 아래"},
+    "planets":{"type":"array","title":"행성","description":"맨눈 행성 (수성·금성·화성·목성·토성·천왕성)","items":{"type":"object","properties":{
+      "name":{"type":"string"},"title":{"type":"string"},"elevation":{"type":"number","description":"도"},"azimuth":{"type":"number","description":"도 (엔진 방위)"},
+      "magnitude":{"type":"number","title":"등급","description":"겉보기 등급 (작을수록 밝다)"},"elongation":{"type":"number","title":"해에서 떨어진 각(도)","description":"해에서 떨어진 각(도)"}}}}}})J";
 }
 
 std::string weather_result_schema() {
@@ -478,7 +496,7 @@ void Editor::Impl::register_environment_commands() {
       std::string(R"J({"type":"object","title":"시간대 읽기","x-readonly":true,"x-group":"time","additionalProperties":false,"properties":{},"x-result":)J") +
       time_result_schema() + "}";
   def("time.get",
-      "시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지",
+      "시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달·행성의 자리(고도·방위, 도), 달 위상, 밤인지",
       time_get_schema.c_str(), [&E](const Json&) { return ok(time_result(E)); }, "prism.time");
 
   static const std::string time_set_schema = std::string(R"J({"type":"object","title":"시간대 바꾸기","x-group":"time","x-merge":true,)J") + kUndo +

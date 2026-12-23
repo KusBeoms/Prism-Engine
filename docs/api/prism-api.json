@@ -12941,6 +12941,10 @@
                   "title": "평면 반사 해상도 (장면 대비)",
                   "type": "number"
                 },
+                "planets": {
+                  "title": "행성 (시간대를 켰을 때)",
+                  "type": "boolean"
+                },
                 "precip_kind": {
                   "enum": [
                     "rain",
@@ -13908,6 +13912,10 @@
                   "title": "평면 반사 해상도 (장면 대비)",
                   "type": "number"
                 },
+                "planets": {
+                  "title": "행성 (시간대를 켰을 때)",
+                  "type": "boolean"
+                },
                 "precip_kind": {
                   "enum": [
                     "rain",
@@ -14298,6 +14306,10 @@
                   "title": "하늘 때",
                   "type": "string"
                 },
+                "planets_drawn": {
+                  "title": "그린 행성 수",
+                  "type": "integer"
+                },
                 "precip_drops": {
                   "title": "빗방울·눈송이",
                   "type": "integer"
@@ -14317,6 +14329,10 @@
                 "star_limit": {
                   "title": "보이는 별 등급",
                   "type": "number"
+                },
+                "stars_drawn": {
+                  "title": "그린 별 수",
+                  "type": "integer"
                 }
               },
               "title": "하늘",
@@ -14882,6 +14898,10 @@
             "minimum": 0.25,
             "title": "평면 반사 해상도 (장면 대비)",
             "type": "number"
+          },
+          "planets": {
+            "title": "행성 (시간대를 켰을 때)",
+            "type": "boolean"
           },
           "precip_kind": {
             "enum": [
@@ -18704,7 +18724,7 @@
       "tool": "texlib_status"
     },
     {
-      "description": "시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지",
+      "description": "시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달·행성의 자리(고도·방위, 도), 달 위상, 밤인지",
       "group": "time",
       "history": true,
       "human_only": false,
@@ -18794,6 +18814,44 @@
               },
               "title": "지금",
               "type": "object"
+            },
+            "planets": {
+              "description": "맨눈 행성 (수성·금성·화성·목성·토성·천왕성)",
+              "items": {
+                "properties": {
+                  "azimuth": {
+                    "description": "도 (엔진 방위)",
+                    "title": "방위각(도)",
+                    "type": "number"
+                  },
+                  "elevation": {
+                    "description": "도",
+                    "title": "고도(도)",
+                    "type": "number"
+                  },
+                  "elongation": {
+                    "description": "해에서 떨어진 각(도)",
+                    "title": "해에서 떨어진 각(도)",
+                    "type": "number"
+                  },
+                  "magnitude": {
+                    "description": "겉보기 등급 (작을수록 밝다)",
+                    "title": "등급",
+                    "type": "number"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "title": {
+                    "title": "제목",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "행성",
+              "type": "array"
             },
             "running": {
               "description": "시간이 흐르는가",
@@ -18987,6 +19045,44 @@
               },
               "title": "지금",
               "type": "object"
+            },
+            "planets": {
+              "description": "맨눈 행성 (수성·금성·화성·목성·토성·천왕성)",
+              "items": {
+                "properties": {
+                  "azimuth": {
+                    "description": "도 (엔진 방위)",
+                    "title": "방위각(도)",
+                    "type": "number"
+                  },
+                  "elevation": {
+                    "description": "도",
+                    "title": "고도(도)",
+                    "type": "number"
+                  },
+                  "elongation": {
+                    "description": "해에서 떨어진 각(도)",
+                    "title": "해에서 떨어진 각(도)",
+                    "type": "number"
+                  },
+                  "magnitude": {
+                    "description": "겉보기 등급 (작을수록 밝다)",
+                    "title": "등급",
+                    "type": "number"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "title": {
+                    "title": "제목",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "행성",
+              "type": "array"
             },
             "running": {
               "description": "시간이 흐르는가",

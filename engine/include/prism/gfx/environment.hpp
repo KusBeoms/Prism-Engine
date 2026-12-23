@@ -6,7 +6,7 @@
 //  - 바람: 날씨의 바람 방향·세기에 바람 방향으로 흘러가는 돌풍 잡음을 더한 값. 어디서 읽어도(CPU·GPU) 같은 식이다.
 //
 // 방위는 엔진 규칙(RenderSettings::sun_azimuth와 같다: +z에서 +x 쪽으로 도)이다. 북쪽은 north_azimuth 방향이고
-// 기본 0이면 +z가 북, +x가 동이다.
+// 기본 0이면 +z가 북, −x가 동이다 (오른손 좌표에서 북쪽을 볼 때 오른쪽). 나침반 방위 = north_azimuth − 엔진 방위.
 #pragma once
 
 #include <array>

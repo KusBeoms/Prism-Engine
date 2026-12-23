@@ -5898,6 +5898,8 @@ export interface PrismCommands {
         planar_reflections?: boolean;
         /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
         planar_resolution?: number;
+        /** 행성 (시간대를 켰을 때) */
+        planets?: boolean;
         /** 내리는 것 (비, 진눈깨비, 눈) */
         precip_kind?: "rain" | "sleet" | "snow";
         /** 웅덩이 크기(m) — 0.2~50, 단위 length */
@@ -6266,6 +6268,8 @@ export interface PrismCommands {
         planar_reflections?: boolean;
         /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
         planar_resolution?: number;
+        /** 행성 (시간대를 켰을 때) */
+        planets?: boolean;
         /** 내리는 것 (비, 진눈깨비, 눈) */
         precip_kind?: "rain" | "sleet" | "snow";
         /** 웅덩이 크기(m) — 0.2~50, 단위 length */
@@ -6412,6 +6416,8 @@ export interface PrismCommands {
         night_sky?: boolean;
         /** 하늘 때 */
         phase?: string;
+        /** 그린 행성 수 */
+        planets_drawn?: number;
         /** 빗방울·눈송이 */
         precip_drops?: number;
         /** 비 가림 */
@@ -6422,6 +6428,8 @@ export interface PrismCommands {
         rainbow?: number;
         /** 보이는 별 등급 */
         star_limit?: number;
+        /** 그린 별 수 */
+        stars_drawn?: number;
         [key: string]: unknown;
       };
       /** TAA(시간 안티에일리어싱) */
@@ -6631,6 +6639,8 @@ export interface PrismCommands {
       planar_reflections?: boolean;
       /** 평면 반사 해상도 (장면 대비) — 0.25~1 */
       planar_resolution?: number;
+      /** 행성 (시간대를 켰을 때) */
+      planets?: boolean;
       /** 내리는 것 (비, 진눈깨비, 눈) */
       precip_kind?: "rain" | "sleet" | "snow";
       /** 웅덩이 크기(m) — 0.2~50, 단위 length */
@@ -8246,7 +8256,7 @@ export interface PrismCommands {
   /**
    * 시간대 읽기
    *
-   * 시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달의 자리(고도·방위, 도), 달 위상, 밤인지
+   * 시간대를 읽는다: 설정(날짜·시각·위치·흐름)과 지금 장면 시각, 해와 달·행성의 자리(고도·방위, 도), 달 위상, 밤인지
    *
    * MCP 도구 `time_get` · 묶음 time · 읽기만
    */
@@ -8289,6 +8299,22 @@ export interface PrismCommands {
         hour?: number;
         [key: string]: unknown;
       };
+      /** 행성 */
+      planets?: {
+        /** 방위각(도) */
+        azimuth?: number;
+        /** 고도(도) */
+        elevation?: number;
+        /** 해에서 떨어진 각(도) */
+        elongation?: number;
+        /** 등급 */
+        magnitude?: number;
+        /** 이름 */
+        name?: string;
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
       /** 시간 흐름 */
       running: boolean;
       /** 해 */
@@ -8375,6 +8401,22 @@ export interface PrismCommands {
         hour?: number;
         [key: string]: unknown;
       };
+      /** 행성 */
+      planets?: {
+        /** 방위각(도) */
+        azimuth?: number;
+        /** 고도(도) */
+        elevation?: number;
+        /** 해에서 떨어진 각(도) */
+        elongation?: number;
+        /** 등급 */
+        magnitude?: number;
+        /** 이름 */
+        name?: string;
+        /** 제목 */
+        title?: string;
+        [key: string]: unknown;
+      }[];
       /** 시간 흐름 */
       running: boolean;
       /** 해 */
