@@ -5876,6 +5876,8 @@ export interface PrismCommands {
         lens_rain?: boolean;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
+        /** 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔) — 0~8 */
+        local_shadows?: number;
         /** 은하수 세기 — 0~2 */
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
@@ -6008,6 +6010,10 @@ export interface PrismCommands {
       lights?: number;
       /** 모든 광원 */
       lights_total?: number;
+      /** 광원 그림자 그리기 수 */
+      local_shadow_draws?: number;
+      /** 그림자를 드리운 점·스포트·면광 수 */
+      local_shadows?: number;
       /** PBR로 그림 */
       pbr?: boolean;
       /** 후처리 */
@@ -6236,6 +6242,8 @@ export interface PrismCommands {
         lens_rain?: boolean;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
+        /** 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔) — 0~8 */
+        local_shadows?: number;
         /** 은하수 세기 — 0~2 */
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
@@ -6595,6 +6603,8 @@ export interface PrismCommands {
       lens_rain?: boolean;
       /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
       light_pollution?: number;
+      /** 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔) — 0~8 */
+      local_shadows?: number;
       /** 은하수 세기 — 0~2 */
       milky_way?: number;
       /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */

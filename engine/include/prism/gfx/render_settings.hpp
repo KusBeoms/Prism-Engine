@@ -73,6 +73,9 @@ struct RenderSettings {
   int shadow_cascades = 4;       // 1..4
   double shadow_split = 0.75;    // 0 고르게 .. 1 로그 (가까이 촘촘)
   double shadow_strength = 1;    // 0..1
+  // 점·스포트·면광 그림자: 그림자를 드리우는 광원(light.cast_shadow) 가운데 화면에 닿는, 가깝고 센 것부터 이만큼.
+  // 래스터는 그림자 지도, 레이트레이싱은 그림자 광선. 경로 추적은 모든 광원을 늘 가린다
+  int local_shadows = 8;         // 0..8 (0 끔). 품질 단계의 최대를 넘지 않는다
   // 하늘 (C4a 218): 0 간단(해석적 색 섞기), 1 물리(대기 산란 LUT, 해 원반), 2 HDR 그림(등장방형 HDR·EXR 파일)
   int sky_mode = 0;
   double atmo_rayleigh = 1;  // 물리 하늘: 레일리 배율 (파란 정도)
@@ -205,6 +208,7 @@ struct QualityProfile {
   int water_rings = 192;          // 바다 수면 고리 수 (호수·강 판은 한 변 칸 수 최대)
   int ssr_steps_max = 48;         // 화면 반사 걸음 최대 (0이면 화면 반사 끔)
   bool planar = true;             // 거짓이면 평면 반사를 끈다
+  int local_shadow_max = 8;       // 그림자를 드리우는 점·스포트·면광 최대 수
 };
 
 /// 레이트레이싱 광선을 쓰는가 (RayTraced와 PathTraced)

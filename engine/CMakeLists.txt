@@ -31,6 +31,7 @@ add_library(prism_gfx STATIC
   src/gfx/atmosphere.cpp
   src/gfx/lights.cpp
   src/gfx/shadows.cpp
+  src/gfx/local_shadows.cpp
   src/gfx/tonemap.cpp
   src/gfx/render_settings.cpp
   src/gfx/culling.cpp

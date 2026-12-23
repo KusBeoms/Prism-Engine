@@ -2763,6 +2763,8 @@ MCP 도구 `render_info` · 읽기만
 | `height` | integer | 그린 세로(픽셀) |
 | `lights` | integer | 그린 광원 |
 | `lights_total` | integer | 모든 광원 |
+| `local_shadow_draws` | integer | 광원 그림자 그리기 수 |
+| `local_shadows` | integer | 그림자를 드리운 점·스포트·면광 수 |
 | `pbr` | boolean | PBR로 그림 |
 | `post` | object | 후처리 |
 | `probes` | object | 프로브 간접광 |
@@ -2878,6 +2880,7 @@ MCP 도구 `render_settings`
 | `lens_flare` | number |  | 렌즈 플레어 (해), 0~2 |
 | `lens_rain` | boolean |  | 렌즈에 빗방울 (비가 올 때) |
 | `light_pollution` | number |  | 빛 공해 (도시 불빛에 흐린 별부터 사라진다), 0~1 |
+| `local_shadows` | integer |  | 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔), 0~8 |
 | `milky_way` | number |  | 은하수 세기, 0~2 |
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
 | `night_key` | number |  | 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다), 0.05~1 |

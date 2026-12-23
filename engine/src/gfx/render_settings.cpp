@@ -15,6 +15,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.water_rings = 64;
     q.ssr_steps_max = 0;
     q.planar = false;
+    q.local_shadow_max = 0;
   } else if (name == "medium") {
     q = {"medium", 0.85, 4, false, true, true, true};
     q.shadow_max = 1024;
@@ -23,6 +24,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.precip_max = 9000;
     q.water_rings = 128;
     q.ssr_steps_max = 24;
+    q.local_shadow_max = 4;
   } else if (name == "web") {
     // 브라우저: 해상도를 조금 낮추고 블룸 단계를 줄인다. TAA는 쓸 수 있다.
     q = {"web", 0.75, 5, true, true, true, true};
@@ -33,6 +35,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.precip_max = 5000;
     q.water_rings = 96;
     q.ssr_steps_max = 16;
+    q.local_shadow_max = 4;
   }
   return q;
 }
@@ -51,6 +54,7 @@ RenderSettings effective(const RenderSettings& look, const QualityProfile& quali
   if (!quality.pbr) s.path = RenderPath::Classic;
   if (quality.bloom_levels <= 0) s.bloom = 0;
   s.shadow_resolution = std::min(s.shadow_resolution, quality.shadow_max);
+  s.local_shadows = std::clamp(std::min(s.local_shadows, quality.local_shadow_max), 0, 8);
   if (!quality.raytracing) s.mode = RenderMode::Raster;
   s.cloud_steps = std::clamp(std::min(s.cloud_steps, quality.cloud_steps_max), 0, 128);
   if (s.cloud_steps <= 0) s.cloud_volumetric = false;

@@ -124,6 +124,8 @@ struct FrameInfo {
   int shadow_tile = 0;             // 단계 한 칸 크기 (px)
   int shadow_draws = 0;            // 그림자 지도에 그린 수 (단계마다 따로 셈)
   bool shadow_from_light = false;  // 방향 광원 노드가 그림자를 드리웠으면 참 (아니면 해)
+  int local_shadows = 0;           // 그림자를 드리운 점·스포트·면광 수 (지도나 광선)
+  int local_shadow_draws = 0;      // 그 그림자 지도에 그린 수
   int sky_mode = 0;                // 실제로 그린 하늘 (0 간단, 1 물리, 2 그림. 그림이 없으면 간단)
   double atmo_ms = 0;              // 마지막 물리 하늘 LUT 만들기 시간
   uint64_t atmo_builds = 0;        // 물리 하늘 LUT를 만든 횟수
@@ -234,6 +236,8 @@ private:
   void fill_lights(const FrameInput& in, bool pbr);
   void render_shadows(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s,
                       const Camera& cam);
+  // 고른 광원을 다른 눈 상대로 다시 담는다 (그림자 칸 번호는 그대로)
+  void repack_lights(FrameLightBlock& b, const FrameInput& in, const DVec3& eye) const;
   std::vector<size_t> pick_;  // 셰이더로 보낸 광원 (in.lights 번호)
   // 해 그림자 아틀라스 (2×2 칸) — 그림자를 쓰는 프레임에만 만든다
   // 그림자·비 가림이 같이 쓰는 깊이 그리기 하나
@@ -241,6 +245,7 @@ private:
     const ShadowCaster* caster;
     Mat4 clip;
     gpu::Rect rect;
+    float inv_range = 0;  // 점·스포트·면광 칸이면 1/닿는 거리 (shadow.wgsl params.x)
   };
   // 이 프레임에 그림자를 드리우는 것들 (한 번만 모은다)
   const std::vector<ShadowCaster>& frame_casters(CityRenderer& city, const FrameInput& in, const Camera& cam);
@@ -257,7 +262,7 @@ private:
   uint32_t rain_n_ = 0, rain_capacity_ = 0;
   gfx::RainCover rain_cover_;
   gpu::TextureHandle shadow_atlas_, shadow_depth_;
-  uint32_t shadow_tile_ = 0;
+  uint32_t shadow_w_ = 0, shadow_h_ = 0;  // 위 2×2 칸은 해 단계, 그 아래는 점·스포트·면광 칸
   gpu::PipelineHandle shadow_city_, shadow_node_;  // 정점 stride 36, 44
   gpu::BufferHandle shadow_uniforms_;
   uint32_t shadow_capacity_ = 0;  // 유니폼 칸 수

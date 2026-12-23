@@ -13,6 +13,7 @@
 #include "city_view.hpp"
 #include "prism/gfx/culling.hpp"
 #include "prism/gfx/lights.hpp"
+#include "prism/gfx/local_shadows.hpp"
 #include "prism/gfx/raytrace.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/math.hpp"
@@ -73,7 +74,7 @@ struct FrameLightBlock {
   float probe0[4]{0, 0, 0, 0};
   float probe1[4]{2, 2, 2, 1};
   float probe2[4]{1, 1, 1, 0};
-  // 레이트레이싱 (C6): 0 x 켬 비트(1 그림자, 2 반사, 4 가림), y 반사 거리(m), z 해 원반 반각(rad), w 프레임 번호(잡음)
+  // 레이트레이싱 (C6): 0 x 켬 비트(1 해 그림자, 2 반사, 4 가림, 8 픽셀 GI, 16 광원 그림자), y 반사 거리(m), z 해 원반 반각(rad), w 프레임 번호(잡음)
   //                   1 x 가림 반지름(m), y 가림 광선 수, z 반사하는 거칠기 한계
   float rt0[4]{0, 0, 0, 0};
   float rt1[4]{2, 2, 0.5f, 0};
@@ -101,6 +102,9 @@ struct FrameLightBlock {
   // 비 가림 (gfx/rain_cover.hpp): 떨어지는 쪽으로 기울인 위에서 본 깊이 지도
   float rain0[4]{0, 0, 0, 0};        // xy 높이 1 m에 밀리는 길이, z 1/지도 한 변(1/m, 0이면 끔), w 깊이 1까지의 높이(m)
   float rain1[4]{0, 0, 0, 0};        // xy 칸 맞춤 밀기(m), z 깊이 0의 높이 (카메라 상대, m)
+  // 점·스포트·면광 그림자 칸 (gfx/local_shadows.hpp): 광원의 shape[3]번부터 큐브 면 여섯.
+  // xy 아틀라스 자리(px), z 크기(px, 0이면 그 면은 없음), w cot(반각)
+  float local_tiles[gfx::kMaxLocalShadows * gfx::kLocalShadowFaces][4]{};
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 
