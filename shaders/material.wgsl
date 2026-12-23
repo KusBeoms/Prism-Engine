@@ -15,7 +15,7 @@ struct Uniforms {
   model: mat4x4<f32>,
   sun_dir: vec4<f32>,    // xyz: 빛이 오는 쪽(정규화), w: classic 세기(여기서는 쓰지 않음)
   tint: vec4<f32>,       // rgb: 바탕색에 곱한다, a: classic 하늘빛 세기
-  params: vec4<f32>,     // x: 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), y: 1이면 정점색 대신 tint만
+  params: vec4<f32>,     // x: 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), y: 1이면 정점색 대신 tint만, w: 가지마다 다른 흔들림 (0..1)
   sun_color: vec4<f32>,  // rgb: 해 복사 휘도(세기를 곱한 값), w: 환경광 세기
   material: vec4<f32>,   // x: 거칠기, y: 금속도, z: 비금속 반사율(0.5 → f0 0.04), w: 평면 반사 거울 번호 + 1 (0 아님)
   emissive: vec4<f32>,   // rgb: 스스로 내는 빛(선형), w: 바람에 흔들림 세기 (자연현상 6단계, 0 끔)
@@ -53,6 +53,39 @@ struct VsOut {
   @location(4) uv: vec2<f32>,
 }
 
+fn sway_hash(c: vec3<f32>) -> f32 {
+  var q = fract(c * 0.1031);
+  q = q + dot(q, q.zyx + 31.32);
+  return fract((q.x + q.y) * q.z);
+}
+
+fn sway_noise(p: vec3<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let w = f * f * (3.0 - 2.0 * f);
+  let a = mix(sway_hash(i), sway_hash(i + vec3<f32>(1.0, 0.0, 0.0)), w.x);
+  let b = mix(sway_hash(i + vec3<f32>(0.0, 1.0, 0.0)), sway_hash(i + vec3<f32>(1.0, 1.0, 0.0)), w.x);
+  let c = mix(sway_hash(i + vec3<f32>(0.0, 0.0, 1.0)), sway_hash(i + vec3<f32>(1.0, 0.0, 1.0)), w.x);
+  let d = mix(sway_hash(i + vec3<f32>(0.0, 1.0, 1.0)), sway_hash(i + vec3<f32>(1.0, 1.0, 1.0)), w.x);
+  return mix(mix(a, b, w.y), mix(c, d, w.y), w.z);
+}
+
+// 가지마다 다른 흔들림 (params.w = 메시의 wind_branches): 가운데 줄기에서 먼 정점일수록 더, 가까운 정점끼리는 비슷한 때로 움직인다.
+// 모양 안을 2~3칸으로 나눈 부드러운 잡음이 때(위상)와 크기를 정한다. 진동수는 어디나 같다 (다르면 시간이 갈수록 면이 찢어진다).
+fn branch_sway(p: vec3<f32>, piv: vec3<f32>, dir: vec3<f32>, speed: f32, t: f32, h: f32) -> vec3<f32> {
+  let reach = 0.5 * max(length(u.model[0].xyz), length(u.model[2].xyz));
+  let arm = clamp(length(p.xz) * 2.0, 0.0, 1.0);
+  let cell = p * vec3<f32>(2.0, 3.0, 2.0) + fract(piv * 0.137) * 37.0;
+  let ph = sway_noise(cell) * 7.0;
+  let power = 0.4 + 1.2 * sway_noise(cell + vec3<f32>(17.0, 5.0, 11.0));
+  let slow = sin(t * 2.1 + ph) + 0.5 * sin(t * 3.7 + ph * 1.7);
+  let lift = sin(t * 2.6 + ph * 1.3 + 1.1);
+  let leaf = sin(t * 9.3 + sway_noise(cell * 2.0) * 8.0) * 0.08;  // 잔가지·잎의 잔떨림
+  let side = vec3<f32>(-dir.z, 0.0, dir.x);
+  let amp = u.emissive.w * u.params.w * min(speed / 12.0, 1.5) * 0.11 * reach * arm * sqrt(arm) * smoothstep(0.05, 0.35, h) * power;
+  return (dir * (0.6 * slow + leaf) + vec3<f32>(0.0, 0.7 * lift + leaf, 0.0) + side * 0.35 * sin(t * 1.9 + ph * 0.8)) * amp;
+}
+
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
   var out: VsOut;
@@ -71,6 +104,7 @@ fn vs_main(in: VsIn) -> VsOut {
       let sway = 0.6 + 0.3 * sin(t * 1.7 + ph) + 0.15 * sin(t * 4.3 + ph * 2.1 + in.position.x * 3.0);
       let amp = u.emissive.w * min(speed / 12.0, 1.5) * 0.08 * tall * h * h;
       world = vec4<f32>(world.xyz + wv / speed * amp * sway, 1.0);
+      if (u.params.w > 0.0) { world = vec4<f32>(world.xyz + branch_sway(in.position, piv, wv / speed, speed, t, h), 1.0); }
     }
   }
   out.position = u.view_proj * world;
