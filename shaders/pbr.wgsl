@@ -146,7 +146,7 @@ struct Frame {
   refl3: vec4<f32>,  // x 화면 반사 잡음 씨앗 (프레임마다 바뀐다), yzw 0
   wet: vec4<f32>,    // 젖음 (자연현상 5단계): x 젖음, y 웅덩이 물 높이, z 1/웅덩이 크기, w 내리는 것 세기
   wet2: vec4<f32>,   // xz 눈 자리 (웅덩이 되풀이 길이로 접음), w 시각 (초)
-  snow: vec4<f32>,   // 눈 덮임 (자연현상 6단계): x 덮임 0..1
+  snow: vec4<f32>,   // 눈 덮임 (자연현상 6단계): x 덮임 0..1. yz 연기 그림자 지도 밀기(m), w 1/그 지도 한 변(0이면 끔)
   wind: vec4<f32>,   // xyz 땅 가까운 바람 (m/s), w 시각 (초, 흔들림)
   water: vec4<f32>,  // 물 (자연현상 7단계): x 바다 수면 높이 (카메라 상대), y 바다 있음, z 시각, w 물빛 무늬 세기
   water2: vec4<f32>, // xy 눈 xz (1024 m로 접음), z 해빛이 1 m에 줄어드는 정도
@@ -275,11 +275,19 @@ fn rain_open(rel: vec3<f32>, n: vec3<f32>) -> f32 {
 
 // 구름 그림자: 해빛에 곱할 비율 (구름 양만큼 이미 고르게 줄인 해빛 기준, 1이면 그대로). 자리 식은 gfx/cloud_shadow.hpp
 fn cloud_sun(p: vec3<f32>) -> f32 {
-  if (frame.cloud0.z <= 0.0) { return 1.0; }
+  var smoke = 1.0;
+  if (frame.snow.w > 0.0) {  // 연기 그림자 (smoke_shadow.wgsl): g 두께, b 두께 × 높이. 연기보다 높은 곳은 가리지 않는다
+    let q = (p.xz - frame.cloud0.xy * p.y + frame.snow.yz) * frame.snow.w + 0.5;
+    if (all(q > vec2<f32>(0.0)) && all(q < vec2<f32>(1.0))) {
+      let m = textureSampleLevel(cloud_map, lin, q, 0.0).gb;
+      smoke = exp(-m.x * clamp((m.y / max(m.x, 1e-5) - p.y) * 0.5 + 0.5, 0.0, 1.0));
+    }
+  }
+  if (frame.cloud0.z <= 0.0) { return smoke; }
   let uv = (p.xz - frame.cloud0.xy * p.y + frame.cloud1.xy) * frame.cloud0.z + 0.5;
-  if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return 1.0; }
+  if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return smoke; }
   let s = textureSampleLevel(cloud_map, lin, uv, 0.0).r;
-  return mix(s, frame.cloud0.w, clamp((p.y - frame.cloud1.z) * frame.cloud1.w, 0.0, 1.0));
+  return smoke * mix(s, frame.cloud0.w, clamp((p.y - frame.cloud1.z) * frame.cloud1.w, 0.0, 1.0));
 }
 
 // 물빛 무늬 (자연현상 7단계): 바다 밑 면에 해빛이 물결로 모이는 밝은 선. 휘어진 사인 격자를 세 번 겹친다.

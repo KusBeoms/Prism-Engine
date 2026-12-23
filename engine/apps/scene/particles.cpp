@@ -20,6 +20,13 @@ static_assert(sizeof(gfx::ParticleSimBlock) <= kSimSlot);
 
 constexpr double kReanchor = 1000;  // 방출기가 닻에서 이보다 멀어지면 풀을 비우고 닻을 옮긴다 (m)
 constexpr uint32_t kGroup = 64;
+constexpr size_t kMaxSmoke = 32;       // 그림자를 드리우는 연기 방출기 (가까운 것부터)
+constexpr double kSmokeRange = 300;    // 이보다 먼 연기는 그림자를 만들지 않는다 (m)
+
+// shaders/smoke_shadow.wgsl의 Smoke와 같은 배치
+struct SmokeBlock {
+  Vec4 anchor, map, off, look;
+};
 
 Vec4 f4(const std::array<double, 4>& v) { return {float(v[0]), float(v[1]), float(v[2]), float(v[3])}; }
 
@@ -32,10 +39,34 @@ bool ParticleRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "입자: 빈 텍스처·버퍼를 만들지 못함";
     return false;
   }
-  return set_shader(device, shaders::particles, error);
+  smoke_uniforms_ = device.create_buffer({(kMaxSmoke + 1) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+  return smoke_uniforms_.id && set_shader(device, "particles", shaders::particles, error) &&
+         set_shader(device, "smoke_shadow", shaders::smoke_shadow, error);
 }
 
-bool ParticleRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
+bool ParticleRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error) {
+  if (name == "smoke_shadow") {
+    gpu::PipelineDesc pd;
+    pd.shader = &shader;
+    pd.color_format = gpu::Format::RGBA16Float;
+    pd.uniform_size = sizeof(SmokeBlock);
+    pd.texture = true;
+    pd.frame_uniform_size = 16;
+    pd.storage = true;
+    pd.depth_write = false;
+    pd.blend_mode = gpu::Blend::Add;
+    const gpu::PipelineHandle draw = device.create_pipeline(pd);
+    pd.vertex_entry = "vs_base";
+    pd.fragment_entry = "fs_base";
+    const gpu::PipelineHandle base = device.create_pipeline(pd);
+    if (!draw.id || !base.id) {
+      if (error) *error = "연기 그림자 파이프라인을 만들지 못함: " + device.last_error();
+      return false;
+    }
+    smoke_ = draw;
+    smoke_base_ = base;
+    return true;
+  }
   gpu::ComputePipelineDesc cd;
   cd.shader = &shader;
   cd.uniform_size = sizeof(gfx::ParticleSimBlock);
@@ -104,6 +135,7 @@ bool ParticleRenderer::ensure_uniforms(gpu::Device& device, uint32_t slots) {
 void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& in, float dt, const ParticleScene& scene) {
   ++frame_;
   stats_ = {};
+  stats_.smoke_shadows = smoke_shadows_;
   drawn_.clear();
   dt = std::clamp(dt, 0.0f, 0.1f);  // 멈췄다 돌아온 큰 걸음은 자른다
   std::vector<gfx::ParticleSimBlock> blocks;
@@ -240,6 +272,91 @@ void ParticleRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::
   device.render(pass, draws);
 }
 
+gpu::TextureHandle ParticleRenderer::render_smoke_shadow(gpu::Device& device, const DVec3& eye, const std::array<double, 2>& k,
+                                                         double strength, gpu::TextureHandle clouds, uint32_t clouds_size,
+                                                         std::array<double, 2>& off, double& extent) {
+  smoke_shadows_ = 0;
+  if (!smoke_.id || !smoke_base_.id || strength <= 0) return {};
+  // 빛을 받는 알파 입자 가운데 덩어리가 큰 것(연기·먼지·김)만
+  struct Item {
+    const Pool* pool;
+    double x, y, z, reach, away;
+  };
+  std::array<Item, kMaxSmoke> items;
+  size_t n = 0;
+  for (const auto& [id, p] : pools_) {
+    const gfx::ParticleParams& q = p.params;
+    if (q.blend != gfx::ParticleBlend::Alpha || !q.lit || std::max(q.size_start, q.size_end) < 0.4 ||
+        std::max(q.color_start[3], q.color_end[3]) < 0.1)
+      continue;
+    Item it{&p, p.anchor[0] - eye.x, p.anchor[1] - eye.y, p.anchor[2] - eye.z, 0, 0};
+    it.away = std::sqrt(it.x * it.x + it.y * it.y + it.z * it.z);
+    if (it.away > kSmokeRange) continue;
+    it.reach = std::min(60.0, std::max({q.shape_size[0], q.shape_size[1], q.shape_size[2]}) + q.size_end + (q.speed + 2.5 * q.wind) * q.lifetime * 0.6);
+    if (n == items.size()) {  // 꽉 차면 가장 먼 것을 갈아 끼운다
+      auto far = std::max_element(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.away < b.away; });
+      if (far->away > it.away) *far = it;
+      continue;
+    }
+    items[n++] = it;
+  }
+  if (n == 0) return {};
+  // 해 쪽으로 누른 자리들을 감싸는 네모. 한 변은 √2배씩 끊어 연기가 자라도 덜 흔들린다
+  double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+  const double stretch = std::sqrt(1 + k[0] * k[0] + k[1] * k[1]);
+  for (size_t i = 0; i < n; ++i) {
+    const double y = items[i].y + items[i].reach * 0.5;  // 연기는 위로 간다
+    const double c[2] = {items[i].x - k[0] * y, items[i].z - k[1] * y};
+    for (int a = 0; a < 2; ++a) {
+      lo[a] = std::min(lo[a], c[a] - items[i].reach * stretch);
+      hi[a] = std::max(hi[a], c[a] + items[i].reach * stretch);
+    }
+  }
+  const double want = std::clamp(std::max(hi[0] - lo[0], hi[1] - lo[1]), 16.0, 600.0);
+  extent = 16 * std::pow(2.0, std::ceil(std::log2(want / 16) * 2) / 2);
+  off = {-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2};
+  const uint32_t size = std::max(256u, clouds.id ? clouds_size : 0u);
+  if (size != smoke_n_) {
+    if (smoke_map_.id) device.destroy_texture(smoke_map_);
+    smoke_map_ = device.create_texture({size, size, gpu::Format::RGBA16Float});
+    smoke_n_ = smoke_map_.id ? size : 0;
+    if (!smoke_n_) return {};
+  }
+  std::array<uint8_t, (kMaxSmoke + 1) * gpu::kUniformAlign> staging{};
+  std::array<gpu::Draw, kMaxSmoke + 1> draws;
+  for (size_t i = 0; i <= n; ++i) {
+    SmokeBlock b{};
+    b.map = {float(k[0]), float(k[1]), float(1 / extent), float(strength)};
+    b.off = {float(off[0]), float(off[1]), clouds.id ? 1.0f : 0.0f, 0};
+    gpu::Draw& d = draws[i];
+    d.texture = clouds.id ? clouds : tex_dummy_;
+    d.uniforms = smoke_uniforms_;
+    d.uniform_offset = uint32_t(i * gpu::kUniformAlign);
+    d.frame_uniforms = frame_dummy_;
+    const Pool& p = *items[i ? i - 1 : 0].pool;
+    for (auto& s : d.storage) s = p.buffer;
+    if (i == 0) {
+      d.pipeline = smoke_base_;
+      d.count = 3;
+    } else {
+      const gfx::ParticleParams& q = p.params;
+      b.anchor = {float(items[i - 1].x), float(items[i - 1].y), float(items[i - 1].z), float(std::clamp(q.size_jitter, 0.0, 1.0))};
+      b.look = {float(q.size_start), float(q.size_end), float(q.color_start[3]), float(q.color_end[3])};
+      d.pipeline = smoke_;
+      d.count = p.capacity * 6;
+    }
+    std::memcpy(staging.data() + i * gpu::kUniformAlign, &b, sizeof b);
+  }
+  device.write_buffer(smoke_uniforms_, 0, std::span<const uint8_t>(staging.data(), (n + 1) * gpu::kUniformAlign));
+  gpu::PassDesc pass;
+  pass.color = smoke_map_;
+  for (float& c : pass.clear) c = 0;
+  pass.label = "prism.fx/smoke_shadow";
+  device.render(pass, std::span<const gpu::Draw>(draws.data(), n + 1));
+  smoke_shadows_ = int(n);
+  return smoke_map_;
+}
+
 gpu::BufferHandle ParticleRenderer::pool_buffer(uint64_t id) const {
   auto it = pools_.find(id);
   return it == pools_.end() ? gpu::BufferHandle{} : it->second.buffer;
@@ -257,6 +374,11 @@ void ParticleRenderer::shutdown(gpu::Device& device) {
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   if (frame_dummy_.id) device.destroy_buffer(frame_dummy_);
   if (tex_dummy_.id) device.destroy_texture(tex_dummy_);
+  if (smoke_uniforms_.id) device.destroy_buffer(smoke_uniforms_);
+  if (smoke_map_.id) device.destroy_texture(smoke_map_);
+  smoke_uniforms_ = {};
+  smoke_map_ = {};
+  smoke_n_ = 0;
   uniforms_ = frame_dummy_ = {};
   tex_dummy_ = {};
   uniform_slots_ = 0;

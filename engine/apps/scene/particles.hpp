@@ -41,6 +41,7 @@ struct ParticleStats {
   uint64_t bytes = 0;             // GPU 버퍼 크기 합
   uint64_t spawned = 0;           // 이번 프레임에 낸 수
   int colliding = 0;              // 장면에 부딪히는 방출기 수
+  int smoke_shadows = 0;          // 그림자를 드리운 연기 방출기 수
 };
 
 // 입자가 부딪히는 장면. 둘 다 비면 월드 y = 0 땅에만 부딪힌다
@@ -56,12 +57,17 @@ class ParticleRenderer {
 public:
   bool init(gpu::Device& device, std::string* error);
   void shutdown(gpu::Device& device);
-  bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
+  // name: particles 또는 smoke_shadow
+  bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
   // 풀을 맞추고 계산 셰이더로 dt만큼 움직인다
   void simulate(gpu::Device& device, const ParticleFrameInput& in, float dt, const ParticleScene& scene = {});
   // color(HDR)·depth에 그린다. view_proj는 카메라 상대, ambient는 하늘빛 평균 휘도
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, const Camera& cam,
             const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient);
+  // 연기 그림자 (패스 prism.fx/smoke_shadow): 앞 프레임에 움직인 연기를 해 쪽으로 눌러 그린 지도. 구름 지도(없으면 빈 것)를 r에 옮긴다.
+  // k는 해 xz / 해 y, strength 0..1. 그릴 연기가 없으면 빈 것을 준다. off·extent는 지도 자리
+  gpu::TextureHandle render_smoke_shadow(gpu::Device& device, const DVec3& eye, const std::array<double, 2>& k, double strength,
+                                         gpu::TextureHandle clouds, uint32_t clouds_size, std::array<double, 2>& off, double& extent);
   const ParticleStats& stats() const { return stats_; }
   // 시험용: 방출기의 풀 버퍼와 크기 (없으면 0)
   gpu::BufferHandle pool_buffer(uint64_t id) const;
@@ -86,6 +92,12 @@ private:
   gpu::PipelineHandle sim_, draw_alpha_, draw_add_;
   gpu::BufferHandle uniforms_, frame_dummy_;
   gpu::TextureHandle tex_dummy_;
+  // 연기 그림자
+  gpu::PipelineHandle smoke_, smoke_base_;
+  gpu::BufferHandle smoke_uniforms_;
+  gpu::TextureHandle smoke_map_;
+  uint32_t smoke_n_ = 0;
+  int smoke_shadows_ = 0;
   uint32_t uniform_slots_ = 0;
   std::map<uint64_t, Pool> pools_;
   uint64_t frame_ = 0;
