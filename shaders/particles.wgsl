@@ -1,7 +1,8 @@
 // GPU 입자 (자연현상 2단계). 한 파일에 계산과 그리기가 같이 있다.
 //
 // 계산 cs_main (일 묶음 64): 입자 하나에 실 하나.
-//   입력: binding(0) Sim 유니폼 (192바이트, gfx::ParticleSimBlock과 같은 배치)
+//   입력: binding(0) Sim 유니폼 (304바이트, gfx::ParticleSimBlock과 같은 배치), binding(2) 장면(알파 = 눈에서 거리),
+//         binding(3) 위에서 본 깊이 지도(r + g/1024)
 //   입출력: binding(6) 입자 버퍼 (Particle × 풀 크기)
 //   이어 낼 자리(cursor)부터 낼 수만큼의 칸은 새로 내고, 나머지 산 입자는 나이를 먹이고 움직인다.
 //   식은 engine/src/gfx/particles.cpp의 particle_step과 같다 (시험이 둘을 견준다).
@@ -31,6 +32,10 @@ struct Sim {
   wind2: vec4<f32>,   // x 시각, y 땅 높이 (닻 기준), z 부딪힘, w 바람 씨앗 (u32 비트)
   anchor: vec4<f32>,  // xyz 닻 (월드)
   spawn: vec4<u32>,   // x cursor, y 낼 수, z 풀 크기, w 씨앗
+  view_proj: mat4x4<f32>,  // 카메라 상대 (투영 × 보기)
+  eye: vec4<f32>,     // xyz 닻 - 눈, w 화면 거리를 쓴다 (1)
+  ground: vec4<f32>,  // xy 위에서 본 지도의 칸 맞춤 밀기, z 1/지도 한 변 (0이면 없음), w 깊이 0의 높이 (눈 기준)
+  ground2: vec4<f32>, // x 깊이 1까지의 높이
 }
 
 const TAU: f32 = 6.28318530718;
@@ -72,7 +77,94 @@ fn vnoise(p: vec3<f32>, seed: u32) -> f32 {
 // ---- 계산 ----
 
 @group(0) @binding(0) var<uniform> sim: Sim;
+@group(0) @binding(2) var scene_tex: texture_2d<f32>;
+@group(0) @binding(3) var ground_tex: texture_2d<f32>;
 @group(0) @binding(6) var<storage, read_write> parts: array<Particle>;
+
+// 카메라 상대 점 p가 놓이는 화소 (밖이면 x가 음수)
+fn pixel_of(p: vec3<f32>, size: vec2<i32>) -> vec2<i32> {
+  let c = sim.view_proj * vec4<f32>(p, 1.0);
+  if (c.w <= 0.05 || any(abs(c.xy) >= vec2<f32>(c.w))) { return vec2<i32>(-1); }
+  let uv = vec2<f32>(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+  return min(vec2<i32>(uv * vec2<f32>(size)), size - 1);
+}
+
+// 위에서 본 지도의 높이 (눈 기준 m). 막는 것이 없거나 지도 밖이면 아주 낮다
+fn ground_height(xz: vec2<f32>) -> f32 {
+  let uv = (xz + sim.ground.xy) * sim.ground.z + 0.5;
+  if (sim.ground.z <= 0.0 || any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return -1e9; }
+  let e = textureLoad(ground_tex, vec2<i32>(uv * vec2<f32>(textureDimensions(ground_tex))), 0);
+  let d = e.r + e.g / 1024.0;
+  return select(d * sim.ground2.x + sim.ground.w, -1e9, d <= 0.0);
+}
+
+struct Hit {
+  on: bool,
+  p: vec3<f32>,  // 눈 기준 자리
+  n: vec3<f32>,
+}
+
+// 장면에 부딪히기: a에서 b로 가는 걸음 (눈 기준). 보이는 곳은 화면 거리로 벽·천장·지붕 밑까지 보고,
+// 화면 밖이거나 앞 물체에 가린 곳은 위에서 본 지도로 땅·지붕만 본다
+fn scene_hit(a: vec3<f32>, b: vec3<f32>) -> Hit {
+  var h = Hit(false, b, vec3<f32>(0.0, 1.0, 0.0));
+  if (sim.eye.w > 0.5) {
+    let size = vec2<i32>(textureDimensions(scene_tex));
+    let pb = pixel_of(b, size);
+    let pa = pixel_of(a, size);
+    if (pb.x >= 0 && pa.x >= 0) {
+      let s = textureLoad(scene_tex, pb, 0).a;
+      let da = length(a);
+      let db = length(b);
+      let slack = 0.02 + 0.002 * da;
+      if (db <= s) { return h; }  // 보이는 빈 곳
+      // 앞 걸음에는 그 자리 면보다 앞에 있었나. 아니면 앞 물체 뒤로 지나가는 것이다
+      if (da <= textureLoad(scene_tex, pa, 0).a + slack && db - s < 1.0 + 2.0 * length(b - a)) {
+        let dir = b / db;
+        let c = dir * s;
+        // 이웃 화소로 면의 법선: 양쪽 가운데 거리가 가까운 쪽을 쓴다 (모서리에서 튀지 않게)
+        let sx = normal_step(pb, vec2<i32>(1, 0), size, c, s);
+        let sy = normal_step(pb, vec2<i32>(0, 1), size, c, s);
+        var n = cross(sy, sx);
+        let l = length(n);
+        if (l > 1e-9) {
+          n = n / l;
+          if (dot(n, dir) > 0.0) { n = -n; }
+          return Hit(true, c + n * slack, n);
+        }
+      }
+    }
+  }
+  let g = ground_height(b.xz);
+  if (b.y < g && a.y >= ground_height(a.xz) - 0.3 && g > -1e8) {
+    let t = 0.25;
+    var n = vec3<f32>(ground_height(b.xz - vec2<f32>(t, 0.0)) - ground_height(b.xz + vec2<f32>(t, 0.0)), 2.0 * t,
+                      ground_height(b.xz - vec2<f32>(0.0, t)) - ground_height(b.xz + vec2<f32>(0.0, t)));
+    n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(n), max(abs(n.x), abs(n.z)) < 1.5);  // 벼랑 끝이면 위로
+    return Hit(true, vec3<f32>(b.x, g, b.z), n);
+  }
+  return h;
+}
+
+// 화소 하나 옆 면까지의 벡터
+fn normal_step(px: vec2<i32>, step: vec2<i32>, size: vec2<i32>, c: vec3<f32>, s: f32) -> vec3<f32> {
+  let q1 = min(px + step, size - 1);
+  let q0 = max(px - step, vec2<i32>(0));
+  let s1 = textureLoad(scene_tex, q1, 0).a;
+  let s0 = textureLoad(scene_tex, q0, 0).a;
+  if (abs(s1 - s) < abs(s0 - s)) { return ray_of(q1, size) * s1 - c; }
+  return c - ray_of(q0, size) * s0;
+}
+
+// 화소 가운데를 지나는 눈길 (단위). view_proj의 행으로 두 평면의 법선을 만들어 그 만나는 줄을 찾는다
+fn ray_of(px: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
+  let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(size);
+  let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+  let m = transpose(sim.view_proj);
+  let r = cross(m[0].xyz - m[3].xyz * ndc.x, m[1].xyz - m[3].xyz * ndc.y);
+  let d = normalize(r);
+  return d * sign(dot(d, m[3].xyz));
+}
 
 // gfx::wind_at과 같은 바람 (float)
 fn wind_at(pw: vec3<f32>) -> vec3<f32> {
@@ -103,7 +195,20 @@ fn integrate(q0: Particle, h: f32) -> Particle {
   let k = 1.0 - exp(-sim.force.y * h);
   v = v + (air - v) * k;
   var p = q.p.xyz + v * h;
-  if (sim.wind2.z > 0.5 && p.y < sim.wind2.y) {
+  var below = p.y < sim.wind2.y;
+  if (sim.wind2.z > 0.5 && (sim.eye.w > 0.5 || sim.ground.z > 0.0)) {
+    let hit = scene_hit(q.p.xyz + sim.eye.xyz, p + sim.eye.xyz);
+    if (hit.on) {
+      p = hit.p - sim.eye.xyz;
+      let vn = dot(v, hit.n);
+      if (vn < 0.0) { v = (v - hit.n * vn) * 0.8 - hit.n * vn * sim.force.w; }
+      below = false;
+    } else if (below) {
+      // 월드 y = 0 판은 그 자리에 다른 땅이 없을 때만 (낮은 지형 위 허공에서 튀지 않게)
+      below = ground_height(p.xz + sim.eye.xz) < -1e8;
+    }
+  }
+  if (sim.wind2.z > 0.5 && below) {
     p.y = sim.wind2.y;
     v.y = abs(v.y) * sim.force.w;
     v.x = v.x * 0.8;

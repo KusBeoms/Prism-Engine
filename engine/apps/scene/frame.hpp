@@ -254,18 +254,22 @@ private:
   const std::vector<ShadowCaster>& frame_casters(CityRenderer& city, const FrameInput& in, const Camera& cam);
   bool caster_draws(gpu::Device& device, std::span<const CasterItem> items, gpu::BufferHandle& uniforms, uint32_t& capacity,
                     std::vector<gpu::Draw>& draws);
-  // 비 가림 지도 (패스 prism.render/rain_cover): 비가 떨어지는 쪽으로 기울여 위에서 본 깊이
-  bool render_rain_cover(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s,
-                         const Camera& cam);
+  // 카메라 둘레 128 m를 위에서 본 깊이 지도: 비 가림(비가 떨어지는 쪽으로 기울임)과 입자의 땅(똑바로)
+  struct TopMap {
+    gpu::TextureHandle color, depth;
+    gpu::BufferHandle uniforms;
+    uint32_t n = 0, capacity = 0;
+    gfx::RainCover at;
+  };
+  bool render_top_map(gpu::Device& device, CityRenderer& city, const FrameInput& in, const Camera& cam, TopMap& map,
+                      const Vec3& fall, uint32_t n, const char* label);
+  void release_top_map(gpu::Device& device, TopMap& map);
   double sky_luminance(const gfx::RenderSettings& s) const;  // 하늘 환경광의 평균 휘도
   double flash_light(const gfx::RenderSettings& s) const;    // 번개가 구름·안개·비에 더하는 빛
   static Vec3 ground_wind(const gfx::RenderSettings& s);
   std::vector<ShadowCaster> casters_;
   bool casters_ready_ = false;
-  gpu::TextureHandle rain_map_, rain_depth_;
-  gpu::BufferHandle rain_uniforms_;
-  uint32_t rain_n_ = 0, rain_capacity_ = 0;
-  gfx::RainCover rain_cover_;
+  TopMap rain_, part_map_;
   gpu::TextureHandle shadow_atlas_, shadow_depth_;
   uint32_t shadow_w_ = 0, shadow_h_ = 0;  // 위 2×2 칸은 해 단계, 그 아래는 점·스포트·면광 칸
   gpu::PipelineHandle shadow_city_, shadow_node_;  // 정점 stride 36, 44

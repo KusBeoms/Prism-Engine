@@ -228,19 +228,31 @@ void run_particles(gpu::Device& device, std::shared_ptr<State> st) {
   cd.shader = &shaders::particles;
   cd.uniform_size = sizeof(gfx::ParticleSimBlock);
   cd.buffers = 1;
+  cd.textures = 2;
   const gpu::PipelineHandle pipe = device.create_compute_pipeline(cd);
+  constexpr uint32_t kSlot = 2 * gpu::kUniformAlign;
+  const gpu::TextureHandle none = device.create_texture({1, 1, gpu::Format::RGBA8Unorm});  // 장면 없이 (y = 0 땅)
+  // 위에서 본 지도: 어디나 깊이 1. 뒤 절반의 걸음은 y = 0 판 대신 이 지도의 땅(같은 높이)에 부딪혀 같은 답이 나와야 한다
+  const uint8_t one[4] = {255, 0, 0, 255};
+  const gpu::TextureHandle map = device.create_texture({1, 1, gpu::Format::RGBA8Unorm});
   const std::vector<gfx::GpuParticle> init = particles_initial();
   const gpu::BufferHandle buf = device.create_buffer(
       {uint64_t(kParticles) * sizeof(gfx::GpuParticle), gpu::BufferUsage::Storage},
       std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(init.data()), init.size() * sizeof(gfx::GpuParticle)));
-  const std::vector<gfx::ParticleSimBlock> blocks = particle_blocks();
-  const gpu::BufferHandle uni = device.create_buffer({uint64_t(blocks.size()) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
-  if (!pipe.id || !buf.id || !uni.id) {
+  std::vector<gfx::ParticleSimBlock> blocks = particle_blocks();
+  for (size_t i = blocks.size() / 2; i < blocks.size(); ++i) {
+    blocks[i].wind2[1] = -1000;       // 판은 멀리 아래로
+    blocks[i].ground[2] = 1 / 512.0f;
+    blocks[i].ground[3] = -10;
+    blocks[i].ground2[0] = 10;        // 높이 = 1 × 10 − 10 = 0
+  }
+  const gpu::BufferHandle uni = device.create_buffer({uint64_t(blocks.size()) * kSlot, gpu::BufferUsage::Uniform});
+  if (!pipe.id || !buf.id || !uni.id || !none.id || !map.id || !device.write_texture(map, one)) {
     st->done("입자 계산을 준비하지 못함: " + device.last_error(), st->image);
     return;
   }
-  std::vector<uint8_t> staging(blocks.size() * gpu::kUniformAlign, 0);
-  for (size_t i = 0; i < blocks.size(); ++i) std::memcpy(staging.data() + i * gpu::kUniformAlign, &blocks[i], sizeof blocks[i]);
+  std::vector<uint8_t> staging(blocks.size() * kSlot, 0);
+  for (size_t i = 0; i < blocks.size(); ++i) std::memcpy(staging.data() + i * kSlot, &blocks[i], sizeof blocks[i]);
   device.write_buffer(uni, 0, staging);
   // 걸음마다 따로 부른다 (앞 걸음이 쓴 것을 다음 걸음이 읽는다)
   for (size_t i = 0; i < blocks.size(); ++i) {
@@ -248,8 +260,10 @@ void run_particles(gpu::Device& device, std::shared_ptr<State> st) {
     d.pipeline = pipe;
     d.x = (kParticles + 63) / 64;
     d.uniforms = uni;
-    d.uniform_offset = uint32_t(i * gpu::kUniformAlign);
+    d.uniform_offset = uint32_t(i * kSlot);
     d.buffers[0] = buf;
+    d.textures[0] = none;
+    d.textures[1] = map;
     device.compute(std::span(&d, 1), "compute check particles");
   }
   gpu::Device* dev = &device;

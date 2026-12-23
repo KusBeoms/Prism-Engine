@@ -151,6 +151,7 @@ struct RenderSettings {
   bool lens_rain = true;              // 비가 오면 렌즈에 빗방울
   double heat_haze = 0;               // 먼 땅 위 열 아지랑이 (0..1, 불·폭발 둘레는 따로 저절로)
   bool camera_shake = true;           // 가까운 폭발에 화면이 흔들린다
+  bool particle_collision = true;     // 부딪히는 입자가 건물·지형·메시에 튄다 (끄면 월드 y = 0 땅만)
   // 물 (자연현상 7단계)
   bool water = true;                  // 물(water 컴포넌트)을 그린다
   bool water_caustics = true;         // 바다 밑 면에 물빛 무늬
@@ -209,6 +210,7 @@ struct QualityProfile {
   int cloud_steps_max = 96;       // 볼륨 구름 시선 걸음 최대 (0이면 판 구름만)
   int fog_steps_max = 48;         // 볼륨 안개 걸음 최대 (0이면 닫힌 식 안개만)
   int precip_max = 16000;         // 빗줄기·눈송이 최대 수
+  bool particle_collision = true; // 거짓이면 입자는 월드 y = 0 땅에만 부딪힌다
   int bolt_detail = 7;            // 번개 줄기를 반씩 꺾는 횟수 (4 이하면 가지 없음, 0이면 줄기 없음)
   int water_rings = 192;          // 바다 수면 고리 수 (호수·강 판은 한 변 칸 수 최대)
   int ssr_steps_max = 48;         // 화면 반사 걸음 최대 (0이면 화면 반사 끔)

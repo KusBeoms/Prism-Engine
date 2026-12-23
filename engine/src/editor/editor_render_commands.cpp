@@ -133,6 +133,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("lens_rain", s.lens_rain);
   j.set("heat_haze", s.heat_haze);
   j.set("camera_shake", s.camera_shake);
+  j.set("particle_collision", s.particle_collision);
   j.set("water", s.water);
   j.set("water_caustics", s.water_caustics);
   j.set("underwater", s.underwater);
@@ -262,6 +263,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.lens_rain = j.flag("lens_rain", s.lens_rain);
   s.heat_haze = std::clamp(j.num("heat_haze", s.heat_haze), 0.0, 1.0);
   s.camera_shake = j.flag("camera_shake", s.camera_shake);
+  s.particle_collision = j.flag("particle_collision", s.particle_collision);
   s.water = j.flag("water", s.water);
   s.water_caustics = j.flag("water_caustics", s.water_caustics);
   s.underwater = j.flag("underwater", s.underwater);
@@ -414,6 +416,7 @@ constexpr const char* kSettingsProps = R"J(
   "lens_rain":{"type":"boolean","title":"렌즈에 빗방울 (비가 올 때)"},
   "heat_haze":{"type":"number","minimum":0,"maximum":1,"title":"먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)"},
   "camera_shake":{"type":"boolean","title":"가까운 폭발에 화면 흔들림"},
+  "particle_collision":{"type":"boolean","title":"입자가 건물·지형에 부딪히기"},
   "water":{"type":"boolean","title":"물 그리기 (바다·호수·강·폭포)"},
   "water_caustics":{"type":"boolean","title":"물빛 무늬 (바다 밑 면)"},
   "underwater":{"type":"boolean","title":"물 밑 안개 (카메라가 바다 밑일 때)"},

@@ -4730,6 +4730,8 @@ export interface PrismCommands {
         bytes?: number;
         /** 자리 수 */
         capacity?: number;
+        /** 장면에 부딪히는 방출기 수 */
+        colliding?: number;
         /** 방출기 */
         emitters?: number;
         /** 새로 생긴 수 */
@@ -5886,6 +5888,8 @@ export interface PrismCommands {
         mode?: "raster" | "raytracing" | "path_tracing";
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
+        /** 입자가 건물·지형에 부딪히기 */
+        particle_collision?: boolean;
         /** 그리기 경로 (예전 모습, PBR) */
         path?: "classic" | "pbr";
         /** 경로 추적 튕김 수 — 1~8 */
@@ -6256,6 +6260,8 @@ export interface PrismCommands {
         mode?: "raster" | "raytracing" | "path_tracing";
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
+        /** 입자가 건물·지형에 부딪히기 */
+        particle_collision?: boolean;
         /** 그리기 경로 (예전 모습, PBR) */
         path?: "classic" | "pbr";
         /** 경로 추적 튕김 수 — 1~8 */
@@ -6627,6 +6633,8 @@ export interface PrismCommands {
       mode?: "raster" | "raytracing" | "path_tracing";
       /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
       night_key?: number;
+      /** 입자가 건물·지형에 부딪히기 */
+      particle_collision?: boolean;
       /** 그리기 경로 (예전 모습, PBR) */
       path?: "classic" | "pbr";
       /** 경로 추적 튕김 수 — 1~8 */

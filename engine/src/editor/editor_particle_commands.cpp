@@ -52,7 +52,8 @@ void Editor::Impl::register_particle_commands() {
             "count":{"type":"integer"},"particles_estimate":{"type":"integer","description":"산 입자 어림 합"},
             "gpu_bytes":{"type":"integer","description":"입자 버퍼 합 (바이트)"},
             "drawn":{"type":"object","description":"지난 프레임에 3D 뷰가 그린 값 (그리기가 없으면 0)","properties":{
-              "emitters":{"type":"integer"},"capacity":{"type":"integer"},"bytes":{"type":"integer"},"spawned":{"type":"integer"}}},
+              "emitters":{"type":"integer"},"capacity":{"type":"integer"},"bytes":{"type":"integer"},"spawned":{"type":"integer"},
+              "colliding":{"type":"integer","title":"장면에 부딪히는 방출기 수"}}},
             "emitters":{"type":"array","items":{"type":"object","properties":{
               "id":{"type":"integer"},"name":{"type":"string"},"preset":{"type":"string"},"emitting":{"type":"boolean"},
               "rate":{"type":"number"},"lifetime":{"type":"number"},"max_particles":{"type":"integer"},
@@ -93,6 +94,7 @@ void Editor::Impl::register_particle_commands() {
         d.set("capacity", double(v.particle_capacity));
         d.set("bytes", double(v.particle_bytes));
         d.set("spawned", double(v.particle_spawned));
+        d.set("colliding", v.particle_colliding);
         r.set("drawn", std::move(d));
         return ok(std::move(r));
       }, "prism.particles");
