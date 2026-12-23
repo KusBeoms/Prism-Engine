@@ -380,6 +380,8 @@ public:
   gfx::WeatherState weather_at(DVec3 p);
   // 그리기가 쓰는 값: 그리기 설정에 시간대(해 자리·가로등)와 view_eye의 날씨(구름·안개·해 세기)를 덮는다
   gfx::RenderSettings look_settings();
+  // 바다를 FFT 스펙트럼으로 그리는가 (설정과 품질 단계를 합친 값). 수면 높이도 같은 바다를 쓴다
+  bool ocean_fft() const;
   // weather.preset·weather.set이 다음 날씨 바뀜에 쓸 시간(초). 명령 구현만 쓴다
   double environment_transition_seconds = 0;
 

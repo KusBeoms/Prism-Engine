@@ -243,7 +243,7 @@ void Editor::Impl::register_water_commands() {
         const gfx::WeatherState& w = E.environment().weather.current;
         const double t = a.num("time", E.environment().seconds);
         const auto hit = water_at(water_bodies(E.scene()), a.num("x", 0), a.num("z", 0), t, w.wind_speed, w.wind_direction,
-                                  E.environment_settings().seed);
+                                  E.environment_settings().seed, E.ocean_fft());
         Json r = Json::object();
         r.set("found", bool(hit));
         r.set("time", t);

@@ -6040,6 +6040,8 @@ export interface PrismCommands {
         water?: boolean;
         /** 물빛 무늬 (바다 밑 면) */
         water_caustics?: boolean;
+        /** FFT 바다 파도 (끄면 파도 12개) */
+        water_fft?: boolean;
         [key: string]: unknown;
       };
       /** 환경광 굽기(ms) */
@@ -6416,6 +6418,8 @@ export interface PrismCommands {
         water?: boolean;
         /** 물빛 무늬 (바다 밑 면) */
         water_caustics?: boolean;
+        /** FFT 바다 파도 (끄면 파도 12개) */
+        water_fft?: boolean;
         [key: string]: unknown;
       };
       /** 그림자 단계 */
@@ -6795,6 +6799,8 @@ export interface PrismCommands {
       water?: boolean;
       /** 물빛 무늬 (바다 밑 면) */
       water_caustics?: boolean;
+      /** FFT 바다 파도 (끄면 파도 12개) */
+      water_fft?: boolean;
     };
     result: unknown;
     argsRequired: false;

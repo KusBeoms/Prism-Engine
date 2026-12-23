@@ -5,6 +5,7 @@
 
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
+#include "prism/gfx/ocean_fft.hpp"
 
 namespace prism::editor {
 
@@ -91,14 +92,15 @@ std::vector<WaterBody> water_bodies(const Scene& scene) {
 }
 
 std::optional<WaterHit> water_at(const std::vector<WaterBody>& bodies, double x, double z, double t, double wind_speed,
-                                 double wind_direction, uint32_t seed) {
+                                 double wind_direction, uint32_t seed, bool fft) {
   std::optional<WaterHit> best;
   for (const WaterBody& b : bodies) {
     const gfx::WaterWaves waves = gfx::water_waves(b.params, wind_speed, wind_direction, seed);
     double h = 0;
     double level = b.world.t.y;
     if (b.params.kind == gfx::WaterKind::Ocean) {
-      h = level + gfx::water_height(waves, x, z, t);
+      h = level + (fft ? gfx::ocean_height(gfx::ocean_sea(b.params, wind_speed, wind_direction, seed), x, z, t)
+                       : gfx::water_height(waves, x, z, t));
     } else if (b.strip) {
       const auto at = gfx::water_strip_at(*b.strip, x, z);
       if (!at) continue;

@@ -4,6 +4,7 @@
 //   곡선 강  가운데 선을 따라 펼친 띠 (정점 버퍼, 강이 바뀔 때만 다시 만든다). 64줄 토막마다 화면 밖이면 그리지 않고 멀면 성기게 (LOD 4단계)
 // 수면은 Gerstner 파도(gfx::water_waves)로 정점을 옮기고, 조각 셰이더가 반사(화면 반사 + 하늘 지도), 굴절(지금 장면을
 // 비틀어 읽기), 물 두께만큼 흡수·산란, 해 반짝임, 거품(파도 꼭대기·얕은 곳·흐름)을 칠한다. 장면 알파(거리)와 깊이를 쓴다.
+// 바다는 품질 단계가 받으면 FFT 스펙트럼(gfx/ocean_fft.hpp, shaders/ocean_fft.wgsl)의 지도로 움직인다.
 // 카메라가 바다 밑이면 먼저 물 밑 안개(prism.render/underwater)로 장면을 물빛으로 덮고, 수면은 밑에서 본 모습으로 그린다.
 #pragma once
 
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "city_renderer.hpp"
+#include "prism/gfx/ocean_fft.hpp"
 #include "prism/gfx/raytrace.hpp"
 #include "prism/gfx/water.hpp"
 #include "prism/gpu/device.hpp"
@@ -51,6 +53,7 @@ struct WaterLook {
   double rain = 0;            // 빗방울 고리
   int ssr_steps = 24;         // 화면 반사 걸음 (0이면 하늘 지도만)
   int rings = 192;            // 품질 단계
+  int fft = 0;                // FFT 바다 칸 수 (0이면 Gerstner 파도)
   bool underwater = true;     // 물 밑 안개를 쓴다
   // 해 그림자 단계·구름 그림자·비 가림 (장면 면과 같은 값과 지도). light가 없으면 모두 끈다
   const FrameLightBlock* light = nullptr;
@@ -68,9 +71,9 @@ class WaterRenderer {
 public:
   bool init(gpu::Device& device, std::string* error);
   void shutdown(gpu::Device& device);
-  bool set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error);
+  bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
   // 카메라가 바다 밑인지 (파도 포함). 그리기 전에 물 밑 패스를 고를 때 쓴다
-  bool underwater(const WaterFrameInput& in, const Camera& cam) const;
+  bool underwater(const WaterFrameInput& in, const Camera& cam, bool fft) const;
   // scene_copy: 지금 장면(불투명까지)의 복사본 (알파 = 거리). env: PBR 환경 텍스처
   WaterStats draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, gpu::TextureHandle scene_copy,
                   gpu::TextureHandle env, uint32_t w, uint32_t h, const Camera& cam, const Mat4& view_proj,
@@ -99,6 +102,17 @@ private:
   };
   StripMesh* strip_mesh(gpu::Device& device, const WaterBodyInput& b);
 
+  // FFT 바다 (패스 prism.render/ocean_fft): 옮김·기울기 지도를 채운다. 못 만들면 거짓 (Gerstner로 그린다)
+  bool ocean_maps(gpu::Device& device, const gfx::OceanSea& sea, int n, double time);
+
+  std::array<gpu::PipelineHandle, 3> fft_{};  // 스펙트럼, 역변환 한 단계, 지도 쓰기
+  gpu::BufferHandle fft_uniforms_, fft_h0_, fft_work_;
+  gpu::TextureHandle fft_move_, fft_slope_;
+  int fft_n_ = 0;
+  bool fft_ready_ = false;  // fft_h0_가 fft_sea_의 스펙트럼이다
+  gfx::OceanSea fft_sea_;
+  std::array<double, gfx::kOceanCascades> fft_variance_{};
+  std::vector<float> fft_scratch_;
   gpu::PipelineHandle surface_, strip_, under_;
   gpu::BufferHandle uniforms_, frame_;
   std::map<uint64_t, StripMesh> strips_;  // 노드 id마다

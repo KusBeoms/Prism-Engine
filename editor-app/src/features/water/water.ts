@@ -69,6 +69,6 @@ export function waterPanel(ctx: PanelContext): CustomPanel {
     extra: riverPath,
     always: ({rows}) => [section('모든 물', true, rows(
       wind('speed', {label: '바람 세기(m/s)', max: 40}), wind('direction', {label: '바람이 불어 가는 쪽(도)', min: 0}),
-      look('water'), look('water_caustics'), look('underwater')))],
+      look('water'), look('water_fft'), look('water_caustics'), look('underwater')))],
   });
 }
