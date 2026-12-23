@@ -764,10 +764,14 @@ private:
     NSData* data = [samples_ resolveCounterRange:NSMakeRange(0, labels.size() * 2)];
     if (!data || data.length < labels.size() * 2 * sizeof(MTLCounterResultTimestamp)) return;
     const auto* s = static_cast<const MTLCounterResultTimestamp*>(data.bytes);
+    // 타일 GPU는 뒤 패스의 정점 단계를 앞 패스와 겹쳐 돌린다. 앞 패스가 끝난 뒤부터 세어 합이 실제 시간을 넘지 않게 한다
+    uint64_t done = 0;
     for (size_t i = 0; i < labels.size() && timings_.size() < 4096; ++i) {
       const uint64_t a = s[i * 2].timestamp, b = s[i * 2 + 1].timestamp;
       if (a == MTLCounterErrorValue || b == MTLCounterErrorValue || b < a || !a) continue;
-      timings_.push_back({labels[i], double(b - a) * ns * 1e-6});
+      const uint64_t from = std::max(a, done);
+      timings_.push_back({labels[i], b > from ? double(b - from) * ns * 1e-6 : 0.0});
+      done = std::max(done, b);
     }
   }
 
