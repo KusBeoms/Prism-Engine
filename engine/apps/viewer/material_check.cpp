@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "image.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/material.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/gfx/sky.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "viewer_commands.hpp"
@@ -43,6 +45,36 @@ std::vector<uint8_t> checker(uint32_t size, uint32_t cell, const uint8_t a[3], c
       p[3] = 255;
     }
   return px;
+}
+
+// 관절 하나(j1)를 모두 따르는 네모 판 (한 변 0.5, 위·아래 면). 뼈대가 움직여야만 움직인다
+std::string skinned_board() {
+  std::string bin;
+  auto put = [&](const void* p, size_t n) { bin.append(static_cast<const char*>(p), n); };
+  const float h = 0.25f, pos[12] = {-h, 0, -h, h, 0, -h, h, 0, h, -h, 0, h};
+  const uint16_t joints[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+  const float weights[16] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+  const float ibm[32] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  const uint16_t index[12] = {0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3};
+  put(pos, sizeof pos);          // 0..48
+  put(joints, sizeof joints);    // 48..80
+  put(weights, sizeof weights);  // 80..144
+  put(ibm, sizeof ibm);          // 144..272
+  put(index, sizeof index);      // 272..296
+  return R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+    "nodes":[{"name":"휘는 판","children":[1,2]},{"name":"판","mesh":0,"skin":0},{"name":"j0","children":[3]},{"name":"j1"}],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"indices":4}]}],
+    "skins":[{"joints":[2,3],"inverseBindMatrices":3}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.25,0,-0.25],"max":[0.25,0,0.25]},
+                 {"bufferView":1,"componentType":5123,"count":4,"type":"VEC4"},
+                 {"bufferView":2,"componentType":5126,"count":4,"type":"VEC4"},
+                 {"bufferView":3,"componentType":5126,"count":2,"type":"MAT4"},
+                 {"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"}],
+    "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":32},
+                   {"buffer":0,"byteOffset":80,"byteLength":64},{"buffer":0,"byteOffset":144,"byteLength":128},
+                   {"buffer":0,"byteOffset":272,"byteLength":24}],
+    "buffers":[{"byteLength":296,"uri":"data:application/octet-stream;base64,)" +
+         prism::editor::base64_encode(bin) + "\"}]}";
 }
 
 struct Counts {
@@ -669,6 +701,39 @@ int main(int argc, char** argv) {
           ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
           assign("");
           if (!frames(2)) return 1;
+        }
+        // 뼈대 메시: 관절만 옮겨도 그림자가 새 자리로 간다 (그림자 지도, 광선, 경로 추적)
+        {
+          const std::string file = (dir / "board.gltf").string();
+          std::ofstream(file, std::ios::binary) << skinned_board();
+          editor::Json args = editor::Json::object();
+          args.set("path", file);
+          args.set("position", board["position"]);
+          const editor::Json doll = ed.run("file.import", args, "editor", &err);
+          if (!err.empty() || doll["nodes"].size() < 4) fail(("뼈대 메시 가져오기: " + err).c_str());
+          auto nid = [&](size_t i) { return editor::NodeId(doll["nodes"][i].as_num()); };
+          isolate({1, floor_id, lit_id, nid(0), nid(1), nid(2), nid(3)});
+          const DVec3 moved_pt{shade_pt.x + 0.7, 0, shade_pt.z};
+          const char* modes[3] = {"raster", "raytracing", "path_tracing"};
+          for (const char* mode : modes) {
+            ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + mode + "\"}"), "editor", &err);
+            double here[2] = {0, 0}, there[2] = {0, 0};
+            for (int k = 0; k < 2; ++k) {
+              ed.run("anim.pose.set", editor::Json::parse("{\"items\":[{\"node\":" + std::to_string(nid(3)) + ",\"position\":[" +
+                     (k ? "0.7" : "0") + ",0,0]}],\"key\":false}"), "editor", &err);
+              if (!err.empty()) fail(("관절 옮기기: " + err).c_str());
+              if (!frames(6)) return 1;
+              here[k] = luma_at(shade_pt);
+              there[k] = luma_at(moved_pt);
+            }
+            read("뼈대 그림자", argc > 1 ? std::string(argv[1]) + ".skin." + mode + ".png" : "");
+            std::printf("뼈대 그림자 %s: 처음 자리 %.1f → %.1f, 옮긴 자리 %.1f → %.1f\n", mode, here[0], here[1], there[0], there[1]);
+            if (!(here[1] > here[0] + 25 && there[1] < there[0] - 25)) fail("뼈대 메시의 그림자가 자세를 따라가지 않음");
+          }
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
+          ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(nid(0)) + "]}"), "editor", &err);
+          isolate({1, floor_id, lit_id, board_id});
+          if (!frames(3)) return 1;
         }
         // 수면 그림자: 바닥 위에 흐린 밝은 물을 얇게 깔면 판 그림자가 물 위에도 진다. 경로 추적에도 물이 보인다
         {

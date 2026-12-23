@@ -699,6 +699,59 @@ TEST_CASE("raytrace: 인스턴스 변환(돌림·늘림·옮김)을 거쳐도 �
   CHECK(empty.nodes().size() == 8 && empty.tris().size() == prism::gfx::kRtTriFloats && !empty.trace({0, 0, 0}, {0, 0, 1}, 10).hit);
 }
 
+TEST_CASE("raytrace: 굽은 메시는 상자만 다시 맞춰도 정답과 같고, 움직이지 않는 메시는 다시 올리지 않는다") {
+  uint32_t seed = 7;
+  auto rnd = [&] {
+    seed = seed * 1664525u + 1013904223u;
+    return float(seed >> 8) / float(1 << 24) * 2 - 1;
+  };
+  std::vector<RtTriangle> tris(200);
+  for (RtTriangle& t : tris) {
+    const std::array<float, 3> c{rnd() * 3, rnd() * 3, rnd() * 3};
+    for (auto& v : t.v) v = {c[0] + rnd() * 0.4f, c[1] + rnd() * 0.4f, c[2] + rnd() * 0.4f};
+  }
+  const auto still = build_rt_mesh(tris), rest = build_rt_mesh(tris, true);
+  CHECK(rest->order.size() == tris.size());
+  RtScene scene;
+  std::vector<std::shared_ptr<RtMesh>> keep;
+  uint64_t version = 0;
+  for (int pose = 1; pose <= 3; ++pose) {
+    std::vector<RtTriangle> bent = tris;
+    std::vector<std::array<float, 3>> corners;
+    for (RtTriangle& t : bent)
+      for (auto& v : t.v) {  // 비틀기: 높이에 따라 돌린다
+        const float a = v[1] * 0.4f * float(pose);
+        v = {v[0] * std::cos(a) - v[2] * std::sin(a), v[1] + 0.2f * float(pose), v[0] * std::sin(a) + v[2] * std::cos(a)};
+        corners.push_back(v);
+      }
+    auto now = std::make_shared<RtMesh>();
+    CHECK(refit_rt_mesh(*rest, corners, *now));
+    keep.push_back(now);
+    RtInstance far;
+    far.mesh = still;
+    far.m[3] = 1000;
+    RtInstance here;
+    here.mesh = now;
+    const RtInstance both[2] = {far, here};
+    CHECK(scene.pack(both));
+    CHECK(scene.geometry_version() > version);
+    version = scene.geometry_version();
+    CHECK(scene.nodes_from() == (pose == 1 ? 0 : still->nodes.size()));
+    CHECK(scene.tris_from() == (pose == 1 ? 0 : still->tris.size()));
+    CHECK(!scene.pack(both));
+    int hits = 0;
+    for (int i = 0; i < 300; ++i) {
+      const std::array<float, 3> o{rnd() * 6, rnd() * 6, rnd() * 6}, d{rnd() * 3 - o[0], rnd() * 3 - o[1], rnd() * 3 - o[2]};
+      const RtHit want = rt_brute_force(bent, o, d, 100), got = scene.trace(o, d, 100);
+      CHECK(want.hit == got.hit);
+      if (want.hit && got.hit) CHECK(std::fabs(want.t - got.t) < 1e-3f);
+      hits += want.hit;
+    }
+    CHECK(hits > 20);
+  }
+  CHECK(!refit_rt_mesh(*still, {}, *keep[0]));  // 차례를 남기지 않고 지은 것은 못 쓴다
+}
+
 TEST_CASE("raytrace: 재질의 빛은 8비트 셋과 지수로 담기고, 물이 아닌 삼각형 자리에 실린다") {
   auto unpack = [](uint32_t e, int c) {
     return double((e >> (8 * c)) & 255u) / 255.0 * std::exp2(double(e >> 24) - 64.0);
