@@ -256,6 +256,7 @@ void EditorUi::draw_perf_memory() {
   ImGui::TextColored(kDim, "%s %.0f · %s %.1f MB · %s %.1f MB · %s %.1f MB", tr("그림 수"), g["textures"].num("count", 0),
                      tr("노드 메시"), g["meshes"].num("mb", 0), tr("도시"), g["city"].num("mb", 0), tr("합친 메시"),
                      g["hlod"].num("mb", 0));
+  ImGui::TextColored(kDim, "%s %.1f MB", tr("장치에 잡힌 모두"), g["device"].num("mb", 0));
   ImGui::TextColored(kDim, "%s %.0f · %.1f MB (CPU)", tr("메시 에셋"), m["mesh_assets"].num("count", 0), m["mesh_assets"].num("mb", 0));
   bool warn = ed_.settings().flag("budget_warn", true);
   if (ImGui::Checkbox(tr("예산을 넘으면 알리기"), &warn)) {

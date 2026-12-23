@@ -284,6 +284,14 @@ struct RenderStats {
   uint64_t dispatches = 0;  // 계산 셰이더 부르기 수
 };
 
+// 장치에 잡혀 있는 메모리 (화면 그림, 그림자 지도, 정점, 유니폼 모두). 잠깐 쓰는 올리기 버퍼는 세지 않는다.
+// Vulkan은 드라이버가 말한 할당 크기, WebGPU는 크기와 꼴로 계산한 값.
+struct MemoryStats {
+  uint64_t buffer_bytes = 0, texture_bytes = 0;
+  uint32_t buffers = 0, textures = 0;
+  uint64_t bytes() const { return buffer_bytes + texture_bytes; }
+};
+
 class Device {
 public:
   virtual ~Device() = default;
@@ -340,6 +348,7 @@ public:
 
   const RenderStats& stats() const { return stats_; }
   void reset_stats() { stats_ = {}; }
+  const MemoryStats& memory() const { return memory_; }
 
   // 검증 레이어가 보고한 오류 수 (Vulkan). 테스트는 0이어야 통과한다.
   virtual uint32_t validation_errors() const { return 0; }
@@ -357,8 +366,19 @@ protected:
   }
   void count(std::span<const Dispatch> dispatches) { stats_.dispatches += dispatches.size(); }
 
+  // 백엔드가 만들고 지울 때 부른다
+  void track_buffer(uint64_t bytes, bool add) {
+    memory_.buffer_bytes += add ? bytes : 0 - bytes;
+    memory_.buffers += add ? 1u : ~0u;
+  }
+  void track_texture(uint64_t bytes, bool add) {
+    memory_.texture_bytes += add ? bytes : 0 - bytes;
+    memory_.textures += add ? 1u : ~0u;
+  }
+
 private:
   RenderStats stats_;
+  MemoryStats memory_;
 };
 
 // 바이트로 보기: create_buffer/write_buffer에 구조체 배열을 넘길 때 쓴다.

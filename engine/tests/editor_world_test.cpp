@@ -293,6 +293,15 @@ TEST_CASE("perf: 메모리와 예산, 넘으면 한 번만 알림 (424·425)") {
   CHECK(m["gpu"]["textures"].num("mb", 0) == 600);
   CHECK(m["gpu"]["textures"].num("count", 0) == 3);
   CHECK(m["gpu"]["geometry"].num("mb", 0) == 1);
+  f.ed.view().device_buffer_bytes = 3 * 1024 * 1024;
+  f.ed.view().device_buffers = 7;
+  f.ed.view().device_texture_bytes = 2 * 1024 * 1024;
+  m = f.run("perf.memory");
+  CHECK(m["gpu"]["device"].num("mb", 0) == 5);
+  CHECK(m["gpu"]["device"]["buffers"].num("count", 0) == 7);
+  const Json streaming = f.run("perf.stats")["streaming"];
+  CHECK(streaming.num("cells", 0) >= 1);
+  CHECK(streaming.num("loaded", 0) + streaming.num("queued", 0) <= streaming.num("cells", 0));
   CHECK(f.ed.check_budgets() == 1);
   CHECK(f.ed.log().back().level == "warn");
   CHECK(f.ed.log().back().message.find("재질 그림") != std::string::npos);

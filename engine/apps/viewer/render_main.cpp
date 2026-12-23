@@ -4,6 +4,9 @@
 // 대본: {"width":1280,"height":720,"commands":[{"command":"이름","args":{...}}, {"frames":10}, …]}
 //   {"frames":N}은 에디터 화면을 N 프레임 그린다 (프로브 굽기·셀 올리기처럼 프레임이 돌아야 끝나는 일).
 //   {"measure":N,"label":"이름"}은 N 프레임을 그리며 프레임 시간을 잰다. scene_ms는 3D 뷰, frame_ms는 UI까지 (벽시계, 가운데값·95%).
+//     "path":[{"target":[x,y,z],"yaw":0,"pitch":20,"distance":300}, …]이면 재는 동안 카메라를 그 점들로 곧게 옮긴다
+//     (프레임 번호로 정하므로 빠르기와 상관없이 늘 같은 자리를 지난다. 셀이 올라오는 비용을 잴 때).
+//     frames_ms는 프레임마다의 시간이다. process_mb는 프로세스 메모리(맥은 GPU 버퍼도 든다).
 //   perf.gpu는 GPU 패스마다의 시간이다. 패스는 한 번에 제출되어 겹쳐 돌 수 있으니, 패스별로 정확히 가르려면
 //   PRISM_GPU_SYNC=1로 돌린다 (프레임 시간은 그만큼 늘어난다).
 //   "full_view":true면 3D 뷰가 화면 전체를 쓴다 (네이티브 엔진 호스트와 같다).
@@ -12,6 +15,7 @@
 // 종료 코드: 0 다 함, 1 실패, 2 Vulkan 장치 없음.
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -19,11 +23,38 @@
 #include <string>
 #include <vector>
 
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#elif defined(__linux__)
+#include <unistd.h>
+#endif
+
 #include "city_renderer.hpp"
 #include "editor_view.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "viewer_commands.hpp"
+
+namespace {
+
+// 프로세스가 쓰는 메모리 (MB). 못 재면 0
+double process_mb() {
+#if defined(__APPLE__)
+  task_vm_info_data_t info{};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) return 0;
+  return double(info.phys_footprint) / (1024.0 * 1024.0);
+#elif defined(__linux__)
+  std::ifstream in("/proc/self/statm");
+  double pages = 0, resident = 0;
+  in >> pages >> resident;
+  return resident * double(sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0);
+#else
+  return 0;
+#endif
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
   using namespace prism;
@@ -86,13 +117,35 @@ int main(int argc, char** argv) {
     }
     return true;
   };
-  auto measure = [&](int n, const std::string& label) {
+  auto measure = [&](int n, const std::string& label, const editor::Json& path) {
     using Clock = std::chrono::steady_clock;
     const auto since = [](Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); };
-    std::vector<double> scene_ms, frame_ms;
+    std::vector<double> update_ms, scene_ms, frame_ms;
+    const auto lerp3 = [](const editor::Json& a, const editor::Json& b, double t) {
+      const auto at = [&](size_t i) { return a[i].as_num() + (b[i].as_num() - a[i].as_num()) * t; };
+      return DVec3{at(0), at(1), at(2)};
+    };
+    const uint64_t uploaded0 = ed.view().cells_uploaded;
+    const double upload0 = ed.view().cells_upload_ms;
     for (int f = 0; f < n; ++f) {
+      if (path.size() >= 2) {
+        const double s = double(f) / double(std::max(1, n - 1)) * double(path.size() - 1);
+        const size_t i = std::min(path.size() - 2, size_t(s));
+        const double t = s - double(i);
+        const editor::Json &a = path[i], &b = path[i + 1];
+        ui::ViewCamera& cam = state.orbit;
+        const auto mix = [&](const char* key, double now) {
+          const double x = a.num(key, now);
+          return x + (b.num(key, now) - x) * t;
+        };
+        if (a["target"].size() == 3 && b["target"].size() == 3) cam.target = lerp3(a["target"], b["target"], t);
+        cam.yaw = mix("yaw", cam.yaw);
+        cam.pitch = mix("pitch", cam.pitch);
+        cam.distance = mix("distance", cam.distance);
+      }
       const auto t0 = Clock::now();
       view.begin_frame(float(width), float(height), 1.0f, 1.0f / 60.0f);
+      update_ms.push_back(since(t0));
       const auto t1 = Clock::now();
       view.draw_scene(targets);
       scene_ms.push_back(since(t1));
@@ -102,19 +155,27 @@ int main(int argc, char** argv) {
       }
       frame_ms.push_back(since(t0));
     }
+    editor::Json all = editor::Json::array();
+    for (double ms : frame_ms) all.push(std::round(ms * 100) / 100);
     const auto stats = [](std::vector<double>& v) {
       std::sort(v.begin(), v.end());
       editor::Json j = editor::Json::object();
       j.set("median", v[v.size() / 2]);
       j.set("p95", v[std::min(v.size() - 1, v.size() * 95 / 100)]);
+      j.set("max", v.back());
       return j;
     };
     editor::Json line = editor::Json::object();
     line.set("measure", label);
     line.set("frames", double(n));
+    line.set("update_ms", stats(update_ms));
     line.set("scene_ms", stats(scene_ms));
     line.set("frame_ms", stats(frame_ms));
-    for (const char* name : {"perf.gpu", "render.info", "perf.stats"}) {
+    line.set("frames_ms", std::move(all));
+    line.set("cells_uploaded", double(ed.view().cells_uploaded - uploaded0));
+    line.set("cells_upload_ms", ed.view().cells_upload_ms - upload0);
+    line.set("process_mb", process_mb());
+    for (const char* name : {"perf.gpu", "render.info", "perf.stats", "perf.memory", "world.origin"}) {
       std::string err;
       line.set(name, ed.run(name, editor::Json::object(), "editor", &err));
     }
@@ -135,7 +196,7 @@ int main(int argc, char** argv) {
       continue;
     }
     if (step["measure"].is_num()) {
-      if (!measure(std::max(1, int(step.num("measure", 60))), step.str("label"))) return 1;
+      if (!measure(std::max(1, int(step.num("measure", 60))), step.str("label"), step["path"])) return 1;
       continue;
     }
     const std::string name = step.str("command");

@@ -191,14 +191,14 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"perf.gpu", "supported:b=잴 수 있음,passes:[name:s,ms:n]=패스,total_ms:n=모두(ms)"},
       {"perf.memory",
        "gpu:{textures:{bytes:i,mb:n,count:i}=재질 그림,meshes:{bytes:i,mb:n,count:i}=노드 메시,city:{bytes:i,mb:n}=도시,hlod:{bytes:i,mb:n}=합친 메시,geometry:{bytes:i,mb:n}=모양 전체,"
-       "total_mb:n=모두(MB)}=GPU 메모리,budgets:{textures_mb:n=그림(MB),geometry_mb:n=모양(MB),cell_triangles:i=셀 삼각형,cell_mb:n=셀 메모리(MB)}=예산,"
+       "total_mb:n=모두(MB),device:{buffers:{bytes:i,mb:n,count:i}=버퍼,textures:{bytes:i,mb:n,count:i}=텍스처,mb:n=모두(MB)}=장치에 잡힌 모두}=GPU 메모리,budgets:{textures_mb:n=그림(MB),geometry_mb:n=모양(MB),cell_triangles:i=셀 삼각형,cell_mb:n=셀 메모리(MB)}=예산,"
        "over:{textures:b=그림,geometry:b=모양},mesh_assets:{bytes:i,mb:n,count:i}=메시 에셋(CPU),"
        "cells:[cell:N,state:s,triangles:i,mb:n,city_mb:n=도시(MB),nodes_mb:n=노드(MB),nodes:i=노드 수,over_budget:b=예산 넘음],cells_total:i=모든 셀,cells_over:i=예산 넘은 셀,cells_mb:n=셀 메모리(MB)"},
       {"perf.plugins",
        "plugins:[plugin:s,cpu_ms:n=CPU(ms),command_ms:n=명령(ms),calls:i=명령 부른 횟수,message_ms:n=메시지(ms),messages:i=받은 메시지,gpu_ms:n=GPU(ms)],gpu_supported:b=GPU 시간을 잴 수 있음"},
       {"perf.stats",
        "frame_ms:n=프레임 시간(ms),fps:n=초당 프레임,draw_calls:i=그리기 호출,vertices:i,triangles:i,nodes:i=모든 노드,visible_nodes:i=보이는 노드,"
-       "culling:{enabled:b=켜짐,tested:i=살펴본 것,frustum:i=화면 밖,occluded:i=가려짐,occluders:i=가리개}=컬링,view:N=3D 뷰 크기(픽셀),scene:s"},
+       "culling:{enabled:b=켜짐,tested:i=살펴본 것,frustum:i=화면 밖,occluded:i=가려짐,occluders:i=가리개}=컬링,streaming:{cells:i=모든 셀,loaded:i=올라온 셀,queued:i=기다리는 셀,uploaded:i=올린 도시 칸,upload_ms:n=올린 시간(ms)}=셀 스트리밍,view:N=3D 뷰 크기(픽셀),scene:s"},
       {"physics.info",
        "playing:b=플레이 중,static:i=멈춘 몸체,dynamic:i=움직이는 몸체,kinematic:i=스스로 가는 몸체,awake:i=깨어 있음,sleeping:i=잠듦,contacts:i=닿은 곳,show_colliders:b=충돌체 보이기,"
        "bodies:[id:i,name:s,kind:s,shape:s=실제 모양,asked_shape:s=고른 모양,fitted:b=메시에 맞춤,center:N=가운데,half:N=반 크기(m),radius:n,points:i=껍질 점 수,faces:i=껍질 면 수,"
