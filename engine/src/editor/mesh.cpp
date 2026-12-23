@@ -70,12 +70,14 @@ void MeshData::transform(const xf::Affine& a) {
     for (size_t i = 0; i + 2 < indices.size(); i += 3) std::swap(indices[i + 1], indices[i + 2]);
 }
 
-std::pair<uint32_t, uint32_t> MeshData::append(const MeshData& other_in, const xf::Affine& a) {
+std::pair<uint32_t, uint32_t> MeshData::append(const MeshData& other_in, const xf::Affine& a,
+                                                const std::vector<std::string>* other_tags,
+                                                std::vector<std::string>* tags) {
   MeshData other = other_in;
   other.normalize_subs();
   if (other.normals.size() != other.positions.size()) other.compute_normals();
   other.transform(a);
-  normalize_subs();
+  if (!positions.empty()) normalize_subs();  // 빈 메시에는 안 쓰는 기본 재질을 끼우지 않는다
   if (normals.size() != positions.size()) compute_normals();
   const bool uv = !uvs.empty() || !other.uvs.empty();
   if (uv) {
@@ -97,11 +99,17 @@ std::pair<uint32_t, uint32_t> MeshData::append(const MeshData& other_in, const x
   std::vector<uint32_t> remap(other.materials.size());
   for (size_t m = 0; m < other.materials.size(); ++m) {
     const MeshMaterial& om = other.materials[m];
+    const std::string tag = other_tags && m < other_tags->size() ? (*other_tags)[m] : std::string();
+    if (tags) tags->resize(materials.size());
     uint32_t found = uint32_t(materials.size());
     for (size_t k = 0; k < materials.size(); ++k)
-      if (materials[k].name == om.name && materials[k].color == om.color && materials[k].texture == om.texture)
+      if (materials[k].name == om.name && materials[k].color == om.color && materials[k].texture == om.texture &&
+          (!tags || (*tags)[k] == tag))
         found = uint32_t(k);
-    if (found == materials.size()) materials.push_back(om);
+    if (found == materials.size()) {
+      materials.push_back(om);
+      if (tags) tags->push_back(tag);
+    }
     remap[m] = found;
   }
   for (const Sub& s : other.subs) {

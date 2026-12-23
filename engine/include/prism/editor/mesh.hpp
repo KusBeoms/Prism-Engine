@@ -51,7 +51,10 @@ struct MeshData {
   // 변형을 굽는다 (법선은 역전치로, 거울이면 방향도 뒤집는다)
   void transform(const xf::Affine& a);
   // other를 붙인다. 재질은 이름과 색이 같으면 같이 쓴다. 붙인 범위(인덱스)를 돌려준다.
-  std::pair<uint32_t, uint32_t> append(const MeshData& other, const xf::Affine& a = {});
+  // 꼬리표(슬롯마다 붙은 재질 에셋 id)를 주면 꼬리표까지 같은 재질만 같이 쓰고, tags를 materials에 맞춰 늘린다.
+  std::pair<uint32_t, uint32_t> append(const MeshData& other, const xf::Affine& a = {},
+                                       const std::vector<std::string>* other_tags = nullptr,
+                                       std::vector<std::string>* tags = nullptr);
   // 삼각형 목록으로 새 메시 (쓰는 정점만 남긴다)
   MeshData subset(const std::vector<uint32_t>& triangles) const;
   // 위치가 같은 정점을 하나로 보고 이어진 덩어리마다 삼각형 목록
