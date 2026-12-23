@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <map>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 
 #include "prism/editor/mesh.hpp"
+#include "prism/editor/state.hpp"
 
 namespace prism::editor {
 namespace fs = std::filesystem;
@@ -126,6 +129,7 @@ std::vector<std::string> MaterialStore::ids() const {
 void MaterialStore::rescan() {
   paths_.clear();
   scanned_ = mesh_store().folders();
+  std::map<std::string, uint64_t> versions;
   for (const std::string& dir : scanned_) {
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) continue;
@@ -133,7 +137,12 @@ void MaterialStore::rescan() {
       if (!it->is_regular_file(ec) || it->path().extension() != ".pmat") continue;
       Material m;
       std::string error;
-      if (read_pmat(it->path().string(), &m, &error) && !m.id.empty()) paths_.insert_or_assign(m.id, it->path().string());
+      if (!read_pmat(it->path().string(), &m, &error) || m.id.empty()) continue;
+      // 자료실과 씬 옆에 같은 재질이 있으면 나중에 고친 쪽 (판이 같으면 먼저 본 자료실)
+      const auto [seen, fresh] = versions.try_emplace(m.id, m.version);
+      if (!fresh && m.version <= seen->second) continue;
+      seen->second = m.version;
+      paths_.insert_or_assign(m.id, it->path().string());
     }
   }
   ++revision_;
@@ -147,8 +156,9 @@ const std::map<std::string, std::string, std::less<>>& MaterialStore::files() {
 std::string MaterialStore::path_of(std::string_view id) {
   files();
   auto it = paths_.find(id);
-  if (it != paths_.end() && fs::exists(it->second)) return it->second;
-  rescan();
+  if (it == paths_.end()) return {};  // 모르는 id마다 다시 훑지 않는다 (그리기가 노드마다 부른다)
+  if (fs::exists(it->second)) return it->second;
+  rescan();  // 옮겼거나 이름을 바꿨다
   it = paths_.find(id);
   return it == paths_.end() ? std::string{} : it->second;
 }
@@ -178,6 +188,35 @@ bool MaterialStore::save(const Material& m, const std::string& dir, std::string*
   ++revision_;
   if (path) *path = target;
   return true;
+}
+
+bool MaterialStore::save_copy(const Material& m, const std::string& dir, std::string* error) {
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  Material copy = m;
+  for (std::string* map : {&copy.base_map, &copy.normal_map}) {
+    const std::string from = resolve_map(m, *map);
+    if (from.empty()) continue;  // 못 찾은 그림은 적힌 경로 그대로
+    const fs::path src(from), sub = fs::path(dir) / "textures";
+    const fs::path rel = fs::absolute(src, ec).lexically_normal().lexically_relative(fs::absolute(dir, ec).lexically_normal());
+    if (!rel.empty() && *rel.begin() != "..") {  // 이미 이 폴더 안
+      *map = rel.generic_string();
+      continue;
+    }
+    // 이름이 같은 다른 그림과 겹치지 않게 원래 폴더의 해시를 붙인다
+    char tag[17];
+    std::snprintf(tag, sizeof tag, "%08x", unsigned(content_hash(src.parent_path().generic_string()) & 0xffffffffu));
+    const fs::path to = sub / (src.stem().string() + "-" + tag + src.extension().string());
+    fs::create_directories(sub, ec);
+    const bool same = fs::exists(to, ec) && fs::file_size(to, ec) == fs::file_size(src, ec) &&
+                      fs::last_write_time(to, ec) >= fs::last_write_time(src, ec);
+    if (!same && !fs::copy_file(src, to, fs::copy_options::overwrite_existing, ec)) {
+      if (error) *error = "그림을 옮겨 쓰지 못함: " + from;
+      return false;
+    }
+    *map = "textures/" + to.filename().generic_string();
+  }
+  return write_pmat((fs::path(dir) / pmat_file_name(m)).string(), copy, error);
 }
 
 std::vector<std::string> MaterialStore::poll() {

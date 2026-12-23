@@ -70,8 +70,9 @@ const std::map<std::string, std::string, std::less<>>& PrefabStore::files() {
 std::string PrefabStore::path_of(std::string_view id) {
   files();
   auto it = paths_.find(id);
-  if (it != paths_.end() && fs::exists(it->second)) return it->second;
-  rescan();
+  if (it == paths_.end()) return {};  // 모르는 id마다 다시 훑지 않는다
+  if (fs::exists(it->second)) return it->second;
+  rescan();  // 옮겼거나 이름을 바꿨다
   it = paths_.find(id);
   return it == paths_.end() ? std::string{} : it->second;
 }
