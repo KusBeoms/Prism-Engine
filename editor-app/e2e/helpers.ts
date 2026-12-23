@@ -31,6 +31,10 @@ let server: WebServer | null = null;
 const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
   '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--disable-vulkan-surface'];
 
+// 소프트웨어 GPU에서는 3D 뷰를 절반 해상도로 그린다. 제 해상도로는 느린 CI에서 한 장에 6초가 걸려 클릭·끌기가 시간을 넘긴다.
+// 엔진은 프레임마다 devicePixelRatio를 읽는다. 창 크기와 HTML 화면은 그대로다. 제 해상도 그림은 run_viewer_check.mjs가 본다.
+const halfView = () => Object.defineProperty(window, 'devicePixelRatio', {value: 0.5, configurable: true});
+
 async function launchBrowser(userData: string): Promise<{ctx: BrowserContext; page: Page}> {
   server ??= await startWebServer(path.join(root, 'dist', 'app'), engineDir);
   const port = Number(process.env.PRISM_MCP_PORT) || 7357;
@@ -39,6 +43,7 @@ async function launchBrowser(userData: string): Promise<{ctx: BrowserContext; pa
   const ctx = await chromium.launchPersistentContext(userData, {channel: 'chromium', args: WEBGPU_ARGS,
     viewport: {width: 1600, height: 900}, acceptDownloads: true});
   const page = ctx.pages()[0] ?? await ctx.newPage();
+  await page.addInitScript(halfView);
   await page.goto(`${server.url}index.html?mcpToken=${encodeURIComponent(token)}&mcpPort=${port}`);
   return {ctx, page};
 }
@@ -61,13 +66,18 @@ export async function launch(userData: string): Promise<{app: Session; page: Pag
   } else {
     const args = [path.join(root, 'dist', 'main', 'main.cjs')];
     if (process.getuid?.() === 0) args.unshift('--no-sandbox');
+    const swiftshader = process.env.PRISM_WEBGPU_SWIFTSHADER ?? (process.platform === 'darwin' ? '0' : '1');
     const app = await electron.launch({
       args, cwd: root,
       env: {...process.env, PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
         PRISM_MCP_TOKEN_FILE: process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'),
-        PRISM_WEBGPU_SWIFTSHADER: process.env.PRISM_WEBGPU_SWIFTSHADER ?? (process.platform === 'darwin' ? '0' : '1')},
+        PRISM_WEBGPU_SWIFTSHADER: swiftshader},
     });
     session = {page: await app.firstWindow(), electron: app, close: () => app.close()};
+    if (swiftshader === '1') {
+      await session.page.addInitScript(halfView);  // 다시 불러올 때
+      await session.page.evaluate(halfView);       // 이미 뜬 첫 화면
+    }
   }
   const page = session.page;
   page.on('console', (m) => {if (!m.text().startsWith('[engine]')) console.log(`[page] ${m.text()}`);});
