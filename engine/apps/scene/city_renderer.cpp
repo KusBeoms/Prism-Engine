@@ -23,7 +23,7 @@ gpu::PipelineDesc mesh_pipeline_desc(const gpu::ShaderBlob* shader, DrawTarget t
   pd.shader = shader ? shader : target == DrawTarget::HdrPbr ? &shaders::pbr : &shaders::mesh;
   if (target != DrawTarget::Ldr) pd.color_format = gpu::Format::RGBA16Float;
   if (target == DrawTarget::HdrPbr) {
-    pd.textures = 8;  // binding 1 환경, 3 DFG LUT, 4 그림자 아틀라스, 5 프로브, 6 앞 장면(화면 반사), 7 평면 반사, 12 구름 그림자, 13 비 가림
+    pd.textures = 9;  // binding 1 환경, 3 DFG LUT, 4 그림자 아틀라스, 5 프로브, 6 앞 장면(화면 반사), 7 평면 반사, 12 구름 그림자, 13 비 가림, 14 광선 그림 아틀라스
     pd.frame_uniform_size = sizeof(FrameLightBlock);  // binding 8 광원·그림자 단계
     pd.storage = true;  // binding 9~11 레이트레이싱 BVH (C6)
   }
@@ -197,6 +197,7 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
       d.more[4] = options.light.planar;
       d.more[5] = options.light.clouds;
       d.more[6] = options.light.rain;
+      d.more[7] = options.light.atlas;
       options.light.bind(d);
     }
   };
