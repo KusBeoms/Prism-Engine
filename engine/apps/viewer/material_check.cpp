@@ -101,6 +101,7 @@ Counts count(std::span<const uint8_t> rgba, int x0, int y0, int x1, int y1) {
 
 int main(int argc, char** argv) {
   using namespace prism;
+  std::setvbuf(stdout, nullptr, _IOLBF, 1 << 12);  // 드라이버가 죽어도 어디까지 했는지 남는다
   std::string error;
   uint32_t validation_errors = 0;
   auto device = gpu::create_vulkan_device({.validation = true, .validation_error_sink = &validation_errors}, &error);
@@ -565,6 +566,55 @@ int main(int argc, char** argv) {
           isolate({1, floor_id, lit_id, board_id});
           if (!frames(4)) return 1;
         }
+        // 하드웨어 광선 질의와 소프트웨어 BVH가 같은 그림을 내는가 (장치가 받을 때만). 지금 장면을 두 번 그려
+        // 8×8 칸 평균 밝기로 견준다. 물결처럼 시간이 가며 흐르는 것 때문에 하드웨어의 앞뒤로 소프트웨어를 그려 그 가운데와 견준다
+        const bool rq = device->ray_query();
+        if (!rq && std::getenv("PRISM_REQUIRE_RAY_QUERY")) fail("장치가 하드웨어 광선 질의를 받지 않음");
+        if (!rq) std::printf("하드웨어 광선: 장치가 받지 않아 견주기를 건너뜀 (소프트웨어로 그림)\n");
+        auto same_rays = [&](const char* label, const char* mode) {
+          if (!rq) return true;
+          std::vector<double> cells[3];  // 소프트웨어, 하드웨어, 다시 소프트웨어
+          for (int k = 0; k < 3; ++k) {
+            const bool hw = k == 1;
+            ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + mode + "\",\"rt_hardware\":" +
+                   (hw ? "true}" : "false}")), "editor", &err);
+            if (!frames(6)) return false;
+            const editor::Json info = ed.run("render.info", editor::Json::object(), "editor", &err);
+            if (info["rt"].flag("hardware", !hw) != hw) fail("rt_hardware 설정과 쓰는 광선이 다름");
+            device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+              if (!ok) return;
+              const auto v = view.ui().view();  // 3D 뷰 안쪽만 (명령 기록 칸의 글자는 설정마다 다르다)
+              for (size_t y = size_t(v.y) + 8; y + 8 <= std::min(size_t(kH), size_t(v.y + v.h)); y += 8)
+                for (size_t x = size_t(v.x) + 8; x + 8 <= std::min(size_t(kW), size_t(v.x + v.w)); x += 8) {
+                  double sum = 0;
+                  for (size_t j = 0; j < 8; ++j)
+                    for (size_t i = 0; i < 8; ++i) {
+                      const uint8_t* p = &rgba[((y + j) * kW + x + i) * 4];
+                      sum += p[0] + p[1] + p[2];
+                    }
+                  cells[k].push_back(sum / 192.0);
+                }
+            });
+          }
+          if (cells[0].empty() || cells[0].size() != cells[1].size() || cells[0].size() != cells[2].size()) {
+            fail("하드웨어 광선 견주기: 그림을 읽지 못함");
+            return false;
+          }
+          double mean = 0, same = 0;
+          int off = 0;
+          for (size_t i = 0; i < cells[0].size(); ++i) {
+            const double d = std::abs(cells[1][i] - (cells[0][i] + cells[2][i]) / 2);
+            mean += d;
+            same += std::abs(cells[0][i] - cells[2][i]);
+            off += d > 12;
+          }
+          mean /= double(cells[0].size());
+          same /= double(cells[0].size());
+          std::printf("하드웨어 광선 %s %s: 소프트웨어와 칸 밝기 차 평균 %.3f, 크게 다른 칸 %d/%d (소프트웨어 앞뒤 %.3f)\n", label, mode, mean,
+                      off, int(cells[0].size()), same);
+          if (mean > 0.25 + 0.25 * same || off > int(cells[0].size() / 400)) fail("하드웨어 광선과 소프트웨어 광선의 그림이 다름");
+          return true;
+        };
         // 레이트레이싱 (C6): 그림자 지도 세기를 0으로 내려도 광선 그림자로 판 그림자가 진다
         ed.run("render.settings",
                editor::Json::parse(R"({"mode":"raytracing","rt_ao":false,"rt_reflections":false,"rt_sun_angle":0,
@@ -688,6 +738,7 @@ int main(int argc, char** argv) {
             read("색유리", argc > 1 ? std::string(argv[1]) + ".tint." + modes[k] + ".png" : "");
             std::printf("색유리 %s: 그늘 빨강-초록 %.1f, 트인 자리 %.1f\n", modes[k], tinted, plain);
             if (!(tinted > plain + 40)) fail("색유리를 지난 빛이 물들지 않음");
+            if (k && !same_rays("색유리", modes[k])) return 1;
           }
           // 속이 찬 유리: 공 너머가 꺾여 보인다 (얇은 유리면 그대로 비친다). 공 뒤 바닥에 어두운 판 그늘이 있다
           const editor::Json solid = ed.run("material.create", editor::Json::parse(
@@ -723,6 +774,7 @@ int main(int argc, char** argv) {
               moved += std::abs(int(shot[0][i + 1]) - int(shot[1][i + 1])) > 20;
             std::printf("유리공 %s: 얇은 유리와 다른 화소 %d\n", modes[k], int(moved));
             if (moved < 300) fail("속이 찬 유리가 뒤를 꺾지 않음");
+            if (k && !same_rays("유리공", modes[k])) return 1;
           }
           ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(ball_id) + "]}"), "editor", &err);
           isolate({1, floor_id, lit_id, board_id});
@@ -746,6 +798,7 @@ int main(int argc, char** argv) {
             read("뚫린 판", argc > 1 ? std::string(argv[1]) + ".cutout." + modes[k] + ".png" : "");
             std::printf("뚫린 판 %s: 가운데 %.1f, 테두리 그늘 %.1f\n", modes[k], mid, rim);
             if (!(mid > rim + 25)) fail("오려 낸 재질의 그림자가 뚫리지 않음");
+            if (k && !same_rays("뚫린 판", modes[k])) return 1;
           }
           ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
           assign("");
@@ -778,6 +831,7 @@ int main(int argc, char** argv) {
             read("뼈대 그림자", argc > 1 ? std::string(argv[1]) + ".skin." + mode + ".png" : "");
             std::printf("뼈대 그림자 %s: 처음 자리 %.1f → %.1f, 옮긴 자리 %.1f → %.1f\n", mode, here[0], here[1], there[0], there[1]);
             if (!(here[1] > here[0] + 25 && there[1] < there[0] - 25)) fail("뼈대 메시의 그림자가 자세를 따라가지 않음");
+            if (mode != modes[0] && !same_rays("뼈대", mode)) return 1;
           }
           ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
           ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(nid(0)) + "]}"), "editor", &err);
@@ -797,6 +851,7 @@ int main(int argc, char** argv) {
           const double wp_shaded = luma_at(shade_pt), wp_open = luma_at(spot_pt);
           read("물 경로 추적", argc > 1 ? std::string(argv[1]) + ".waterpath.png" : "");
           const editor::Json wi = ed.run("render.info", editor::Json::object(), "editor", &err);
+          if (!same_rays("물", "path_tracing")) return 1;
           ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
           ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(int(lake["id"].as_num())) + "]}"), "editor", &err);
           if (!frames(3)) return 1;

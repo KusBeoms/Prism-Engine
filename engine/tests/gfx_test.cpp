@@ -1,9 +1,12 @@
 // 그리기 수식의 CPU 판 검사: BRDF 백색로, DFG LUT, SH 조도, 환경 아틀라스, 톤매핑, 품질 단계.
 // GPU 셰이더(pbr.wgsl·post.wgsl)는 같은 식을 쓰고, GPU 시험(prism_editor_check)이 셰이더 결과를 이 값과 비교한다.
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "check.hpp"
 #include "prism/gfx/brdf.hpp"
@@ -777,6 +780,47 @@ TEST_CASE("raytrace: 셰이더 셋의 광선 추적 블록(rt begin … rt end)�
   CHECK(pbr.size() > 1000);
   CHECK(block(prism::shaders::material) == pbr);
   CHECK(block(prism::shaders::raytrace) == pbr);
+}
+
+TEST_CASE("raytrace: 하드웨어 광선 판을 만들 표시가 있고, 인스턴스 기록이 준 순서와 메시의 첫 삼각형을 안다") {
+  for (const prism::gpu::ShaderBlob* b : {&prism::shaders::pbr, &prism::shaders::material, &prism::shaders::raytrace}) {
+    const std::string_view s = b->wgsl_text();
+    const size_t a = s.find("// ── rt sw begin"), e = s.find("// ── rt sw end");
+    CHECK(a != std::string_view::npos);
+    CHECK(e != std::string_view::npos);
+    CHECK(a < e);
+    CHECK((b->spirv == nullptr) == (b->spirv_rq == nullptr));  // 네이티브는 둘 다, 웹은 둘 다 없다
+  }
+  using namespace prism::gfx;
+  auto strip = [](int n) {  // 삼각형 n개
+    std::vector<RtTriangle> t(static_cast<size_t>(n));
+    for (size_t i = 0; i < t.size(); ++i) {
+      const float x = float(i);
+      t[i].v[0] = {x, 0, 0};
+      t[i].v[1] = {x + 1, 0, 0};
+      t[i].v[2] = {x, 1, 0};
+    }
+    return build_rt_mesh(t);
+  };
+  const auto one = strip(3), two = strip(7);
+  std::vector<RtInstance> in(5);
+  for (size_t i = 0; i < in.size(); ++i) {
+    in[i].mesh = i == 2 ? nullptr : i % 2 ? two : one;  // 빈 메시는 건너뛴다
+    in[i].m[3] = float(i) * 100.0f;
+  }
+  RtScene scene;
+  scene.pack(in);
+  CHECK(scene.order().size() == 4);
+  const size_t base = std::bit_cast<uint32_t>(scene.top()[2]);
+  for (size_t k = 0; k < scene.order().size(); ++k) {
+    const RtInstance& src = in[scene.order()[k]];
+    CHECK(src.mesh != nullptr);
+    if (!src.mesh) return;
+    const float* rec = scene.top().data() + (base + k * 4) * 4;
+    CHECK(std::abs(rec[3] + src.m[3]) < 1e-3f);  // 월드 → 물체의 옮김
+    const size_t first = std::bit_cast<uint32_t>(rec[13]);
+    CHECK(std::memcmp(src.mesh->tris.data(), scene.tris().data() + first * kRtTriFloats, src.mesh->tris.size() * sizeof(float)) == 0);
+  }
 }
 
 TEST_CASE("raytrace: 물 면은 보통 광선이 지나가고, 물을 보는 광선만 닿는다") {

@@ -62,6 +62,7 @@ inline constexpr uint64_t mip_bytes(Format f, uint32_t width, uint32_t height, u
 struct TextureHandle { uint32_t id = 0; };
 struct PipelineHandle { uint32_t id = 0; };
 struct BufferHandle { uint32_t id = 0; };
+struct AccelHandle { uint32_t id = 0; };  // 하드웨어 광선 추적 가속 구조 (아래층 또는 위층)
 
 // 유니폼 동적 오프셋은 이 값의 배수여야 한다 (두 백엔드 공통 하한).
 inline constexpr uint32_t kUniformAlign = 256;
@@ -213,6 +214,9 @@ struct Draw {
   TextureHandle more[kMaxTextures - 1];  // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~열두째 (binding 3~7, 12~17)
   BufferHandle frame_uniforms;  // 파이프라인에 frame_uniform_size가 있으면 필요 (binding 8, 앞에서부터)
   BufferHandle storage[kStorageBuffers];  // 파이프라인이 storage를 쓰면 필요 (binding 9~11, BufferUsage::Storage, 통째로)
+  // 있으면 셰이더의 하드웨어 광선 질의 판(ShaderBlob::spirv_rq)으로 그린다: binding 18에 이 위층 가속 구조를 묶는다.
+  // 없거나 그 판이 없는 셰이더면 소프트웨어 판으로 그린다. Device::ray_query()가 참일 때만 만들 수 있다.
+  AccelHandle accel;
   uint32_t first_index = 0;    // indices가 있을 때 시작 인덱스
   int32_t base_vertex = 0;     // indices가 있을 때 인덱스에 더하는 값
   // 있으면 간접 그리기: 그릴 수를 GPU가 버퍼에 적어 둔다 (BufferUsage::Indirect).
@@ -222,6 +226,19 @@ struct Draw {
   uint64_t indirect_offset = 0;  // 4의 배수
   bool clip = false;           // 참이면 clip_rect 밖은 그리지 않는다(타깃 밖은 잘라 낸다)
   Rect clip_rect;
+};
+
+// 하드웨어 광선 추적의 아래층: 삼각형 목록 하나 (물체 공간). 짓는 동안만 읽는다.
+struct MeshAccelDesc {
+  std::span<const float> positions;  // 삼각형마다 꼭짓점 셋 × xyz (float 9개)
+  bool opaque = true;     // 거짓이면 닿은 삼각형마다 셰이더가 고른다 (오려 내기, 물, 유리)
+  bool fast_build = false;  // 프레임마다 다시 짓는 메시 (뼈대): 짓는 시간을 줄인다
+};
+// 위층의 인스턴스 하나
+struct AccelInstance {
+  AccelHandle mesh;
+  float transform[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};  // 물체 → 광선 공간 3×4, 행 우선
+  uint32_t custom_index = 0;  // 셰이더의 instance_custom_data (24비트)
 };
 
 // 계산 파이프라인 (C7 0단계). 바인딩은 group(0) 하나에 이 순서로 둔다 (두 백엔드 같은 규칙):
@@ -342,6 +359,21 @@ public:
     (void)shader;
     done(true, {}, 0);
   }
+
+  // 하드웨어 광선 추적 (Vulkan의 VK_KHR_ray_query). 못 하는 장치와 웹은 거짓이고, 아래 함수는 모두 실패를 돌려준다.
+  virtual bool ray_query() const { return false; }
+  // 아래층들을 한 번에 짓는다. accels[i]가 비었으면 새로 만들고, 있으면 그 자리에 다시 짓는다 (삼각형 수가 같아야 한다).
+  // 하나라도 못 지으면 거짓 (그것의 핸들은 비어 있다).
+  virtual bool build_mesh_accels(std::span<const MeshAccelDesc> meshes, std::span<AccelHandle> accels) {
+    (void)meshes, (void)accels;
+    return false;
+  }
+  // 위층을 (다시) 짓는다. 인스턴스가 담을 수 있는 수를 넘으면 더 크게 새로 만들고 accel을 바꾼다. 다음 render부터 보인다.
+  virtual bool build_scene_accel(AccelHandle& accel, std::span<const AccelInstance> instances) {
+    (void)accel, (void)instances;
+    return false;
+  }
+  virtual void destroy_accels(std::span<const AccelHandle> accels) { (void)accels; }
 
   // GPU 타이머: 패스마다 걸린 시간을 잰다. 장치가 못 재면(웹에서 timestamp-query가 없을 때) false.
   virtual bool gpu_timers() const { return false; }

@@ -172,8 +172,10 @@ struct RenderSettings {
   std::array<double, 3> grade_tint{1, 1, 1};  // 색 곱하기
   double vignette = 0;           // 비네트 (가장자리 어둡게, 0 끔 .. 1)
   // 그리기 방식 (C6): 래스터·레이트레이싱·경로 추적. 레이트레이싱은 장면 BVH를 광선으로 추적한다
-  // (소프트웨어, Vulkan·WebGPU 같은 셰이더). 아래 rt_* 값은 레이트레이싱 방식의 세부 조절이다
+  // (Vulkan·WebGPU 같은 셰이더). 아래 rt_* 값은 레이트레이싱 방식의 세부 조절이다
   RenderMode mode = RenderMode::Raster;
+  // 장치가 하드웨어 광선 질의(VK_KHR_ray_query)를 받으면 그것으로 추적한다. 못 받으면 켜도 소프트웨어 BVH
+  bool rt_hardware = true;
   double rt_sun_angle = 0.5;            // 해 원반 지름(도): 그림자 가장자리가 흐려지는 정도 (TAA가 섞는다)
   bool rt_reflections = true;           // 반사: 거칠기 한계 아래 면은 환경 지도 대신 광선이 닿은 곳을 비춘다
   double rt_reflection_roughness = 0.5; // 반사하는 거칠기 한계 (0..1)

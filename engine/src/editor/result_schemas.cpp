@@ -88,7 +88,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
                   "night_sky:b=밤하늘,star_limit:n=보이는 별 등급,stars_drawn:i=그린 별 수,planets_drawn:i=그린 행성 수,rainbow:n=무지개,aerial:b=공기 원근,direct_color:N=직사광 색,image_error:s=하늘 그림 오류}=하늘,post:{") +
       kGrade + "}=후처리,probes:{" + kProbe +
       "}=프로브 간접광,reflections:{ssr:b=화면 반사,mirrors:i=거울 수,planar_mirror:i=평면 반사 거울,planar_width:i=평면 반사 가로(픽셀),planar_height:i=평면 반사 세로(픽셀)}=반사,"
-      "rt:{active:b=켜짐,path_trace:b=경로 추적,triangles:i,instances:i=놓인 메시,meshes:i=메시 종류,bytes:i,build_ms:n=준비 시간(ms),path_samples:i=쌓인 표본,"
+      "rt:{active:b=켜짐,hardware:b=하드웨어 광선으로 추적,hardware_supported:b=장치가 하드웨어 광선을 받음,path_trace:b=경로 추적,triangles:i,instances:i=놓인 메시,meshes:i=메시 종류,bytes:i,build_ms:n=준비 시간(ms),path_samples:i=쌓인 표본,"
       "pixel_gi:b=픽셀 간접광,gi_width:i=간접광 가로(픽셀),gi_height:i=간접광 세로(픽셀),method:s=광선 계산 방식}=레이트레이싱,quality:s=품질,"
       "settings:@render=그리기 설정,effective:@render=품질까지 합친 실제 값";
   static const char* const kTexture =

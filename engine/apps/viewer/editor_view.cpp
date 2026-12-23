@@ -801,6 +801,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.rt_meshes = fi.rt_meshes;
   st.rt_bytes = fi.rt_bytes;
   st.rt_build_ms = fi.rt_build_ms;
+  st.rt_hardware = fi.rt_hardware;
+  st.rt_hardware_supported = fi.rt_hardware_supported;
   st.path_samples = fi.path_samples;
   st.probes_rt = fi.probes_rt;
   st.pixel_gi = fi.pixel_gi;

@@ -203,7 +203,8 @@ prism_add_shaders(prism_shaders SHADERS
   night_sky=shaders/night_sky.wgsl
   stars=shaders/stars.wgsl
   fx=shaders/fx.wgsl
-  compute_draw=shaders/compute_draw.wgsl)
+  compute_draw=shaders/compute_draw.wgsl
+  RAY_QUERY pbr material raytrace)
 
 # 에디터 UI: Dear ImGui를 RHI로 그린다 (네이티브·웹 같은 코드). cmake/PrismImGui.cmake가 ImGui를 가져온다.
 include(PrismImGui)

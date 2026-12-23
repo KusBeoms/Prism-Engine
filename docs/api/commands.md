@@ -2930,6 +2930,7 @@ MCP 도구 `render_settings`
 | `rt_gi` | boolean |  | 프로브 GI를 광선으로 굽기 (여러 번 튕김) |
 | `rt_gi_history` | integer |  | 픽셀 GI 시간 쌓기 프레임 수, 1~128 |
 | `rt_gi_resolution` | number |  | 픽셀 GI 해상도 (장면 대비), 0.25~1 |
+| `rt_hardware` | boolean |  | 하드웨어 광선 추적 (장치가 받을 때만, 아니면 소프트웨어) |
 | `rt_reflection_bounces` | integer |  | 레이트레이싱: 반사 이어 가기 (마주 본 거울 겹 수), 1~16 |
 | `rt_reflection_distance` | number |  | 반사 광선 거리(m), 1~100000, 단위 length |
 | `rt_reflection_roughness` | number |  | 반사하는 거칠기 한계, 0~1 |

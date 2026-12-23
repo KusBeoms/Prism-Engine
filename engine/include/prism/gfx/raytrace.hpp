@@ -1,6 +1,9 @@
 // 레이트레이싱 (C6): 삼각형 BVH를 CPU에서 지어 GPU 저장 버퍼 셋으로 올리고, 셰이더가 광선을 직접 추적한다.
-// 하드웨어 광선 추적(VK_KHR_ray_query)에 기대지 않는 소프트웨어 BVH라 Vulkan(MoltenVK·lavapipe 포함)과 WebGPU에서 같은
+// 소프트웨어 BVH라 하드웨어 광선 추적이 없는 Vulkan(MoltenVK)과 WebGPU에서도 같은
 // WGSL로 돈다. 셰이더 쪽 추적은 shaders/pbr.wgsl·material.wgsl·raytrace.wgsl의 "rt begin … rt end" 블록이다(세 벌 같다).
+//
+// 광선 질의(VK_KHR_ray_query)를 받는 장치에서는 순회만 장치의 가속 구조(engine/apps/scene/rt_accel.hpp)가 맡고,
+// 닿은 삼각형의 재질은 여기 배치(tris·top)에서 그대로 읽는다.
 //
 // 두 층 BVH: 메시(도시 칸·메시 노드)마다 아래층 BVH(RtMesh)를 한 번 짓고, 프레임마다 인스턴스(카메라 상대 변환)를 모아
 // 위층 BVH만 새로 짓는다. 한 칸이 바뀌면 그 칸의 RtMesh만 다시 짓는다.
@@ -14,7 +17,7 @@
 //                        물 면은 보통 광선(그림자·가림·GI)이 지나가고, 반사와 경로 추적처럼 물을 보는 광선만 닿는다
 //   top    (binding 11): [위층 마디 수, 인스턴스 수, 인스턴스 시작(vec4 번호), 0]
 //                        위층 마디(vec4 둘씩, 1번부터, 잎의 a는 인스턴스 번호)
-//                        인스턴스 하나 = vec4 넷: 월드→물체 3×4 행 셋, [아래층 뿌리 마디 번호, 0, 0, 0]
+//                        인스턴스 하나 = vec4 넷: 월드→물체 3×4 행 셋, [아래층 뿌리 마디 번호, 메시의 첫 삼각형 번호, 0, 0]
 #pragma once
 
 #include <array>
@@ -120,6 +123,8 @@ public:
   const std::vector<float>& nodes() const { return nodes_; }
   const std::vector<float>& tris() const { return tris_; }
   const std::vector<float>& top() const { return top_; }
+  // 위층 인스턴스 기록 순서마다 pack에 준 인스턴스 번호 (하드웨어 위층의 인스턴스 번호가 이 순서다)
+  const std::vector<uint32_t>& order() const { return order_; }
   uint64_t geometry_version() const { return geometry_version_; }
   // 마지막 pack에서 바뀐 곳의 시작 (float 번호). 움직이는 메시만 바뀌었으면 그 앞은 다시 올리지 않아도 된다
   // 그대로인 메시 묶음이 바뀔 때만 오른다 (프로브 굽기처럼 움직이는 자세를 좇지 않는 것의 열쇠)
@@ -139,7 +144,11 @@ private:
   uint64_t still_version_ = 0;
   size_t nodes_from_ = 0, tris_from_ = 0;
   size_t still_nodes_ = 0, still_tris_ = 0;  // 그대로인 것이 차지한 앞부분 (float 수)
-  std::map<const RtMesh*, uint32_t> root_, still_root_;  // 묶은 메시의 뿌리 마디 번호 (still_root_: 그대로인 것만)
+  struct Base {
+    uint32_t node = 0, tri = 0;
+  };
+  std::map<const RtMesh*, Base> root_, still_root_;  // 묶은 메시의 뿌리 마디와 첫 삼각형 (still_root_: 그대로인 것만)
+  std::vector<uint32_t> order_;
   std::vector<float> nodes_, tris_, top_;
   uint64_t geometry_version_ = 0;
   RtStats stats_;

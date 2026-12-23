@@ -1021,6 +1021,7 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
 // ── rt begin: 레이트레이싱 (C6). pbr.wgsl·material.wgsl·raytrace.wgsl에 똑같이 들어 있다 (시험이 같은지 본다) ──
 // engine/include/prism/gfx/raytrace.hpp의 GPU 배치(두 층 BVH)를 읽어 광선을 소프트웨어로 추적한다.
 // 하드웨어 광선 추적 확장 없이 Vulkan(MoltenVK 포함)과 WebGPU에서 똑같이 돈다. 위치는 모두 카메라 상대.
+// 광선 질의(VK_KHR_ray_query)를 받는 장치에서는 같은 원문에서 만든 하드웨어 판이 rt_trace의 순회만 대신한다.
 @group(0) @binding(9) var<storage, read> rt_nodes: array<vec4<f32>>;
 @group(0) @binding(10) var<storage, read> rt_tris: array<vec4<f32>>;
 @group(0) @binding(11) var<storage, read> rt_top: array<vec4<f32>>;
@@ -1089,10 +1090,11 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
   let ibase = bitcast<u32>(head.z);
-  let inv = rt_inv(d);
   var best_tri = 0u;
   var best_inst = 0u;
   var best_b = vec2<f32>(0.0);
+  // ── rt sw begin (하드웨어 광선 질의 판은 여기부터 rt sw end까지를 rt_query.inc.wgsl로 바꾼다)
+  let inv = rt_inv(d);
   var st: array<u32, 24>;
   var sp = 1u;
   st[0] = 0u;
@@ -1185,6 +1187,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
       }
     }
   }
+  // ── rt sw end
   if (h.hit) {
     let v0 = rt_tris[best_tri * 4u];
     let e1 = rt_tris[best_tri * 4u + 1u];

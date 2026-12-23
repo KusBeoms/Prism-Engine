@@ -412,6 +412,7 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   if (frame_block_.id) device.destroy_buffer(frame_block_);
   if (planar_frame_.id) device.destroy_buffer(planar_frame_);
   planar_frame_ = {};
+  rt_accel_.release(device);
   for (gpu::BufferHandle& b : rt_buf_) {
     if (b.id) device.destroy_buffer(b);
     b = {};
@@ -651,6 +652,7 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   l.atlas = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
   l.prev_scene = l.planar = l.clouds = l.rain = no_shadow_;  // 반사 그림은 render()가 그 프레임에 묶는다
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) l.rt[i] = rt_buf_[i];
+  l.accel = rt_accel_.handle();
   return l;
 }
 
@@ -1664,6 +1666,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     for (std::byte b : light_bytes) lh = (lh ^ uint64_t(b)) * 1099511628211ull;
     std::snprintf(buf, sizeof buf, "|%016llx", static_cast<unsigned long long>(lh));
     key += buf;
+    if (rt_accel_.handle().id) key += "|hw";
     if (key != pt_key_) {
       pt_key_ = key;
       pt_samples_ = 0;
@@ -2283,6 +2286,10 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
   info_.probes_rt = false;
   info_.rt_triangles = info_.rt_instances = info_.rt_meshes = info_.rt_bytes = 0;
   info_.rt_build_ms = 0;
+  info_.rt_hardware = false;
+  info_.rt_hardware_supported = device.ray_query();
+  rt_accel_.skip_frame();
+  if (!s.rt_hardware) rt_accel_.release(device);
   if (!on) {
     info_.path_samples = 0;
     return;
@@ -2310,6 +2317,7 @@ void FrameRenderer::update_rt(gpu::Device& device, CityRenderer& city, const Fra
     }
   }
   rt_uploaded_ = rt_.geometry_version();
+  if (s.rt_hardware) info_.rt_hardware = rt_accel_.update(device, rt_, insts);
   // 그림 아틀라스: 칸이 늘면 통째로 다시 올린다 (2048² RGBA8 밉 7단, 약 22 MB)
   if (in.rt_atlas && in.rt_atlas->version() != rt_atlas_version_ && !in.rt_atlas->levels().empty()) {
     const auto& lv = in.rt_atlas->levels();
@@ -2383,6 +2391,7 @@ void FrameRenderer::trace_probes(gpu::Device& device, const FrameInput& in, cons
   d.more[5] = no_shadow_;
   d.frame_uniforms = probe_frame_;
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) d.storage[i] = rt_buf_[i];
+  d.accel = rt_accel_.handle();
   gpu::PassDesc pass;
   pass.color = probe_atlas_;
   pass.label = "prism.render/probes";

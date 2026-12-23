@@ -75,6 +75,9 @@ jobs:
           PRISM_REQUIRE_GPU: '1'
           PRISM_REQUIRE_WINDOW: '1'
           SDL_VIDEO_DRIVER: offscreen
+      # lavapipe는 광선 질의 셰이더에서 죽을 때가 있어 엔진이 하드웨어 경로를 끈다(vk_device.cpp). 그래서 지금은 늘 건너뛴다
+      - name: 하드웨어 광선 경로를 견주었는지, 건너뛰었는지
+        run: grep -h "하드웨어 광선" build/*/Testing/Temporary/LastTest.log
       - name: API 문서가 명령 정의와 맞는지 (docs/api, engine/bindings/ts)
         if: matrix.name == 'clang'
         run: node tools/gen-api.mjs --check --dump build/native/engine/apps/viewer/prism_api_dump

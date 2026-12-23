@@ -31,6 +31,7 @@
 #include "lightning.hpp"
 #include "prism/gfx/snow_tracks.hpp"
 #include "precip.hpp"
+#include "rt_accel.hpp"
 #include "fx.hpp"
 #include "night_sky.hpp"
 #include "water.hpp"
@@ -158,6 +159,7 @@ struct FrameInfo {
   bool rt = false;                 // 이번 프레임에 광선을 추적했는가
   bool path_trace = false;         // 경로 추적 레퍼런스로 그렸는가
   uint64_t rt_triangles = 0, rt_instances = 0, rt_meshes = 0, rt_bytes = 0;
+  bool rt_hardware = false, rt_hardware_supported = false;  // 하드웨어 광선 질의로 추적했는가, 장치가 할 수 있는가
   double rt_build_ms = 0;          // 인스턴스를 묶고 위층 BVH를 지은 시간 (CPU)
   uint64_t path_samples = 0;       // 경로 추적이 쌓은 표본 수
   bool probes_rt = false;          // 프로브 GI를 광선으로 굽는가
@@ -347,6 +349,7 @@ private:
   uint32_t probe_tex_w_ = 0, probe_tex_h_ = 0;
   // 레이트레이싱 (C6)
   gfx::RtScene rt_;
+  RtAccel rt_accel_;  // 하드웨어 광선 질의를 받는 장치의 가속 구조
   gpu::TextureHandle rt_atlas_tex_;  // 광선 그림 아틀라스 (gfx::RtAtlas, 밉 7단)
   uint64_t rt_atlas_version_ = 0;
   gpu::BufferHandle rt_buf_[gpu::kStorageBuffers];

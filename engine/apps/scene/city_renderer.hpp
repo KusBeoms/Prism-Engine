@@ -119,6 +119,7 @@ struct SceneLighting {
   gpu::BufferHandle frame;           // FrameLightBlock
   gpu::TextureHandle probes;         // 프로브 조도 SH (RGBA16F, 가로 9·nx, 세로 ny·nz). 끄면 1×1 (C4 186)
   gpu::BufferHandle rt[gpu::kStorageBuffers];  // 레이트레이싱 BVH (C6): 마디·삼각형·위층. 끄면 빈 BVH
+  gpu::AccelHandle accel;            // 하드웨어 광선 질의의 위층 (RtAccel). 비면 셰이더가 BVH를 직접 돈다
   gpu::TextureHandle prev_scene;     // 앞 프레임 HDR 장면 (화면 반사). 끄면 1×1
   gpu::TextureHandle planar;         // 평면 반사 그림 (거울 하나). 끄면 1×1
   gpu::TextureHandle clouds;         // 구름 그림자 지도. 끄면 1×1 (frame.cloud0.z = 0이라 읽지 않는다)
@@ -129,6 +130,7 @@ struct SceneLighting {
   void bind(gpu::Draw& d) const {
     d.frame_uniforms = frame;
     for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) d.storage[i] = rt[i];
+    d.accel = accel;
   }
 };
 

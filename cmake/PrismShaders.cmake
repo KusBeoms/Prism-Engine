@@ -1,11 +1,12 @@
-# prism_add_shaders(<target> SHADERS name=path.wgsl ...)
+# prism_add_shaders(<target> SHADERS name=path.wgsl ... [RAY_QUERY name ...])
 #   정적 라이브러리 <target>에 셰이더를 넣는다. 이름마다 prism::shaders::<name> (ShaderBlob)이 생긴다.
+#   RAY_QUERY에 적은 이름은 하드웨어 광선 질의 판(spirv_rq)도 만든다 (cmake/RayQueryShader.cmake, 네이티브만).
 #   네이티브 빌드는 naga로 WGSL을 SPIR-V로 바꾸고 spirv-val로 검사한다. 웹 빌드는 WGSL만 넣는다.
 find_program(PRISM_NAGA naga HINTS $ENV{HOME}/.cargo/bin $ENV{USERPROFILE}/.cargo/bin)
 find_program(PRISM_SPIRV_VAL spirv-val)
 
 function(prism_add_shaders target)
-  cmake_parse_arguments(S "" "" "SHADERS" ${ARGN})
+  cmake_parse_arguments(S "" "" "SHADERS;RAY_QUERY" ${ARGN})
   set(sources "")
   set(header_decls "")
   foreach(pair IN LISTS S_SHADERS)
@@ -17,6 +18,8 @@ function(prism_add_shaders target)
     set(spv "")
     set(deps "${wgsl}")
     set(cmds "")
+    set(rq_spv "")
+    set(rq_inc ${PROJECT_SOURCE_DIR}/shaders/rt_query.inc.wgsl)
     if(NOT EMSCRIPTEN)
       if(NOT PRISM_NAGA)
         message(FATAL_ERROR "naga가 없다: cargo install naga-cli")
@@ -26,11 +29,22 @@ function(prism_add_shaders target)
       if(PRISM_SPIRV_VAL)
         list(APPEND cmds COMMAND ${PRISM_SPIRV_VAL} --target-env vulkan1.3 ${spv})
       endif()
+      if(name IN_LIST S_RAY_QUERY)
+        set(rq_wgsl ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.rq.wgsl)
+        set(rq_spv ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.rq.spv)
+        list(APPEND deps ${rq_inc} ${PROJECT_SOURCE_DIR}/cmake/RayQueryShader.cmake)
+        list(APPEND cmds COMMAND ${CMAKE_COMMAND} -DWGSL=${wgsl} -DINC=${rq_inc} -DOUT=${rq_wgsl}
+                                 -P ${PROJECT_SOURCE_DIR}/cmake/RayQueryShader.cmake
+                         COMMAND ${PRISM_NAGA} ${rq_wgsl} ${rq_spv})
+        if(PRISM_SPIRV_VAL)
+          list(APPEND cmds COMMAND ${PRISM_SPIRV_VAL} --target-env vulkan1.3 ${rq_spv})
+        endif()
+      endif()
     endif()
     add_custom_command(
       OUTPUT ${out_cpp}
       ${cmds}
-      COMMAND ${CMAKE_COMMAND} -DNAME=${name} -DWGSL=${wgsl} -DSPV=${spv} -DOUT=${out_cpp}
+      COMMAND ${CMAKE_COMMAND} -DNAME=${name} -DWGSL=${wgsl} -DSPV=${spv} -DRQ_SPV=${rq_spv} -DRQ_INC=${rq_inc} -DOUT=${out_cpp}
               -P ${PROJECT_SOURCE_DIR}/cmake/EmbedShader.cmake
       DEPENDS ${deps} ${PROJECT_SOURCE_DIR}/cmake/EmbedShader.cmake
       COMMENT "셰이더 ${name}"
