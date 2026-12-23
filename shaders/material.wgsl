@@ -601,11 +601,10 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
   for (var i = 0u; i < count; i = i + 1u) {
     let L = frame.lights[i];
     let kind = u32(L.color.w + 0.5);
+    var add = vec3<f32>(0.0);
     if (kind == 2u) {
       let l = -L.dir.xyz;
-      var sh = 1.0;
-      if (L.shape.w >= 0.0 && dot(n, l) > 0.0) { sh = dir_shadow(p, n, l); }  // 그림자 단계를 쓰는 방향 광원
-      sum += (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * sh;
+      add = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb;
     } else if (kind == 3u || kind == 4u) {
       // 한쪽 면으로만 낸다. 디퓨즈는 가장 가까운 점, 스펙큘러는 반사 광선이 닿는 점 (대표점 근사)
       let pd = area_point(L, p, r, false) - p;
@@ -614,8 +613,7 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
       let ls = normalize(ps);
       let ed = max(dot(-ld, L.dir.xyz), 0.0) * falloff(L.pos.w, pd);
       let es = max(dot(-ls, L.dir.xyz), 0.0) * falloff(L.pos.w, ps);
-      let add = (diffuse_term(n, ld, diffuse_color) * ed + spec_term(n, v, ls, NoV, a, f0, comp) * es) * L.color.rgb;
-      if (max(add.r, max(add.g, add.b)) > 0.0) { sum += add * local_shadow(L, p); }
+      add = (diffuse_term(n, ld, diffuse_color) * ed + spec_term(n, v, ls, NoV, a, f0, comp) * es) * L.color.rgb;
     } else {
       let to = L.pos.xyz - p;
       let l = normalize(to);
@@ -625,10 +623,33 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
         att = att * t * t;
       }
       if (att > 0.0) {
-        let add = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * att;
-        if (max(add.r, max(add.g, add.b)) > 0.0) { sum += add * local_shadow(L, p); }
+        add = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * L.color.rgb * att;
       }
     }
+    if (max(add.r, max(add.g, add.b)) <= 0.0) { continue; }
+    // 그림자. 광선을 쏘는 곳은 여기 하나다: 셰이더 컴파일러는 부르는 곳마다 rt_trace를 펼친다 (웹의 소프트웨어 장치에서 몇 배 느려진다)
+    var sh = 1.0;
+    if (L.shape.w >= 0.0) {
+      let flags = u32(frame.rt0.x + 0.5);
+      if (kind == 2u) {
+        if ((flags & 1u) == 0u) { sh = sun_shadow(p, n, -L.dir.xyz); }
+      } else if ((flags & 16u) == 0u) {
+        sh = local_shadow(L, p);
+      }
+      if ((flags & select(16u, 1u, kind == 2u)) != 0u) {
+        var o = p + n * rt_bias(p);
+        var d = -L.dir.xyz;
+        var far = 1e6;
+        if (kind != 2u) {
+          o = p + ls_normal * rt_bias(p);
+          let to = light_point(L) - o;
+          far = length(to) - 0.05;  // 전구 모양 메시가 제 빛을 막지 않게 끝 5 cm는 보지 않는다
+          d = to / max(far + 0.05, 1e-4);
+        }
+        if (far > 0.0 && rt_trace(o, d, far, true).hit) { sh = select(1.0 - frame.info.z, 0.0, kind == 2u); }
+      }
+    }
+    sum += add * sh;
   }
   return sum;
 }
@@ -642,27 +663,26 @@ fn shadow_depth(c: vec2<i32>) -> f32 {
 var<private> ls_noise: vec2<f32> = vec2<f32>(0.5);        // 화소 잡음 (면광의 부드러운 그림자)
 var<private> ls_normal: vec3<f32> = vec3<f32>(0.0);       // 면의 원래 법선 (법선 그림·물결 전)
 
+// 그림자 광선이 겨누는 점: 면광은 면 위 한 점을 화소마다 다르게 고른다 (TAA가 섞는다)
+fn light_point(L: Light) -> vec3<f32> {
+  let kind = u32(L.color.w + 0.5);
+  let up = cross(L.dir.xyz, L.right.xyz);
+  if (kind == 3u) {
+    return L.pos.xyz + L.right.xyz * ((ls_noise.x * 2.0 - 1.0) * L.shape.y) + up * ((ls_noise.y * 2.0 - 1.0) * L.shape.z);
+  }
+  if (kind == 4u) {
+    let q = 6.28318530718 * ls_noise.y;
+    return L.pos.xyz + (L.right.xyz * cos(q) + up * sin(q)) * (L.shape.y * sqrt(ls_noise.x));
+  }
+  return L.pos.xyz;
+}
+
 fn local_shadow(L: Light, p: vec3<f32>) -> f32 {
   if (L.shape.w < 0.0) { return 1.0; }
   let kind = u32(L.color.w + 0.5);
   let area = kind == 3u || kind == 4u;
   let up = cross(L.dir.xyz, L.right.xyz);
   let n = ls_normal;
-  if ((u32(frame.rt0.x + 0.5) & 16u) != 0u) {
-    // 그림자 광선: 면광은 면 위 한 점을 화소마다 다르게 고른다 (TAA가 섞는다)
-    var at = L.pos.xyz;
-    if (kind == 3u) {
-      at += L.right.xyz * ((ls_noise.x * 2.0 - 1.0) * L.shape.y) + up * ((ls_noise.y * 2.0 - 1.0) * L.shape.z);
-    } else if (kind == 4u) {
-      let q = 6.28318530718 * ls_noise.y;
-      at += (L.right.xyz * cos(q) + up * sin(q)) * (L.shape.y * sqrt(ls_noise.x));
-    }
-    let o = p + n * rt_bias(p);
-    let to = at - o;
-    let len = length(to);
-    if (len <= 0.05) { return 1.0; }  // 전구 모양 메시가 제 빛을 막지 않게 끝 5 cm는 보지 않는다
-    return mix(1.0, select(1.0, 0.0, rt_trace(o, to / len, len - 0.05, true).hit), frame.info.z);
-  }
   let first = u32(L.shape.w + 0.5);
   if (first + 5u >= 48u) { return 1.0; }
   // 광원 틀에서 본 자리와 법선. 텍셀 크기만큼 법선 쪽으로 밀어 스스로 드리우는 그림자를 막는다
@@ -834,12 +854,6 @@ fn fs_glass(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
   let a = max(1.0 - keep, 0.02);
   if (u32(u.params.x + 0.5) != 0u) { return vec4<f32>(c.rgb, a); }  // 빛 없이·선·법선 보기
   return vec4<f32>(c.rgb / a, a);
-}
-
-// 방향 광원 그림자: 레이트레이싱을 켜면 광선으로, 아니면 그림자 단계 지도로
-fn dir_shadow(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
-  if ((u32(frame.rt0.x + 0.5) & 1u) != 0u) { return rt_sun_visible(p, n, l, 0.0, vec2<f32>(0.0)); }
-  return sun_shadow(p, n, l);
 }
 
 // 레이트레이싱 가림(AO)과 반사 (C6): 하늘 환경광 조도·주변 반사를 고친다. 켜지 않았으면 그대로.

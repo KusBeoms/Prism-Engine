@@ -115,7 +115,7 @@ try {
   } else {
     await page.waitForFunction(
       () => window.prismModule && window.prismModule.UTF8ToString(window.prismModule._prism_check_result()) !== '',
-      null, {timeout: 240_000});  // 소프트웨어 WebGPU 30프레임: CI에서 40~67초가 보통이고 느린 기계는 90초를 넘는다
+      null, {timeout: 480_000});  // 소프트웨어 WebGPU 30프레임: CI에서 78~193초로 기계마다 크게 다르고, 240초를 넘긴 적도 있다
     const result = await page.evaluate(() => JSON.parse(window.prismModule.UTF8ToString(window.prismModule._prism_check_result())));
     console.log('C++ 검사 결과:', JSON.stringify(result));
     expect(result.ok, `C++ 검사(30프레임, 도시가 덮은 비율 ${result.coverage}%) ${result.why ?? ''}`);
