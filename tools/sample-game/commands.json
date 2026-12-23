@@ -9,6 +9,20 @@
    }
   },
   {
+   "command": "script.add",
+   "args": {
+    "path": "player.ts",
+    "template": "first-person"
+   }
+  },
+  {
+   "command": "script.file.set",
+   "args": {
+    "path": "ball.js",
+    "text": "// 화면 단추(ui.on)를 누르면 공이 튀고, 점수를 화면에 보낸다\nexport const values = {spin: 40};\nexport default class extends Script {\n  start() { this.y = this.node.position.y; this.t = 9; ui.set('score', 1); ui.on('jump', () => { this.t = 0; ui.set('score', (ui.get('score') ?? 0) + 1); }); }\n  update(dt) { this.t += dt; this.node.position.y = this.y + Math.max(0, Math.sin(Math.min(this.t, 1) * Math.PI)); }\n}\n"
+   }
+  },
+  {
    "command": "scene.create",
    "args": {
     "shape": "box",
@@ -145,6 +159,9 @@
       ],
       "roughness": 0.15,
       "metallic": 1.0
+     },
+     "script": {
+      "file": "ball.js"
      }
     }
    }
@@ -187,13 +204,31 @@
   {
    "command": "scene.create",
    "args": {
+    "shape": "empty",
+    "name": "Player",
+    "position": [
+     2000,
+     0.1,
+     4
+    ],
+    "components": {
+     "script": {
+      "file": "player.ts"
+     }
+    }
+   }
+  },
+  {
+   "command": "scene.create",
+   "args": {
     "shape": "camera",
     "name": "시작 자리",
     "position": [
      2000,
      1.7,
      4
-    ]
+    ],
+    "components": {}
    }
   },
   {
@@ -229,7 +264,7 @@
    "args": {
     "name": "hud",
     "path": "app.js",
-    "text": "let n=0;const s=document.getElementById('score');document.getElementById('b').onclick=()=>prism.call('ui.state.set',{key:'score',value:++n});prism.on('state',v=>{if('score' in v)s.textContent='점수 '+v.score});prism.call('ui.state.set',{key:'score',value:7});"
+    "text": "const s = document.getElementById('score');\ndocument.getElementById('b').onclick = () => prism.call('script.event', {name: 'jump'});\nprism.on('state', (v) => { if ('score' in v) s.textContent = '점수 ' + v.score; });\nprism.call('ui.state.get', {key: 'score'});\n"
    }
   },
   {

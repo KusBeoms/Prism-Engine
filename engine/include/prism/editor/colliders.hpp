@@ -27,6 +27,7 @@ struct ColliderSpec {
   DVec3 center{0, 0, 0};
   DVec3 size{1, 1, 1};  // 상자 (convex·mesh는 감싸는 상자, 보기용)
   double radius = 0.5;
+  bool trigger = false;  // 막지 않고 닿은 것만 알린다 (문 앞 감지, 줍는 물건)
   bool fitted = false;  // collider 컴포넌트에서 읽었다 (아니면 메시에서 저절로)
 };
 ColliderSpec collider_spec(const Node& node);
@@ -42,6 +43,8 @@ struct NodeBody {
   DVec3 scale{1, 1, 1};  // 노드 월드 크기 (축마다, 돌림을 뺀 것)
   phys::Body body;       // 자리 = 충돌체 가운데 (월드), rot = 노드 월드 돌림
 };
+// 노드가 옮겨진 뒤 몸체의 자리·돌림만 다시 맞춘다. 크기가 바뀌었으면 거짓 (몸체를 새로 만들어야 한다)
+bool pose_body(const Scene& scene, NodeBody& nb);
 std::optional<NodeBody> node_body(const Scene& scene, NodeId id);
 // 씬의 몸체 (숨긴 노드는 뺀다), id 순
 std::vector<NodeBody> scene_bodies(const Scene& scene);

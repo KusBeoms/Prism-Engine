@@ -1,0 +1,11 @@
+# MCP에서 쓰는 법
+
+명령 이름의 `.`을 `_`로 바꾼 도구가 된다.
+
+1. 스크립트 만들기: `script_add {path: "player.ts", template: "third-person"}`. 고치기: `script_file_get`, `script_file_set {path, text}`
+2. 노드에 붙이기: `scene_create {name: "Player", components: {script: {file: "player.ts"}}}` 또는 `component_add` 뒤 `scene_set {component: "script", key: "file", value: "player.ts"}`
+3. 해 보기: `play_start {mode: "game"}`, `input_send {events: [["key", "KeyW", 1]]}`, `play_state`, `script_status`(오류), `view_screenshot`, `play_stop {keep: "none"}`
+4. 입력 표: `input_get`, `input_set {actions: {boost: ["KeyB"]}}`
+
+에디터가 켜져 있으면 `.ts`를 저절로 JS로 바꾼다. 에디터 없이 도는 `prism_mcp`에는 변환기가 없어서 타입 표기가 없는 글만 바로 돈다.
+받은 파일의 스크립트를 켜는 `script.allow`는 사람 전용이라 도구로 나오지 않는다. 파일을 지우는 도구는 없다(`script_remove`는 프로젝트에서 뺄 뿐이다).

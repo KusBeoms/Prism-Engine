@@ -38,6 +38,13 @@ public:
   // 플러그인 다시 불러오기를 넘어 남는 저장 칸(호스트 API state_put/state_get).
   std::map<std::string, std::string, std::less<>>& plugin_state() { return plugin_state_; }
 
+  // 플러그인이 내놓은 서비스 (호스트 API service_put/service_get): 이름 → C 함수 표
+  std::map<std::string, const void*, std::less<>>& services() { return services_; }
+  const void* service(std::string_view name) const {
+    auto it = services_.find(name);
+    return it == services_.end() ? nullptr : it->second;
+  }
+
   // 한 프레임의 커널 일: 쌓인 토픽 메시지를 전달한다.
   void frame();
 
@@ -48,6 +55,7 @@ private:
   Log log_;
   Commands commands_;
   Bus bus_;
+  std::map<std::string, const void*, std::less<>> services_;  // plugins_보다 먼저: 내려갈 때 플러그인이 거둔다
   std::unique_ptr<Plugins> plugins_;
   Router router_;
   std::map<std::string, std::string, std::less<>> plugin_state_;

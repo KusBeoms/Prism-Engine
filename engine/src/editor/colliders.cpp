@@ -105,6 +105,7 @@ ColliderSpec collider_spec(const Node& n) {
   const DVec3 sz = vec3(c["size"], s.size);
   s.size = {std::max(0.01, sz.x), std::max(0.01, sz.y), std::max(0.01, sz.z)};
   s.radius = std::max(0.005, c.num("radius", s.radius));
+  s.trigger = c.flag("trigger", false);
   s.fitted = true;
   return s;
 }
@@ -119,16 +120,9 @@ Json collider_json(const ColliderSpec& s, bool enabled) {
   return j;
 }
 
-std::optional<NodeBody> node_body(const Scene& sc, NodeId id) {
-  const Node* n = sc.get(id);
-  if (!n) return std::nullopt;
-  NodeBody nb;
-  nb.id = id;
-  nb.kind = body_kind(*n);
-  if (nb.kind == BodyKind::None) return std::nullopt;
-  nb.spec = collider_spec(*n);
-  const xf::Affine w = node_world(sc, id);
-  // 돌림과 크기 나누기 (기울어짐은 무시)
+namespace {
+// 노드 월드 변환을 크기와 돌림으로 나눈다 (기울어짐은 무시)
+void split_world(const xf::Affine& w, DVec3* scale, M3* rot) {
   DVec3 s{length(w.l.col(0)), length(w.l.col(1)), length(w.l.col(2))};
   M3 r = w.l;
   for (int i = 0; i < 3; ++i)
@@ -138,17 +132,43 @@ std::optional<NodeBody> node_body(const Scene& sc, NodeId id) {
     for (int i = 0; i < 3; ++i) r.m[i][2] = -r.m[i][2];
   }
   // 직교로 다듬기
-  {
-    const DVec3 x = xf::normalize(r.col(0));
-    DVec3 y = r.col(1);
-    y = xf::normalize(y - x * dot(x, y));
-    const DVec3 z = cross(x, y);
-    for (int i = 0; i < 3; ++i) {
-      r.m[i][0] = xf::get(x, i);
-      r.m[i][1] = xf::get(y, i);
-      r.m[i][2] = xf::get(z, i);
-    }
+  const DVec3 x = xf::normalize(r.col(0));
+  DVec3 y = r.col(1);
+  y = xf::normalize(y - x * dot(x, y));
+  const DVec3 z = cross(x, y);
+  for (int i = 0; i < 3; ++i) {
+    r.m[i][0] = xf::get(x, i);
+    r.m[i][1] = xf::get(y, i);
+    r.m[i][2] = xf::get(z, i);
   }
+  *scale = s;
+  *rot = r;
+}
+}  // namespace
+
+bool pose_body(const Scene& sc, NodeBody& nb) {
+  const xf::Affine w = node_world(sc, nb.id);
+  DVec3 s;
+  M3 r;
+  split_world(w, &s, &r);
+  if (length(s - nb.scale) > 1e-6 * (1.0 + length(nb.scale))) return false;
+  nb.body.rot = r;
+  nb.body.pos = w.point(nb.spec.center);
+  return true;
+}
+
+std::optional<NodeBody> node_body(const Scene& sc, NodeId id) {
+  const Node* n = sc.get(id);
+  if (!n) return std::nullopt;
+  NodeBody nb;
+  nb.id = id;
+  nb.kind = body_kind(*n);
+  if (nb.kind == BodyKind::None) return std::nullopt;
+  nb.spec = collider_spec(*n);
+  const xf::Affine w = node_world(sc, id);
+  DVec3 s;
+  M3 r;
+  split_world(w, &s, &r);
   nb.scale = s;
   const DVec3 as{std::abs(s.x), std::abs(s.y), std::abs(s.z)};
   phys::Body& b = nb.body;
@@ -274,6 +294,7 @@ const char* collider_schema() {
     "center":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"가운데 (노드 안)","x-unit":"length"},
     "size":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":100000},"minItems":3,"maxItems":3,"default":[1,1,1],"title":"상자 크기 (노드 안)","x-unit":"length"},
     "radius":{"type":"number","exclusiveMinimum":0,"maximum":100000,"default":0.5,"title":"구 반지름 (노드 안)","x-unit":"length"},
+    "trigger":{"type":"boolean","default":false,"title":"막지 않고 닿은 것만 알림 (스크립트 onContact)"},
     "enabled":{"type":"boolean","default":true,"title":"켜기"}}})J";
 }
 

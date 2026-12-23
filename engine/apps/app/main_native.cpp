@@ -22,6 +22,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,9 @@ public:
   std::string why;         // 웹뷰를 못 띄운 까닭
   std::function<void(const std::string&, bool)> on_key;
 
+  /** 게임의 화면은 이 명령만 부른다: 스크립트에 알리기, 값, 화면 바꾸기, 소리. 시험판(limit 거짓)은 모두 */
+  bool limit = false;
+
   explicit Screens(SDL_Window* w) : window_(w) {}
 
   void on_screen(const std::string& text) {
@@ -116,7 +120,10 @@ public:
     auto it = shown_.find(name);
     if (it != shown_.end() && !m.flag("changed", false)) return;
     if (it == shown_.end()) {
-      auto v = std::make_unique<ScreenView>([](const std::string& cmd, const std::string& json) {
+      auto v = std::make_unique<ScreenView>([this](const std::string& cmd, const std::string& json) {
+        static const std::set<std::string> kAllowed{"script.event", "ui.state.get", "ui.state.set", "ui.screen.show",
+                                                    "ui.screen.list", "audio.play", "audio.stop"};
+        if (limit && !kAllowed.count(cmd)) return std::string(R"({"ok":false,"error":"게임 화면에서는 쓸 수 없는 명령"})");
         char* out = prism_command_call_as(cmd.c_str(), json.c_str(), "ui");
         std::string r = out ? out : "";
         prism_string_free(out);
@@ -413,6 +420,7 @@ int main(int argc, char** argv) {
       return editor.run(name, a, "editor", &error);
     };
     std::string mode = game.mode;
+    screens.limit = playing;
     if (playing) {
       Json a = Json::object();
       a.set("path", text_of(game.project));
@@ -428,6 +436,11 @@ int main(int argc, char** argv) {
       }
       screens.root = run("ui.root.get", Json::object()).str("path");
       if (mode.empty()) mode = has_scripts(game.project) ? "game" : "walk";
+      if (mode == "game") {  // 게임을 만든 사람이 담은 스크립트라 묻지 않고 켠다
+        a = Json::object();
+        a.set("on", true);
+        run("script.allow", a);
+      }
     } else {
       // 시험판: 화면 폴더 = --screens 폴더, 없으면 --ui 페이지가 있는 폴더
       const std::string page = args.ui.empty() ? base + "ui/index.html" : args.ui;

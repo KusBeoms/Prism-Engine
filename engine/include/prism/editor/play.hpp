@@ -9,6 +9,8 @@
 //    돌지 않는다, 옆으로 부딪치지 않는다).
 //  - 걷기 플레이어: 눈높이 1.7 m, 반지름 0.3 m, 0.45 m까지 올라선다. 건물·메시 노드 상자 옆면에 막힌다.
 //    날기는 중력·충돌이 없다.
+//  - 게임(game): 엔진의 플레이어 없이 게임 스크립트가 움직인다 (editor_game.cpp). 실행기 플러그인과는
+//    prism/game_abi.h의 C 함수 표로 만난다.
 #pragma once
 
 #include <cstdint>
@@ -40,16 +42,25 @@ struct Player {
   DVec3 eye() const { return {feet.x, feet.y + kPlayEye, feet.z}; }
 };
 
+// 게임 카메라 (게임 방식에서 3D 뷰가 쓴다)
+struct PlayCamera {
+  bool on = false;
+  DVec3 eye{0, 0, 0};
+  double yaw = 0, pitch = 0;  // ViewCamera와 같은 도 (pitch는 내려다보면 +)
+  double fov = 60;
+};
+
 struct PlayInfo {
   bool active = false;
   bool paused = false;
   std::string scene;
-  std::string mode;  // "walk", "fly", "none"
+  std::string mode;  // "walk", "fly", "none", "game"
   double time = 0;    // 시뮬레이션 초
   uint64_t frames = 0;  // 고정 단계 수
   Player player;
   DVec3 start{0, 0, 0};  // 플레이어가 시작한 발 자리
   size_t bodies = 0;     // dynamic 몸체 수
+  PlayCamera camera;
 };
 
 // 플레이 중 바뀐 노드 (스냅샷과 비교)

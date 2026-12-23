@@ -9,6 +9,7 @@
 
 #include "editor_impl.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/state.hpp"
 
 namespace prism::editor {
 namespace {
@@ -87,10 +88,10 @@ void Editor::play_refresh_obstacles() {
   PlayData& pd = *play_data_;
   Scene* sc = scene(play_info_.scene);
   if (!sc) return;
-  if (pd.obstacles_rev != sc->revision()) {
+  if (pd.obstacles_rev != sc->revision() && play_info_.mode != "game") {  // 게임 방식은 물리 월드만 쓴다
     pd.obstacles.clear();
     for (const auto& [id, n] : sc->nodes()) {
-      if (!n.components["mesh"].is_obj() || dynamic_body(n)) continue;
+      if (!n.components["mesh"].is_obj() || dynamic_body(n) || n.components["collider"].flag("trigger", false)) continue;
       const xf::Box b = node_world_bounds(*sc, id);
       if (b.empty()) continue;
       pd.obstacles.push_back({id, b});
@@ -181,10 +182,10 @@ void Editor::play_walk(const PlayInput* input, double dt) {
   pl.feet = next;
 }
 
-void Editor::play_bodies(double dt) {
+bool Editor::play_sync_world() {
   PlayData& pd = *play_data_;
   Scene* sc = scene(play_info_.scene);
-  if (!sc) return;
+  if (!sc) return false;
   phys::World& w = pd.world;
   if (!pd.world_built || pd.world_rev != sc->revision() || pd.world_buildings_rev != pd.buildings_rev) {
     // 다시 만든다: 움직이던 몸체의 속도·잠은 이어 받는다
@@ -193,7 +194,24 @@ void Editor::play_bodies(double dt) {
       if (pd.world_nodes[i].id) old[pd.world_nodes[i].id] = w.bodies[i];
     w.bodies.clear();
     pd.world_nodes.clear();
+    pd.triggers.clear();
+    pd.body_of.clear();
+    pd.body_owner.clear();
     for (NodeBody& nb : scene_bodies(*sc)) {
+      if (nb.spec.trigger) {
+        pd.body_of[nb.id] = {true, pd.triggers.size()};
+        pd.triggers.push_back(std::move(nb));
+        continue;
+      }
+      NodeId owner = 0;
+      for (const auto& [cid, c] : pd.characters)
+        if (nb.id == cid || sc->is_ancestor(cid, nb.id)) owner = cid;
+      if (owner) {  // 캐릭터의 몸은 캐릭터가 옮긴다
+        nb.kind = BodyKind::Static;
+        nb.body.dynamic = nb.body.kinematic = false;
+      }
+      pd.body_of[nb.id] = {false, pd.world_nodes.size()};
+      pd.body_owner.push_back(owner);
       if (auto it = old.find(nb.id); it != old.end() && it->second.dynamic == nb.body.dynamic) {
         nb.body.vel = it->second.vel;
         nb.body.ang = it->second.ang;
@@ -221,11 +239,23 @@ void Editor::play_bodies(double dt) {
       w.ground = nullptr;  // y = 0 평면
     }
     w.has_ground = true;
+    pd.body_owner.resize(w.bodies.size(), 0);
+    pd.body_box.clear();
+    for (const phys::Body& b : w.bodies) pd.body_box.push_back(phys::world_bounds(b));
     w.prepare();
     pd.world_built = true;
     pd.sounds_rev = ~0ull;  // 소리 재질도 다시
     pd.world_buildings_rev = pd.buildings_rev;
+    pd.world_rev = sc->revision();
   }
+  return true;
+}
+
+void Editor::play_bodies(double dt) {
+  if (!play_sync_world()) return;
+  PlayData& pd = *play_data_;
+  Scene* sc = scene(play_info_.scene);
+  phys::World& w = pd.world;
   size_t moving = 0;
   for (const NodeBody& nb : pd.world_nodes)
     if (nb.kind == BodyKind::Dynamic || nb.kind == BodyKind::Kinematic) ++moving;
@@ -236,6 +266,7 @@ void Editor::play_bodies(double dt) {
     const NodeBody& nb = pd.world_nodes[i];
     if (!nb.id || (nb.kind != BodyKind::Dynamic && nb.kind != BodyKind::Kinematic)) continue;
     const phys::Body& b = w.bodies[i];
+    if (!b.sleeping) pd.body_box[i] = phys::world_bounds(b);
     if (b.sleeping && pd.sim_nodes.count(nb.id)) continue;  // 쉬는 중: 씬을 건드리지 않는다
     const Node* n = sc->get(nb.id);
     if (!n) continue;
@@ -259,8 +290,10 @@ void Editor::play_bodies(double dt) {
 
 void Editor::play_step_once(const PlayInput* input) {
   play_refresh_obstacles();
-  if (play_info_.mode != "none") play_walk(input, kPlayStep);
+  if (play_info_.mode != "none" && play_info_.mode != "game") play_walk(input, kPlayStep);
+  if (play_info_.mode == "game" && play_sync_world()) play_characters(kPlayStep);
   play_bodies(kPlayStep);
+  if (play_info_.mode == "game") play_contacts();
   play_info_.time += kPlayStep;
   ++play_info_.frames;
 }
@@ -269,8 +302,33 @@ void Editor::play_tick(double dt, const PlayInput* input) {
   if (!play_info_.active || !play_data_) return;
   if (!scene(play_info_.scene)) return;
   if (play_info_.paused) return;
+  if (play_data_->restart) {  // 스크립트의 game.restart
+    const std::string next = play_data_->restart_scene;
+    std::string error;
+    run("play.stop", Json::object(), "script", &error);
+    if (error.empty() && !next.empty()) {
+      Json a = Json::object();
+      a.set("name", next);
+      run("scene.open", a, "script", &error);
+    }
+    if (error.empty()) {
+      Json a = Json::object();
+      a.set("mode", "game");
+      run("play.start", a, "script", &error);
+    }
+    if (!error.empty()) {
+      notify("error", "게임을 다시 시작하지 못함: " + error, "play");
+      return;
+    }
+  }
   PlayData& pd = *play_data_;
   pd.acc += std::clamp(dt, 0.0, 0.25);
+  if (play_info_.mode == "game") {
+    const int n = int(pd.acc / kPlayStep + 1e-9);
+    pd.acc = std::max(0.0, pd.acc - n * kPlayStep);
+    play_game_frame(n, std::clamp(dt, 0.0, 0.25));
+    return;
+  }
   while (pd.acc >= kPlayStep) {
     pd.acc -= kPlayStep;
     play_step_once(input);
@@ -324,6 +382,9 @@ std::vector<PlayChange> Editor::play_changes() const {
 
 Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) {
   PlayData& pd = *play_data_;
+  if (pd.runner) pd.runner->stop(pd.runner->user);
+  pd.runner = nullptr;
+  game_input_.reset();
   audio_->stop_all();
   const std::vector<PlayChange> changes = play_changes();
   Json result = Json::object();
@@ -421,7 +482,7 @@ void Editor::Impl::register_play_commands() {
     r.set("time", std::round(p.time * 1000.0) / 1000.0);
     r.set("frames", double(p.frames));
     r.set("bodies", double(p.bodies));
-    if (p.mode != "none") {
+    if (p.mode != "none" && p.mode != "game") {
       Json pl = Json::object();
       pl.set("feet", vec_json(p.player.feet));
       pl.set("eye", vec_json(p.player.eye()));
@@ -435,12 +496,12 @@ void Editor::Impl::register_play_commands() {
 
   def("play.start",
       "지금 자리에서 플레이를 시작한다 (410): from camera는 3D 뷰 카메라 아래 땅(걷기) 또는 카메라 자리(날기), point는 준 발 자리. "
-      "mode walk(WASD·스페이스 점프), fly(날기), none(플레이어 없이 몸체만). paused면 멈춘 채 시작해 play.step으로 넘긴다. "
+      "mode walk(WASD·스페이스 점프), fly(날기), none(플레이어 없이 몸체만), game(게임: 노드의 script 컴포넌트가 움직인다. 스크립트는 에디터나 내보낸 앱이 돌린다). paused면 멈춘 채 시작해 play.step으로 넘긴다. "
       "플레이 중 고친 것과 시뮬레이션이 옮긴 것은 play.stop에서 남길지 고른다",
       R"J({"type":"object","title":"플레이","x-history":false,"x-group":"play","additionalProperties":false,
           "properties":{"from":{"type":"string","enum":["camera","point"],"default":"camera","title":"시작 자리"},
                         "point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"발 자리 (m)"},
-                        "mode":{"type":"string","enum":["walk","fly","none"],"default":"walk","title":"방식"},
+                        "mode":{"type":"string","enum":["walk","fly","none","game"],"default":"walk","title":"방식"},
                         "paused":{"type":"boolean","default":false,"title":"멈춘 채 시작"}}})J",
       [&E, state](const Json& a) -> Out {
         if (E.play_info_.active) return err("이미 플레이 중 (play.stop으로 끝냄)");
@@ -460,6 +521,14 @@ void Editor::Impl::register_play_commands() {
         p.scene = sc.name();
         p.mode = a.str("mode", "walk");
         E.play_refresh_obstacles();
+        if (p.mode == "game") {
+          for (const auto& [id, n] : sc.nodes())
+            if (n.components["camera"].is_obj() && !effective_flags(sc, id).hidden) {
+              pd.camera_node = id;
+              break;
+            }
+          E.play_default_camera();
+        }
         // 저절로 재생하는 소리
         for (const auto& [id, n] : sc.nodes())
           if (n.components["sound"].is_obj()) {
@@ -482,7 +551,7 @@ void Editor::Impl::register_play_commands() {
         p.start = feet;
         for (const auto& [id, n] : sc.nodes())
           if (dynamic_body(n)) ++p.bodies;
-        const char* how = p.mode == "walk" ? "걷기" : p.mode == "fly" ? "날기" : "몸체만";
+        const char* how = p.mode == "walk" ? "걷기" : p.mode == "fly" ? "날기" : p.mode == "game" ? "게임" : "몸체만";
         E.notify("info", std::string("플레이 시작 (") + how + "). Esc나 멈춤 단추로 끝내고 바뀐 값을 남길지 고른다", "play");
         return ok(state());
       });
@@ -513,6 +582,10 @@ void Editor::Impl::register_play_commands() {
         if (!E.scene(E.play_info_.scene)) return err("플레이하던 씬이 없음");
         E.play_info_.paused = true;
         const int n = int(a.num("frames", 1));
+        if (E.play_info_.mode == "game") {
+          for (int i = 0; i < n && E.play_info_.active; ++i) E.play_game_frame(1, kPlayStep);
+          return ok(state());
+        }
         const Json& ij = a["input"];
         if (!ij.is_obj()) {
           for (int i = 0; i < n; ++i) E.play_step_once(nullptr);

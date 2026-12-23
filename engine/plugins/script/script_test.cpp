@@ -1,0 +1,325 @@
+// 스크립트 플러그인 검사: 실제 QuickJS로 게임을 돌려 노드·캐릭터·접촉·입력·막기·한도를 본다.
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+
+#include "check.hpp"
+#include "prism/editor/editor.hpp"
+#include "prism/kernel/kernel.hpp"
+#include "runner.hpp"
+#include "values.hpp"
+
+using prism::Kernel;
+using prism::editor::Editor;
+using prism::editor::Json;
+using prism::editor::NodeId;
+
+namespace {
+
+struct Fixture {
+  Kernel kernel;
+  Editor ed{kernel};
+  Fixture() {
+    kernel.log().set_sink([](const prism::LogRecord&) {});
+    std::string error;
+    kernel.plugins().add_builtin(&error);
+    kernel.plugins().start(&error);
+  }
+  Json run(const char* name, const Json& args, const char* origin = "editor", std::string* error = nullptr) {
+    std::string e;
+    Json r = ed.run(name, args, origin, &e);
+    if (error) *error = e;
+    else if (!e.empty()) std::printf("  %s: %s\n", name, e.c_str());
+    return r;
+  }
+  Json run(const char* name, const char* args = "{}", const char* origin = "editor", std::string* error = nullptr) { return run(name, Json::parse(args), origin, error); }
+  void file(const char* path, const char* text) {
+    Json a = Json::object();
+    a.set("path", path);
+    a.set("text", text);
+    run("script.file.set", a);
+  }
+  NodeId make(const char* args) { return NodeId(run("scene.create", args).num("id", 0)); }
+  void play() { run("play.start", R"({"mode":"game"})"); }
+  void frames(int n, double dt = 1.0 / 60) {
+    for (int i = 0; i < n; ++i) ed.play_tick(dt);
+  }
+  Json comp(NodeId id, const char* name) { return ed.scene().get(id)->components[name]; }
+  double pos(NodeId id, int k) { return comp(id, "transform")["position"][size_t(k)].as_num(); }
+  std::string errors() {
+    const Json r = run("script.status");
+    std::string s;
+    for (const Json& e : r["errors"].arr()) s += e.str("message") + "\n";
+    return s;
+  }
+  Json state(const char* key) {
+    Json a = Json::object();
+    a.set("key", key);
+    return run("ui.state.get", a)["value"];
+  }
+};
+
+bool near(double a, double b, double e) { return std::abs(a - b) < e; }
+
+}  // namespace
+
+TEST_CASE("script: 노드를 움직이고, 멈추면 처음으로 돌아온다") {
+  Fixture f;
+  f.file("move.ts", "export const values = {speed: 2};\nexport default class extends Script {\n  update(dt) { this.node.position.x += this.values.speed * dt; }\n}\n");
+  const NodeId a = f.make(R"({"shape":"box","position":[0,1,0],"components":{"script":{"file":"move.ts"}}})");
+  const NodeId b = f.make(R"({"shape":"box","position":[0,1,5],"components":{"script":{"file":"move.ts","values":{"speed":-1}}}})");
+  const NodeId off = f.make(R"({"shape":"box","position":[0,1,9],"components":{"script":{"file":"move.ts","enabled":false}}})");
+  f.play();
+  f.frames(60);
+  CHECK(near(f.pos(a, 0), 2, 0.05));
+  CHECK(near(f.pos(b, 0), -1, 0.05));
+  CHECK(near(f.pos(off, 0), 0, 1e-9));
+  CHECK_EQ(f.run("script.status")["scripts"].as_num(), 2.0);
+  CHECK_EQ(f.errors(), std::string());
+  f.run("play.stop", R"({"keep":"none"})");
+  CHECK(near(f.pos(a, 0), 0, 1e-9));
+}
+
+TEST_CASE("script: 오류는 파일과 줄을 알리고 다른 스크립트는 계속 돈다") {
+  Fixture f;
+  f.file("bad.ts", "export default class extends Script {\n  update() {\n    this.nothing.here = 1;\n  }\n}\n");
+  f.file("syntax.ts", "export default class extends Script {\n  update( {\n}\n");
+  f.file("ok.ts", "export default class extends Script { update(dt) { this.node.position.y += dt; } }");
+  f.make(R"({"components":{"script":{"file":"bad.ts"}}})");
+  f.make(R"({"components":{"script":{"file":"syntax.ts"}}})");
+  f.make(R"({"components":{"script":{"file":"none.ts"}}})");
+  const NodeId good = f.make(R"({"position":[0,0,0],"components":{"script":{"file":"ok.ts"}}})");
+  f.play();
+  f.frames(30);
+  const std::string e = f.errors();
+  CHECK(e.find("bad.ts:3: TypeError") != std::string::npos);
+  CHECK(e.find("syntax.ts:") != std::string::npos);
+  CHECK(e.find("none.ts") != std::string::npos);
+  CHECK(near(f.pos(good, 1), 0.5, 0.05));
+  // 같은 오류는 한 번만
+  CHECK_EQ(f.run("script.status")["errors"].size(), size_t(3));
+  if (f.run("script.status")["errors"].size() != 3) std::printf("%s\n", e.c_str());
+}
+
+TEST_CASE("script: 끝나지 않는 반복은 끊고 메모리는 한도까지만") {
+  Fixture f;
+  f.file("loop.ts", "export default class extends Script { update() { for (;;) {} } }");
+  f.file("ok.ts", "export default class extends Script { update(dt) { this.node.position.y += dt; } }");
+  f.make(R"({"components":{"script":{"file":"loop.ts"}}})");
+  const NodeId good = f.make(R"({"position":[0,0,0],"components":{"script":{"file":"ok.ts"}}})");
+  f.play();
+  const auto t0 = std::chrono::steady_clock::now();
+  f.frames(60);
+  CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 5.0);
+  CHECK(f.errors().find("loop.ts") != std::string::npos);
+  CHECK(f.pos(good, 1) > 0.8);
+  f.run("play.stop");
+  f.file("loop.ts", "export default class extends Script { update() { const a = []; for (;;) a.push(new Array(1000).fill(1)); } }");
+  f.play();
+  f.frames(5);
+  CHECK(!f.errors().empty());
+  f.run("play.stop");
+  f.file("loop.ts", "export default class extends Script { update() { const g = () => g() + 1; g(); } }");
+  f.play();
+  f.frames(5);
+  CHECK(f.errors().find("loop.ts") != std::string::npos);
+}
+
+TEST_CASE("script: 파일·네트워크는 없고 엔진 명령은 허용한 것만") {
+  Fixture f;
+  f.file("probe.ts",
+         "export default class extends Script {\n  start() {\n"
+         "    ui.set('globals', ['require','process','fetch','XMLHttpRequest','std','os','__n','Deno'].filter((k) => k in globalThis));\n"
+         "    const tried = [];\n    for (const [c, a] of [['file.open', {path: '/etc/hosts'}], ['script.allow', {on: true}], ['play.stop', {}],\n"
+         "      ['scene.set', {component: 'mesh', key: 'asset', value: '/etc/hosts'}], ['component.add', {component: 'script'}]]) {\n"
+         "      try { game.call(c, a); tried.push(c); } catch {}\n    }\n    ui.set('tried', tried);\n  }\n}\n");
+  f.make(R"({"components":{"script":{"file":"probe.ts"}}})");
+  f.play();
+  f.frames(2);
+  CHECK_EQ(f.errors(), std::string());
+  CHECK_EQ(f.state("globals").stringify(), std::string("[]"));
+  CHECK_EQ(f.state("tried").stringify(), std::string("[]"));
+}
+
+TEST_CASE("script: 캐릭터가 걷고 뛰고 벽에 막히고 물건을 모은다") {
+  Fixture f;
+  f.run("script.add", R"({"path":"player.ts","template":"third-person"})");
+  f.run("script.add", R"({"path":"coin.ts","template":"collect"})");
+  f.make(R"({"shape":"box","name":"Floor","position":[0,-0.5,0],"components":{"transform":{"position":[0,-0.5,0],"scale":[40,1,40]},"collider":{},"body":{"type":"static"}}})");
+  f.make(R"({"shape":"box","name":"Wall","components":{"transform":{"position":[0,2,-8],"scale":[10,4,1]},"collider":{},"body":{"type":"static"}}})");
+  const NodeId p = f.make(R"({"shape":"cylinder","name":"Player","components":{"transform":{"position":[0,0.875,0],"scale":[0.7,1.75,0.7]},"script":{"file":"player.ts"}}})");
+  const NodeId coin = f.make(R"({"shape":"box","name":"Coin","components":{"transform":{"position":[0,0.8,-3],"scale":[0.5,0.5,0.5]},"collider":{"trigger":true},"body":{"type":"static"},"script":{"file":"coin.ts"}}})");
+  f.play();
+  f.frames(20);
+  CHECK_EQ(f.errors(), std::string());
+  CHECK(near(f.pos(p, 1), 0.875, 0.06));  // 땅에 서 있다
+  f.run("input.send", R"({"events":[["key","KeyW",1]]})");
+  f.frames(60);
+  CHECK(f.pos(p, 2) < -2.5);
+  CHECK(!f.ed.scene().get(coin));
+  CHECK_EQ(f.state("score").stringify(), std::string("1"));
+  f.frames(180);
+  CHECK(f.pos(p, 2) > -7.6);  // 벽 앞에서 멈춘다
+  CHECK(f.pos(p, 2) < -6.8);
+  f.run("input.send", R"({"events":[["key","KeyW",0],["key","Space",1]]})");
+  f.frames(15);
+  CHECK(f.pos(p, 1) > 1.5);
+  f.frames(90);
+  CHECK(near(f.pos(p, 1), 0.875, 0.06));
+  CHECK(f.ed.play().camera.on);
+  f.run("play.stop");
+  CHECK(f.ed.scene().get(coin) != nullptr);
+}
+
+TEST_CASE("script: 접촉, 복사와 없애기, 기다리기, 광선") {
+  Fixture f;
+  f.file("ball.ts",
+         "import {tag} from './lib/tag';\nexport default class extends Script {\n  async start() {\n    await wait(0.1);\n    const n = scene.find('Ball').clone([3, 4, 0]);\n"
+         "    n.velocity = [0, 0, 0];\n    ui.set('copies', scene.findAll('Ball').length);\n"
+         "    await wait(0.1);\n    n.destroy();\n    ui.set('left', scene.findAll('Ball').length);\n    ui.set('tag', tag);\n"
+         "    const h = physics.raycast([1, 4, 1], [0, -2, 0]);\n    ui.set('ray', [h.node.name, Math.round(h.distance * 100) / 100]);\n  }\n}\n");
+  f.file("lib/tag.ts", "export const tag = 'ok';\n");
+  f.file("floor.ts", "export default class extends Script {\n  onContact(other, c) { ui.set('hit', other.name); ui.set('fast', c.speed > 2); }\n}\n");
+  f.make(R"({"shape":"box","name":"Floor","components":{"transform":{"position":[0,-0.5,0],"scale":[40,1,40]},"collider":{},"body":{"type":"static"},"script":{"file":"floor.ts"}}})");
+  f.make(R"({"shape":"sphere","name":"Ball","components":{"transform":{"position":[0,3,0]},"collider":{},"body":{}}})");
+  f.make(R"({"shape":"empty","name":"Main","components":{"script":{"file":"ball.ts"}}})");
+  f.play();
+  f.frames(90);
+  CHECK_EQ(f.errors(), std::string());
+  CHECK_EQ(f.state("hit").stringify(), std::string("\"Ball\""));
+  CHECK_EQ(f.state("fast").stringify(), std::string("true"));
+  CHECK_EQ(f.state("copies").stringify(), std::string("2"));
+  CHECK_EQ(f.state("left").stringify(), std::string("1"));
+  CHECK_EQ(f.state("tag").stringify(), std::string("\"ok\""));
+  CHECK_EQ(f.state("ray").stringify(), std::string("[\"Floor\",4]"));
+}
+
+TEST_CASE("script: 다시 시작, 화면의 일, 입력 표") {
+  Fixture f;
+  f.file("main.ts", "export default class extends Script {\n  start() { this.node.position.x = 5; ui.on('again', (d) => { ui.set('got', d.n); game.restart(); }); }\n  update() { if (input.pressed('boost')) ui.set('boost', true); }\n}\n");
+  f.run("input.set", R"({"actions":{"boost":["KeyB"],"jump":["KeyJ"]}})");
+  CHECK_EQ(f.run("input.get")["actions"]["jump"].stringify(), std::string("[\"KeyJ\"]"));
+  CHECK(f.run("input.get")["actions"].has("forward"));
+  const NodeId a = f.make(R"({"components":{"transform":{"position":[0,0,0]},"script":{"file":"main.ts"}}})");
+  f.play();
+  f.frames(3);
+  f.run("input.send", R"({"events":[["key","KeyB",1]]})");
+  f.frames(2);
+  CHECK_EQ(f.state("boost").stringify(), std::string("true"));
+  f.run("script.event", R"({"name":"again","data":{"n":7}})");
+  f.frames(4);
+  CHECK_EQ(f.errors(), std::string());
+  CHECK_EQ(f.state("got").stringify(), std::string("7"));
+  CHECK(f.ed.play().active);
+  CHECK(near(f.pos(a, 0), 5, 1e-6));
+  CHECK(f.ed.play().time < 0.1);
+  f.run("play.stop");
+  CHECK(near(f.pos(a, 0), 0, 1e-9));
+  f.run("edit.undo");  // 노드 만들기
+  f.run("edit.undo");  // 입력 표
+  CHECK(!f.run("input.get")["actions"].has("boost"));
+}
+
+TEST_CASE("script: 폴더에서 읽은 스크립트는 사람이 켜야 돈다") {
+  const auto dir = std::filesystem::temp_directory_path() / "prism-script-test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  Json at = Json::object();
+  at.set("path", dir.generic_string());
+  at.set("load", false);
+  {
+    Fixture f;
+    f.run("script.add", R"({"path":"a.ts"})");
+    f.file("a.ts", "export default class extends Script { update(dt) { this.node.position.x += dt; } }");
+    f.run("input.set", R"({"actions":{"boost":["KeyB"]}})");
+    f.run("script.root.set", at);
+  }
+  Fixture f;
+  at.set("load", true);
+  CHECK(f.run("script.root.set", at)["blocked"].as_bool());
+  CHECK(f.run("input.get")["actions"].has("boost"));
+  const NodeId a = f.make(R"({"components":{"transform":{"position":[0,0,0]},"script":{"file":"a.ts"}}})");
+  f.play();
+  f.frames(30);
+  CHECK(near(f.pos(a, 0), 0, 1e-9));
+  f.run("play.stop");
+  std::string e;
+  f.run("script.allow", R"({"on":true})", "mcp", &e);  // AI는 못 켠다
+  CHECK(!e.empty());
+  CHECK(f.run("script.list")["blocked"].as_bool());
+  f.run("script.allow", R"({"on":true})");
+  f.play();
+  f.frames(30);
+  CHECK(near(f.pos(a, 0), 0.5, 0.05));
+  std::filesystem::remove_all(dir, ec);
+}
+
+TEST_CASE("script: .prism에 담기고, 받은 쪽은 켜야 돈다") {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / "prism-script-project";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  Json at = Json::object();
+  at.set("path", (dir / "게임.prism").generic_string());
+  {
+    Fixture f;
+    f.ed.use_data_dir((dir / "home1").string());
+    f.run("script.add", R"({"path":"lib/a.ts"})");
+    f.file("lib/a.ts", "export default class extends Script { update(dt) { this.node.position.x += dt; } }");
+    f.run("input.set", R"({"actions":{"boost":["KeyB"]}})");
+    f.make(R"({"name":"Mover","components":{"transform":{"position":[0,0,0]},"script":{"file":"lib/a.ts"}}})");
+    f.run("file.save.as", at);
+    CHECK(!f.ed.scene_dirty(f.ed.active_scene()));
+    f.file("lib/a.ts", "export default class extends Script { update(dt) { this.node.position.x += dt * 2; } }");
+    CHECK(f.ed.scene_dirty(f.ed.active_scene()));  // 스크립트만 고쳐도 저장할 것이 있다
+    f.run("file.save");
+    CHECK(!f.ed.scene_dirty(f.ed.active_scene()));
+  }
+  Fixture f;
+  f.ed.use_data_dir((dir / "home2").string());
+  f.run("file.open", at);
+  CHECK(f.run("script.list")["blocked"].as_bool());
+  CHECK(f.run("input.get")["actions"].has("boost"));
+  CHECK(!f.ed.scene_dirty(f.ed.active_scene()));
+  f.run("script.allow");
+  f.play();
+  f.frames(30);
+  const Json found = f.run("scene.find", R"({"query":"Mover"})");
+  const Json& first = found["ids"].size() ? found["ids"][0] : found["nodes"][0]["id"];
+  CHECK(near(f.pos(NodeId(first.as_num()), 0), 1, 0.05));
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("script: 공개 값은 돌리지 않고 읽는다") {
+  const Json v = prism::script::public_values(
+      "// x\nexport const values = {\n  speed: 3.5, // 빠르기\n  'name': 'Pla\\'yer', on: true, /* c */ at: [1, -2, 3,],\n  calc: 1 + 2, none: null, deep: {a: 1},\n};\n");
+  CHECK_EQ(v.stringify(), std::string(R"({"speed":3.5,"name":"Pla'yer","on":true,"at":[1,-2,3],"none":null,"deep":{"a":1}})"));
+  CHECK_EQ(prism::script::public_values("export const values = {a: '").stringify(), std::string("{}"));
+  std::string why;
+  CHECK(prism::script::command_allowed("fx.explode", "{}", &why));
+  CHECK(!prism::script::command_allowed("file.save", "{}", &why));
+}
+
+TEST_CASE("script: 500개의 프레임 비용을 잰다") {
+  Fixture f;
+  f.file("spin.ts", "export const values = {speed: 90};\nexport default class extends Script {\n  update(dt) {\n    const n = this.node;\n    n.rotation.y += this.values.speed * dt;\n    n.position.y = 1 + Math.sin(game.time + n.position.x);\n  }\n}\n");
+  for (int i = 0; i < 500; ++i) {
+    char a[200];
+    std::snprintf(a, sizeof a, R"({"shape":"empty","position":[%d,1,%d],"components":{"script":{"file":"spin.ts"}}})", i % 25, i / 25);
+    f.make(a);
+  }
+  f.play();
+  f.frames(30);
+  double js = 0;
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < 120; ++i) {
+    f.frames(1);
+    js += f.run("script.status")["frame_ms"].as_num();
+  }
+  const double all = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  std::printf("  스크립트 500개: JS %.3f ms/프레임, 플레이 전체 %.3f ms/프레임, JS 메모리 %.1f MB\n", js / 120, all / 120,
+              f.run("script.status")["memory"].as_num() / 1048576.0);
+  CHECK_EQ(f.errors(), std::string());
+}

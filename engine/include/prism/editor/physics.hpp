@@ -88,6 +88,18 @@ struct World {
   std::vector<Contact> contacts;  // 마지막 단계의 접촉 (보기용)
 };
 
+// 광선이 맞은 자리
+struct RayHit {
+  double t = 0;  // 시작점에서 거리 (m)
+  DVec3 point, normal;
+};
+// 몸체 하나에 광선 (dir은 길이 1). max보다 멀면 거짓. 시작점이 안에 든 볼록·상자·구는 맞지 않은 것으로 본다. 메시는 양면
+bool raycast(const Body& b, DVec3 from, DVec3 dir, double max, RayHit* hit);
+// 땅(높이 함수나 y=0)에 광선
+bool raycast_ground(const World& w, DVec3 from, DVec3 dir, double max, RayHit* hit);
+// a와 b의 접촉 (법선은 b에서 a). a가 구면 b는 아무 모양이나 된다. 메시끼리는 보지 않는다
+void contacts_between(const Body& a, const Body& b, std::vector<Contact>& out);
+
 // 충돌체의 월드 상자
 xf::Box world_bounds(const Body& b);
 // 와이어 선분 (월드)

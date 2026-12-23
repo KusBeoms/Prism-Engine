@@ -7,8 +7,10 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "prism/game_abi.h"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/image_preview.hpp"
 #include "prism/editor/colliders.hpp"
@@ -88,7 +90,8 @@ struct Editor::Impl {
   void register_audio_commands();      // editor_audio.cpp: prism.audio 플러그인 — 소리 놓기·재생·멈춤 (C5-1 343·344)
   void register_socket_commands();     // editor_socket_commands.cpp: 메시 소켓·붙이기 (socket.*, attach.*)
   void register_physics_commands();    // editor_physics.cpp: 충돌체 맞추기·물리 상태 (C5-1 315–319)
-  void register_play_commands();       // editor_play.cpp: 플레이·멈춤·한 단계·남길 값 (C3d)
+  void register_play_commands();
+  void register_game_commands();       // editor_play.cpp: 플레이·멈춤·한 단계·남길 값 (C3d)
   void register_city_commands();       // editor_city_commands.cpp: 도시 편집 (도로·구역·필지·소품·가져오기·손으로 고친 것)
   struct CitySlot {
     std::unique_ptr<city::CityModel> model;
@@ -139,6 +142,8 @@ struct Editor::Impl {
     uint64_t ui_hash = 0;
     Json game;            // 게임 설정 (game 플러그인). 다른 프로젝트를 연 동안 이 프로젝트의 것을 지킨다
     std::string ui_dir() const { return dir + "/ui"; }
+    uint64_t scripts_hash = 0;
+    std::string scripts_dir() const { return dir + "/scripts"; }
   };
   struct FileHash {
     uint64_t size = 0;
@@ -222,6 +227,49 @@ struct Editor::PlayData {
   };
   std::vector<PairAgg> pair_agg;              // 매 단계 다시 쓴다 (자리는 남긴다)
   std::map<uint64_t, double> pair_touch;       // 쌍 → 마지막으로 닿은 시각
+  // 게임 방식 (editor_game.cpp)
+  struct Character {
+    NodeId id = 0;
+    double radius = 0.3, height = 1.8, step = 0.4, gravity = 1;
+    double origin = 0;  // 노드 원점이 발에서 솟은 높이
+    DVec3 feet{0, 0, 0}, vel{0, 0, 0}, wish{0, 0, 0};
+    double jump = 0;  // 다음 단계에 뛸 빠르기 (0이면 안 뜀)
+    bool ground = false;
+  };
+  std::map<NodeId, Character> characters;
+  std::vector<NodeId> body_owner;          // world.bodies와 같은 순서: 이 몸체가 든 캐릭터 (없으면 0)
+  std::vector<xf::Box> body_box;           // world.bodies와 같은 순서
+  std::vector<NodeBody> triggers;          // 막지 않는 충돌체
+  std::unordered_map<NodeId, std::pair<bool, size_t>> body_of;  // 노드 → (triggers인가, 번호)
+  struct Live {
+    xf::Trs trs;
+    bool dirty = false;
+  };
+  std::unordered_map<NodeId, Live> live;   // 스크립트가 만지는 노드의 변형 (JSON을 거치지 않게)
+  uint64_t live_rev = ~0ull;
+  bool live_dirty = false;
+  const PrismGameRunnerV1* runner = nullptr;
+  bool runner_tried = false;
+  bool restart = false;
+  std::string restart_scene;
+  std::string text;                        // 실행기에 넘긴 글
+  std::vector<PrismGameContact> game_contacts;
+  struct Touch {
+    double last = 0;
+    bool trigger = false;
+  };
+  std::map<std::pair<NodeId, NodeId>, Touch> touches;  // 지금 닿아 있는 쌍 (작은 id, 큰 id)
+  struct TouchEvent {
+    NodeId a = 0, b = 0;
+    DVec3 point, normal;  // normal은 b에서 a
+    double speed = 0;
+    bool trigger = false, begin = true;
+  };
+  std::vector<TouchEvent> touch_events;    // 이번 단계에 새로 닿거나 떨어진 쌍
+  std::vector<phys::Contact> char_contacts;  // 이번 단계 캐릭터가 닿은 것 (a = 캐릭터 노드 id, b = 몸체 번호)
+  std::vector<NodeId> char_contact_nodes;  // char_contacts와 같은 순서
+  bool camera_set = false;                 // 스크립트가 카메라를 정했다
+  NodeId camera_node = 0;                  // 아니면 씬의 첫 카메라
   std::map<uint64_t, double> pair_impact;      // 쌍 → 마지막 부딪힘 소리 시각
 };
 

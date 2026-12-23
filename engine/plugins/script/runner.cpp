@@ -1,0 +1,556 @@
+#include "runner.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <unordered_set>
+
+#include "quickjs.h"
+
+namespace prism::script {
+namespace {
+
+using city::Json;
+using Clock = std::chrono::steady_clock;
+
+const char kPrelude[] =
+#include "prelude.inc"
+    ;
+
+#if defined(__EMSCRIPTEN__)
+constexpr size_t kMemory = 64u << 20, kStack = 160u << 10;
+#else
+constexpr size_t kMemory = 128u << 20, kStack = 256u << 10;
+#endif
+constexpr double kStartLimit = 5.0, kStepLimit = 0.25;  // 한 번 부를 때 쓸 수 있는 시간 (초)
+constexpr uint32_t kContacts = 64, kContactSize = 11;
+constexpr int kLogsPerFrame = 20;
+
+double seconds(Clock::duration d) { return std::chrono::duration<double>(d).count(); }
+
+}  // namespace
+
+bool command_allowed(const std::string& name, const std::string& args, std::string* why) {
+  static const std::unordered_set<std::string> kAllowed = {
+      "scene.set",      "scene.create",       "scene.node",       "scene.tree",  "scene.find",   "component.add", "component.remove",
+      "audio.play",     "audio.stop",         "audio.info",       "ui.state.get", "ui.state.set", "ui.screen.show", "ui.screen.list",
+      "particles.burst", "particles.restart", "fx.explode",       "fx.decal",    "fire.ignite",  "fire.extinguish", "water.splash",
+      "water.height",   "physics.info",       "physics.raycast",  "play.state",
+  };
+  if (!kAllowed.count(name)) {
+    *why = "스크립트에서 부를 수 없는 명령: " + name;
+    return false;
+  }
+  if (name != "scene.set" && name != "scene.create" && name != "component.add") return true;
+  // 파일을 가리키는 값은 못 넣는다: 엔진이 그 파일을 열게 할 수 있다
+  const Json j = Json::valid(args) ? Json::parse(args) : Json();
+  const std::string comp = j.str("component");
+  if (comp == "script") {
+    *why = "스크립트가 스크립트를 붙일 수는 없다 (스크립트가 붙은 노드를 clone 한다)";
+    return false;
+  }
+  if (j["components"].is_obj() && j["components"].has("script")) {
+    *why = "스크립트가 스크립트를 붙일 수는 없다 (스크립트가 붙은 노드를 clone 한다)";
+    return false;
+  }
+  std::function<bool(const Json&)> path = [&](const Json& v) {
+    if (v.is_str()) return v.as_str().find('/') != std::string::npos || v.as_str().find('\\') != std::string::npos;
+    if (v.is_arr()) return std::any_of(v.arr().begin(), v.arr().end(), path);
+    if (v.is_obj()) return std::any_of(v.obj().begin(), v.obj().end(), [&](const auto& kv) { return path(kv.second); });
+    return false;
+  };
+  if (path(j)) {
+    *why = "스크립트는 파일 경로가 든 값을 넣을 수 없다: " + name;
+    return false;
+  }
+  return true;
+}
+
+struct Runner::Impl {
+  const PrismGameHostV1* host = nullptr;
+  Source source;
+  JSRuntime* rt = nullptr;
+  JSContext* ctx = nullptr;
+  JSValue api = JS_UNDEFINED;  // prelude가 돌려준 함수들
+  JSValue taken = JS_UNDEFINED;
+  double b[16] = {};
+  double contact[kContacts * kContactSize] = {};
+  Clock::time_point deadline;
+  bool dead = false;  // 메모리가 바닥나 더 돌 수 없음
+  int depth = 0, logs = 0, count = 0;
+  double spent = 0, last_ms = 0;
+  std::vector<Failure> failures;
+  std::vector<std::pair<std::string, std::string>> events;
+
+  static Impl* of(JSContext* c) { return static_cast<Impl*>(JS_GetContextOpaque(c)); }
+  static uint64_t id(JSContext* c, JSValueConst v) {
+    double x = 0;
+    if (JS_ToFloat64(c, &x, v) < 0) JS_FreeValue(c, JS_GetException(c));
+    return x > 0 && x < 9007199254740992.0 ? uint64_t(x) : 0;
+  }
+  static double number(JSContext* c, JSValueConst v) {
+    double x = 0;
+    if (JS_ToFloat64(c, &x, v) < 0) JS_FreeValue(c, JS_GetException(c));
+    return x;
+  }
+  static std::string text(JSContext* c, JSValueConst v) {
+    size_t n = 0;
+    const char* s = JS_ToCStringLen(c, &n, v);
+    if (!s) {
+      JS_FreeValue(c, JS_GetException(c));
+      return {};
+    }
+    std::string r(s, n);
+    JS_FreeCString(c, s);
+    return r;
+  }
+
+  void fail(uint64_t node, std::string message) {
+    if (message.size() > 1000) message.resize(1000);
+    if (failures.size() < 100) failures.push_back({node, message});
+    host->notify(host->host, 3, node, message.c_str());
+  }
+
+  // ---- 엔진 함수
+#define FN(name) static JSValue name(JSContext* c, JSValueConst, [[maybe_unused]] int argc, [[maybe_unused]] JSValueConst* v)
+#define HOST            \
+  Impl* d = of(c);      \
+  const PrismGameHostV1* h = d->host
+  FN(f_node) {
+    HOST;
+    PrismGameNode n;
+    return h->node(h->host, id(c, v[0]), &n) ? JS_NewString(c, n.name) : JS_NULL;
+  }
+  FN(f_parent) {
+    HOST;
+    PrismGameNode n;
+    return JS_NewFloat64(c, h->node(h->host, id(c, v[0]), &n) ? double(n.parent) : 0.0);
+  }
+  static JSValue ids(JSContext* c, const std::vector<uint64_t>& list) {
+    JSValue a = JS_NewArray(c);
+    for (uint32_t i = 0; i < list.size(); ++i) JS_SetPropertyUint32(c, a, i, JS_NewFloat64(c, double(list[i])));
+    return a;
+  }
+  FN(f_children) {
+    HOST;
+    std::vector<uint64_t> list(32);
+    const uint64_t i = id(c, v[0]);
+    uint32_t n = h->children(h->host, i, list.data(), uint32_t(list.size()));
+    if (n > list.size()) {
+      list.resize(n);
+      n = h->children(h->host, i, list.data(), n);
+    }
+    list.resize(std::min<size_t>(n, list.size()));
+    return ids(c, list);
+  }
+  FN(f_find) {
+    HOST;
+    const std::string name = text(c, v[0]);
+    std::vector<uint64_t> list(32);
+    uint32_t n = h->find(h->host, name.c_str(), list.data(), uint32_t(list.size()));
+    if (n > list.size()) {
+      list.resize(n);
+      n = h->find(h->host, name.c_str(), list.data(), n);
+    }
+    list.resize(std::min<size_t>(n, list.size()));
+    return ids(c, list);
+  }
+  FN(f_scripts) {
+    HOST;
+    struct Rows {
+      JSContext* c;
+      JSValue a;
+      uint32_t n;
+    } rows{c, JS_NewArray(c), 0};
+    h->scripts(h->host, id(c, v[0]), [](void* u, uint64_t node, const char* file, const char* values) {
+      Rows& r = *static_cast<Rows*>(u);
+      JSValue row = JS_NewArray(r.c);
+      JS_SetPropertyUint32(r.c, row, 0, JS_NewFloat64(r.c, double(node)));
+      JS_SetPropertyUint32(r.c, row, 1, JS_NewString(r.c, file));
+      JS_SetPropertyUint32(r.c, row, 2, JS_NewString(r.c, values));
+      JS_SetPropertyUint32(r.c, r.a, r.n++, row);
+    }, &rows);
+    return rows.a;
+  }
+  FN(f_get) {
+    HOST;
+    const uint64_t i = id(c, v[0]);
+    if (h->get(h->host, i, PrismGameVec(int(number(c, v[1]))), d->b)) return JS_UNDEFINED;
+    PrismGameNode n;
+    if (!h->node(h->host, i, &n)) return JS_ThrowReferenceError(c, "없어진 노드 (id %llu)", static_cast<unsigned long long>(i));
+    d->b[0] = d->b[1] = d->b[2] = 0;  // 움직이는 몸체가 아니면 빠르기 0
+    return JS_UNDEFINED;
+  }
+  FN(f_set) {
+    HOST;
+    const uint64_t i = id(c, v[0]);
+    if (h->set(h->host, i, PrismGameVec(int(number(c, v[1]))), d->b)) return JS_UNDEFINED;
+    PrismGameNode n;
+    if (!h->node(h->host, i, &n)) return JS_ThrowReferenceError(c, "없어진 노드 (id %llu)", static_cast<unsigned long long>(i));
+    for (int k = 0; k < 3; ++k)
+      if (!(d->b[k] - d->b[k] == 0)) return JS_ThrowRangeError(c, "숫자가 아닌 값 (NaN이나 무한)");
+    return JS_ThrowTypeError(c, "빠르기를 줄 수 없는 노드: %s (움직이는 몸체가 아님)", n.name);
+  }
+  FN(f_visible) {
+    HOST;
+    return JS_NewInt32(c, h->visible(h->host, id(c, v[0]), int(number(c, v[1]))));
+  }
+  FN(f_impulse) {
+    HOST;
+    return JS_NewInt32(c, h->impulse(h->host, id(c, v[0]), d->b));
+  }
+  FN(f_spawn) {
+    HOST;
+    return JS_NewFloat64(c, double(h->spawn(h->host, id(c, v[0]), number(c, v[1]) != 0 ? d->b : nullptr)));
+  }
+  FN(f_destroy) {
+    HOST;
+    return JS_NewInt32(c, h->destroy(h->host, id(c, v[0])));
+  }
+  FN(f_character) {
+    HOST;
+    const PrismGameCharacter k{number(c, v[1]), number(c, v[2]), number(c, v[3]), number(c, v[4])};
+    return JS_NewInt32(c, h->character(h->host, id(c, v[0]), &k));
+  }
+  FN(f_character_state) {
+    HOST;
+    PrismGameCharacterState s{};
+    if (!h->character_state(h->host, id(c, v[0]), &s)) s = {};
+    std::memcpy(d->b, s.feet, sizeof s.feet);
+    std::memcpy(d->b + 3, s.velocity, sizeof s.velocity);
+    return JS_NewInt32(c, s.on_ground);
+  }
+  FN(f_character_move) {
+    HOST;
+    h->character_move(h->host, id(c, v[0]), number(c, v[1]), number(c, v[2]));
+    return JS_UNDEFINED;
+  }
+  FN(f_character_jump) {
+    HOST;
+    h->character_jump(h->host, id(c, v[0]), number(c, v[1]));
+    return JS_UNDEFINED;
+  }
+  FN(f_character_teleport) {
+    HOST;
+    h->character_teleport(h->host, id(c, v[0]), d->b);
+    return JS_UNDEFINED;
+  }
+  FN(f_raycast) {
+    HOST;
+    PrismGameHit hit{};
+    if (!h->raycast(h->host, d->b, d->b + 3, number(c, v[0]), id(c, v[1]), &hit)) return JS_FALSE;
+    std::memcpy(d->b, hit.point, sizeof hit.point);
+    std::memcpy(d->b + 3, hit.normal, sizeof hit.normal);
+    d->b[6] = hit.distance;
+    d->b[7] = double(hit.node);
+    return JS_TRUE;
+  }
+  FN(f_camera_set) {
+    HOST;
+    PrismGameCamera k;
+    std::memcpy(k.position, d->b, sizeof k.position);
+    k.yaw = d->b[3];
+    k.pitch = d->b[4];
+    k.fov = d->b[5];
+    h->camera_set(h->host, &k);
+    return JS_UNDEFINED;
+  }
+  FN(f_camera_get) {
+    HOST;
+    PrismGameCamera k;
+    h->camera_get(h->host, &k);
+    std::memcpy(d->b, k.position, sizeof k.position);
+    d->b[3] = k.yaw;
+    d->b[4] = k.pitch;
+    d->b[5] = k.fov;
+    return JS_UNDEFINED;
+  }
+  FN(f_action) {
+    HOST;
+    return JS_NewInt32(c, h->input_action(h->host, text(c, v[0]).c_str()));
+  }
+  FN(f_input) {
+    HOST;
+    int32_t p = 0, r = 0;
+    h->input_get(h->host, int32_t(number(c, v[0])), &d->b[0], &p, &r);
+    d->b[1] = p;
+    d->b[2] = r;
+    return JS_UNDEFINED;
+  }
+  FN(f_mouse) {
+    HOST;
+    h->input_mouse(h->host, d->b);
+    return JS_UNDEFINED;
+  }
+  FN(f_mouse_lock) {
+    HOST;
+    return JS_NewInt32(c, h->mouse_lock(h->host, int32_t(number(c, v[0]))));
+  }
+  FN(f_command) {
+    HOST;
+    const std::string name = text(c, v[0]), args = text(c, v[1]);
+    std::string why;
+    if (!command_allowed(name, args, &why)) return JS_ThrowTypeError(c, "%s", why.c_str());
+    int32_t good = 0;
+    const char* r = h->command(h->host, name.c_str(), args.c_str(), &good);
+    return good ? JS_NewString(c, r) : JS_ThrowTypeError(c, "%s: %s", name.c_str(), r);
+  }
+  FN(f_restart) {
+    HOST;
+    h->restart(h->host, text(c, v[0]).c_str());
+    return JS_UNDEFINED;
+  }
+  FN(f_log) {
+    HOST;
+    if (++d->logs > kLogsPerFrame) return JS_UNDEFINED;
+    std::string t = d->logs == kLogsPerFrame ? "(이 프레임의 로그가 너무 많아 나머지는 버림)" : text(c, v[2]);
+    if (t.size() > 2000) t.resize(2000);
+    h->notify(h->host, int32_t(number(c, v[0])), id(c, v[1]), t.c_str());
+    return JS_UNDEFINED;
+  }
+  FN(f_error) {
+    of(c)->fail(id(c, v[0]), text(c, v[1]));
+    return JS_UNDEFINED;
+  }
+  FN(f_jobs) {
+    Impl* d = of(c);
+    return d->jobs() ? JS_UNDEFINED : JS_EXCEPTION;
+  }
+  // 모듈은 모두 로더로 읽는다: 노드에 붙은 파일을 다른 스크립트가 import 해도 하나다
+  FN(f_load) {
+    Impl* d = of(c);
+    const std::string file = text(c, v[0]);
+    const std::string code = "import * as m from " + Json(file).stringify() + ";\n__take(m);\n";
+    JSValue p = JS_Eval(c, code.c_str(), code.size(), "prism:load", JS_EVAL_TYPE_MODULE);
+    if (JS_IsException(p)) return p;
+    if (!d->jobs()) {
+      JS_FreeValue(c, p);
+      return JS_EXCEPTION;
+    }
+    const JSPromiseStateEnum st = JS_PromiseState(c, p);
+    if (st == JS_PROMISE_REJECTED) {
+      JSValue why = JS_PromiseResult(c, p);
+      JS_FreeValue(c, p);
+      return JS_Throw(c, why);
+    }
+    JS_FreeValue(c, p);
+    if (st == JS_PROMISE_PENDING) return JS_ThrowTypeError(c, "%s: 파일 맨 위에서는 await 할 수 없다", file.c_str());
+    JSValue m = d->taken;
+    d->taken = JS_UNDEFINED;
+    return m;
+  }
+  FN(f_take) {
+    Impl* d = of(c);
+    JS_FreeValue(c, d->taken);
+    d->taken = JS_DupValue(c, v[0]);
+    return JS_UNDEFINED;
+  }
+#undef FN
+#undef HOST
+
+  // ---- 모듈: './util' → 있는 파일 이름
+  static char* normalize(JSContext* c, const char* base, const char* name, void* opaque) {
+    Impl* d = static_cast<Impl*>(opaque);
+    std::string p = name, from = base;
+    if (p.rfind("./", 0) == 0 || p.rfind("../", 0) == 0) {
+      const size_t cut = from.rfind('/');
+      p = (cut == std::string::npos ? std::string() : from.substr(0, cut + 1)) + p;
+    }
+    std::vector<std::string> parts;
+    for (size_t s = 0; s <= p.size();) {
+      const size_t e = std::min(p.find('/', s), p.size());
+      const std::string part = p.substr(s, e - s);
+      if (part == ".." && !parts.empty()) parts.pop_back();
+      else if (part != "." && part != ".." && !part.empty()) parts.push_back(part);
+      s = e + 1;
+    }
+    std::string out;
+    for (const auto& s : parts) out += (out.empty() ? "" : "/") + s;
+    if (!d->source(out)) {
+      if (d->source(out + ".ts")) out += ".ts";
+      else if (d->source(out + ".js")) out += ".js";
+      else if (out.size() > 3 && out.ends_with(".js") && d->source(out.substr(0, out.size() - 3) + ".ts")) out.replace(out.size() - 2, 2, "ts");
+    }
+    return js_strdup(c, out.c_str());
+  }
+  static JSModuleDef* load_module(JSContext* c, const char* name, void* opaque) {
+    const std::string* src = static_cast<Impl*>(opaque)->source(name);
+    if (!src) {
+      JS_ThrowReferenceError(c, "없는 스크립트 파일: %s", name);
+      return nullptr;
+    }
+    JSValue f = JS_Eval(c, src->c_str(), src->size(), name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (JS_IsException(f)) return nullptr;
+    auto* m = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(f));
+    JS_FreeValue(c, f);
+    return m;
+  }
+  static int interrupt(JSContext*, void* opaque) { return Clock::now() > static_cast<Impl*>(opaque)->deadline; }
+
+  // ---- 부르기
+  bool jobs() {
+    JSContext* c = nullptr;
+    for (;;) {
+      const int r = JS_ExecutePendingJob(rt, &c);
+      if (r == 0) return true;
+      if (r < 0) return false;
+    }
+  }
+  // 끊겼거나 메모리가 없을 때. JS 안의 오류는 prelude가 이미 잡았다
+  void broken(bool again = false) {
+    JSValue e = JS_GetException(ctx);
+    const bool cut = JS_IsUncatchableError(e);
+    const std::string why = cut ? std::string() : text(ctx, e);
+    JS_FreeValue(ctx, e);
+    if (cut && !again) {
+      deadline = Clock::now() + std::chrono::milliseconds(200);
+      JSValue f = JS_GetPropertyStr(ctx, api, "interrupted");
+      JSValue r = JS_Call(ctx, f, api, 0, nullptr);
+      JS_FreeValue(ctx, f);
+      if (JS_IsException(r)) broken(true);
+      JS_FreeValue(ctx, r);
+      return;
+    }
+    fail(0, "스크립트를 더 돌릴 수 없어 모두 껐다: " + (why.empty() ? "메모리나 시간이 모자람" : why));
+    dead = true;
+  }
+  JSValue enter(const char* fn, int argc, JSValueConst* argv, double limit) {
+    if (dead || JS_IsUndefined(api)) return JS_UNDEFINED;
+    const auto t0 = Clock::now();
+    // 엔진 명령이 다시 스크립트를 부르는 길은 없지만, 있어도 바깥 한도를 늘리지 않는다
+    if (depth == 0) {
+      JS_UpdateStackTop(rt);
+      deadline = t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(limit));
+    }
+    ++depth;
+    JSValue f = JS_GetPropertyStr(ctx, api, fn);
+    JSValue r = JS_Call(ctx, f, api, argc, argv);
+    JS_FreeValue(ctx, f);
+    if (JS_IsException(r)) broken();
+    if (!dead && !jobs()) broken();
+    --depth;
+    spent += seconds(Clock::now() - t0);
+    return r;
+  }
+  void enter_number(const char* fn, double x, double limit) {
+    JSValue a = JS_NewFloat64(ctx, x);
+    JS_FreeValue(ctx, enter(fn, 1, &a, limit));
+  }
+};
+
+Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& input_table) : d_(std::make_unique<Impl>()) {
+  Impl& d = *d_;
+  d.host = host;
+  d.source = std::move(source);
+  if (!host->input_actions(host->host, input_table.c_str())) d.fail(0, "입력 표가 맞지 않아 기본 표를 쓴다 (input.set)");
+  d.rt = JS_NewRuntime();
+  if (!d.rt) return;
+  JS_SetMemoryLimit(d.rt, kMemory);
+  JS_SetMaxStackSize(d.rt, kStack);
+  d.ctx = JS_NewContext(d.rt);
+  if (!d.ctx) return;
+  JS_SetContextOpaque(d.ctx, &d);
+  d.deadline = Clock::now() + std::chrono::seconds(5);
+  JS_SetInterruptHandler(d.rt, Impl::interrupt, &d);
+  JS_SetModuleLoaderFunc(d.rt, Impl::normalize, Impl::load_module, &d);
+
+  struct Def {
+    const char* name;
+    JSCFunction* fn;
+    int args;
+  };
+  const Def defs[] = {{"node", Impl::f_node, 1}, {"parent", Impl::f_parent, 1}, {"children", Impl::f_children, 1}, {"find", Impl::f_find, 1},
+                      {"scripts", Impl::f_scripts, 1}, {"get", Impl::f_get, 2}, {"set", Impl::f_set, 2}, {"visible", Impl::f_visible, 2},
+                      {"impulse", Impl::f_impulse, 1}, {"spawn", Impl::f_spawn, 2}, {"destroy", Impl::f_destroy, 1},
+                      {"character", Impl::f_character, 5}, {"characterState", Impl::f_character_state, 1},
+                      {"characterMove", Impl::f_character_move, 3}, {"characterJump", Impl::f_character_jump, 2},
+                      {"characterTeleport", Impl::f_character_teleport, 1}, {"raycast", Impl::f_raycast, 2},
+                      {"cameraSet", Impl::f_camera_set, 0}, {"cameraGet", Impl::f_camera_get, 0}, {"action", Impl::f_action, 1},
+                      {"input", Impl::f_input, 1}, {"mouse", Impl::f_mouse, 0}, {"mouseLock", Impl::f_mouse_lock, 1},
+                      {"command", Impl::f_command, 2}, {"restart", Impl::f_restart, 1}, {"log", Impl::f_log, 3}, {"error", Impl::f_error, 2},
+                      {"jobs", Impl::f_jobs, 0}, {"load", Impl::f_load, 1}};
+  JSContext* c = d.ctx;
+  JSValue n = JS_NewObject(c);
+  for (const Def& k : defs) JS_SetPropertyStr(c, n, k.name, JS_NewCFunction(c, k.fn, k.name, k.args));
+  // C++ 배열을 그대로 보는 Float64Array: 숫자를 복사 없이 주고받는다
+  auto view = [&](double* p, size_t count) {
+    JSValue buf = JS_NewArrayBuffer(c, reinterpret_cast<uint8_t*>(p), count * sizeof(double), 0, nullptr, nullptr, false);
+    JSValue a = JS_NewTypedArray(c, 1, &buf, JS_TYPED_ARRAY_FLOAT64);
+    JS_FreeValue(c, buf);
+    return a;
+  };
+  JSValue args[3] = {n, view(d.b, std::size(d.b)), view(d.contact, std::size(d.contact))};
+  JSValue global = JS_GetGlobalObject(c);
+  JS_DefinePropertyValueStr(c, global, "__take", JS_NewCFunction(c, Impl::f_take, "__take", 1), 0);
+  JSValue make = JS_Eval(c, kPrelude, sizeof kPrelude - 1, "prism:core", JS_EVAL_TYPE_GLOBAL);
+  d.api = JS_IsException(make) ? JS_DupValue(c, make) : JS_Call(c, make, JS_UNDEFINED, 3, args);
+  if (JS_IsException(d.api)) {
+    d.api = JS_UNDEFINED;
+    d.broken(true);
+  }
+  JS_FreeValue(c, make);
+  JS_FreeValue(c, global);
+  for (JSValue& a : args) JS_FreeValue(c, a);
+}
+
+Runner::~Runner() {
+  Impl& d = *d_;
+  if (d.ctx) {
+    JS_FreeValue(d.ctx, d.api);
+    JS_FreeValue(d.ctx, d.taken);
+    JS_FreeContext(d.ctx);
+  }
+  if (d.rt) JS_FreeRuntime(d.rt);
+}
+
+int Runner::start() {
+  Impl& d = *d_;
+  JSValue r = d.enter("start", 0, nullptr, kStartLimit);
+  if (JS_IsNumber(r)) d.count = int(Impl::number(d.ctx, r));
+  if (d.ctx) JS_FreeValue(d.ctx, r);
+  return d.count;
+}
+void Runner::fixed_update(double dt) { d_->enter_number("fixed", dt, kStepLimit); }
+void Runner::contacts(const PrismGameContact* list, uint32_t count) {
+  Impl& d = *d_;
+  for (uint32_t at = 0; at < count; at += kContacts) {
+    const uint32_t n = std::min(kContacts, count - at);
+    for (uint32_t i = 0; i < n; ++i) {
+      const PrismGameContact& k = list[at + i];
+      const double row[kContactSize] = {double(k.a),  double(k.b),  k.point[0], k.point[1], k.point[2],       k.normal[0],
+                                        k.normal[1], k.normal[2], k.speed,    double(k.trigger), double(k.begin)};
+      std::memcpy(d.contact + i * kContactSize, row, sizeof row);
+    }
+    d.enter_number("contacts", n, kStepLimit);
+  }
+}
+void Runner::update(double dt) {
+  Impl& d = *d_;
+  for (const auto& [name, data] : std::exchange(d.events, {})) {
+    if (d.dead || !d.ctx) break;
+    JSValue a[2] = {JS_NewStringLen(d.ctx, name.data(), name.size()), JS_NewStringLen(d.ctx, data.data(), data.size())};
+    JS_FreeValue(d.ctx, d.enter("event", 2, a, kStepLimit));
+    for (JSValue& v : a) JS_FreeValue(d.ctx, v);
+  }
+  d.enter_number("update", dt, kStepLimit);
+  d.last_ms = d.spent * 1000;
+  d.spent = 0;
+  d.logs = 0;
+}
+void Runner::event(const std::string& name, const std::string& data) {
+  if (d_->events.size() < 100) d_->events.emplace_back(name, data);
+}
+void Runner::stop() {
+  if (d_->ctx) JS_FreeValue(d_->ctx, d_->enter("stop", 0, nullptr, kStepLimit));
+}
+const std::vector<Failure>& Runner::failures() const { return d_->failures; }
+int Runner::scripts() const { return d_->count; }
+double Runner::frame_ms() const { return d_->last_ms; }
+size_t Runner::memory() const {
+  if (!d_->rt) return 0;
+  JSMemoryUsage m;
+  JS_ComputeMemoryUsage(d_->rt, &m);
+  return size_t(m.malloc_size);
+}
+
+}  // namespace prism::script

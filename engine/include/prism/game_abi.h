@@ -1,0 +1,112 @@
+/*
+ * 게임 실행기 C ABI (v1): 플레이 방식 "game"에서 엔진 코어와 스크립트 실행기 플러그인이 만나는 곳.
+ *
+ * 실행기는 PrismGameRunnerV1을 서비스 "prism.game.runner"로 내놓는다(PrismHostApiV1::service_put).
+ * 엔진은 play.start {mode:"game"} 뒤 첫 프레임에 start를 부르고, 프레임마다 고정 단계 수만큼 fixed_update와 contacts를,
+ * 그다음 update를 한 번 부른다. 경계를 넘는 호출은 이렇게 프레임당 몇 번뿐이고, 노드 값은 PrismGameHostV1의
+ * 함수로 숫자만 주고받는다(JSON 없음). 모두 메인 스레드에서 부른다. 문자열은 다음 호출 전까지만 유효하다.
+ * 엔진은 고친 변형을 모아 두었다가 단계가 끝날 때 씬과 물리 월드에 한 번에 쓴다.
+ */
+#ifndef PRISM_GAME_ABI_H
+#define PRISM_GAME_ABI_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PRISM_GAME_RUNNER_SERVICE "prism.game.runner"
+
+typedef enum PrismGameVec {
+  PRISM_GAME_POSITION = 0, /* 부모 기준 (m) */
+  PRISM_GAME_ROTATION = 1, /* 부모 기준 (도, XYZ) */
+  PRISM_GAME_SCALE = 2,
+  PRISM_GAME_WORLD = 3,    /* 월드 자리 */
+  PRISM_GAME_VELOCITY = 4, /* 움직이는 몸체의 빠르기 (m/s) */
+  PRISM_GAME_ANGULAR = 5   /* 도는 빠르기 (도/s) */
+} PrismGameVec;
+
+typedef struct PrismGameNode {
+  uint64_t id, parent;
+  const char* name;
+} PrismGameNode;
+
+/* 캡슐 캐릭터: step 높이까지 올라서고 벽과 다른 몸체에 막힌다 */
+typedef struct PrismGameCharacter {
+  double radius, height, step, gravity;
+} PrismGameCharacter;
+
+typedef struct PrismGameCharacterState {
+  double feet[3], velocity[3];
+  int32_t on_ground;
+} PrismGameCharacterState;
+
+typedef struct PrismGameHit {
+  uint64_t node; /* 0이면 땅이나 건물 */
+  double point[3], normal[3], distance;
+} PrismGameHit;
+
+/* yaw 0은 -z를 본다. 왼쪽으로 돌면 +, pitch는 올려다보면 + (도) */
+typedef struct PrismGameCamera {
+  double position[3], yaw, pitch, fov;
+} PrismGameCamera;
+
+typedef struct PrismGameContact {
+  uint64_t a, b;              /* 0이면 땅이나 건물 */
+  double point[3], normal[3]; /* normal은 b에서 a */
+  double speed;               /* 다가오던 빠르기 (m/s) */
+  int32_t trigger, begin;     /* begin 1 닿기 시작, 0 떨어짐 */
+} PrismGameContact;
+
+typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
+
+typedef struct PrismGameHostV1 {
+  uint32_t struct_size;
+  void* host;
+  /* 없는 노드면 0을 돌려준다 */
+  int32_t (*node)(void* host, uint64_t id, PrismGameNode* out);
+  uint32_t (*children)(void* host, uint64_t id, uint64_t* out, uint32_t cap); /* id 0이면 맨 위. 모두 몇 개인지 돌려준다 */
+  uint32_t (*find)(void* host, const char* name, uint64_t* out, uint32_t cap); /* 이름이 똑같은 노드 */
+  /* under(0이면 씬 전체)와 그 아래의 켜진 script 컴포넌트마다 fn */
+  void (*scripts)(void* host, uint64_t under, PrismGameScriptFn fn, void* user);
+  int32_t (*get)(void* host, uint64_t id, PrismGameVec what, double out[3]);
+  int32_t (*set)(void* host, uint64_t id, PrismGameVec what, const double v[3]);
+  int32_t (*visible)(void* host, uint64_t id, int32_t on); /* on이 -1이면 읽기만 */
+  int32_t (*impulse)(void* host, uint64_t id, const double v[3]); /* N·s */
+  uint64_t (*spawn)(void* host, uint64_t from, const double* world); /* 아래까지 복사. world가 NULL이면 같은 자리 */
+  int32_t (*destroy)(void* host, uint64_t id);
+  int32_t (*character)(void* host, uint64_t id, const PrismGameCharacter* c); /* NULL이면 푼다 */
+  int32_t (*character_state)(void* host, uint64_t id, PrismGameCharacterState* out);
+  void (*character_move)(void* host, uint64_t id, double vx, double vz); /* 바꿀 때까지 이어진다 (m/s) */
+  void (*character_jump)(void* host, uint64_t id, double speed);
+  void (*character_teleport)(void* host, uint64_t id, const double feet[3]);
+  int32_t (*raycast)(void* host, const double from[3], const double dir[3], double max, uint64_t ignore, PrismGameHit* out);
+  void (*camera_set)(void* host, const PrismGameCamera* c);
+  void (*camera_get)(void* host, PrismGameCamera* c);
+  int32_t (*input_actions)(void* host, const char* table_json); /* 0이면 맞지 않는 표 */
+  int32_t (*input_action)(void* host, const char* name);        /* 번호, 없으면 -1 */
+  void (*input_get)(void* host, int32_t action, double* value, int32_t* pressed, int32_t* released);
+  void (*input_mouse)(void* host, double out[3]);               /* dx, dy, 휠 */
+  int32_t (*mouse_lock)(void* host, int32_t on);                /* on이 -1이면 읽기만 */
+  /* 엔진 명령 (origin "script"). 무엇을 부를 수 있는지는 실행기가 거른다 */
+  const char* (*command)(void* host, const char* name, const char* args_json, int32_t* ok);
+  void (*restart)(void* host, const char* scene); /* 다음 프레임에 다시 시작. scene이 비면 지금 씬 */
+  void (*notify)(void* host, int32_t level, uint64_t node, const char* message); /* PrismLogLevel */
+} PrismGameHostV1;
+
+typedef struct PrismGameRunnerV1 {
+  uint32_t struct_size;
+  void* user;
+  int32_t (*start)(void* user, const PrismGameHostV1* host); /* 0이면 돌지 않는다 */
+  void (*fixed_update)(void* user, double dt);
+  void (*contacts)(void* user, const PrismGameContact* list, uint32_t count);
+  void (*update)(void* user, double dt);
+  void (*stop)(void* user);
+} PrismGameRunnerV1;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PRISM_GAME_ABI_H */

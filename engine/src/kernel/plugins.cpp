@@ -79,6 +79,14 @@ const char* host_state_get(void* host, const char* key) {
   return it == store.end() ? nullptr : it->second.c_str();
 }
 
+void host_service_put(void* host, const char* name, const void* table) {
+  if (!name) return;
+  auto& s = self(host).kernel->services();
+  if (table) s[name] = table;
+  else s.erase(name);
+}
+const void* host_service_get(void* host, const char* name) { return name ? self(host).kernel->service(name) : nullptr; }
+
 void fill_api(Loaded& l) {
   l.api.struct_size = sizeof(PrismHostApiV1);
   l.api.engine_api = PRISM_ENGINE_API_VERSION;
@@ -92,6 +100,8 @@ void fill_api(Loaded& l) {
   l.api.publish = host_publish;
   l.api.state_put = host_state_put;
   l.api.state_get = host_state_get;
+  l.api.service_put = host_service_put;
+  l.api.service_get = host_service_get;
 }
 
 void set_error(std::string* error, std::string msg) {
