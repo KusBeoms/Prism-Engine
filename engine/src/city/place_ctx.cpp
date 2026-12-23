@@ -86,10 +86,14 @@ PlaceCtx::PlaceCtx(const CitySource& s, const std::vector<RoadGeo>& rs, const st
     for (int i = 0; i < r.n - 1; i += kStride) {
       const int j = std::min(i + kStride, r.n - 1);
       const auto I = static_cast<std::size_t>(i), J = static_cast<std::size_t>(j);
-      idx_.insert(js::min(r.x[I], r.x[J]), js::min(r.z[I], r.z[J]), js::max(r.x[I], r.x[J]), js::max(r.z[I], r.z[J]), static_cast<int>(ri) * 32768 + i / kStride);
+      idx_.insert(js::min(r.x[I], r.x[J]), js::min(r.z[I], r.z[J]), js::max(r.x[I], r.x[J]), js::max(r.z[I], r.z[J]), static_cast<int>(pieces_.size()));
       bb[0] = js::min({bb[0], r.x[I], r.x[J]}); bb[1] = js::min({bb[1], r.z[I], r.z[J]}); bb[2] = js::max({bb[2], r.x[I], r.x[J]}); bb[3] = js::max({bb[3], r.z[I], r.z[J]});
       const auto e = side_edges(r.sec, I * sec::kN, true), f = side_edges(r.sec, I * sec::kN, false);
       mhw = js::max({mhw, e.e5, f.e5});
+      const auto g = side_edges(r.sec, J * sec::kN, true), h = side_edges(r.sec, J * sec::kN, false);
+      const double dx = r.x[J] - r.x[I], dz = r.z[J] - r.z[I];
+      const double l2 = dx * dx + dz * dz;
+      pieces_.push_back({r.x[I] + dx / 2, r.z[I] + dz / 2, std::sqrt(l2) / 2 + js::max({e.e5, f.e5, g.e5, h.e5}), r.x[I], r.z[I], dx, dz, l2, static_cast<int>(ri), i, j});
     }
     roadBox.push_back(bb);
   }
@@ -158,26 +162,28 @@ Edges PlaceCtx::edges_at(int ri, int i, bool right) const {
 }
 std::vector<Hit> PlaceCtx::hits(double x, double z, double rad) const {
   const double R = rad + maxHW + 2;
-  std::map<int, Hit> best;
-  for (const int code : uniq(idx_.query(x - R, z - R, x + R, z + R))) {
-    const int ri = code / 32768, i = (code % 32768) * kStride;
-    const auto& r = roads[static_cast<std::size_t>(ri)];
-    const int j = std::min(i + kStride, r.n - 1);
-    const auto I = static_cast<std::size_t>(i), J = static_cast<std::size_t>(j);
-    const double dx = r.x[J] - r.x[I], dz = r.z[J] - r.z[I], l2 = dx * dx + dz * dz;
-    if (l2 < 1e-12) continue;
-    const double f = js::min(1, js::max(0, ((x - r.x[I]) * dx + (z - r.z[I]) * dz) / l2)), px = r.x[I] + dx * f, pz = r.z[I] + dz * f;
+  std::vector<Hit> out;  // 도로마다 하나, 도로 번호 차례
+  seenP_.begin(pieces_.size());
+  idx_.visit(x - R, z - R, x + R, z + R, [&](int n) {
+    const auto& g = pieces_[static_cast<std::size_t>(n)];
+    // 아래의 d - rad >= e5 에서 어차피 버려질 먼 조각을 나눗셈 없이 먼저 버린다 (반올림 여유 1 mm)
+    const double ex = x - g.mx, ez = z - g.mz, far = rad + g.reach + 1e-3;
+    if (ex * ex + ez * ez > far * far || !seenP_.first(n) || g.l2 < 1e-12) return true;
+    const double f = js::min(1, js::max(0, ((x - g.x) * g.dx + (z - g.z) * g.dz) / g.l2)), px = g.x + g.dx * f, pz = g.z + g.dz * f;
     const double d = js::hypot(x - px, z - pz);
-    const auto cur = best.find(ri);
-    if (cur != best.end() && cur->second.dist <= d) continue;
-    const double l = std::sqrt(l2), lat = ((x - px) * -dz + (z - pz) * dx) / l;
-    const int k = f < 0.5 ? i : j;
+    const auto cur = std::lower_bound(out.begin(), out.end(), g.ri, [](const Hit& h, int ri) { return h.ri < ri; });
+    const bool known = cur != out.end() && cur->ri == g.ri;
+    if (known && cur->dist <= d) return true;
+    const auto& r = roads[static_cast<std::size_t>(g.ri)];
+    const auto I = static_cast<std::size_t>(g.i), J = static_cast<std::size_t>(g.j);
+    const double l = std::sqrt(g.l2), lat = ((x - px) * -g.dz + (z - pz) * g.dx) / l;
+    const int k = f < 0.5 ? g.i : g.j;
     const auto e = side_edges(r.sec, static_cast<std::size_t>(k) * sec::kN, lat >= 0);
-    if (d - rad >= e.e5) continue;
-    best[ri] = Hit{ri, r.s[I] + f * (r.s[J] - r.s[I]), lat >= 0 ? d : -d, d, e.e3, e.e4, e.e5, layer_of(ri, k), r.y[I] + (r.y[J] - r.y[I]) * f};
-  }
-  std::vector<Hit> out;
-  for (auto& [k, h] : best) out.push_back(h);
+    if (d - rad >= e.e5) return true;
+    const Hit h{g.ri, r.s[I] + f * (r.s[J] - r.s[I]), lat >= 0 ? d : -d, d, e.e3, e.e4, e.e5, layer_of(g.ri, k), r.y[I] + (r.y[J] - r.y[I]) * f};
+    if (known) *cur = h; else out.insert(cur, h);
+    return true;
+  });
   return out;
 }
 std::optional<Hit> PlaceCtx::on_pavement(double x, double z, double rad, int layer) const {
@@ -189,28 +195,38 @@ bool PlaceCtx::under_deck(double x, double z, double y, double h, int layer) con
   return false;
 }
 int PlaceCtx::in_junction(double x, double z, double extra) const {
-  for (const int k : uniq(jIdx_.query(x - extra, z - extra, x + extra, z + extra))) {
+  int found = -1;
+  near_junctions(x - extra, z - extra, x + extra, z + extra, [&](int k) {
     const auto& p = keep[static_cast<std::size_t>(k)];
-    if (p && point_in_polygon(x, z, *p)) return k;
-  }
-  return -1;
+    if (p && point_in_polygon(x, z, *p)) found = k;
+    return found < 0;
+  });
+  return found;
 }
 int PlaceCtx::in_junction_lot(double x, double z) const {
-  for (const int k : uniq(jIdx_.query(x, z, x, z))) {
+  int found = -1;
+  near_junctions(x, z, x, z, [&](int k) {
     const auto& p = lotKeep[static_cast<std::size_t>(k)];
-    if (p && point_in_polygon(x, z, *p)) return k;
-  }
-  return -1;
+    if (p && point_in_polygon(x, z, *p)) found = k;
+    return found < 0;
+  });
+  return found;
 }
-std::vector<int> PlaceCtx::junctions_near(double x, double z, double r) const { return uniq(jIdx_.query(x - r, z - r, x + r, z + r)); }
+std::vector<int> PlaceCtx::junctions_near(double x, double z, double r) const {
+  std::vector<int> out;
+  near_junctions(x - r, z - r, x + r, z + r, [&](int k) { out.push_back(k); return true; });
+  return out;
+}
 int PlaceCtx::junction_near(double x, double z, double r) const {
-  for (const int k : uniq(jIdx_.query(x - r, z - r, x + r, z + r))) {
+  int found = -1;
+  near_junctions(x - r, z - r, x + r, z + r, [&](int k) {
     const auto& p = keep[static_cast<std::size_t>(k)];
-    if (!p) continue;
-    for (const auto& q : *p) if (js::hypot(q[0] - x, q[1] - z) < r) return k;
-    if (point_in_polygon(x, z, *p)) return k;
-  }
-  return -1;
+    if (!p) return true;
+    for (const auto& q : *p) if (js::hypot(q[0] - x, q[1] - z) < r) { found = k; return false; }
+    if (point_in_polygon(x, z, *p)) found = k;
+    return found < 0;
+  });
+  return found;
 }
 void PlaceCtx::add_obstacle(Obstacle o) {
   const int n = static_cast<int>(obsList_.size());
@@ -223,12 +239,15 @@ void PlaceCtx::remove_owner(const std::string& owner) {
 }
 std::vector<const Obstacle*> PlaceCtx::obstacles(double x, double z, double r, double y0, double y1, std::initializer_list<std::string_view> kinds) const {
   std::vector<const Obstacle*> out;
-  for (const int n : uniq(obs_.query(x - r, z - r, x + r, z + r))) {
+  seenO_.begin(obsList_.size());
+  obs_.visit(x - r, z - r, x + r, z + r, [&](int n) {
+    if (!seenO_.first(n)) return true;
     const auto& o = obsList_[static_cast<std::size_t>(n)];
-    if (o.owner.empty() || o.y1 < y0 || o.y0 > y1) continue;
-    if (kinds.size() && std::find(kinds.begin(), kinds.end(), std::string_view(o.kind)) == kinds.end()) continue;
+    if (o.owner.empty() || o.y1 < y0 || o.y0 > y1) return true;
+    if (kinds.size() && std::find(kinds.begin(), kinds.end(), std::string_view(o.kind)) == kinds.end()) return true;
     if (o.obb ? circle_hits_obb(*o.obb, x, z, r) : js::hypot(x - o.cx, z - o.cz) < r + o.r) out.push_back(&o);
-  }
+    return true;
+  });
   return out;
 }
 const ArmIv* PlaceCtx::arm_hit(int ri, double s0, double s1, double pad) const {

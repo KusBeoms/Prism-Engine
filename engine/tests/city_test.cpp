@@ -131,7 +131,7 @@ void check_place(const Sample& s) {
   const int bad = compare(s, got);
   if (bad) ::prism::test::fail(__FILE__, __LINE__, s.name + ": 해시 " + std::to_string(bad) + "개가 다르다");
   const auto& ps = r.place;
-  check_stats(s, {{"compiledJsonBytes", r.base.stats.compiledJsonBytes}, {"buildings", ps.buildings}, {"lotsAccepted", ps.lotsAccepted}, {"lotsTried", ps.lotsTried},
+  check_stats(s, {{"compiledJsonBytes", static_cast<double>(utf16_length(r.base.compiled.stringify()))}, {"buildings", ps.buildings}, {"lotsAccepted", ps.lotsAccepted}, {"lotsTried", ps.lotsTried},
                   {"props", ps.props}, {"treesZone", ps.treesZone}, {"treesEdge", ps.treesEdge}, {"graphNodes", ps.graph.nodes}, {"graphEdges", ps.graph.edges}});
 }
 
@@ -165,7 +165,7 @@ void check_sample(const Sample& s) {
   const std::map<std::string, double> mine{{"roadsIn", st.roadsIn}, {"roadsOut", st.roadsOut}, {"roadsRejected", st.roadsRejected},
                                            {"roadLengthM", st.roadLengthM}, {"junctions", st.junctions}, {"ribbonChunks", st.ribbonChunks},
                                            {"ribbonVertices", st.ribbonVertices}, {"ribbonTriangles", st.ribbonTriangles},
-                                           {"compiledJsonBytes", st.compiledJsonBytes}, {"warnings", static_cast<double>(r.warnings.size())}};
+                                           {"compiledJsonBytes", static_cast<double>(utf16_length(r.compiled.stringify()))}, {"warnings", static_cast<double>(r.warnings.size())}};
   for (const auto& [k, want] : s.stats) {
     auto it = mine.find(k);
     if (it == mine.end() || it->second != want) {

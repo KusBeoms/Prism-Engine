@@ -275,7 +275,6 @@ PointAt point_at(const RoadGeo& r, double s) {
   const double l = js::orv(js::hypot(tx, tz), 1);
   tx /= l; tz /= l;
   PointAt p;
-  p.sec.resize(sec::kN);
   for (std::size_t k = 0; k < sec::kN; ++k)
     p.sec[k] = (k == sec::kLanesN || k == sec::kOneWay) ? r.sec[(f < 0.5 ? I : J) * sec::kN + k] : lerp(r.sec[I * sec::kN + k], r.sec[J * sec::kN + k], f);
   p.s = js::min(js::max(s, 0), r.length);

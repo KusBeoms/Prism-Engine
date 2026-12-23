@@ -55,7 +55,7 @@ class Placer {
     const bool right = side != "left";
     const double ls = right ? lat : -lat;
     const double x = p.x - p.tz * ls, z = p.z + p.tx * ls;
-    const Edges e = side_edges(p.sec, 0, right);
+    const Edges e = side_edges(p.sec, right);
     const double y = p.y + (side == "median" ? 0.15 : lat > e.e4 ? 0.05 : 0.15);
     if (!ctx.in_bounds(x, z)) return std::string("outside-bounds");
     if (side == "median") {
@@ -181,7 +181,7 @@ PropsResult place_props(PlaceCtx& ctx, const PropsIn& inp) {
       const double s = a.sNode + a.dir * (a.trim + (signal ? 4.4 : 2.0));
       if (s < 1 || s > r.length - 1) continue;
       const auto p = point_at(r, s);
-      const Edges e = side_edges(p.sec, 0, side == "right");
+      const Edges e = side_edges(p.sec, side == "right");
       const std::string kind = signal ? "signal" : "sign";
       const std::string id = kind + "." + j.id + "." + js::num(static_cast<double>(ai));
       if (e.e4 - e.e3 < 1.2) {

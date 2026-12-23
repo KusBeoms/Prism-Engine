@@ -153,25 +153,27 @@ std::vector<std::array<double, 2>> free_runs(const PlaceCtx& ctx, int ri, const 
   for (int i = 0; i < n; ++i) {
     const double sm = (i + 0.5) * kStep;
     const auto p = point_at(r, sm);
+    // ctx.at(ri, sm, lat) 와 같은 셈. 같은 자리를 여러 번 찾지 않는다
+    const auto off = [&](double lat) { return P2{p.x - p.tz * lat, p.z + p.tx * lat}; };
     const auto& seg = r.segs[static_cast<std::size_t>(p.seg)];
     bool ok = seg.kind == "ground" && seg.layer == 0;
     if (ok) {
       const double e5 = side_edges(p.sec.data(), right).e5;
-      const auto fr = ctx.at(ri, sm, sg * (e5 + 0.6));
-      if (ctx.in_junction_lot(fr.x, fr.z) >= 0) ok = false;
+      const auto fr = off(sg * (e5 + 0.6));
+      if (ctx.in_junction_lot(fr[0], fr[1]) >= 0) ok = false;
       else
         for (const double d : {0.6, 3.0, md / 2}) {
-          const auto q = ctx.at(ri, sm, sg * (e5 + 0.3 + d));
+          const auto q = off(sg * (e5 + 0.3 + d));
           if (d < 4) {
             bool hit = false;
-            for (const auto& h : ctx.hits(q.x, q.z, 0.3)) if (h.ri != ri && h.dist < h.e5 + 0.3) { hit = true; break; }
+            for (const auto& h : ctx.hits(q[0], q[1], 0.3)) if (h.ri != ri && h.dist < h.e5 + 0.3) { hit = true; break; }
             if (hit) { ok = false; break; }
           }
         }
       if (ok)
         for (const double d : {3.0, md / 2}) {
-          const auto c = ctx.at(ri, sm, sg * (e5 + 0.3 + d));
-          if (!ctx.in_bounds(c.x, c.z) || (d > 3 && ctx.zone_at(c.x, c.z) != zi)) { ok = false; break; }
+          const auto c = off(sg * (e5 + 0.3 + d));
+          if (!ctx.in_bounds(c[0], c[1]) || (d > 3 && ctx.zone_at(c[0], c[1]) != zi)) { ok = false; break; }
         }
     }
     if (ok) { if (a < 0) a = i; } else close(i);

@@ -1,6 +1,7 @@
 #pragma once
 // 2D 기하 도우미 (city/gen/geom.ts 이식). 좌표 x(동+)·z(남+).
 // 규칙: 접선 t, 오른쪽 법선 nR = (-tz, tx). 곡률 부호 + 이면 오른쪽으로 도는 중.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -68,13 +69,19 @@ class SpatialHash {
   }
   std::vector<T> query(double x0, double z0, double x1, double z1) const {
     std::vector<T> out;
+    visit(x0, z0, x1, z1, [&](const T& v) { out.push_back(v); return true; });
+    return out;
+  }
+  /** query 와 같은 차례로 fn(값)을 부른다. 목록을 새로 만들지 않는다. fn 이 false 를 주면 멈춘다 */
+  template <class F>
+  void visit(double x0, double z0, double x1, double z1, F&& fn) const {
     const auto i0 = idx(js::min(x0, x1)), i1 = idx(js::max(x0, x1)), j0 = idx(js::min(z0, z1)), j1 = idx(js::max(z0, z1));
     for (auto i = i0; i <= i1; ++i)
       for (auto j = j0; j <= j1; ++j) {
         const auto it = cells_.find(key(i, j));
-        if (it != cells_.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+        if (it == cells_.end()) continue;
+        for (const T& v : it->second) if (!fn(v)) return;
       }
-    return out;
   }
 
  private:
@@ -82,6 +89,25 @@ class SpatialHash {
   static std::int64_t key(std::int64_t i, std::int64_t j) { return (i + 32768) * 65536 + (j + 32768); }
   double cell_;
   std::unordered_map<std::int64_t, std::vector<T>> cells_;
+};
+
+/** 0..n-1 번호의 중복 거르기. 번호마다 마지막으로 본 회차를 적어 두어, 조회마다 비우거나 새로 할당하지 않는다 */
+class SeenIds {
+ public:
+  void begin(std::size_t n) {
+    if (stamp_.size() < n) stamp_.resize(n, 0);
+    if (++now_ == 0) { std::fill(stamp_.begin(), stamp_.end(), 0u); now_ = 1; }
+  }
+  bool first(int i) {
+    auto& s = stamp_[static_cast<std::size_t>(i)];
+    if (s == now_) return false;
+    s = now_;
+    return true;
+  }
+
+ private:
+  std::vector<std::uint32_t> stamp_;
+  std::uint32_t now_ = 0;
 };
 
 /** JS 의 [...new Set(list)] : 처음 나온 순서를 지키며 중복 제거 */

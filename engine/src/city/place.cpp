@@ -1,6 +1,8 @@
 // city/gen/place.ts + assemble.ts + build.ts(buildCity/finish) 이식.
 #include <algorithm>
 #include <set>
+#include <string_view>
+#include <unordered_map>
 
 #include "prism/city/bytes.hpp"
 #include "prism/city/city_build.hpp"
@@ -137,9 +139,10 @@ void finish_street(PlaceCtx& ctx, PlaceModel& model, const std::vector<SightAxis
   model.doors = door_refs(ctx, allB, rej);
   append(model.expl.rej, rej);
   std::vector<DoorIv> doorIv;
+  std::unordered_map<std::string_view, const PlacedBuilding*> byId;  // 같은 id 는 처음 것
+  for (const auto* x : allB) byId.emplace(bid(*x), x);
   for (const auto& d : model.doors) {
-    const PlacedBuilding* b = nullptr;
-    for (const auto* x : allB) if (bid(*x) == d.id) { b = x; break; }
+    const PlacedBuilding* b = byId.at(d.id);
     doorIv.push_back({d.ri, d.side, d.s, b->src["interior"]["door"].num("w", 0) / 2});
   }
   const auto rules = rules_of(ctx);
@@ -363,7 +366,6 @@ CityBuildResult build_city(const CitySource& source, const BuildOptions& opts, c
     c.set("port", std::move(*port));
     c.set("colliders", std::move(cols));
   }
-  base.stats.compiledJsonBytes = static_cast<double>(utf16_length(c.stringify()));
   base.debug.terrainFinal = std::move(terrain);
   out.rejected = std::move(allRej);
   auto& st = out.place;
