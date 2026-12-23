@@ -573,6 +573,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.quality = editor_->render_quality();
   in.mode = viewport_->render_mode();
   in.city = viewport_->city_visible();
+  in.city_cells = &editor_->city_model().cells();
   in.city_lod = city_lod();
   in.lights = scene_lights();
   in.sky_image = sky_image();

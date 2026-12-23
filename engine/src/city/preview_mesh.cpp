@@ -230,11 +230,17 @@ PreviewMesh preview_mesh(const CityBuildResult& r, const Json* terrain) {
 std::map<CellKey, PreviewCell> split_cells(const PreviewMesh& m, double cell) {
   std::map<CellKey, PreviewCell> out;
   const auto& t = m.triangles;
-  for (std::size_t i = 0; i + 2 < t.size(); i += 3) {
+  const auto key = [&](std::size_t i) {
     const double cx = (double(t[i].px) + t[i + 1].px + t[i + 2].px) / 3.0;
     const double cz = (double(t[i].pz) + t[i + 1].pz + t[i + 2].pz) / 3.0;
-    const CellKey k{int(std::floor(cx / cell)), int(std::floor(cz / cell))};
-    auto& v = out[k].triangles;
+    return CellKey{int(std::floor(cx / cell)), int(std::floor(cz / cell))};
+  };
+  // 먼저 세어 칸마다 꼭 맞게 잡는다 (늘리며 넣으면 남는 자리가 최대 절반이다)
+  std::map<CellKey, std::size_t> count;
+  for (std::size_t i = 0; i + 2 < t.size(); i += 3) count[key(i)] += 3;
+  for (const auto& [k, n] : count) out[k].triangles.reserve(n);
+  for (std::size_t i = 0; i + 2 < t.size(); i += 3) {
+    auto& v = out[key(i)].triangles;
     v.insert(v.end(), t.begin() + std::ptrdiff_t(i), t.begin() + std::ptrdiff_t(i + 3));
   }
   for (auto& [k, c] : out) {

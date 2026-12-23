@@ -78,11 +78,13 @@ class CityModel {
   const std::string& error() const { return error_; }
   const Json& source_json() const { return source_json_; }
   const CitySource* source() const { return source_.get(); }
+  // 생성 결과. compiled의 ribbons(도로 띠)는 메시로 만든 뒤 지운다
   const CityBuildResult* result() const { return built_.get(); }
   uint64_t revision() const { return revision_; }   // 다시 만들 때마다 는다
   uint64_t hash() const { return hash_; }
   double build_ms() const { return build_ms_; }
 
+  // 메시의 수와 범위. 삼각형은 칸으로 나눈 뒤 비운다 (cells()에 있다)
   const PreviewMesh& mesh() const { return mesh_; }
   const std::map<CellKey, PreviewCell>& cells() const { return cells_; }
   const CellDiff& last_diff() const { return diff_; }

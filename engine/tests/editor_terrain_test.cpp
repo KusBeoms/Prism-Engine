@@ -248,17 +248,17 @@ TEST_CASE("terrain: PNG·EXR·RAW 높이 지도 가져오기") {
 }
 
 namespace {
-// 미리보기 메시에서 (x, z)에 가장 가까운 지형 꼭짓점의 색 (지형 삼각형이 맨 앞에 온다)
+// 도시 칸에서 (x, z)에 가장 가까운 지형 꼭짓점의 색 (칸마다 지형 삼각형이 맨 앞에 온다)
 std::array<float, 3> ground_color(Editor& ed, double x, double z) {
-  const auto& m = ed.city_model().mesh();
   double best = 1e30;
   std::array<float, 3> c{0, 0, 0};
-  for (const auto& v : m.triangles) {
-    if (std::fabs(v.ny) < 0.9) continue;
-    const double d = std::hypot(v.px - x, v.pz - z);
-    if (d < best) best = d, c = {v.r, v.g, v.b};
-    if (d < 1e-3) break;
-  }
+  for (const auto& [k, cell] : ed.city_model().cells())
+    for (const auto& v : cell.triangles) {
+      if (std::fabs(v.ny) < 0.9) continue;
+      const double d = std::hypot(v.px - x, v.pz - z);
+      if (d < best) best = d, c = {v.r, v.g, v.b};
+      if (d < 1e-3) break;
+    }
   return c;
 }
 }  // namespace

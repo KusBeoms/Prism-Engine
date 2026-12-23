@@ -322,7 +322,6 @@ size_t CityRenderer::sync(gpu::Device& device, const std::map<city::CellKey, cit
                                         gpu::as_bytes(std::span<const CityVertex>(cell.triangles)));
       g.count = g.vertices.id ? uint32_t(cell.triangles.size()) : 0;
       bounds(std::span<const CityVertex>(cell.triangles), g.center, g.radius);
-      g.rt = city_rt_mesh(std::span<const CityVertex>(cell.triangles));
     }
     ++uploaded;
   }
@@ -350,7 +349,8 @@ void CityRenderer::shadow_casters(const Camera& camera, std::vector<ShadowCaster
   for (const auto& [key, c] : cells_) add(c.vertices, c.count, c.center, c.radius);
 }
 
-void CityRenderer::rt_instances(const Camera& camera, std::vector<gfx::RtInstance>& out) {
+void CityRenderer::rt_instances(const Camera& camera, const std::map<city::CellKey, city::PreviewCell>* cells,
+                                std::vector<gfx::RtInstance>& out) {
   const DVec3 o = kCityBase - camera.eye;
   auto add = [&](const std::shared_ptr<const gfx::RtMesh>& m) {
     if (!m) return;
@@ -364,7 +364,13 @@ void CityRenderer::rt_instances(const Camera& camera, std::vector<gfx::RtInstanc
     add(rt_mesh_);
     return;
   }
-  for (const auto& [key, c] : cells_) add(c.rt);
+  for (auto& [key, c] : cells_) {
+    if (!c.rt && c.count && cells) {
+      const auto it = cells->find(key);
+      if (it != cells->end() && it->second.hash == c.hash) c.rt = city_rt_mesh(std::span<const CityVertex>(it->second.triangles));
+    }
+    add(c.rt);
+  }
 }
 
 size_t CityRenderer::triangle_count() const {
