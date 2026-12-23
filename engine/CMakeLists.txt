@@ -38,6 +38,7 @@ add_library(prism_gfx STATIC
   src/gfx/probes.cpp
   src/gfx/raytrace.cpp
   src/gfx/environment.cpp
+  src/gfx/stars.cpp
   src/gfx/particles.cpp
   src/gfx/water.cpp
   src/gfx/fire.cpp)
@@ -190,6 +191,7 @@ prism_add_shaders(prism_shaders SHADERS
   lightning=shaders/lightning.wgsl
   water=shaders/water.wgsl
   night_sky=shaders/night_sky.wgsl
+  stars=shaders/stars.wgsl
   fx=shaders/fx.wgsl
   compute_draw=shaders/compute_draw.wgsl)
 

@@ -121,6 +121,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("vegetation_wind", s.vegetation_wind);
   j.set("night_key", s.night_key);
   j.set("stars", s.stars);
+  j.set("planets", s.planets);
   j.set("star_brightness", s.star_brightness);
   j.set("light_pollution", s.light_pollution);
   j.set("milky_way", s.milky_way);
@@ -249,6 +250,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
   s.night_key = std::clamp(j.num("night_key", s.night_key), 0.05, 1.0);
   s.stars = j.flag("stars", s.stars);
+  s.planets = j.flag("planets", s.planets);
   s.star_brightness = std::clamp(j.num("star_brightness", s.star_brightness), 0.0, 4.0);
   s.light_pollution = std::clamp(j.num("light_pollution", s.light_pollution), 0.0, 1.0);
   s.milky_way = std::clamp(j.num("milky_way", s.milky_way), 0.0, 2.0);
@@ -400,6 +402,7 @@ constexpr const char* kSettingsProps = R"J(
   "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
   "night_key":{"type":"number","minimum":0.05,"maximum":1,"title":"밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)"},
   "stars":{"type":"boolean","title":"밤하늘 (별·은하수·달 위상)"},
+  "planets":{"type":"boolean","title":"행성 (시간대를 켰을 때)"},
   "star_brightness":{"type":"number","minimum":0,"maximum":4,"title":"별 밝기 배율"},
   "light_pollution":{"type":"number","minimum":0,"maximum":1,"title":"빛 공해 (도시 불빛에 흐린 별부터 사라진다)"},
   "milky_way":{"type":"number","minimum":0,"maximum":2,"title":"은하수 세기"},
@@ -687,6 +690,8 @@ void Editor::Impl::register_render_commands() {
         sky.set("bolt_segments", double(v.bolt_segments));
         sky.set("night_sky", v.night_sky);
         sky.set("star_limit", r3(v.star_limit));
+        sky.set("stars_drawn", double(v.stars_drawn));
+        sky.set("planets_drawn", double(v.planets_drawn));
         sky.set("rainbow", r3(v.rainbow));
         sky.set("aerial", v.aerial);
         std::array<double, 3> dc{};

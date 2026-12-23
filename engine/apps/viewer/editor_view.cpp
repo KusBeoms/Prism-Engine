@@ -69,7 +69,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기, particles는 입자
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
                                     &shaders::raytrace, &shaders::particles, &shaders::clouds,
-                                    &shaders::clouds_noise, &shaders::precip, &shaders::lightning, &shaders::night_sky,
+                                    &shaders::clouds_noise, &shaders::precip, &shaders::lightning, &shaders::night_sky, &shaders::stars,
                                     &shaders::water, &shaders::fx})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
@@ -77,7 +77,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     else done(true, {}, 0);
   });
   for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "clouds", "clouds_noise", "precip", "lightning",
-                        "night_sky", "water", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
+                        "night_sky", "stars", "water", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -767,6 +767,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.bolt_segments = fi.bolt_segments;
   st.night_sky = fi.night.drawn;
   st.star_limit = fi.night.limiting_magnitude;
+  st.stars_drawn = fi.night.stars;
+  st.planets_drawn = fi.night.planets;
   st.rainbow = fi.night.rainbow;
   st.reflect_ssr = fi.ssr;
   st.planar_mirror = fi.planar_mirror;

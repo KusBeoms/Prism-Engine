@@ -132,6 +132,7 @@ struct RenderSettings {
   double snow_cover = 0;              // 눈 덮임 0..1 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)
   bool vegetation_wind = true;        // 메시의 wind_sway만큼 바람에 흔들린다
   // 밤하늘·무지개·오로라 (자연현상 8단계)
+  bool planets = true;                // 맨눈 행성 여섯 (시간대가 켜져 있을 때)
   bool stars = true;                  // 별·은하수·달 위상을 그린다
   double star_brightness = 1;         // 별 밝기 배율 (0..4)
   double light_pollution = 0.3;       // 도시 빛 공해 0..1 (흐린 별부터 사라진다)
@@ -140,6 +141,7 @@ struct RenderSettings {
   double aurora = 0;                  // 오로라 0..1
   // 시간대가 매 프레임 정하는 값 (저장하지 않음): 지방 항성시·위도·북쪽, 진짜 달 자리·위상
   double sky_lst = 0, sky_latitude = 37.5665, sky_north = 0;
+  double sky_day = 0;                 // 지금 장면의 율리우스일 (0이면 시간대가 꺼져 행성을 그리지 않는다)
   bool moon_real = false;             // 참이면 아래 달 자리를 쓴다 (거짓이면 달은 해 반대쪽, 보름)
   double moon_elevation = 0, moon_azimuth = 0, moon_phase = 0.5;
   // 렌즈·열 아지랑이·흔들림 (자연현상 9단계)
