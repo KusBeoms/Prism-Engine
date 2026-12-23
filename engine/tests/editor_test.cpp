@@ -360,6 +360,59 @@ TEST_CASE("명령 팔레트와 오른쪽 클릭 메뉴") {
   CHECK(has(node, "scene.duplicate"));
 }
 
+TEST_CASE("오른쪽 클릭 메뉴는 고른 노드에 맞는 명령만 (x-when)") {
+  Fixture f;
+  auto has = [&f](const char* name) {
+    const Json list = f.run("context.commands");
+    for (auto& c : list["commands"].arr())
+      if (c.str("name") == name) return true;
+    return false;
+  };
+  auto pick = [&f](std::vector<NodeId> ids) {
+    std::string s;
+    for (NodeId id : ids) s += (s.empty() ? "" : ",") + std::to_string(id);
+    f.run("selection.set", ("{\"ids\":[" + s + "]}").c_str());
+  };
+  const NodeId box = f.make(R"({"shape":"box"})"), other = f.make(R"({"shape":"box"})"), third = f.make(R"({"shape":"box"})");
+  const NodeId lamp = f.make(R"({"shape":"light"})");
+
+  pick({box});
+  CHECK(has("material.assign"));
+  CHECK(has("mesh.separate"));
+  for (const char* no : {"light.unit", "water.preset", "particles.burst", "fire.ignite", "prefab.apply", "prefab.unpack", "array.apply",
+                         "array.bake", "scene.ungroup", "mesh.merge", "mesh.unmerge", "align.nodes"})
+    CHECK(!has(no));
+  pick({lamp});
+  CHECK(has("light.unit"));
+  CHECK(has("scene.delete"));
+  CHECK(!has("material.assign"));
+  CHECK(!has("mesh.info"));
+  // 섞어 고르면 하나라도 맞는 것은 보인다
+  pick({box, lamp});
+  CHECK(has("light.unit"));
+  CHECK(has("material.assign"));
+  CHECK(has("align.nodes"));
+  CHECK(!has("align.distribute"));
+  CHECK(!has("mesh.merge"));
+  pick({box, other, third});
+  CHECK(has("mesh.merge"));
+  CHECK(has("align.distribute"));
+  // 그룹은 아래의 메시로 합칠 수 있고, 배열의 복제본에서도 배열 명령이 보인다
+  f.run("scene.group", "{}");
+  CHECK(has("scene.ungroup"));
+  CHECK(has("mesh.merge"));
+  f.run("mesh.merge", "{}");
+  CHECK(has("mesh.unmerge"));
+  CHECK(!has("scene.ungroup"));
+  f.run("array.make", "{}");
+  CHECK(has("array.apply"));
+  const auto& kids = f.ed.scene().get(f.ed.selection()[0])->children;
+  CHECK(!kids.empty());
+  pick({kids[0]});
+  CHECK(has("array.apply"));
+  CHECK(has("array.bake"));
+}
+
 TEST_CASE("상태 막대와 설정") {
   Fixture f;
   f.make(R"({"shape":"box"})");

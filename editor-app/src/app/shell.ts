@@ -132,14 +132,14 @@ export function toolbar(call: (name: string, args?: Record<string, unknown>) => 
   };
 }
 
-/** 작업 공간 탭(편집·도시·조명·애니메이션·성능). 탭마다 배치를 따로 남긴다. */
-export function workspaceTabs(list: {id: string; title: string}[], current: () => string, onPick: (id: string) => void): HTMLElement {
+/** 작업 공간 탭(편집·도시·조명·애니메이션·성능). 탭마다 배치를 따로 남긴다. 강조는 배치가 바뀐 뒤 mark()로 맞춘다 */
+export function workspaceTabs(list: {id: string; title: string}[], current: () => string, onPick: (id: string) => void): HTMLElement & {mark(): void} {
   const bar = h('div', {class: 'pr-seg pr-workspaces', role: 'tablist'});
   const mark = () => bar.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ws === current())));
   for (const w of list) {
     const b = h('button', {textContent: w.title, role: 'tab'});
     b.dataset.ws = w.id;
-    b.addEventListener('click', () => {onPick(w.id); mark();});
+    b.addEventListener('click', () => onPick(w.id));
     bar.append(b);
   }
   return Object.assign(bar, {mark});

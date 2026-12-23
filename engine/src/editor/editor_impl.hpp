@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "prism/editor/editor.hpp"
+#include "prism/editor/image_preview.hpp"
 #include "prism/editor/colliders.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/mesh.hpp"
@@ -77,6 +78,7 @@ struct Editor::Impl {
   void register_texlib_commands();     // editor_texlib_commands.cpp: prism.texlib — 온라인 재질 라이브러리 (Hugging Face)
   struct Texlib;
   std::shared_ptr<Texlib> texlib;
+  ImagePreviewer previews;  // asset.preview: 재질의 작은 그림
   void register_light_commands();      // editor_light_commands.cpp: 광원 목록·단위 바꾸기·비추기
   void register_terrain_commands();    // editor_terrain_commands.cpp: 지형 붓·길 깎기·높이 지도 (C3b)
   void register_paint_commands();      // editor_paint_commands.cpp: 칠해 놓기 (C3b 144)

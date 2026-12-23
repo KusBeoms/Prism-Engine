@@ -155,7 +155,7 @@ void Editor::Impl::register_mesh_commands() {
   };
 
   def("mesh.info", "메시 노드의 정점·삼각형·재질 슬롯·떨어진 덩어리 수, 합친 메시면 원래 조각 수",
-      R"J({"type":"object","title":"메시 정보","x-readonly":true,"x-group":"mesh","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"메시 정보","x-readonly":true,"x-group":"mesh","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,
           "properties":{"id":{"type":"integer","minimum":1,"title":"노드 id (없으면 고른 것)"}}})J",
       [this, &E](const Json& a) -> Out {
         const NodeId id = a.has("id") ? NodeId(a.num("id", 0)) : (E.selection().empty() ? 0 : E.selection()[0]);
@@ -180,7 +180,7 @@ void Editor::Impl::register_mesh_commands() {
       });
 
   def("mesh.separate", "메시를 떨어진 덩어리마다(loose) 또는 재질 슬롯마다(material) 따로 노드로 나눈다. 첫 조각은 원래 노드에 남는다",
-      R"J({"type":"object","title":"메시 나누기","x-group":"mesh","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"메시 나누기","x-group":"mesh","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "by":{"type":"string","enum":["loose","material"],"default":"loose","title":"무엇으로 (떨어진 덩어리·재질)"},
                         "weld":{"type":"number","minimum":0,"maximum":1,"default":0.00001,"title":"같은 점으로 볼 거리(m)"}}})J",
@@ -248,7 +248,7 @@ void Editor::Impl::register_mesh_commands() {
       });
 
   def("mesh.detach", "메시에서 고른 면(삼각형 번호)만 떼어 새 노드로 만든다. 나머지는 원래 노드에 남는다",
-      R"J({"type":"object","title":"면 떼어 내기","x-group":"mesh","x-context":["node"],"additionalProperties":false,"required":["faces"],
+      R"J({"type":"object","title":"면 떼어 내기","x-group":"mesh","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,"required":["faces"],
           "properties":{"id":{"type":"integer","minimum":1,"title":"노드 id (없으면 고른 것)"},
                         "faces":{"type":"array","items":{"type":"integer","minimum":0},"minItems":1,"title":"면(삼각형) 번호"},
                         "name":{"type":"string","maxLength":120,"title":"새 노드 이름"}}})J",
@@ -302,7 +302,7 @@ void Editor::Impl::register_mesh_commands() {
       });
 
   def("mesh.merge", "고른 메시 노드(아래 포함)를 메시 하나로 합친다. 재질은 슬롯으로 남고, 원래 조각 정보를 남겨 mesh.unmerge로 되돌린다",
-      R"J({"type":"object","title":"메시 합치기","x-group":"mesh","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"메시 합치기","x-group":"mesh","x-context":["node"],"x-when":{"has":["mesh"],"in":"down","min":2},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "name":{"type":"string","minLength":1,"maxLength":120,"title":"합친 노드 이름"}}})J",
       [this, &E](const Json& a) -> Out {
@@ -340,7 +340,7 @@ void Editor::Impl::register_mesh_commands() {
       });
 
   def("mesh.unmerge", "합친 메시를 합치기 전의 노드들로 되돌린다 (합친 뒤 옮긴 만큼 같이 옮긴다)",
-      R"J({"type":"object","title":"합친 것 풀기","x-group":"mesh","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"합친 것 풀기","x-group":"mesh","x-context":["node"],"x-when":{"merged":true},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [this, &E](const Json& a) -> Out {
         Scene& sc = E.scene();
@@ -461,7 +461,7 @@ void Editor::Impl::register_mesh_commands() {
       });
 
   def("mesh.lod.generate", "메시를 줄인 LOD 단계를 만들고 바꿀 거리를 정한다 (노드 lod 성분). 단계마다 남는 삼각형 수를 돌려준다",
-      R"J({"type":"object","title":"LOD 단계 만들기","x-group":"mesh","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"LOD 단계 만들기","x-group":"mesh","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "levels":{"type":"array","minItems":1,"maxItems":4,"title":"단계",
                           "default":[{"ratio":0.5,"distance":30},{"ratio":0.25,"distance":80}],
@@ -523,7 +523,7 @@ void Editor::Impl::register_mesh_commands() {
       });
 
   def("mesh.flip", "메시의 면 방향(법선)을 뒤집는다",
-      R"J({"type":"object","title":"법선 뒤집기","x-group":"mesh","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"법선 뒤집기","x-group":"mesh","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [this, &E, mesh_nodes](const Json& a) -> Out {
         std::string error;

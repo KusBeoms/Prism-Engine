@@ -167,7 +167,8 @@ async function boot() {
     status.el,
   );
   const dock = await createDock(dockRoot, reg.panels, reg.workspaces, editor, platform);
-  (workspaces as HTMLElement & {mark(): void}).mark();
+  workspaces.mark();
+  dock.onWorkspace(workspaces.mark);
   platform.onMenu((a) => void run(a));
   if (syncMenu) for (const t of ['engine', 'selection', 'nodes', 'history'] as const) topics.on(t, syncMenu);
   window.addEventListener('keydown', (e) => {

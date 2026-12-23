@@ -13,7 +13,8 @@ const stamp = (o: Partial<ChangeStamp> = {}): ChangeStamp => ({revision: 1, acti
 
 describe('변경 토픽', () => {
   it('첫 묶음은 모두, 다음부터는 바뀐 것만 알린다', () => {
-    expect(changedTopics(null, stamp())).toEqual(['nodes', 'selection', 'history', 'log', 'document']);
+    expect(changedTopics(null, stamp())).toEqual(['nodes', 'selection', 'history', 'log', 'document', 'assets']);
+    expect(changedTopics(stamp({assets: 1}), stamp({assets: 2}))).toEqual(['assets']);
     expect(changedTopics(stamp(), stamp({selection: [3]}))).toEqual(['selection']);
     expect(changedTopics(stamp(), stamp({revision: 2, history: {position: 1, size: 1}, dirty: true})))
       .toEqual(['nodes', 'history', 'document']);

@@ -14,6 +14,8 @@
 //   x-history       false면 기록에 남기지 않는다 (선택, 창 상태 같은 것)
 //   x-merge         true면 같은 칸을 이어서 바꾼 것을 기록 한 줄로 묶는다 (막대를 여러 번 움직인 설정. x-undo와 같이 쓴다)
 //   x-context       ["node"] 노드에 대고, ["scene"] 빈 곳에 대고 오른쪽 클릭하면 보인다
+//   x-when          노드 메뉴에 보일 조건: {"has": [컴포넌트들 중 하나], "in": "self"(고른 노드, 기본)·"up"(그 노드나 부모들)·
+//                   "down"(그 노드와 아래), "min": 맞는 노드 수(기본 1), "children": true(자식이 있는 노드), "merged": true(합친 메시)}
 //   x-irreversible  "이유" — 돌리기 전에 알리고 confirm: true를 받는다
 //   x-human-only    true면 MCP에서 부를 수 없다 (MCP 설정, 승인 같은 것)
 //   x-group         팔레트·도움말의 묶음 이름
@@ -152,6 +154,9 @@ public:
 
   // --- 기록 ---
   const std::vector<HistoryEntry>& history() const { return history_; }
+  // 되돌리기 기록에 남지 않는 에셋 바꾸기(재질 만들기, 새 폴더, 재질 내려받기)의 수. 에셋 창이 다시 읽을 때를 안다
+  uint64_t asset_changes() const { return asset_changes_; }
+  void touch_assets() { ++asset_changes_; }
   size_t history_pos() const { return pos_; }  // 이 앞까지가 적용된 기록
   bool undo();
   bool redo();
@@ -483,6 +488,7 @@ private:
 
   std::vector<HistoryEntry> history_;
   size_t pos_ = 0;
+  uint64_t asset_changes_ = 0;
   uint64_t seq_ = 0;
   uint64_t saved_seq_ = 0;
 

@@ -118,7 +118,7 @@ void Editor::Impl::register_water_commands() {
       "노드(ids, 없으면 고른 것)의 물을 미리 설정 값으로 바꾼다. 물이 없으면 붙인다. "
       "ocean 맑은 바다(끝없는 수면), lake 녹색 호수, river 흙탕 강(흐름 1.5 m/s), waterfall 폭포(흰 물살, 흐름 6 m/s). "
       "켜짐 여부는 그대로 둔다",
-      R"J({"type":"object","title":"물 미리 설정","x-group":"water","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"물 미리 설정","x-group":"water","x-context":["node"],"x-when":{"has":["water"]},"additionalProperties":false,
           "required":["name"],"properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
           "name":{"type":"string","enum":["ocean","lake","river","waterfall"],"title":"미리 설정"}},
           "x-result":{"type":"object","properties":{"ids":{"type":"array","items":{"type":"integer"}}}}})J",

@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 313개.
+// 엔진 API 2, 명령 314개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -700,6 +700,38 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: true;
     readonly: false;
+  };
+  /**
+   * 에셋 미리보기
+   *
+   * 재질의 바탕색 그림을 줄인 미리보기(PNG 데이터 주소). 처음 부르면 뒤에서 만들기 시작하고 pending에 넣는다: 조금 뒤 같은 id로 다시 부른다. 그림이 없거나 읽지 못하는 재질은 none에 넣는다 (바탕색은 asset.list의 color)
+   *
+   * MCP 도구 `asset_preview` · 묶음 asset · 읽기만
+   */
+  "asset.preview": {
+    args: {
+      /** 재질 id들 */
+      ids: string[];
+      /** 한 변 (화소) — 16~256, 기본 128 */
+      size?: number;
+    };
+    result: {
+      /** 그림이 없거나 못 읽음 */
+      none?: string[];
+      /** 만드는 중 */
+      pending?: string[];
+      /** 만든 그림 */
+      ready?: {
+        /** 에셋 id */
+        id?: string;
+        /** PNG 데이터 주소 */
+        url?: string;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
   };
   /**
    * 에셋 이름 바꾸기
@@ -2074,7 +2106,7 @@ export interface PrismCommands {
   /**
    * 오른쪽 클릭 메뉴
    *
-   * 오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령
+   * 오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다
    *
    * MCP 도구 `context_commands` · 묶음 ui · 읽기만
    */

@@ -69,7 +69,7 @@ void Editor::Impl::register_light_commands() {
       });
 
   def("light.unit", "광원 세기 단위를 바꾼다: lm(루멘), cd(칸델라), lux(럭스). keep이 참이면(기본) 밝기는 그대로 두고 숫자만 바꾼다",
-      R"J({"type":"object","title":"광원 단위 바꾸기","x-context":["node"],"x-group":"light","additionalProperties":false,"required":["unit"],
+      R"J({"type":"object","title":"광원 단위 바꾸기","x-context":["node"],"x-when":{"has":["light"]},"x-group":"light","additionalProperties":false,"required":["unit"],
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "unit":{"type":"string","enum":["lm","cd","lux"],"title":"단위"},
                         "keep":{"type":"boolean","default":true,"title":"밝기 그대로"}}})J",
@@ -103,7 +103,7 @@ void Editor::Impl::register_light_commands() {
       });
 
   def("light.aim", "광원이 target(월드 점) 쪽이나 direction 쪽을 비추게 돌린다 (노드의 -Y를 그쪽으로)",
-      R"J({"type":"object","title":"광원 비추기","x-context":["node"],"x-group":"light","additionalProperties":false,
+      R"J({"type":"object","title":"광원 비추기","x-context":["node"],"x-when":{"has":["light"]},"x-group":"light","additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "target":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"비출 점","x-unit":"length"},
                         "direction":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"비출 쪽"}}})J",

@@ -52,6 +52,9 @@ bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::st
 // zlib으로 줄인다 (FBX·PNG 쓰기). level 0이면 줄이지 않는 블록만.
 std::vector<uint8_t> deflate_zlib(std::span<const uint8_t> in, int level = 6);
 
+// RGBA8을 PNG 파일 내용으로 (작은 미리보기를 글·파일로 넘길 때)
+std::vector<uint8_t> encode_png(std::span<const uint8_t> rgba, uint32_t width, uint32_t height);
+
 // HDR → 8비트 (보기용: 노출 1, 감마 2.2 sRGB)
 void to_rgba8(Image& img);
 // 8비트 → float (sRGB면 선형으로)

@@ -122,6 +122,7 @@ add_library(prism_editor STATIC
   src/editor/editor_material_commands.cpp
   src/editor/editor_texlib_commands.cpp
   src/editor/texlib.cpp
+  src/editor/image_preview.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_sample_json.hpp
   src/editor/shader_live.cpp
   src/editor/editor.cpp

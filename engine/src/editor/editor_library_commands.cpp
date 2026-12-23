@@ -343,6 +343,45 @@ void Editor::Impl::register_library_commands() {
         return ok(std::move(r));
       });
 
+  def("asset.preview",
+      "재질의 바탕색 그림을 줄인 미리보기(PNG 데이터 주소). 처음 부르면 뒤에서 만들기 시작하고 pending에 넣는다: 조금 뒤 같은 id로 다시 부른다. "
+      "그림이 없거나 읽지 못하는 재질은 none에 넣는다 (바탕색은 asset.list의 color)",
+      R"J({"type":"object","title":"에셋 미리보기","x-readonly":true,"x-group":"asset","additionalProperties":false,"required":["ids"],
+          "properties":{"ids":{"type":"array","maxItems":64,"items":{"type":"string","minLength":1,"maxLength":64},"title":"재질 id들"},
+                        "size":{"type":"integer","minimum":16,"maximum":256,"default":128,"title":"한 변 (화소)"}}})J",
+      [this](const Json& a) -> Out {
+        previews.begin();
+        Json ready = Json::array(), pending = Json::array(), none = Json::array();
+        for (const Json& j : a["ids"].arr()) {
+          const Material* m = material_store().resolve(j.as_str());
+          ImagePreviewer::Want want;
+          if (m) want.path = material_store().resolve_map(*m, m->base_map);
+          if (want.path.empty()) {
+            none.push(j);
+            continue;
+          }
+          want.tint = m->base_color;
+          want.alpha = m->alpha_cutoff > 0;
+          want.size = uint32_t(a.num("size", 128));
+          std::string url;
+          switch (previews.get(want, &url)) {
+            case ImagePreviewer::State::Pending: pending.push(j); break;
+            case ImagePreviewer::State::Failed: none.push(j); break;
+            case ImagePreviewer::State::Ready: {
+              Json e = Json::object();
+              e.set("id", m->id);
+              e.set("url", url);
+              ready.push(std::move(e));
+            }
+          }
+        }
+        Json r = Json::object();
+        r.set("ready", std::move(ready));
+        r.set("pending", std::move(pending));
+        r.set("none", std::move(none));
+        return ok(std::move(r));
+      });
+
   def("asset.folder.create", "에셋 폴더(작업 폴더의 assets 아래)에 새 폴더를 만든다",
       R"J({"type":"object","title":"새 에셋 폴더","x-history":false,"x-group":"asset","additionalProperties":false,"required":["path"],
           "properties":{"path":{"type":"string","minLength":1,"maxLength":400,"title":"폴더 (예: 가구/의자)"}}})J",
@@ -598,7 +637,7 @@ void Editor::Impl::register_library_commands() {
 
   def("prefab.apply",
       "복사본에서 바꾼 것을 원본(프리팹)에 반영한다. 모든 씬의 다른 복사본이 따라오고, 그쪽에서 덮어쓴 칸은 그대로 남는다",
-      R"J({"type":"object","title":"원본에 반영","x-context":["node"],"x-group":"asset","additionalProperties":false,
+      R"J({"type":"object","title":"원본에 반영","x-context":["node"],"x-when":{"has":["prefab"],"in":"up"},"x-group":"asset","additionalProperties":false,
           "properties":{"id":{"type":"integer","minimum":1,"title":"복사본(또는 그 안의) 노드 id"}}})J",
       [this, &E](const Json& a) -> Out {
         Scene& sc = E.scene();
@@ -642,7 +681,7 @@ void Editor::Impl::register_library_commands() {
 
   def("prefab.revert",
       "덮어쓴 칸을 원본 값으로 되돌린다. component·key를 주면 그 칸만, 없으면 그 노드 전부(복사본 맨 위면 아래까지 원본대로)",
-      R"J({"type":"object","title":"원본 값으로","x-context":["node"],"x-group":"asset","additionalProperties":false,
+      R"J({"type":"object","title":"원본 값으로","x-context":["node"],"x-when":{"has":["prefab"],"in":"up"},"x-group":"asset","additionalProperties":false,
           "properties":{"id":{"type":"integer","minimum":1,"title":"노드 id"},
                         "component":{"type":"string","minLength":1,"title":"컴포넌트"},
                         "key":{"type":"string","minLength":1,"title":"칸"}}})J",
@@ -686,7 +725,7 @@ void Editor::Impl::register_library_commands() {
       });
 
   def("prefab.unpack", "프리팹 복사본을 보통 노드로 푼다 (원본과의 연결을 끊는다)",
-      R"J({"type":"object","title":"프리팹 풀기","x-context":["node"],"x-group":"asset","additionalProperties":false,
+      R"J({"type":"object","title":"프리팹 풀기","x-context":["node"],"x-when":{"has":["prefab"],"in":"up"},"x-group":"asset","additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [this, &E](const Json& a) -> Out {
         Scene& sc = E.scene();
