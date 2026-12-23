@@ -5,7 +5,7 @@ import {call, launch, newUserData, shot} from './helpers.js';
 test('코드 편집기가 엔진 명령을 자동완성한다', async () => {
   const {app, page} = await launch(newUserData());
   const problems: string[] = [];
-  page.on('pageerror', (e) => {if (!/알 수 없는 명령|인자 오류/.test(e.message)) problems.push(e.message);});  // 미리보기가 돌린 틀린 코드의 오류는 맞는 것
+  page.on('pageerror', (e) => {if (!/알 수 없는 명령|인자 오류|\bsha\b/.test(e.message)) problems.push(e.message);});  // 미리보기가 돌린 틀린 코드·치다 만 코드({sha)의 오류는 맞는 것
   page.on('console', (m) => {if (/Content Security Policy|Could not create web worker/i.test(m.text())) problems.push(m.text());});
   await page.locator('.pr-workspaces button', {hasText: '2D 화면'}).click();
   const bench = page.locator('.pr-ui-bench');

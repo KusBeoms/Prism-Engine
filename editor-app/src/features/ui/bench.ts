@@ -91,13 +91,29 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
     stageInner.style.top = `${Math.round((r.height - hgt * k) / 2)}px`;
   };
   // 배경: 지금 3D 뷰 카메라로 본 게임 화면 (3D 뷰 창이 가려져 있어도 화면 밖에서 그린다)
+  // 못 받으면(3D 뷰가 아직 준비되지 않았거나 그리기가 느릴 때) 작업대가 떠 있는 동안 다시 받는다
+  let grabbing = false;
+  let again = false;  // 받는 동안 크기나 엔진이 바뀌었다
+  let disposed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   const grabBackdrop = async () => {
     const e = engine();
-    if (!e) return;
+    if (!e || disposed) return;
+    if (grabbing) {
+      again = true;
+      return;
+    }
+    grabbing = true;
+    clearTimeout(retry);
     // 배경은 반 크기로 뜬다 (늘려 보여도 충분하고, 소프트웨어 그리기에서도 빠르다)
     const k = Math.min(1, 640 / size[1]);
-    const img = await grabGame(e, Math.round(size[1] * k), Math.round(size[2] * k), 30000);
+    const img = await grabGame(e, Math.round(size[1] * k), Math.round(size[2] * k), 90000).finally(() => {grabbing = false;});
+    if (disposed) return;
     if (img) backdrop.src = img.src;
+    if (again) {
+      again = false;
+      void grabBackdrop();
+    } else if (!img) retry = setTimeout(() => void grabBackdrop(), 2000);
   };
   const reload = () => {
     const s = cur();
@@ -350,6 +366,8 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
   return {
     element: root,
     dispose() {
+      disposed = true;
+      clearTimeout(retry);
       flush();
       off();
       offEngine();
