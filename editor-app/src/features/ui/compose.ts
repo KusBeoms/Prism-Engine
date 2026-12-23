@@ -50,9 +50,10 @@ export function scriptFor(files: ScreenFiles, path: string): string | null {
  * - <script src=Y> → <script data-file=Y>(Y를 바꾼 JS) — .js 짝 .ts가 있으면 그것을 바꿔 쓴다
  * - img·source의 src가 화면의 .svg면 data: 주소로
  * - runtime(미리보기 다리)을 <head> 맨 앞에 넣는다
+ * - scripts가 거짓이면 화면의 스크립트를 하나도 돌리지 않는다(연 파일에 든 것을 사람이 켜기 전): 미리보기 다리만 nonce로 허락한다
  * 못 찾은 파일은 그대로 두고 problems에 적는다.
  */
-export function composeDocument(files: ScreenFiles, entry: string, runtime: string): {html: string; problems: string[]} {
+export function composeDocument(files: ScreenFiles, entry: string, runtime: string, scripts = true): {html: string; problems: string[]} {
   const problems: string[] = [];
   let html = files[entry];
   if (html === undefined) return {html: `<!doctype html><p>진입 파일이 없음: ${entry}</p>`, problems: [`진입 파일이 없음: ${entry}`]};
@@ -90,6 +91,12 @@ export function composeDocument(files: ScreenFiles, entry: string, runtime: stri
     if (!path || !path.endsWith('.svg') || !(path in files)) return all;
     return `${pre}"data:image/svg+xml;charset=utf-8,${encodeURIComponent(files[path])}"`;
   });
+  if (!scripts) {
+    const nonce = crypto.randomUUID();
+    // 문서 맨 앞에 두어, 화면 글이 무엇이든 그보다 먼저 정책이 선다
+    html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'"><script nonce="${nonce}" data-prism-runtime>${escapeScript(runtime)}</script>${html.replace(/<!doctype[^>]*>/i, '')}`;
+    return {html, problems};
+  }
   const boot = `<script data-prism-runtime>${escapeScript(runtime)}</script>`;
   if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, (h) => `${h}${boot}`);
   else if (/<html[^>]*>/i.test(html)) html = html.replace(/<html[^>]*>/i, (h) => `${h}<head>${boot}</head>`);

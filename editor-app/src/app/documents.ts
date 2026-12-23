@@ -4,8 +4,8 @@
 
 /** 경로를 받는 file.* 명령. 이 앱에서는 경로가 엔진 FS 안이라 AI가 준 디스크 경로는 뜻이 없다. */
 const PATH_COMMANDS = new Set(['file.open', 'file.save', 'file.save.as', 'file.import', 'file.export']);
-import {baseName, collectSaved, fingerprint, openFileSet, save, saveAs, type Engine, type OpenDoc} from './engine.js';
-import type {Platform} from './platform.js';
+import {baseName, collectSaved, isProject, openFileSet, save, saveAs, savedStamp, type Engine, type OpenDoc, type SavedFile} from './engine.js';
+import type {FileSet, Platform} from './platform.js';
 
 export class Documents {
   /** 씬 이름 → 연 파일 */
@@ -20,7 +20,22 @@ export class Documents {
     return (this.engine.call<{nodes?: unknown; scene: string}>('scene.tree', {depth: 1})).scene;
   }
 
-  current(): OpenDoc | undefined {return this.docs.get(this.active());}
+  /** 지금 씬의 파일. 아직 파일이 없는 새 씬이고 연 프로젝트가 하나면 그 프로젝트(엔진의 file.save와 같은 규칙) */
+  current(): OpenDoc | undefined {
+    const own = this.docs.get(this.active());
+    if (own) return own;
+    const open = new Set([...this.docs.values()].filter((d) => isProject(d.name)));
+    return open.size === 1 ? [...open][0] : undefined;
+  }
+
+  /** 엔진이 아는 씬→파일을 받아 적는다: 프로젝트 하나에 씬이 여럿이다 */
+  private link(doc: OpenDoc): void {
+    const r = this.engine.tryCall('file.status');
+    const scenes = r.ok ? (r.result as {scenes?: {name: string; path: string}[]}).scenes ?? [] : [];
+    const names = scenes.filter((s) => s.path === doc.enginePath).map((s) => s.name);
+    for (const [name, d] of this.docs) if (scenes.length && !scenes.some((s) => s.name === name && s.path === d.enginePath)) this.docs.delete(name);
+    for (const name of names.length ? names : [this.active()]) this.docs.set(name, doc);
+  }
 
   /** 새 빈 씬: 이름은 "새 씬", 이미 있으면 "새 씬 2", "새 씬 3"… */
   newScene(): string {
@@ -34,11 +49,22 @@ export class Documents {
 
   async open(): Promise<boolean> {
     const set = await this.platform.pickOpen();
-    if (!set) return false;
+    return set ? this.openSet(set) : false;
+  }
+
+  /** 고른(또는 운영체제에서 두 번 누른) 파일을 연다. 이미 연 파일이면 그 씬으로 간다 */
+  openSet(set: FileSet): boolean {
+    for (const [name, d] of this.docs)
+      if (d.target === set.path && this.platform.kind === 'electron' && this.engine.tryCall('scene.open', {name}).ok) return true;
     const doc = openFileSet(this.engine, set);
-    this.docs.set(this.active(), doc);
-    this.written.set(doc.enginePath, fingerprint(collectSaved(this.engine, doc.enginePath)));
+    this.link(doc);
+    this.written.set(doc.enginePath, savedStamp(this.engine, doc.enginePath));
     return true;
+  }
+
+  /** 운영체제가 넘긴 파일들을 차례로 연다 */
+  async openPending(): Promise<void> {
+    for (let set; (set = await this.platform.opened?.take());) this.openSet(set);
   }
 
   /** 모델 가져오기: 고른 파일들을 엔진 FS에 내려 file.import로 가져온다 (MCP에는 없는 길이라 사람만 쓴다) */
@@ -73,26 +99,29 @@ export class Documents {
     const doc = this.current();
     if (!doc) return this.saveAs();
     const files = save(this.engine, doc);
+    this.link(doc);
     await this.write(doc, files);
     this.notify('info', `저장함: ${doc.target}`);
     return true;
   }
 
-  async saveAs(): Promise<boolean> {
-    const suggested = this.current()?.name ?? `${this.active() || 'scene'}.pscene`;
+  /** 다른 이름으로 저장. 기본은 모두 담는 프로젝트(.prism), sceneOnly면 지금 씬만(.pscene) */
+  async saveAs(sceneOnly = false): Promise<boolean> {
+    const base = sceneOnly ? this.active() : this.current()?.name.replace(/\.(prism|pscene)$/i, '') ?? this.active();
+    const suggested = `${(base || 'scene').replace(/[\\/:*?"<>|]/g, '_')}${sceneOnly ? '.pscene' : '.prism'}`;
     const target = await this.platform.pickSave(suggested);
     if (!target) return false;
     const {doc, files} = saveAs(this.engine, target);
-    this.docs.set(this.active(), doc);
+    this.link(doc);
     await this.write(doc, files);
     this.notify('info', `저장함: ${target}`);
     return true;
   }
 
   /** 운영체제 파일에 쓴다. 지문을 먼저 남겨, 쓰는 동안 syncSaved가 같은 것을 또 쓰지 않게 한다. */
-  private async write(doc: OpenDoc, files: {rel: string; bytes: Uint8Array}[]): Promise<void> {
+  private async write(doc: OpenDoc, files: SavedFile[]): Promise<void> {
     const before = this.written.get(doc.enginePath);
-    this.written.set(doc.enginePath, fingerprint(files));
+    this.written.set(doc.enginePath, savedStamp(this.engine, doc.enginePath));
     try {
       await this.platform.writeFiles(doc.target, files);
     } catch (e) {
@@ -104,13 +133,12 @@ export class Documents {
 
   /** 엔진이 거울에 새로 저장한 연 파일을 운영체제 파일에 쓴다. 쓴 것이 없거나 다 썼으면 null, 못 쓰면 그 까닭. */
   async syncSaved(): Promise<string | null> {
-    for (const doc of this.docs.values()) {
+    for (const doc of new Set(this.docs.values())) {
       if (!this.engine.fs.exists(doc.enginePath)) continue;
-      const files = collectSaved(this.engine, doc.enginePath);
-      const fp = fingerprint(files);
-      if (this.written.get(doc.enginePath) === fp) continue;
+      if (this.written.get(doc.enginePath) === savedStamp(this.engine, doc.enginePath)) continue;
       try {
-        await this.write(doc, files);
+        this.link(doc);
+        await this.write(doc, collectSaved(this.engine, doc.enginePath));
       } catch (e) {
         const why = `엔진에는 저장했지만 ${doc.target}에 쓰지 못함: ${(e as Error).message}`;
         this.notify('error', why);

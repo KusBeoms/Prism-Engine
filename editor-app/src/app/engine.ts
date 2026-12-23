@@ -17,6 +17,8 @@ export interface EngineFs {
   readdir(path: string): string[];
   isDir(path: string): boolean;
   exists(path: string): boolean;
+  /** 크기와 바뀐 시각을 이은 글. 큰 파일이 새로 쓰였는지 읽지 않고 본다 */
+  stamp(path: string): string;
 }
 
 export interface Engine {
@@ -33,19 +35,32 @@ export interface Engine {
   fsRoot: string;
   /** 'wasm' 또는 'native' */
   kind: 'wasm' | 'native';
+  /** 연 파일에 든 2D 화면 스크립트를 막아 두었는가. 사람이 2D 화면 창에서 켜기 전에는 돌리지 않는다 */
+  scriptsBlocked: boolean;
 }
+
+const BRINGS_SCREENS = new Set(['file.open', 'file.recover', 'ui.root.set']);
 
 /** 명령 API와 파일, 변경 묶음으로 Engine을 만든다(테스트는 가짜를 넣는다). */
 export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => string, fsRoot = '', kind: 'wasm' | 'native' = 'wasm'): Engine {
-  return {
+  const run = (name: string, args: unknown, origin: string): NativeCallResult => {
+    const r = api.call(name, args ?? {}, origin);
+    // 파일에서 2D 화면이 들어왔으면(사람이 열든, AI가 열든, 복구든) 그 스크립트를 막는다
+    if (r.ok && BRINGS_SCREENS.has(name) && (args as {load?: boolean} | undefined)?.load !== false) {
+      const ui = api.call('ui.get', {}, 'editor');
+      engine.scriptsBlocked = ui.ok && !!(ui.result as {screens?: unknown[]} | null)?.screens?.length;
+    }
+    return r;
+  };
+  const engine: Engine = {
     list: () => api.list(),
     call<T>(name: string, args?: unknown): T {
-      const r = api.call(name, args ?? {}, 'editor');
+      const r = run(name, args, 'editor');
       if (!r.ok) throw new CommandError(name, r.error);
       return r.result as T;
     },
-    tryCall: (name, args) => api.call(name, args ?? {}, 'editor'),
-    callAs: (name, args, origin) => api.call(name, args ?? {}, origin),
+    tryCall: (name, args) => run(name, args, 'editor'),
+    callAs: (name, args, origin) => run(name, args, origin),
     poll() {
       const s = changes();
       return s ? (JSON.parse(s) as ChangeStamp) : null;
@@ -53,7 +68,9 @@ export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => s
     fs,
     fsRoot,
     kind,
+    scriptsBlocked: false,
   };
+  return engine;
 }
 
 interface ViewerModule extends PrismWasmModule {
@@ -63,7 +80,7 @@ interface ViewerModule extends PrismWasmModule {
     writeFile(p: string, d: Uint8Array): void;
     readFile(p: string): Uint8Array;
     readdir(p: string): string[];
-    stat(p: string): {mode: number};
+    stat(p: string): {mode: number; size: number; mtime: Date | number};
     isDir(mode: number): boolean;
     analyzePath(p: string): {exists: boolean};
   };
@@ -96,6 +113,7 @@ export async function loadWasmEngine(base: string, canvas: HTMLCanvasElement, lo
     readdir: (p) => m.FS.readdir(p).filter((n) => n !== '.' && n !== '..'),
     isDir: (p) => m.FS.isDir(m.FS.stat(p).mode),
     exists: (p) => m.FS.analyzePath(p).exists,
+    stamp: (p) => {const s = m.FS.stat(p); return `${s.size}:${Number(s.mtime)}`;},
   };
   return makeEngine(wasmCommandApi(m), fs, () => {
     const p = m._prism_changes();
@@ -105,28 +123,37 @@ export async function loadWasmEngine(base: string, canvas: HTMLCanvasElement, lo
 
 // ------------------------------------------------------------------ 파일 열기·저장
 
-/** 연 씬 파일 하나: 운영체제 쪽 경로와 엔진 FS 안 거울 경로 */
+/** 연 파일 하나(프로젝트 .prism 또는 씬 .pscene): 운영체제 쪽 경로와 엔진 FS 안 거울 경로 */
 export interface OpenDoc {
   target: string;   // 운영체제 경로(브라우저는 파일 이름)
-  name: string;     // 씬 파일 이름
+  name: string;     // 파일 이름
   enginePath: string;
 }
+
+/** 저장해서 운영체제 파일로 보낼 것. from이 있으면 네이티브 엔진이 쓴 파일이라 main이 바로 옮긴다(페이지로 읽지 않는다) */
+export interface SavedFile {rel: string; bytes?: Uint8Array; from?: string}
+
+export const isProject = (name: string) => /\.prism$/i.test(name);
 
 let mirrorSeq = 0;
 const mirrorDir = (engine: Engine) => `${engine.fsRoot}/work/${++mirrorSeq}`;
 
 /** 고른 파일들을 엔진 FS에 내려 놓고 file.open으로 연다. */
 export function openFileSet(engine: Engine, set: FileSet): OpenDoc {
-  const dir = mirrorDir(engine);
-  for (const f of set.files) {
-    if (f.rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${f.rel}`);
-    const path = `${dir}/${f.rel}`;
-    engine.fs.mkdirTree(path.slice(0, path.lastIndexOf('/')));
-    engine.fs.writeFile(path, f.bytes);
+  let enginePath = set.placed;
+  if (!enginePath) {
+    const dir = mirrorDir(engine);
+    for (const f of set.files) {
+      if (f.rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${f.rel}`);
+      const path = `${dir}/${f.rel}`;
+      engine.fs.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+      engine.fs.writeFile(path, f.bytes);
+    }
+    enginePath = `${dir}/${set.name}`;
   }
-  const enginePath = `${dir}/${set.name}`;
   engine.call('file.open', {path: enginePath});
-  engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: true});
+  // 프로젝트는 엔진이 2D 화면까지 연다. .pscene은 옆 폴더의 화면을 여기서 잇는다
+  if (!isProject(set.name)) engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: true});
   return {target: set.path, name: set.name, enginePath};
 }
 
@@ -135,11 +162,12 @@ export function uiRoot(enginePath: string): string {
   return `${enginePath.replace(/\.pscene$/, '')}.assets/ui`;
 }
 
-/** 씬 파일과 그 옆 <이름>.assets/ 폴더의 파일을 엔진 FS에서 모은다(씬 파일 폴더 기준 경로). */
-export function collectSaved(engine: Engine, enginePath: string): {rel: string; bytes: Uint8Array}[] {
+/** 저장한 파일을 엔진 FS에서 모은다(그 파일이 있는 폴더 기준 경로). 프로젝트는 파일 하나, 씬은 옆 <이름>.assets/ 폴더까지. */
+export function collectSaved(engine: Engine, enginePath: string): SavedFile[] {
   const dir = enginePath.slice(0, enginePath.lastIndexOf('/'));
   const name = enginePath.slice(dir.length + 1);
-  const out = [{rel: name, bytes: engine.fs.readFile(enginePath)}];
+  if (isProject(name)) return [engine.kind === 'native' ? {rel: name, from: enginePath} : {rel: name, bytes: engine.fs.readFile(enginePath)}];
+  const out: SavedFile[] = [{rel: name, bytes: engine.fs.readFile(enginePath)}];
   const assets = `${name.replace(/\.pscene$/, '')}.assets`;
   const walk = (rel: string) => {
     const abs = `${dir}/${rel}`;
@@ -154,15 +182,20 @@ export function collectSaved(engine: Engine, enginePath: string): {rel: string; 
   return out;
 }
 
-/** 모은 파일들의 지문(FNV-1a 32비트). 엔진이 새로 썼는지 비교하는 데만 쓴다. */
-export function fingerprint(files: {rel: string; bytes: Uint8Array}[]): number {
+/** 엔진이 새로 썼는지 비교하는 지문(FNV-1a 32비트). 프로젝트는 1GB도 되므로 읽지 않고 크기와 시각만 본다. */
+export function savedStamp(engine: Engine, enginePath: string): number {
+  if (isProject(enginePath)) return fingerprint([{rel: engine.fs.stamp(enginePath)}]);
+  return fingerprint(collectSaved(engine, enginePath));
+}
+
+export function fingerprint(files: SavedFile[]): number {
   let h = 0x811c9dc5;
   const mix = (b: number) => {h ^= b; h = Math.imul(h, 0x01000193) >>> 0;};
   for (const f of files) {
     for (let i = 0; i < f.rel.length; ++i) mix(f.rel.charCodeAt(i) & 0xff);
     mix(0);
-    for (const b of f.bytes) mix(b);
-    mix(f.bytes.length & 0xff);
+    for (const b of f.bytes ?? []) mix(b);
+    mix((f.bytes?.length ?? 0) & 0xff);
   }
   return h;
 }
@@ -173,20 +206,20 @@ export function baseName(path: string): string {
 }
 
 /** 다른 이름으로 저장: 엔진에 새 거울 경로로 저장시키고 모은 파일을 돌려준다. */
-export function saveAs(engine: Engine, target: string): {doc: OpenDoc; files: {rel: string; bytes: Uint8Array}[]} {
+export function saveAs(engine: Engine, target: string): {doc: OpenDoc; files: SavedFile[]} {
   let name = baseName(target);
-  if (!name.endsWith('.pscene')) name += '.pscene';
+  if (!isProject(name) && !name.endsWith('.pscene')) name += '.prism';
   const dir = mirrorDir(engine);
   engine.fs.mkdirTree(dir);
   const enginePath = `${dir}/${name}`;
   engine.call('file.save.as', {path: enginePath});
-  // 2D 화면은 씬 옆 <씬>.assets/ui에 둔다: 지금 화면을 새 자리에 쓴다 (ui 플러그인이 없으면 넘어간다)
-  engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: false});
+  // .pscene의 2D 화면은 씬 옆 <씬>.assets/ui에 둔다: 지금 화면을 새 자리에 쓴다 (ui 플러그인이 없으면 넘어간다)
+  if (!isProject(name)) engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: false});
   return {doc: {target, name, enginePath}, files: collectSaved(engine, enginePath)};
 }
 
 /** 저장: 지난 경로로 엔진이 쓰고, 쓴 파일들을 돌려준다. */
-export function save(engine: Engine, doc: OpenDoc): {rel: string; bytes: Uint8Array}[] {
+export function save(engine: Engine, doc: OpenDoc): SavedFile[] {
   engine.call('file.save', {path: doc.enginePath});
   return collectSaved(engine, doc.enginePath);
 }

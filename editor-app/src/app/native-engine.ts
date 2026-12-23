@@ -53,6 +53,7 @@ export function loadNativeEngine(host: NativeHostApi, fsRoot: string, canvas: HT
     readdir: (p) => unwrap<string[]>(host.sync('fs.readdir', p)),
     isDir: (p) => unwrap<boolean>(host.sync('fs.isDir', p)),
     exists: (p) => unwrap<boolean>(host.sync('fs.exists', p)),
+    stamp: (p) => unwrap<string>(host.sync('fs.stamp', p)),
   };
   const engine = makeEngine(api, fs, () => {
     const v = unwrap<unknown>(host.sync('changes'));

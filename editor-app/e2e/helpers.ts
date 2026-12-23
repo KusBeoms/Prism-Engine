@@ -48,7 +48,8 @@ async function launchBrowser(userData: string): Promise<{ctx: BrowserContext; pa
   return {ctx, page};
 }
 
-export async function launch(userData: string): Promise<{app: Session; page: Page}> {
+/** files: 운영체제에서 두 번 눌러 켠 것처럼 실행 인자로 넘길 파일 (Electron만) */
+export async function launch(userData: string, files: string[] = []): Promise<{app: Session; page: Page}> {
   let session: Session;
   if (isBrowser) {
     const {ctx, page} = await launchBrowser(userData);
@@ -59,12 +60,12 @@ export async function launch(userData: string): Promise<{app: Session; page: Pag
       if (!to) return;
       // 씬 파일은 고른 경로로, 에셋은 그 옆 <이름>.assets/ 폴더로
       const name = d.suggestedFilename();
-      const out = name.endsWith('.pscene') ? to : path.join(path.dirname(to), `${path.basename(to, '.pscene')}.assets`, name);
+      const out = /\.(prism|pscene)$/.test(name) ? to : path.join(path.dirname(to), `${path.basename(to, '.pscene')}.assets`, name);
       mkdirSync(path.dirname(out), {recursive: true});
       await d.saveAs(out);
     });
   } else {
-    const args = [path.join(root, 'dist', 'main', 'main.cjs')];
+    const args = [path.join(root, 'dist', 'main', 'main.cjs'), ...files];
     if (process.getuid?.() === 0) args.unshift('--no-sandbox');
     const swiftshader = process.env.PRISM_WEBGPU_SWIFTSHADER ?? (process.platform === 'darwin' ? '0' : '1');
     const app = await electron.launch({

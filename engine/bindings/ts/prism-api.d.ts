@@ -2516,7 +2516,7 @@ export interface PrismCommands {
   /**
    * 열기
    *
-   * 씬 파일(.pscene)이나 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다
+   * 프로젝트(.prism, 안의 씬 모두)나 씬 파일(.pscene), 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다
    *
    * MCP 도구 `file_open` · 묶음 file
    */
@@ -2561,13 +2561,13 @@ export interface PrismCommands {
   /**
    * 저장
    *
-   * 지금 씬을 파일로 저장한다. path가 없으면 지난번 경로. .pworld나 폴더 경로면 셀마다 나눠 바뀐 셀만 쓴다
+   * 파일로 저장한다. path가 없으면 지난번 경로. .prism이면 열린 씬 모두와 쓰는 메시·재질·그림·소리·2D 화면을 파일 하나에 담는다(담지 못한 것은 missing). .pscene은 지금 씬만, .pworld나 폴더 경로면 셀마다 나눠 바뀐 셀만 쓴다
    *
    * MCP 도구 `file_save` · 묶음 file
    */
   "file.save": {
     args: {
-      /** 경로 (.pscene 한 파일, .pworld 셀 폴더) */
+      /** 경로 (.prism 프로젝트, .pscene 씬만, .pworld 셀 폴더) */
       path?: string;
       /** 씬 이름(없으면 지금 씬) */
       scene?: string;
@@ -2579,13 +2579,13 @@ export interface PrismCommands {
   /**
    * 다른 이름으로 저장
    *
-   * 지금 씬을 새 경로로 저장한다. 그다음부터 저장은 그 경로로 간다
+   * 새 경로로 저장한다(.prism 프로젝트, .pscene, .pworld). 그다음부터 저장은 그 경로로 간다
    *
    * MCP 도구 `file_save_as` · 묶음 file
    */
   "file.save.as": {
     args: {
-      /** 경로 (.pscene 한 파일, .pworld 셀 폴더) */
+      /** 경로 (.prism 프로젝트, .pscene 씬만, .pworld 셀 폴더) */
       path: string;
       /** 씬 이름(없으면 지금 씬) */
       scene?: string;

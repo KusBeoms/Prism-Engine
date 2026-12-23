@@ -71,6 +71,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated_editor/city_samp
 add_library(prism_image STATIC
   src/image/image.cpp
   src/image/zlib.cpp
+  src/image/zip.cpp
   src/image/png.cpp
   src/image/jpeg.cpp
   src/image/tga_hdr.cpp
@@ -134,9 +135,11 @@ add_library(prism_editor STATIC
   src/editor/editor_commands.cpp
   src/editor/editor_transform_commands.cpp
   src/editor/editor_file_commands.cpp
+  src/editor/project_file.cpp
   src/editor/editor_outliner_commands.cpp
   src/editor/state.cpp
   src/editor/mcp_server.cpp)
+set_source_files_properties(src/editor/project_file.cpp PROPERTIES COMPILE_DEFINITIONS "PRISM_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(prism_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
   PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated_editor)
 target_link_libraries(prism_editor PUBLIC prism_kernel prism_city prism_gfx prism_image PRIVATE prism_warnings)
