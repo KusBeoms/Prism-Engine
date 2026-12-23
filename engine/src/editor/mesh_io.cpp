@@ -907,8 +907,11 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
         im.alpha_cutoff = 0.5f;
         out->report.warnings.push_back(im.name + ": 반투명은 아직 못 그려 오려 내기(알파 0.5)로 바꿈");
       }
-      if (mj["extensions"]["KHR_materials_transmission"].is_obj())
-        out->report.warnings.push_back(im.name + ": 빛 투과(유리)는 아직 못 그려 불투명으로 그림");
+      const Json& ext = mj["extensions"];
+      if (ext["KHR_materials_transmission"].is_obj())
+        im.transmission = float(std::clamp(ext["KHR_materials_transmission"].num("transmissionFactor", 0), 0.0, 1.0));
+      if (ext["KHR_materials_ior"].is_obj()) im.ior = float(std::clamp(ext["KHR_materials_ior"].num("ior", 1.5), 1.0, 2.5));
+      if (ext["KHR_materials_volume"].is_obj()) im.thin = !(ext["KHR_materials_volume"].num("thicknessFactor", 0) > 0);
       MeshMaterial m;
       m.name = im.name;
       m.color = im.base_color;

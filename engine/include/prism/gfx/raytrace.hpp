@@ -37,6 +37,8 @@ struct RtTriangle {
   uint32_t tile = kRtNoTile;        // RtAtlas 칸
   float water = 0;                  // 0보다 크면 물 면: 보이는 깊이 (m). 재질 b에 물결 기울기·255
   uint32_t emission = 0;            // 스스로 내는 빛 (rt_pack_emission, 0 없음). 물 면은 쓰지 않는다
+  float transmission = 0;           // 0보다 크면 유리: 보통 광선(그림자·가림·GI)은 지나가고 경로 추적만 닿는다
+  float ior = 0;                    // 유리 굴절률 (0이면 얇은 판: 꺾이지 않는다)
   uint8_t alpha_cutoff = 0;         // 오려 내기 문턱·255 (0 끔). 칸 알파가 이보다 작은 곳은 광선이 지나간다 (GPU만)
 };
 

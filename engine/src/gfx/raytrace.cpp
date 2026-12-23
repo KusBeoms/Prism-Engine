@@ -15,6 +15,7 @@ using F3 = std::array<float, 3>;
 constexpr int kBins = 12;
 constexpr uint32_t kMaxLeaf = 4;
 constexpr uint32_t kRtWaterBit = 1u << 24;
+constexpr uint32_t kRtGlassBit = 1u << 25;
 
 struct Box {
   F3 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
@@ -262,7 +263,11 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[4] = e1[0];
     o[5] = e1[1];
     o[6] = e1[2];
-    o[7] = bits(t.material);
+    // 유리: 재질 b에 투과·255, a에 굴절률 (0 얇은 판, 1..255 → 1.0..2.5)
+    const bool glass = t.water <= 0 && t.transmission > 0;
+    const uint32_t ior = t.ior > 0 ? 1u + uint32_t(std::lround(std::clamp((t.ior - 1.0f) / 1.5f, 0.0f, 1.0f) * 254.0f)) : 0u;
+    o[7] = bits(glass ? (t.material & 0xffffu) | (uint32_t(std::lround(std::clamp(t.transmission, 0.0f, 1.0f) * 255.0f)) << 16) | (ior << 24)
+                      : t.material);
     o[8] = e2[0];
     o[9] = e2[1];
     o[10] = e2[2];
@@ -270,7 +275,8 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[12] = bits(pack_uv(t.uv[0]));
     o[13] = bits(pack_uv(t.uv[1]));
     o[14] = bits(pack_uv(t.uv[2]));
-    o[15] = bits(t.water > 0 ? kRtNoTile | kRtWaterBit : t.tile == kRtNoTile ? t.tile : t.tile | (uint32_t(t.alpha_cutoff) << 16));
+    o[15] = bits(t.water > 0 ? kRtNoTile | kRtWaterBit
+                             : (t.tile == kRtNoTile ? t.tile : t.tile | (uint32_t(t.alpha_cutoff) << 16)) | (glass ? kRtGlassBit : 0u));
   }
   mesh->lo = {mesh->nodes[0], mesh->nodes[1], mesh->nodes[2]};
   mesh->hi = {mesh->nodes[4], mesh->nodes[5], mesh->nodes[6]};
@@ -401,6 +407,7 @@ RtHit RtScene::trace(std::array<float, 3> o, std::array<float, 3> d, float tmax,
         }
         for (uint32_t ti = ba; ti < ba + bc; ++ti) {
           const float* t = tris_.data() + size_t(ti) * kRtTriFloats;
+          if (ubits(t[15]) & kRtGlassBit) continue;  // CPU 광선은 유리를 지나간다
           if (!see_water && (ubits(t[15]) & kRtWaterBit)) continue;
           float bu = 0, bv = 0;
           const float th = tri_hit(t, lo, ld, &bu, &bv);

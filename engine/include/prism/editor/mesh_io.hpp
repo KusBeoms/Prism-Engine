@@ -78,6 +78,8 @@ struct ImportedMaterial {
   float normal_strength = 1.0f;
   std::array<float, 2> uv_scale{1, 1};
   float alpha_cutoff = 0.0f;  // 0 불투명
+  float transmission = 0.0f, ior = 1.5f;  // KHR_materials_transmission·ior
+  bool thin = true;                       // KHR_materials_volume 두께가 있으면 거짓 (속이 찬 유리)
 };
 
 // 파일 안에 든 그림 (GLB·data URI). file.import가 재질 폴더에 파일로 꺼낸다.

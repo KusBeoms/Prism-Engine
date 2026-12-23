@@ -10,6 +10,15 @@
 
 둘 다 [mmp/pbrt-v4-scenes](https://github.com/mmp/pbrt-v4-scenes)에서 받는다 (커밋은 `fetch_assets.sh`에 고정).
 
+![욕실, 경로 추적 표본 160개](../media/showcase/bathroom-main.jpg)
+
+![파리 거리 카페, 경로 추적 표본 64개](../media/showcase/bistro-cafe.jpg)
+
+![파리 거리 빵집, 경로 추적 표본 64개](../media/showcase/bistro-street.jpg)
+
+세 장 모두 Prism Engine의 경로 추적 방식으로 그렸다(1280×720, 잡티 거르기 켬).
+욕실: Contemporary Bathroom, Mareck, CC0. 파리 거리: [Amazon Lumberyard Bistro](http://developer.nvidia.com/orca/amazon-lumberyard-bistro), ORCA, Amazon Lumberyard, 2017, [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/), glTF로 바꾸어 다시 그림.
+
 ## 출처 표기 (사진·영상에 쓸 때)
 
 - Bistro: "Amazon Lumberyard Bistro, Open Research Content Archive (ORCA), Amazon Lumberyard, 2017 — http://developer.nvidia.com/orca/amazon-lumberyard-bistro, CC-BY 4.0". 하늘 그림은 장면에 딸린 HDRI Haven(지금 Poly Haven, CC0) 것이다.
@@ -24,7 +33,7 @@ tools/showcase/fetch_assets.sh ~/prism-showcase
 `pbrt2gltf.py`가 pbrt-v4 장면(.pbrt, PLY, PNG)을 glTF 2.0으로 바꾼다. 파이썬 표준 라이브러리만 쓴다.
 
 - 재질: diffuse·coateddiffuse·conductor·measured·diffusetransmission·mix를 금속·거칠기 재질로 어림한다 (pbrt 거칠기 r → glTF r^¼).
-- 유리(dielectric): Prism은 아직 빛 투과를 못 그려 `--glass hide`(빼기)나 `--glass dark`(어두운 반사면)를 고른다.
+- 유리(dielectric): `--glass real`(기본)은 빛 투과 재질로 바꾼다. 닫힌 메시는 속이 찬 유리(굴절), 판 한 장은 얇은 유리가 된다. `--glass hide`는 빼고, `--glass dark`는 어두운 반사면으로 둔다.
 - 알파 그림은 `alphaMode` MASK가 되고, 엔진에서는 재질의 `오려 내기`가 된다.
 - 면광(AreaLightSource)은 재질의 빛과 `<이름>.lights.json`의 면광 목록이 된다. 카메라(LookAt·화각)도 거기 적는다.
 - 하늘 EXR(pbrt-v4의 같은 넓이 팔면체)은 돌림을 구워 엔진이 읽는 등장방형 `.hdr`로 바꾸고, 해 방향을 적는다.
@@ -43,4 +52,6 @@ python3 tools/showcase/build_scenes.py --assets ~/prism-showcase --out shots --s
 
 - `view.screenshot`의 `samples`는 같은 카메라로 여러 번 그려 쌓는다: 경로 추적 표본, TAA, 픽셀 GI가 모인다.
 - `viewer.camera.set`의 `eye`는 눈 자리를 주면 `target`을 보도록 방위·각·거리를 잰다 (실내 눈높이 사진).
+- 노출은 바로 적응하게 해 두어(`adapt_up`·`adapt_down` 50) 표본 수가 달라도 밝기가 같다.
+- 사진을 저장하지 못하면 `prism_render`가 까닭을 알리고 실패로 끝난다.
 - 소프트웨어 Vulkan(lavapipe)에서도 돈다. 1920×1080 경로 추적은 표본 하나에 몇 초 걸린다.

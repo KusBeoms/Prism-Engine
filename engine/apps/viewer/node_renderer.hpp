@@ -109,7 +109,7 @@ private:
   gpu::PipelineHandle pipeline_;     // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;  // RGBA16F, mesh
   gpu::PipelineHandle hdr_pbr_;      // RGBA16F, material (재질 그림·UV)
-  gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)
+  gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_, glass_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)
   std::map<editor::NodeId, Decal> decals_;
   uint64_t decal_key_[3] = {~0ull, ~0ull, ~0ull};  // 씬 revision, 바깥 표면 revision, 씬 주소
   size_t decal_draws_ = 0, decal_triangles_ = 0;

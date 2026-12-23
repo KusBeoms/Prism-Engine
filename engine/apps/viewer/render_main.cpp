@@ -82,6 +82,8 @@ int main(int argc, char** argv) {
   if (!frames(2)) return 1;
 
   int code = 0;
+  bool saved = false;
+  view.on_saved = [&](const std::string&) { saved = true; };
   const editor::Json& list = script["commands"];
   for (size_t i = 0; list.is_arr() && i < list.size(); ++i) {
     const editor::Json& step = list[i];
@@ -93,6 +95,7 @@ int main(int argc, char** argv) {
     if (name.empty()) continue;
     const auto t0 = std::chrono::steady_clock::now();
     std::string err;
+    saved = false;
     const editor::Json r = ed.run(name, step["args"].is_obj() ? step["args"] : editor::Json::object(), "editor", &err);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (!err.empty()) {
@@ -107,7 +110,14 @@ int main(int argc, char** argv) {
     std::printf("%s\n", line.stringify().c_str());
     std::fflush(stdout);
     // 화면 저장은 다음 프레임에 그림을 쓴다
-    if (name == "view.screenshot" && !frames(1)) return 1;
+    if (name == "view.screenshot") {
+      if (!frames(1)) return 1;
+      if (!saved) {
+        std::fprintf(stderr, "사진을 저장하지 못함: %s (%s)\n", step["args"].str("path").c_str(), device->last_error().c_str());
+        code = 1;
+        break;
+      }
+    }
   }
   view.shutdown();
   return code;

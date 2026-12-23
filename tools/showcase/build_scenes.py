@@ -52,7 +52,7 @@ def bathroom(assets):
         "components": {"probe_volume": {"size": [5.2, 2.9, 2.5], "counts": [8, 4, 4], "intensity": 1}}}})
     cam = lights["camera"]
     settings = {"sky_mode": "physical", "sun_elevation": 38, "sun_azimuth": -75, "sun_intensity": 3,
-                "auto_exposure": True, "auto_key": 0.18, "bloom": 0.05, "tonemap": "aces", "taa": True,
+                "auto_exposure": True, "auto_key": 0.3, "adapt_up": 50, "adapt_down": 50, "bloom": 0.05, "tonemap": "aces", "taa": True,
                 "shadow_distance": 20, "shadow_resolution": 2048, "env_intensity": 1}
     return {"name": "bathroom", "title": "욕실", "commands": cmds, "settings": settings,
             "cameras": [{"name": "main", "eye": cam["eye"], "target": cam["target"], "fov": cam["fov"]},
@@ -69,6 +69,7 @@ def bistro(assets):
         {"command": "view.isolate", "args": {"on": True}},
     ]
     settings = {"sky_mode": "image" if sky.get("hdr") else "physical", "auto_exposure": True, "auto_key": 0.08,
+                "adapt_up": 50, "adapt_down": 50,  # 표본 수와 상관없이 같은 노출
                 "grade_contrast": 1.12, "grade_saturation": 1.06, "grade_temperature": 0.05,
                 "bloom": 0.04, "tonemap": "aces", "taa": True, "shadow_distance": 120, "shadow_resolution": 2048,
                 "sun_intensity": 3, "env_intensity": 0.85}

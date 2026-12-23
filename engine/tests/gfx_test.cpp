@@ -751,6 +751,41 @@ TEST_CASE("raytrace: 그림 아틀라스 칸과 닿은 곳 UV (경로 추적·GI
   CHECK(scene.trace({0.25f, 0.5f, -1}, {0, 0, 1}, 10).tile == 1);
 }
 
+TEST_CASE("raytrace: 유리는 표시 비트·투과·굴절률이 담기고, 보통 광선은 지나간다") {
+  using namespace prism::gfx;
+  RtTriangle t;
+  t.v[0] = {0, 0, 0};
+  t.v[1] = {1, 0, 0};
+  t.v[2] = {0, 1, 0};
+  t.transmission = 1.0f;
+  t.ior = 1.5f;
+  RtInstance inst;
+  inst.m = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+  auto words = [&] {
+    inst.mesh = build_rt_mesh(std::span<const RtTriangle>(&t, 1));
+    std::array<uint32_t, 2> w{};
+    std::memcpy(&w[0], &inst.mesh->tris[7], 4);
+    std::memcpy(&w[1], &inst.mesh->tris[15], 4);
+    return w;
+  };
+  auto w = words();
+  CHECK((w[1] & (1u << 25)) != 0);
+  CHECK(((w[0] >> 16) & 255u) == 255u);
+  CHECK(std::fabs(1.0 + (double(w[0] >> 24) - 1.0) / 254.0 * 1.5 - 1.5) < 0.005);
+  RtScene scene;
+  scene.pack(std::span<const RtInstance>(&inst, 1));
+  CHECK(!scene.trace({0.25f, 0.25f, -1}, {0, 0, 1}, 10).hit);
+  t.ior = 0;  // 얇은 판
+  w = words();
+  CHECK((w[0] >> 24) == 0u);
+  t.transmission = 0;
+  w = words();
+  CHECK((w[1] & (1u << 25)) == 0);
+  RtScene solid;
+  solid.pack(std::span<const RtInstance>(&inst, 1));
+  CHECK(solid.trace({0.25f, 0.25f, -1}, {0, 0, 1}, 10).hit);
+}
+
 TEST_CASE("raytrace: 그림 아틀라스 알파는 덮임 (잎 오려 내기)") {
   using prism::gfx::RtAtlas;
   RtAtlas atlas;

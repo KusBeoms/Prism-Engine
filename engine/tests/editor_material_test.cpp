@@ -86,6 +86,13 @@ TEST_CASE("재질: 만들기·고치기(되돌리기)·파일로 남기") {
   CHECK(path.find((f.dir / "data" / "assets").string()) == 0);
 
   // 값 바꾸기: 범위 밖 값은 스키마가 막는다
+  Json gl = f.run("material.set", "{\"id\":" + q(id) + ",\"transmission\":1,\"ior\":1.6,\"thin\":false}");
+  CHECK(f.last_error.empty());
+  CHECK(std::fabs(f.run("material.get", "{\"id\":" + q(id) + "}").num("ior", 0) - 1.6) < 1e-6);
+  f.ed.undo();
+  CHECK(f.run("material.get", "{\"id\":" + q(id) + "}").num("transmission", -1) == 0);
+  f.run("material.set", "{\"id\":" + q(id) + ",\"ior\":9}");
+  CHECK(!f.last_error.empty());
   f.run("material.set", "{\"id\":" + q(id) + ",\"roughness\":2}");
   CHECK(!f.last_error.empty());
   Json s = f.run("material.set", "{\"id\":" + q(id) + ",\"metallic\":1,\"emissive\":[1,1,0],\"emissive_strength\":5}");
@@ -253,7 +260,8 @@ TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다
       {"name":"나무 바닥","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.6,"roughnessFactor":0.8,
         "metallicRoughnessTexture":{"index":1}},"normalTexture":{"index":0,"scale":0.5},
         "emissiveFactor":[0.5,0.25,0],"extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4}}},
-      {"name":"잎","alphaMode":"MASK","alphaCutoff":0.4,"pbrMetallicRoughness":{"baseColorTexture":{"index":2},"metallicFactor":0}}],
+      {"name":"잎","alphaMode":"MASK","alphaCutoff":0.4,"pbrMetallicRoughness":{"baseColorTexture":{"index":2},"metallicFactor":0},
+        "extensions":{"KHR_materials_transmission":{"transmissionFactor":0.9},"KHR_materials_ior":{"ior":1.33},"KHR_materials_volume":{"thicknessFactor":0.1}}}],
     "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]},
               {"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":1}]}]})");
   Json r = f.run("file.import", "{\"path\":" + q((f.dir / "room.gltf").generic_string()) + "}");
@@ -282,6 +290,10 @@ TEST_CASE("재질: glTF를 가져오면 파일 재질이 재질 에셋이 된다
   CHECK(lm != nullptr);
   if (lm) {
     CHECK(std::fabs(lm->alpha_cutoff - 0.4f) < 1e-6f);
+    // 유리 (KHR_materials_transmission·ior·volume): 두께가 있으면 속이 찬 유리
+    CHECK(std::fabs(lm->transmission - 0.9f) < 1e-6f);
+    CHECK(std::fabs(lm->ior - 1.33f) < 1e-6f);
+    CHECK(!lm->thin);
     const std::string img = prism::editor::material_store().resolve_map(*lm, lm->base_map);
     CHECK(img.find("room_textures") != std::string::npos);
     std::ifstream in(img, std::ios::binary);

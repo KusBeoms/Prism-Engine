@@ -2,7 +2,7 @@
 """pbrt-v4 장면(.pbrt + PLY + PNG)을 Prism이 가져오는 glTF 2.0으로 바꾼다 (실사 시연 장면용).
 
 쓰는 법:
-  python3 tools/showcase/pbrt2gltf.py 장면.pbrt 출력.gltf [--glass hide|dark] [--skip 이름,…]
+  python3 tools/showcase/pbrt2gltf.py 장면.pbrt 출력.gltf [--glass real|hide|dark] [--skip 이름,…]
 
 - 바깥 라이브러리 없이 파이썬 표준 라이브러리만 쓴다.
 - 지오메트리는 출력.bin 하나에, 그림은 원래 파일을 상대 경로로 가리킨다 (출력은 장면 폴더 안에 두는 것이 좋다).
@@ -344,6 +344,26 @@ def num_param(params, key, default):
     return default
 
 
+def is_glass(scene, name):
+    return scene.materials.get(name, ("diffuse", {}))[0] in ("dielectric", "thindielectric")
+
+
+def closed_mesh(pos, idx):
+    """모서리마다 삼각형이 둘씩 붙은 닫힌 덩어리인가 (같은 자리 정점은 합쳐 본다). 판 한 장이면 거짓."""
+    ids, weld = {}, []
+    for k in range(0, len(pos), 3):
+        weld.append(ids.setdefault((round(pos[k], 5), round(pos[k + 1], 5), round(pos[k + 2], 5)), len(ids)))
+    edges = {}
+    for k in range(0, len(idx), 3):
+        t = [weld[idx[k]], weld[idx[k + 1]], weld[idx[k + 2]]]
+        if len(set(t)) < 3:
+            continue
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            e = (min(a, b), max(a, b))
+            edges[e] = edges.get(e, 0) + 1
+    return bool(edges) and sum(1 for c in edges.values() if c % 2) <= len(edges) * 0.01
+
+
 def gltf_material(scene, name, glass):
     """pbrt 재질 → (glTF 재질 dict, 빼야 하나, UV 변환)."""
     mt, params = scene.materials.get(name, ("diffuse", {}))
@@ -366,6 +386,14 @@ def gltf_material(scene, name, glass):
     if mt in ("dielectric", "thindielectric", "conductor_glass"):
         if glass == "hide":
             return None, True, None
+        if glass == "real":  # 빛 투과. 속이 찬 유리인지는 메시를 보고 정한다 (convert의 solid)
+            pbr["baseColorFactor"] = [1.0, 1.0, 1.0, 1.0]
+            pbr["roughnessFactor"] = max(0.03, perceptual(rough_raw, remap)) if rough_raw else 0.03
+            m["extensions"] = {"KHR_materials_transmission": {"transmissionFactor": 1.0},
+                               "KHR_materials_ior": {"ior": num_param(params, "eta", 1.5)}}
+            m["name"] = name + " (유리)"
+            m["_glass_thin"] = mt == "thindielectric"
+            return m, False, None
         pbr["baseColorFactor"] = [0.02, 0.025, 0.03, 1.0]
         pbr["roughnessFactor"] = 0.04
         m["name"] = name + " (유리)"
@@ -735,8 +763,8 @@ def convert(src, dst, glass, skip, sky_width=2048, sky_clamp=None):
         g["accessors"].append(acc)
         return len(g["accessors"]) - 1
 
-    def material(name, area, alpha_tex):
-        key = (name, tuple(area) if area else None, alpha_tex)
+    def material(name, area, alpha_tex, solid=False):
+        key = (name, tuple(area) if area else None, alpha_tex, solid)
         if key in mats:
             return mats[key]
         m, hide, uv = gltf_material(sc, name, glass)
@@ -744,6 +772,12 @@ def convert(src, dst, glass, skip, sky_width=2048, sky_clamp=None):
             mats[key] = (None, True, None)
             return mats[key]
         m = json.loads(json.dumps(m))
+        if "_glass_thin" in m and not m.pop("_glass_thin") and solid:
+            m["extensions"]["KHR_materials_volume"] = {"thicknessFactor": 1.0}
+            m["name"] += " (속 참)"
+        for ext in m.get("extensions", {}):
+            if ext not in g["extensionsUsed"]:
+                g["extensionsUsed"].append(ext)
         if "_base_file" in m:
             m["pbrMetallicRoughness"]["baseColorTexture"] = {"index": image(m.pop("_base_file"))}
         if "_normal_file" in m:
@@ -797,6 +831,8 @@ def convert(src, dst, glass, skip, sky_width=2048, sky_clamp=None):
             idx = array("I", sh["indices"])
         if pos is None or not idx:
             continue
+        if glass == "real" and is_glass(sc, mname) and closed_mesh(pos, idx):
+            mi = material(mname, sh["area"], sh.get("alpha_tex"), True)[0]
         if uv is not None:
             uv = array("f", uv)
             su, sv, du, dv = uvx if uvx else (1.0, 1.0, 0.0, 0.0)
@@ -866,8 +902,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("src")
     ap.add_argument("dst")
-    ap.add_argument("--glass", choices=["hide", "dark"], default="hide",
-                    help="유리(dielectric): hide 빼기, dark 어두운 반사면 (Prism은 아직 투과를 못 그린다)")
+    ap.add_argument("--glass", choices=["real", "hide", "dark"], default="real",
+                    help="유리(dielectric): real 빛 투과, hide 빼기, dark 어두운 반사면")
     ap.add_argument("--skip", default="", help="빼는 재질 이름 (쉼표로)")
     ap.add_argument("--sky-width", type=int, default=2048, help="하늘 HDR 가로 픽셀 (0이면 하늘을 굽지 않는다)")
     ap.add_argument("--sky-clamp", type=float, default=None, help="하늘 밝기 상한 (해를 따로 비출 때 하늘 속 해를 누른다)")

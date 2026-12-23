@@ -8,6 +8,7 @@
 //              (표본을 쌓는 동안 움직이지 않게).
 //              바탕색은 광선 그림 아틀라스(binding 7)에서 닿은 곳 색을 읽는다. 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
 //              전구·스포트·면광은 밝기 비율로 하나를 골라 바로 잇고, 빛나는 재질은 광선이 닿으면 더한다.
+//              유리(투과 재질)는 프레넬로 비추거나 지나가고, 속이 찬 유리는 굴절한다.
 //   fs_pt_accum·fs_pt_moments  표본의 평균과 밝기 모멘트를 쌓는다
 //   fs_pt_gbuf·fs_pt_albedo    잡티 거르기 길잡이 (법선·거리, 바탕색). 거울 속은 비친 면을 잡는다
 //   fs_pt_variance·fs_pt_filter  평균의 분산만큼 거른다 (표본이 쌓이면 저절로 약해진다)
@@ -197,6 +198,7 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   let tx = rt_tris[ti * 4u + 3u];
   let word = bitcast<u32>(tx.w);
   if ((word & RT_WATER_BIT) != 0u) { return rt_see_water; }
+  if ((word & RT_GLASS_BIT) != 0u && !rt_see_glass) { return false; }
   let cut = (word >> 16u) & 0xffu;
   let tile = word & 0xffffu;
   if (cut == 0u || tile == 0xffffu) { return true; }
@@ -421,12 +423,15 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   var medium = u.medium;  // 지금 지나는 물 (w 0이면 공기)
   var open = 1.0;         // 그 물에 들어온 자리의 해빛 비율
   var waters = 0u;        // 수면을 지난 수
+  var glasses = 0u;       // 유리 면을 만난 수
   var mirrors = 0u;  // 거울 튕김 (매끈한 금속): 따로 세어 마주 본 거울 속 겹을 깊이 따라간다
   loop {
     if (b > bounces) { break; }
     rt_see_water = waters < 8u;
+    rt_see_glass = glasses < 16u;  // 그보다 겹치면 그냥 지나간다
     let h = rt_trace_tex(o, d, 1e6);
     rt_see_water = false;
+    rt_see_glass = false;
     if (medium.w > 0.0) {
       // 물속: 간 길이만큼 흡수하고 흩어진 빛을 더한다 (래스터 물과 같은 어림)
       let tr = select(vec3<f32>(0.0), exp(-rt_water_sigma(medium.rgb, medium.w) * h.t), h.hit);
@@ -470,6 +475,57 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
         open = vis;
       }
       waters = waters + 1u;
+      continue;
+    }
+    if (h.glass > 0.0 && rnd(&rng) < h.glass) {
+      // 유리: 프레넬 몫만큼 비추고 나머지는 지나간다. 얇은 판은 곧게(앞뒤 두 면의 반사를 합친다), 속이 찬 유리는 꺾여서
+      glasses = glasses + 1u;
+      let thin = h.ior <= 0.0;
+      // 해와 전구는 환경에 없으므로 겉면의 반짝임을 따로 더한다
+      if (h.front || thin) {
+        let gv = clamp(dot(h.n, -d), 1e-4, 1.0);
+        let f0 = vec3<f32>(select(pow((h.ior - 1.0) / (h.ior + 1.0), 2.0), 0.04, thin));
+        let gl = dot(h.n, l);
+        if (gl > 0.0) {
+          let vis = rt_sun_visible(p, h.n, l, u.sun_dir.w, vec2<f32>(rnd(&rng), rnd(&rng)));
+          radiance += thr * pt_spec(h.n, -d, l, gv, h.rough, f0) * u.sun_color.rgb * gl * vis;
+        }
+        radiance += thr * rt_emit_soft(pt_lights(p, h.n, -d, gv, vec3<f32>(0.0), h.rough, f0, &rng));
+      }
+      radiance += thr * select(h.emit, rt_emit_soft(h.emit), b > 0u);
+      var gn = h.n;
+      if (h.rough > 0.04) {  // 뿌연 유리: GGX 반쪽 벡터
+        let a = h.rough * h.rough;
+        let u2 = rnd(&rng);
+        let ct = sqrt((1.0 - u2) / (1.0 + (a * a - 1.0) * u2));
+        let st = sqrt(max(1.0 - ct * ct, 0.0));
+        let ph = 6.28318530718 * rnd(&rng);
+        let m = normalize(rt_basis(h.n) * vec3<f32>(st * cos(ph), st * sin(ph), ct));
+        if (dot(m, -d) > 0.0) { gn = m; }
+      }
+      let ior = select(h.ior, 1.5, thin);
+      let eta = select(ior, 1.0 / ior, h.front || thin);
+      var fr = fresnel_dielectric(clamp(dot(gn, -d), 0.0, 1.0), eta);
+      if (thin) { fr = 2.0 * fr / (1.0 + fr); }
+      let step_off = 0.0005 + 0.00005 * length(p);  // 얇은 병 벽도 건너뛰지 않을 만큼만
+      if (rnd(&rng) < fr) {
+        d = reflect(d, gn);
+        if (dot(d, h.n) <= 0.0) { d = reflect(d, h.n); }
+        o = p + h.n * step_off;
+      } else {
+        if (thin) {
+          let r = reflect(d, gn);
+          let through = r - 2.0 * dot(r, h.n) * h.n;
+          if (dot(through, h.n) < 0.0) { d = through; }
+          thr = thr * h.albedo;
+        } else {
+          let t = refract(d, gn, eta);
+          if (dot(t, h.n) < 0.0) { d = normalize(t); }
+          if (!h.front) { thr = thr * h.albedo; }  // 유리 색은 나올 때 한 번
+        }
+        o = p - h.n * step_off;
+      }
+      if (max(max(thr.x, thr.y), thr.z) < 1e-3) { break; }
       continue;
     }
     if (h.metal > 0.5 && h.rough < 0.15 && mirrors < mirror_max) {
@@ -526,12 +582,26 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
   }
   // 0/0이 하나라도 섞이면 쌓은 그림이 영영 까매진다
   if (!all(radiance >= vec3<f32>(0.0)) || !all(radiance < vec3<f32>(6e4))) { radiance = vec3<f32>(0.0); }
+  // 전구 필라멘트처럼 화면 흰색의 수천 배인 표본은 묶는다: 그대로 두면 번짐이 화면을 덮는다
+  radiance = radiance * min(1.0, 40.0 / max(dot(radiance, LUM), 1e-4));
   return vec4<f32>(radiance, first);
 }
 
 // ── 경로 추적 쌓기와 잡티 걸러내기 ──
 // 화소마다 표본의 평균과 분산을 쌓고, 평균의 분산만큼만 이웃과 섞는다 (à-trous). 표본이 쌓여 분산이 0으로 가면
 // 저절로 거르지 않은 그림이 된다. 바탕색을 나눠 놓고 거르므로 그림 무늬는 흐려지지 않는다.
+
+// 쌓는 그림은 16비트 실수(가수 10비트)다. 표본이 많아지면 한 번에 바뀌는 양이 한 칸보다 작아져 버려지므로
+// (어두운 곳이 더 어두워지고 층이 진다), 칸 사이 값은 그 비율의 확률로 올린다: 평균이 치우치지 않는다.
+fn pt_half(v: vec4<f32>, ip: vec2<i32>) -> vec4<f32> {
+  var rng: Rng;
+  rng.s = pcg(u32(ip.x) + pcg(u32(ip.y) + pcg(u32(u.params.z) ^ 0x5bd1e995u)));
+  let r = vec4<f32>(rnd(&rng), rnd(&rng), rnd(&rng), rnd(&rng));
+  // 한 칸 크기는 지수 비트에서 바로 얻는다. exp2·log2는 GPU에 따라 정확한 2의 거듭제곱이 아니어서,
+  // 조금 작게 나오면 16비트로 저장할 때 매번 한 칸씩 깎인다
+  let ulp = bitcast<vec4<f32>>((bitcast<vec4<u32>>(max(v, vec4<f32>(6.2e-5))) & vec4<u32>(0x7f800000u)) - vec4<u32>(10u << 23u));
+  return floor(v / ulp + r) * ulp;
+}
 
 // 평균: accum 지난 평균, tex_b 이번 표본. a는 첫 닿음 거리 (하늘에만 닿았으면 0)
 @fragment
@@ -540,7 +610,7 @@ fn fs_pt_accum(in: VsOut) -> @location(0) vec4<f32> {
   let cur = textureLoad(tex_b, ip, 0);
   if (u.params.x < 0.5) { return cur; }
   let prev = textureLoad(accum, ip, 0);
-  return vec4<f32>(mix(prev.rgb, cur.rgb, 1.0 / (u.params.x + 1.0)), max(prev.a, cur.a));
+  return vec4<f32>(pt_half(mix(prev, cur, 1.0 / (u.params.x + 1.0)), ip).rgb, max(prev.a, cur.a));
 }
 
 // 밝기의 평균(x)과 제곱 평균(y)
@@ -550,7 +620,7 @@ fn fs_pt_moments(in: VsOut) -> @location(0) vec4<f32> {
   let y = min(dot(textureLoad(tex_b, ip, 0).rgb, LUM), 200.0);
   let m = vec4<f32>(y, y * y, 0.0, 1.0);
   if (u.params.x < 0.5) { return m; }
-  return mix(textureLoad(accum, ip, 0), m, 1.0 / (u.params.x + 1.0));
+  return vec4<f32>(pt_half(mix(textureLoad(accum, ip, 0), m, 1.0 / (u.params.x + 1.0)), ip).xy, 0.0, 1.0);
 }
 
 // 길잡이: 화소 가운데 광선이 닿은 곳. 거울은 따라가서 그 속에 보이는 면을 잡는다 (거울 속 모서리도 지킨다)
@@ -562,10 +632,18 @@ fn pt_guide(dir: vec3<f32>) -> RtHit {
   var h: RtHit;
   for (var i = 0u; i < 5u; i = i + 1u) {
     rt_see_water = true;
+    rt_see_glass = true;
     h = rt_trace_tex(o, d, 1e6);
     rt_see_water = false;
+    rt_see_glass = false;
     if (!h.hit) { break; }
     dist = dist + h.t;
+    if (h.glass > 0.5) {
+      if (h.ior > 0.0 || h.rough > 0.3) { break; }  // 꺾이거나 뿌연 유리: 겉면을 길잡이로
+      tint = tint * h.albedo;
+      o = o + d * (h.t + 0.001);
+      continue;
+    }
     if (!(h.metal > 0.5 && h.rough < 0.15) || h.water > 0.0) { break; }
     tint = tint * h.albedo;
     let p = o + d * h.t;
@@ -573,7 +651,7 @@ fn pt_guide(dir: vec3<f32>) -> RtHit {
     o = p + h.n * rt_bias(p);
   }
   h.t = dist;
-  if (!h.hit || h.water > 0.0) { h.albedo = vec3<f32>(1.0); }  // 거울 속 하늘, 수면
+  if (!h.hit || h.water > 0.0 || h.glass > 0.5) { h.albedo = vec3<f32>(1.0); }  // 거울 속 하늘, 수면
   h.albedo = h.albedo * tint;
   return h;
 }
@@ -827,6 +905,9 @@ fn fs_resolve(in: VsOut) -> @location(0) vec4<f32> {
 // 물 면을 볼지: 보통 광선(그림자·가림·GI)은 물을 지나가고, 반사와 경로 추적 광선만 켜고 쏜다 (rt_alpha_ok가 본다)
 var<private> rt_see_water: bool = false;
 const RT_WATER_BIT: u32 = 0x1000000u;
+// 유리도 보통 광선은 지나간다 (창 안으로 해와 하늘빛이 든다). 경로 추적의 보는 광선만 켜고 쏜다
+var<private> rt_see_glass: bool = false;
+const RT_GLASS_BIT: u32 = 0x2000000u;
 
 struct RtHit {
   hit: bool,
@@ -841,6 +922,8 @@ struct RtHit {
   slope: f32,         // 물 면: 물결 기울기 (0..1)
   front: bool,        // 앞면(물은 위쪽)에 닿았다
   emit: vec3<f32>,    // 스스로 내는 빛 (선형, 물 면은 0)
+  glass: f32,         // 유리가 빛을 보내는 몫 (0 불투명)
+  ior: f32,           // 유리 굴절률 (0이면 얇은 판)
 }
 
 fn rt_inv(d: vec3<f32>) -> vec3<f32> {
@@ -874,6 +957,8 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.slope = 0.0;
   h.front = true;
   h.emit = vec3<f32>(0.0);
+  h.glass = 0.0;
+  h.ior = 0.0;
   let head = rt_top[0];
   let tlas = bitcast<u32>(head.x);
   if (tlas == 0u) { return h; }
@@ -985,6 +1070,10 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
     } else {
       let em = bitcast<u32>(e2.w);  // 8비트 셋 + 함께 쓰는 지수 (gfx::rt_pack_emission)
       if (em != 0u) { h.emit = vec3<f32>(vec3<u32>(em, em >> 8u, em >> 16u) & vec3<u32>(255u)) / 255.0 * exp2(f32(em >> 24u) - 64.0); }
+      if ((bitcast<u32>(tx.w) & RT_GLASS_BIT) != 0u) {
+        h.glass = m.z;
+        h.ior = select(0.0, 1.0 + (m.w * 255.0 - 1.0) / 254.0 * 1.5, m.w > 0.0);
+      }
     }
     if (h.tile != 0xffffu) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
