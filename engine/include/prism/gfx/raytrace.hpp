@@ -12,7 +12,7 @@
 // GPU 배치 (모두 vec4<f32> 배열, 정수는 비트 그대로 bitcast):
 //   nodes  (binding 9):  마디 하나 = vec4 둘. [lo.xyz, a] [hi.xyz, count]
 //                        count = 0이면 속 마디, 자식은 a와 a+1. count > 0이면 잎, 삼각형 a..a+count-1.
-//   tris   (binding 10): 삼각형 하나 = vec4 넷. [v0.xyz, 바탕색 RGBA8(선형)] [e1.xyz, 재질 RGBA8(거칠기, 금속도)] [e2.xyz, 물이 보이는 깊이(m, 물 면만)]
+//   tris   (binding 10): 삼각형 하나 = vec4 넷. [v0.xyz, 바탕색 RGBA8(선형)] [e1.xyz, 재질 RGBA8(금속도, 거칠기) | 거칠기·금속도 그림 칸 + 1 << 16 (유리·물은 다른 값)] [e2.xyz, 물이 보이는 깊이(m, 물 면만)]
 //                        [uv0, uv1, uv2 (pack2x16float), 그림 아틀라스 칸 (아래 16비트, 0xffff 없음) | 오려 내기 문턱·255 << 16 | 물 면 << 24]
 //                        물 면은 보통 광선(그림자·가림·GI)이 지나가고, 반사와 경로 추적처럼 물을 보는 광선만 닿는다
 //   top    (binding 11): [위층 마디 수, 인스턴스 수, 인스턴스 시작(vec4 번호), 0]
@@ -43,6 +43,7 @@ struct RtTriangle {
   uint32_t emission = 0;            // 스스로 내는 빛 (rt_pack_emission, 0 없음). 물 면은 쓰지 않는다
   float transmission = 0;           // 0보다 크면 유리: 보통 광선(그림자·가림·GI)은 지나가고 경로 추적만 닿는다
   float ior = 0;                    // 유리 굴절률 (0이면 얇은 판: 꺾이지 않는다)
+  uint32_t orm = kRtNoTile;         // 거칠기(G)·금속도(B) 그림의 RtAtlas 칸. material에는 그 칸 평균을 곱해 둔다. 유리·물은 쓰지 않는다
   uint8_t alpha_cutoff = 0;         // 오려 내기 문턱·255 (0 끔). 칸 알파가 이보다 작은 곳은 광선이 지나간다 (GPU만)
 };
 

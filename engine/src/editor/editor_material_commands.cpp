@@ -24,13 +24,17 @@ Out err(std::string why) { return {false, nullptr, std::move(why)}; }
 constexpr const char* kMaterialProps = R"J(
   "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
   "base_color":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"title":"바탕색","x-widget":"color"},
-  "roughness":{"type":"number","minimum":0,"maximum":1,"title":"거칠기"},
-  "metallic":{"type":"number","minimum":0,"maximum":1,"title":"금속도"},
+  "roughness":{"type":"number","minimum":0,"maximum":1,"title":"거칠기 (그림이 있으면 그 값에 곱함)"},
+  "metallic":{"type":"number","minimum":0,"maximum":1,"title":"금속도 (그림이 있으면 그 값에 곱함)"},
   "emissive":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"title":"빛 색","x-widget":"color"},
   "emissive_strength":{"type":"number","minimum":0,"maximum":100000,"title":"빛 세기"},
   "base_map":{"type":"string","maxLength":1000,"title":"바탕색 그림 파일","x-widget":"file"},
   "normal_map":{"type":"string","maxLength":1000,"title":"법선 그림 파일","x-widget":"file"},
   "normal_strength":{"type":"number","minimum":0,"maximum":4,"title":"법선 세기"},
+  "roughness_map":{"type":"string","maxLength":1000,"title":"거칠기 그림 파일 (G 채널. glTF ORM·ARM처럼 묶은 그림이면 세 칸에 같은 파일)","x-widget":"file"},
+  "metallic_map":{"type":"string","maxLength":1000,"title":"금속도 그림 파일 (B 채널)","x-widget":"file"},
+  "ao_map":{"type":"string","maxLength":1000,"title":"가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함)","x-widget":"file"},
+  "ao_strength":{"type":"number","minimum":0,"maximum":1,"title":"가림 그림 세기"},
   "uv_scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":1000},"minItems":2,"maxItems":2,"title":"되풀이 (가로·세로)"},
   "alpha_cutoff":{"type":"number","minimum":0,"maximum":1,"title":"오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)"},
   "transmission":{"type":"number","minimum":0,"maximum":1,"title":"빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함)"},
@@ -142,8 +146,9 @@ void Editor::Impl::register_material_commands() {
         if (!m) return err("없는 재질: " + a.str("id"));
         Json r = material_json(*m);
         r.set("path", material_store().path_of(m->id));
-        r.set("base_map_file", material_store().resolve_map(*m, m->base_map));
-        r.set("normal_map_file", material_store().resolve_map(*m, m->normal_map));
+        Material copy = *m;
+        for (size_t i = 0; i < Material::kMapKeys.size(); ++i)
+          r.set(std::string(Material::kMapKeys[i]) + "_file", material_store().resolve_map(*m, *copy.maps()[i]));
         size_t uses = 0;
         for (auto& [id, n] : E.scene().nodes()) {
           if (n.components["decal"].str("material") == m->id) {

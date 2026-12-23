@@ -804,6 +804,75 @@ int main(int argc, char** argv) {
           assign("");
           if (!frames(2)) return 1;
         }
+        // 거칠기·금속도·가림(AO) 그림: 바닥에 반반 그림을 입히면 한 재질 안에서 화소마다 달라진다. 바닥만 보며 가로줄의 밝기 폭을 잰다
+        {
+          const editor::Json old = ed.run("render.settings", editor::Json::object(), "editor", &err)["settings"];
+          ed.run("render.settings", editor::Json::parse(R"({"auto_exposure":false,"rt_ao":false})"), "editor", &err);
+          isolate({floor_id});
+          const std::string half = (dir / "half.png").string();
+          std::vector<uint8_t> px(64 * 64 * 4, 255);
+          for (size_t i = 0; i < 64 * 64; ++i)
+            if (i % 64 < 32) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 40;
+          if (!image::write_png(half, px, 64, 64)) return 1;
+          auto spread = [&](const char* values, const std::string& key, const std::string& mode, const std::string& shot) {
+            editor::Json args = editor::Json::parse(values);
+            args.set("name", "반반 " + key);
+            if (!key.empty()) args.set(key, half);
+            const std::string made_id = ed.run("material.create", args, "editor", &err).str("id");
+            if (!err.empty()) fail(("반반 재질: " + err).c_str());
+            editor::Json put = editor::Json::parse("{\"ids\":[" + std::to_string(floor_id) + "]}");
+            put.set("material", made_id);
+            ed.run("material.assign", put, "editor", &err);
+            ed.run("render.settings", editor::Json::parse("{\"mode\":\"" + mode + "\"}"), "editor", &err);
+            if (!frames(mode == "raster" ? 4 : 16)) return -1.0;
+            read("반반", argc > 1 && !shot.empty() ? std::string(argv[1]) + "." + shot + "." + mode + ".png" : "");
+            double lo = 1e9, hi = -1e9;
+            for (int k = 0; k < 25; ++k) {
+              const double v = luma_at({0.4 + 0.1 * k, 0, 0});
+              lo = std::min(lo, v);
+              hi = std::max(hi, v);
+            }
+            return hi - lo;
+          };
+          const char* metal = R"({"base_color":[0.8,0.8,0.8],"roughness":1,"metallic":1})";
+          const char* chalk = R"({"base_color":[0.8,0.8,0.8],"roughness":1,"metallic":0})";
+          for (const std::string mode : {"raster", "raytracing", "path_tracing"}) {
+            const double plain_metal = spread(metal, "", mode, ""), rough = spread(metal, "roughness_map", mode, "rough"),
+                         metallic = spread(metal, "metallic_map", mode, "metal");
+            // 가림: 둘레 빛만 있을 때는 듣고, 해만 있을 때는 그림이 없는 것과 같아야 한다
+            auto light = [&](double sun_k, double env_k) {
+              editor::Json set_light = editor::Json::object();
+              set_light.set("sun_intensity", old.num("sun_intensity", 1) * sun_k);
+              set_light.set("env_intensity", old.num("env_intensity", 1) * env_k);
+              ed.run("render.settings", set_light, "editor", &err);
+              if (!err.empty()) fail(("빛 설정: " + err).c_str());
+            };
+            light(0, 1);
+            const double plain = spread(chalk, "", mode, ""), ao = spread(chalk, "ao_map", mode, "ao");
+            light(1, 0);
+            const double plain_sun = spread(chalk, "", mode, ""), ao_sun = spread(chalk, "ao_map", mode, "");
+            light(1, 1);
+            std::printf("반반 그림 %s: 금속 %.1f → 거칠기 %.1f, 금속도 %.1f · 석회 둘레 빛 %.1f → 가림 %.1f, 해 %.1f → 가림 %.1f\n",
+                        mode.c_str(), plain_metal, rough, metallic, plain, ao, plain_sun, ao_sun);
+            if (!(rough > plain_metal + 8)) fail("거칠기 그림이 화소마다 듣지 않음");
+            if (!(metallic > plain_metal + 8)) fail("금속도 그림이 화소마다 듣지 않음");
+            if (mode == "path_tracing") {
+              if (std::abs(ao - plain) > 6) fail("경로 추적이 가림 그림을 씀 (광선이 직접 구해야 함)");
+            } else {
+              if (!(ao > plain + 8)) fail("가림 그림이 둘레 빛을 줄이지 않음");
+            }
+            if (std::abs(ao_sun - plain_sun) > 6) fail("가림 그림이 햇빛까지 줄임");
+          }
+          const auto* oe = view.nodes().textures().entry(viewer::orm_files("", half, ""), viewer::TextureUse::Orm);
+          if (!oe || !oe->texture.id || oe->mips != 7 || (device->supports(gpu::Format::BC1) && oe->format != gpu::Format::BC1))
+            fail("거칠기 그림을 밉과 BC1로 올리지 않음");
+          // 굴절하는 유리에 그림을 입혀도 검증 오류 없이 그린다 (17번 자리를 뒤 장면과 나눠 쓴다)
+          spread(R"({"transmission":1,"thin":false,"roughness":0.5})", "roughness_map", "raster", "glassrough");
+          ed.run("material.assign", editor::Json::parse("{\"ids\":[" + std::to_string(floor_id) + "],\"material\":\"\"}"), "editor", &err);
+          ed.run("render.settings", old, "editor", &err);
+          isolate({1, floor_id, lit_id, board_id});
+          if (!frames(2)) return 1;
+        }
         // 뼈대 메시: 관절만 옮겨도 그림자가 새 자리로 간다 (그림자 지도, 광선, 경로 추적)
         {
           const std::string file = (dir / "board.gltf").string();

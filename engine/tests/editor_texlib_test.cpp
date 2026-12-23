@@ -202,8 +202,12 @@ TEST_CASE("texlib: file:// 데이터셋에서 목록·미리보기·재질 받�
   CHECK(f.ed.asset_changes() > changes);  // 에셋 창이 다시 읽는다
   CHECK(m->name == "Red Brick");
   CHECK(m->base_map == "texlib/red_brick/red_brick_diff_1k.tga");
-  CHECK(std::abs(m->roughness - 0.8f) < 0.01f);
-  CHECK(m->metallic < 0.01f);
+  // ARM 한 장을 거칠기·가림 그림으로. 금속이 아닌 재질은 금속도 0에 그림도 비운다
+  CHECK(m->roughness == 1.0f);
+  CHECK(m->roughness_map == "texlib/red_brick/red_brick_arm_1k.tga");
+  CHECK(m->ao_map == m->roughness_map && m->ao_strength == 1.0f);
+  CHECK(m->metallic == 0.0f && m->metallic_map.empty());
+  CHECK(!prism::editor::material_store().resolve_map(*m, m->roughness_map).empty());
   CHECK(!prism::editor::material_store().resolve_map(*m, m->base_map).empty());
   CHECK(fs::exists(f.dir / "data" / "assets" / "texlib" / "red_brick" / "red_brick_nor_gl_1k.tga"));
 

@@ -849,7 +849,7 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
       if (src < 0 && tex["extensions"][ext].is_obj()) src = tex["extensions"][ext].num("source", -1);
     return src >= 0 && size_t(src) < image_refs.size() ? image_refs[size_t(src)] : std::string();
   };
-  // 그림 평균 (채널마다 0..1). 픽셀마다 쓰지 못하는 거칠기·금속도·빛 그림은 평균으로 바꾼다
+  // 그림 평균 (채널마다 0..1). 픽셀마다 쓰지 못하는 그림(빛, 둘째 UV를 쓰는 거칠기·금속도)은 평균으로 바꾼다
   auto image_average = [&](const std::string& ref, std::array<float, 4>* avg) {
     image::Image pic;
     std::string why;
@@ -896,9 +896,26 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
         im.uv_scale = {float(std::max(1e-3, tt["scale"][0].as_num())), float(std::max(1e-3, tt["scale"][1].as_num()))};
       if (const std::string orm = texture_ref(pbr["metallicRoughnessTexture"]); !orm.empty()) {
         std::array<float, 4> a{};
-        if (image_average(orm, &a)) {  // G 거칠기, B 금속도
-          im.roughness *= a[1];
-          im.metallic *= a[2];
+        const bool seen = image_average(orm, &a);  // G 거칠기, B 금속도
+        if (pbr["metallicRoughnessTexture"].num("texCoord", 0) != 0) {
+          out->report.warnings.push_back(im.name + ": 둘째 UV를 쓰는 거칠기·금속도 그림은 평균으로 바꿈");
+          if (seen) {
+            im.roughness *= a[1];
+            im.metallic *= a[2];
+          }
+        } else {
+          im.roughness_map = orm;
+          // 금속이 아닌 재질: 까만 채널을 읽느니 0으로 둔다 (재질 이름·값을 보는 소리 짐작도 금속으로 보지 않는다)
+          if (seen && im.metallic * a[2] < 0.02f) im.metallic = 0;
+          else if (im.metallic > 0) im.metallic_map = orm;
+        }
+      }
+      if (const std::string ao = texture_ref(mj["occlusionTexture"]); !ao.empty()) {
+        if (mj["occlusionTexture"].num("texCoord", 0) != 0) {
+          out->report.warnings.push_back(im.name + ": 둘째 UV를 쓰는 가림(AO) 그림은 뺌");
+        } else {
+          im.ao_map = ao;
+          im.ao_strength = float(std::clamp(mj["occlusionTexture"].num("strength", 1), 0.0, 1.0));
         }
       }
       im.normal_map = texture_ref(mj["normalTexture"]);

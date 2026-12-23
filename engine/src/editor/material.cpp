@@ -54,6 +54,10 @@ Json material_json(const Material& m) {
   j.set("base_map", m.base_map);
   j.set("normal_map", m.normal_map);
   j.set("normal_strength", double(m.normal_strength));
+  j.set("roughness_map", m.roughness_map);
+  j.set("metallic_map", m.metallic_map);
+  j.set("ao_map", m.ao_map);
+  j.set("ao_strength", double(m.ao_strength));
   j.set("uv_scale", vec_json(m.uv_scale.data(), 2));
   j.set("acoustic", acoustics::sanitize_overrides(m.acoustic));
   j.set("alpha_cutoff", double(m.alpha_cutoff));
@@ -76,6 +80,10 @@ void apply_material_json(Material& m, const Json& j, bool merge_acoustic) {
   if (j["base_map"].is_str()) m.base_map = j["base_map"].as_str();
   if (j["normal_map"].is_str()) m.normal_map = j["normal_map"].as_str();
   if (j["normal_strength"].is_num()) m.normal_strength = float(std::clamp(j["normal_strength"].as_num(), 0.0, 4.0));
+  if (j["roughness_map"].is_str()) m.roughness_map = j["roughness_map"].as_str();
+  if (j["metallic_map"].is_str()) m.metallic_map = j["metallic_map"].as_str();
+  if (j["ao_map"].is_str()) m.ao_map = j["ao_map"].as_str();
+  if (j["ao_strength"].is_num()) m.ao_strength = clamp01(j["ao_strength"].as_num());
   read_vec(j["uv_scale"], m.uv_scale.data(), 2, 0.001, 1000.0);
   if (j["acoustic"].is_obj())
     m.acoustic = merge_acoustic ? acoustics::merge_overrides(m.acoustic, j["acoustic"]) : acoustics::sanitize_overrides(j["acoustic"]);
@@ -194,7 +202,7 @@ bool MaterialStore::save_copy(const Material& m, const std::string& dir, std::st
   std::error_code ec;
   fs::create_directories(dir, ec);
   Material copy = m;
-  for (std::string* map : {&copy.base_map, &copy.normal_map}) {
+  for (std::string* map : copy.maps()) {
     const std::string from = resolve_map(m, *map);
     if (from.empty()) continue;  // 못 찾은 그림은 적힌 경로 그대로
     const fs::path src(from), sub = fs::path(dir) / "textures";

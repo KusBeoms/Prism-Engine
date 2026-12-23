@@ -149,7 +149,7 @@ void Editor::Impl::register_asset_commands() {
         return ok(std::move(r));
       });
 
-  def("file.import", "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도, 빛, 오려 내기)",
+  def("file.import", "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도·가림(AO) 그림, 빛, 오려 내기)",
       R"J({"type":"object","title":"파일에서 가져오기","x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{
             "path":{"type":"string","minLength":1,"title":"파일 경로","x-widget":"file"},
@@ -227,6 +227,10 @@ void Editor::Impl::register_asset_commands() {
             m.base_map = map_path(im.base_map);
             m.normal_map = map_path(im.normal_map);
             m.normal_strength = im.normal_strength;
+            m.roughness_map = map_path(im.roughness_map);
+            m.metallic_map = map_path(im.metallic_map);
+            m.ao_map = map_path(im.ao_map);
+            m.ao_strength = im.ao_strength;
             m.uv_scale = im.uv_scale;
             m.alpha_cutoff = im.alpha_cutoff;
             m.transmission = im.transmission;

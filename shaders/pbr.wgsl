@@ -1084,6 +1084,7 @@ struct RtHit {
   metal: f32,
   uv: vec2<f32>,      // 닿은 곳의 그림 좌표 (재질 되풀이 곱함)
   tile: u32,          // 광선 그림 아틀라스 칸 (0xffff 없음)
+  orm: u32,           // 거칠기·금속도 그림의 아틀라스 칸 + 1 (0 없음). rough·metal은 그 칸 평균을 곱한 값
   water: f32,         // 물 면이면 보이는 깊이(m), 아니면 0. albedo는 깊은 물 색
   slope: f32,         // 물 면: 물결 기울기 (0..1)
   front: bool,        // 앞면(물은 위쪽)에 닿았다
@@ -1119,6 +1120,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.metal = 0.0;
   h.uv = vec2<f32>(0.0);
   h.tile = 0xffffu;
+  h.orm = 0u;
   h.water = 0.0;
   h.slope = 0.0;
   h.front = true;
@@ -1254,9 +1256,11 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
       if ((bitcast<u32>(tx.w) & RT_GLASS_BIT) != 0u) {
         h.glass = m.z;
         h.ior = select(0.0, 1.0 + (m.w * 255.0 - 1.0) / 254.0 * 1.5, m.w > 0.0);
+      } else {
+        h.orm = bitcast<u32>(e1.w) >> 16u;
       }
     }
-    if (h.tile != 0xffffu) {
+    if (h.tile != 0xffffu || h.orm != 0u) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
       h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
              unpack2x16float(bitcast<u32>(tx.z)) * w.z;

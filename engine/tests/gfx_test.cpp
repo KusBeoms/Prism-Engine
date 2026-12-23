@@ -907,6 +907,22 @@ TEST_CASE("raytrace: 그림 아틀라스 칸과 닿은 곳 UV (경로 추적·GI
   CHECK((word >> 16) == 128u);
   scene.pack(std::span<const RtInstance>(&inst, 1));
   CHECK(scene.trace({0.25f, 0.5f, -1}, {0, 0, 1}, 10).tile == 1);
+
+  // 거칠기·금속도 그림 칸: 재질 말의 위 16비트에 칸 + 1. 거칠기·금속도 바이트는 그대로. 유리는 그 자리를 투과·굴절률로 쓴다
+  t.material = prism::gfx::rt_pack_material(0.5f, 1.0f);
+  const uint32_t plain = t.material;
+  auto material_word = [&] {
+    uint32_t w = 0;
+    const auto mesh = build_rt_mesh(std::span<const RtTriangle>(&t, 1));
+    std::memcpy(&w, &mesh->tris[7], 4);
+    return w;
+  };
+  CHECK(material_word() == plain);
+  CHECK((plain >> 16) == 0u);  // 그림이 없으면 0
+  t.orm = 3;
+  CHECK((material_word() >> 16) == 4u && (material_word() & 0xffffu) == (plain & 0xffffu));
+  t.transmission = 1;
+  CHECK((material_word() >> 16) == 255u);  // 투과 1, 얇은 판
 }
 
 TEST_CASE("raytrace: 유리는 표시 비트·투과·굴절률이 담기고, 보통 광선은 지나간다") {

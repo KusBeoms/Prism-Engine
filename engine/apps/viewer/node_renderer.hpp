@@ -229,10 +229,12 @@ private:
     uint32_t w = 0, h = 0;
     std::vector<float> rgb;
     std::vector<float> alpha;
+    std::array<float, 3> average{1, 1, 1};
   };
   std::map<std::string, RtThumb> rt_thumbs_;
   gfx::RtAtlas rt_atlas_;  // 광선 그림 아틀라스 (경로 추적·GI가 닿은 곳 그림 색)
-  const RtThumb& rt_thumb(const std::string& path);
+  // orm이면 path는 orm_files 열쇠이고 값을 선형 그대로 읽는다
+  const RtThumb& rt_thumb(const std::string& path, bool orm = false);
   std::vector<uint8_t> staging_;
   TextureCache textures_;
 };

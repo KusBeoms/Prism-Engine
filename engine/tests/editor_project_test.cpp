@@ -87,12 +87,13 @@ TEST_CASE("프로젝트: 자료실이 빈 곳에서 열어도 노드·재질·�
     Fx f(dir / "home1");
     write_png(dir / "src/벽.png", 20);
     write_png(dir / "src/법선.png", 90);
+    write_png(dir / "src/거칠기.png", 150);
     write_wav(dir / "src/종.wav");
     fs::copy_file(dir / "src/벽.png", dir / "src/sky.hdr");
     png = slurp(dir / "src/벽.png");
     wav = slurp(dir / "src/종.wav");
     mat_id = f.run("material.create", R"({"name":"벽돌","roughness":0.3,"base_map":)" + q(dir / "src/벽.png") + R"(,"normal_map":)" +
-                   q(dir / "src/법선.png") + R"(,"acoustic":{"preset":"brick","impact_clips":[)" + q(dir / "src/종.wav") + "]}}").str("id");
+                   q(dir / "src/법선.png") + R"(,"roughness_map":)" + q(dir / "src/거칠기.png") + R"(,"ao_map":)" + q(dir / "src/거칠기.png") + R"(,"acoustic":{"preset":"brick","impact_clips":[)" + q(dir / "src/종.wav") + "]}}").str("id");
     CHECK(f.last_error == "");
     CHECK(mat_id.size() == 32);
     const auto box = int(f.run("scene.create", R"({"name":"상자","shape":"box","position":[1,2,3]})")["id"].as_num());
@@ -139,7 +140,7 @@ TEST_CASE("프로젝트: 자료실이 빈 곳에서 열어도 노드·재질·�
       CHECK(z.read_text(en, 1 << 28, &t, &e));
       CHECK(t.find(dir.generic_string()) == std::string::npos);
     }
-    CHECK(images == 3);
+    CHECK(images == 4);
     CHECK(z.find("project.json") != nullptr);
     CHECK(z.find("scenes/둘째.pscene") != nullptr);
   }
@@ -161,6 +162,8 @@ TEST_CASE("프로젝트: 자료실이 빈 곳에서 열어도 노드·재질·�
       CHECK(std::abs(m->roughness - 0.3f) < 1e-6f);
       CHECK(slurp(prism::editor::material_store().resolve_map(*m, m->base_map)) == png);
       CHECK(!prism::editor::material_store().resolve_map(*m, m->normal_map).empty());
+      CHECK(!prism::editor::material_store().resolve_map(*m, m->roughness_map).empty());
+      CHECK(m->ao_map == m->roughness_map && m->metallic_map.empty());
       CHECK(slurp(m->acoustic["impact_clips"][0].as_str()) == wav);
     }
     CHECK(prism::editor::prefab_store().resolve(prefab_id) != nullptr);

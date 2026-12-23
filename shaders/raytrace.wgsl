@@ -6,7 +6,7 @@
 //              재질: 확산(바탕색 × (1 − 금속도) × (1 − F))과 GGX 반사(F, 금속은 바탕색)를 F 무게로 골라 튕긴다.
 //              물 면은 프레넬로 반사와 굴절을 골라 지나가고, 물 안에서는 간 길이만큼 흡수·산란한다. 물결은 멈춘 무늬다
 //              (표본을 쌓는 동안 움직이지 않게).
-//              바탕색은 광선 그림 아틀라스(binding 7)에서 닿은 곳 색을 읽는다. 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
+//              바탕색과 거칠기·금속도는 광선 그림 아틀라스(binding 7)에서 닿은 곳 값을 읽는다. 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
 //              전구·스포트·면광은 밝기 비율로 하나를 골라 바로 잇고, 빛나는 재질은 광선이 닿으면 더한다.
 //              유리(투과 재질)는 프레넬로 비추거나 지나가고, 속이 찬 유리는 굴절한다.
 //   fs_pt_accum·fs_pt_moments  표본의 평균과 밝기 모멘트를 쌓는다
@@ -191,16 +191,25 @@ fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
   return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
 }
 
-// 닿은 곳 그림 색: 아틀라스 칸(32×32칸, 칸마다 64²)에서 읽고 칸 평균(밉 6단 한 화소)으로 나눠 바탕색(평균을 곱한 값)에 곱한다
+// 아틀라스 칸(32×32칸, 칸마다 64²)의 그 자리 값 ÷ 칸 평균(밉 6단 한 화소). 삼각형에는 평균을 곱한 값이 들어 있다
+fn rt_tile_ratio(tile: u32, uv: vec2<f32>) -> vec3<f32> {
+  let cell = vec2<f32>(f32(tile % 32u), f32(tile / 32u));
+  let at = (cell + (vec2<f32>(0.5) + fract(uv) * 63.0) / 64.0) / 32.0;
+  let c = srgb_decode(textureSampleLevel(rt_atlas, lin, at, 0.0).rgb);
+  let m = srgb_decode(textureSampleLevel(rt_atlas, lin, (cell + vec2<f32>(0.5)) / 32.0, 6.0).rgb);
+  return c / max(m, vec3<f32>(1e-3));
+}
+
+// 닿은 곳의 그림: 바탕색, 거칠기(G)·금속도(B)
 fn rt_textured(h: RtHit) -> RtHit {
   var r = h;
   if (h.hit && h.tile != 0xffffu) {
-    let cell = vec2<f32>(f32(h.tile % 32u), f32(h.tile / 32u));
-    let f = fract(h.uv);
-    let at = (cell + (vec2<f32>(0.5) + f * 63.0) / 64.0) / 32.0;
-    let c = srgb_decode(textureSampleLevel(rt_atlas, lin, at, 0.0).rgb);
-    let m = srgb_decode(textureSampleLevel(rt_atlas, lin, (cell + vec2<f32>(0.5)) / 32.0, 6.0).rgb);
-    r.albedo = clamp(h.albedo * c / max(m, vec3<f32>(1e-3)), vec3<f32>(0.0), vec3<f32>(1.0));
+    r.albedo = clamp(h.albedo * rt_tile_ratio(h.tile, h.uv), vec3<f32>(0.0), vec3<f32>(1.0));
+  }
+  if (h.hit && h.orm != 0u) {
+    let k = rt_tile_ratio(h.orm - 1u, h.uv);
+    r.rough = clamp(h.rough * k.g, 0.0, 1.0);
+    r.metal = clamp(h.metal * k.b, 0.0, 1.0);
   }
   return r;
 }
@@ -943,6 +952,7 @@ struct RtHit {
   metal: f32,
   uv: vec2<f32>,      // 닿은 곳의 그림 좌표 (재질 되풀이 곱함)
   tile: u32,          // 광선 그림 아틀라스 칸 (0xffff 없음)
+  orm: u32,           // 거칠기·금속도 그림의 아틀라스 칸 + 1 (0 없음). rough·metal은 그 칸 평균을 곱한 값
   water: f32,         // 물 면이면 보이는 깊이(m), 아니면 0. albedo는 깊은 물 색
   slope: f32,         // 물 면: 물결 기울기 (0..1)
   front: bool,        // 앞면(물은 위쪽)에 닿았다
@@ -978,6 +988,7 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
   h.metal = 0.0;
   h.uv = vec2<f32>(0.0);
   h.tile = 0xffffu;
+  h.orm = 0u;
   h.water = 0.0;
   h.slope = 0.0;
   h.front = true;
@@ -1113,9 +1124,11 @@ fn rt_trace(o: vec3<f32>, d: vec3<f32>, tmax: f32, any_hit: bool) -> RtHit {
       if ((bitcast<u32>(tx.w) & RT_GLASS_BIT) != 0u) {
         h.glass = m.z;
         h.ior = select(0.0, 1.0 + (m.w * 255.0 - 1.0) / 254.0 * 1.5, m.w > 0.0);
+      } else {
+        h.orm = bitcast<u32>(e1.w) >> 16u;
       }
     }
-    if (h.tile != 0xffffu) {
+    if (h.tile != 0xffffu || h.orm != 0u) {
       let w = vec3<f32>(1.0 - best_b.x - best_b.y, best_b.x, best_b.y);
       h.uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
              unpack2x16float(bitcast<u32>(tx.z)) * w.z;

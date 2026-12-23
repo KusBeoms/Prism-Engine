@@ -127,13 +127,20 @@ static Json texlib_build(Editor::Impl& I, const std::string& id, std::string* wh
   m.base_color = {1, 1, 1};
   m.base_map = map_path(en.base);
   m.normal_map = map_path(en.normal);
-  // 픽셀마다 거칠기·금속도 그림은 아직 그리개가 받지 않는다: ARM(R 가림, G 거칠기, B 금속도)의 평균을 값으로 쓴다.
+  // ARM(R 가림, G 거칠기, B 금속도) 한 장을 세 칸에. 금속이 아니면 금속도는 0으로 두고 그림을 비운다
   if (!en.arm.empty()) {
-    const std::string arm = s8(cache / u8(en.arm));
-    if (float r = channel_mean(arm, 1); r >= 0) m.roughness = std::clamp(r, 0.05f, 1.0f);
-    if (float mt = channel_mean(arm, 2); mt >= 0) m.metallic = std::clamp(mt, 0.0f, 1.0f);
-  } else if (!en.roughness.empty()) {
-    if (float r = channel_mean(s8(cache / u8(en.roughness)), 0); r >= 0) m.roughness = std::clamp(r, 0.05f, 1.0f);
+    m.roughness = 1;
+    m.roughness_map = m.ao_map = map_path(en.arm);
+    if (channel_mean(s8(cache / u8(en.arm)), 2) >= 0.02f) {
+      m.metallic = 1;
+      m.metallic_map = m.roughness_map;
+    }
+  } else {
+    if (!en.roughness.empty()) {
+      m.roughness = 1;
+      m.roughness_map = map_path(en.roughness);
+    }
+    m.ao_map = map_path(en.ao);
   }
   const Material* put = material_store().put(std::move(m));
   if (!lib.empty()) {
@@ -274,7 +281,8 @@ void Editor::Impl::register_texlib_commands() {
   // 재질을 받을 때 쓰는 파일들
   auto files_of = [](const TexlibEntry& e) {
     std::vector<const std::string*> out;
-    for (const std::string* rel : {&e.base, &e.normal, e.arm.empty() ? &e.roughness : &e.arm})
+    static const std::string kNone;
+    for (const std::string* rel : {&e.base, &e.normal, e.arm.empty() ? &e.roughness : &e.arm, e.arm.empty() ? &e.ao : &kNone})
       if (!rel->empty()) out.push_back(rel);
     return out;
   };
