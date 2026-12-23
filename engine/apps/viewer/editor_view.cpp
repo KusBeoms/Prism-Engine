@@ -661,6 +661,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     last_nodes_ = draws.size() - nodes_.depth_draws();
     return draws;
   };
+  in.glass_tail = [this] { return nodes_.glass_tail(); };
   // 프로브 GI (186): 켜진 볼륨 중 첫째. 굽기는 본 카메라 컬링 없이, 굽는 면의 절두체로만 노드를 뺀다
   if (const auto pv = editor::active_probe_volume(editor_->scene())) {
     const gfx::ProbeGrid g = editor::probe_grid(*pv);
@@ -910,6 +911,7 @@ void EditorView::draw_material_preview() {
     no.light = light;
     return preview_nodes_.prepare(*device_, preview_scene_, c, aspect, no);
   };
+  in.glass_tail = [this] { return preview_nodes_.glass_tail(); };
   preview_frame_.render(*device_, *city_, in);
 }
 

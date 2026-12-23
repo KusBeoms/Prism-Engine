@@ -71,6 +71,8 @@ public:
   size_t decal_triangles() const { return decal_triangles_; }
   // 마지막 prepare에서 깊이만 먼저 그린 수 (돌려준 목록의 앞쪽)
   size_t depth_draws() const { return depth_draws_; }
+  // 마지막 prepare 목록의 뒤쪽 몇 개가 장면을 복사한 다음 그려야 하는 유리인가
+  size_t glass_tail() const { return glass_tail_; }
   // 마지막 prepare에서 LOD 단계마다 그린 메시 노드 수 (0은 원래 메시)
   const std::array<size_t, 5>& lod_draws() const { return lod_draws_; }
   // 마지막 prepare의 컬링 수 (메시 노드)
@@ -92,6 +94,7 @@ private:
     std::vector<Range> ranges;   // 슬롯마다 (같은 슬롯 범위는 하나로 붙지 않을 수 있다)
     DVec3 center;                // 감싸는 구 (모양 기준)
     double radius = 0;
+    DVec3 size;                  // 감싸는 상자의 세 변 (모양 기준)
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
   Shape build_shape(gpu::Device& device, const editor::Primitive& p);
@@ -126,8 +129,9 @@ private:
   gpu::PipelineHandle hdr_classic_;  // RGBA16F, mesh
   gpu::PipelineHandle hdr_pbr_;      // RGBA16F, material (재질 그림·UV)
   size_t depth_draws_ = 0;
+  size_t glass_tail_ = 0;
   gpu::PipelineHandle depth_pbr_, visible_pbr_;  // 깊이만 먼저(fs_depth), 그 깊이와 같은 화소만 (둘 다 있어야 쓴다)
-  gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_, glass_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)
+  gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_, glass_pbr_, tint_pbr_, refract_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)
   std::map<editor::NodeId, Decal> decals_;
   uint64_t decal_key_[3] = {~0ull, ~0ull, ~0ull};  // 씬 revision, 바깥 표면 revision, 씬 주소
   size_t decal_draws_ = 0, decal_triangles_ = 0;

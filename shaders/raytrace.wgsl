@@ -198,7 +198,14 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   let tx = rt_tris[ti * 4u + 3u];
   let word = bitcast<u32>(tx.w);
   if ((word & RT_WATER_BIT) != 0u) { return rt_see_water; }
-  if ((word & RT_GLASS_BIT) != 0u && !rt_see_glass) { return false; }
+  if ((word & RT_GLASS_BIT) != 0u && !rt_see_glass) {
+    if (rt_tinting) {
+      let m = unpack4x8unorm(bitcast<u32>(rt_tris[ti * 4u + 1u].w));
+      let c = unpack4x8unorm(bitcast<u32>(rt_tris[ti * 4u].w)).rgb * m.z;
+      rt_tint = rt_tint * select(sqrt(c), c, m.w <= 0.0);  // 속이 찬 유리는 들어갈 때와 나올 때 반씩
+    }
+    return false;
+  }
   let cut = (word >> 16u) & 0xffu;
   let tile = word & 0xffffu;
   if (cut == 0u || tile == 0xffffu) { return true; }
@@ -396,8 +403,9 @@ fn pt_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, nv: f32, kd: vec3<f32>, r
   let att = light_falloff(L, to);
   if (nl <= 0.0 || att <= 0.0) { return vec3<f32>(0.0); }
   // 전구 알이나 등갓이 제 빛을 막지 않게 끝 5 cm는 보지 않는다
-  if (dist > 0.06 && rt_trace(o, l, dist - 0.05, true).hit) { return vec3<f32>(0.0); }
-  return (kd / PI + pt_spec(n, v, l, nv, rough, f0)) * L.color.rgb * nl * att * gain;
+  var see = vec3<f32>(1.0);
+  if (dist > 0.06) { see = rt_visible(o, l, dist - 0.05); }
+  return (kd / PI + pt_spec(n, v, l, nv, rough, f0)) * L.color.rgb * nl * att * gain * see;
 }
 
 @fragment
@@ -454,7 +462,7 @@ fn fs_path(in: VsOut) -> @location(0) vec4<f32> {
       let eta = select(1.33, 1.0 / 1.33, h.front);
       let rf = refract(d, wn, eta);
       let fr = select(1.0, fresnel_dielectric(clamp(dot(wn, -d), 0.0, 1.0), eta), dot(rf, rf) > 1e-6);
-      let vis = rt_sun_visible(p, select(-h.n, h.n, h.front), l, u.sun_dir.w, vec2<f32>(rnd(&rng), rnd(&rng)));
+      let vis = rt_sun_visible(p, select(-h.n, h.n, h.front), l, u.sun_dir.w, vec2<f32>(rnd(&rng), rnd(&rng))).y;
       if (h.front && dot(wn, l) > 0.0) {
         // 해 반짝임 (환경 지도에는 해 원반이 없다). 표본 하나가 튀지 않게 묶는다
         let hv = normalize(l - d);
@@ -908,6 +916,9 @@ const RT_WATER_BIT: u32 = 0x1000000u;
 // 유리도 보통 광선은 지나간다 (창 안으로 해와 하늘빛이 든다). 경로 추적의 보는 광선만 켜고 쏜다
 var<private> rt_see_glass: bool = false;
 const RT_GLASS_BIT: u32 = 0x2000000u;
+// 색유리: 그림자 광선이 지나온 유리의 색을 곱해 모은다 (rt_visible만 켠다, rt_alpha_ok가 곱한다)
+var<private> rt_tinting: bool = false;
+var<private> rt_tint: vec3<f32> = vec3<f32>(1.0);
 
 struct RtHit {
   hit: bool,
@@ -1123,8 +1134,17 @@ fn rt_bias(p: vec3<f32>) -> f32 {
   return 0.02 + 0.0005 * length(p);
 }
 
+// o에서 d 쪽 far까지 빛이 지나오는 몫: 막히면 0, 유리만 있으면 그 색
+fn rt_visible(o: vec3<f32>, d: vec3<f32>, far: f32) -> vec3<f32> {
+  rt_tint = vec3<f32>(1.0);
+  rt_tinting = true;
+  let hit = rt_trace(o, d, far, true).hit;
+  rt_tinting = false;
+  return select(rt_tint, vec3<f32>(0.0), hit);
+}
+
 // 해 쪽이 열려 있으면 1 (cone > 0이면 해 원반 안에서 흔든다: 부드러운 그림자, TAA가 섞는다)
-fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f32>) -> f32 {
+fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f32>) -> vec3<f32> {
   var dir = l;
   if (cone > 0.0) {
     let r = tan(cone) * sqrt(u.x);
@@ -1133,7 +1153,7 @@ fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f
     dir = normalize(l + bt[0] * (r * cos(phi)) + bt[1] * (r * sin(phi)));
   }
   let o = p + n * rt_bias(p);
-  return select(1.0, 0.0, rt_trace(o, dir, 1e6, true).hit);
+  return rt_visible(o, dir, 1e6);
 }
 
 // 광선이 닿은 곳의 빛 (해 + 하늘 환경광, 디퓨즈만). irr는 그 자리 조도(프로브나 하늘 SH, 세기 곱함)
@@ -1178,7 +1198,7 @@ fn rt_water_scatter(color: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, sky: vec3<f3
 fn rt_shade_water(p: vec3<f32>, d: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>) -> vec3<f32> {
   rt_see_water = false;
   let sky = max(sh_irradiance(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(0.0)) * env_k;
-  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0)));
+  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0)).y);
   let dd = refract(d, h.n, 1.0 / 1.33);
   let b = rt_trace(p - h.n * rt_bias(p), dd, h.water * 2.0, false);
   if (b.hit) {
