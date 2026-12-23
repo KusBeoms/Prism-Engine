@@ -7,6 +7,7 @@
 
 #include "check.hpp"
 #include "prism/editor/audio.hpp"
+#include "prism/editor/audio_space.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/kernel/kernel.hpp"
 
@@ -193,4 +194,68 @@ TEST_CASE("audio space: 머리 전달을 끄면 좌우 크기 차이만 남고 �
   room.energy(4800);
   auto [ol, orr] = room.energy(4800);
   CHECK(ol + orr < (tl + tr) * 0.01);
+}
+
+TEST_CASE("audio space: 격자로 골라 봐도 모든 건물을 하나씩 본 것과 같다") {
+  // 흩어진 돌린 건물 900채와 아주 긴 것 하나(격자에 넣지 않는 크기)
+  uint32_t seed = 7;
+  const auto rnd = [&seed](double lo, double hi) {
+    seed = seed * 1664525u + 1013904223u;
+    return lo + (hi - lo) * double(seed >> 8) / double(0xFFFFFF);
+  };
+  std::vector<prism::city::BuildingBox> b;
+  for (int i = 0; i < 900; ++i) b.push_back({rnd(-600, 600), rnd(-600, 600), rnd(3, 25), rnd(3, 25), rnd(-180, 180), 0, rnd(4, 80)});
+  b.push_back({0, 640, 700, 4, 3, 0, 30});
+  audio::Space space;
+  Kernel kernel;
+  Editor ed{kernel};
+  space.rebuild(ed.scene(), b, [](double, double) { return std::nan(""); }, "concrete");
+  CHECK(space.boxes() == b.size());
+  int hits = 0, blocked = 0;
+  bool same = true;
+  for (int k = 0; k < 4000; ++k) {
+    const DVec3 from{rnd(-800, 800), rnd(1, 60), rnd(-800, 800)};
+    DVec3 dir{rnd(-1, 1), rnd(-0.4, 0.4), rnd(-1, 1)};
+    if (k % 50 == 0) dir = {0, 1, 0};
+    if (k % 50 == 1) dir = {k % 100 == 1 ? 1.0 : -1.0, 0, 0};
+    if (k % 50 == 2) dir = {0, 0, 1};
+    const double n = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    dir = {dir.x / n, dir.y / n, dir.z / n};
+    const double len = k % 3 == 0 ? 1e6 : rnd(5, 400);
+    double best = len;
+    int walls = 0;
+    for (const auto& x : b) {
+      const double a = x.rot_deg * 3.14159265358979323846 / 180, c = std::cos(a), s = std::sin(a);
+      const double px = from.x - x.cx, pz = from.z - x.cz;
+      const double o[3] = {px * c + pz * s, from.y, -px * s + pz * c}, d[3] = {dir.x * c + dir.z * s, dir.y, -dir.x * s + dir.z * c};
+      const double lo[3] = {-x.hw, x.y0, -x.hd}, hi[3] = {x.hw, x.y1, x.hd};
+      double t0 = -1e300, t1 = 1e300;
+      for (int i = 0; i < 3; ++i) {
+        if (std::abs(d[i]) < 1e-12) {
+          if (o[i] < lo[i] || o[i] > hi[i]) t0 = 1e300;
+          continue;
+        }
+        const double u = (lo[i] - o[i]) / d[i], v = (hi[i] - o[i]) / d[i];
+        t0 = std::max(t0, std::min(u, v));
+        t1 = std::min(t1, std::max(u, v));
+      }
+      if (t0 > t1) continue;
+      if (t0 > 1e-6) best = std::min(best, t0);
+      else if (t1 > 1e-6) best = std::min(best, t1);
+      if (t1 >= 1e-6 && t0 <= len - 1e-6 && !(t0 < 1e-6 && t1 > len - 1e-6)) ++walls;
+    }
+    audio::Space::Hit h;
+    const bool hit = space.cast(from, dir, len, &h);
+    hits += hit;
+    same = same && hit == (best < len) && (!hit || std::abs(h.t - best) < 1e-6);
+    // 벽 너머: 지나는 벽 수만큼 줄어든다 (땅이 없는 도시라 벽만)
+    if (len < 500 && from.y + dir.y * len > 0) {
+      const double g = double(space.occlusion(from, {from.x + dir.x * len, from.y + dir.y * len, from.z + dir.z * len})[0]);
+      blocked += walls > 0;
+      same = same && (walls == 0) == (g > 0.999);
+    }
+  }
+  CHECK(same);
+  CHECK(hits > 500);
+  CHECK(blocked > 300);
 }
