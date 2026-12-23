@@ -75,6 +75,10 @@ TEST_CASE("바람: 메시 wind_sway는 0..1이고 바람은 결정적이다") {
   CHECK(f.last_error.empty());
   f.run("scene.create", R"({"name":"너무 흔들림","shape":"cone","components":{"mesh":{"shape":"cone","wind_sway":2}}})");
   CHECK(!f.last_error.empty());
+  f.run("scene.create", R"({"name":"가지","shape":"cone","components":{"mesh":{"shape":"cone","wind_sway":0.7,"wind_branches":1}}})");
+  CHECK(f.last_error.empty());
+  f.run("scene.create", R"({"name":"넘침","shape":"cone","components":{"mesh":{"shape":"cone","wind_branches":-1}}})");
+  CHECK(!f.last_error.empty());
   gfx::WeatherState w;
   w.wind_speed = 8;
   const auto a = gfx::wind_at(w, {1, 2, 3}, 4.5, 7), b = gfx::wind_at(w, {1, 2, 3}, 4.5, 7);

@@ -585,7 +585,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     if (color && color->is_arr() && color->size() == 3)
       tint = {float((*color)[0].as_num()), float((*color)[1].as_num()), float((*color)[2].as_num()), 0.6f};
     u.tint = tint;
-    u.params = {float(mode), s->vertex_colors && !mirror_node ? 0.0f : 1.0f, 0, 0};
+    u.params = {float(mode), s->vertex_colors && !mirror_node ? 0.0f : 1.0f, 0,
+                mesh ? float(std::clamp(mesh->num("wind_branches", 0.5), 0.0, 1.0)) : 0.0f};  // w: 가지마다 다른 흔들림
     if (cull_tint.w > 0) {
       // 컬링 보기: 뺄 것을 그 색으로 빛 없이
       u.tint = cull_tint;
