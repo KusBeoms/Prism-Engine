@@ -76,6 +76,7 @@ struct Texture {
   VkImageView view = VK_NULL_HANDLE;
   VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
   TextureDesc desc;
+  uint64_t bytes = 0;  // 드라이버가 말한 할당 크기
 };
 
 struct Pipeline {
@@ -130,6 +131,7 @@ struct Buffer {
   VkDeviceMemory memory = VK_NULL_HANDLE;
   void* mapped = nullptr;
   BufferDesc desc;
+  uint64_t bytes = 0;  // 드라이버가 말한 할당 크기
   uint64_t batch = 0;  // 마지막으로 이 버퍼를 읽은 묶음
 };
 
@@ -308,6 +310,8 @@ public:
     vci.format = ici.format;
     vci.subresourceRange = {aspect(desc.format), 0, ici.mipLevels, 0, 1};
     VK_TRY(vkCreateImageView(device_, &vci, nullptr, &t.view));
+    t.bytes = req.size;
+    track_texture(t.bytes, true);
     textures_.push_back(t);
     return {static_cast<uint32_t>(textures_.size())};
   }
@@ -328,6 +332,7 @@ public:
     vkDestroyImageView(device_, t->view, nullptr);
     vkDestroyImage(device_, t->image, nullptr);
     vkFreeMemory(device_, t->memory, nullptr);
+    track_texture(t->bytes, false);
     *t = Texture{};
   }
 
@@ -355,6 +360,8 @@ public:
       vkDestroyBuffer(device_, b.buffer, nullptr);
       return {};
     }
+    b.bytes = req.size;
+    track_buffer(b.bytes, true);
     buffers_.push_back(b);  // 실패해도 destroy()가 지우도록 먼저 넣는다
     Buffer& stored = buffers_.back();
     VK_TRY(vkBindBufferMemory(device_, stored.buffer, stored.memory, 0));
@@ -387,6 +394,7 @@ public:
     }
     vkDestroyBuffer(device_, b->buffer, nullptr);
     vkFreeMemory(device_, b->memory, nullptr);
+    track_buffer(b->bytes, false);
     *b = Buffer{};
   }
 

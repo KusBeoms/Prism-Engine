@@ -4864,7 +4864,7 @@ export interface PrismCommands {
   /**
    * 메모리와 예산
    *
-   * 메모리와 예산: GPU에 올린 재질 그림·노드 메시·도시 칸·합친 메시(바이트, MB), 메시 에셋(CPU), 셀마다 삼각형·메모리·예산 넘음 (메모리 큰 순, sort=triangles면 삼각형 순). GPU 값은 지난 프레임 것 (머리 없는 실행은 0)
+   * 메모리와 예산: GPU에 올린 재질 그림·노드 메시·도시 칸·합친 메시(바이트, MB), 장치에 잡힌 모두(device: 화면 그림·그림자 지도까지), 메시 에셋(CPU), 셀마다 삼각형·메모리·예산 넘음 (메모리 큰 순, sort=triangles면 삼각형 순). GPU 값은 지난 프레임 것 (머리 없는 실행은 0)
    *
    * MCP 도구 `perf_memory` · 묶음 view · 읽기만
    */
@@ -4922,6 +4922,32 @@ export interface PrismCommands {
           bytes?: number;
           /** 메모리(MB) */
           mb?: number;
+          [key: string]: unknown;
+        };
+        /** 장치에 잡힌 모두 */
+        device?: {
+          /** 버퍼 */
+          buffers?: {
+            /** 메모리(바이트) */
+            bytes?: number;
+            /** 개수 */
+            count?: number;
+            /** 메모리(MB) */
+            mb?: number;
+            [key: string]: unknown;
+          };
+          /** 모두(MB) */
+          mb?: number;
+          /** 텍스처 */
+          textures?: {
+            /** 메모리(바이트) */
+            bytes?: number;
+            /** 개수 */
+            count?: number;
+            /** 메모리(MB) */
+            mb?: number;
+            [key: string]: unknown;
+          };
           [key: string]: unknown;
         };
         /** 모양 전체 */
@@ -5028,7 +5054,7 @@ export interface PrismCommands {
   /**
    * 화면 통계
    *
-   * 화면 통계: 프레임 시간, 그리기 호출, 정점·삼각형, 노드(보이는 것·모두), 3D 뷰 크기
+   * 화면 통계: 프레임 시간, 그리기 호출, 정점·삼각형, 노드(보이는 것·모두), 컬링, 셀 스트리밍(올라온·기다리는 셀, 올린 도시 칸 수와 시간), 3D 뷰 크기
    *
    * MCP 도구 `perf_stats` · 묶음 view · 읽기만
    */
@@ -5059,6 +5085,20 @@ export interface PrismCommands {
       nodes?: number;
       /** 씬 */
       scene?: string;
+      /** 셀 스트리밍 */
+      streaming?: {
+        /** 모든 셀 */
+        cells?: number;
+        /** 올라온 셀 */
+        loaded?: number;
+        /** 기다리는 셀 */
+        queued?: number;
+        /** 올린 시간(ms) */
+        upload_ms?: number;
+        /** 올린 도시 칸 */
+        uploaded?: number;
+        [key: string]: unknown;
+      };
       /** 삼각형 */
       triangles?: number;
       /** 정점 */

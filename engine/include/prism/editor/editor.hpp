@@ -289,6 +289,12 @@ public:
     uint64_t texture_count = 0, texture_bytes = 0;
     uint64_t mesh_count = 0, mesh_bytes = 0;
     uint64_t city_bytes = 0, hlod_bytes = 0;
+    // 셀 올리기: 켠 뒤로 올린 도시 칸 수와 걸린 시간 합 (정점 버퍼, 레이트레이싱 BVH)
+    uint64_t cells_uploaded = 0;
+    double cells_upload_ms = 0;
+    // 장치에 잡힌 모든 메모리 (화면 그림·그림자 지도까지)와 버퍼·텍스처 수
+    uint64_t device_buffer_bytes = 0, device_texture_bytes = 0;
+    uint32_t device_buffers = 0, device_textures = 0;
     uint64_t geometry_bytes() const { return mesh_bytes + city_bytes + hlod_bytes; }
     // 컬링 (429): 시험한 것(메시 노드·도시 칸·합친 메시), 시야 밖으로 뺀 것, 가려서 뺀 것, 가리개 수
     uint64_t cull_tested = 0, cull_frustum = 0, cull_occluded = 0, cull_occluders = 0;

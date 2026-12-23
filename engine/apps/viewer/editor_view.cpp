@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -191,7 +192,12 @@ void EditorView::sync_city() {
   world_rev_ = world.revision();
   if (!m.ok()) return;  // 원본이 틀렸으면 앞의 그림을 둔다 (도시 패널이 오류를 보여 준다)
   const double cs = m.cell_size();
-  city_->sync(*device_, m.cells(), [&](const city::CellKey& k) { return world.city_cell_loaded(k.first, k.second, cs); });
+  const auto t0 = std::chrono::steady_clock::now();
+  const size_t n = city_->sync(*device_, m.cells(), [&](const city::CellKey& k) { return world.city_cell_loaded(k.first, k.second, cs); });
+  if (n) {
+    editor_->view().cells_uploaded += n;
+    editor_->view().cells_upload_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  }
 }
 
 std::vector<gfx::Light> EditorView::scene_lights() {
@@ -766,6 +772,11 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.mesh_bytes = nodes_.mesh_bytes();
   st.city_bytes = city_->city_bytes();
   st.hlod_bytes = city_->hlod_bytes();
+  const gpu::MemoryStats& mem = device_->memory();
+  st.device_buffer_bytes = mem.buffer_bytes;
+  st.device_texture_bytes = mem.texture_bytes;
+  st.device_buffers = mem.buffers;
+  st.device_textures = mem.textures;
   {
     const scene::CullCount& a = nodes_.culled();
     const scene::CullCount& b = city_->culled();

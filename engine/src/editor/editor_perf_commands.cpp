@@ -128,7 +128,7 @@ void Editor::Impl::register_perf_commands() {
         return ok(std::move(r));
       });
 
-  def("perf.stats", "화면 통계: 프레임 시간, 그리기 호출, 정점·삼각형, 노드(보이는 것·모두), 3D 뷰 크기",
+  def("perf.stats", "화면 통계: 프레임 시간, 그리기 호출, 정점·삼각형, 노드(보이는 것·모두), 컬링, 셀 스트리밍(올라온·기다리는 셀, 올린 도시 칸 수와 시간), 3D 뷰 크기",
       R"J({"type":"object","title":"화면 통계","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
       [&E](const Json&) -> Out {
         const Json s = E.status();
@@ -150,6 +150,21 @@ void Editor::Impl::register_perf_commands() {
           c.set("occluders", double(v.cull_occluders));
           r.set("culling", std::move(c));
         }
+        {
+          // 셀 스트리밍: 지금 상태마다 셀 수와 켠 뒤로 올린 도시 칸
+          int loaded = 0, queued = 0;
+          for (const auto& [k, c] : E.world().cells()) {
+            loaded += c.state == WorldCell::State::Loaded;
+            queued += c.state == WorldCell::State::Queued;
+          }
+          Json c = Json::object();
+          c.set("cells", double(E.world().cells().size()));
+          c.set("loaded", loaded);
+          c.set("queued", queued);
+          c.set("uploaded", double(v.cells_uploaded));
+          c.set("upload_ms", round2(v.cells_upload_ms));
+          r.set("streaming", std::move(c));
+        }
         Json size = Json::array();
         size.push(double(v.width));
         size.push(double(v.height));
@@ -159,7 +174,7 @@ void Editor::Impl::register_perf_commands() {
       });
 
   def("perf.memory",
-      "메모리와 예산: GPU에 올린 재질 그림·노드 메시·도시 칸·합친 메시(바이트, MB), 메시 에셋(CPU), "
+      "메모리와 예산: GPU에 올린 재질 그림·노드 메시·도시 칸·합친 메시(바이트, MB), 장치에 잡힌 모두(device: 화면 그림·그림자 지도까지), 메시 에셋(CPU), "
       "셀마다 삼각형·메모리·예산 넘음 (메모리 큰 순, sort=triangles면 삼각형 순). GPU 값은 지난 프레임 것 (머리 없는 실행은 0)",
       R"J({"type":"object","title":"메모리와 예산","x-readonly":true,"x-group":"view","additionalProperties":false,
           "properties":{"limit":{"type":"integer","minimum":1,"maximum":10000,"default":20,"title":"셀 몇 개까지"},
@@ -180,6 +195,11 @@ void Editor::Impl::register_perf_commands() {
         gpu.set("hlod", part(v.hlod_bytes));
         gpu.set("geometry", part(v.geometry_bytes()));
         gpu.set("total_mb", mb(v.texture_bytes + v.geometry_bytes()));
+        Json dev = Json::object();
+        dev.set("buffers", part(v.device_buffer_bytes, double(v.device_buffers)));
+        dev.set("textures", part(v.device_texture_bytes, double(v.device_textures)));
+        dev.set("mb", mb(v.device_buffer_bytes + v.device_texture_bytes));
+        gpu.set("device", std::move(dev));
         Json budgets = Json::object();
         budgets.set("textures_mb", mb(E.texture_budget_bytes()));
         budgets.set("geometry_mb", mb(E.geometry_budget_bytes()));

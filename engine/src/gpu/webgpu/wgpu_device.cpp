@@ -221,6 +221,12 @@ public:
   uint32_t validation_errors() const override { return errors_; }
   std::string last_error() const override { return error_; }
 
+  static uint64_t texture_bytes(const TextureDesc& d) {
+    uint64_t n = 0;
+    for (uint32_t i = 0; i < std::max(1u, d.mips); ++i) n += mip_bytes(d.format, d.width, d.height, i);
+    return n * std::max(1u, d.depth);
+  }
+
   TextureHandle create_texture(const TextureDesc& desc) override {
     if (!supports(desc.format)) {
       error_ = "create_texture: format not supported by this device";
@@ -258,6 +264,7 @@ public:
       return {};
     }
     t.view = wgpuTextureCreateView(t.texture, nullptr);
+    track_texture(texture_bytes(desc), true);
     textures_.push_back(t);
     return {static_cast<uint32_t>(textures_.size())};
   }
@@ -277,6 +284,7 @@ public:
     wgpuTextureViewRelease(t.view);
     wgpuTextureDestroy(t.texture);
     wgpuTextureRelease(t.texture);
+    track_texture(texture_bytes(t.desc), false);
     t = Texture{};
   }
 
@@ -370,6 +378,7 @@ public:
       padded.resize((padded.size() + 3) & ~size_t(3), 0);
       wgpuQueueWriteBuffer(queue_, b.buffer, 0, padded.data(), padded.size());
     }
+    track_buffer(b.desc.size, true);
     buffers_.push_back(b);
     return {static_cast<uint32_t>(buffers_.size())};
   }
@@ -387,6 +396,7 @@ public:
     }
     wgpuBufferDestroy(b->buffer);
     wgpuBufferRelease(b->buffer);
+    track_buffer(b->desc.size, false);
     *b = Buffer{};
   }
 
