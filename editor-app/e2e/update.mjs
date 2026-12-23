@@ -41,10 +41,11 @@ const running = () => {
     return false;
   }
 };
+// 리눅스 pkill은 이 검사도 끈다: 인자에 든 .AppImage 이름이 아니라 앱이 풀린 폴더로 찾는다
 const stop = () => {
   try {
     if (process.platform === 'win32') execFileSync('taskkill', ['/F', '/T', '/IM', find], {stdio: 'ignore'});
-    else execFileSync('pkill', ['-9', '-f', isAppImage ? '(\\.AppImage|appimage_extracted|\\.mount_)' : exe], {stdio: 'ignore'});
+    else execFileSync('pkill', ['-9', '-f', isAppImage ? '(appimage_extracted|\\.mount_)' : exe], {stdio: 'ignore'});
   } catch { /* 이미 꺼짐 */ }
 };
 const until = async (what, ok, ms) => {
