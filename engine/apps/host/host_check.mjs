@@ -1,30 +1,41 @@
 // prism_editor_host 검사 (ctest가 부른다). Electron main처럼 한 줄 JSON으로 묻고 답을 본다.
 //   node host_check.mjs <prism_editor_host> --no-gpu          명령·목록·되돌리기·변경 묶음
+//   node host_check.mjs <prism_editor_host> --fifo            같은 검사를 에디터처럼 이름 있는 관(FIFO)으로 (윈도는 없음)
 //   node host_check.mjs <prism_editor_host> --frame <파일>     그림 한 장 (Vulkan 장치가 없으면 2로 끝 = 건너뜀)
-import {spawn} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {execFileSync, spawn} from 'node:child_process';
+import {createReadStream, createWriteStream, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 
 const [exe, mode, file] = process.argv.slice(2);
-const args = mode === '--no-gpu' ? ['--no-gpu'] : ['--frames', file];
+const args = mode === '--frame' ? ['--frames', file] : ['--no-gpu'];
+let dir = '';
+if (mode === '--fifo') {
+  dir = mkdtempSync(join(tmpdir(), 'prism-host-check-'));
+  execFileSync('mkfifo', [join(dir, 'in'), join(dir, 'out')]);
+  args.push('--in', join(dir, 'in'), '--out', join(dir, 'out'));
+  process.on('exit', () => rmSync(dir, {recursive: true, force: true}));
+}
 const child = spawn(exe, args, {stdio: ['pipe', 'pipe', 'inherit']});
-const lines = createInterface({input: child.stdout});
+const send = dir ? createWriteStream(join(dir, 'in')) : child.stdin;
+const lines = createInterface({input: dir ? createReadStream(join(dir, 'out')) : child.stdout});
 const waiting = [];
 lines.on('line', (l) => waiting.shift()?.(JSON.parse(l)));
 let next = 1;
 const ask = (req) => new Promise((resolve) => {
   waiting.push(resolve);
-  child.stdin.write(JSON.stringify({id: next++, ...req}) + '\n');
+  send.write(JSON.stringify({id: next++, ...req}) + '\n');
 });
 const fail = (why) => {
   console.error(`실패: ${why}`);
   child.kill();
   process.exit(1);
 };
-const timer = setTimeout(() => fail('시간 초과'), 240000);
+const timer = setTimeout(() => fail('시간 초과'), mode === '--fifo' ? 60000 : 240000);
 
 try {
-  if (mode === '--no-gpu') {
+  if (mode !== '--frame') {
     const list = (await ask({list: true})).reply;
     const names = new Set(list.map((c) => c.name));
     for (const n of ['scene.create', 'edit.undo', 'ui.screen.list', 'viewer.camera.reset']) if (!names.has(n)) fail(`목록에 ${n}이 없음`);
