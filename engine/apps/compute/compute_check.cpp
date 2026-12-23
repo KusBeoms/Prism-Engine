@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "image.hpp"
+#include "prism/gfx/ocean_fft.hpp"
 #include "prism/gfx/particles.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
@@ -26,6 +27,7 @@ struct State {
 
 // 입자 계산 셰이더를 몇 걸음 돌리고 읽어 CPU 판과 견준다
 void run_particles(gpu::Device& device, std::shared_ptr<State> st);
+void run_ocean(gpu::Device& device, std::shared_ptr<State> st);
 
 // 입자 검사 (자연현상 2단계): 같은 시뮬레이션 블록으로 GPU(particles.wgsl cs_main)와 CPU(gfx::particle_step)를 돌려 견준다
 constexpr uint32_t kParticles = 256;
@@ -274,7 +276,83 @@ void run_particles(gpu::Device& device, std::shared_ptr<State> st) {
     }
     std::vector<gfx::GpuParticle> v(raw.size() / sizeof(gfx::GpuParticle));
     std::memcpy(v.data(), raw.data(), v.size() * sizeof(gfx::GpuParticle));
-    st->done(check_particles(v), st->image);
+    if (const std::string why = check_particles(v); !why.empty()) st->done(why, st->image);
+    else run_ocean(*dev, st);
+  });
+}
+
+// FFT 바다 검사 (자연현상 7단계): ocean_fft.wgsl이 역변환한 수면과 CPU(gfx::OceanSurface)의 수면이 격자점마다 같은가
+void run_ocean(gpu::Device& device, std::shared_ptr<State> st) {
+  constexpr uint32_t n = uint32_t(gfx::kOceanCpuN), kCells = 3 * n * n, kBits = 6, kSteps = 1 + 2 * kBits;
+  constexpr double kTime = 1234.5;
+  struct Block {
+    float a[4], size[4], stage[4];
+  };
+  gfx::WaterParams p;
+  gfx::water_preset("ocean", p);
+  const gfx::OceanSea sea = gfx::ocean_sea(p, 12, 40, 5);
+  std::vector<float> h0;
+  gfx::ocean_spectrum(sea, int(n), h0);
+  gpu::PipelineHandle pipes[2];
+  for (int i = 0; i < 2; ++i) {
+    gpu::ComputePipelineDesc cd;
+    cd.shader = &shaders::ocean_fft;
+    cd.entry = i ? "cs_butterfly" : "cs_spectrum";
+    cd.uniform_size = sizeof(Block);
+    cd.buffers = 2;
+    cd.images = 2;
+    pipes[i] = device.create_compute_pipeline(cd);
+  }
+  const gpu::BufferHandle src = device.create_buffer({h0.size() * 4, gpu::BufferUsage::Storage}, gpu::as_bytes(std::span<const float>(h0)));
+  const gpu::BufferHandle work = device.create_buffer({uint64_t(kCells) * 32, gpu::BufferUsage::Storage});
+  const gpu::BufferHandle uni = device.create_buffer({uint64_t(kSteps) * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
+  const gpu::TextureDesc td{.width = 4, .height = 4, .format = gpu::Format::RGBA16Float, .storage = true};
+  const gpu::TextureHandle maps[2] = {device.create_texture(td), device.create_texture(td)};
+  if (!pipes[0].id || !pipes[1].id || !src.id || !work.id || !uni.id || !maps[0].id || !maps[1].id) {
+    st->done("FFT 바다를 준비하지 못함: " + device.last_error(), st->image);
+    return;
+  }
+  std::vector<uint8_t> staging(size_t(kSteps) * gpu::kUniformAlign, 0);
+  std::vector<gpu::Dispatch> ds(kSteps);
+  for (uint32_t i = 0; i < kSteps; ++i) {
+    Block b{{float(n), float(kBits), float(kTime / gfx::kOceanPeriod - std::floor(kTime / gfx::kOceanPeriod)), 1},
+            {float(gfx::kOceanSize[0]), float(gfx::kOceanSize[1]), float(gfx::kOceanSize[2]), 0},
+            {i > kBits ? 1.0f : 0.0f, i ? float((i - 1) % kBits) : 0.0f, 0, 0}};
+    std::memcpy(staging.data() + size_t(i) * gpu::kUniformAlign, &b, sizeof b);
+    ds[i].pipeline = pipes[i ? 1 : 0];
+    ds[i].x = (i ? kCells / 2 : kCells) / 64;
+    ds[i].uniforms = uni;
+    ds[i].uniform_offset = i * gpu::kUniformAlign;
+    ds[i].buffers[0] = src;
+    ds[i].buffers[1] = work;
+    ds[i].images[0] = maps[0];
+    ds[i].images[1] = maps[1];
+  }
+  device.write_buffer(uni, 0, staging);
+  device.compute(ds, "compute check ocean");
+  gpu::Device* dev = &device;
+  device.read_buffer(work, 0, uint64_t(kCells) * 32, [st, dev, sea](bool ok, std::span<const uint8_t> raw) {
+    if (!ok) {
+      st->done("FFT 바다 버퍼를 읽지 못함: " + dev->last_error(), st->image);
+      return;
+    }
+    std::vector<float> v(raw.size() / 4);
+    std::memcpy(v.data(), raw.data(), v.size() * 4);
+    gfx::OceanSurface cpu;
+    cpu.update(sea, kTime);
+    double worst = 0, sum2 = 0;
+    for (size_t c = 0; c < size_t(gfx::kOceanCascades); ++c)
+      for (size_t i = 0; i < size_t(n) * n; ++i) {
+        const std::array<double, 3> d = cpu.cell(int(c), int(i % n), int(i / n));
+        const float* g = &v[(c * n * n + i) * 8];  // x 밀림, z 밀림 (배율 곱하기 전), 높이
+        worst = std::max({worst, std::abs(d[0] - double(g[0])), std::abs(d[2] - double(g[1])), std::abs(d[1] - double(g[2]))});
+        sum2 += d[1] * d[1];
+      }
+    const double rms = std::sqrt(sum2 / (n * n));
+    std::string why;
+    if (!(rms > 0.2)) why = "FFT 바다: 파도가 없음";
+    if (!(worst < 0.01)) why = "FFT 바다: GPU와 CPU 수면이 " + std::to_string(worst) + " m 다르다";
+    st->done(why, st->image);
   });
 }
 }  // namespace

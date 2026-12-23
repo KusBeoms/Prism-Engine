@@ -680,7 +680,9 @@ public:
     }
     for (Texture* st : sampled)
       if (st->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-        transition(*st, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        // 계산 셰이더가 채운 지도는 정점 셰이더도 읽는다 (바다 파도). 다른 그림은 정점을 기다리게 하지 않는다 (타일 GPU가 패스를 겹쳐 돌린다)
+        transition(*st, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                   VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | (st->desc.storage ? VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE),
                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     transition(*t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
@@ -1689,7 +1691,8 @@ private:
         b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         break;
       case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:  // 읽기만 했으므로 실행 순서만 지킨다
-        b.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        b.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                         (t.desc.storage ? VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE);
         b.srcAccessMask = VK_ACCESS_2_NONE;
         break;
       case VK_IMAGE_LAYOUT_GENERAL:  // 계산 셰이더가 저장 텍스처로 썼다

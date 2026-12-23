@@ -137,6 +137,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("particle_collision", s.particle_collision);
   j.set("smoke_shadows", s.smoke_shadows);
   j.set("water", s.water);
+  j.set("water_fft", s.water_fft);
   j.set("water_caustics", s.water_caustics);
   j.set("underwater", s.underwater);
   j.set("grade_saturation", s.grade_saturation);
@@ -269,6 +270,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.particle_collision = j.flag("particle_collision", s.particle_collision);
   s.smoke_shadows = j.flag("smoke_shadows", s.smoke_shadows);
   s.water = j.flag("water", s.water);
+  s.water_fft = j.flag("water_fft", s.water_fft);
   s.water_caustics = j.flag("water_caustics", s.water_caustics);
   s.underwater = j.flag("underwater", s.underwater);
   s.grade_saturation = std::clamp(j.num("grade_saturation", s.grade_saturation), 0.0, 2.0);
@@ -424,6 +426,7 @@ constexpr const char* kSettingsProps = R"J(
   "particle_collision":{"type":"boolean","title":"입자가 건물·지형에 부딪히기"},
   "smoke_shadows":{"type":"boolean","title":"연기 그림자"},
   "water":{"type":"boolean","title":"물 그리기 (바다·호수·강·폭포)"},
+  "water_fft":{"type":"boolean","title":"FFT 바다 파도 (끄면 파도 12개)","description":"바다만. 품질 낮음에서는 늘 파도 12개다"},
   "water_caustics":{"type":"boolean","title":"물빛 무늬 (바다 밑 면)"},
   "underwater":{"type":"boolean","title":"물 밑 안개 (카메라가 바다 밑일 때)"},
   "grade_saturation":{"type":"number","minimum":0,"maximum":2,"title":"채도 (0 흑백, 1 그대로)"},
@@ -515,6 +518,8 @@ gfx::RenderSettings Editor::render_settings() const {
   if (it != scenes_.end()) apply_json(s, it->second->render());
   return s;
 }
+
+bool Editor::ocean_fft() const { return gfx::effective(render_settings(), render_quality()).water_fft; }
 
 gfx::QualityProfile Editor::render_quality() const {
   return gfx::quality_profile(settings_.str("render_profile", "high"));

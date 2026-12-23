@@ -13327,6 +13327,11 @@
                 "water_caustics": {
                   "title": "물빛 무늬 (바다 밑 면)",
                   "type": "boolean"
+                },
+                "water_fft": {
+                  "description": "바다만. 품질 낮음에서는 늘 파도 12개다",
+                  "title": "FFT 바다 파도 (끄면 파도 12개)",
+                  "type": "boolean"
                 }
               },
               "title": "품질까지 합친 실제 값",
@@ -14312,6 +14317,11 @@
                 },
                 "water_caustics": {
                   "title": "물빛 무늬 (바다 밑 면)",
+                  "type": "boolean"
+                },
+                "water_fft": {
+                  "description": "바다만. 품질 낮음에서는 늘 파도 12개다",
+                  "title": "FFT 바다 파도 (끄면 파도 12개)",
                   "type": "boolean"
                 }
               },
@@ -15318,6 +15328,11 @@
           },
           "water_caustics": {
             "title": "물빛 무늬 (바다 밑 면)",
+            "type": "boolean"
+          },
+          "water_fft": {
+            "description": "바다만. 품질 낮음에서는 늘 파도 12개다",
+            "title": "FFT 바다 파도 (끄면 파도 12개)",
             "type": "boolean"
           }
         },

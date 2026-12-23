@@ -5,7 +5,7 @@
 // 해빛에는 그림자 단계 지도와 구름 그림자를, 빗방울 고리에는 비 가림을 곱한다. 반사(화면 반사 + 하늘 지도), 굴절(지금 장면 복사본을 비틀어 읽기), 물 두께만큼 흡수·산란, 해 반짝임, 거품을 칠한다.
 // 입력: binding(0) 유니폼 Body (물 하나, 아래), binding(1) 지금 장면 복사본 (RGBA16F, 알파 = 거리 m),
 //       binding(2) 샘플러, binding(3) 환경 텍스처 (pbr.wgsl과 같은 팔면체 6단계 + SH 줄),
-//       binding(4) 해 그림자 아틀라스, binding(5) 구름 그림자 지도, binding(6) 비 가림 깊이 지도,
+//       binding(4) 해 그림자 아틀라스, binding(5) 구름 그림자 지도, binding(6) 비 가림 깊이 지도, binding(7)·(12) FFT 바다 지도,
 //       binding(8) 프레임 유니폼 WFrame (카메라·해·파도 묶음·그림자), 정점 번호.
 //       곡선 강: location 0 자리(띠 원점 기준), 1 (가로 m, −길이 m, 가장자리까지 m), 2 흐름 반대쪽.
 // 출력: location 0 색 (선형 HDR), 알파는 카메라까지 거리(m). 깊이를 쓴다 (reverse-Z).
@@ -36,6 +36,9 @@ struct WFrame {
   cloud1: vec4<f32>,
   rain0: vec4<f32>,        // 비 가림 (FrameLightBlock과 같다)
   rain1: vec4<f32>,
+  sea: vec4<f32>,              // FFT 바다: x 조각 한 변 칸 수 (0이면 바다도 Gerstner), y 접힘(1 − 야코비안)의 표준편차, z 흰 물마루가 되는 접힘(표준편차의 배)
+  sea_tile: array<vec4<f32>, 3>, // 조각마다 xy 눈 자리(되풀이 길이로 접음), z 1/한 변, w 격자·화소가 이보다 성기면 빼는 파장(m)
+  sea_slope: vec4<f32>,        // xyz 조각마다 기울기 제곱 평균
 }
 
 @group(0) @binding(0) var<uniform> u: Body;
@@ -45,6 +48,8 @@ struct WFrame {
 @group(0) @binding(4) var shadow_map: texture_2d<f32>;
 @group(0) @binding(5) var cloud_map: texture_2d<f32>;
 @group(0) @binding(6) var rain_map: texture_2d<f32>;
+@group(0) @binding(7) var sea_move: texture_2d<f32>;    // FFT 바다 옮김 지도 (ocean_fft.wgsl)
+@group(0) @binding(12) var sea_slopes: texture_2d<f32>;  // FFT 바다 기울기 지도
 @group(0) @binding(8) var<uniform> wf: WFrame;
 
 const PI: f32 = 3.14159265359;
@@ -111,6 +116,51 @@ fn gerstner_normal(xz: vec2<f32>, spacing: f32) -> vec4<f32> {
   return vec4<f32>(-sx, 1.0 - sy, -sz, jxx * jzz - jxz * jxz);
 }
 
+// ── FFT 바다 (ocean_fft.wgsl이 채운 지도: 조각 셋이 옆으로, 둘레 한 칸 겹침) ──
+fn sea_fade(c: u32, spacing: f32) -> f32 {
+  return 1.0 - smoothstep(0.25, 0.75, spacing / wf.sea_tile[c].w);
+}
+
+// 조각 c의 텍셀 자리 (텍셀 단위, 0.5가 첫 텍셀 가운데)
+fn sea_texel(c: u32, xz: vec2<f32>) -> vec2<f32> {
+  let t = wf.sea_tile[c];
+  return fract((xz + t.xy) * t.z) * wf.sea.x + vec2<f32>(1.5 + f32(c) * (wf.sea.x + 2.0), 1.5);
+}
+
+fn sea_disp(xz: vec2<f32>, spacing: f32) -> vec3<f32> {
+  var d = vec3<f32>(0.0);
+  for (var c = 0u; c < 3u; c = c + 1u) {
+    let f = sea_fade(c, spacing);
+    if (f <= 0.0) { continue; }
+    let p = sea_texel(c, xz) - 0.5;
+    let i = vec2<i32>(floor(p));
+    let w = fract(p);
+    let a = mix(textureLoad(sea_move, i, 0).xyz, textureLoad(sea_move, i + vec2<i32>(1, 0), 0).xyz, w.x);
+    let b = mix(textureLoad(sea_move, i + vec2<i32>(0, 1), 0).xyz, textureLoad(sea_move, i + vec2<i32>(1, 1), 0).xyz, w.x);
+    d = d + mix(a, b, w.y) * f;
+  }
+  return d;
+}
+
+// gerstner_normal과 같은 뜻. spread에 화소보다 잘아서 뺀 기울기의 제곱 평균을 넣는다
+fn sea_normal(xz: vec2<f32>, spacing: f32, spread: ptr<function, f32>) -> vec4<f32> {
+  var s = vec4<f32>(0.0);
+  var jxz = 0.0;
+  let size = vec2<f32>(textureDimensions(sea_slopes));
+  for (var c = 0u; c < 3u; c = c + 1u) {
+    let f = sea_fade(c, spacing);
+    *spread = *spread + wf.sea_slope[c] * (1.0 - f * f);
+    if (f <= 0.0) { continue; }
+    let uv = sea_texel(c, xz) / size;
+    s = s + textureSampleLevel(sea_slopes, lin, uv, 0.0) * f;
+    jxz = jxz + textureSampleLevel(sea_move, lin, uv, 0.0).w * f;
+  }
+  let jx = 1.0 + s.z;
+  let jz = 1.0 + s.w;
+  let j = jx * jz - jxz * jxz;
+  return vec4<f32>(s.y * jxz - jz * s.x, max(j, 0.05), s.x * jxz - jx * s.y, j);
+}
+
 fn corner(c: u32) -> vec2<u32> {
   // 두 세모: (0,0) (1,0) (0,1) / (0,1) (1,0) (1,1)
   switch c {
@@ -157,7 +207,11 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
     out.nxy = lp * u.flow.xy + u.flow.zw;
   }
   out.orig = rel.xz;
-  out.rel = rel + gerstner(rel.xz, spacing) * edge;
+  if (kind == 0u && wf.sea.x > 0.0) {
+    out.rel = rel + sea_disp(rel.xz, spacing);
+  } else {
+    out.rel = rel + gerstner(rel.xz, spacing) * edge;
+  }
   out.edge = edge;
   out.back = vec3<f32>(0.0, 0.0, 1.0);
   out.position = wf.view_proj * vec4<f32>(out.rel, 1.0);
@@ -410,7 +464,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let open = sun_open(in.rel, up, l);
   // 법선: 파도 + 잔물결 (+ 빗방울)
   let fp = max(length(fwidth(in.orig)), 1e-3);
-  let gn = gerstner_normal(in.orig, fp);
+  var spread = 0.0;
+  var gn: vec4<f32>;
+  if (kind == 0u && wf.sea.x > 0.0) {
+    gn = sea_normal(in.orig, fp, &spread);
+  } else {
+    gn = gerstner_normal(in.orig, fp);
+  }
   let calm = in.edge;
   var g = ripples(in.nxy, fp) * mix(0.35, 1.0, clamp(u.look.z / 3.0, 0.0, 1.0));
   if (wf.env.w > 0.001 && kind != 3u) {
@@ -437,11 +497,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
   let NoV = max(dot(n, v), 1e-3);
   let fres = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
-  let rough = clamp(u.look.x + fp * 0.002, 0.01, 0.5);
+  // 화소보다 잔 물결은 거칠기로 넘긴다 (멀리서 해 길이 넓게 번진다)
+  let rough0 = clamp(u.look.x + fp * 0.002, 0.01, 0.5);
+  let rough = clamp(sqrt(sqrt(rough0 * rough0 * rough0 * rough0 + spread * 0.5)), 0.01, 0.5);
   // 반사
   var r = reflect(-v, n);
   if (kind != 3u) { r.y = max(r.y, 0.01); }
-  var refl = env_radiance(r, rough * 2.0) * wf.env.rgb;
+  var refl = env_radiance(r, min(rough, rough0 + 0.08) * 2.0) * wf.env.rgb;
   let sr = ssr(in.rel, r, px);
   refl = mix(refl, sr.rgb, sr.a);
   // 해 반짝임 (GGX, 높이 상관 V는 매끈한 면에서 1/4 NoL NoV로 줄인다)
@@ -465,6 +527,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let fnoise = w_noise(in.nxy * 1.7) * 0.6 + w_noise(in.nxy * 5.3) * 0.4;
   // 흰 물마루는 바람이 4 m/s를 넘어야 생긴다 (보퍼트 3)
   var foam = smoothstep(0.85, 0.35, gn.w) * calm * smoothstep(4.0, 9.0, wf.eye.w);
+  if (kind == 0u && wf.sea.x > 0.0) {
+    foam = smoothstep(wf.sea.z - 0.3, wf.sea.z + 0.5, (1.0 - gn.w) / max(wf.sea.y, 1e-3)) * calm;
+  }
   foam = foam + (1.0 - smoothstep(0.0, 0.7, thick)) * 0.9;
   if (kind >= 2u) {
     // 흐름 거품: 흐름 쪽으로 늘인 무늬 두 겹 (굵은 덩어리 + 가는 물살)
