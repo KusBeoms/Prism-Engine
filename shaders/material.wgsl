@@ -997,11 +997,23 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
   return out;
 }
 
-// 광선이 오려 내기 재질(잎)의 빈 곳을 지나가는지: 이 셰이더엔 광선 그림 아틀라스가 없어 늘 닿음으로 본다
-// (물 면만은 보려는 광선이 아니면 지나간다)
+@group(0) @binding(16) var rt_atlas: texture_2d<f32>;  // 광선 그림 아틀라스 (raytrace.wgsl과 같은 칸)
+// 오려 내기 재질(잎·풀): 삼각형 칸 말(4번째 vec4의 w) 위 8비트가 문턱(0 끔). 닿은 곳 아틀라스 알파가 문턱보다
+// 작으면 광선이 지나간다 (래스터의 discard와 같은 모양으로 G-버퍼·GI·경로 추적이 잎 사이를 본다)
 fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
-  let word = bitcast<u32>(rt_tris[ti * 4u + 3u].w);
-  return (rt_see_water || (word & RT_WATER_BIT) == 0u) && (rt_see_glass || (word & RT_GLASS_BIT) == 0u);
+  let tx = rt_tris[ti * 4u + 3u];
+  let word = bitcast<u32>(tx.w);
+  if ((word & RT_WATER_BIT) != 0u) { return rt_see_water; }
+  if ((word & RT_GLASS_BIT) != 0u && !rt_see_glass) { return false; }
+  let cut = (word >> 16u) & 0xffu;
+  let tile = word & 0xffffu;
+  if (cut == 0u || tile == 0xffffu) { return true; }
+  let w = vec3<f32>(1.0 - b.x - b.y, b.x, b.y);
+  let uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
+           unpack2x16float(bitcast<u32>(tx.z)) * w.z;
+  let cell = vec2<f32>(f32(tile % 32u), f32(tile / 32u));
+  let at = (cell + (vec2<f32>(0.5) + fract(uv) * 63.0) / 64.0) / 32.0;
+  return textureSampleLevel(rt_atlas, lin, at, 0.0).a >= f32(cut) / 255.0;
 }
 
 // ── rt begin: 레이트레이싱 (C6). pbr.wgsl·material.wgsl·raytrace.wgsl에 똑같이 들어 있다 (시험이 같은지 본다) ──

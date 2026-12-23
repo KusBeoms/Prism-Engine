@@ -615,6 +615,30 @@ int main(int argc, char** argv) {
           if (!(through[0] > shaded + 25)) fail("유리 그림자가 래스터에서 걷히지 않음");
           if (!(through[1] > rt_shaded + 25)) fail("유리 그림자가 레이트레이싱에서 걷히지 않음");
           if (!(through[2] > pt_shaded + 25)) fail("유리 그림자가 경로 추적에서 걷히지 않음");
+          // 오려 내기: 가운데가 뚫린 그림을 입히면 가운데로만 해가 지나간다 (그림자 지도, 이 셰이더의 광선, 경로 추적)
+          const std::string hole = (dir / "hole.png").string();
+          std::vector<uint8_t> hp(64 * 64 * 4, 255);
+          for (uint32_t y = 0; y < 64; ++y)
+            for (uint32_t x = 0; x < 64; ++x)
+              if (x >= 16 && x < 48 && y >= 16 && y < 48) hp[(size_t(y) * 64 + x) * 4 + 3] = 0;
+          if (!image::write_png(hole, hp, 64, 64)) return 1;
+          editor::Json ca = editor::Json::parse(R"({"name":"뚫린 판","base_color":[1,1,1],"roughness":1,"alpha_cutoff":0.5})");
+          ca.set("base_map", hole);
+          const editor::Json cm = ed.run("material.create", ca, "editor", &err);
+          if (!err.empty()) fail(("뚫린 판 재질: " + err).c_str());
+          assign(cm.str("id"));
+          const DVec3 rim_pt{shade_pt.x + 0.19, 0, shade_pt.z + 0.19};
+          for (int k = 0; k < 3; ++k) {
+            ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + modes[k] + "\"}"), "editor", &err);
+            if (!frames(4)) return 1;
+            const double mid = luma_at(shade_pt), rim = luma_at(rim_pt);
+            read("뚫린 판", argc > 1 ? std::string(argv[1]) + ".cutout." + modes[k] + ".png" : "");
+            std::printf("뚫린 판 %s: 가운데 %.1f, 테두리 그늘 %.1f\n", modes[k], mid, rim);
+            if (!(mid > rim + 25)) fail("오려 낸 재질의 그림자가 뚫리지 않음");
+          }
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
+          assign("");
+          if (!frames(2)) return 1;
         }
         // 수면 그림자: 바닥 위에 흐린 밝은 물을 얇게 깔면 판 그림자가 물 위에도 진다. 경로 추적에도 물이 보인다
         {

@@ -264,6 +264,7 @@ private:
   gpu::TextureHandle shadow_atlas_, shadow_depth_;
   uint32_t shadow_w_ = 0, shadow_h_ = 0;  // 위 2×2 칸은 해 단계, 그 아래는 점·스포트·면광 칸
   gpu::PipelineHandle shadow_city_, shadow_node_;  // 정점 stride 36, 44
+  gpu::PipelineHandle shadow_cutout_;              // stride 44, 바탕색 그림의 빈 곳을 버린다
   gpu::BufferHandle shadow_uniforms_;
   uint32_t shadow_capacity_ = 0;  // 유니폼 칸 수
   bool shadow_active_ = false;
