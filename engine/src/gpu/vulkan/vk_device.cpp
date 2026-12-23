@@ -101,9 +101,9 @@ struct TextureSetKey {
   uint32_t storage[kStorageBuffers] = {0, 0, 0};  // 저장 버퍼 (binding 9~11)
   bool repeat = false;
   auto tie() const {
-    static_assert(kMaxTextures == 10, "열쇠에 텍스처를 모두 넣는다");
+    static_assert(kMaxTextures == 11, "열쇠에 텍스처를 모두 넣는다");
     return std::tie(buffer, range, textures[0], textures[1], textures[2], textures[3], textures[4], textures[5],
-                    textures[6], textures[7], textures[8], textures[9], count, frame, frame_range, storage[0], storage[1], storage[2], repeat);
+                    textures[6], textures[7], textures[8], textures[9], textures[10], count, frame, frame_range, storage[0], storage[1], storage[2], repeat);
   }
   bool uses_buffer(uint32_t b) const {
     return buffer == b || frame == b || storage[0] == b || storage[1] == b || storage[2] == b;

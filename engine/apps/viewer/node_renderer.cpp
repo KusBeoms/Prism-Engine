@@ -62,7 +62,7 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
   if (pbr) {
     pd.vertex.attribute_count = 4;
     pd.vertex.attributes[3] = {3, gpu::VertexFormat::Float32x2, offsetof(NodeVertex, u)};
-    pd.textures = 10;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브, 12 앞 장면, 13 평면 반사, 14 구름 그림자, 15 비 가림
+    pd.textures = 11;  // 1 환경, 3 DFG, 4 바탕색 그림, 5 법선 그림, 6 그림자 아틀라스, 7 프로브, 12 앞 장면, 13 평면 반사, 14 구름 그림자, 15 비 가림, 16 광선 그림 아틀라스
     pd.frame_uniform_size = sizeof(scene::FrameLightBlock);  // 8 광원·그림자 단계
     pd.storage = true;  // 9~11 레이트레이싱 BVH (C6)
     pd.repeat = true;
@@ -280,21 +280,36 @@ uint64_t NodeRenderer::mesh_bytes() const {
 
 void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                                   const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out) {
+  auto set_cutout = [&](const editor::Material* m, scene::ShadowCaster& sc) {
+    if (!m || m->alpha_cutoff <= 0 || m->base_map.empty()) return;
+    sc.cutout = textures_.get(device, editor::material_store().resolve_map(*m, m->base_map), TextureUse::Color);
+    sc.cutoff = sc.cutout.id ? m->alpha_cutoff : 0.0f;
+    sc.uv_scale[0] = m->uv_scale[0];
+    sc.uv_scale[1] = m->uv_scale[1];
+  };
   for (auto& [id, node] : scene.nodes()) {
     const Json& mesh = node.components["mesh"];
     if (!mesh.is_obj() || (mesh["cast_shadow"].is_bool() && !mesh["cast_shadow"].as_bool())) continue;
     if (options.visible && !options.visible(id)) continue;
     std::string name = editor::node_shape(node);
     if (name.empty()) continue;
-    // 유리로만 된 노드는 그림자를 드리우지 않는다 (빛이 지나간다)
-    if (const Json& ml = mesh["materials"]; ml.is_arr() && ml.size()) {
-      bool glass = true;
-      for (size_t i = 0; i < ml.size() && glass; ++i) {
-        const editor::Material* m = ml[i].is_str() && !ml[i].as_str().empty() ? editor::material_store().resolve(ml[i].as_str()) : nullptr;
-        glass = m && m->transmission > 0.5f;
-      }
-      if (glass) continue;
+    // 슬롯 재질: 유리는 그림자를 드리우지 않고(빛이 지나간다), 오려 낸 재질은 그림의 빈 곳으로 빛이 지나간다
+    const Json* slots = mesh["materials"].is_arr() && mesh["materials"].size() && !editor::mirror_settings(mesh).mirror
+                            ? &mesh["materials"]
+                            : nullptr;
+    auto material_of = [&](size_t slot) -> const editor::Material* {
+      if (!slots || slot >= slots->size() || !(*slots)[slot].is_str() || (*slots)[slot].as_str().empty()) return nullptr;
+      return editor::material_store().resolve((*slots)[slot].as_str());
+    };
+    auto glass = [](const editor::Material* m) { return m && m->transmission > 0.5f; };
+    auto cutout = [](const editor::Material* m) { return m && m->alpha_cutoff > 0 && !m->base_map.empty(); };
+    bool all_glass = slots != nullptr, split = false;
+    for (size_t i = 0; slots && i < slots->size(); ++i) {
+      const editor::Material* m = material_of(i);
+      all_glass = all_glass && glass(m);
+      split = split || glass(m) || cutout(m);
     }
+    if (all_glass) continue;
     const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
     // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
     int level = 0;
@@ -326,7 +341,31 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     const DVec3 c = options.origin + w.t + w.l * s->center;
     sc.center = to_float(c - camera.eye);
     sc.radius = float(s->radius * scale * std::sqrt(3.0));
-    out.push_back(sc);
+    if (!split || !s->indices.id) {
+      if (split && !s->ranges.empty()) set_cutout(material_of(s->ranges[0].slot), sc);
+      out.push_back(sc);
+      continue;
+    }
+    // 슬롯 범위마다: 유리는 빼고, 이어진 불투명 범위는 하나로 붙인다
+    bool open = false;  // 바로 앞 범위가 불투명이고 붙일 수 있음
+    sc.indices = s->indices;
+    for (const Range& r : s->ranges) {
+      const editor::Material* m = material_of(r.slot);
+      if (glass(m)) {
+        open = false;
+        continue;
+      }
+      if (open && !cutout(m) && out.back().first + out.back().count == r.first) {
+        out.back().count += r.count;
+        continue;
+      }
+      scene::ShadowCaster part = sc;
+      part.first = r.first;
+      part.count = r.count;
+      if (cutout(m)) set_cutout(m, part);
+      open = !cutout(m);
+      out.push_back(part);
+    }
   }
 }
 
@@ -719,6 +758,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.more[6] = options.light.planar;
       d.more[7] = options.light.clouds;
       d.more[8] = options.light.rain;
+      d.more[9] = options.light.atlas;
       options.light.bind(d);
     }
     if (it.decal) {

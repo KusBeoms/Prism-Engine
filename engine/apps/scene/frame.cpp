@@ -68,6 +68,7 @@ constexpr double kSunDiscGain = 30;         // 해 원반 휘도 = 직사광 × 
 struct ShadowUniforms {
   Mat4 clip;
   Vec4 params{0, 0, 0, 0};
+  Vec4 cutout{1, 1, 0, 0};  // xy 그림 되풀이, z 알파 문턱
 };
 
 constexpr double kRainCoverExtent = 128;    // 비 가림 지도 한 변 (m)
@@ -289,7 +290,25 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     pd.uniform_size = sizeof(ShadowUniforms);
     (stride == 36 ? shadow_city_ : shadow_node_) = device.create_pipeline(pd);
   }
-  if (!shadow_city_.id || !shadow_node_.id) {
+  {
+    gpu::PipelineDesc pd;
+    pd.shader = &shaders::shadow;
+    pd.vertex_entry = "vs_cutout";
+    pd.fragment_entry = "fs_cutout";
+    pd.color_format = gpu::Format::RGBA16Float;
+    pd.vertex.stride = 44;
+    pd.vertex.attribute_count = 2;
+    pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x3, 0};
+    pd.vertex.attributes[1] = {1, gpu::VertexFormat::Float32x2, 36};
+    pd.cull = gpu::CullMode::None;
+    pd.depth_format = gpu::Format::Depth32Float;
+    pd.depth_compare = gpu::CompareOp::Greater;
+    pd.uniform_size = sizeof(ShadowUniforms);
+    pd.texture = true;
+    pd.repeat = true;
+    shadow_cutout_ = device.create_pipeline(pd);
+  }
+  if (!shadow_city_.id || !shadow_node_.id || !shadow_cutout_.id) {
     if (error) *error = "그림자 파이프라인: " + device.last_error();
     return false;
   }
@@ -602,6 +621,7 @@ SceneLighting FrameRenderer::lighting(const gfx::RenderSettings& s) const {
   l.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
   l.frame = frame_block_;
   l.probes = probe_ready_ && probe_tex_.id ? probe_tex_ : no_shadow_;
+  l.atlas = rt_atlas_tex_.id ? rt_atlas_tex_ : no_shadow_;
   l.prev_scene = l.planar = l.clouds = l.rain = no_shadow_;  // 반사 그림은 render()가 그 프레임에 묶는다
   for (uint32_t i = 0; i < gpu::kStorageBuffers; ++i) l.rt[i] = rt_buf_[i];
   return l;
@@ -770,10 +790,11 @@ bool FrameRenderer::caster_draws(gpu::Device& device, std::span<const CasterItem
   draws.reserve(need);
   for (uint32_t k = 0; k < need; ++k) {
     const CasterItem& it = items[k];
-    const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}};
+    const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}, {it.caster->uv_scale[0], it.caster->uv_scale[1], it.caster->cutoff, 0}};
     std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &su, sizeof su);
     gpu::Draw d;
-    d.pipeline = it.caster->stride == 36 ? shadow_city_ : shadow_node_;
+    d.pipeline = it.caster->cutout.id ? shadow_cutout_ : it.caster->stride == 36 ? shadow_city_ : shadow_node_;
+    d.texture = it.caster->cutout;
     d.vertices = it.caster->vertices;
     d.indices = it.caster->indices;
     d.count = it.caster->count;

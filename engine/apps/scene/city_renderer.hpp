@@ -123,6 +123,7 @@ struct SceneLighting {
   gpu::TextureHandle planar;         // 평면 반사 그림 (거울 하나). 끄면 1×1
   gpu::TextureHandle clouds;         // 구름 그림자 지도. 끄면 1×1 (frame.cloud0.z = 0이라 읽지 않는다)
   gpu::TextureHandle rain;           // 비 가림 깊이 지도 (r+g/1024). 끄면 1×1 (frame.rain0.z = 0이라 읽지 않는다)
+  gpu::TextureHandle atlas;          // 광선 그림 아틀라스 (gfx::RtAtlas): 광선이 잎 그림의 빈 곳을 지나간다. 끄면 1×1
   // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
   void bind(gpu::Draw& d) const {
     d.frame_uniforms = frame;
@@ -140,6 +141,10 @@ struct ShadowCaster {
   Mat4 model;                 // 카메라 상대 모델 행렬
   Vec3 center;                // 감싸는 구 (카메라 상대)
   float radius = 0;
+  // 오려 낸 재질(잎·철망)이면 바탕색 그림. 알파가 cutoff보다 작은 곳은 그림자를 드리우지 않는다 (stride 44만)
+  gpu::TextureHandle cutout;
+  float cutoff = 0;
+  float uv_scale[2]{1, 1};
 };
 
 // 도시 그리기 방식: 에디터 보기(빛·빛 없이·선·법선)와 도시를 숨길지
