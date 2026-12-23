@@ -171,11 +171,17 @@ if(EMSCRIPTEN)
   target_link_options(prism_gpu PUBLIC --use-port=emdawnwebgpu)
 else()
   find_package(Vulkan REQUIRED)
-  add_library(prism_gpu STATIC src/gpu/vulkan/vk_device.cpp)
+  add_library(prism_gpu STATIC src/gpu/vulkan/vk_device.cpp src/gpu/native_device.cpp)
   target_link_libraries(prism_gpu PUBLIC prism_gpu_api PRIVATE prism_warnings Vulkan::Vulkan)
   # Vulkan 구조체는 {sType}만 주고 나머지를 0으로 채우는 관용구를 쓴다.
   set_source_files_properties(src/gpu/vulkan/vk_device.cpp PROPERTIES COMPILE_OPTIONS
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
+  if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(prism_gpu PRIVATE src/gpu/metal/mtl_device.mm)
+    set_source_files_properties(src/gpu/metal/mtl_device.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    target_link_libraries(prism_gpu PRIVATE "-framework Metal" "-framework Foundation")
+  endif()
 endif()
 
 # 엔진 공용 셰이더

@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
   const auto width = uint32_t(script.num("width", 1280)), height = uint32_t(script.num("height", 720));
 
   std::string error;
-  auto device = gpu::create_vulkan_device({.validation = std::getenv("PRISM_VALIDATION") != nullptr}, &error);
+  auto device = gpu::create_native_device({.validation = std::getenv("PRISM_VALIDATION") != nullptr}, &error);
   if (!device) {
     std::fprintf(stderr, "Vulkan 장치를 만들지 못함: %s\n", error.c_str());
     return 2;

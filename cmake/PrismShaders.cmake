@@ -16,9 +16,11 @@ function(prism_add_shaders target)
     get_filename_component(wgsl "${rel}" ABSOLUTE BASE_DIR ${PROJECT_SOURCE_DIR})
     set(out_cpp ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.cpp)
     set(spv "")
+    set(msl "")
     set(deps "${wgsl}")
     set(cmds "")
     set(rq_spv "")
+    set(rq_msl "")
     set(rq_inc ${PROJECT_SOURCE_DIR}/shaders/rt_query.inc.wgsl)
     if(NOT EMSCRIPTEN)
       if(NOT PRISM_NAGA)
@@ -28,6 +30,10 @@ function(prism_add_shaders target)
       list(APPEND cmds COMMAND ${PRISM_NAGA} ${wgsl} ${spv})
       if(PRISM_SPIRV_VAL)
         list(APPEND cmds COMMAND ${PRISM_SPIRV_VAL} --target-env vulkan1.3 ${spv})
+      endif()
+      if(APPLE)
+        set(msl ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.metal)
+        list(APPEND cmds COMMAND ${PRISM_NAGA} --metal-version 2.4 ${wgsl} ${msl})
       endif()
       if(name IN_LIST S_RAY_QUERY)
         set(rq_wgsl ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.rq.wgsl)
@@ -39,12 +45,17 @@ function(prism_add_shaders target)
         if(PRISM_SPIRV_VAL)
           list(APPEND cmds COMMAND ${PRISM_SPIRV_VAL} --target-env vulkan1.3 ${rq_spv})
         endif()
+        if(APPLE)
+          set(rq_msl ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}.rq.metal)
+          list(APPEND cmds COMMAND ${PRISM_NAGA} --metal-version 2.4 ${rq_wgsl} ${rq_msl})
+        endif()
       endif()
     endif()
     add_custom_command(
       OUTPUT ${out_cpp}
       ${cmds}
-      COMMAND ${CMAKE_COMMAND} -DNAME=${name} -DWGSL=${wgsl} -DSPV=${spv} -DRQ_SPV=${rq_spv} -DRQ_INC=${rq_inc} -DOUT=${out_cpp}
+      COMMAND ${CMAKE_COMMAND} -DNAME=${name} -DWGSL=${wgsl} -DSPV=${spv} -DRQ_SPV=${rq_spv} -DRQ_INC=${rq_inc}
+              -DMSL=${msl} -DRQ_MSL=${rq_msl} -DOUT=${out_cpp}
               -P ${PROJECT_SOURCE_DIR}/cmake/EmbedShader.cmake
       DEPENDS ${deps} ${PROJECT_SOURCE_DIR}/cmake/EmbedShader.cmake
       COMMENT "셰이더 ${name}"

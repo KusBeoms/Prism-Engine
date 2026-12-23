@@ -32,7 +32,7 @@ struct Renderer {
   static constexpr uint32_t kW = 1280, kH = 800;
 
   bool init(prism::Kernel& kernel, prism::editor::Editor& ed, std::string* error) {
-    device = prism::gpu::create_vulkan_device({}, error);
+    device = prism::gpu::create_native_device({}, error);
     if (!device) return false;
     if (!city.init(*device, error)) return false;
     state.city = &city;
