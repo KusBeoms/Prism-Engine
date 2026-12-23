@@ -1617,12 +1617,17 @@ fn rt_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, cone: f32, u: vec2<f
   return rt_visible(o, dir, 1e6);
 }
 
+// 그 자리에 닿는 해빛 비율: 그림자 광선 × 구름 그림자
+fn rt_sun_light(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, half_angle: f32, u: vec2<f32>) -> vec3<f32> {
+  return rt_sun_visible(p, n, l, half_angle, u) * cloud_sun(p);
+}
+
 // 광선이 닿은 곳의 빛 (해 + 하늘 환경광, 디퓨즈만). irr는 그 자리 조도(프로브나 하늘 SH, 세기 곱함)
 fn rt_shade_hit(p: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, irr: vec3<f32>) -> vec3<f32> {
   var direct = vec3<f32>(0.0);
   let nl = dot(h.n, l);
   if (nl > 0.0) {
-    direct = sun * nl * rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0));
+    direct = sun * nl * rt_sun_light(p, h.n, l, 0.0, vec2<f32>(0.0));
   }
   let diffuse = h.albedo * (1.0 - h.metal);
   return diffuse / 3.14159265359 * (direct + irr);
@@ -1659,7 +1664,7 @@ fn rt_water_scatter(color: vec3<f32>, l: vec3<f32>, sun: vec3<f32>, sky: vec3<f3
 fn rt_shade_water(p: vec3<f32>, d: vec3<f32>, h: RtHit, l: vec3<f32>, sun: vec3<f32>, env_k: vec3<f32>) -> vec3<f32> {
   rt_see_water = false;
   let sky = max(sh_irradiance(vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(0.0)) * env_k;
-  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_visible(p, h.n, l, 0.0, vec2<f32>(0.0)).y);
+  var body = rt_water_scatter(h.albedo, l, sun, sky, rt_sun_light(p, h.n, l, 0.0, vec2<f32>(0.0)).y);
   let dd = refract(d, h.n, 1.0 / 1.33);
   let b = rt_trace(p - h.n * rt_bias(p), dd, h.water * 2.0, false);
   if (b.hit) {

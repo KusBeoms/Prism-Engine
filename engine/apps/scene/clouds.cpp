@@ -78,6 +78,12 @@ bool CloudRenderer::set_shader(gpu::Device& device, const std::string& name, con
   cd.entry = "cs_shadow";
   cd.textures = 2;
   const gpu::PipelineHandle sh = device.create_compute_pipeline(cd);
+  gpu::ComputePipelineDesc fd;
+  fd.shader = &shader;
+  fd.entry = "cs_shadow_flat";
+  fd.uniform_size = sizeof(CloudUniforms);
+  fd.images = 1;
+  const gpu::PipelineHandle sf = device.create_compute_pipeline(fd);
   gpu::PipelineDesc pd;
   pd.shader = &shader;
   pd.vertex_entry = "vs_full";
@@ -87,12 +93,13 @@ bool CloudRenderer::set_shader(gpu::Device& device, const std::string& name, con
   pd.textures = 2;
   pd.depth_write = false;
   const gpu::PipelineHandle ap = device.create_pipeline(pd);
-  if (!m.id || !sh.id || !ap.id) {
+  if (!m.id || !sh.id || !sf.id || !ap.id) {
     if (error) *error = "구름 파이프라인: " + device.last_error();
     return false;
   }
   march_ = m;
   shadow_ = sh;
+  shadow_flat_ = sf;
   apply_ = ap;
   return true;
 }
@@ -181,9 +188,9 @@ bool CloudRenderer::render(gpu::Device& device, const gfx::RenderSettings& s, co
 }
 
 gpu::TextureHandle CloudRenderer::render_shadow(gpu::Device& device, const gfx::RenderSettings& s, const CloudFrame& f,
-                                                double dim, double strength, gfx::CloudShadowMap& map) {
-  if (!shadow_.id || !shadow_uniforms_.id) return {};
-  if (!noise_ready_ && !make_noise(device)) return {};
+                                                double dim, double strength, gfx::CloudShadowMap& map, bool flat) {
+  if (!(flat ? shadow_flat_ : shadow_).id || !shadow_uniforms_.id) return {};
+  if (!flat && !noise_ready_ && !make_noise(device)) return {};
   const uint32_t n = s.cloud_steps >= 64 ? 512 : 256;
   if (n != shadow_n_) {
     if (shadow_tex_.id) device.destroy_texture(shadow_tex_);
@@ -195,15 +202,21 @@ gpu::TextureHandle CloudRenderer::render_shadow(gpu::Device& device, const gfx::
                               kShadowExtent, int(n));
   CloudUniforms u{};
   fill_shape(u, s);
+  if (flat) {  // 하늘 패스의 판 구름 값 그대로 (덩어리 크기, 짙기 0..1)
+    u.shape.x = float(1.0 / std::max(100.0, s.cloud_scale * 1000));
+    u.layer.w = float(std::clamp(s.cloud_density, 0.0, 1.0));
+  }
   u.shadow0 = {float(map.origin[0]), float(map.origin[1]), float(map.extent), float(n)};
   u.shadow1 = {float(map.k[0]), float(map.k[1]), float(dim), float(strength)};
   device.write_buffer(shadow_uniforms_, 0, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&u), sizeof u));
   gpu::Dispatch d;
-  d.pipeline = shadow_;
+  d.pipeline = flat ? shadow_flat_ : shadow_;
   d.x = d.y = (n + 7) / 8;
   d.uniforms = shadow_uniforms_;
-  d.textures[0] = shape_tex_;
-  d.textures[1] = detail_tex_;
+  if (!flat) {
+    d.textures[0] = shape_tex_;
+    d.textures[1] = detail_tex_;
+  }
   d.images[0] = shadow_tex_;
   device.compute(std::span(&d, 1), "prism.render/cloud_shadow");
   return shadow_tex_;
