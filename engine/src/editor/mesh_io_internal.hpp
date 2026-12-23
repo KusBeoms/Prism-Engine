@@ -92,6 +92,9 @@ struct ZipEntry {
 bool zip_read(std::string_view bytes, std::vector<ZipEntry>* out, std::string* error);
 std::string zip_write(const std::vector<ZipEntry>& entries, size_t align = 64);
 
-// 그림 파일을 찾는다: 절대 경로, base_dir 기준, base_dir 안 파일 이름 순. 못 찾으면 빈 글
+// 모델 파일이 적은 그림 경로를 찾는다. base_dir 기준 경로(또는 있는 절대 경로)를 돌려주고, 없으면 빈 글.
+// 적힌 그대로 → %20 같은 것을 푼 것 → 모델 옆, 모델 옆 textures/, 위 폴더의 textures/에서 같은 이름(jpg와 jpeg는 같게)
+std::string unescape_uri(std::string_view uri);
+std::string find_texture(const std::string& base_dir, const std::string& written);
 
 }  // namespace prism::editor::mio

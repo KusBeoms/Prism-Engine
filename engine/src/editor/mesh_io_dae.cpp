@@ -283,11 +283,9 @@ MeshMaterial dae_material(const Dae& d, const XNode* mat, const std::string& bas
     std::replace(file.begin(), file.end(), '\\', '/');
     if (!file.empty()) {
       mm.color = {1, 1, 1};
-      std::error_code ec;
-      const fs::path fp(file);
-      if (!(fp.is_absolute() && fs::exists(fp, ec)) && !fs::exists(fs::path(base_dir) / fp, ec))
-        rep->missing_textures.push_back(file);
-      mm.texture = file;
+      const std::string found = find_texture(base_dir, file);
+      if (found.empty()) rep->missing_textures.push_back(file);
+      mm.texture = found.empty() ? file : found;
     }
   }
   return mm;
