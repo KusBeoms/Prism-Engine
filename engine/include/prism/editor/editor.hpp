@@ -317,6 +317,7 @@ public:
     uint64_t water_vertices = 0;
     std::array<int, 4> water_lods{};  // LOD 단계마다 그린 곡선 강 토막 수
     bool underwater = false;
+    bool water_ripples = false;  // 물결 격자를 풀었는지
     // 불·폭발·자국 (자연현상 9단계): 그린 자국 수, 열 아지랑이를 그렸는지
     int fx_decals = 0;
     bool heat_haze = false;
@@ -374,6 +375,7 @@ public:
   void fx_tick(double dt);
   // 눈 위 자국 (fx_tick이 부른다)
   void snow_tick(double dt);
+  void ripple_tick(double dt);
   // 메시·건물 겉면의 불 (fx_tick이 부른다)
   void fx_surface_tick(double dt, const std::vector<FireArea>& areas);
   // 점 p(에디터 좌표)의 날씨: 전체 날씨 위에 날씨 구역(weather_zone 컴포넌트)을 섞는다

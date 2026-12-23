@@ -173,6 +173,14 @@ void EditorUi::draw_environment() {
         a.set("points", std::move(pts));
         run("water.river", a);
       }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(tr("3D 커서에 물결"))) {
+        const Json at = ed_.run("cursor.get", Json::object())["position"];
+        Json p = Json::object();
+        p.set("x", at[0].as_num());
+        p.set("z", at[2].as_num());
+        run("water.splash", p);
+      }
       help_marker(tr("파도는 바람(위 바람 칸)을 따른다. 값은 인스펙터의 물 칸, 그리기 켜고 끄기는 그리기 설정의 물 묶음에서 바꾼다"));
     }
   }
