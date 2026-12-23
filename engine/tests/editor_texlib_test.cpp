@@ -107,6 +107,15 @@ TEST_CASE("texlib: 안전한 경로와 목록 읽기") {
   CHECK(list[0].tags.size() == 1);
 }
 
+TEST_CASE("texlib: 크기 표는 안전한 경로만 읽고, 틀린 글이면 빈 표") {
+  const auto s = prism::editor::texlib_parse_sizes(
+      R"({"materials":[{"id":"a","files":[{"filename":"a.jpg","size":10},{"filename":"../x","size":1},{"filename":"b.jpg"},{"filename":"c.jpg","size":-4}]},{"id":"../b","files":[{"filename":"a.jpg","size":1}]},{"id":"c"}]})");
+  CHECK(s.size() == 1);
+  CHECK(s.count("a/a.jpg") == 1 && s.at("a/a.jpg") == 10);
+  CHECK(prism::editor::texlib_parse_sizes("<html>").empty());
+  CHECK(prism::editor::texlib_parse_sizes("[1]").empty());
+}
+
 TEST_CASE("texlib: file:// 데이터셋에서 목록·미리보기·재질 받기") {
   Fx f("texlib");
   // 명령은 MCP 도구로도 보인다 (점 → _)
@@ -127,6 +136,11 @@ TEST_CASE("texlib: file:// 데이터셋에서 목록·미리보기·재질 받�
         << "\n";
   }
 
+  {
+    std::ofstream man(ds / "manifest.json");
+    man << R"({"materials":[{"id":"red_brick","files":[{"filename":"red_brick_diff_1k.tga","size":34},{"filename":"red_brick_nor_gl_1k.tga","size":34},{"filename":"red_brick_arm_1k.tga","size":34},{"filename":"red_brick_disp_1k.png","size":9999}]}]})";
+  }
+
   Json cfg = Json::object();
   cfg.set("base_url", "ftp://nope/");
   f.run("texlib.configure", cfg);
@@ -145,9 +159,14 @@ TEST_CASE("texlib: file:// 데이터셋에서 목록·미리보기·재질 받�
   CHECK(c.num("total", 0) == 1);
   CHECK(c["items"][0].str("id") == "red_brick");
   CHECK(c["categories"].size() == 2);
+  // 받을 크기: 쓰는 파일(바탕색·법선·ARM)만 더한다. 표에 없는 재질은 모른다
+  CHECK(f.wait([&] { return !f.run("texlib.catalog", q).flag("sizes_pending", true); }));
+  CHECK(f.run("texlib.catalog", q)["items"][0].num("bytes", -1) == 102);
+  CHECK(!f.run("texlib.catalog", q)["items"][0].flag("cached", true));
   q = Json::object();
   q.set("category", "Ground");
   CHECK(f.run("texlib.catalog", q).num("total", 0) == 1);
+  CHECK(f.run("texlib.catalog", q)["items"][0].num("bytes", -1) == -1);
 
   // 미리보기: previews/가 없으면 바탕색 그림으로
   Json ids = Json::array();
@@ -159,9 +178,14 @@ TEST_CASE("texlib: file:// 데이터셋에서 목록·미리보기·재질 받�
   CHECK(f.wait([&] { return !f.run("texlib.preview", pa)["ready"].str("grass").empty(); }));
   CHECK(!f.run("texlib.status").flag("previews_in_dataset", true));
 
+  // 화면에 바로 쓰는 데이터 주소로
+  pa.set("data", true);
+  CHECK(f.wait([&] { return f.run("texlib.preview", pa)["ready"].str("grass").starts_with("data:image/png;base64,"); }));
+
   // 받기: 처음엔 downloading, 끝나면 재질이 생긴다
   Json fa = Json::object();
   fa.set("id", "red_brick");
+  const uint64_t changes = f.ed.asset_changes();
   Json r = f.run("texlib.fetch", fa);
   CHECK(f.last_error.empty());
   CHECK(r.str("state") == "downloading");
@@ -175,6 +199,7 @@ TEST_CASE("texlib: file:// 데이터셋에서 목록·미리보기·재질 받�
   const prism::editor::Material* m = prism::editor::material_store().resolve(mat);
   CHECK(m != nullptr);
   if (!m) return;
+  CHECK(f.ed.asset_changes() > changes);  // 에셋 창이 다시 읽는다
   CHECK(m->name == "Red Brick");
   CHECK(m->base_map == "texlib/red_brick/red_brick_diff_1k.tga");
   CHECK(std::abs(m->roughness - 0.8f) < 0.01f);
@@ -191,6 +216,7 @@ TEST_CASE("texlib: file:// 데이터셋에서 목록·미리보기·재질 받�
   q.set("query", "brick");
   Json item = f.run("texlib.catalog", q)["items"][0];
   CHECK(item.flag("cached", false));
+  CHECK(item.num("bytes", -1) == 0);
   CHECK(item.str("material") == mat);
 
   // 없는 재질

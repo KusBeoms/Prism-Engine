@@ -126,6 +126,23 @@ std::vector<TexlibEntry> texlib_parse_index(std::string_view text, int* skipped)
   return out;
 }
 
+std::map<std::string, uint64_t, std::less<>> texlib_parse_sizes(std::string_view manifest) {
+  std::map<std::string, uint64_t, std::less<>> out;
+  if (!Json::valid(manifest)) return out;
+  const Json j = Json::parse(manifest);
+  if (!j["materials"].is_arr()) return out;
+  for (const Json& m : j["materials"].arr()) {
+    const std::string id = m.str("id");
+    if (!texlib_safe_id(id) || !m["files"].is_arr()) continue;
+    for (const Json& f : m["files"].arr()) {
+      const std::string name = f.str("filename");
+      const double size = f.num("size", -1);
+      if (texlib_safe_path(name) && size >= 0 && size < 1e12) out[id + "/" + name] = uint64_t(size);
+    }
+  }
+  return out;
+}
+
 // ---------------- 내려받기 ----------------
 
 struct Downloader::State {
@@ -140,7 +157,7 @@ struct Downloader::State {
   };
   std::deque<Job> jobs;
   std::condition_variable cv;
-  bool worker = false;
+  int workers = 0, idle = 0;
 #endif
   void finish(Done d) {
     std::lock_guard lock(mu);
@@ -171,7 +188,7 @@ void fetch_done(emscripten_fetch_t* f) {
     d.ok = bool(out);
     if (!d.ok) d.error = "캐시에 쓰지 못함";
   } else {
-    d.error = "HTTP " + std::to_string(f->status);
+    d.error = f->status ? "HTTP " + std::to_string(f->status) : "서버에 닿지 못함 (인터넷 연결 확인)";
   }
   ctx->state->finish(std::move(d));
   delete ctx;
@@ -266,8 +283,11 @@ void worker_loop(std::shared_ptr<Downloader::State> s) {
     {
       std::unique_lock lock(s->mu);
       // 일이 없으면 잠깐 기다렸다가 끝낸다 (다음 start가 새 일꾼을 띄운다)
-      if (!s->cv.wait_for(lock, std::chrono::seconds(5), [&] { return !s->jobs.empty(); })) {
-        s->worker = false;
+      ++s->idle;
+      const bool more = s->cv.wait_for(lock, std::chrono::seconds(5), [&] { return !s->jobs.empty(); });
+      --s->idle;
+      if (!more) {
+        --s->workers;
         return;
       }
       job = std::move(s->jobs.front());
@@ -280,7 +300,7 @@ void worker_loop(std::shared_ptr<Downloader::State> s) {
     const fs::path dest = u8(job.dest);
     fs::create_directories(dest.parent_path(), ec);
     fs::path tmp = dest;
-    tmp += ".part";
+    tmp += "." + std::to_string(job.ticket) + ".part";  // 같은 파일을 두 일꾼이 받아도 섞이지 않게
     const std::string tmp_s = std::string(reinterpret_cast<const char*>(tmp.u8string().c_str()));
     const int rc = run_quiet({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "600", "-o",
                               tmp_s, job.url});
@@ -312,8 +332,9 @@ uint64_t Downloader::start(const std::string& url, const std::string& dest) {
   const uint64_t ticket = state_->next++;
   ++state_->pending;
   state_->jobs.push_back({ticket, url, dest});
-  if (!state_->worker) {
-    state_->worker = true;
+  // 작은 미리보기 수십 장을 하나씩 받으면 오래 걸린다: 넷까지 함께
+  if (state_->workers < 4 && size_t(state_->idle) < state_->jobs.size()) {
+    ++state_->workers;
     std::thread(worker_loop, state_).detach();
   }
   state_->cv.notify_one();
