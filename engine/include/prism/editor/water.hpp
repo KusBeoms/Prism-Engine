@@ -35,13 +35,13 @@ std::shared_ptr<const gfx::WaterStrip> water_node_strip(const Node& node, const 
 const char* water_schema();
 
 // 점 (x, z)(에디터 좌표)를 덮는 물과 그 수면 높이. 판 물은 노드 판 안일 때만, 바다는 어디서나.
-// 여럿이 덮으면 수면이 가장 높은 것. waves는 그 물의 파도 묶음 (water_waves)
+// fft면 바다를 FFT 스펙트럼으로 (Editor::ocean_fft). 여럿이 덮으면 수면이 가장 높은 것. waves는 그 물의 파도 묶음 (water_waves)
 struct WaterHit {
   NodeId id = 0;
   double height = 0;  // 수면 높이 (에디터 좌표 y)
   double level = 0;   // 파도 없는 수면 높이
 };
 std::optional<WaterHit> water_at(const std::vector<WaterBody>& bodies, double x, double z, double t, double wind_speed,
-                                 double wind_direction, uint32_t seed = 1);
+                                 double wind_direction, uint32_t seed = 1, bool fft = false);
 
 }  // namespace prism::editor

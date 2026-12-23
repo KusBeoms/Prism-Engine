@@ -156,6 +156,7 @@ struct RenderSettings {
   bool smoke_shadows = true;          // 연기·먼지 입자가 해를 가려 땅에 그림자를 드리운다
   // 물 (자연현상 7단계)
   bool water = true;                  // 물(water 컴포넌트)을 그린다
+  bool water_fft = true;              // 바다 파도를 FFT 스펙트럼으로 (거짓이면 Gerstner 12개)
   bool water_caustics = true;         // 바다 밑 면에 물빛 무늬
   bool underwater = true;             // 카메라가 바다 밑이면 물 색 안개
   bool lightning_bolts = true;        // 번개 줄기 (구름 밑에서 땅까지)
@@ -217,6 +218,7 @@ struct QualityProfile {
   bool particle_collision = true; // 거짓이면 입자는 월드 y = 0 땅에만 부딪힌다
   int bolt_detail = 7;            // 번개 줄기를 반씩 꺾는 횟수 (4 이하면 가지 없음, 0이면 줄기 없음)
   int water_rings = 192;          // 바다 수면 고리 수 (호수·강 판은 한 변 칸 수 최대)
+  int water_fft_size = 128;       // FFT 바다 조각 한 변의 칸 수 (64, 128. 0이면 Gerstner 파도)
   int ssr_steps_max = 48;         // 화면 반사 걸음 최대 (0이면 화면 반사 끔)
   bool planar = true;             // 거짓이면 평면 반사를 끈다
   int local_shadow_max = 8;       // 그림자를 드리우는 점·스포트·면광 최대 수

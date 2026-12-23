@@ -183,7 +183,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
   if (name == "lightning") return lightning_.set_shader(device, shader, error);
   if (name == "precip") return precip_.set_shader(device, shader, error);
-  if (name == "water") return water_.set_shader(device, shader, error);
+  if (name == "water" || name == "ocean_fft") return water_.set_shader(device, name, shader, error);
   if (name == "night_sky" || name == "stars") return night_.set_shader(device, name, shader, error);
   if (name == "snow_tracks") return make_snow_pipeline(device, shader, error);
   if (name == "fx") return fx_.set_shader(device, shader, error);
@@ -1748,6 +1748,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     wl.ssr_steps = s.ssr ? std::min(s.ssr_steps, 32) : 0;
     wl.rings = in.quality.water_rings;
     wl.underwater = s.underwater;
+    wl.fft = s.water_fft ? in.quality.water_fft_size : 0;
     // 픽셀 GI가 켜지면 light.shadow는 GI 그림이니 그림자 지도를 바로 준다
     wl.light = &block_;
     wl.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;

@@ -70,14 +70,14 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
                                     &shaders::raytrace, &shaders::particles, &shaders::smoke_shadow, &shaders::snow_tracks, &shaders::clouds,
                                     &shaders::clouds_noise, &shaders::precip, &shaders::lightning, &shaders::night_sky, &shaders::stars,
-                                    &shaders::water, &shaders::fx})
+                                    &shaders::water, &shaders::ocean_fft, &shaders::fx})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
   for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "smoke_shadow", "snow_tracks", "clouds", "clouds_noise", "precip", "lightning",
-                        "night_sky", "stars", "water", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
+                        "night_sky", "stars", "water", "ocean_fft", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;

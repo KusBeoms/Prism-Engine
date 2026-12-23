@@ -1,7 +1,9 @@
 #include "water.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <span>
 
 #include "prism/gfx/culling.hpp"
@@ -23,7 +25,12 @@ struct WaterFrameBlock {
   Vec4 shadow, splits, texel;
   Mat4 cascades[4];
   Vec4 cloud0, cloud1, rain0, rain1;
+  Vec4 sea, sea_tile[gfx::kOceanCascades], sea_slope;
 };
+struct SeaBlock {
+  Vec4 a, size, stage;
+};
+constexpr uint32_t kSeaSlots = 16;  // 스펙트럼·지도 쓰기 하나, 역변환 단계 2·7
 static_assert(sizeof(WaterFrameBlock) <= gpu::kMaxFrameUniform);
 
 constexpr double kFold = 1024.0;
@@ -61,13 +68,19 @@ bool WaterRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "물 유니폼: " + device.last_error();
     return false;
   }
-  return set_shader(device, shaders::water, error);
+  return set_shader(device, "ocean_fft", shaders::ocean_fft, error) && set_shader(device, "water", shaders::water, error);
 }
 
 void WaterRenderer::shutdown(gpu::Device& device) {
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   if (frame_.id) device.destroy_buffer(frame_);
   uniforms_ = frame_ = {};
+  for (gpu::BufferHandle* b : {&fft_uniforms_, &fft_h0_, &fft_work_})
+    if (b->id) device.destroy_buffer(*b), *b = {};
+  for (gpu::TextureHandle* t : {&fft_move_, &fft_slope_})
+    if (t->id) device.destroy_texture(*t), *t = {};
+  fft_n_ = 0;
+  fft_ready_ = false;
   for (auto& [id, m] : strips_) {
     device.destroy_buffer(m.vertices);
     device.destroy_buffer(m.indices);
@@ -76,13 +89,32 @@ void WaterRenderer::shutdown(gpu::Device& device) {
   rt_.clear();
 }
 
-bool WaterRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
+bool WaterRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error) {
+  if (name == "ocean_fft") {
+    std::array<gpu::PipelineHandle, 3> made{};
+    constexpr const char* kEntries[3] = {"cs_spectrum", "cs_butterfly", "cs_resolve"};
+    for (size_t i = 0; i < made.size(); ++i) {
+      gpu::ComputePipelineDesc cd;
+      cd.shader = &shader;
+      cd.entry = kEntries[i];
+      cd.uniform_size = sizeof(SeaBlock);
+      cd.buffers = 2;
+      cd.images = 2;
+      made[i] = device.create_compute_pipeline(cd);
+      if (!made[i].id) {
+        if (error) *error = "FFT 바다 파이프라인: " + device.last_error();
+        return false;
+      }
+    }
+    fft_ = made;
+    return true;
+  }
   gpu::PipelineDesc pd;
   pd.shader = &shader;
   pd.color_format = gpu::Format::RGBA16Float;
   pd.depth_format = gpu::Format::Depth32Float;
   pd.uniform_size = sizeof(BodyBlock);
-  pd.textures = 5;
+  pd.textures = 7;
   pd.frame_uniform_size = sizeof(WaterFrameBlock);
   pd.cull = gpu::CullMode::None;
   const gpu::PipelineHandle surface = device.create_pipeline(pd);
@@ -115,11 +147,70 @@ bool WaterRenderer::set_shader(gpu::Device& device, const gpu::ShaderBlob& shade
   return true;
 }
 
-bool WaterRenderer::underwater(const WaterFrameInput& in, const Camera& cam) const {
+bool WaterRenderer::ocean_maps(gpu::Device& device, const gfx::OceanSea& sea, int n, double time) {
+  if (!fft_[0].id) return false;
+  if (n != fft_n_) {
+    for (gpu::BufferHandle* b : {&fft_h0_, &fft_work_})
+      if (b->id) device.destroy_buffer(*b), *b = {};
+    for (gpu::TextureHandle* t : {&fft_move_, &fft_slope_})
+      if (t->id) device.destroy_texture(*t), *t = {};
+    fft_n_ = 0;
+    fft_ready_ = false;
+    const uint64_t cells = uint64_t(gfx::kOceanCascades) * uint64_t(n) * uint64_t(n);
+    const uint32_t tile = uint32_t(n) + 2;
+    if (!fft_uniforms_.id) fft_uniforms_ = device.create_buffer({gpu::kUniformAlign * kSeaSlots, gpu::BufferUsage::Uniform});
+    fft_h0_ = device.create_buffer({cells * 16, gpu::BufferUsage::Storage});
+    fft_work_ = device.create_buffer({cells * 32, gpu::BufferUsage::Storage});
+    const gpu::TextureDesc td{.width = tile * uint32_t(gfx::kOceanCascades), .height = tile, .format = gpu::Format::RGBA16Float, .storage = true};
+    fft_move_ = device.create_texture(td);
+    fft_slope_ = device.create_texture(td);
+    if (!fft_uniforms_.id || !fft_h0_.id || !fft_work_.id || !fft_move_.id || !fft_slope_.id) return false;
+    fft_n_ = n;
+  }
+  if (!fft_ready_ || !(sea == fft_sea_)) {
+    gfx::ocean_spectrum(sea, n, fft_scratch_, &fft_variance_);
+    device.write_buffer(fft_h0_, 0, gpu::as_bytes(std::span<const float>(fft_scratch_)));
+    fft_sea_ = sea;
+    fft_ready_ = true;
+  }
+  SeaBlock sb;
+  const double turn = time / gfx::kOceanPeriod;
+  sb.a = {float(n), float(std::countr_zero(uint32_t(n))), float(turn - std::floor(turn)), float(sea.chop)};
+  sb.size = {float(gfx::kOceanSize[0]), float(gfx::kOceanSize[1]), float(gfx::kOceanSize[2]), 0};
+  const uint32_t bits = uint32_t(std::countr_zero(uint32_t(n))), cells = uint32_t(gfx::kOceanCascades * n * n);
+  std::array<gpu::Dispatch, kSeaSlots> ds{};
+  std::array<uint8_t, gpu::kUniformAlign * kSeaSlots> staging{};
+  uint32_t count = 0;
+  auto add = [&](size_t pipe, uint32_t x, uint32_t y, float axis, float stage) {
+    sb.stage = {axis, stage, 0, 0};
+    std::memcpy(staging.data() + size_t(count) * gpu::kUniformAlign, &sb, sizeof sb);
+    gpu::Dispatch& d = ds[count];
+    d.pipeline = fft_[pipe];
+    d.x = x;
+    d.y = y;
+    d.uniforms = fft_uniforms_;
+    d.uniform_offset = count++ * gpu::kUniformAlign;
+    d.buffers[0] = fft_h0_;
+    d.buffers[1] = fft_work_;
+    d.images[0] = fft_move_;
+    d.images[1] = fft_slope_;
+  };
+  add(0, (cells + 63) / 64, 1, 0, 0);
+  for (int axis = 0; axis < 2; ++axis)
+    for (uint32_t s = 0; s < bits; ++s) add(1, (cells / 2 + 63) / 64, 1, float(axis), float(s));
+  add(2, (uint32_t(gfx::kOceanCascades * (n + 2)) + 7) / 8, (uint32_t(n) + 2 + 7) / 8, 0, 0);
+  device.write_buffer(fft_uniforms_, 0, staging);
+  device.compute(std::span<const gpu::Dispatch>(ds.data(), count), "prism.render/ocean_fft");
+  return true;
+}
+
+bool WaterRenderer::underwater(const WaterFrameInput& in, const Camera& cam, bool fft) const {
   for (const WaterBodyInput& b : in.bodies) {
     if (b.params.kind != gfx::WaterKind::Ocean) continue;
     const gfx::WaterWaves waves = gfx::water_waves(b.params, in.wind_speed, in.wind_direction, in.seed);
-    return cam.eye.y < b.position[1] + gfx::water_height(waves, cam.eye.x, cam.eye.z, in.time);
+    if (std::abs(cam.eye.y - b.position[1]) > waves.significant_height * 2 + 0.1) return cam.eye.y < b.position[1];  // 파도가 닿지 않는 높이
+    return cam.eye.y < b.position[1] + (fft ? gfx::ocean_height(gfx::ocean_sea(b.params, in.wind_speed, in.wind_direction, in.seed), cam.eye.x, cam.eye.z, in.time)
+                                            : gfx::water_height(waves, cam.eye.x, cam.eye.z, in.time));
   }
   return false;
 }
@@ -274,6 +365,26 @@ WaterStats WaterRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gp
     fb.rain0 = vec4_of(l.rain0);
     fb.rain1 = vec4_of(l.rain1);
   }
+  // FFT 바다: 옮김·기울기 지도를 이번 시각으로 (못 만들면 Gerstner 파도 그대로)
+  bool fft = false;
+  if (look.fft > 0)
+    for (const WaterBodyInput& b : in.bodies)
+      if (b.params.kind == gfx::WaterKind::Ocean) {
+        const int n = look.fft >= 128 ? 128 : 64;
+        fft = ocean_maps(device, gfx::ocean_sea(b.params, in.wind_speed, in.wind_direction, in.seed), n, in.time);
+        if (!fft) break;
+        const gfx::OceanSea sea = gfx::ocean_sea(b.params, in.wind_speed, in.wind_direction, in.seed);
+        const double fold = sea.chop * std::sqrt(fft_variance_[0] + fft_variance_[1] + fft_variance_[2]);
+        fb.sea = {float(n), float(fold), float(gfx::whitecap_level(in.wind_speed)), 0};
+        // 조각마다 눈 자리(되풀이 길이로 접음), 1/한 변, 격자·화소가 이보다 성기면 빼는 파장 (m)
+        constexpr double kFade[gfx::kOceanCascades] = {40, 7, 1.2};
+        for (size_t c = 0; c < size_t(gfx::kOceanCascades); ++c) {
+          const double l = gfx::kOceanSize[c];
+          fb.sea_tile[c] = {float(cam.eye.x - l * std::floor(cam.eye.x / l)), float(cam.eye.z - l * std::floor(cam.eye.z / l)), float(1 / l), float(kFade[c])};
+        }
+        fb.sea_slope = {float(fft_variance_[0]), float(fft_variance_[1]), float(fft_variance_[2]), 0};
+        break;
+      }
   gfx::Culler culler;
   culler.begin(cam, h ? float(w) / float(h) : 1.0f, false);
   const int rings = std::clamp(look.rings, 16, 512);
@@ -304,6 +415,8 @@ WaterStats WaterRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gp
     d.more[1] = look.shadow;
     d.more[2] = look.clouds;
     d.more[3] = look.rain_cover;
+    d.more[4] = fft ? fft_move_ : env;  // 바다만 읽는다
+    d.more[5] = fft ? fft_slope_ : env;
     d.frame_uniforms = frame_;
     const double wa = in.wind_direction * 3.14159265358979 / 180.0;
     if (p.kind == gfx::WaterKind::Ocean) {
@@ -394,7 +507,11 @@ WaterStats WaterRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gp
   double cam_depth = 0;
   if (ocean) {
     const gfx::WaterWaves waves = gfx::water_waves(ocean->params, in.wind_speed, in.wind_direction, in.seed);
-    cam_depth = ocean->position[1] + gfx::water_height(waves, cam.eye.x, cam.eye.z, in.time) - cam.eye.y;
+    const double still = ocean->position[1] - cam.eye.y;
+    if (std::abs(still) > waves.significant_height * 2 + 0.1) cam_depth = still;  // 파도가 닿지 않는 높이면 풀지 않는다
+    else
+      cam_depth = still + (fft ? gfx::ocean_height(gfx::ocean_sea(ocean->params, in.wind_speed, in.wind_direction, in.seed), cam.eye.x, cam.eye.z, in.time)
+                               : gfx::water_height(waves, cam.eye.x, cam.eye.z, in.time));
     st.underwater = cam_depth > 0;
   }
   fb.screen = {float(w), float(h), st.underwater ? 1.0f : 0.0f, float(std::max(0.0, cam_depth))};

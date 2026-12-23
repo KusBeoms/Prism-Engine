@@ -2969,6 +2969,7 @@ MCP 도구 `render_settings`
 | `vignette` | number |  | 비네트 (가장자리 어둡게), 0~1 |
 | `water` | boolean |  | 물 그리기 (바다·호수·강·폭포) |
 | `water_caustics` | boolean |  | 물빛 무늬 (바다 밑 면) |
+| `water_fft` | boolean |  | FFT 바다 파도 (끄면 파도 12개) |
 
 ## scene
 

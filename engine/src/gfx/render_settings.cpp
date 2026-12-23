@@ -17,6 +17,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.smoke_shadows = false;
     q.snow_relief = false;
     q.water_rings = 64;
+    q.water_fft_size = 0;
     q.ssr_steps_max = 0;
     q.planar = false;
     q.local_shadow_max = 0;
@@ -27,6 +28,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.fog_steps_max = 24;
     q.precip_max = 9000;
     q.water_rings = 128;
+    q.water_fft_size = 64;
     q.ssr_steps_max = 24;
     q.local_shadow_max = 4;
   } else if (name == "web") {
@@ -39,6 +41,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.precip_max = 5000;
     q.bolt_detail = 6;
     q.water_rings = 96;
+    q.water_fft_size = 64;
     q.ssr_steps_max = 16;
     q.local_shadow_max = 4;
   }
@@ -67,6 +70,7 @@ RenderSettings effective(const RenderSettings& look, const QualityProfile& quali
   if (s.fog_steps <= 0) s.fog_volumetric = false;
   s.ssr_steps = std::clamp(std::min(s.ssr_steps, quality.ssr_steps_max), 0, 64);
   if (s.ssr_steps <= 0) s.ssr = false;
+  if (quality.water_fft_size <= 0) s.water_fft = false;
   if (!quality.snow_relief) s.snow_depth = 0;
   if (!quality.smoke_shadows) s.smoke_shadows = false;
   if (!quality.particle_collision) s.particle_collision = false;

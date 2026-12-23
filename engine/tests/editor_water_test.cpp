@@ -8,6 +8,7 @@
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/water.hpp"
+#include "prism/gfx/ocean_fft.hpp"
 #include "prism/gfx/water.hpp"
 #include "prism/kernel/kernel.hpp"
 
@@ -119,6 +120,67 @@ TEST_CASE("물: 만들기·미리 설정·되돌리기와 수면 높이") {
   CHECK(!f.last_error.empty());
   f.run("scene.create", R"({"name":"맑음","shape":"water","components":{"water":{"clarity":100}}})");
   CHECK(!f.last_error.empty());
+}
+
+TEST_CASE("FFT 바다: 바람이 정한 파고이고, 수면 높이가 옮긴 자리와 맞고, 시각이 접혀도 이어진다") {
+  gfx::WaterParams ocean;
+  gfx::water_preset("ocean", ocean);
+  const gfx::OceanSea sea = gfx::ocean_sea(ocean, 12, 30, 3);
+  gfx::OceanSurface s;
+  double sum2 = 0;
+  int count = 0;
+  for (double t : {0.0, 77.0, 300.0}) {
+    s.update(sea, t);
+    for (double x = 3; x < 700; x += 23)
+      for (double z = 5; z < 700; z += 23) sum2 += std::pow(s.displacement(x, z)[1], 2), ++count;
+  }
+  const double hs = 4 * std::sqrt(sum2 / count);
+  CHECK(std::abs(hs - sea.height) < sea.height * 0.3);  // 유의 파고 (씨앗마다 조금 다르다)
+  CHECK(sea.height == gfx::water_waves(ocean, 12, 30, 3).significant_height);
+  s.update(sea, 41.5);
+  for (double x0 : {-300.0, 12.0, 90000.5}) {
+    const auto d = s.displacement(x0, 40);
+    CHECK(std::abs(s.height(x0 + d[0], 40 + d[2]) - d[1]) < 0.03);
+  }
+  const double a = gfx::ocean_height(sea, 10, 20, 100), b = gfx::ocean_height(sea, 10, 20, 100 + gfx::kOceanPeriod);
+  CHECK(std::abs(a - b) < 1e-4);
+  // 바람 쪽으로 나아간다: 조금 뒤의 수면은 바람 쪽으로 민 지금 수면과 더 닮았다
+  gfx::OceanSurface later;
+  later.update(sea, 42.0);
+  double with = 0, against = 0;
+  const double dx = std::sin(sea.direction) * 4, dz = std::cos(sea.direction) * 4;
+  for (double x = 0; x < 700; x += 17)
+    for (double z = 0; z < 700; z += 17) {
+      const double h = later.displacement(x, z)[1];
+      with += h * s.displacement(x - dx, z - dz)[1];
+      against += h * s.displacement(x + dx, z + dz)[1];
+    }
+  CHECK(with > against);
+  CHECK(std::abs(0.5 * std::erfc(gfx::whitecap_level(20) / std::sqrt(2.0)) - 0.105) < 0.003);
+  CHECK(gfx::whitecap_level(3) > 10);
+  std::vector<float> none;
+  ocean.waves = 0;
+  gfx::ocean_spectrum(gfx::ocean_sea(ocean, 12, 30), 64, none);
+  CHECK(std::all_of(none.begin(), none.end(), [](float v) { return v == 0; }));
+}
+
+TEST_CASE("FFT 바다: water.height는 화면과 같은 바다를 쓴다 (설정·품질 낮음이면 파도 12개)") {
+  Fx f;
+  f.run("scene.create", R"({"name":"바다","shape":"water","components":{"water":{"kind":"ocean"}}})");
+  f.run("weather.set", R"({"enabled":true})");
+  f.run("wind.set", R"({"speed":12})");
+  auto h = [&] { return f.run("water.height", R"({"x":31,"z":-12,"time":50})")["height"].as_num(); };
+  CHECK(f.ed.ocean_fft());
+  const double fft = h();
+  f.run("render.settings", R"({"water_fft":false})");
+  CHECK(!f.ed.ocean_fft());
+  const double waves = h();
+  CHECK(std::abs(fft - waves) > 1e-6);
+  f.run("edit.undo");
+  CHECK(h() == fft);
+  f.run("render.quality", R"({"profile":"low"})");
+  CHECK(!f.ed.ocean_fft());
+  CHECK(h() == waves);
 }
 
 TEST_CASE("물: 바다는 하나만 그리고, 숨긴 물은 뺀다") {
