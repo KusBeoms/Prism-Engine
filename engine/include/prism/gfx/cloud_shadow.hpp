@@ -26,6 +26,31 @@ struct CloudShadowMap {
 // 해가 이보다 낮으면 그림자가 끝없이 길어져 고른 어두움으로 바꾼다 (해 방향의 y)
 inline constexpr double kCloudShadowMinSun = 0.08;
 
+// 하늘을 고르게 본 판 구름 (환경광 굽기): 방향 d에서 구름이 덮는 몫과 색. 셰이더 sky.wgsl clouds의 먼 구름(avg_a, avg_col)과 같은 식
+struct CloudHaze {
+  double alpha = 0;                    // 덮는 몫 0..1 (0이면 구름 없음)
+  std::array<double, 3> sun{0, 0, 0};  // 구름에 닿는 직사광
+  std::array<double, 3> sun_dir{0, 1, 0};
+  std::array<double, 3> amb{0, 0, 0};  // 구름에 닿는 하늘빛 (맑은 하늘의 평균 휘도)
+  // 구름 밑으로 나오는 몫: 판 구름은 sky.wgsl의 평균 색, 두꺼운 볼륨 구름은 밑이 어둡다
+  double sun_gain = 0.15, amb_gain = 1;
+};
+
+inline double cloud_haze_alpha(double cover, double density) {
+  const double t = std::clamp((std::clamp(cover, 0.0, 1.0) - 0.15) / 0.7, 0.0, 1.0);
+  return t * t * (3 - 2 * t) * std::clamp(density, 0.0, 1.0);
+}
+
+inline std::array<double, 3> cloud_haze_over(const CloudHaze& h, const std::array<double, 3>& d, const std::array<double, 3>& sky) {
+  if (h.alpha <= 0 || d[1] <= 0) return sky;
+  const double t = std::clamp(d[1] / 0.03, 0.0, 1.0), a = h.alpha * t * t * (3 - 2 * t);
+  const double c = std::max(0.0, d[0] * h.sun_dir[0] + d[1] * h.sun_dir[1] + d[2] * h.sun_dir[2]);
+  const double fwd = 1 + 2.5 * std::pow(c, 8);
+  std::array<double, 3> o{};
+  for (size_t i = 0; i < 3; ++i) o[i] = sky[i] * (1 - a) + (h.sun[i] * h.sun_gain * fwd + h.amb[i] * h.amb_gain) * a;
+  return o;
+}
+
 // 해 높이에 따른 구름 그림자의 몫 0..1 (해질녘에는 고른 어두움으로 부드럽게)
 inline double cloud_shadow_fade(double sun_y) {
   const double t = std::clamp((sun_y - 0.04) / (0.14 - 0.04), 0.0, 1.0);

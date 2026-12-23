@@ -7,7 +7,7 @@
 //   식은 engine/src/gfx/particles.cpp의 particle_step과 같다 (시험이 둘을 견준다).
 //
 // 그리기 vs_main/fs_main: 입자마다 정점 6개(네모)를 카메라를 보게 세운다. 죽은 입자는 넓이 0.
-//   입력: binding(0) Draw 유니폼 (256바이트), binding(1) 안 쓰는 텍스처, binding(8) 안 쓰는 프레임 블록,
+//   입력: binding(0) Draw 유니폼 (256바이트), binding(1) 구름 그림자 지도, binding(8) 안 쓰는 프레임 블록,
 //         binding(9) 입자 버퍼 (읽기만)
 //   출력: 선형 HDR 색. 알파 섞기면 (색, 불투명도)를 Over로 (장면 알파 = 거리를 건드리지 않는다),
 //         더하기면 (색 × 불투명도, 0)을 Add로.
@@ -190,9 +190,29 @@ struct Draw {
   sun_color: vec4<f32>,    // rgb 해 휘도, w 스스로 빛
   ambient: vec4<f32>,      // rgb 하늘빛 평균 휘도, w 빛 받기(1)
   misc: vec4<f32>,         // x 더하기 섞기(1), yzw 0
+  cloud0: vec4<f32>,       // 구름 그림자 지도 자리 (pbr.wgsl의 frame.cloud0·cloud1과 같다)
+  cloud1: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Draw;
+@group(0) @binding(1) var cloud_map: texture_2d<f32>;
+
+// 구름 그림자: 해빛에 곱할 비율 (pbr.wgsl의 cloud_sun). 정점에서 읽으므로 샘플러 없이 네 칸을 손으로 섞는다
+fn cloud_sun(p: vec3<f32>) -> f32 {
+  if (u.cloud0.z <= 0.0) { return 1.0; }
+  let uv = (p.xz - u.cloud0.xy * p.y + u.cloud1.xy) * u.cloud0.z + 0.5;
+  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return 1.0; }
+  let size = vec2<i32>(textureDimensions(cloud_map));
+  let t = uv * vec2<f32>(size) - 0.5;
+  let i = vec2<i32>(floor(t));
+  let f = fract(t);
+  let hi = size - 1;
+  let a = textureLoad(cloud_map, clamp(i, vec2<i32>(0), hi), 0).r;
+  let b = textureLoad(cloud_map, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), hi), 0).r;
+  let c = textureLoad(cloud_map, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), hi), 0).r;
+  let d = textureLoad(cloud_map, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), hi), 0).r;
+  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), u.cloud0.w, clamp((p.y - u.cloud1.z) * u.cloud1.w, 0.0, 1.0));
+}
 @group(0) @binding(9) var<storage, read> drawn: array<Particle>;
 
 struct VsOut {
@@ -232,7 +252,7 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
   var rgb = col.rgb;
   if (u.ambient.w > 0.5) {
     // 빛 받기: 흩어지는 알갱이 덩어리로 보고 해는 위쪽을 조금 더, 하늘빛은 고르게
-    let sun = u.sun_color.rgb * (0.55 + 0.2 * max(0.0, u.sun_dir.y)) / 3.14159265;
+    let sun = u.sun_color.rgb * (0.55 + 0.2 * max(0.0, u.sun_dir.y)) / 3.14159265 * cloud_sun(center);
     rgb = col.rgb * (sun + u.ambient.rgb);
   }
   rgb = rgb + col.rgb * u.sun_color.w;

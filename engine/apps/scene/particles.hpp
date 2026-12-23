@@ -50,7 +50,8 @@ public:
   void simulate(gpu::Device& device, const ParticleFrameInput& in, float dt);
   // color(HDR)·depth에 그린다. view_proj는 카메라 상대, ambient는 하늘빛 평균 휘도
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, const Camera& cam,
-            const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient);
+            const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient,
+            gpu::TextureHandle cloud_map, const float (&cloud0)[4], const float (&cloud1)[4]);  // 구름 그림자 (FrameLightBlock)
   const ParticleStats& stats() const { return stats_; }
   // 시험용: 방출기의 풀 버퍼와 크기 (없으면 0)
   gpu::BufferHandle pool_buffer(uint64_t id) const;

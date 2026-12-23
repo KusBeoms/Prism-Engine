@@ -6,6 +6,7 @@
 //            출력: binding(10) rgba16float (rgb 흩어진 빛 = 구름이 더하는 휘도, a 투과율)
 // cs_shadow  구름 그림자 지도: 칸마다 구름 밑면에서 해 쪽으로 층을 뚫어 해빛이 남는 몫을 잰다 (자리 식은 gfx/cloud_shadow.hpp).
 //            입력: binding(0)~(3) 위와 같음. 출력: binding(10) rgba16float (r 고르게 줄인 해빛에 곱할 비율, g 투과율)
+// cs_shadow_flat 판 구름(볼륨 구름을 끄거나 경로 추적일 때)의 그림자 지도. 입력: binding(0). 출력: cs_shadow와 같음
 // vs_full/fs_apply  합치기: 장면 × 투과율 + 흩어진 빛. 장면이 구름 층보다 가까우면 건너뛴다. 알파(거리)는 그대로.
 //            입력: binding(0) Clouds 유니폼, binding(1) HDR 장면, binding(2) 쌍선형, binding(3) 구름(반 해상도)
 // 좌표: 위치는 카메라 상대(m). 잡음 자리는 (카메라 상대 + 바람에 흐른 카메라 xz 자리)라서 멀리 가도 float가 떨리지 않는다.
@@ -232,6 +233,42 @@ fn cs_shadow(@builtin(global_invocation_id) id: vec3<u32>) {
   // 두꺼운 구름도 여러 번 흩어진 빛이 조금 새어 나온다
   let trans = 0.85 * exp(-tau) + 0.15 * exp(-0.15 * tau);
   // 지도 가장자리에서는 고른 어두움(비율 1)으로 돌아간다
+  let edge = 1.0 - smoothstep(0.75, 0.98, length(q) / (0.5 * u.shadow0.z));
+  let ratio = mix(u.shadow1.z, trans, u.shadow1.w * edge) / max(u.shadow1.z, 0.01);
+  textureStore(cloud_out, id.xy, vec4<f32>(ratio, trans, 0.0, 1.0));
+}
+
+// ---- 판 구름의 그림자 지도: 하늘 패스(sky.wgsl clouds)와 같은 무늬. 두께가 없으니 판의 그 자리 덮임만 본다 ----
+
+fn flat_hash(i: vec2<i32>) -> f32 {
+  var h = u32(i.x & 255) * 374761393u + u32(i.y & 255) * 668265263u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return f32(h ^ (h >> 16u)) / 4294967295.0;
+}
+
+fn flat_noise(p: vec2<f32>) -> f32 {
+  let i = vec2<i32>(floor(p));
+  let f = fract(p);
+  let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(flat_hash(i), flat_hash(i + vec2<i32>(1, 0)), w.x),
+             mix(flat_hash(i + vec2<i32>(0, 1)), flat_hash(i + vec2<i32>(1, 1)), w.x), w.y);
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_shadow_flat(@builtin(global_invocation_id) id: vec3<u32>) {
+  let n = u.shadow0.w;
+  if (f32(id.x) >= n || f32(id.y) >= n) { return; }
+  let q = ((vec2<f32>(id.xy) + 0.5) / n - 0.5) * u.shadow0.z;
+  var p = (u.shadow0.xy + q) * u.shape.x;
+  var v = 0.0;
+  var a = 0.5;
+  for (var k = 0; k < 5; k++) {
+    v += a * flat_noise(p);
+    p = p * 2.0 + vec2<f32>(17.0, 31.0);
+    a *= 0.5;
+  }
+  let th = mix(0.85, 0.15, u.layer.z);
+  let trans = 1.0 - 0.85 * smoothstep(th, th + 0.2, v / 0.96875) * u.layer.w;
   let edge = 1.0 - smoothstep(0.75, 0.98, length(q) / (0.5 * u.shadow0.z));
   let ratio = mix(u.shadow1.z, trans, u.shadow1.w * edge) / max(u.shadow1.z, 0.01);
   textureStore(cloud_out, id.xy, vec4<f32>(ratio, trans, 0.0, 1.0));

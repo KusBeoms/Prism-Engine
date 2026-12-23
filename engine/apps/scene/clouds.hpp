@@ -36,15 +36,15 @@ public:
   bool render(gpu::Device& device, const gfx::RenderSettings& s, const CloudFrame& f, gpu::TextureHandle scene,
               gpu::TextureHandle out, uint32_t width, uint32_t height);
   // 구름 그림자 지도를 만든다 (장면보다 먼저). dim은 해빛에 이미 곱해 둔 고른 어두움, strength는 그림자 세기 0..1.
-  // 만들지 못하면 빈 손잡이. 자리 계산은 map에 적는다
+  // flat이면 볼륨 구름 대신 하늘 패스의 판 구름(같은 무늬). 만들지 못하면 빈 손잡이. 자리 계산은 map에 적는다
   gpu::TextureHandle render_shadow(gpu::Device& device, const gfx::RenderSettings& s, const CloudFrame& f, double dim,
-                                   double strength, gfx::CloudShadowMap& map);
+                                   double strength, gfx::CloudShadowMap& map, bool flat);
   void release_targets(gpu::Device& device);
   bool noise_ready() const { return noise_ready_; }
 
 private:
   bool make_noise(gpu::Device& device);
-  gpu::PipelineHandle shape_, detail_, march_, shadow_, apply_;
+  gpu::PipelineHandle shape_, detail_, march_, shadow_, shadow_flat_, apply_;
   gpu::TextureHandle shape_tex_, detail_tex_;
   gpu::TextureHandle cloud_[2];
   uint32_t cw_ = 0, ch_ = 0;

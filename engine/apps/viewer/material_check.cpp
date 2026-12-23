@@ -937,6 +937,22 @@ int main(int argc, char** argv) {
           std::printf("구름 그림자: 바닥 밝기 %.1f → %.1f\n", flat_shade, cloud_shade);
           if (flat_flag || !shade_flag) fail("render.info가 구름 그림자를 모름");
           if (!(cloud_shade < flat_shade - 5)) fail("구름 그림자가 바닥을 어둡게 하지 않음");
+          // 판 구름도 같은 그림자를 드리운다: 래스터(볼륨 끔), 레이트레이싱, 경로 추적(늘 판 구름)
+          for (const char* how : {"raster", "raytracing", "path_tracing"}) {
+            editor::Json plate = editor::Json::object();
+            plate.set("mode", std::string(how));
+            plate.set("cloud_volumetric", false);
+            double shade_of[2]{};
+            for (int on = 0; on < 2; ++on) {
+              plate.set("cloud_shadow", double(on));
+              ed.run("render.settings", plate, "editor", &err);
+              if (!frames(12)) return 1;
+              shade_of[on] = luma_at(spot_pt);
+            }
+            std::printf("판 구름 그림자 %s: 바닥 밝기 %.1f → %.1f\n", how, shade_of[0], shade_of[1]);
+            if (!(shade_of[1] < shade_of[0] - 5)) fail("판 구름 그림자가 바닥을 어둡게 하지 않음");
+          }
+          ed.run("render.settings", editor::Json::parse(R"({"mode":"raster","cloud_volumetric":true})"), "editor", &err);
           ed.run("render.settings", editor::Json::parse(R"({"clouds":false})"), "editor", &err);
           if (!frames(3)) return 1;
           // 안개: 짙은 높이 안개를 깔면 바닥 밝기가 안개 빛으로 바뀌고 render.info가 안다
@@ -955,6 +971,26 @@ int main(int argc, char** argv) {
           ed.run("render.settings", editor::Json::parse(R"({"sky_mode":"simple","auto_exposure":true})"), "editor", &err);
         }
         ed.run("view.isolate", editor::Json::parse(R"({"on":false})"), "editor", &err);
+        // 입자도 구름 그늘에서 어둡다 (따로 보기를 끈 뒤: 켜 두면 새 노드가 숨는다): 바닥을 가리는 짙은 연기 한 덩이 (밑은 멈춘 채 떠 있다)
+        {
+          const editor::Json puff = ed.run("scene.create", editor::Json::parse(
+              R"({"name":"그늘 연기","shape":"particle_emitter","position":[2.6,0.6,-0.6],"select":false,"components":{"particle_emitter":{"rate":120,"lifetime":60,"speed":0,"gravity":0,"wind":0,"size_start":2,"size_end":2,"opacity_start":1,"opacity_end":1,"color_start":[0.6,0.6,0.6],"color_end":[0.6,0.6,0.6]}}})"),
+              "editor", &err);
+          ed.run("render.settings", editor::Json::parse(R"({"auto_exposure":false,"sky_mode":"physical","clouds":true,"cloud_cover":1,"cloud_density":1})"),
+                 "editor", &err);
+          double puff_of[2]{};
+          for (int on = 0; on < 2; ++on) {
+            ed.run("render.settings", editor::Json::parse(on ? R"({"cloud_shadow":1})" : R"({"cloud_shadow":0})"), "editor", &err);
+            if (!frames(on ? 8 : 60)) return 1;
+            puff_of[on] = luma_at(spot_pt);
+            if (on) read("그늘 연기", argc > 1 ? std::string(argv[1]) + ".cloud_smoke.png" : "");
+          }
+          std::printf("입자 구름 그림자: 연기 밝기 %.1f → %.1f\n", puff_of[0], puff_of[1]);
+          if (!(puff_of[1] < puff_of[0] - 4)) fail("구름 그림자가 입자를 어둡게 하지 않음");
+          ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(int(puff["id"].as_num())) + "]}"), "editor", &err);
+          ed.run("render.settings", editor::Json::parse(R"({"clouds":false,"sky_mode":"simple","auto_exposure":true})"), "editor", &err);
+          if (!frames(3)) return 1;
+        }
         // 색 보정·비네트·후처리 구역 (C4b 221): 채도 0이면 하늘이 회색, 비네트는 가장자리만 어둡게,
         // 카메라를 둘러싼 후처리 구역이 장면 값을 덮고 render.info가 먹는 구역을 안다
         {
