@@ -6,6 +6,7 @@
 //   {"measure":N,"label":"이름"}은 N 프레임을 그리며 프레임 시간을 잰다. scene_ms는 3D 뷰, frame_ms는 UI까지 (벽시계, 가운데값·95%).
 //     "path":[{"target":[x,y,z],"yaw":0,"pitch":20,"distance":300}, …]이면 재는 동안 카메라를 그 점들로 곧게 옮긴다
 //     (프레임 번호로 정하므로 빠르기와 상관없이 늘 같은 자리를 지난다. 셀이 올라오는 비용을 잴 때).
+//     gpu_error가 있으면 그 전에 GPU 오류가 난 것이라 시간을 믿을 수 없다.
 //     frames_ms는 프레임마다의 시간이다. process_mb는 프로세스 메모리(맥은 GPU 버퍼도 든다).
 //   perf.gpu는 GPU 패스마다의 시간이다. 패스는 한 번에 제출되어 겹쳐 돌 수 있으니, 패스별로 정확히 가르려면
 //   PRISM_GPU_SYNC=1로 돌린다 (프레임 시간은 그만큼 늘어난다).
@@ -175,6 +176,8 @@ int main(int argc, char** argv) {
     line.set("cells_uploaded", double(ed.view().cells_uploaded - uploaded0));
     line.set("cells_upload_ms", ed.view().cells_upload_ms - upload0);
     line.set("process_mb", process_mb());
+    // 그리다 GPU가 끊기면(한 프레임이 너무 길 때) 뒤 프레임은 아무것도 그리지 않아 빠르게 나온다. 그 값을 믿지 않게 남긴다
+    if (!device->last_error().empty()) line.set("gpu_error", device->last_error());
     for (const char* name : {"perf.gpu", "render.info", "perf.stats", "perf.memory", "world.origin"}) {
       std::string err;
       line.set(name, ed.run(name, editor::Json::object(), "editor", &err));
