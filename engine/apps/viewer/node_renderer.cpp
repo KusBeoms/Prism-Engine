@@ -39,10 +39,12 @@ struct NodeUniforms {
 };
 static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
 
+// over: 이미 그린 깊이 위에 겹쳐 그리는 진입점. main: 겹치지 않고 그리는 진입점 (기본 fs_main)
 gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target,
-                                  const char* over = nullptr, bool instanced = false) {
+                                  const char* over = nullptr, bool instanced = false, const char* main = nullptr) {
   const bool pbr = target == scene::DrawTarget::HdrPbr;
   gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader ? shader : pbr ? &shaders::material : nullptr, target);
+  if (main) pd.fragment_entry = main;
   if (over) {
     // 데칼(fs_decal)은 표면 바로 위에 띄운 조각을, 유리(fs_tint·fs_glass·fs_refract)는 그 면을 섞는다. 깊이는 보기만 하고 쓰지 않으며, 대상 알파(거리)는 그대로 둔다.
     pd.fragment_entry = over;
@@ -52,9 +54,9 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
   }
   if (over && !std::strcmp(over, "fs_tint")) {
     pd.blend_mode = gpu::Blend::Multiply;
-  } else if (over && !std::strcmp(over, "fs_glass")) {
+  } else if (over && (!std::strcmp(over, "fs_glass") || !std::strcmp(over, "fs_glass_snow"))) {
     pd.blend_mode = gpu::Blend::Add;
-  } else if (over && !std::strcmp(over, "fs_refract")) {
+  } else if (over && (!std::strcmp(over, "fs_refract") || !std::strcmp(over, "fs_refract_snow"))) {
     pd.depth_write = true;  // 덮어 그리니 가장 가까운 유리가 남아야 한다
     pd.depth_compare = gpu::CompareOp::Greater;
   }
@@ -62,7 +64,7 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
     pd.depth_write = true;
     pd.depth_compare = gpu::CompareOp::Greater;
     pd.blend_mode = gpu::Blend::Off;
-  } else if (over && !std::strcmp(over, "fs_main")) {
+  } else if (over && (!std::strcmp(over, "fs_main") || !std::strcmp(over, "fs_snow"))) {
     pd.blend_mode = gpu::Blend::Off;
   }
   pd.cull = gpu::CullMode::None;  // 거울 크기(음수)도 보이게
@@ -146,6 +148,7 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
     if (const gpu::PipelineHandle g = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_tint"); g.id) tint_pbr_ = g;
     if (refract_pbr_.id)
       if (const gpu::PipelineHandle g = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_refract"); g.id) refract_pbr_ = g;
+    make_snow(device, &shader);
     return true;
   }
   const gpu::PipelineHandle a = node_pipeline(device, &shader, scene::DrawTarget::Ldr);
@@ -160,6 +163,18 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
   if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrClassic, "fs_decal"); d.id)
     decal_classic_ = d;
   return true;
+}
+
+void NodeRenderer::make_snow(gpu::Device& device, const gpu::ShaderBlob* shader) {
+  const auto pick = [](gpu::PipelineHandle p, gpu::PipelineHandle plain) { return p.id ? p : plain; };
+  // 고친 셰이더에 눈 진입점이 없으면 눈 깊이 없이 그린다
+  snow_.main = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, nullptr, false, "fs_snow"), hdr_pbr_);
+  snow_.visible = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_snow"), visible_pbr_);
+  snow_.decal = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_decal_snow"), decal_pbr_);
+  snow_.glass = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_glass_snow"), glass_pbr_);
+  snow_.inst = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, nullptr, true, "fs_snow"), inst_pbr_);
+  snow_.inst_visible = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_snow", true), inst_visible_pbr_);
+  if (snow_.refract.id) snow_.refract = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_refract_snow"), refract_pbr_);
 }
 
 void NodeRenderer::shutdown(gpu::Device& device) {
@@ -182,6 +197,7 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
   decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = tint_pbr_ = refract_pbr_ = depth_pbr_ = visible_pbr_ = {};
   inst_pbr_ = inst_depth_pbr_ = inst_visible_pbr_ = {};
+  snow_ = {};
 }
 
 void NodeRenderer::clear_decals(gpu::Device& device) {
@@ -638,7 +654,9 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
                                              float aspect, const NodeDrawOptions& options) {
   std::vector<gpu::Draw> draws;
   const bool pbr = options.target == scene::DrawTarget::HdrPbr;
-  const gpu::PipelineHandle pipeline = pbr                                                ? hdr_pbr_
+  const bool snow = pbr && options.light.snow_relief;
+  if (snow && !snow_.main.id) make_snow(device, nullptr);
+  const gpu::PipelineHandle pipeline = pbr                                                ? (snow ? snow_.main : hdr_pbr_)
                                        : options.target == scene::DrawTarget::HdrClassic ? hdr_classic_
                                                                                          : pipeline_;
   depth_draws_ = 0;
@@ -933,6 +951,13 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   if (wants_refract && options.light.behind.id && !refract_pbr_.id) {  // 굴절하는 유리가 처음 나올 때 만든다
     refract_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_refract");
   }
+  if (snow && wants_refract && options.light.behind.id && !snow_.refract.id) {
+    snow_.refract = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_refract_snow");
+    if (!snow_.refract.id) snow_.refract = refract_pbr_;
+  }
+  const gpu::PipelineHandle refract = snow && snow_.refract.id ? snow_.refract : refract_pbr_;
+  const gpu::PipelineHandle glass = snow ? snow_.glass : glass_pbr_;
+  const gpu::PipelineHandle inst = snow ? snow_.inst : inst_pbr_;
   size_t first_refract = ~size_t{0};
   staging_.assign(items.size() * gpu::kUniformAlign, 0);
   const gpu::TextureHandle white = pbr ? textures_.white(device) : gpu::TextureHandle{};
@@ -942,7 +967,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     std::memcpy(staging_.data() + i * gpu::kUniformAlign, &it.u, pbr ? sizeof(NodeUniforms) : sizeof(scene::MeshUniforms));
     gpu::Draw d;
     d.pipeline = !it.decal && !it.glass ? pipeline
-                 : pbr     ? (it.refract && refract_pbr_.id ? refract_pbr_ : it.glass ? glass_pbr_ : decal_pbr_)
+                 : pbr     ? (it.refract && refract.id ? refract : it.glass ? glass : snow ? snow_.decal : decal_pbr_)
                  : options.target == scene::DrawTarget::HdrClassic ? decal_classic_
                                                                    : decal_ldr_;
     if (pbr) {
@@ -961,7 +986,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       options.light.bind(d);
     }
     if (it.instance_data.id) {
-      d.pipeline = inst_pbr_;
+      d.pipeline = inst;
       d.instance_data = it.instance_data;
       d.instances = it.instances;
     }
@@ -980,7 +1005,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     d.clip = options.clip;
     d.clip_rect = options.clip_rect;
     if (it.refract) first_refract = std::min(first_refract, draws.size());
-    if (d.pipeline.id == glass_pbr_.id) {  // 얇은 유리: 뒤 그림에 색을 곱하고, 반사를 더한다
+    if (d.pipeline.id == glass.id) {  // 얇은 유리: 뒤 그림에 색을 곱하고, 반사를 더한다
       draws.push_back(d);
       draws.back().pipeline = tint_pbr_;
     }
@@ -992,14 +1017,14 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     // 불투명한 것은 깊이만 먼저 그리고, 같은 목록을 그 깊이와 같은 화소에서만 다시 그린다
     std::vector<gpu::Draw> first;
     for (gpu::Draw& d : draws)
-      if (d.pipeline.id == hdr_pbr_.id) {
+      if (d.pipeline.id == pipeline.id) {
         first.push_back(d);
         first.back().pipeline = depth_pbr_;
-        d.pipeline = visible_pbr_;
-      } else if (d.pipeline.id == inst_pbr_.id) {
+        d.pipeline = snow ? snow_.visible : visible_pbr_;
+      } else if (d.pipeline.id == inst.id) {
         first.push_back(d);
         first.back().pipeline = inst_depth_pbr_;
-        d.pipeline = inst_visible_pbr_;
+        d.pipeline = snow ? snow_.inst_visible : inst_visible_pbr_;
       }
     depth_draws_ = first.size();
     draws.insert(draws.begin(), first.begin(), first.end());
