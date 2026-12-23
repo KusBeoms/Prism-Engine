@@ -21,6 +21,35 @@ const char* fire_schema() {
     }})J";
 }
 
+const char* tracks_schema() {
+  return R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "enabled":{"type":"boolean","default":true,"title":"눈에 자국을 남긴다"},
+      "kind":{"type":"string","enum":["feet","wheels","body"],"default":"feet","title":"자국 종류 (발, 바퀴 둘, 끌린 몸)"},
+      "width":{"type":"number","minimum":0,"maximum":20,"default":0.24,"title":"두 발·두 바퀴 사이 (끌린 몸은 폭, m)","x-unit":"length"},
+      "stride":{"type":"number","minimum":0.1,"maximum":5,"default":0.7,"title":"걸음 너비 (발, m)","x-unit":"length"},
+      "size":{"type":"number","minimum":0.05,"maximum":5,"default":0.3,"title":"발 길이·바퀴 폭 (m)","x-unit":"length"}
+    }})J";
+}
+
+std::vector<Tracker> trackers(const Scene& scene) {
+  std::vector<Tracker> out;
+  for (const auto& [id, node] : scene.nodes()) {
+    const Json& c = node.components["tracks"];
+    if (!c.is_obj() || !c.flag("enabled", true) || effective_flags(scene, id).hidden) continue;
+    Tracker t;
+    t.id = id;
+    for (size_t i = 0; i < gfx::kTrackKindNames.size(); ++i)
+      if (gfx::kTrackKindNames[i] == c.str("kind", "feet")) t.params.kind = gfx::TrackKind(int(i));
+    t.params.width = std::clamp(c.num("width", 0.24), 0.0, 20.0);
+    t.params.stride = std::clamp(c.num("stride", 0.7), 0.1, 5.0);
+    t.params.size = std::clamp(c.num("size", 0.3), 0.05, 5.0);
+    out.push_back(t);
+  }
+  return out;
+}
+
 const char* flammable_schema() {
   return R"J({
     "type":"object","additionalProperties":false,

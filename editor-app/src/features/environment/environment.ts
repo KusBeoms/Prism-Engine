@@ -99,7 +99,7 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
       look('fog_noise'))),
     section('비·눈', false, rows(
       weather('precipitation', {show: weatherOn}), weather('precip_kind', {show: weatherOn}),
-      piled('wetness'), piled('puddles'), piled('snow_cover'),
+      piled('wetness'), piled('puddles'), piled('snow_cover'), look('snow_depth', {max: 0.5}),
       look('rain', {show: weatherOff}), look('precip_kind', {show: weatherOff}),
       look('rain_streaks'), look('rain_cover'), look('rain_splashes'), look('puddle_size', {max: 20}), look('lens_rain'), look('particle_collision'), look('smoke_shadows'))),
     section('밤하늘', false, rows(

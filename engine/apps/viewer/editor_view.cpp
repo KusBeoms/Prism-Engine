@@ -68,7 +68,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   // 셰이더 고쳐 보기: 작업 폴더/shaders/*.wgsl을 고치면 다시 컴파일해 그리개에 쓴다
   // mesh(예전 모습)는 도시와 노드, pbr은 도시, material은 노드(재질 그림), sky·post는 한 프레임 그리기, particles는 입자
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
-                                    &shaders::raytrace, &shaders::particles, &shaders::smoke_shadow, &shaders::clouds,
+                                    &shaders::raytrace, &shaders::particles, &shaders::smoke_shadow, &shaders::snow_tracks, &shaders::clouds,
                                     &shaders::clouds_noise, &shaders::precip, &shaders::lightning, &shaders::night_sky, &shaders::stars,
                                     &shaders::water, &shaders::fx})
     editor.shaders().add(*b);
@@ -76,7 +76,7 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
-  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "smoke_shadow", "clouds", "clouds_noise", "precip", "lightning",
+  for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "smoke_shadow", "snow_tracks", "clouds", "clouds_noise", "precip", "lightning",
                         "night_sky", "stars", "water", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
@@ -634,6 +634,8 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.particles = particle_input();
   in.water = water_input();
   add_fx(in);
+  in.snow_tracks = &editor_->fx.snow.tracks();
+  in.snow_origin = viewport_->world_origin;
   build_culler(camera, height > 0 ? float(width) / float(height) : 1.0f);
   if (culler_.active()) in.city_cull = {&culler_, cull_show_};
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {

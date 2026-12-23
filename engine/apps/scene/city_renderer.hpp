@@ -105,6 +105,7 @@ struct FrameLightBlock {
   // 점·스포트·면광 그림자 칸 (gfx/local_shadows.hpp): 광원의 shape[3]번부터 큐브 면 여섯.
   // xy 아틀라스 자리(px), z 크기(px, 0이면 그 면은 없음), w cot(반각)
   float local_tiles[gfx::kMaxLocalShadows * gfx::kLocalShadowFaces][4]{};
+  float snow2[4]{0, 0, 0, 0};        // 눈 위 자국: xy 자국 지도 밀기(m), z 1/그 지도 한 변(0이면 끔), w 눈 깊이(m)
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 

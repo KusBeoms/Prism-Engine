@@ -185,6 +185,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "precip") return precip_.set_shader(device, shader, error);
   if (name == "water") return water_.set_shader(device, shader, error);
   if (name == "night_sky" || name == "stars") return night_.set_shader(device, name, shader, error);
+  if (name == "snow_tracks") return make_snow_pipeline(device, shader, error);
   if (name == "fx") return fx_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
@@ -237,7 +238,8 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
       !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
       !clouds_.init(device, error) || !precip_.init(device, error) || !lightning_.init(device, error) || !water_.init(device, error) ||
-      !night_.init(device, error) || !fx_.init(device, error))
+      !night_.init(device, error) || !fx_.init(device, error) ||
+      !make_snow_pipeline(device, shaders::snow_tracks, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
   if (!atmo_lut_.id) {
@@ -400,6 +402,8 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   shadow_uniforms_ = {};
   shadow_w_ = shadow_h_ = shadow_capacity_ = 0;
   release_top_map(device, rain_);
+  if (snow_vertices_.id) device.destroy_buffer(snow_vertices_);
+  snow_vertices_ = {};
   release_top_map(device, part_map_);
   shadow_active_ = false;
   frame_block_ = {};
@@ -658,6 +662,8 @@ FrameLightBlock FrameRenderer::shifted_block(const FrameInput& in, const DVec3& 
   b.rain1[0] += shift.x - b.rain0[0] * shift.y;
   b.rain1[1] += shift.z - b.rain0[1] * shift.y;
   b.rain1[2] -= shift.y;
+  b.snow2[0] += shift.x;
+  b.snow2[1] += shift.z;
   b.rt0[0] = 0;  // BVH는 본 카메라 상대라 반사 그리기에서는 광선을 쓰지 않는다
   b.refl0[0] = 0;
   b.refl1[2] = b.refl1[3] = 0;
@@ -813,6 +819,70 @@ bool FrameRenderer::render_top_map(gpu::Device& device, CityRenderer& city, cons
   pass.label = label;
   device.render(pass, draws);
   return true;
+}
+
+namespace {
+constexpr size_t kDrawnSnowTracks = 2048;  // 한 프레임에 그리는 자국 (새것부터)
+}
+
+bool FrameRenderer::make_snow_pipeline(gpu::Device& device, const gpu::ShaderBlob& shader, std::string* error) {
+  gpu::PipelineDesc pd;
+  pd.shader = &shader;
+  pd.color_format = gpu::Format::RGBA16Float;
+  pd.blend_mode = gpu::Blend::Add;
+  pd.depth_write = false;
+  pd.vertex.stride = sizeof(SnowVertex);
+  pd.vertex.attribute_count = 2;
+  pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x4, 0};
+  pd.vertex.attributes[1] = {1, gpu::VertexFormat::Float32x2, 16};
+  const gpu::PipelineHandle h = device.create_pipeline(pd);
+  if (!h.id) {
+    if (error) *error = "눈 자국 파이프라인: " + device.last_error();
+    return false;
+  }
+  snow_p_ = h;
+  return true;
+}
+
+uint32_t FrameRenderer::draw_snow_tracks(gpu::Device& device, const FrameInput& in) {
+  // 눈 둘레 네모 (칸 하나 4 cm쯤). 칸에 맞춰 끊어 카메라가 움직여도 자국 가장자리가 떨리지 않는다
+  const double extent = rain_.n >= 1024 ? 40 : 24, texel = extent / rain_.n;
+  const DVec3 eye = in.camera.eye;
+  const double off[2] = {eye.x - std::floor(eye.x / texel) * texel, eye.z - std::floor(eye.z / texel) * texel};
+  block_.snow2[0] = float(off[0]);
+  block_.snow2[1] = float(off[1]);
+  snow_v_.clear();
+  uint32_t n = 0;
+  const float s = float(2 / extent);
+  for (auto it = in.snow_tracks->rbegin(); it != in.snow_tracks->rend() && n < kDrawnSnowTracks; ++it) {
+    const double x = it->at.x + in.snow_origin.x - eye.x + off[0], z = it->at.z + in.snow_origin.z - eye.z + off[1];
+    const double r = it->half_length + it->half_width * 1.4;
+    if (std::abs(x) > extent / 2 + r || std::abs(z) > extent / 2 + r) continue;
+    // 발은 둘레의 둑까지, 이어지는 자국은 길이를 꼭 맞춘다 (겹치면 두 번 눌린다)
+    const float gl = it->kind == gfx::TrackKind::Feet ? 1.4f : 1.0f, gw = 1.4f;
+    for (const int c : {0, 1, 2, 2, 1, 3}) {
+      const float u = (c & 1 ? gl : -gl), v = (c & 2 ? gw : -gw);
+      const float a = u * it->half_length, b = v * it->half_width;
+      snow_v_.push_back({{(float(x) + it->dir_x * a - it->dir_z * b) * s, -(float(z) + it->dir_z * a + it->dir_x * b) * s, u, v},
+                         {it->press, float(int(it->kind))}});
+    }
+    ++n;
+  }
+  if (n == 0) return 0;
+  if (!snow_vertices_.id) snow_vertices_ = device.create_buffer({kDrawnSnowTracks * 6 * sizeof(SnowVertex), gpu::BufferUsage::Vertex});
+  if (!snow_vertices_.id) return 0;
+  device.write_buffer(snow_vertices_, 0, gpu::as_bytes(std::span<const SnowVertex>(snow_v_)));
+  gpu::Draw d;
+  d.pipeline = snow_p_;
+  d.vertices = snow_vertices_;
+  d.count = n * 6;
+  gpu::PassDesc pass;
+  pass.color = rain_.color;
+  pass.load = true;
+  pass.label = "prism.fx/snow_tracks";
+  device.render(pass, std::span<const gpu::Draw>(&d, 1));
+  block_.snow2[2] = float(1 / extent);
+  return n;
 }
 
 void FrameRenderer::release_top_map(gpu::Device& device, TopMap& map) {
@@ -1158,6 +1228,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     block_.wind[3] = float(std::fmod(precip_time_, 1000.0));
     // 비 가림: 내리거나 젖었거나 눈이 쌓였을 때 위에서 본 깊이 지도를 만든다
     block_.rain0[2] = 0;
+    for (float& v : block_.snow2) v = 0;
+    info_.snow_tracks = 0;
     if (s.rain_cover && in.mode == 0 && (s.rain > 0.001 || s.surface_wetness > 0 || s.puddles > 0 || s.snow_cover > 0) &&
         render_top_map(device, city, in, in.camera, rain_, precip_fall(s.precip_kind, ground_wind(s)),
                        in.quality.precip_max >= 9000 ? 1024 : 512, "prism.render/rain_cover")) {
@@ -1170,6 +1242,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       block_.rain1[0] = float(rain_.at.off[0]);
       block_.rain1[1] = float(rain_.at.off[1]);
       block_.rain1[2] = float(rain_.at.floor);
+      if (s.snow_cover > 0 && s.snow_depth > 0) {
+        block_.snow2[3] = float(s.snow_depth);
+        if (in.snow_tracks && !in.snow_tracks->empty()) info_.snow_tracks = draw_snow_tracks(device, in);
+      }
     }
     // 구름 그림자: 볼륨 구름과 같은 구름으로 해빛 비율 지도를 만든다. 없으면 구름 양만큼 고르게 줄인 해빛 그대로
     block_.cloud0[2] = 0;
