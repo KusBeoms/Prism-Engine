@@ -1,18 +1,21 @@
 // Platform 접점: 운영체제에 닿는 일(파일, 배치 저장, 운영체제 메뉴)은 모두 여기를 거친다.
 // Electron 판은 preload가 내보낸 window.prismHost를 쓰고, 브라우저 판은 localStorage·파일 고르기·내려받기를 쓴다.
 // 창 코드는 어느 판인지 모른다.
+import {isProject, type SavedFile} from './engine.js';
 
-/** 씬 파일과 그 옆 에셋 폴더(<이름>.assets/)의 파일들. rel은 씬 파일이 있는 폴더 기준 경로("/" 구분). */
+/** 프로젝트 파일(.prism) 하나, 또는 씬 파일(.pscene)과 그 옆 에셋 폴더(<이름>.assets/)의 파일들. rel은 그 파일이 있는 폴더 기준 경로("/" 구분). */
 export interface FileSet {
   /** 운영체제 경로(Electron) 또는 파일 이름(브라우저) */
   path: string;
-  /** 씬 파일 이름(예: city.pscene) */
+  /** 파일 이름(예: city.prism) */
   name: string;
   files: {rel: string; bytes: Uint8Array}[];
+  /** 네이티브 엔진: main이 이미 엔진 파일 자리에 둔 경로 (files는 비어 있다) */
+  placed?: string;
 }
 
 export type MenuAction =
-  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.import' | 'file.export'
+  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.saveScene' | 'file.import' | 'file.export'
   | 'edit.undo' | 'edit.redo' | 'layout.reset' | 'ui.palette' | 'engine.native' | 'engine.wasm';
 
 /** 시스템 메뉴바로 넘길 메뉴 한 칸 (함수는 넘길 수 없어 켜짐 여부만 값으로) */
@@ -70,7 +73,10 @@ export interface PrismHost {
   pickImport(): Promise<FileSet | null>;
   /** 내보낼 모델 파일 자리(.glb·.gltf·.fbx·.obj·.usda·.stl·.ply·.dae·.3ds). 브라우저는 내려받을 파일 이름 */
   pickExport(suggested: string): Promise<string | null>;
-  writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
+  writeFiles(target: string, files: SavedFile[]): Promise<void>;
+  /** 두 번 눌러 연 파일(운영체제가 넘긴 것)을 하나 꺼낸다. 없으면 null */
+  takeOpened?(): Promise<FileSet | null>;
+  onOpened?(fn: () => void): void;
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
   /** macOS 시스템 메뉴바를 이 메뉴로 바꾼다. 고르면 onNativeMenu로 "메뉴.항목" 번호가 온다 (다른 운영체제는 아무 일도 안 함) */
@@ -101,7 +107,9 @@ export interface Platform {
   pickImport(): Promise<FileSet | null>;
   /** 내보낼 모델 파일 자리(.glb·.gltf·.fbx·.obj·.usda·.stl·.ply·.dae·.3ds). 브라우저는 내려받을 파일 이름 */
   pickExport(suggested: string): Promise<string | null>;
-  writeFiles(target: string, files: {rel: string; bytes: Uint8Array}[]): Promise<void>;
+  writeFiles(target: string, files: SavedFile[]): Promise<void>;
+  /** 운영체제에서 두 번 눌러 연 파일 (Electron만) */
+  opened?: {take(): Promise<FileSet | null>; onNew(fn: () => void): void};
   onMenu(fn: (action: MenuAction) => void): void;
   setTitle(title: string): void;
   /** 메뉴를 시스템 메뉴바에 두는 판(macOS Electron)에만 있다. 없으면 창 위 띠에 HTML 메뉴를 그린다 */
@@ -137,6 +145,7 @@ export function electronPlatform(host: PrismHost): Platform {
     pickImport: () => host.pickImport(),
     pickExport: (s) => host.pickExport(s),
     writeFiles: (t, f) => host.writeFiles(t, f),
+    opened: host.takeOpened && host.onOpened ? {take: () => host.takeOpened!(), onNew: (fn) => host.onOpened!(fn)} : undefined,
     onMenu: (fn) => host.onMenu(fn),
     setTitle: (t) => host.setTitle(t),
     nativeMenu: host.platform === 'darwin' && host.setNativeMenu && host.onNativeMenu
@@ -169,9 +178,11 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
         const input = doc.createElement('input');
         input.type = 'file';
         input.multiple = true;
-        input.accept = '.pscene,.pmesh,.json';
+        input.accept = '.prism,.pscene,.pmesh,.json';
         input.onchange = async () => {
           const list = [...(input.files ?? [])];
+          const project = list.find((f) => isProject(f.name));
+          if (project) return resolve({path: project.name, name: project.name, files: [{rel: project.name, bytes: new Uint8Array(await project.arrayBuffer())}]});
           const scene = list.find((f) => f.name.endsWith('.pscene'));
           if (!scene) return resolve(null);
           const base = scene.name.replace(/\.pscene$/, '');
@@ -184,7 +195,7 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
         input.click();
       });
     },
-    async pickSave(suggested) {return suggested || 'scene.pscene';},
+    async pickSave(suggested) {return suggested || 'scene.prism';},
     async pickExport(suggested) {return suggested || 'model.glb';},
     pickImport() {
       return new Promise((resolve) => {
@@ -205,7 +216,7 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
     async writeFiles(_target, files) {
       for (const f of files) {
         const a = doc.createElement('a');
-        a.href = URL.createObjectURL(new Blob([f.bytes as BlobPart]));
+        a.href = URL.createObjectURL(new Blob([(f.bytes ?? new Uint8Array()) as BlobPart]));
         a.download = f.rel.split('/').pop()!;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);

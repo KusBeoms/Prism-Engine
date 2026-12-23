@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,6 +52,23 @@ bool inflate_zlib(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::s
 bool inflate_raw(std::span<const uint8_t> in, std::vector<uint8_t>* out, std::string* error, size_t* used = nullptr);
 // zlib으로 줄인다 (FBX·PNG 쓰기). level 0이면 줄이지 않는 블록만.
 std::vector<uint8_t> deflate_zlib(std::span<const uint8_t> in, int level = 6);
+
+// 날 deflate를 조각으로 푼다 (큰 파일을 통째로 올리지 않게). source는 다음 조각(끝이면 빈 것), sink는 푼 조각을 받는다
+// (거짓이면 멈춤). 푼 크기가 max_out을 넘으면 실패한다.
+using InflateSource = std::function<std::span<const uint8_t>()>;
+using InflateSink = std::function<bool(std::span<const uint8_t>)>;
+bool inflate_stream(const InflateSource& source, const InflateSink& sink, uint64_t max_out, std::string* error);
+// 날 deflate를 조각으로 쓴다. 조각마다 한 블록이라 쓰는 메모리는 조각 크기에 비례한다.
+class DeflateWriter {
+public:
+  explicit DeflateWriter(int level = 6) : level_(level) {}
+  void write(std::span<const uint8_t> chunk, bool last, std::vector<uint8_t>* out);  // out 뒤에 붙인다
+
+private:
+  int level_;
+  uint64_t bits_ = 0;
+  int count_ = 0;
+};
 
 // RGBA8을 PNG 파일 내용으로 (작은 미리보기를 글·파일로 넘길 때)
 std::vector<uint8_t> encode_png(std::span<const uint8_t> rgba, uint32_t width, uint32_t height);

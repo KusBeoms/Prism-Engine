@@ -39,6 +39,7 @@ async function boot() {
       else if (action === 'file.open') await docs.open();
       else if (action === 'file.save') await docs.save();
       else if (action === 'file.saveAs') await docs.saveAs();
+      else if (action === 'file.saveScene') await docs.saveAs(true);
       else if (action === 'file.import') await docs.importModel();
       else if (action === 'file.export') await docs.exportModel();
       else if (action === 'edit.undo') engine.call('edit.undo');
@@ -125,6 +126,7 @@ async function boot() {
       {sep: true, label: ''},
       {label: '저장', action: act('file.save'), keys: 'Ctrl+S', enabled: ready},
       {label: '다른 이름으로 저장…', action: act('file.saveAs'), keys: 'Ctrl+Shift+S', enabled: ready},
+      {label: '이 씬만 저장 (.pscene)…', action: act('file.saveScene'), enabled: ready},
       {label: '모델 가져오기…', action: act('file.import'), enabled: ready},
       {label: '모델 내보내기…', action: act('file.export'), enabled: ready},
     ]},
@@ -223,6 +225,10 @@ async function boot() {
       console.error(p);
       notify('warn', p);
     }
+    // 파일을 두 번 눌러 켰거나, 켜 둔 채 다른 파일을 두 번 눌렀다
+    const openPending = () => void docs!.openPending().catch((e: Error) => notify('error', e.message));
+    platform.opened?.onNew(openPending);
+    openPending();
     if (platform.mcp?.token)
       mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();},
         hooks: {

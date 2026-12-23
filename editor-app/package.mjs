@@ -52,9 +52,20 @@ const mac = path.join(project, 'mac');
 cpSync('installer/mac', mac, {recursive: true});
 cpSync('icons', path.join(project, 'icons'), {recursive: true});
 cpSync(path.join(stage, 'app/package.json'), path.join(project, 'package.json'));
+// 두 번 누르면 에디터로 열리는 파일. 아이콘은 앱 아이콘을 쓴다. 맥은 앱을 packager가 묶으므로 아래 macTypes로 Info.plist에 적는다
+const fileAssociations = [
+  {ext: 'prism', name: 'Prism 프로젝트', description: 'Prism 프로젝트', mimeType: 'application/x-prism-project', role: 'Editor'},
+  {ext: 'pscene', name: 'Prism 씬', description: 'Prism 씬', mimeType: 'application/x-prism-scene', role: 'Editor'},
+];
+const macTypes = {
+  UTExportedTypeDeclarations: fileAssociations.map((f) => ({UTTypeIdentifier: `io.github.kusbeoms.prism-engine.${f.ext}`,
+    UTTypeDescription: f.name, UTTypeConformsTo: ['public.data', 'public.content'], UTTypeTagSpecification: {'public.filename-extension': [f.ext], 'public.mime-type': [f.mimeType]}})),
+  CFBundleDocumentTypes: fileAssociations.map((f) => ({CFBundleTypeName: f.name, CFBundleTypeRole: 'Editor', LSHandlerRank: 'Owner',
+    CFBundleTypeIconFile: 'electron.icns', LSItemContentTypes: [`io.github.kusbeoms.prism-engine.${f.ext}`]})),
+};
 const targets = {darwin: ['dmg'], win32: ['nsis'], linux: ['deb', 'AppImage']}[process.platform];
 const installer = {
-  appId: 'io.github.kusbeoms.prism-engine', productName: 'Prism Engine',
+  appId: 'io.github.kusbeoms.prism-engine', productName: 'Prism Engine', fileAssociations,
   mac: {icon: path.join(project, 'icons/icon.icns')},
   win: {icon: path.join(project, 'icons/icon.ico')},
   dmg: {
@@ -78,6 +89,7 @@ for (const arch of process.argv.length > 2 ? process.argv.slice(2) : [process.ar
     name: 'Prism Engine', executableName: process.platform === 'linux' ? 'prism-engine' : undefined,
     appBundleId: 'io.github.kusbeoms.prism-engine', appVersion: version, asar: true,
     icon: path.resolve('icons/icon'),  // 확장자는 운영체제에 맞게 붙는다(.icns, .ico). 리눅스는 데스크톱 파일이 정한다
+    extendInfo: process.platform === 'darwin' ? macTypes : undefined,
     extraResource: [path.join(stage, 'engine'), path.join(stage, 'licenses')],
   });
   chmodSync(dir, 0o755);  // packager는 0700으로 만든다. 그대로 deb에 담기면 깐 뒤 일반 사용자가 켤 수 없다

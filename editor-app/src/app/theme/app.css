@@ -351,6 +351,9 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-ui-empty { padding: var(--pr-sp-3) var(--pr-sp-4); color: var(--pr-fg-3); }
 .pr-ui-toolbar { display: flex; align-items: center; gap: var(--pr-sp-3); height: var(--pr-toolbar-h); padding: 0 var(--pr-sp-3);
   border-bottom: 1px solid var(--pr-line); flex: none; overflow: hidden; }
+.pr-ui-trust { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--pr-bg-2); border-bottom: 1px solid var(--pr-line); }
+.pr-ui-trust[hidden] { display: none; }
+.pr-ui-trust span { flex: 1; }
 .pr-ui-stage { position: relative; flex: 1; min-height: 0; overflow: hidden;
   background: repeating-conic-gradient(var(--pr-bg-1) 0 25%, var(--pr-bg-2) 0 50%) 0 0 / 16px 16px; }
 .pr-ui-stage-inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: var(--pr-shadow);

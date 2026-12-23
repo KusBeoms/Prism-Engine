@@ -143,7 +143,7 @@ export async function capture(engine: Engine, screen: UiScreen, width: number, h
   try {
     const st = engine.tryCall('ui.state.get');
     if (st.ok) frame.setState((st.result as {values?: Record<string, unknown>}).values ?? {});
-    await frame.load(composeDocument(screen.files, screen.entry, RUNTIME).html);
+    await frame.load(composeDocument(screen.files, screen.entry, RUNTIME, !engine.scriptsBlocked).html);
     await new Promise((r) => setTimeout(r, 120));  // 상태 값을 받은 뒤 한 번 그리게
     return await renderPng(await frame.snapshot(), width, height, backdrop);
   } finally {
