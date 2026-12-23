@@ -192,7 +192,7 @@ void Editor::Impl::register_material_commands() {
   // ---------------- 입히기와 슬롯 ----------------
   def("material.assign",
       "재질을 노드에 입힌다. slot을 주면 그 슬롯만(면 하나에 놓으면 그 면의 슬롯), 없으면 모든 슬롯. material이 빈 글이면 메시 자체 색으로 되돌린다",
-      R"J({"type":"object","title":"재질 입히기","x-group":"material","x-context":["node"],"additionalProperties":false,"required":["material"],
+      R"J({"type":"object","title":"재질 입히기","x-group":"material","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,"required":["material"],
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1},"title":"노드 (없으면 고른 것)"},
                         "material":{"type":"string","maxLength":64,"title":"재질 (빈 글은 빼기)","x-asset":"material"},
                         "slot":{"type":"integer","minimum":0,"maximum":255,"title":"슬롯 (없으면 모두)"}}})J",
@@ -234,7 +234,7 @@ void Editor::Impl::register_material_commands() {
       });
 
   def("material.slots", "메시 노드의 재질 슬롯 목록: 슬롯마다 이름, 삼각형 수, 입힌 재질 (없으면 메시 자체 색)",
-      R"J({"type":"object","title":"재질 슬롯","x-readonly":true,"x-group":"material","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"재질 슬롯","x-readonly":true,"x-group":"material","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,
           "properties":{"id":{"type":"integer","minimum":1,"title":"노드 id (없으면 고른 것)"}}})J",
       [&E](const Json& a) -> Out {
         const NodeId id = a.has("id") ? NodeId(a.num("id", 0)) : (E.selection().empty() ? 0 : E.selection()[0]);

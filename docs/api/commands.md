@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 313개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 314개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (11) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -367,6 +367,23 @@ MCP 도구 `asset_place`
 | `id` | string | 예 | 에셋 id |
 | `parent` | integer |  | 부모 id, 0~ |
 | `position` | number[] |  | 자리 (월드), 3개 |
+
+### `asset.preview` — 에셋 미리보기
+
+MCP 도구 `asset_preview` · 읽기만
+
+재질의 바탕색 그림을 줄인 미리보기(PNG 데이터 주소). 처음 부르면 뒤에서 만들기 시작하고 pending에 넣는다: 조금 뒤 같은 id로 다시 부른다. 그림이 없거나 읽지 못하는 재질은 none에 넣는다 (바탕색은 asset.list의 color)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `ids` | string[] | 예 | 재질 id들 |
+| `size` | integer |  | 한 변 (화소), 16~256, 기본 128 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `none` | string[] | 그림이 없거나 못 읽음 |
+| `pending` | string[] | 만드는 중 |
+| `ready` | object[] |  |
 
 ### `asset.rename` — 에셋 이름 바꾸기
 
@@ -3812,7 +3829,7 @@ MCP 도구 `transform_set`
 
 MCP 도구 `context_commands` · 읽기만
 
-오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령
+오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|

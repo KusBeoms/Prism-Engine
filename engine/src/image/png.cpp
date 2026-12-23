@@ -155,4 +155,38 @@ bool decode_png(std::span<const uint8_t> d, Image* out, std::string* error) {
   return true;
 }
 
+std::vector<uint8_t> encode_png(std::span<const uint8_t> rgba, uint32_t width, uint32_t height) {
+  const size_t stride = size_t(width) * 4;
+  if (!width || !height || rgba.size() < stride * height) return {};
+  std::vector<uint8_t> raw;  // 줄마다 필터 1(왼쪽 차이): 그림에 무난하고 짧다
+  raw.reserve((stride + 1) * height);
+  for (uint32_t y = 0; y < height; ++y) {
+    const uint8_t* row = rgba.data() + stride * y;
+    raw.push_back(1);
+    for (size_t i = 0; i < stride; ++i) raw.push_back(uint8_t(row[i] - (i >= 4 ? row[i - 4] : 0)));
+  }
+  std::vector<uint8_t> out{137, 'P', 'N', 'G', 13, 10, 26, 10};
+  auto put32 = [&out](uint32_t v) {
+    for (int shift = 24; shift >= 0; shift -= 8) out.push_back(uint8_t(v >> shift));
+  };
+  auto chunk = [&](const char* type, std::span<const uint8_t> data) {
+    put32(uint32_t(data.size()));
+    const size_t start = out.size();
+    out.insert(out.end(), type, type + 4);
+    out.insert(out.end(), data.begin(), data.end());
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = start; i < out.size(); ++i) {
+      crc ^= out[i];
+      for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (crc & 1u ? 0xEDB88320u : 0u);
+    }
+    put32(~crc);
+  };
+  const uint8_t head[13] = {uint8_t(width >> 24), uint8_t(width >> 16), uint8_t(width >> 8), uint8_t(width),
+                            uint8_t(height >> 24), uint8_t(height >> 16), uint8_t(height >> 8), uint8_t(height), 8, 6, 0, 0, 0};
+  chunk("IHDR", head);
+  chunk("IDAT", deflate_zlib(raw));
+  chunk("IEND", {});
+  return out;
+}
+
 }  // namespace prism::image

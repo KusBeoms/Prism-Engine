@@ -14,6 +14,8 @@
 //   x-history       false면 기록에 남기지 않는다 (선택, 창 상태 같은 것)
 //   x-merge         true면 같은 칸을 이어서 바꾼 것을 기록 한 줄로 묶는다 (막대를 여러 번 움직인 설정. x-undo와 같이 쓴다)
 //   x-context       ["node"] 노드에 대고, ["scene"] 빈 곳에 대고 오른쪽 클릭하면 보인다
+//   x-when          노드 메뉴에 보일 조건: {"has": [컴포넌트들 중 하나], "in": "self"(고른 노드, 기본)·"up"(그 노드나 부모들)·
+//                   "down"(그 노드와 아래), "min": 맞는 노드 수(기본 1), "children": true(자식이 있는 노드), "merged": true(합친 메시)}
 //   x-irreversible  "이유" — 돌리기 전에 알리고 confirm: true를 받는다
 //   x-human-only    true면 MCP에서 부를 수 없다 (MCP 설정, 승인 같은 것)
 //   x-group         팔레트·도움말의 묶음 이름

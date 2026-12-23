@@ -2,9 +2,10 @@
 // 두 번 누르면 씬에 놓고(asset.place), 타일을 폴더에 끌어 놓으면 옮기고(asset.move), 재질 타일을 아웃라이너 줄에
 // 놓으면 그 노드에 입힌다(material.assign). F2 이름 바꾸기(asset.rename), 쓰는 곳 고르기(asset.usages).
 import {askText, h, panelFrame, subscribe, type PanelContext, type PanelView} from '@prism/editor';
+import {cssColor, Thumbs} from './thumbs.js';
 
 export interface AssetItem {id: string; kind: 'mesh' | 'prefab' | 'material'; name: string; folder: string; path: string;
-  triangles?: number; nodes?: number; color?: number[]}
+  triangles?: number; nodes?: number; color?: number[]; base_map?: string; version?: number}
 interface AssetList {root: string; items: AssetItem[]; folders: string[]}
 
 const KIND_TEXT: Record<string, string> = {mesh: '메시', prefab: '프리팹', material: '재질'};
@@ -33,6 +34,7 @@ export function assetsPanel(ctx: PanelContext): PanelView {
   let folder = '';
   let selected = '';
   let items: AssetItem[] = [];
+  const thumbs = new Thumbs((ids) => ctx.engine()?.tryCall('asset.preview', {ids}), grid);
   const call = (name: string, args: unknown) => {
     const r = ctx.engine()?.tryCall(name, args);
     if (r && !r.ok) console.warn(`${name}: ${r.error}`);
@@ -61,9 +63,14 @@ export function assetsPanel(ctx: PanelContext): PanelView {
       });
       return row;
     }));
+    thumbs.reset();
     grid.replaceChildren(...items.map((it) => {
       const swatch = h('div', {class: `pr-asset-thumb ${it.kind}`}, it.kind === 'material' ? '' : it.kind === 'prefab' ? '◇' : '■');
-      if (it.kind === 'material' && it.color) swatch.style.background = `rgb(${it.color.slice(0, 3).map((c) => Math.round(Math.min(1, c) * 255)).join(',')})`;
+      if (it.kind === 'material' && it.color) {
+        swatch.style.backgroundColor = cssColor(it.color);
+        // 바탕색 그림이 있으면 색은 대개 흰색(그림에 곱하는 값)이라 색만으로는 흰 네모가 된다. 보이는 타일만 그림을 만들어 온다
+        if (it.base_map) thumbs.show(swatch, it.id, `${it.id}@${it.version ?? 0}`);
+      }
       const tile = h('div', {class: 'pr-asset-tile', draggable: true, title: `${KIND_TEXT[it.kind]} · ${it.path}`},
         swatch, h('div', {class: 'pr-asset-name'}, it.name));
       tile.dataset.id = it.id;
@@ -112,5 +119,5 @@ export function assetsPanel(ctx: PanelContext): PanelView {
   // 에셋은 프리팹·재질 만들기, 가져오기 같은 명령 뒤에 바뀐다(되돌리기 기록이 움직인다)
   const off = subscribe(ctx, ['history', 'engine'], load);
   load();
-  return {element: root, dispose: off};
+  return {element: root, dispose: () => {off(); thumbs.dispose();}};
 }

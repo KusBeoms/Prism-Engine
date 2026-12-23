@@ -121,7 +121,7 @@ void Editor::Impl::register_particle_commands() {
       "노드(ids, 없으면 고른 것)의 입자 방출기를 미리 설정 값으로 바꾼다. 방출기가 없으면 붙인다. "
       "smoke 연기, fire 불, sparks 불꽃(땅에 튐), dust 먼지(상자), steam 김, fountain 분수, leaves 낙엽, embers 불티. "
       "켜짐 여부는 그대로 둔다",
-      (std::string(R"J({"type":"object","title":"입자 미리 설정","x-group":"particles","x-context":["node"],"additionalProperties":false,
+      (std::string(R"J({"type":"object","title":"입자 미리 설정","x-group":"particles","x-context":["node"],"x-when":{"has":["particle_emitter"]},"additionalProperties":false,
           "required":["name"],"properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
           "name":{"type":"string",)J") + kPresetEnum + R"J(,"title":"미리 설정"}},
           "x-result":{"type":"object","properties":{"ids":{"type":"array","items":{"type":"integer"}}}}})J")
@@ -145,7 +145,7 @@ void Editor::Impl::register_particle_commands() {
       }, "prism.particles");
 
   def("particles.burst", "방출기(ids, 없으면 고른 것)에서 다음 프레임에 입자를 한꺼번에 더 낸다 (최대 수까지). 되돌리기 기록에 남지 않는다",
-      R"J({"type":"object","title":"입자 한꺼번에 내기","x-group":"particles","x-history":false,"x-context":["node"],
+      R"J({"type":"object","title":"입자 한꺼번에 내기","x-group":"particles","x-history":false,"x-context":["node"],"x-when":{"has":["particle_emitter"]},
           "additionalProperties":false,"properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
           "count":{"type":"integer","minimum":1,"maximum":65536,"default":100,"title":"수"}},
           "x-result":{"type":"object","properties":{"ids":{"type":"array","items":{"type":"integer"}}}}})J",

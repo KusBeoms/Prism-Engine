@@ -236,7 +236,7 @@ void Editor::Impl::register_outliner_commands() {
       });
   def("scene.ungroup",
       "그룹을 푼다 (Ctrl+Shift+G): 자식을 그룹의 부모로 옮기고(월드 자리 그대로), 모양 없는 빈 그룹은 지운다",
-      R"J({"type":"object","title":"그룹 풀기","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"그룹 풀기","x-context":["node"],"x-when":{"children":true},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "keep_group":{"type":"boolean","default":false,"title":"빈 그룹 남기기"}}})J",
       [this, &E](const Json& a) {

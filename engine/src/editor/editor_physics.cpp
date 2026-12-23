@@ -70,7 +70,7 @@ void Editor::Impl::register_physics_commands() {
   def("physics.collider.fit",
       "고른 노드의 충돌체를 메시에 맞춘다 (316): box는 감싸는 상자, sphere는 감싸는 구, convex는 메시 점의 볼록 껍질, "
       "mesh는 삼각형 그대로(움직이지 않는 몸체만, 움직이면 볼록). collider 컴포넌트를 새로 채운다 (가운데·크기는 노드 안 좌표)",
-      R"J({"type":"object","title":"충돌체 맞추기","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"충돌체 맞추기","x-context":["node"],"x-when":{"has":["mesh"]},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "shape":{"type":"string","enum":["box","sphere","convex","mesh"],"default":"box","title":"모양"}}})J",
       [this, &E](const Json& a) -> Out {

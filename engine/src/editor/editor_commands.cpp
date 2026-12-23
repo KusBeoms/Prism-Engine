@@ -9,6 +9,7 @@
 
 #include "editor_impl.hpp"
 #include "prism/editor/colliders.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/editor/post_volumes.hpp"
 #include "prism/editor/weather_zones.hpp"
 #include "prism/editor/particles.hpp"
@@ -67,6 +68,65 @@ int match_score(const std::string& text, const std::string& query) {
   return j == q.size() ? 200 - int(t.size()) : 0;
 }
 
+
+// 오른쪽 클릭한 노드들이 명령의 x-when(editor.hpp)에 맞는가.
+// 노드 십만 개를 골라도 명령마다 다시 훑지 않게, 자리(self·up·down)마다 컴포넌트를 한 번만 센다.
+class ContextNodes {
+public:
+  ContextNodes(const Scene& scene, const std::vector<NodeId>& ids) : sc_(scene), ids_(ids) {}
+
+  bool fits(const Json& when) {
+    if (!when.is_obj()) return true;
+    const size_t min = size_t(when.num("min", 1));
+    if (when.flag("children", false)) return any([](const Node& n) { return !n.children.empty(); });
+    if (when.flag("merged", false))
+      return any([](const Node& n) {
+        const std::string asset = n.components["mesh"].str("asset");
+        const MeshAsset* ma = asset.empty() ? nullptr : mesh_store().resolve(asset);
+        return ma && ma->parts.is_arr() && ma->parts.size() > 0;
+      });
+    if (!when["has"].is_arr()) return sc_.top_level(ids_).size() >= min;
+    const std::map<std::string, size_t, std::less<>>& have = counts(when.str("in", "self"));
+    for (const Json& name : when["has"].arr())
+      if (auto it = have.find(name.as_str()); it != have.end() && it->second >= min) return true;
+    return false;
+  }
+
+private:
+  using Counts = std::map<std::string, size_t, std::less<>>;
+
+  template <class F>
+  bool any(F f) const {
+    for (NodeId id : ids_)
+      if (const Node* n = sc_.get(id); n && f(*n)) return true;
+    return false;
+  }
+
+  const Counts& counts(const std::string& where) {
+    if (auto it = made_.find(where); it != made_.end()) return it->second;
+    Counts& c = made_[where];
+    std::set<NodeId> seen;
+    auto add = [&](NodeId id) {
+      const Node* n = seen.insert(id).second ? sc_.get(id) : nullptr;
+      if (!n) return false;
+      for (auto& [name, v] : n->components.obj())
+        if (v.is_obj()) ++c[name];
+      return true;
+    };
+    if (where == "down") {
+      for (NodeId top : sc_.top_level(ids_))
+        for (NodeId id : sc_.subtree(top)) add(id);
+    } else {
+      for (NodeId id : ids_)
+        for (NodeId at = id; at && add(at) && where == "up";) at = sc_.get(at)->parent;
+    }
+    return c;
+  }
+
+  const Scene& sc_;
+  const std::vector<NodeId>& ids_;
+  std::map<std::string, Counts> made_;
+};
 
 }  // namespace
 
@@ -1196,15 +1256,17 @@ void Editor::Impl::register_commands() {
         return ok();
       });
 
-  def("context.commands", "오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령",
+  def("context.commands", "오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다",
       R"J({"type":"object","title":"오른쪽 클릭 메뉴","x-readonly":true,"x-group":"ui","additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [this, &E](const Json& a) {
-        const bool on_node = !ids_or_selection(a).empty();
+        const std::vector<NodeId> ids = ids_or_selection(a);
+        const bool on_node = !ids.empty();
+        ContextNodes nodes(E.scene(), ids);
         Json list = Json::array();
         for (auto& m : E.commands()) {
           const bool want = std::find(m.context.begin(), m.context.end(), on_node ? "node" : "scene") != m.context.end();
-          if (!want) continue;
+          if (!want || (on_node && !nodes.fits(m.schema["x-when"]))) continue;
           Json j = Json::object();
           j.set("name", m.name);
           j.set("title", m.title);

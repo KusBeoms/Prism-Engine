@@ -357,11 +357,14 @@ bool single_utf8_char(const char* s) {
 
 int imgui_button(unsigned short b) { return b == 0 ? 0 : b == 2 ? 1 : b == 1 ? 2 : -1; }
 
+// 캔버스가 화면에 붙어 있나: 에디터에서 3D 뷰 창을 닫거나 옮기면 잠깐(또는 다시 열 때까지) 떼어져 있다
+EM_JS(int, canvas_attached, (), { return document.querySelector('#canvas') ? 1 : 0; })
 EM_JS(double, canvas_left, (), { return document.querySelector('#canvas').getBoundingClientRect().left; })
 EM_JS(double, canvas_top, (), { return document.querySelector('#canvas').getBoundingClientRect().top; })
 
 // 마우스 자리: 창이 아니라 캔버스 왼쪽 위가 기준. 에디터에서는 캔버스가 창 가운데에 있고, 끌기는 캔버스 밖에서도 이어진다.
 void mouse_pos(const EmscriptenMouseEvent* e) {
+  if (!canvas_attached()) return;
   ImGui::GetIO().AddMousePosEvent(float(e->clientX - canvas_left()), float(e->clientY - canvas_top()));
 }
 

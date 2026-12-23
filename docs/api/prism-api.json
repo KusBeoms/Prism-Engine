@@ -49,7 +49,10 @@
         "type": "object",
         "x-context": [
           "node"
-        ]
+        ],
+        "x-when": {
+          "min": 3
+        }
       },
       "title": "간격 똑같이",
       "tool": "align_distribute"
@@ -107,7 +110,10 @@
         "type": "object",
         "x-context": [
           "node"
-        ]
+        ],
+        "x-when": {
+          "min": 2
+        }
       },
       "title": "맞추기",
       "tool": "align_nodes"
@@ -1119,7 +1125,13 @@
         "type": "object",
         "x-context": [
           "node"
-        ]
+        ],
+        "x-when": {
+          "has": [
+            "array"
+          ],
+          "in": "up"
+        }
       },
       "title": "배열 다시 만들기",
       "tool": "array_apply"
@@ -1147,7 +1159,14 @@
         "type": "object",
         "x-context": [
           "node"
-        ]
+        ],
+        "x-when": {
+          "has": [
+            "array",
+            "layout"
+          ],
+          "in": "up"
+        }
       },
       "title": "규칙 굽기",
       "tool": "array_bake"
@@ -1543,6 +1562,81 @@
       },
       "title": "에셋 놓기",
       "tool": "asset_place"
+    },
+    {
+      "description": "재질의 바탕색 그림을 줄인 미리보기(PNG 데이터 주소). 처음 부르면 뒤에서 만들기 시작하고 pending에 넣는다: 조금 뒤 같은 id로 다시 부른다. 그림이 없거나 읽지 못하는 재질은 none에 넣는다 (바탕색은 asset.list의 color)",
+      "group": "asset",
+      "history": true,
+      "human_only": false,
+      "name": "asset.preview",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "재질 id들",
+            "type": "array"
+          },
+          "size": {
+            "default": 128,
+            "maximum": 256,
+            "minimum": 16,
+            "title": "한 변 (화소)",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "에셋 미리보기",
+        "type": "object",
+        "x-group": "asset",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "none": {
+              "items": {
+                "type": "string"
+              },
+              "title": "그림이 없거나 못 읽음",
+              "type": "array"
+            },
+            "pending": {
+              "items": {
+                "type": "string"
+              },
+              "title": "만드는 중",
+              "type": "array"
+            },
+            "ready": {
+              "items": {
+                "properties": {
+                  "id": {
+                    "title": "에셋 id",
+                    "type": "string"
+                  },
+                  "url": {
+                    "title": "PNG 데이터 주소",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "에셋 미리보기",
+      "tool": "asset_preview"
     },
     {
       "description": "에셋 이름을 바꾼다 (파일 이름도). id는 그대로라 씬의 링크가 남는다",
@@ -4636,7 +4730,7 @@
       "tool": "component_remove"
     },
     {
-      "description": "오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령",
+      "description": "오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다",
       "group": "ui",
       "history": true,
       "human_only": false,
@@ -5792,6 +5886,11 @@
             }
           },
           "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "fire"
+          ]
         }
       },
       "title": "불 끄기",
@@ -5840,6 +5939,11 @@
             }
           },
           "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "fire"
+          ]
         }
       },
       "title": "불 붙이기",
@@ -7088,7 +7192,12 @@
         "x-context": [
           "node"
         ],
-        "x-group": "light"
+        "x-group": "light",
+        "x-when": {
+          "has": [
+            "light"
+          ]
+        }
       },
       "title": "광원 비추기",
       "tool": "light_aim"
@@ -7266,7 +7375,12 @@
         "x-context": [
           "node"
         ],
-        "x-group": "light"
+        "x-group": "light",
+        "x-when": {
+          "has": [
+            "light"
+          ]
+        }
       },
       "title": "광원 단위 바꾸기",
       "tool": "light_unit"
@@ -7452,7 +7566,12 @@
         "x-context": [
           "node"
         ],
-        "x-group": "material"
+        "x-group": "material",
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
+        }
       },
       "title": "재질 입히기",
       "tool": "material_assign"
@@ -8298,6 +8417,11 @@
             }
           },
           "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
         }
       },
       "title": "재질 슬롯",
@@ -8755,7 +8879,12 @@
         "x-context": [
           "node"
         ],
-        "x-group": "mesh"
+        "x-group": "mesh",
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
+        }
       },
       "title": "면 떼어 내기",
       "tool": "mesh_detach"
@@ -8891,7 +9020,12 @@
         "x-context": [
           "node"
         ],
-        "x-group": "mesh"
+        "x-group": "mesh",
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
+        }
       },
       "title": "법선 뒤집기",
       "tool": "mesh_flip"
@@ -8955,6 +9089,11 @@
             }
           },
           "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
         }
       },
       "title": "메시 정보",
@@ -9027,7 +9166,12 @@
         "x-context": [
           "node"
         ],
-        "x-group": "mesh"
+        "x-group": "mesh",
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
+        }
       },
       "title": "LOD 단계 만들기",
       "tool": "mesh_lod_generate"
@@ -9062,7 +9206,14 @@
         "x-context": [
           "node"
         ],
-        "x-group": "mesh"
+        "x-group": "mesh",
+        "x-when": {
+          "has": [
+            "mesh"
+          ],
+          "in": "down",
+          "min": 2
+        }
       },
       "title": "메시 합치기",
       "tool": "mesh_merge"
@@ -9107,7 +9258,12 @@
         "x-context": [
           "node"
         ],
-        "x-group": "mesh"
+        "x-group": "mesh",
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
+        }
       },
       "title": "메시 나누기",
       "tool": "mesh_separate"
@@ -9136,7 +9292,10 @@
         "x-context": [
           "node"
         ],
-        "x-group": "mesh"
+        "x-group": "mesh",
+        "x-when": {
+          "merged": true
+        }
       },
       "title": "합친 것 풀기",
       "tool": "mesh_unmerge"
@@ -10226,6 +10385,11 @@
             }
           },
           "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "particle_emitter"
+          ]
         }
       },
       "title": "입자 한꺼번에 내기",
@@ -10403,6 +10567,11 @@
             }
           },
           "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "particle_emitter"
+          ]
         }
       },
       "title": "입자 미리 설정",
@@ -11038,7 +11207,12 @@
         "type": "object",
         "x-context": [
           "node"
-        ]
+        ],
+        "x-when": {
+          "has": [
+            "mesh"
+          ]
+        }
       },
       "title": "충돌체 맞추기",
       "tool": "physics_collider_fit"
@@ -11927,7 +12101,13 @@
         "x-context": [
           "node"
         ],
-        "x-group": "asset"
+        "x-group": "asset",
+        "x-when": {
+          "has": [
+            "prefab"
+          ],
+          "in": "up"
+        }
       },
       "title": "원본에 반영",
       "tool": "prefab_apply"
@@ -12073,7 +12253,13 @@
         "x-context": [
           "node"
         ],
-        "x-group": "asset"
+        "x-group": "asset",
+        "x-when": {
+          "has": [
+            "prefab"
+          ],
+          "in": "up"
+        }
       },
       "title": "원본 값으로",
       "tool": "prefab_revert"
@@ -12102,7 +12288,13 @@
         "x-context": [
           "node"
         ],
-        "x-group": "asset"
+        "x-group": "asset",
+        "x-when": {
+          "has": [
+            "prefab"
+          ],
+          "in": "up"
+        }
       },
       "title": "프리팹 풀기",
       "tool": "prefab_unpack"
@@ -15752,7 +15944,10 @@
         "type": "object",
         "x-context": [
           "node"
-        ]
+        ],
+        "x-when": {
+          "children": true
+        }
       },
       "title": "그룹 풀기",
       "tool": "scene_ungroup"
@@ -20549,6 +20744,11 @@
             }
           },
           "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "water"
+          ]
         }
       },
       "title": "물 미리 설정",

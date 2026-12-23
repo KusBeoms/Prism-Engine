@@ -516,7 +516,7 @@ void Editor::Impl::register_layout_commands() {
       });
 
   def("array.apply", "배열을 지금 값으로 다시 만든다 (복제본에 손댄 것은 사라진다)",
-      R"J({"type":"object","title":"배열 다시 만들기","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"배열 다시 만들기","x-context":["node"],"x-when":{"has":["array"],"in":"up"},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [this, &E](const Json& a) -> Out {
         Scene& sc = E.scene();
@@ -535,7 +535,7 @@ void Editor::Impl::register_layout_commands() {
       });
 
   def("array.bake", "배열이나 오토 레이아웃을 굽는다: 규칙을 떼고 복제본을 보통 노드로 남긴다",
-      R"J({"type":"object","title":"규칙 굽기","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"규칙 굽기","x-context":["node"],"x-when":{"has":["array","layout"],"in":"up"},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [this, &E](const Json& a) -> Out {
         Scene& sc = E.scene();
@@ -559,7 +559,7 @@ void Editor::Impl::register_layout_commands() {
 
   def("align.nodes",
       "고른 노드를 한 축으로 맞춘다: 가장 작은 쪽·가운데·큰 쪽. relative가 selection이면 고른 것 전체, first면 첫 노드, origin이면 0에 맞춘다",
-      R"J({"type":"object","title":"맞추기","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"맞추기","x-context":["node"],"x-when":{"min":2},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "axis":{"type":"string","enum":["x","y","z"],"default":"x","title":"축"},
                         "to":{"type":"string","enum":["min","center","max"],"default":"center","title":"어디에 (작은 쪽·가운데·큰 쪽)"},
@@ -601,7 +601,7 @@ void Editor::Impl::register_layout_commands() {
 
   def("align.distribute",
       "고른 노드를 한 축으로 간격이 똑같게 벌린다 (양 끝은 그대로). by가 gaps면 사이 틈을, centers면 가운데끼리 거리를 같게",
-      R"J({"type":"object","title":"간격 똑같이","x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"간격 똑같이","x-context":["node"],"x-when":{"min":3},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
                         "axis":{"type":"string","enum":["x","y","z"],"default":"x","title":"축"},
                         "by":{"type":"string","enum":["gaps","centers"],"default":"gaps","title":"무엇을 같게 (틈·가운데)"},

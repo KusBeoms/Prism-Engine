@@ -241,7 +241,7 @@ void Editor::Impl::register_fx_commands() {
 
   def("fire.ignite",
       "불 영역(ids, 없으면 고른 것)에 불을 붙인다. position(에디터 좌표)을 주면 그 칸, 아니면 가운데 칸. 씬에 남지 않는다",
-      R"J({"type":"object","title":"불 붙이기","x-group":"fire","x-history":false,"x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"불 붙이기","x-group":"fire","x-history":false,"x-context":["node"],"x-when":{"has":["fire"]},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"자리"}},
           "x-result":{"type":"object","properties":{"ignited":{"type":"integer"}}}})J",
@@ -267,7 +267,7 @@ void Editor::Impl::register_fx_commands() {
       }, "prism.fx");
 
   def("fire.extinguish", "불 영역(ids, 없으면 씬의 모두)의 타는 칸을 모두 끈다 (다 탄 칸은 그대로)",
-      R"J({"type":"object","title":"불 끄기","x-group":"fire","x-history":false,"x-context":["node"],"additionalProperties":false,
+      R"J({"type":"object","title":"불 끄기","x-group":"fire","x-history":false,"x-context":["node"],"x-when":{"has":["fire"]},"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}},
           "x-result":{"type":"object","properties":{"extinguished":{"type":"integer"}}}})J",
       [&E](const Json& a) {

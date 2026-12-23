@@ -5,6 +5,9 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
+#include <array>
+#include <vector>
 
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
@@ -12,6 +15,7 @@
 #include "prism/editor/material.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/prefab.hpp"
+#include "prism/image/image.hpp"
 #include "prism/kernel/kernel.hpp"
 
 using prism::Kernel;
@@ -368,4 +372,46 @@ TEST_CASE("재질·프리팹: 없는 id를 찾을 때마다 폴더를 다시 훑
   const uint64_t prev = prefabs.revision();
   CHECK(prefabs.resolve("없는프리팹") == nullptr);
   CHECK(prefabs.revision() == prev);
+}
+
+TEST_CASE("asset.preview: 재질 그림을 줄여 PNG로, 없는 것은 none") {
+  Fx f("preview");
+  // 왼쪽 절반은 빨강, 오른쪽은 투명한 파랑인 큰 그림
+  std::vector<uint8_t> px;
+  for (int y = 0; y < 300; ++y)
+    for (int x = 0; x < 300; ++x)
+      for (int v : {x < 150 ? 255 : 0, 0, x < 150 ? 0 : 255, x < 150 ? 255 : 0}) px.push_back(uint8_t(v));
+  const std::vector<uint8_t> png = prism::image::encode_png(px, 300, 300);
+  spit(f.dir / "big.png", {png.begin(), png.end()});
+  auto make = [&f](const std::string& args) { return f.run("material.create", args).str("id"); };
+  const std::string map = "\"base_map\":" + q((f.dir / "big.png").generic_string());
+  const std::string plain = make("{\"name\":\"그림\",\"base_color\":[1,1,1]," + map + "}");
+  const std::string cut = make("{\"name\":\"잎\",\"base_color\":[0.5,1,1],\"alpha_cutoff\":0.5," + map + "}");
+  const std::string none = make("{\"name\":\"색만\"}");
+  const std::string lost = make("{\"name\":\"없는 그림\",\"base_map\":\"no/such.png\"}");
+  CHECK(f.ed.meta("asset.preview")->readonly);
+  const std::string ask = "{\"size\":16,\"ids\":[" + q(plain) + "," + q(cut) + "," + q(none) + "," + q(lost) + "]}";
+  Json r = f.run("asset.preview", ask);
+  CHECK_EQ(r["none"].size(), size_t(2));
+  for (int i = 0; i < 500 && r["pending"].size(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    r = f.run("asset.preview", ask);
+  }
+  CHECK_EQ(r["ready"].size(), size_t(2));
+  auto pixel = [&r](size_t i, size_t x) {
+    const std::string head = "data:image/png;base64,";
+    const std::string url = r["ready"][i].str("url");
+    CHECK(url.starts_with(head));
+    std::string bytes, error;
+    CHECK(prism::editor::base64_decode(std::string_view(url).substr(head.size()), &bytes));
+    prism::image::Image img;
+    CHECK(prism::image::decode_png({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, &img, &error));
+    CHECK_EQ(img.width, 16u);
+    const uint8_t* p = &img.rgba8[(8 * 16 + x) * 4];
+    return std::array<int, 4>{p[0], p[1], p[2], p[3]};
+  };
+  CHECK((pixel(0, 2) == std::array<int, 4>{255, 0, 0, 255}));
+  CHECK((pixel(0, 13) == std::array<int, 4>{0, 0, 255, 255}));
+  CHECK((pixel(1, 2) == std::array<int, 4>{188, 0, 0, 255}));  // 선형 0.5 → sRGB 188
+  CHECK(pixel(1, 13)[3] == 0);
 }

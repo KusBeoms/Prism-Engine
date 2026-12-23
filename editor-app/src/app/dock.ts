@@ -75,6 +75,8 @@ export interface Dock {
   workspace(): string;
   /** 작업 공간을 바꾼다: 지금 배치를 남기고, 그 공간의 남긴 배치(없으면 기본 배치)를 연다 */
   switchWorkspace(id: string): void;
+  /** 작업 공간이 바뀔 때마다(탭을 누르든 코드로 부르든) 알린다 */
+  onWorkspace(fn: (id: string) => void): void;
   /** 저장 대기 중인 배치를 바로 쓴다 */
   flush(): Promise<void>;
 }
@@ -125,6 +127,7 @@ export async function createDock(root: HTMLElement, panels: PanelSpec[], workspa
   };
   open(active);
 
+  const watchers: ((id: string) => void)[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   const write = () => {
     store[active] = api.toJSON();
@@ -147,7 +150,9 @@ export async function createDock(root: HTMLElement, panels: PanelSpec[], workspa
       active = id;
       open(id);
       void write();
+      for (const fn of watchers) fn(id);
     },
+    onWorkspace(fn) {watchers.push(fn);},
     async flush() {
       if (timer) {clearTimeout(timer); timer = null;}
       await write();
