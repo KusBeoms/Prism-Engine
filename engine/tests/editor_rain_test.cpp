@@ -160,3 +160,45 @@ TEST_CASE("비 가림·튀는 물방울: render.settings로 켜고 끄고 되돌
   CHECK(info["sky"]["rain_cover"].is_bool());
   CHECK(info["sky"]["rain_splashes"].is_num());
 }
+
+TEST_CASE("번개 줄기: 천둥이 나는 쪽·거리에 구름 밑에서 땅까지 이어지고 같은 번개면 같은 모양이다") {
+  gfx::LightningFlash f;
+  f.azimuth = 90;  // +x 쪽
+  f.elevation = 20;
+  f.distance = 2000;
+  f.started = 12.5;
+  const auto bolt = gfx::lightning_bolt(f, 1200, 7);
+  CHECK(bolt.size() > 128);  // 본줄기 128 + 가지
+  const double flat = 2000 * std::cos(20 * 3.14159265358979 / 180);
+  CHECK(std::abs(bolt[127].b[0] - flat) < 0.5);  // 본줄기 끝이 땅의 그 자리
+  CHECK(std::abs(bolt[127].b[1]) < 1e-3);
+  CHECK(std::abs(bolt[127].b[2]) < 0.5);
+  CHECK(std::abs(bolt[0].a[1] - 1200) < 1e-3);
+  for (size_t i = 1; i < 128; ++i) CHECK(bolt[i].a == bolt[i - 1].b);
+  for (const auto& s : bolt) CHECK(s.b[1] > -1);
+  const auto again = gfx::lightning_bolt(f, 1200, 7);
+  CHECK(again.size() == bolt.size());
+  CHECK(again.back().b == bolt.back().b);
+  f.started = 13;
+  CHECK(gfx::lightning_bolt(f, 1200, 7)[60].b != bolt[60].b);
+  CHECK(gfx::lightning_bolt(f, 1200, 4).size() == 16);  // 낮은 단계는 가지 없이
+}
+
+TEST_CASE("번개 치기: 날씨를 꺼도 번쩍이고 잦아들며 기록에 남지 않는다") {
+  Fx f;
+  CHECK(f.ed.look_settings().lightning == 0);
+  const Json r = f.run("weather.strike", R"({"azimuth":30,"distance":3430})");
+  CHECK(f.last_error.empty());
+  CHECK(std::abs(r["thunder_delay"].as_num() - 10) < 0.01);
+  const gfx::RenderSettings s = f.ed.look_settings();
+  CHECK(s.lightning == 1);
+  CHECK(s.lightning_azimuth == 30);
+  CHECK(s.lightning_distance == 3430);
+  CHECK(s.lightning_bolts);
+  f.ed.environment_tick(0.7);
+  CHECK(f.ed.look_settings().lightning == 0);
+  f.run("render.settings", R"({"lightning_bolts":false})");
+  CHECK(!f.ed.render_settings().lightning_bolts);
+  f.run("edit.undo");
+  CHECK(f.ed.render_settings().lightning_bolts);
+}

@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 2 · 명령 314개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 2 · 명령 315개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (4) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (4) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (2) · [play](#play) (6) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (5) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2880,6 +2880,7 @@ MCP 도구 `render_settings`
 | `lens_flare` | number |  | 렌즈 플레어 (해), 0~2 |
 | `lens_rain` | boolean |  | 렌즈에 빗방울 (비가 올 때) |
 | `light_pollution` | number |  | 빛 공해 (도시 불빛에 흐린 별부터 사라진다), 0~1 |
+| `lightning_bolts` | boolean |  | 번개 줄기 |
 | `local_shadows` | integer |  | 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔), 0~8 |
 | `milky_way` | number |  | 은하수 세기, 0~2 |
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
@@ -4601,6 +4602,24 @@ MCP 도구 `weather_set`
 | `seed` | number | 씨앗 |
 | `state` | object | 목표 날씨 |
 | `zones` | object[] | 날씨 구역 |
+
+### `weather.strike` — 번개 치기
+
+MCP 도구 `weather_strike` · 기록 안 남김
+
+번개를 지금 한 번 친다 (날씨를 꺼 두어도 된다): 하늘이 번쩍이고, 그쪽에 구름 밑에서 땅까지 줄기가 보이고, 거리만큼 늦게 천둥이 난다. azimuth를 안 주면 보는 쪽이다. 씬에 남지 않고 되돌리기 기록에도 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `azimuth` | number |  | 쪽 (엔진 방위, 도), -360~360 |
+| `distance` | number |  | 거리 (m), 100~10000, 기본 2000 |
+| `elevation` | number |  | 높이 (도), 1~80, 기본 20 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `azimuth` | number | 쪽(도) |
+| `distance` | number | 거리(m) |
+| `thunder_delay` | number | 천둥이 들릴 때까지(초) |
 
 ## wind
 

@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 2, 명령 314개.
+// 엔진 API 2, 명령 315개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -5876,6 +5876,8 @@ export interface PrismCommands {
         lens_rain?: boolean;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
+        /** 번개 줄기 */
+        lightning_bolts?: boolean;
         /** 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔) — 0~8 */
         local_shadows?: number;
         /** 은하수 세기 — 0~2 */
@@ -6242,6 +6244,8 @@ export interface PrismCommands {
         lens_rain?: boolean;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
+        /** 번개 줄기 */
+        lightning_bolts?: boolean;
         /** 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔) — 0~8 */
         local_shadows?: number;
         /** 은하수 세기 — 0~2 */
@@ -6380,6 +6384,8 @@ export interface PrismCommands {
         atmosphere_builds?: number;
         /** 대기 계산(ms) */
         atmosphere_ms?: number;
+        /** 번개 줄기 토막 수 */
+        bolt_segments?: number;
         /** 구름 그림자 */
         cloud_shadow?: boolean;
         /** 구름 */
@@ -6603,6 +6609,8 @@ export interface PrismCommands {
       lens_rain?: boolean;
       /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
       light_pollution?: number;
+      /** 번개 줄기 */
+      lightning_bolts?: boolean;
       /** 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔) — 0~8 */
       local_shadows?: number;
       /** 은하수 세기 — 0~2 */
@@ -9789,6 +9797,34 @@ export interface PrismCommands {
         weight_at_view?: number;
         [key: string]: unknown;
       }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 번개 치기
+   *
+   * 번개를 지금 한 번 친다 (날씨를 꺼 두어도 된다): 하늘이 번쩍이고, 그쪽에 구름 밑에서 땅까지 줄기가 보이고, 거리만큼 늦게 천둥이 난다. azimuth를 안 주면 보는 쪽이다. 씬에 남지 않고 되돌리기 기록에도 남지 않는다
+   *
+   * MCP 도구 `weather_strike` · 묶음 weather
+   */
+  "weather.strike": {
+    args: {
+      /** 쪽 (엔진 방위, 도) — -360~360 */
+      azimuth?: number;
+      /** 거리 (m) — 100~10000, 기본 2000 */
+      distance?: number;
+      /** 높이 (도) — 1~80, 기본 20 */
+      elevation?: number;
+    };
+    result: {
+      /** 쪽(도) */
+      azimuth?: number;
+      /** 거리(m) */
+      distance?: number;
+      /** 천둥이 들릴 때까지(초) */
+      thunder_delay?: number;
       [key: string]: unknown;
     };
     argsRequired: false;

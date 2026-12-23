@@ -12876,6 +12876,10 @@
                   "title": "빛 공해 (도시 불빛에 흐린 별부터 사라진다)",
                   "type": "number"
                 },
+                "lightning_bolts": {
+                  "title": "번개 줄기",
+                  "type": "boolean"
+                },
                 "local_shadows": {
                   "maximum": 8,
                   "minimum": 0,
@@ -13839,6 +13843,10 @@
                   "title": "빛 공해 (도시 불빛에 흐린 별부터 사라진다)",
                   "type": "number"
                 },
+                "lightning_bolts": {
+                  "title": "번개 줄기",
+                  "type": "boolean"
+                },
                 "local_shadows": {
                   "maximum": 8,
                   "minimum": 0,
@@ -14227,6 +14235,10 @@
                 "atmosphere_ms": {
                   "title": "대기 계산(ms)",
                   "type": "number"
+                },
+                "bolt_segments": {
+                  "title": "번개 줄기 토막 수",
+                  "type": "integer"
                 },
                 "cloud_shadow": {
                   "title": "구름 그림자",
@@ -14805,6 +14817,10 @@
             "minimum": 0,
             "title": "빛 공해 (도시 불빛에 흐린 별부터 사라진다)",
             "type": "number"
+          },
+          "lightning_bolts": {
+            "title": "번개 줄기",
+            "type": "boolean"
           },
           "local_shadows": {
             "maximum": 8,
@@ -22134,6 +22150,63 @@
       },
       "title": "날씨 바꾸기",
       "tool": "weather_set"
+    },
+    {
+      "description": "번개를 지금 한 번 친다 (날씨를 꺼 두어도 된다): 하늘이 번쩍이고, 그쪽에 구름 밑에서 땅까지 줄기가 보이고, 거리만큼 늦게 천둥이 난다. azimuth를 안 주면 보는 쪽이다. 씬에 남지 않고 되돌리기 기록에도 남지 않는다",
+      "group": "weather",
+      "history": false,
+      "human_only": false,
+      "name": "weather.strike",
+      "plugin": "prism.weather",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "azimuth": {
+            "maximum": 360,
+            "minimum": -360,
+            "title": "쪽 (엔진 방위, 도)",
+            "type": "number"
+          },
+          "distance": {
+            "default": 2000,
+            "maximum": 10000,
+            "minimum": 100,
+            "title": "거리 (m)",
+            "type": "number"
+          },
+          "elevation": {
+            "default": 20,
+            "maximum": 80,
+            "minimum": 1,
+            "title": "높이 (도)",
+            "type": "number"
+          }
+        },
+        "title": "번개 치기",
+        "type": "object",
+        "x-group": "weather",
+        "x-history": false,
+        "x-result": {
+          "properties": {
+            "azimuth": {
+              "title": "쪽(도)",
+              "type": "number"
+            },
+            "distance": {
+              "title": "거리(m)",
+              "type": "number"
+            },
+            "thunder_delay": {
+              "title": "천둥이 들릴 때까지(초)",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "번개 치기",
+      "tool": "weather_strike"
     },
     {
       "description": "바람 방향·세기·돌풍을 읽는다 (날씨의 바람 값)",

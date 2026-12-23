@@ -116,6 +116,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rain_streaks", s.rain_streaks);
   j.set("rain_cover", s.rain_cover);
   j.set("rain_splashes", s.rain_splashes);
+  j.set("lightning_bolts", s.lightning_bolts);
   j.set("snow_cover", s.snow_cover);
   j.set("vegetation_wind", s.vegetation_wind);
   j.set("night_key", s.night_key);
@@ -243,6 +244,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rain_streaks = j.flag("rain_streaks", s.rain_streaks);
   s.rain_cover = j.flag("rain_cover", s.rain_cover);
   s.rain_splashes = j.flag("rain_splashes", s.rain_splashes);
+  s.lightning_bolts = j.flag("lightning_bolts", s.lightning_bolts);
   s.snow_cover = std::clamp(j.num("snow_cover", s.snow_cover), 0.0, 1.0);
   s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
   s.night_key = std::clamp(j.num("night_key", s.night_key), 0.05, 1.0);
@@ -393,6 +395,7 @@ constexpr const char* kSettingsProps = R"J(
   "rain_streaks":{"type":"boolean","title":"빗줄기·눈송이 그리기"},
   "rain_cover":{"type":"boolean","title":"지붕 밑 비 가림"},
   "rain_splashes":{"type":"boolean","title":"땅에 튀는 물방울"},
+  "lightning_bolts":{"type":"boolean","title":"번개 줄기"},
   "snow_cover":{"type":"number","minimum":0,"maximum":1,"title":"눈 덮임 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)"},
   "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
   "night_key":{"type":"number","minimum":0.05,"maximum":1,"title":"밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)"},
@@ -681,6 +684,7 @@ void Editor::Impl::register_render_commands() {
         sky.set("rain_cover", v.rain_cover);
         sky.set("rain_splashes", double(v.rain_splashes));
         sky.set("lightning", r3(v.lightning));
+        sky.set("bolt_segments", double(v.bolt_segments));
         sky.set("night_sky", v.night_sky);
         sky.set("star_limit", r3(v.star_limit));
         sky.set("rainbow", r3(v.rainbow));

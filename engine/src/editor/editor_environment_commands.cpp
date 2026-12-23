@@ -393,18 +393,31 @@ void Editor::environment_tick(double dt) {
     if (amb_follow_ && amb_gain_ > 0 && w.lightning_rate > 0) {
       strikes_.clear();
       gfx::lightning_strikes(before, env_.seconds, w.lightning_rate, s.seed, strikes_);
-      for (const gfx::LightningFlash& f : strikes_) {
-        const auto d = gfx::lightning_direction(f);
-        audio::Blast b;
-        b.pos = view_eye + DVec3{d[0], d[1], d[2]} * f.distance;
-        b.gain = amb_gain_;
-        audio_->blast(b);
-      }
+      for (const gfx::LightningFlash& f : strikes_) thunder(f);
     }
   } else if (weather_sound_active()) {
     clear_weather_sound();
   }
   fx_tick(dt);  // 불 번짐·폭발·자국 (자연현상 9단계)
+}
+
+void Editor::thunder(const gfx::LightningFlash& f) {
+  const auto d = gfx::lightning_direction(f);
+  audio::Blast b;
+  b.pos = view_eye + DVec3{d[0], d[1], d[2]} * f.distance;
+  b.gain = amb_gain_;
+  audio_->blast(b);
+}
+
+void Editor::strike_lightning(double azimuth, double elevation, double distance) {
+  environment_sync();
+  gfx::LightningFlash& f = env_.strike;
+  f.azimuth = azimuth;
+  f.elevation = elevation;
+  f.distance = distance;
+  f.started = env_.seconds;
+  f.seed = env_synced_.seed;
+  if (amb_gain_ > 0) thunder(f);
 }
 
 gfx::WeatherState Editor::weather_at(DVec3 p) {
@@ -414,16 +427,25 @@ gfx::WeatherState Editor::weather_at(DVec3 p) {
 
 gfx::RenderSettings Editor::look_settings() {
   environment_sync();
-  const gfx::RenderSettings look = render_settings();
-  if (!env_synced_.clock && !env_synced_.weather) return look;
-  const gfx::WeatherState w = weather_at(view_eye);
-  gfx::RenderSettings r = gfx::apply_environment(look, env_synced_, env_.now, w);
-  // 번개 (자연현상 5단계): 실제 흐른 시간으로 깜박인다 (장면 시간 배율과 상관없이)
-  if (env_synced_.weather && w.lightning_rate > 0) {
-    const gfx::LightningFlash f = gfx::lightning_flash(env_.seconds, w.lightning_rate, env_synced_.seed);
+  gfx::RenderSettings r = render_settings();
+  gfx::LightningFlash f;
+  if (env_synced_.clock || env_synced_.weather) {
+    const gfx::WeatherState w = weather_at(view_eye);
+    r = gfx::apply_environment(r, env_synced_, env_.now, w);
+    // 번개 (자연현상 5단계): 실제 흐른 시간으로 깜박인다 (장면 시간 배율과 상관없이)
+    if (env_synced_.weather && w.lightning_rate > 0) f = gfx::lightning_flash(env_.seconds, w.lightning_rate, env_synced_.seed);
+  }
+  if (env_.strike.started >= 0)
+    if (const double v = gfx::lightning_pulse(env_.strike, env_.seconds - env_.strike.started); v > f.intensity) {
+      f = env_.strike;
+      f.intensity = v;
+    }
+  if (f.intensity > 0) {
     r.lightning = f.intensity;
     r.lightning_azimuth = f.azimuth;
     r.lightning_elevation = f.elevation;
+    r.lightning_distance = f.distance;
+    r.lightning_started = f.started;
   }
   return r;
 }
@@ -528,6 +550,26 @@ void Editor::Impl::register_environment_commands() {
         E.environment_transition_seconds = a.num("seconds", 0);
         save(E, s, "날씨");
         return ok(weather_result(E));
+      }, "prism.weather");
+
+  def("weather.strike",
+      "번개를 지금 한 번 친다 (날씨를 꺼 두어도 된다): 하늘이 번쩍이고, 그쪽에 구름 밑에서 땅까지 줄기가 보이고, 거리만큼 늦게 천둥이 난다. "
+      "azimuth를 안 주면 보는 쪽이다. 씬에 남지 않고 되돌리기 기록에도 남지 않는다",
+      R"J({"type":"object","title":"번개 치기","x-group":"weather","x-history":false,"additionalProperties":false,"properties":{
+        "azimuth":{"type":"number","minimum":-360,"maximum":360,"title":"쪽 (엔진 방위, 도)"},
+        "elevation":{"type":"number","minimum":1,"maximum":80,"default":20,"title":"높이 (도)"},
+        "distance":{"type":"number","minimum":100,"maximum":10000,"default":2000,"title":"거리 (m)"}},
+        "x-result":{"type":"object","properties":{"azimuth":{"type":"number","title":"쪽(도)"},"distance":{"type":"number","title":"거리(m)"},"thunder_delay":{"type":"number","title":"천둥이 들릴 때까지(초)"}}}})J",
+      [&E](const Json& a) {
+        const double dist = std::clamp(a.num("distance", 2000), 100.0, 10000.0);
+        const DVec3 v = E.view_forward;
+        const double az = a.num("azimuth", std::atan2(v.x, v.z) * 180 / 3.14159265358979);
+        E.strike_lightning(az, std::clamp(a.num("elevation", 20), 1.0, 80.0), dist);
+        Json r = Json::object();
+        r.set("azimuth", r3(az));
+        r.set("distance", r3(dist));
+        r.set("thunder_delay", r3(dist / 343.0));
+        return ok(std::move(r));
       }, "prism.weather");
 
   def("weather.preset",

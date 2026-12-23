@@ -12,6 +12,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.cloud_steps_max = 0;
     q.fog_steps_max = 0;
     q.precip_max = 3000;
+    q.bolt_detail = 4;
     q.water_rings = 64;
     q.ssr_steps_max = 0;
     q.planar = false;
@@ -33,6 +34,7 @@ QualityProfile quality_profile(std::string_view name) {
     q.cloud_steps_max = 32;
     q.fog_steps_max = 12;
     q.precip_max = 5000;
+    q.bolt_detail = 6;
     q.water_rings = 96;
     q.ssr_steps_max = 16;
     q.local_shadow_max = 4;
@@ -62,6 +64,7 @@ RenderSettings effective(const RenderSettings& look, const QualityProfile& quali
   if (s.fog_steps <= 0) s.fog_volumetric = false;
   s.ssr_steps = std::clamp(std::min(s.ssr_steps, quality.ssr_steps_max), 0, 64);
   if (s.ssr_steps <= 0) s.ssr = false;
+  if (quality.bolt_detail <= 0) s.lightning_bolts = false;
   if (!quality.planar) s.planar_reflections = false;
   return s;
 }

@@ -363,6 +363,7 @@ bool lightning_in_slot(int64_t k, double rate, uint32_t seed, LightningFlash& f)
   f.azimuth = hash01(k, 13, 9, seed) * 360.0;
   f.elevation = 15 + hash01(k, 17, 2, seed) * 45;
   f.distance = 800 + hash01(k, 19, 4, seed) * 6000;
+  f.seed = seed;
   return true;
 }
 
@@ -379,6 +380,78 @@ std::array<double, 3> lightning_direction(const LightningFlash& f) {
   return {std::sin(az) * std::cos(el), std::sin(el), std::cos(az) * std::cos(el)};
 }
 
+double lightning_pulse(const LightningFlash& f, double t) {
+  if (t < 0 || t > 0.6) return 0;
+  const auto k = int64_t(std::floor(f.started / kLightningSlot));
+  const double pulses[3][2] = {{0.0, 1.0}, {0.12 + 0.05 * hash01(k, 1, 1, f.seed), 0.7}, {0.3 + 0.08 * hash01(k, 2, 1, f.seed), 0.45}};
+  double v = 0;
+  for (const auto& pl : pulses)
+    if (const double dt = t - pl[0]; dt >= 0) v = std::max(v, pl[1] * std::exp(-dt * 18.0));
+  return std::clamp(v, 0.0, 1.0);
+}
+
+std::vector<BoltSegment> lightning_bolt(const LightningFlash& f, double cloud_base, int detail) {
+  using P = std::array<double, 3>;
+  detail = std::clamp(detail, 2, 8);
+  const auto key = int64_t(std::llround(f.started * 1000));
+  int64_t n = 0;
+  auto rnd = [&] { return hash01(key, ++n, 23, f.seed) * 2 - 1; };  // -1..1
+  const double top = std::max(300.0, cloud_base);
+  const double flat = std::max(100.0, f.distance * std::cos(f.elevation * kDeg)), az = f.azimuth * kDeg;
+  const P foot{std::sin(az) * flat, 0, std::cos(az) * flat};
+  std::vector<BoltSegment> out;
+  // 두 점 사이를 반씩 나누며 가운데를 길이에 비례해 민다
+  auto path = [&](P a, P b, int levels, double rough) {
+    std::vector<P> p{a, b};
+    for (int l = 0; l < levels; ++l) {
+      std::vector<P> q;
+      q.reserve(p.size() * 2);
+      for (size_t i = 0; i + 1 < p.size(); ++i) {
+        const double len = std::hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1], p[i + 1][2] - p[i][2]) * rough;
+        q.push_back(p[i]);
+        q.push_back({(p[i][0] + p[i + 1][0]) / 2 + rnd() * len, (p[i][1] + p[i + 1][1]) / 2 + rnd() * len * 0.35,
+                     (p[i][2] + p[i + 1][2]) / 2 + rnd() * len});
+      }
+      q.push_back(p.back());
+      p = std::move(q);
+    }
+    return p;
+  };
+  // 줄을 토막으로: 밝기는 from에서 to로
+  auto emit = [&](const std::vector<P>& p, double width, double from, double to) {
+    const double m = double(p.size() - 1);
+    for (size_t i = 0; i + 1 < p.size(); ++i) {
+      BoltSegment s;
+      for (size_t c = 0; c < 3; ++c) {
+        s.a[c] = float(p[i][c]);
+        s.b[c] = float(p[i + 1][c]);
+      }
+      s.width = float(width);
+      s.brightness = float(from + (to - from) * double(i) / m);
+      out.push_back(s);
+    }
+  };
+  // 가지: 줄 위의 점에서 비스듬히 아래로 갈라져 나와 땅에 닿기 전에 사라진다
+  auto branch = [&](auto&& self, const std::vector<P>& p, int levels, double reach, double width, double bright, int depth) -> void {
+    const int count = depth == 0 ? 7 : 2;
+    for (int i = 0; i < count; ++i) {
+      const double at = 0.08 + 0.72 * (double(i) + 0.5 + 0.45 * rnd()) / count;
+      const P& a = p[std::min(p.size() - 2, size_t(at * double(p.size() - 1)))];
+      const double len = reach * (0.55 + 0.35 * rnd()) * (1 - 0.4 * at), side = (rnd() + 1) * kDeg * 180;
+      const double down = std::min(a[1] * 0.85, len * (0.75 + 0.2 * rnd()));
+      const P b{a[0] + std::sin(side) * len * 0.75, a[1] - down, a[2] + std::cos(side) * len * 0.75};
+      const std::vector<P> q = path(a, b, levels, 0.16);
+      emit(q, width, bright, bright * 0.15);
+      if (depth == 0) self(self, q, std::max(2, levels - 1), len * 0.45, width * 0.6, bright * 0.55, 1);
+    }
+  };
+  const P sky{foot[0] + rnd() * top * 0.25, top, foot[2] + rnd() * top * 0.25};
+  const std::vector<P> trunk = path(sky, foot, detail, 0.13);
+  emit(trunk, 1, 1, 1);
+  if (detail > 4) branch(branch, trunk, detail - 3, top * 0.42, 0.5, 0.45, 0);
+  return out;
+}
+
 LightningFlash lightning_flash(double seconds, double rate, uint32_t seed) {
   LightningFlash f;
   if (rate <= 0) return f;
@@ -386,15 +459,7 @@ LightningFlash lightning_flash(double seconds, double rate, uint32_t seed) {
   for (int64_t k = k0; k >= k0 - 1; --k) {  // 앞 칸에서 시작한 번개가 아직 깜박일 수 있다
     LightningFlash s;
     if (!lightning_in_slot(k, rate, seed, s)) continue;
-    const double t = seconds - s.started;
-    if (t < 0 || t > 0.6) continue;
-    // 깜박임 세 번 (밝기가 줄며)
-    double v = 0;
-    const double pulses[3][2] = {{0.0, 1.0}, {0.12 + 0.05 * hash01(k, 1, 1, seed), 0.7}, {0.3 + 0.08 * hash01(k, 2, 1, seed), 0.45}};
-    for (const auto& pl : pulses) {
-      const double dt = t - pl[0];
-      if (dt >= 0) v = std::max(v, pl[1] * std::exp(-dt * 18.0));
-    }
+    const double v = lightning_pulse(s, seconds - s.started);
     if (v > f.intensity) {
       f = s;
       f.intensity = std::clamp(v, 0.0, 1.0);

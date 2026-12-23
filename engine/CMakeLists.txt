@@ -187,6 +187,7 @@ prism_add_shaders(prism_shaders SHADERS
   clouds=shaders/clouds.wgsl
   clouds_noise=shaders/clouds_noise.wgsl
   precip=shaders/precip.wgsl
+  lightning=shaders/lightning.wgsl
   water=shaders/water.wgsl
   night_sky=shaders/night_sky.wgsl
   fx=shaders/fx.wgsl

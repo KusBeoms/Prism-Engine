@@ -28,6 +28,7 @@
 #include "city_renderer.hpp"
 #include "clouds.hpp"
 #include "particles.hpp"
+#include "lightning.hpp"
 #include "precip.hpp"
 #include "fx.hpp"
 #include "night_sky.hpp"
@@ -136,6 +137,7 @@ struct FrameInfo {
   bool rain_cover = false;         // 비 가림 지도를 썼는가
   uint32_t rain_splashes = 0;      // 그린 튀는 물방울 수
   double lightning = 0;            // 이번 프레임 번개 밝기 (5단계)
+  uint32_t bolt_segments = 0;      // 그린 번개 줄기 토막 수
   bool clouds_volumetric = false;  // 볼륨 구름을 그렸는가 (자연현상 3단계)
   std::array<double, 3> direct{0, 0, 0};  // 직사광 색 × 세기 (구름 가림 포함)
   // 프로브 GI (C4 186)
@@ -254,6 +256,8 @@ private:
   // 비 가림 지도 (패스 prism.render/rain_cover): 비가 떨어지는 쪽으로 기울여 위에서 본 깊이
   bool render_rain_cover(gpu::Device& device, CityRenderer& city, const FrameInput& in, const gfx::RenderSettings& s,
                          const Camera& cam);
+  double sky_luminance(const gfx::RenderSettings& s) const;  // 하늘 환경광의 평균 휘도
+  double flash_light(const gfx::RenderSettings& s) const;    // 번개가 구름·안개·비에 더하는 빛
   static Vec3 ground_wind(const gfx::RenderSettings& s);
   std::vector<ShadowCaster> casters_;
   bool casters_ready_ = false;
@@ -353,6 +357,11 @@ private:
   ParticleRenderer particles_;
   CloudRenderer clouds_;
   PrecipRenderer precip_;
+  LightningRenderer lightning_;
+  std::array<gpu::TextureHandle, 2> lens_wet_{};  // 렌즈 젖음 (1×1, 번갈이)
+  gpu::PipelineHandle lens_wet_p_;
+  int lens_wet_ping_ = 0;
+  bool lens_wet_valid_ = false;
   WaterRenderer water_;
   NightSkyRenderer night_;
   FxRenderer fx_;

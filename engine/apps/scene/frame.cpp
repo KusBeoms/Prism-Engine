@@ -140,9 +140,10 @@ bool FrameRenderer::make_post_pipelines(gpu::Device& device, const gpu::ShaderBl
       device.create_pipeline(full_screen(&post, "fs_lum_first", hdr, 1, us)),
       device.create_pipeline(full_screen(&post, "fs_lum", hdr, 1, us)),
       device.create_pipeline(full_screen(&post, "fs_adapt", hdr, 2, us)),
-      device.create_pipeline(full_screen(&post, "fs_composite", ldr, 3, us)),
+      device.create_pipeline(full_screen(&post, "fs_composite", ldr, 4, us)),
       device.create_pipeline(full_screen(&post, "fs_fxaa", ldr, 1, us)),
       device.create_pipeline(full_screen(&post, "fs_copy", hdr, 1, us)),
+      device.create_pipeline(full_screen(&post, "fs_lens_wet", hdr, 2, us)),
   };
   for (const auto& h : p)
     if (!h.id) {
@@ -159,6 +160,7 @@ bool FrameRenderer::make_post_pipelines(gpu::Device& device, const gpu::ShaderBl
   composite_ = p[7];
   fxaa_ = p[8];
   copy_ = p[9];
+  lens_wet_p_ = p[10];
   return true;
 }
 
@@ -179,6 +181,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   }
   if (name == "particles") return particles_.set_shader(device, shader, error);
   if (name == "clouds" || name == "clouds_noise") return clouds_.set_shader(device, name, shader, error);
+  if (name == "lightning") return lightning_.set_shader(device, shader, error);
   if (name == "precip") return precip_.set_shader(device, shader, error);
   if (name == "water") return water_.set_shader(device, shader, error);
   if (name == "night_sky") return night_.set_shader(device, shader, error);
@@ -233,7 +236,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
 bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
       !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
-      !clouds_.init(device, error) || !precip_.init(device, error) || !water_.init(device, error) ||
+      !clouds_.init(device, error) || !precip_.init(device, error) || !lightning_.init(device, error) || !water_.init(device, error) ||
       !night_.init(device, error) || !fx_.init(device, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
@@ -259,6 +262,7 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   dfg_ = device.create_texture({uint32_t(n), uint32_t(n), gpu::Format::RGBA16Float});
   env_ = device.create_texture({uint32_t(gfx::kEnvSize), uint32_t(gfx::kEnvHeight), gpu::Format::RGBA16Float});
   for (auto& e : expo_) e = device.create_texture({1, 1, gpu::Format::RGBA16Float});
+  for (auto& e : lens_wet_) e = device.create_texture({1, 1, gpu::Format::RGBA16Float});
   frame_block_ = device.create_buffer({sizeof(FrameLightBlock), gpu::BufferUsage::Uniform});
   planar_frame_ = device.create_buffer({sizeof(FrameLightBlock), gpu::BufferUsage::Uniform});
   no_shadow_ = device.create_texture({1, 1, gpu::Format::RGBA16Float});
@@ -301,7 +305,7 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "레이트레이싱 자원: " + device.last_error();
     return false;
   }
-  if (!uniforms_.id || !dfg_.id || !env_.id || !expo_[0].id || !expo_[1].id ||
+  if (!uniforms_.id || !dfg_.id || !env_.id || !expo_[0].id || !expo_[1].id || !lens_wet_[0].id || !lens_wet_[1].id ||
       !device.write_texture(dfg_, gpu::as_bytes(std::span<const uint16_t>(half)))) {
     if (error) *error = "후처리 자원: " + device.last_error();
     return false;
@@ -351,6 +355,7 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   particles_.shutdown(device);
   clouds_.shutdown(device);
   precip_.shutdown(device);
+  lightning_.shutdown(device);
   water_.shutdown(device);
   night_.shutdown(device);
   fx_.shutdown(device);
@@ -359,6 +364,10 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   for (auto& e : expo_)
     if (e.id) device.destroy_texture(e);
   expo_ = {};
+  for (auto& e : lens_wet_)
+    if (e.id) device.destroy_texture(e);
+  lens_wet_ = {};
+  lens_wet_valid_ = false;
   if (env_.id) device.destroy_texture(env_);
   if (dfg_.id) device.destroy_texture(dfg_);
   if (atmo_lut_.id) device.destroy_texture(atmo_lut_);
@@ -810,6 +819,15 @@ bool FrameRenderer::render_rain_cover(gpu::Device& device, CityRenderer& city, c
   return true;
 }
 
+double FrameRenderer::sky_luminance(const gfx::RenderSettings& s) const {
+  return (0.2126 * env_sh_[0] + 0.7152 * env_sh_[1] + 0.0722 * env_sh_[2]) * 0.282095 / gfx::kPiD * s.env_intensity;
+}
+
+double FrameRenderer::flash_light(const gfx::RenderSettings& s) const {
+  // 낮의 노출로는 2쯤. 어두울수록 눈이 어둠에 맞춰져 있으니 하늘빛의 몇 배로 묶어 화면이 하얗게 날아가지 않게 한다
+  return s.lightning * std::min(2.0, 0.01 + 4.0 * sky_luminance(s));
+}
+
 Vec3 FrameRenderer::ground_wind(const gfx::RenderSettings& s) {
   const double wa = s.cloud_wind * gfx::kPiD / 180, ws = s.cloud_speed * 0.5;  // 땅 가까운 바람은 구름 높이의 반
   return {float(std::sin(wa) * ws), 0, float(std::cos(wa) * ws)};
@@ -1253,7 +1271,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     fu.sun_dir = v4(light_dir_, s.fog_sun_scatter);
     fu.sun_color = v4({direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}, s.fog_max);
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
-    const double fl = s.lightning * 2.0;  // 번개가 안개를 비춘다 (5단계)
+    const double fl = flash_light(s) * 1.0;  // 번개가 안개를 비춘다 (5단계)
     fu.ambient = v4({env_sh_[0] * amb + fl * 0.8, env_sh_[1] * amb + fl * 0.85, env_sh_[2] * amb + fl}, s.fog_start);
     fu.albedo = v4({s.fog_color[0], s.fog_color[1], s.fog_color[2]}, s.fog ? 1 : 0);
     fu.dens = {float(s.fog_distance_density / 1000), float(s.fog_height_density / 1000),
@@ -1335,7 +1353,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   // 합치기·FXAA: 출력 자리
   const Vec4 out_rect{float(in.view.x), float(in.view.y), float(in.view.width), float(in.view.height)};
   const bool fxaa = s.fxaa;
-  uint32_t composite_slot = 0, fxaa_slot = 0;
+  uint32_t composite_slot = 0, fxaa_slot = 0, lens_wet_slot = 0;
+  bool lens_wet = false;  // 렌즈 빗방울이 있어 젖음을 잰다
   {
     PostUniforms pu;
     pu.texel = {1.0f / float(w), 1.0f / float(h), 0, 0};
@@ -1367,10 +1386,20 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       pu.inv_view_proj.m[8] = lens ? float(std::clamp(s.chromatic_aberration, 0.0, 1.0)) : 0.0f;
       const bool raining = s.lens_rain && s.precip_kind != 2 && s.rain > 0.01;  // 눈은 렌즈에 맺히지 않는다
       pu.inv_view_proj.m[9] = lens && raining ? float(std::clamp(s.rain * 0.3, 0.0, 0.3)) : 0.0f;
+      lens_wet = lens && raining;
       pu.inv_view_proj.m[10] = float(std::fmod(precip_time_, 3600.0));
       pu.inv_view_proj.m[11] = float(w) / float(std::max(1u, h));
     }
     composite_slot = slot(pu);
+    if (lens_wet) {
+      PostUniforms wu;
+      wu.rect = {0, 0, 1, 1};
+      const Vec3 jump = to_float(in.camera.eye - prev_eye_);
+      const bool same = lens_wet_valid_ && dot(jump, jump) < 25.0f;  // 카메라가 딴 데로 튀면 처음부터
+      wu.a = {std::clamp(in.dt, 0.0f, 0.25f), same ? 0.0f : 1.0f, info_.rain_cover ? 1.0f : 0.0f, block_.rain0[2]};
+      wu.b = {block_.rain1[0], block_.rain1[1], block_.rain1[2], block_.rain0[3]};
+      lens_wet_slot = slot(wu);
+    }
     if (fxaa) {
       PostUniforms fu;
       fu.texel = {1.0f / float(w), 1.0f / float(h), 0, 0};
@@ -1382,7 +1411,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
 
   auto full = [&](gpu::TextureHandle target, gpu::PipelineHandle p, uint32_t off, gpu::TextureHandle t1,
                   gpu::TextureHandle t3, gpu::TextureHandle t4, const char* label, bool load = false,
-                  const gpu::Rect* clip = nullptr, const float* clear = nullptr) {
+                  const gpu::Rect* clip = nullptr, const float* clear = nullptr, gpu::TextureHandle t5 = {}) {
     gpu::Draw d;
     d.pipeline = p;
     d.count = 3;
@@ -1391,6 +1420,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     d.texture = t1;
     d.more[0] = t3;
     d.more[1] = t4;
+    d.more[2] = t5;
     if (clip) {
       d.clip = true;
       d.clip_rect = *clip;
@@ -1653,7 +1683,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pf.streaks = s.rain_streaks;
     pf.splashes = s.rain_splashes;
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
-    const double flash = s.lightning * 4.0;
+    const double flash = flash_light(s) * 2.0;
     pf.light = {float(env_sh_[0] * amb + direct_[0] * cloud_dim_ * 0.15 + flash * 0.8),
                 float(env_sh_[1] * amb + direct_[1] * cloud_dim_ * 0.15 + flash * 0.85),
                 float(env_sh_[2] * amb + direct_[2] * cloud_dim_ * 0.15 + flash)};
@@ -1672,7 +1702,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     cf.sun_color = {float(direct_[0]), float(direct_[1]), float(direct_[2])};
     const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
     // 번개 (5단계): 구름 속에서 번쩍여 구름 전체가 밝아진다
-    const double fl = s.lightning * 6.0;
+    const double fl = flash_light(s) * 3.0;
     cf.amb_top = {float(env_sh_[0] * amb + fl * 0.8), float(env_sh_[1] * amb + fl * 0.85), float(env_sh_[2] * amb + fl)};
     const double g = 0.35;  // 밑은 땅에서 튄 빛 (하늘빛의 일부)
     cf.amb_bottom = {float(env_sh_[0] * amb * g + fl * 0.5), float(env_sh_[1] * amb * g + fl * 0.5),
@@ -1698,6 +1728,23 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pass.label = "prism.render/fog";
     device.render(pass, std::span<const gpu::Draw>(&d, 1));
     scene = fog_tex_;
+  }
+  // 3¾. 번개 줄기: 구름·안개 위에 더하고 장면 깊이로 가린다
+  info_.bolt_segments = 0;
+  if (!path && pbr && s.lightning_bolts && s.lightning > 0.001 && s.lightning_started >= 0 && in.mode == 0 && !in.camera.ortho) {
+    BoltFrame bf;
+    bf.flash.intensity = s.lightning;
+    bf.flash.azimuth = s.lightning_azimuth;
+    bf.flash.elevation = s.lightning_elevation;
+    bf.flash.distance = s.lightning_distance;
+    bf.flash.started = s.lightning_started;
+    bf.flash.seed = in.particles.wind_seed;
+    bf.cloud_base = s.cloud_height;
+    bf.detail = in.quality.bolt_detail;
+    bf.fog_density = fog && s.fog ? (s.fog_distance_density + s.fog_height_density * 0.1) / 1000 : 0.0;
+    bf.height = h;
+    bf.luminance = std::clamp(sky_luminance(s) * 300, 3.0, 90.0);
+    info_.bolt_segments = lightning_.draw(device, scene, depth_, in.camera, cam.view_proj(aspect), bf);
   }
   // 4. TAA
   if (taa) {
@@ -1734,16 +1781,24 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   } else {
     expo_valid_ = false;
   }
+  // 6½. 렌즈 젖음: 눈 위가 트였는지 비 가림 지도에서 재고 천천히 따라간다
+  if (lens_wet) {
+    const int next = 1 - lens_wet_ping_;
+    full(lens_wet_[size_t(next)], lens_wet_p_, lens_wet_slot, light.rain, lens_wet_[size_t(lens_wet_ping_)], {}, "prism.post/lens");
+    lens_wet_ping_ = next;
+  }
+  lens_wet_valid_ = lens_wet;
+  const gpu::TextureHandle wet = lens_wet_[size_t(lens_wet_ping_)];
   // 7·8. 합치기 → (FXAA) → 화면 그림의 뷰 자리
   const gpu::TextureHandle bloom0 = bloom_.empty() ? scene : bloom_[0].tex;
   const gpu::TextureHandle expo = expo_[size_t(expo_ping_)];
   const float* clear = kSkyClear;
   if (fxaa) {
-    full(ldr_.tex, composite_, composite_slot, scene, bloom0, expo, "prism.post/composite");
+    full(ldr_.tex, composite_, composite_slot, scene, bloom0, expo, "prism.post/composite", false, nullptr, nullptr, wet);
     full(in.output, fxaa_, fxaa_slot, ldr_.tex, {}, {}, "prism.post/fxaa", !in.clear_output, &in.view, clear);
   } else {
     full(in.output, composite_, composite_slot, scene, bloom0, expo, "prism.post/composite", !in.clear_output, &in.view,
-         clear);
+         clear, wet);
   }
 }
 

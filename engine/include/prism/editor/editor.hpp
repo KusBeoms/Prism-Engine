@@ -282,6 +282,7 @@ public:
     bool rain_cover = false;         // 비 가림 지도를 썼는가
     uint32_t rain_splashes = 0;      // 그린 튀는 물방울 수
     double lightning = 0;            // 번개 밝기 (5단계)
+    uint32_t bolt_segments = 0;      // 그린 번개 줄기 토막 수
     bool night_sky = false;          // 밤하늘 패스를 그렸는가 (8단계)
     double star_limit = 0;           // 보이는 가장 흐린 별 등급 (별을 안 그리면 0)
     double rainbow = 0;              // 무지개 세기
@@ -360,10 +361,13 @@ public:
     gfx::TimeOfDay now;
     gfx::WeatherSim weather;
     double seconds = 0;  // 흐른 실제 시간 (바람 돌풍 잡음의 시각)
+    gfx::LightningFlash strike;  // weather.strike로 친 번개 (started가 음수면 없음)
   };
   const EnvironmentRuntime& environment();
   // 앱이 매 프레임 부른다: 시간이 흐르면(running) 장면 시각을 넘기고, 날씨 바뀜과 쌓이는 값을 dt만큼 진행한다
   void environment_tick(double dt);
+  // 번개 한 번을 지금 친다: 화면 번쩍임·줄기와 거리만큼 늦은 천둥 (weather.strike, 씬에 남지 않는다)
+  void strike_lightning(double azimuth, double elevation, double distance);
   // 불 번짐을 dt초 걷고 끝난 폭발·자국을 버린다 (environment_tick이 부른다, editor_fx_commands.cpp)
   void fx_tick(double dt);
   // 점 p(에디터 좌표)의 날씨: 전체 날씨 위에 날씨 구역(weather_zone 컴포넌트)을 섞는다
@@ -538,6 +542,7 @@ private:
   std::vector<WaterBody> nature_water_;
   std::string nature_scene_;
   uint64_t nature_rev_ = ~0ull;
+  void thunder(const gfx::LightningFlash& f);
   std::vector<gfx::LightningFlash> strikes_;  // 이번 걸음에 친 번개 (다시 쓴다)
   uint64_t sockets_revision_ = ~0ull;  // sockets_tick이 마지막으로 본 씬 수정 번호
   const Scene* sockets_scene_ = nullptr;

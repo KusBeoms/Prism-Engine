@@ -153,8 +153,10 @@ struct RenderSettings {
   bool water = true;                  // 물(water 컴포넌트)을 그린다
   bool water_caustics = true;         // 바다 밑 면에 물빛 무늬
   bool underwater = true;             // 카메라가 바다 밑이면 물 색 안개
+  bool lightning_bolts = true;        // 번개 줄기 (구름 밑에서 땅까지)
   double lightning = 0;               // 지금 번개 밝기 0..1 (날씨가 매 프레임 정한다, 저장하지 않음)
   double lightning_azimuth = 0, lightning_elevation = 30;  // 지금 번개 쪽 (도)
+  double lightning_distance = 3000, lightning_started = -1;  // 지금 번개까지 거리(m)와 친 시각(초): 줄기 자리와 모양
   double fog_light_scatter = 3;       // 광원 빛 세기 배율 (0..10, 1이 물리 값. 기본은 빛 원뿔이 잘 보이게 3)
   // 색 보정·비네트 (C4b 221): 장면 전체 기본값. 후처리 구역(post_volume 노드) 안에서는 구역 값으로 바뀐다
   double grade_saturation = 1;   // 채도 (0 흑백, 1 그대로, 2 두 배)
@@ -205,6 +207,7 @@ struct QualityProfile {
   int cloud_steps_max = 96;       // 볼륨 구름 시선 걸음 최대 (0이면 판 구름만)
   int fog_steps_max = 48;         // 볼륨 안개 걸음 최대 (0이면 닫힌 식 안개만)
   int precip_max = 16000;         // 빗줄기·눈송이 최대 수
+  int bolt_detail = 7;            // 번개 줄기를 반씩 꺾는 횟수 (4 이하면 가지 없음, 0이면 줄기 없음)
   int water_rings = 192;          // 바다 수면 고리 수 (호수·강 판은 한 변 칸 수 최대)
   int ssr_steps_max = 48;         // 화면 반사 걸음 최대 (0이면 화면 반사 끔)
   bool planar = true;             // 거짓이면 평면 반사를 끈다
