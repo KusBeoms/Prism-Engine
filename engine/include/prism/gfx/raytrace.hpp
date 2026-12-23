@@ -4,6 +4,7 @@
 //
 // 두 층 BVH: 메시(도시 칸·메시 노드)마다 아래층 BVH(RtMesh)를 한 번 짓고, 프레임마다 인스턴스(카메라 상대 변환)를 모아
 // 위층 BVH만 새로 짓는다. 한 칸이 바뀌면 그 칸의 RtMesh만 다시 짓는다.
+// 뼈대 메시처럼 프레임마다 굽는 것(RtMesh::dynamic)은 묶음 뒤쪽에 모아, 나무 모양은 두고 상자만 다시 맞춘 뒤 그 뒤쪽만 올린다.
 //
 // GPU 배치 (모두 vec4<f32> 배열, 정수는 비트 그대로 bitcast):
 //   nodes  (binding 9):  마디 하나 = vec4 둘. [lo.xyz, a] [hi.xyz, count]
@@ -77,12 +78,17 @@ struct RtMesh {
   std::vector<float> nodes;  // 마디마다 8
   std::vector<float> tris;   // 삼각형마다 kRtTriFloats
   std::array<float, 3> lo{0, 0, 0}, hi{0, 0, 0};
+  std::vector<uint32_t> order;  // 삼각형 자리마다 처음 준 번호 (keep_order로 지었을 때만, refit_rt_mesh가 쓴다)
+  bool dynamic = false;         // 자주 바뀌는 메시: RtScene이 묶음 뒤쪽에 둔다
   uint32_t node_count() const { return uint32_t(nodes.size() / 8); }
   uint32_t triangle_count() const { return uint32_t(tris.size() / kRtTriFloats); }
 };
 
 // 삼각형으로 BVH를 짓는다 (SAH 칸 나누기, 잎에 4개 이하). 삼각형이 없으면 nullptr.
-std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangles);
+std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangles, bool keep_order = false);
+// 굽은 자세: rest(keep_order로 지은 것)의 나무와 재질을 그대로 쓰고 자리만 corners(처음 준 삼각형 순서로 꼭짓점 셋씩)로 바꿔
+// 상자를 아래에서 위로 다시 맞춘다. 새로 짓기보다 훨씬 빠르다. 수가 맞지 않으면 false
+bool refit_rt_mesh(const RtMesh& rest, std::span<const std::array<float, 3>> corners, RtMesh& out);
 
 struct RtInstance {
   std::shared_ptr<const RtMesh> mesh;
@@ -115,6 +121,11 @@ public:
   const std::vector<float>& tris() const { return tris_; }
   const std::vector<float>& top() const { return top_; }
   uint64_t geometry_version() const { return geometry_version_; }
+  // 마지막 pack에서 바뀐 곳의 시작 (float 번호). 움직이는 메시만 바뀌었으면 그 앞은 다시 올리지 않아도 된다
+  // 그대로인 메시 묶음이 바뀔 때만 오른다 (프로브 굽기처럼 움직이는 자세를 좇지 않는 것의 열쇠)
+  uint64_t still_version() const { return still_version_; }
+  size_t nodes_from() const { return nodes_from_; }
+  size_t tris_from() const { return tris_from_; }
   const RtStats& stats() const { return stats_; }
   // GPU 셰이더와 같은 방식의 CPU 추적 (시험·도구). any면 처음 닿는 것에서 멈춘다.
   // see_water가 거짓이면 물 면을 지나간다.
@@ -122,8 +133,13 @@ public:
               bool see_water = false) const;
 
 private:
-  std::map<const RtMesh*, std::shared_ptr<const RtMesh>> held_;  // 묶은 메시 (주소가 다시 쓰이지 않게 잡아 둔다)
-  std::map<const RtMesh*, uint32_t> root_;                     // 묶은 메시의 뿌리 마디 번호
+  using Held = std::map<const RtMesh*, std::shared_ptr<const RtMesh>>;
+  void append(const Held& meshes);
+  Held held_, moving_;  // 묶은 메시: 그대로인 것, 움직이는 것 (주소가 다시 쓰이지 않게 잡아 둔다)
+  uint64_t still_version_ = 0;
+  size_t nodes_from_ = 0, tris_from_ = 0;
+  size_t still_nodes_ = 0, still_tris_ = 0;  // 그대로인 것이 차지한 앞부분 (float 수)
+  std::map<const RtMesh*, uint32_t> root_, still_root_;  // 묶은 메시의 뿌리 마디 번호 (still_root_: 그대로인 것만)
   std::vector<float> nodes_, tris_, top_;
   uint64_t geometry_version_ = 0;
   RtStats stats_;
