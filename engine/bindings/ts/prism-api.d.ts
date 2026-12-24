@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 334개.
+// 엔진 API 3, 명령 340개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -2851,6 +2851,210 @@ export interface PrismCommands {
     };
     argsRequired: false;
     readonly: true;
+  };
+  /**
+   * 앱으로 내보내기
+   *
+   * 프로젝트를 에디터 없이 켜지는 앱으로 내보내기를 부탁한다. 에디터에 내보내기 창이 열리고, 폴더를 고르고 시작하는 것은 사람이 한다. game.export.status로 결과를 본다
+   *
+   * MCP 도구 `game_export` · 묶음 game
+   */
+  "game.export": {
+    args: {
+      /** 대상 */
+      targets?: Array<"mac-arm64" | "mac-x64" | "win-x64" | "linux-x64" | "web">;
+    };
+    result: {
+      /** 요청 번호 */
+      id?: number;
+      /** 안내 */
+      message?: string;
+      /** 상태 */
+      state?: "none" | "asked" | "running" | "done" | "failed" | "cancelled";
+      /** 대상 */
+      targets?: Array<"mac-arm64" | "mac-x64" | "win-x64" | "linux-x64" | "web">;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 내보내기 상태 적기
+   *
+   * 에디터가 내보내기 상태를 적는다
+   *
+   * MCP 도구 `game_export_report` · 묶음 game · 사람만 (MCP 불가)
+   */
+  "game.export.report": {
+    args: {
+      /** 안내 */
+      message?: string;
+      /** 상태 */
+      state?: "none" | "running" | "done" | "failed" | "cancelled";
+    };
+    result: {
+      /** 요청 번호 */
+      id?: number;
+      /** 안내 */
+      message?: string;
+      /** 상태 */
+      state?: "none" | "asked" | "running" | "done" | "failed" | "cancelled";
+      /** 대상 */
+      targets?: Array<"mac-arm64" | "mac-x64" | "win-x64" | "linux-x64" | "web">;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 내보내기 상태
+   *
+   * 앱으로 내보내기의 상태: asked(사람을 기다림), running, done, failed, cancelled
+   *
+   * MCP 도구 `game_export_status` · 묶음 game · 읽기만
+   */
+  "game.export.status": {
+    args: Record<string, never>;
+    result: {
+      /** 요청 번호 */
+      id?: number;
+      /** 안내 */
+      message?: string;
+      /** 상태 */
+      state?: "none" | "asked" | "running" | "done" | "failed" | "cancelled";
+      /** 대상 */
+      targets?: Array<"mac-arm64" | "mac-x64" | "win-x64" | "linux-x64" | "web">;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 설정
+   *
+   * 앱으로 내보낼 때 쓰는 게임 설정: 이름, 앱 id, 버전, 첫 씬, 창 크기, 전체 화면, 아이콘
+   *
+   * MCP 도구 `game_settings_get` · 묶음 game · 읽기만
+   */
+  "game.settings.get": {
+    args: Record<string, never>;
+    result: {
+      /** 전체 화면으로 시작 — 기본 false */
+      fullscreen?: boolean;
+      /** 창 높이 — 320~7680, 기본 720 */
+      height?: number;
+      /** 아이콘 (PNG) — 기본 "" */
+      icon?: string;
+      /** 앱 id — 기본 "" */
+      id?: string;
+      /** 게임 이름 — 기본 "" */
+      name?: string;
+      /** 첫 씬 — 기본 "" */
+      scene?: string;
+      /** 버전 — 기본 "1.0.0" */
+      version?: string;
+      /** 창 너비 — 320~7680, 기본 1280 */
+      width?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 설정 통째로 쓰기
+   *
+   * 게임 설정을 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+   *
+   * MCP 도구 `game_settings_put` · 묶음 game · 사람만 (MCP 불가)
+   */
+  "game.settings.put": {
+    args: {
+      /** 전체 화면으로 시작 — 기본 false */
+      fullscreen?: boolean;
+      /** 창 높이 — 320~7680, 기본 720 */
+      height?: number;
+      /** 아이콘 (PNG) — 기본 "" */
+      icon?: string;
+      /** 앱 id — 기본 "" */
+      id?: string;
+      /** 게임 이름 — 기본 "" */
+      name?: string;
+      /** 첫 씬 — 기본 "" */
+      scene?: string;
+      /** 버전 — 기본 "1.0.0" */
+      version?: string;
+      /** 창 너비 — 320~7680, 기본 1280 */
+      width?: number;
+    };
+    result: {
+      /** 전체 화면으로 시작 — 기본 false */
+      fullscreen?: boolean;
+      /** 창 높이 — 320~7680, 기본 720 */
+      height?: number;
+      /** 아이콘 (PNG) — 기본 "" */
+      icon?: string;
+      /** 앱 id — 기본 "" */
+      id?: string;
+      /** 게임 이름 — 기본 "" */
+      name?: string;
+      /** 첫 씬 — 기본 "" */
+      scene?: string;
+      /** 버전 — 기본 "1.0.0" */
+      version?: string;
+      /** 창 너비 — 320~7680, 기본 1280 */
+      width?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 게임 설정
+   *
+   * 게임 설정을 바꾼다. 준 칸만 바뀌고 프로젝트 파일(.prism)에 저장된다
+   *
+   * MCP 도구 `game_settings_set` · 묶음 game
+   */
+  "game.settings.set": {
+    args: {
+      /** 전체 화면으로 시작 — 기본 false */
+      fullscreen?: boolean;
+      /** 창 높이 — 320~7680, 기본 720 */
+      height?: number;
+      /** 아이콘 (PNG) — 기본 "" */
+      icon?: string;
+      /** 앱 id — 기본 "" */
+      id?: string;
+      /** 게임 이름 — 기본 "" */
+      name?: string;
+      /** 첫 씬 — 기본 "" */
+      scene?: string;
+      /** 버전 — 기본 "1.0.0" */
+      version?: string;
+      /** 창 너비 — 320~7680, 기본 1280 */
+      width?: number;
+    };
+    result: {
+      /** 전체 화면으로 시작 — 기본 false */
+      fullscreen?: boolean;
+      /** 창 높이 — 320~7680, 기본 720 */
+      height?: number;
+      /** 아이콘 (PNG) — 기본 "" */
+      icon?: string;
+      /** 앱 id — 기본 "" */
+      id?: string;
+      /** 게임 이름 — 기본 "" */
+      name?: string;
+      /** 첫 씬 — 기본 "" */
+      scene?: string;
+      /** 버전 — 기본 "1.0.0" */
+      version?: string;
+      /** 창 너비 — 320~7680, 기본 1280 */
+      width?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
   };
   /**
    * 명령 도움말
@@ -7075,7 +7279,7 @@ export interface PrismCommands {
   /**
    * 노드 찾기
    *
-   * 노드를 찾는다. 낱말은 이름, t:종류(mesh·light·camera·decal·folder), tag:태그, mat:재질 이름이나 기본 도형 색(#rrggbb), layer:레이어. select면 찾은 것을 고른다
+   * 노드를 찾는다. 낱말은 이름, t:종류(mesh·light·camera·decal·folder), tag:태그, mat:재질 이름이나 기본 도형 색(#rrggbb), layer:레이어, comp:컴포넌트(예: comp:script). select면 찾은 것을 고른다
    *
    * MCP 도구 `scene_find` · 묶음 outliner
    */

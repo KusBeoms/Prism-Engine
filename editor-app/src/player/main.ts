@@ -41,8 +41,7 @@ async function boot(): Promise<void> {
   state.engine = engine;
   openFileSet(engine, {path: 'game.prism', name: 'game.prism', files: [{rel: 'game.prism', bytes}]});
   if (info.scene) engine.call('scene.open', {name: info.scene});
-  engine.scriptsBlocked = false;  // 내보낸 사람이 넣은 자기 게임의 화면이다
-  if (scripts) engine.call('script.allow', {on: true});
+  engine.allowScripts();  // 내보낸 사람이 넣은 자기 게임의 화면과 스크립트다
   message.textContent = '';
   start.hidden = false;
   state.ready = true;
