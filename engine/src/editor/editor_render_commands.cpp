@@ -756,7 +756,7 @@ void Editor::Impl::register_render_commands() {
           rt.set("pixel_gi", v.pixel_gi);
           rt.set("gi_width", double(v.gi_width));
           rt.set("gi_height", double(v.gi_height));
-          rt.set("method", "software BVH (WGSL, Vulkan·WebGPU)");
+          rt.set("method", v.rt_hardware ? "hardware rays (Metal, VK_KHR_ray_query)" : "software BVH (WGSL)");
           r.set("rt", std::move(rt));
         }
         r.set("quality", E.render_quality().name);

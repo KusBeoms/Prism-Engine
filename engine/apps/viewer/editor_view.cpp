@@ -237,6 +237,10 @@ std::vector<gfx::Light> EditorView::scene_lights() {
 
 bool EditorView::node_drawn(editor::NodeId id) const {
   if (!viewport_->node_visible(id)) return false;
+  if (viewport_->game_mode) {  // 카메라·광원·소리 노드의 모양은 편집할 때만 보인다
+    const editor::Node* n = editor_->scene().get(id);
+    if (n && !n->components["mesh"].is_obj() && !editor::node_shape(*n).empty()) return false;
+  }
   // 합친 메시가 대신 그리는 셀의 메시 노드는 빼고 (고른 것은 그대로 보인다)
   const editor::World& world = editor_->world();
   if (!world.node_in_hlod(editor_->scene(), id)) return true;

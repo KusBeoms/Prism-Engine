@@ -1616,6 +1616,25 @@ void Viewport::handle_mouse(bool hovered) {
   }
 }
 
+// 게임을 시작하는 자리: 씬의 첫 카메라 노드. 없으면 3D 뷰의 처음 카메라 그대로
+void Viewport::look_through_camera_node() {
+  camera_ = ViewCamera{};
+  const editor::Scene& sc = ed_.scene();
+  for (const auto& [id, n] : sc.nodes()) {
+    if (!n.components["camera"].is_obj()) continue;
+    const xf::Affine w = editor::node_world(sc, id);
+    const DVec3 f = w.vector({0, 0, -1});
+    if (xf::length(f) < 1e-9) continue;
+    const DVec3 d = xf::normalize(f);
+    camera_.fov_deg = float(std::clamp(n.components["camera"].num("fov", 60), 10.0, 120.0));
+    camera_.pitch = std::clamp(std::asin(std::clamp(-d.y, -1.0, 1.0)) / xf::kDeg, -89.0, 89.0);
+    camera_.yaw = std::fmod(std::atan2(-d.x, -d.z) / xf::kDeg + 360.0, 360.0);
+    camera_.distance = ViewCamera::kMinDistance;
+    camera_.target = w.t + camera_.forward() * camera_.distance;
+    return;
+  }
+}
+
 void Viewport::update(ViewRect view, bool hovered, float display_w, float display_h) {
   view_ = view;
   display_w_ = std::max(1.0f, display_w);
@@ -1671,6 +1690,9 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
     play_frame(hovered);
   } else if (!game_mode) {
     camera_input(hovered);
+  } else if (ed_.scene().name() != game_scene_) {
+    game_scene_ = ed_.scene().name();
+    look_through_camera_node();
   }
   ed_.view_eye = camera_.eye();
   ed_.view_right = camera_.right();
