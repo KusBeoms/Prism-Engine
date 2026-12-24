@@ -52,7 +52,8 @@ async function boot(): Promise<void> {
     cover.hidden = true;
     canvas.focus();
     try {
-      if (scripts) {
+      engine.call('play.start', {mode: scripts ? 'game' : 'walk'});
+      if (scripts) {  // 도는 게임에 입력과 2D 화면을 붙인다
         const options = {engine, canvas, uiRoot: $('ui'), project: {manifest, read: (p: string) => zip.read(p)},
           onError: (e: {message: string; file?: string; line?: number}) => {
             const text = `${e.file ? `${e.file}:${e.line ?? '?'} ` : ''}${e.message}`;
@@ -60,7 +61,7 @@ async function boot(): Promise<void> {
             console.error(text);
           }};
         startGame(options);
-      } else engine.call('play.start', {mode: 'walk'});
+      }
       state.mode = scripts ? 'game' : 'walk';
       state.playing = true;
     } catch (e) {

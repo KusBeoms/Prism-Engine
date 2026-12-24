@@ -1,0 +1,66 @@
+// 내보낸 게임을 켜 본다. CI(native.yml·release.yml)와 손으로 하는 검사가 같이 쓴다.
+//   node e2e/exported.mjs web <내보낸 폴더> <사진.png>     정적 서버로 띄워 크롬에서 시작 단추까지 누른다
+//   node e2e/exported.mjs app <실행 파일> <사진.png> [--ui]  120프레임 돌리고 보고서를 본다. --ui는 2D 화면이 말을 걸어야 통과
+// 웹: PRISM_WEBGPU_SWIFTSHADER=1이면 소프트웨어 WebGPU로 돈다.
+import {spawnSync} from 'node:child_process';
+import {createReadStream, existsSync, mkdtempSync, readFileSync, statSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import * as path from 'node:path';
+
+const [kind, where, shot, ...flags] = process.argv.slice(2);
+if (!['web', 'app'].includes(kind) || !where || !shot) throw new Error('쓰는 법: node e2e/exported.mjs web|app <자리> <사진.png>');
+const fail = (why) => {
+  console.error(`실패: ${why}`);
+  process.exit(1);
+};
+
+if (kind === 'app') {
+  const home = mkdtempSync(path.join(tmpdir(), 'prism-game-')), report = path.join(home, 'report.json');
+  const r = spawnSync(path.resolve(where), ['--frames', '120', '--png', path.resolve(shot), '--report', report, ...(flags.includes('--ui') ? ['--expect-ui'] : [])],
+    {stdio: 'inherit', timeout: 300_000, env: {...process.env, PRISM_GAME_HOME: home}});
+  if (r.status !== 0 || !existsSync(report)) fail(`끝난 코드 ${r.status ?? r.signal}`);
+  const j = JSON.parse(readFileSync(report, 'utf8'));
+  if (j.problems.length || !j.play.active) fail(JSON.stringify(j.problems));
+  console.log(`통과: ${j.name}, ${j.backend} ${j.adapter}, 하드웨어 광선 ${j.render.rt.hardware ? '켜짐' : '없음'}, 프레임 ${j.frame_ms.median.toFixed(1)}ms, 2D 화면 ${j.page_messages ? '됨' : '안 됨'}`);
+} else {
+  const {chromium} = await import('@playwright/test');
+  const types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png'};
+  const root = path.resolve(where);
+  const server = createServer((req, res) => {
+    const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+    if (!p.startsWith(root + path.sep) || !existsSync(p) || !statSync(p).isFile()) return void res.writeHead(404).end();
+    res.writeHead(200, {'content-type': types[path.extname(p)] ?? 'application/octet-stream', 'content-length': statSync(p).size});
+    createReadStream(p).pipe(res);
+  });
+  await new Promise((r) => {server.listen(0, '127.0.0.1', r);});
+  const soft = process.env.PRISM_WEBGPU_SWIFTSHADER === '1';
+  const browser = await chromium.launch({channel: 'chromium', args: ['--enable-unsafe-webgpu', ...(soft ? ['--enable-features=Vulkan', '--use-vulkan=swiftshader',
+    '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--disable-vulkan-surface'] : [])]});
+  const page = await browser.newPage({viewport: soft ? {width: 640, height: 360} : {width: 1280, height: 720}});
+  const errors = [];
+  page.on('console', (m) => {if (m.type() === 'error') errors.push(m.text());});
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('response', (r) => {if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`);});
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.locator('#start').waitFor({state: 'visible', timeout: 240_000});
+    await page.locator('#start').click();
+    await page.waitForFunction(() => globalThis.prismGame.playing, null, {timeout: 60_000});
+    await page.waitForTimeout(soft ? 20_000 : 4000);
+    const s = await page.evaluate(() => {
+      const g = globalThis.prismGame;
+      return {mode: g.mode, errors: g.errors, title: document.title, play: g.engine.call('play.state'), rt: g.engine.call('render.info').rt};
+    });
+    await page.screenshot({path: shot});
+    console.log(JSON.stringify(s));
+    if (!s.play.active || s.errors.length || errors.length) fail([...s.errors, ...errors].join('\n') || '플레이가 돌지 않음');
+    console.log(`통과: ${s.title} (${s.mode})`);
+  } catch (e) {
+    await page.screenshot({path: shot}).catch(() => {});
+    fail([e.message, ...errors].join('\n'));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
