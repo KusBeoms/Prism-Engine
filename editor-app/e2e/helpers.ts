@@ -83,6 +83,8 @@ export async function launch(userData: string, files: string[] = []): Promise<{a
     }
   }
   const page = session.page;
+  // 누르기·입력은 Playwright 기본 제한이 30초다. CI의 소프트웨어 GPU에서는 셰이더를 준비하는 동안 화면이 그보다 오래 멈추기도 한다
+  page.setDefaultTimeout(90_000);
   page.on('console', (m) => {if (!m.text().startsWith('[engine]')) console.log(`[page] ${m.text()}`);});
   page.on('pageerror', (e) => console.log(`[page error] ${e.stack ?? e.message}`));
   // 3D 뷰 명령(view.*)은 그래픽 장치가 뜬 뒤에 등록된다. 그때까지 기다린다
