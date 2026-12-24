@@ -225,7 +225,8 @@ async function makeMac(target: Target, base: string, files: AppFile[], o: Export
     await run('codesign', ['--verify', '--deep', '--strict', at]);
     // 서명이 바꾼 것은 실행 파일과 _CodeSignature뿐이다. 나머지는 그대로 담는다
     const seal = '/Contents/_CodeSignature/CodeResources', exe = '/Contents/MacOS/game';
-    const signed: AppFile[] = files.map((f) => (f.path === app + exe ? {path: f.path, mode: f.mode, file: path.join(tmp, f.path)} : f));
+    const code = await fsp.readFile(at + exe);
+    const signed: AppFile[] = files.map((f) => (f.path === app + exe ? {...f, data: code} : f));
     signed.push({path: app + seal, mode: 0o644, data: await fsp.readFile(at + seal)});
     step(`${target} 압축하는 중`);
     await add(target, await finish(o.out, base, '.zip', (part) => writeZip(part, signed, () => o.signal?.throwIfAborted())));
