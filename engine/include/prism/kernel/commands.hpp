@@ -3,7 +3,9 @@
 // 인자와 결과는 JSON 문자열이고, 핫 패스에서는 부르지 않는다.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <string>
 #include <string_view>
@@ -32,8 +34,32 @@ struct CommandResult {
   std::string error;  // 실패 사유
 };
 
+// 오래 걸린 바깥 명령 하나. 인자와 결과는 남기지 않는다
+struct SlowCommand {
+  std::string name;
+  double ms = 0;
+  std::chrono::steady_clock::time_point ended;
+};
+// 바깥 명령의 시작(ms < 0)과 끝(걸린 시간)을 듣는 함수. 화면이 막혀도 무엇을 하다 막혔는지 알게 한다
+using CommandWatch = void (*)(const char* name, double ms);
+
 class Commands {
 public:
+  // 명령 하나가 도는 동안 둔다. 명령 안에서 부른 명령은 세지 않고 맨 바깥 것만 잰다.
+  // 되돌리기 읽기까지 재려는 쪽(에디터)이 call보다 먼저 만들 수 있다.
+  class Scope {
+  public:
+    Scope(const Commands& commands, std::string_view name);
+    ~Scope();
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
+
+  private:
+    const Commands& c_;
+    std::string name_;
+    std::chrono::steady_clock::time_point t0_;
+    bool told_ = false;
+  };
   // 이름 규칙: 'scope.verb'처럼 점 하나 이상, 영문·숫자·점만, '_' 금지.
   static bool valid_name(std::string_view name);
 
@@ -58,15 +84,28 @@ public:
   const std::map<std::string, PluginTime, std::less<>>& times() const { return times_; }
   void reset_times() { times_.clear(); }
 
+  // slow_ms 넘게 걸린 바깥 명령 (오래된 것부터, kSlowKept개까지)
+  static constexpr size_t kSlowKept = 64;
+  const std::deque<SlowCommand>& slow() const { return slow_; }
+  double slow_ms() const { return slow_ms_; }
+  void set_slow_ms(double ms) { slow_ms_ = ms; }
+  // 읽기만 하는 명령은 화면이 자주 부르므로 전에 느렸던 것만 시작을 알린다
+  void set_watch(CommandWatch fn) { watch_ = fn; }
+
 private:
   struct Entry {
     CommandInfo info;
     PrismCommandFn fn;
     void* user;
+    mutable bool announce = true;  // 시작을 알린다
   };
   std::map<std::string, Entry, std::less<>> entries_;
   uint64_t revision_ = 0;
   mutable std::map<std::string, PluginTime, std::less<>> times_;
+  mutable std::deque<SlowCommand> slow_;
+  mutable int depth_ = 0;
+  double slow_ms_ = 500;
+  CommandWatch watch_ = nullptr;
 };
 
 // JSON 문자열 값으로 쓸 수 있게 따옴표와 제어 문자를 이스케이프한다.

@@ -40,6 +40,7 @@ int Commands::add(const PrismCommandDesc& desc, std::string_view plugin) {
   e.info.plugin = std::string(plugin);
   e.fn = desc.fn;
   e.user = desc.user;
+  e.announce = e.info.schema_json.find("\"x-readonly\":true") == std::string::npos;
   entries_.emplace(std::move(name), std::move(e));
   ++revision_;
   return 0;
@@ -54,6 +55,31 @@ bool Commands::info(std::string_view name, CommandInfo& out) const {
 
 bool Commands::has(std::string_view name) const { return entries_.find(name) != entries_.end(); }
 
+Commands::Scope::Scope(const Commands& commands, std::string_view name) : c_(commands) {
+  if (c_.depth_++ > 0) return;
+  name_ = name;
+  if (c_.watch_) {
+    auto it = c_.entries_.find(name);
+    told_ = it != c_.entries_.end() && it->second.announce;
+    if (told_) c_.watch_(name_.c_str(), -1);
+  }
+  t0_ = std::chrono::steady_clock::now();
+}
+
+Commands::Scope::~Scope() {
+  if (--c_.depth_ > 0) return;
+  const auto now = std::chrono::steady_clock::now();
+  const double ms = std::chrono::duration<double, std::milli>(now - t0_).count();
+  const bool slow = ms >= c_.slow_ms_;
+  if (slow) {
+    // 명령이 도는 사이 목록이 바뀔 수 있어 다시 찾는다
+    if (auto it = c_.entries_.find(name_); it != c_.entries_.end()) it->second.announce = true;
+    if (c_.slow_.size() >= kSlowKept) c_.slow_.pop_front();
+    c_.slow_.push_back({name_, ms, now});
+  }
+  if (c_.watch_ && (told_ || slow)) c_.watch_(name_.c_str(), ms);
+}
+
 CommandResult Commands::call(std::string_view name, std::string_view args_json) const {
   CommandResult out;
   auto it = entries_.find(name);
@@ -61,6 +87,7 @@ CommandResult Commands::call(std::string_view name, std::string_view args_json) 
     out.error = "unknown command: " + std::string(name);
     return out;
   }
+  const Scope scope(*this, name);
   PrismCommandCtx ctx;
   std::string args(args_json.empty() ? std::string_view("{}") : args_json);
   const auto t0 = std::chrono::steady_clock::now();

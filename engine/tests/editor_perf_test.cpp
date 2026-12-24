@@ -116,6 +116,19 @@ TEST_CASE("화면 통계: 앱이 채운 그리기 호출·정점·보이는 노�
   CHECK(f.ed.settings().flag("stats_overlay", true) == false);
 }
 
+TEST_CASE("느린 명령: 이름과 시간만 새것부터 내고 인자는 담지 않는다") {
+  Fx f("slow");
+  f.kernel.commands().set_slow_ms(0);
+  f.run("scene.create", R"({"name":"비밀 이름"})");
+  f.kernel.commands().set_slow_ms(1e9);
+  const Json r = f.run("perf.slow");
+  CHECK(r["commands"].arr().size() >= 1);
+  if (!(r["commands"].arr().size() >= 1)) return;
+  CHECK_EQ(r["commands"].arr()[0].str("name"), std::string("scene.create"));
+  CHECK(r["commands"].arr()[0].num("ago_s", -1) >= 0);
+  CHECK(r.stringify().find("비밀") == std::string::npos);
+}
+
 TEST_CASE("naga 오류 글에서 메시지와 줄·칸을 뽑는다") {
   const std::string log =
       "Could not parse WGSL:\nerror: expected `:`, found \";\"\n   \xE2\x94\x8C\xE2\x94\x80 a.wgsl:20:39\n   \xE2\x94\x82\n";

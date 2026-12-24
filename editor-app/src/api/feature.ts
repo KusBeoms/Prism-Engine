@@ -23,6 +23,8 @@ export interface EditorApp extends PanelContext {
   exporter?: ExportApi;
   /** 앱 자동 업데이트. 설치한 앱에만 있다 */
   updates?: UpdateApi;
+  /** 멈춤 기록 폴더를 연다. Electron 판에만 있다 */
+  openLogs?(): void;
   /** 엔진이 그리는 3D 뷰와 그 위 안내 글, 게임의 2D 화면이 겹치는 자리. 하나뿐이라 3D 뷰 창만 쓴다 */
   view: {canvas: HTMLCanvasElement; message: HTMLElement; game: HTMLElement};
 }

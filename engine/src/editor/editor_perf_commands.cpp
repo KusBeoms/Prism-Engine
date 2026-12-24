@@ -2,8 +2,10 @@
 // perf.frames  최근 프레임 시간(ms)과 예산 선, 평균·최대·95%·예산 넘은 프레임
 // perf.stats   화면 통계: 그리기 호출, 정점·삼각형, 보이는 노드, 뷰 크기
 // perf.memory 재질 그림·메시·도시·합친 메시의 GPU 메모리와 예산, 메시 에셋(CPU), 셀마다 폴리곤·메모리 (424)
+// perf.slow    오래 걸린 명령의 이름과 시간 (화면이 멈춘 까닭 찾기)
 // shader.*     셰이더 목록·고칠 파일 만들기·원문·쓰기·다시 불러오기·되돌리기 (오류는 알림과 화면에)
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 
@@ -173,6 +175,24 @@ void Editor::Impl::register_perf_commands() {
         return ok(std::move(r));
       });
 
+  def("perf.slow", "화면을 오래(500 ms 이상) 막은 명령: 이름, 걸린 시간(ms), 몇 초 전. 최근 64개까지, 새것부터",
+      R"J({"type":"object","title":"느린 명령","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [this](const Json&) {
+        const auto now = std::chrono::steady_clock::now();
+        const Commands& c = ed.kernel().commands();
+        Json list = Json::array();
+        for (auto it = c.slow().rbegin(); it != c.slow().rend(); ++it) {
+          Json s = Json::object();
+          s.set("name", it->name);
+          s.set("ms", round2(it->ms));
+          s.set("ago_s", round2(std::chrono::duration<double>(now - it->ended).count()));
+          list.push(std::move(s));
+        }
+        Json j = Json::object();
+        j.set("threshold_ms", c.slow_ms());
+        j.set("commands", std::move(list));
+        return ok(std::move(j));
+      });
   def("perf.memory",
       "메모리와 예산: GPU에 올린 재질 그림·노드 메시·도시 칸·합친 메시(바이트, MB), 장치에 잡힌 모두(device: 화면 그림·그림자 지도까지), 메시 에셋(CPU), "
       "셀마다 삼각형·메모리·예산 넘음 (메모리 큰 순, sort=triangles면 삼각형 순). GPU 값은 지난 프레임 것 (머리 없는 실행은 0)",
