@@ -164,7 +164,7 @@ describe('내보내기', () => {
   it('깨진 플레이어, 없는 대상, 그만두기: 아무것도 남기지 않는다', async () => {
     const {o, out} = await make(['linux-x64']);
     const before = readdirSync(out);
-    await expect(exportGame({...o, targets: ['linux-x64', 'mac-x64']})).rejects.toThrow('mac-x64 플레이어가 들어 있지 않음');
+    await expect(exportGame({...o, targets: ['linux-x64', 'mac-x64']})).rejects.toThrow('플레이어(mac-x64)가 없음');
     expect(await targetProblem('web', {...o.kit, engine: '/없음'})).toContain('웹 엔진이 없음');
     const stop = new AbortController();
     await expect(exportGame({...o, signal: stop.signal, step: (t) => {if (t.startsWith('linux')) stop.abort(new Error('그만둠'));}})).rejects.toThrow('그만둠');
