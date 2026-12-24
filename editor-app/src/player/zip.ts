@@ -1,4 +1,4 @@
-// ZIP 읽기: .prism과 Electron 배포 파일을 푼다. 플레이어 페이지, 에디터 main, 명령줄이 같이 쓴다(Node에 기대지 않는다).
+// ZIP 읽기: .prism을 푼다. 플레이어 페이지, 에디터 main, 명령줄이 같이 쓴다(Node에 기대지 않는다).
 // 그대로 담기와 deflate, UTF-8 이름, ZIP64. 암호·나눈 파일은 받지 않는다. 쓰기는 src/export/archive.ts.
 export interface ByteSource {
   size: number;
@@ -20,8 +20,6 @@ export interface ZipEntry {
 
 export interface Zip {
   entries: Map<string, ZipEntry>;
-  /** 압축된 그대로 */
-  raw(e: ZipEntry): Promise<Uint8Array<ArrayBuffer>>;
   read(name: string): Promise<Uint8Array<ArrayBuffer> | null>;
 }
 
@@ -92,7 +90,7 @@ export async function openZip(src: ByteSource): Promise<Zip> {
     return src.read(z.offset + 30 + head.getUint16(26, true) + head.getUint16(28, true), z.packed);
   };
   return {
-    entries, raw,
+    entries,
     async read(name) {
       const z = entries.get(name);
       if (!z) return null;
