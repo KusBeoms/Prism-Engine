@@ -61,7 +61,7 @@ export async function targetProblem(target: Target, kit: Kit): Promise<string | 
     return existsSync(path.join(kit.engine, 'prism_viewer.wasm')) ? null : `웹 엔진이 없음 (${BUILD_WEB})`;
   }
   return existsSync(path.join(kit.players, target, 'player.json')) ? null
-    : `이 에디터에는 ${target} 플레이어가 들어 있지 않음 (그 운영체제에서 node tools/build-player.mjs로 만든다)`;
+    : `플레이어(${target})가 없음. 설치한 에디터에는 들어 있고, 소스에서 켰으면 그 운영체제에서 node tools/build-player.mjs로 만든다`;
 }
 
 interface Player {files: Map<string, Buffer>}

@@ -134,6 +134,7 @@ export function exportPanel(app: EditorApp): PanelView {
         show.addEventListener('click', () => api.reveal(f.path));
         return h('div', {class: 'pr-export-file'}, h('span', {}, `${f.path.split(/[\\/]/).pop()} (${fmtBytes(f.size)})`), show);
       }), lines(r.notes));
+      result.scrollIntoView?.({block: 'nearest'});
       report('done', [...r.files.map((f) => `${f.path.split(/[\\/]/).pop()} ${fmtBytes(f.size)}`), ...r.notes].join('\n'));
     } catch (e) {
       // Electron이 붙이는 앞말("Error invoking remote method …: Error: ")은 뺀다
