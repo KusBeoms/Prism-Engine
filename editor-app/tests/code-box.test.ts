@@ -1,13 +1,13 @@
 import {describe, expect, it, vi} from 'vitest';
-import type {CodeEditor, MonacoModule} from '../src/features/ui/code-types.js';
-import {codeBox} from '../src/features/ui/code.js';
+import type {CodeEditor, MonacoModule} from '../src/code/types.js';
+import {codeBox} from '../src/code/box.js';
 
 function fake() {
   const inputs: (() => void)[] = [];
   const ed: CodeEditor & {opened: unknown[]; type(t: string): void} = {
     opened: [], value: '',
     open(path, text, readOnly) {this.opened.push([path, text, readOnly]); this.value = text;},
-    focused: () => false, onInput: (f) => void inputs.push(f), onBlur() {}, onSave() {}, dispose() {},
+    focused: () => false, onInput: (f) => void inputs.push(f), onBlur() {}, onSave() {}, project() {}, reveal() {}, dispose() {},
     type(t) {this.value = t; inputs.forEach((f) => f());},
   };
   return ed;

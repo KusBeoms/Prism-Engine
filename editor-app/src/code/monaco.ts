@@ -3,8 +3,9 @@
 // prism.call('…')의 명령 이름·인자·결과가 자동완성된다. 언어 분석은 웹 워커(code/*.worker.js)에서 돈다.
 import * as monaco from 'monaco-editor/editor/editor.main.js';
 import apiTypes from 'virtual:text/engine/bindings/ts/prism-api.d.ts';
+import gameTypes from 'virtual:text/engine/bindings/ts/prism-game.d.ts';
 import appTypes from 'virtual:text/engine/apps/app/ui/prism.d.ts';
-import type {CodeEditor, MonacoModule} from '../features/ui/code-types.js';
+import type {CodeEditor, MonacoModule} from './types.js';
 
 const WORKERS: Record<string, string> = {typescript: 'ts', javascript: 'ts', css: 'css', html: 'html', json: 'json'};
 const base = new URL('.', (document.currentScript as HTMLScriptElement).src).href;
@@ -20,6 +21,7 @@ for (const d of [typescriptDefaults, javascriptDefaults]) {
     strict: d === typescriptDefaults, allowJs: true, allowNonTsExtensions: true, noEmit: true,
   });
   d.addExtraLib(apiTypes, 'file:///prism/engine/bindings/ts/prism-api.d.ts');
+  d.addExtraLib(gameTypes, 'file:///prism/engine/bindings/ts/prism-game.d.ts');
   d.addExtraLib(appTypes, 'file:///prism/engine/apps/app/ui/prism.d.ts');
 }
 
@@ -44,6 +46,8 @@ const LANG: Record<string, string> = {ts: 'typescript', js: 'javascript', css: '
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const color = (name: string, otherwise: string) => /^#[0-9a-f]{6}$/i.test(css(name)) ? css(name) : otherwise;
 
+const uriOf = (path: string) => monaco.Uri.parse(`file:///ui/${path.split('/').map(encodeURIComponent).join('/')}`);
+
 function create(host: HTMLElement): CodeEditor {
   monaco.editor.defineTheme('prism', {base: 'vs-dark', inherit: true, rules: [],
     colors: {'editor.background': color('--pr-bg-1', '#191a1e'), 'editorGutter.background': color('--pr-bg-1', '#191a1e'), 'focusBorder': '#00000000'}});
@@ -53,6 +57,7 @@ function create(host: HTMLElement): CodeEditor {
     quickSuggestions: {other: true, comments: false, strings: true},  // 명령 이름은 따옴표 안에 쓴다
   });
   let model: monaco.editor.ITextModel | null = null;
+  const libs: monaco.IDisposable[] = [];
   let quiet = false;
   const inputs: (() => void)[] = [];
   const blurs: (() => void)[] = [];
@@ -61,7 +66,7 @@ function create(host: HTMLElement): CodeEditor {
   ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saves.forEach((f) => f()));
   return {
     open(path, text, readOnly) {
-      const uri = monaco.Uri.parse(`file:///ui/${path.split('/').map(encodeURIComponent).join('/')}`);
+      const uri = uriOf(path);
       const old = model;
       if (old?.uri.toString() !== uri.toString()) {
         model = monaco.editor.createModel(text, LANG[path.split('.').pop() ?? ''] ?? 'plaintext', uri);
@@ -83,7 +88,16 @@ function create(host: HTMLElement): CodeEditor {
     onInput: (f) => void inputs.push(f),
     onBlur: (f) => void blurs.push(f),
     onSave: (f) => void saves.push(f),
-    dispose() {ed.dispose(); model?.dispose();},
+    project(files) {
+      libs.splice(0).forEach((l) => l.dispose());
+      for (const [path, text] of Object.entries(files)) if (path.endsWith('.ts')) libs.push(typescriptDefaults.addExtraLib(text, uriOf(path).toString()));
+    },
+    reveal(line) {
+      ed.setPosition({lineNumber: line, column: 1});
+      ed.revealLineInCenter(line);
+      ed.focus();
+    },
+    dispose() {libs.forEach((l) => l.dispose()); ed.dispose(); model?.dispose();},
   };
 }
 

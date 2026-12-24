@@ -35,7 +35,6 @@ async function boot(): Promise<void> {
   const info = JSON.parse(new TextDecoder().decode(await load('game/game.json'))) as GameInfo;
   const bytes = await load('game/game.prism');
   const zip = await openZip(bytesSource(bytes));
-  const manifest = JSON.parse(new TextDecoder().decode((await zip.read('project.json'))!)) as Record<string, unknown>;
   const scripts = [...zip.entries.keys()].some((n) => n.startsWith('scripts/'));
   message.textContent = '엔진을 켜는 중…';
   const engine = await loadWasmEngine('engine/', canvas, (line) => console.log(line), ['--host', '--game']);
@@ -54,13 +53,11 @@ async function boot(): Promise<void> {
     try {
       engine.call('play.start', {mode: scripts ? 'game' : 'walk'});
       if (scripts) {  // 도는 게임에 입력과 2D 화면을 붙인다
-        const options = {engine, canvas, uiRoot: $('ui'), project: {manifest, read: (p: string) => zip.read(p)},
-          onError: (e: {message: string; file?: string; line?: number}) => {
-            const text = `${e.file ? `${e.file}:${e.line ?? '?'} ` : ''}${e.message}`;
-            state.errors.push(text);
-            console.error(text);
-          }};
-        startGame(options);
+        startGame({engine, canvas, uiRoot: $('ui'), onError: (e) => {
+          const text = `${e.file ? `${e.file}:${e.line ?? '?'} ` : ''}${e.message}`;
+          state.errors.push(text);
+          console.error(text);
+        }});
       }
       state.mode = scripts ? 'game' : 'walk';
       state.playing = true;

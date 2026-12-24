@@ -7,7 +7,7 @@ import {flatten, parentMap, rangeIds, visibleRange, withAncestors, type Row, typ
 const KIND_MARK: Record<string, string> = {light: '☀', camera: '◉', sound: '♪', decal: '▣', mesh: '■', node: '◇', folder: '▤'};
 
 export function outlinerPanel(ctx: PanelContext): PanelView {
-  const search = h('input', {type: 'search', placeholder: '찾기 (이름, t:light, tag:, mat:, layer:)', className: 'pr-search'});
+  const search = h('input', {type: 'search', placeholder: '찾기 (이름, t:light, tag:, mat:, layer:, comp:script)', className: 'pr-search'});
   const sceneName = h('span', {class: 'pr-badge'});
   const {root, body} = panelFrame([search, sceneName]);
   body.classList.add('pr-vlist');

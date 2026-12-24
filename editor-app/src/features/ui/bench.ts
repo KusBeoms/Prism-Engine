@@ -1,7 +1,6 @@
 // 2D 화면 작업대 (8단계): 왼쪽 화면·파일·요소 나무, 가운데 게임 화면 위 미리보기, 오른쪽 스타일, 아래 코드.
 // 모든 고침은 ui.* 명령으로 한다(되돌리기·MCP와 같은 기록). 글을 고치면 조금 뒤 ui.file.set으로 넣고 미리보기를 다시 그린다.
-import {h, subscribe, type PanelContext, type PanelView} from '@prism/editor';
-import {codeBox} from './code.js';
+import {codeBox, h, subscribe, type PanelContext, type PanelView} from '@prism/editor';
 import {composeDocument, getDeclarations, selectorsFor, setDeclaration, STYLE_FIELDS} from './compose.js';
 import {PreviewFrame, type PickedElement, type TreeNode} from './frame.js';
 import {RUNTIME} from './runtime.js';
@@ -133,7 +132,7 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
   };
   trustBtn.onclick = () => {
     const e = engine();
-    if (e) e.scriptsBlocked = false;
+    e?.allowScripts();
     reload();
   };
   frame.onCall = (name, args) => {

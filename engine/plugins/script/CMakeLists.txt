@@ -14,6 +14,7 @@ if(PRISM_BUILD_TESTS)
   target_link_libraries(prism_script_tests PRIVATE prism_editor prism_plugin_ui prism_plugin_script prism_warnings)
   prism_link_plugins(prism_script_tests prism_plugin_ui prism_plugin_script)
   if(EMSCRIPTEN)
+    target_link_options(prism_script_tests PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)  # 웹 엔진과 같은 값
     add_test(NAME prism_script_tests COMMAND node $<TARGET_FILE:prism_script_tests>)
   else()
     add_test(NAME prism_script_tests COMMAND prism_script_tests)

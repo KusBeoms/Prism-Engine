@@ -13,6 +13,8 @@ export class PreviewFrame {
   onPicked: (el: PickedElement) => void = () => {};
   onTree: (root: TreeNode) => void = () => {};
   onError: (message: string) => void = () => {};
+  /** 게임에 겹친 화면: 단추가 아닌 곳의 키·마우스 (input.send 항목) */
+  onInput: (event: unknown[]) => void = () => {};
   /** 미리보기 안 prism.call → 엔진 명령 */
   onCall: (name: string, args: unknown) => unknown = () => {
     throw new Error('미리보기에서 부를 수 없음');
@@ -39,6 +41,7 @@ export class PreviewFrame {
         break;
       case 'tree': this.onTree(m.root as TreeNode); break;
       case 'picked': this.onPicked(m.element as PickedElement); break;
+      case 'input': if (Array.isArray(m.event)) this.onInput(m.event); break;
       case 'error': this.onError(String(m.message)); break;
       case 'snapshot': {
         const fn = this.snaps.get(m.id as number);

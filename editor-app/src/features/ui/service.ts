@@ -2,8 +2,8 @@
 // - .ts가 바뀌면(사람이든 AI든) 같은 이름 .js로 바꿔 ui.file.compiled로 넣는다 (앱 웹뷰는 JS만 읽는다)
 // - 화면 파일이 바뀌면 연 씬 파일과 같이 디스크에 쓴다 (씬 옆 <씬>.assets/ui)
 // - ui.preview.capture 요청을 받아 숨긴 미리보기에서 그려 ui.preview.put으로 돌려준다 (AI가 화면을 본다)
-import {type Engine} from '@prism/editor';
-import {composeDocument, tsToJs, type ScreenFiles} from './compose.js';
+import {tsToJs, type Engine} from '@prism/editor';
+import {composeDocument, type ScreenFiles} from './compose.js';
 import {PreviewFrame, renderPng} from './frame.js';
 import {RUNTIME} from './runtime.js';
 

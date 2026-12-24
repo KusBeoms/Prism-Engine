@@ -274,7 +274,7 @@ void Editor::Impl::register_outliner_commands() {
 
   // ---------------- 찾기 ----------------
   def("scene.find",
-      "노드를 찾는다. 낱말은 이름, t:종류(mesh·light·camera·decal·folder), tag:태그, mat:재질 이름이나 기본 도형 색(#rrggbb), layer:레이어. "
+      "노드를 찾는다. 낱말은 이름, t:종류(mesh·light·camera·decal·folder), tag:태그, mat:재질 이름이나 기본 도형 색(#rrggbb), layer:레이어, comp:컴포넌트(예: comp:script). "
       "select면 찾은 것을 고른다",
       R"J({"type":"object","title":"노드 찾기","x-history":false,"x-group":"outliner","additionalProperties":false,"required":["query"],
           "properties":{"query":{"type":"string","maxLength":400,"title":"찾을 말"},

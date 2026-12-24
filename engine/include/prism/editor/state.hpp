@@ -32,11 +32,11 @@ const Json* find_layer(const Scene& scene, std::string_view name);
 // 노드 종류: mesh, light, camera, folder(모양 없는 빈 노드), 그 밖은 메시가 없는 이름 그대로
 std::string node_kind(const Node& node);
 
-// 아웃라이너 찾기 말: 낱말은 이름에 들어 있는지, t:종류 tag:태그 mat:재질 layer:레이어 (한글 종류:·태그:·재질:·레이어:도 됨)
+// 아웃라이너 찾기 말: 낱말은 이름에 들어 있는지, t:종류 tag:태그 mat:재질 layer:레이어 comp:컴포넌트 (한글 종류:·태그:·재질:·레이어:·컴포넌트:도 됨)
 struct NodeQuery {
   std::vector<std::string> words;
-  std::string kind, tag, material, layer;
-  bool empty() const { return words.empty() && kind.empty() && tag.empty() && material.empty() && layer.empty(); }
+  std::string kind, tag, material, layer, component;
+  bool empty() const { return words.empty() && kind.empty() && tag.empty() && material.empty() && layer.empty() && component.empty(); }
 };
 NodeQuery parse_query(std::string_view text);
 bool node_matches(const Node& node, const NodeQuery& q);

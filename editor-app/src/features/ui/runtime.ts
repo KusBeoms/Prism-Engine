@@ -88,6 +88,20 @@ function previewRuntime(): void {
     return {tag: el.tagName.toLowerCase(), id: el.id, classes: Array.from(el.classList), path: pathOf(el), css: cssPath(el),
       computed: Object.fromEntries(STYLE_PROPS.map((k) => [k, cs.getPropertyValue(k)]))};
   };
+  // 게임에 겹쳤을 때: 화면의 단추나 글 칸이 아닌 곳의 입력은 게임으로 넘긴다
+  let forward = false;
+  const own = (e: Event) => e.target instanceof Element && !!e.target.closest('button, a, input, select, textarea, summary, [contenteditable], [data-input]');
+  const send = (event: unknown[]) => post({prism: 'input', event});
+  for (const type of ['keydown', 'keyup'] as const)
+    window.addEventListener(type, (e) => {
+      if (!forward || e.repeat || (own(e) && type === 'keydown' && !e.code.startsWith('Esc'))) return;
+      send(['key', e.code, type === 'keydown' ? 1 : 0]);
+    });
+  for (const type of ['pointerdown', 'pointerup'] as const)
+    window.addEventListener(type, (e) => {if (forward && (type === 'pointerup' || !own(e))) send(['button', e.button, type === 'pointerdown' ? 1 : 0]);});
+  window.addEventListener('pointermove', (e) => {if (forward) send(['move', e.movementX, e.movementY]);});
+  window.addEventListener('wheel', (e) => {if (forward && !own(e)) send(['wheel', e.deltaY]);}, {passive: true});
+  window.addEventListener('blur', () => {if (forward) send(['release']);});
   let picking = true;
   document.addEventListener('click', (e) => {
     if (!picking || !(e.target instanceof Element) || e.target === document.documentElement) return;
@@ -113,6 +127,10 @@ function previewRuntime(): void {
       }
       case 'tree':
         post({prism: 'tree', root: tree(document.body, 0)});
+        break;
+      case 'forward':
+        forward = !!m.on;
+        picking = false;
         break;
       case 'pick':
         picking = !!m.on;

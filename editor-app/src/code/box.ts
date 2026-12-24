@@ -1,6 +1,6 @@
 // 코드 칸: 처음에는 글 상자로 바로 쓸 수 있고, monaco 묶음을 다 읽으면 그 자리에서 바꾼다(못 읽으면 글 상자 그대로).
-import {h} from '@prism/editor';
-import type {CodeEditor, MonacoModule} from './code-types.js';
+import {h} from '../api/dom.js';
+import type {CodeEditor, MonacoModule} from './types.js';
 
 let loading: Promise<MonacoModule> | null = null;
 
@@ -35,6 +35,12 @@ function plain(host: HTMLElement): CodeEditor {
     onInput: (f) => t.addEventListener('input', f),
     onBlur: (f) => t.addEventListener('blur', f),
     onSave: (f) => void saves.push(f),
+    project() {},
+    reveal(line) {
+      const at = t.value.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
+      t.focus();
+      t.setSelectionRange(at, at);
+    },
     dispose() {t.remove();},
   };
 }
@@ -46,6 +52,7 @@ export function codeBox(load: () => Promise<MonacoModule> = loadMonaco): CodeBox
   host.addEventListener('keydown', (e) => e.stopPropagation());  // 에디터 단축키(지우기 등)가 글 칸을 건드리지 않게
   let now = plain(host);
   let file: [string, boolean] | null = null;
+  let files: Record<string, string> = {};
   let closed = false;
   const hooks: ((c: CodeEditor) => void)[] = [];
   const hook = (f: (c: CodeEditor) => void) => {hooks.push(f); f(now);};
@@ -58,6 +65,7 @@ export function codeBox(load: () => Promise<MonacoModule> = loadMonaco): CodeBox
     const text = now.value;
     host.replaceChildren();
     now = m.create(host);
+    now.project(files);
     if (file) now.open(file[0], text, file[1]);
     hooks.forEach((f) => f(now));
   };
@@ -69,6 +77,8 @@ export function codeBox(load: () => Promise<MonacoModule> = loadMonaco): CodeBox
     get value() {return now.value;},
     set value(v) {now.value = v;},
     focused: () => now.focused(),
+    project(f) {files = f; now.project(f);},
+    reveal: (line) => now.reveal(line),
     onInput: (f) => hook((c) => c.onInput(f)),
     onBlur: (f) => hook((c) => c.onBlur(f)),
     onSave: (f) => hook((c) => c.onSave(f)),
