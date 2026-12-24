@@ -11,12 +11,13 @@ import * as path from 'node:path';
 const dir = import.meta.dirname;
 const paths = readFileSync(path.join(dir, 'logo.svg'), 'utf8').match(/<path[^>]*>/g).join('');
 const BACKGROUND = '#ffffff';
-/** 1024 판. box는 둥근 네모 한 변, 로고는 그 62%. (933, 997)은 로고 그림의 가운데, 1439는 긴 변 */
+/** 1024 판. box는 둥근 네모 한 변, 로고는 그 76%(긴 변 1439 기준).
+ * 가운데 (1000, 990)은 테두리의 중심(933, 997)과 무게중심(1061, 996) 사이: 왼쪽 뾰족한 끝 때문에 테두리로만 맞추면 오른쪽으로 쏠려 보인다 */
 const art = (box) => {
-  const at = (1024 - box) / 2, k = box * 0.62 / 1439;
+  const at = (1024 - box) / 2, k = box * 0.76 / 1439;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="100%" height="100%">
     <rect x="${at}" y="${at}" width="${box}" height="${box}" rx="${box * 0.2247}" fill="${BACKGROUND}"/>
-    <g transform="translate(512 512) scale(${k}) translate(-933 -997)">${paths}</g></svg>`;
+    <g transform="translate(512 512) scale(${k}) translate(-1000 -990)">${paths}</g></svg>`;
 };
 const browser = await chromium.launch({channel: 'chromium'});
 const page = await browser.newPage();
