@@ -13,6 +13,8 @@ export interface EditorApp extends PanelContext {
   run(command: string, args?: unknown): void;
   /** 창을 연다(이미 열려 있으면 앞으로) */
   showPanel(id: string): void;
+  /** 작업 공간으로 가서 그 안의 창을 앞으로 가져온다 */
+  showWorkspace(id: string, panel?: string): void;
   /** 바뀐 씬과 화면 파일을 사람이 연 운영체제 파일에 쓴다(연 파일이 없으면 아무 일도 안 함) */
   syncFiles(): Promise<unknown>;
   /** 지금 프로젝트를 .prism으로 저장하고(처음이면 자리를 묻는다) 그 운영체제 경로를 돌려준다. 그만두면 null */
@@ -21,8 +23,8 @@ export interface EditorApp extends PanelContext {
   exporter?: ExportApi;
   /** 앱 자동 업데이트. 설치한 앱에만 있다 */
   updates?: UpdateApi;
-  /** 엔진이 그리는 3D 뷰와 그 위 안내 글. 하나뿐이라 3D 뷰 창만 쓴다 */
-  view: {canvas: HTMLCanvasElement; message: HTMLElement};
+  /** 엔진이 그리는 3D 뷰와 그 위 안내 글, 게임의 2D 화면이 겹치는 자리. 하나뿐이라 3D 뷰 창만 쓴다 */
+  view: {canvas: HTMLCanvasElement; message: HTMLElement; game: HTMLElement};
 }
 
 /** 만들어진 창 하나 */

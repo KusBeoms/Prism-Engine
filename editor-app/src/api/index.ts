@@ -8,6 +8,8 @@ export {clamp, fieldKind, fromHex, toHex, type FieldSchema} from './fields.js';
 export {askText, h, panelFrame, subscribe, type PanelContext} from './dom.js';
 export {openContextMenu, viewContextMenu} from './context-menu.js';
 export {fit, fmtBytes, fmtNum, token, viewFrame} from './graph.js';
+export {codeBox, type CodeBox} from '../code/box.js';
+export {tsToJs} from '../code/ts.js';
 export {icon} from './icons.js';
 export {buildForm} from '../../../editor/forms.js';
 export type {ObjectSchema} from '../../../kernel/schema.js';

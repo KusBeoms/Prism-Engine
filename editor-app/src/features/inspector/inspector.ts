@@ -20,7 +20,7 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
     if (r && !r.ok) console.warn(`${name}: ${r.error}`);
     return !!r?.ok;
   };
-  const set = (component: string, key: string, value: unknown) => call('scene.set', {ids, component, key, value});
+  const setField = (component: string, key: string, value: unknown) => call('scene.set', {ids, component, key, value});
 
   // 숫자 칸 + 끌기 라벨
   const numberInput = (s: FieldSchema | undefined, get: () => number, commit: (v: number) => void, label?: HTMLElement) => {
@@ -50,7 +50,8 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
     return input;
   };
 
-  const fieldRow = (comp: string, f: FieldInfo): HTMLElement => {
+  const fieldRow = (comp: string, f: FieldInfo, put?: (v: unknown) => void): HTMLElement => {
+    const set = (component: string, key: string, value: unknown) => put ? put(value) : setField(component, key, value);
     const s = f.schema;
     const kind = fieldKind(s, f.value);
     const label = h('span', {class: 'pr-label', title: s?.description ?? f.key}, f.title);
@@ -79,6 +80,20 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
       input.addEventListener('keydown', (e: Event) => {if ((e as KeyboardEvent).key === 'Enter' && kind === 'text') input.blur(); e.stopPropagation();});
       cell.append(input);
       update = (fi) => {if (document.activeElement !== input) {input.value = fi.mixed ? '' : shown(fi.value); input.placeholder = fi.mixed ? '—' : '';}};
+    } else if (kind === 'script') {
+      const sel = h('select', {className: 'pr-input'});
+      const open = h('button', {class: 'pr-btn', textContent: '열기', title: '스크립트 창에서 연다'});
+      sel.addEventListener('change', () => set(comp, f.key, sel.value));
+      open.addEventListener('click', () => window.dispatchEvent(new CustomEvent('prism:open-script', {detail: {path: sel.value}})));
+      cell.append(sel, open);
+      update = (fi) => {
+        const now = fi.mixed ? '' : String(fi.value ?? '');
+        const names = scripts().filter((x) => x.script).map((x) => x.path);
+        if (now && !names.includes(now)) names.push(now);
+        sel.replaceChildren(h('option', {value: '', textContent: fi.mixed ? '—' : '없음'}), ...names.map((n) => h('option', {value: n, textContent: n})));
+        sel.value = now;
+        open.disabled = !now;
+      };
     } else if (kind === 'color') {
       const pick = h('input', {type: 'color', className: 'pr-color'});
       pick.addEventListener('input', () => set(comp, f.key, fromHex(pick.value, current.value)));
@@ -122,6 +137,29 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
     return (f.issues?.length ? h('div', {}, row, issues) : row);
   };
 
+  const scripts = () => {
+    const r = ctx.engine()?.tryCall('script.list');
+    return r?.ok ? (r.result as {files: {path: string; script: boolean; values: Record<string, unknown>}[]}).files : [];
+  };
+  /** 스크립트의 공개 값: 파일의 export const values가 칸이 되고, 노드에는 바꾼 값만 남는다 */
+  const valueRows = (comp: string, f: FieldInfo, file: string): HTMLElement[] => {
+    if (f.mixed) return [h('div', {class: 'pr-empty'}, '공개 값이 노드마다 다릅니다. 하나만 고르세요')];
+    let own = (f.value ?? {}) as Record<string, unknown>;
+    updaters.set(`${comp}/${f.key}`, (fi) => {
+      own = (fi.value ?? {}) as Record<string, unknown>;
+      for (const k of Object.keys(defaults)) updaters.get(`${comp}/${f.key}.${k}`)?.({key: k, title: k, value: own[k] ?? defaults[k]});
+    });
+    const defaults = scripts().find((x) => x.path === file)?.values ?? {};
+    return Object.entries(defaults).map(([k, d]) => fieldRow(comp, {key: `${f.key}.${k}`, title: k, value: own[k] ?? d,
+      schema: {description: `기본값 ${JSON.stringify(d)}`}}, (v) => {
+      const next = {...own};
+      if (JSON.stringify(v) === JSON.stringify(d)) delete next[k];
+      else next[k] = v;
+      own = next;
+      setField(comp, f.key, next);
+    }));
+  };
+
   const build = (info: InspectorInfo) => {
     updaters = new Map();
     body.replaceChildren();
@@ -143,7 +181,11 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
       const head = h('div', {class: 'pr-component-header'}, h('span', {}, c.title), remove);
       const block = h('section', {class: 'pr-component'}, head);
       block.dataset.component = c.name;
-      for (const f of c.fields) if (!f.schema?.['x-hidden']) block.append(fieldRow(c.name, f));
+      for (const f of c.fields) {
+        if (f.schema?.['x-hidden']) continue;
+        if (f.schema?.['x-widget'] === 'script-values') block.append(...valueRows(c.name, f, fileOf(c)));
+        else block.append(fieldRow(c.name, f));
+      }
       body.append(block);
     }
     if (info.partial?.length)
@@ -159,6 +201,13 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
     body.append(h('div', {class: 'pr-inspector-foot'}, add));
   };
 
+  const fileOf = (c: ComponentInfo) => String(c.fields.find((x) => x.schema?.['x-widget'] === 'script')?.value ?? '');
+  /** 스크립트 칸은 파일과 그 공개 값이 바뀌면 다시 만든다 */
+  const shape = (c: ComponentInfo) => {
+    const v = c.fields.find((x) => x.schema?.['x-widget'] === 'script-values');
+    return v ? [fileOf(c), v.mixed, scripts().find((x) => x.path === fileOf(c))?.values] : 0;
+  };
+
   const render = () => {
     const engine = ctx.engine();
     if (!engine) return;
@@ -171,13 +220,13 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
       body.replaceChildren(h('div', {class: 'pr-empty'}, '고른 노드가 없습니다'));
       return;
     }
-    const sig = JSON.stringify([ids, info.components.map((c) => [c.name, c.fields.map((f) => f.key)]), info.partial]);
+    const sig = JSON.stringify([ids, info.components.map((c) => [c.name, c.fields.map((f) => f.key), shape(c)]), info.partial]);
     if (sig !== signature) {signature = sig; build(info); return;}
     // 같은 모양이면 값만 바꾼다(입력 중인 칸의 포커스를 지킨다)
     updaters.get('/name')?.({key: 'name', title: '', value: info.name});
     for (const c of info.components) for (const f of c.fields) updaters.get(`${c.name}/${f.key}`)?.(f);
   };
-  const off = subscribe(ctx, ['selection', 'nodes', 'engine'], render);
+  const off = subscribe(ctx, ['selection', 'nodes', 'engine', 'history'], render);
   render();
   return {element: root, dispose: off};
 }

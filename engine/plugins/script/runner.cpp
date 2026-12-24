@@ -505,6 +505,15 @@ Runner::~Runner() {
 
 int Runner::start() {
   Impl& d = *d_;
+  // 지난 게임이 남긴 2D 화면 값(점수 등)을 비운다
+  int32_t good = 0;
+  const std::string last = d.host->command(d.host->host, "ui.state.get", "{}", &good);
+  if (good && Json::valid(last)) {
+    const Json values = Json::parse(last)["values"];
+    if (values.is_obj())
+      for (const auto& [key, value] : values.obj())
+        if (!value.is_null()) d.host->command(d.host->host, "ui.state.set", ("{\"key\":" + Json(key).stringify() + ",\"value\":null}").c_str(), &good);
+  }
   JSValue r = d.enter("start", 0, nullptr, kStartLimit);
   if (JS_IsNumber(r)) d.count = int(Impl::number(d.ctx, r));
   if (d.ctx) JS_FreeValue(d.ctx, r);

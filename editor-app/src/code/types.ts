@@ -6,6 +6,10 @@ export interface CodeEditor {
   focused(): boolean;
   onInput(f: () => void): void;
   onBlur(f: () => void): void;
+  /** 같이 있는 다른 파일들(경로 → 글): import를 알아보게 */
+  project(files: Record<string, string>): void;
+  /** 그 줄로 간다 (1부터) */
+  reveal(line: number): void;
   /** Ctrl+S */
   onSave(f: () => void): void;
   dispose(): void;

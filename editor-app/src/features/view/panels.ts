@@ -3,8 +3,8 @@ import {h, viewContextMenu, type EditorApp, type PanelView} from '@prism/editor'
 import {viewToolbar} from './viewtools.js';
 
 export function scenePanel(ctx: EditorApp): PanelView {
-  const {canvas, message} = ctx.view;
-  const view = h('div', {class: 'pr-view'}, canvas, message);
+  const {canvas, message, game} = ctx.view;
+  const view = h('div', {class: 'pr-view'}, canvas, game, message);
   // 카메라 자리(셀·월드 좌표)는 상태 줄에 보인다
   const tools = viewToolbar(ctx, canvas, (s) => window.dispatchEvent(new CustomEvent('prism:camera', {detail: s})));
   const root = h('div', {class: 'pr-view-wrap'}, tools.el, view);

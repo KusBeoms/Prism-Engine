@@ -12,6 +12,7 @@ import {loadWasmEngine, type Engine} from './engine.js';
 import {detectPlatform, type MenuAction} from './platform.js';
 import {keyString, menuBar, nativeMenuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs, type Menu, type MenuItem} from './shell.js';
 import {connectMcp, type McpStatus} from './mcp.js';
+import {GamePlay} from './play.js';
 import {openPalette} from './palette.js';
 import {autoPanels, collect, menuItems} from './registry.js';
 import {loadNativeEngine} from './native-engine.js';
@@ -26,6 +27,7 @@ async function boot() {
 
   const canvas = h('canvas', {id: 'canvas', tabIndex: 0});
   const viewMessage = h('div', {class: 'pr-view-message', textContent: '엔진을 읽는 중…'});
+  const gameLayer = h('div', {class: 'pr-game-layer'});
   const status = statusBar();
   const notify = (level: 'info' | 'warn' | 'error', message: string) => status.set({scene: '', dirty: false, log: {level, message}});
 
@@ -68,11 +70,15 @@ async function boot() {
       if (open) open.api.setActive();
       else if (spec) dock.api.addPanel({id, component: id, title: spec.title, floating: {width: 420, height: 360}});
     },
+    showWorkspace(id, panel) {
+      dock.switchWorkspace(id);
+      if (panel) editor.showPanel(panel);
+    },
     syncFiles: () => docs?.syncSaved() ?? Promise.resolve(null),
     saveProject: () => docs?.saveProject() ?? Promise.resolve(null),
     exporter: platform.exporter,
     updates: platform.updates,
-    view: {canvas, message: viewMessage},
+    view: {canvas, message: viewMessage, game: gameLayer},
   };
   // 기능이 선언한 메뉴 칸 → 메뉴 항목
   const item = (e: MenuEntry): MenuItem => ({
@@ -83,10 +89,12 @@ async function boot() {
   const from = (menu: string, own: MenuEntry[] = []) => menuItems([...own, ...reg.menus.filter((m) => m.menu === menu && (m.when?.(editor) ?? true))], item);
 
   const app = document.getElementById('app')!;
+  let game: GamePlay | null = null;
   const syncPlay = () => {
     const p = engine?.tryCall('play.state');
     if (p?.ok) {
-      const s = p.result as {active?: boolean; paused?: boolean};
+      const s = p.result as {active?: boolean; paused?: boolean; mode?: string};
+      game?.sync(s);
       bar.setPlay({playing: !!s.active, paused: !!s.paused});
     }
   };
@@ -98,6 +106,18 @@ async function boot() {
   };
   const syncMcp = () => bar.setMcp({status: mcpStatus, readOnly: mcpReadOnly()});
   const bar = toolbar((name, args) => {
+    if (game && (name === 'play.start' || name === 'play.stop')) {
+      const g = game;
+      void (async () => {
+        try {
+          await (name === 'play.start' ? g.start(String(args?.mode)) : g.stop());
+        } catch (e) {
+          notify('warn', (e as Error).message);
+        }
+        syncPlay();
+      })();
+      return;
+    }
     const r = engine?.tryCall(name, args);
     if (r && !r.ok) notify('warn', r.error);
     syncPlay();
@@ -207,6 +227,10 @@ async function boot() {
       : await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`));
     if (choice?.kind === 'wasm' && choice.note) notify('warn', choice.note);
     docs = new Documents(engine, platform, notify);
+    game = new GamePlay(engine, canvas, gameLayer, () => editor.showPanel('scene'), (e) => {
+      notify('error', `${e.file ? `${e.file}:${e.line}: ` : ''}${e.message}`);
+      console.warn(`게임: ${e.file ? `${e.file}:${e.line}: ` : ''}${e.message}`);
+    });
     viewMessage.hidden = true;  // 작업 공간을 바꾸면 3D 뷰 창을 다시 만들며 이 요소를 다시 붙인다. 지우지 않고 숨긴다
     topics.emit('engine', {ready: true});
     // 화면 코드가 없는 플러그인의 명령은 저절로 만든 창으로 창 메뉴에 넣는다

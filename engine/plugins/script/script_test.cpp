@@ -198,7 +198,7 @@ TEST_CASE("script: 접촉, 복사와 없애기, 기다리기, 광선") {
 
 TEST_CASE("script: 다시 시작, 화면의 일, 입력 표") {
   Fixture f;
-  f.file("main.ts", "export default class extends Script {\n  start() { this.node.position.x = 5; ui.on('again', (d) => { ui.set('got', d.n); game.restart(); }); }\n  update() { if (input.pressed('boost')) ui.set('boost', true); }\n}\n");
+  f.file("main.ts", "export default class extends Script {\n  start() { this.node.position.x = 5; ui.on('again', (d) => { if (d.n !== 7) throw new Error('값'); ui.set('got', d.n); game.restart(); }); }\n  update() { if (input.pressed('boost')) ui.set('boost', true); }\n}\n");
   f.run("input.set", R"({"actions":{"boost":["KeyB"],"jump":["KeyJ"]}})");
   CHECK_EQ(f.run("input.get")["actions"]["jump"].stringify(), std::string("[\"KeyJ\"]"));
   CHECK(f.run("input.get")["actions"].has("forward"));
@@ -211,7 +211,7 @@ TEST_CASE("script: 다시 시작, 화면의 일, 입력 표") {
   f.run("script.event", R"({"name":"again","data":{"n":7}})");
   f.frames(4);
   CHECK_EQ(f.errors(), std::string());
-  CHECK_EQ(f.state("got").stringify(), std::string("7"));
+  CHECK_EQ(f.state("got").stringify(), std::string("null"));  // 다시 시작하면 화면 값은 빈다
   CHECK(f.ed.play().active);
   CHECK(near(f.pos(a, 0), 5, 1e-6));
   CHECK(f.ed.play().time < 0.1);

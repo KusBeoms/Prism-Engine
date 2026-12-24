@@ -98,6 +98,7 @@ NodeQuery parse_query(std::string_view text) {
       if (key == "tag" || key == "태그") { q.tag = value; continue; }
       if (key == "mat" || key == "material" || key == "재질") { q.material = value; continue; }
       if (key == "layer" || key == "레이어") { q.layer = value; continue; }
+      if (key == "comp" || key == "컴포넌트") { q.component = value; continue; }
     }
     q.words.push_back(word);
   }
@@ -114,6 +115,7 @@ bool node_matches(const Node& node, const NodeQuery& q) {
     if (!contains(node.name, w)) return false;
   if (!q.kind.empty() && node_kind(node) != q.kind) return false;
   const Json& c = node.components;
+  if (!q.component.empty() && !c[q.component].is_obj()) return false;
   if (!q.tag.empty()) {
     bool hit = false;
     if (const Json& tags = c["tag"]["tags"]; tags.is_arr())

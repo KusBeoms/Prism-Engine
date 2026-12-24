@@ -1,0 +1,85 @@
+// 게임 스크립트의 에디터 쪽: 바꿔 넣기, 파일 이름, 오류 자리, 패드, 예제 게임의 글
+import {describe, expect, it, vi} from 'vitest';
+import {tsToJs, type Engine} from '@prism/editor';
+import {errorPlace, freeName} from '../src/features/script/bench.js';
+import {EXAMPLE_SCREEN, EXAMPLE_SCRIPTS} from '../src/features/script/example.js';
+import {ScriptService} from '../src/features/script/service.js';
+import {padEvents, parseError} from '../src/player/runtime.js';
+
+function fakeEngine(files: Record<string, string>) {
+  const calls: string[] = [];
+  const engine = {
+    before: new Set<(c: string) => void>(),
+    tryCall(name: string, args: {path: string; text: string}) {
+      calls.push(name);
+      if (name === 'script.list')
+        return {ok: true, result: {blocked: false, files: Object.keys(files).filter((p) => p.endsWith('.ts')).map((path) => ({path, compiled: path.replace(/ts$/, 'js') in files}))}};
+      if (name === 'script.file.get') return {ok: true, result: {text: files[args.path]}};
+      if (name === 'script.file.compiled') files[args.path] = args.text;
+      if (name === 'script.get') return {ok: true, result: {files: {...files}}};
+      return {ok: true, result: {}};
+    },
+  };
+  return {engine: engine as unknown as Engine, calls};
+}
+
+describe('게임 스크립트', () => {
+  it('JS가 없는 .ts만 바꾸고, 시작과 저장 바로 전에도 바꾼다', () => {
+    const files: Record<string, string> = {'a.ts': 'export const n: number = 1;\n', 'b.ts': 'x', 'b.js': 'x'};
+    const {engine} = fakeEngine(files);
+    const s = new ScriptService(engine, async () => null, () => {});
+    expect(s.compile()).toBe(1);
+    expect(files['a.js']).toContain('const n = 1');
+    expect(files['b.js']).toBe('x');
+    s.start();
+    delete files['a.js'];
+    engine.before.forEach((f) => f('scene.set'));
+    expect(files['a.js']).toBeUndefined();
+    engine.before.forEach((f) => f('play.start'));
+    expect(files['a.js']).toContain('const n = 1');
+  });
+
+  it('틀린 글은 한 번만 알리고, 고치면 다시 바꾼다', () => {
+    const files: Record<string, string> = {'a.ts': 'const = ;'};
+    const notify = vi.fn();
+    const s = new ScriptService(fakeEngine(files).engine, async () => null, notify);
+    s.compile();
+    s.compile();
+    expect(notify).toHaveBeenCalledTimes(1);
+    files['a.ts'] = 'export {};';
+    expect(s.compile()).toBe(1);
+  });
+
+  it('글이 바뀐 때만 디스크에 쓴다', () => {
+    const files: Record<string, string> = {'a.js': '1'};
+    const sync = vi.fn(async () => null);
+    const s = new ScriptService(fakeEngine(files).engine, sync, () => {});
+    s.onHistory();
+    s.onHistory();
+    expect(sync).not.toHaveBeenCalled();
+    files['a.js'] = '2';
+    s.onHistory();
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('파일 이름과 오류 자리', () => {
+    expect(freeName('player.ts', [])).toBe('player.ts');
+    expect(freeName('player.ts', ['player.ts', 'player-2.ts'])).toBe('player-3.ts');
+    expect(errorPlace('lib/a.ts:12: 없는 값')).toEqual({path: 'lib/a.ts', line: 12});
+    expect(errorPlace('시간을 넘김')).toBeNull();
+    expect(parseError({node: 4, message: 'a.ts:3: 까닭'})).toEqual({file: 'a.ts', line: 3, message: '까닭', node: 4});
+    expect(parseError({node: 0, message: '메모리'})).toEqual({message: '메모리'});
+  });
+
+  it('패드는 달라진 것만, 가운데 떨림은 0으로', () => {
+    const last = new Map<string, number>();
+    const pad = (b0: number, x: number) => ({buttons: [{value: b0}] as unknown as GamepadButton[], axes: [x]});
+    expect(padEvents(pad(1, 0.05), last)).toEqual([['pad', 0, 1]]);
+    expect(padEvents(pad(1, -0.8), last)).toEqual([['axis', 0, -0.8]]);
+    expect(padEvents(null, last)).toEqual([['pad', 0, 0], ['axis', 0, 0]]);
+  });
+
+  it('예제 게임의 TS가 모두 바뀐다', () => {
+    for (const [p, t] of Object.entries({...EXAMPLE_SCRIPTS, 'app.ts': EXAMPLE_SCREEN['app.ts']})) expect(tsToJs(t, p)).not.toMatch(/: (GameNode|Vec3|number|string)\b/);
+  });
+});

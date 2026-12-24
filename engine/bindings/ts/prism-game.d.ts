@@ -1,0 +1,168 @@
+// 게임 스크립트가 쓰는 전역. 실제 구현은 engine/plugins/script/prelude.js (QuickJS 안에서 돈다).
+// 브라우저나 Node의 API(document, fetch, require, setTimeout …)는 없다. 길이는 m, 각도는 도, 시간은 초.
+import type {PrismArgs, PrismCommandName, PrismResult} from './prism-api.js';
+
+declare global {
+  /** [x, y, z]나 {x, y, z} */
+  type VecLike = readonly number[] | {readonly x: number; readonly y: number; readonly z: number};
+
+  class Vec3 {
+    constructor(x?: number, y?: number, z?: number);
+    static from(v: VecLike): Vec3;
+    x: number; y: number; z: number;
+    set(x: number, y: number, z: number): this;
+    copy(v: VecLike): this;
+    /** 떼어 낸 복사본. node.position은 늘 지금 값을 보므로 기억해 두려면 clone한다 */
+    clone(): Vec3;
+    add(v: Vec3): Vec3; sub(v: Vec3): Vec3; scale(s: number): Vec3;
+    dot(v: Vec3): number; cross(v: Vec3): Vec3;
+    length(): number; distance(v: Vec3): number; normalize(): Vec3; lerp(v: Vec3, t: number): Vec3;
+    toArray(): [number, number, number];
+  }
+
+  /** 씬의 노드. 벡터 칸은 node.position.x += 1 처럼 바로 고치거나 [x, y, z]를 넣는다 */
+  interface GameNode {
+    readonly id: number;
+    readonly name: string;
+    /** 없앤 노드면 false */
+    readonly exists: boolean;
+    readonly parent: GameNode | null;
+    readonly children: GameNode[];
+    /** 부모 기준 자리 (m) */
+    get position(): Vec3; set position(v: VecLike);
+    /** 부모 기준 돌림 (도, XYZ) */
+    get rotation(): Vec3; set rotation(v: VecLike);
+    get scale(): Vec3; set scale(v: VecLike);
+    get worldPosition(): Vec3; set worldPosition(v: VecLike);
+    /** 움직이는 몸체의 빠르기 (m/s) */
+    get velocity(): Vec3; set velocity(v: VecLike);
+    /** 도는 빠르기 (도/s) */
+    get angularVelocity(): Vec3; set angularVelocity(v: VecLike);
+    visible: boolean;
+    /** 노드의 -z 방향 */
+    readonly forward: Vec3;
+    /** 아래에서 이름으로 찾기 */
+    child(name: string): GameNode | null;
+    /** 움직이는 몸체에 충격 (N·s) */
+    impulse(v: VecLike): boolean;
+    impulse(x: number, y: number, z: number): boolean;
+    /** 아래와 스크립트까지 복사한다. 숨겨 둔 본보기를 복사하면 보인다 */
+    clone(worldPosition?: VecLike): GameNode;
+    destroy(): void;
+    /** 이 노드를 걷는 캡슐 캐릭터로 만든다 */
+    character(options?: {radius?: number; height?: number; step?: number; gravity?: number}): Character;
+    /** 노드에 붙은 스크립트 (클래스나 파일 이름으로 고를 수 있다) */
+    script<T extends Script = any>(which?: (new () => T) | string): T | null;
+    /** 컴포넌트 값 읽기·쓰기 (light, particle_emitter …). 느리니 프레임마다 부르지 않는다 */
+    get(component: string): any;
+    set(component: string, values: Record<string, unknown>): void;
+  }
+
+  /** 계단을 오르고 벽에 막히는 캡슐 */
+  interface Character {
+    readonly feet: Vec3;
+    readonly velocity: Vec3;
+    readonly grounded: boolean;
+    /** 옆으로 가는 빠르기 (m/s). 다시 부를 때까지 이어진다 */
+    move(vx: number, vz: number): void;
+    jump(speed?: number): void;
+    teleport(feet: VecLike): void;
+    teleport(x: number, y: number, z: number): void;
+    /** 입력 표의 forward·back·left·right·run·jump로 카메라 기준으로 걷는다. 가는 방향(도), 멈췄으면 null */
+    walk(options?: {speed?: number; run?: number; jump?: number; yaw?: number}): number | null;
+  }
+
+  interface Contact {
+    point: Vec3;
+    /** 상대에서 나를 보는 방향 */
+    normal: Vec3;
+    /** 다가오던 빠르기 (m/s) */
+    speed: number;
+    /** 부딪히지 않는 트리거에 닿았는가 */
+    trigger: boolean;
+  }
+
+  /** 노드에 붙는 스크립트. export default class extends Script 로 만든다 */
+  class Script {
+    readonly node: GameNode;
+    /** export const values에 노드마다 바꾼 값을 얹은 것 */
+    readonly values: any;
+    start?(): void | Promise<void>;
+    /** 화면을 그릴 때마다 */
+    update?(dt: number): void;
+    /** 물리와 같이 1초에 60번 */
+    fixedUpdate?(dt: number): void;
+    /** 닿기 시작했다. 땅이나 건물이면 other가 null */
+    onContact?(other: GameNode | null, contact: Contact): void;
+    onContactEnd?(other: GameNode | null, contact: Contact): void;
+    /** 노드가 없어지거나 게임이 끝날 때 */
+    stop?(): void;
+  }
+
+  const scene: {
+    find(name: string): GameNode | null;
+    findAll(name: string): GameNode[];
+    node(id: number): GameNode | null;
+    readonly roots: GameNode[];
+    create(options?: {name?: string; shape?: 'empty' | 'box' | 'sphere' | 'plane' | 'cylinder' | 'cone'; position?: VecLike; components?: Record<string, unknown>}): GameNode;
+  };
+
+  /** 이름은 입력 표의 동작 (forward, back, left, right, jump, run, use, fire, look-* 와 새로 넣은 것) */
+  const input: {
+    /** 0~1 */
+    value(action: string): number;
+    down(action: string): boolean;
+    pressed(action: string): boolean;
+    released(action: string): boolean;
+    mouse: {readonly x: number; readonly y: number; readonly wheel: number; readonly locked: boolean; lock(): void; unlock(): void};
+  };
+
+  interface LookOptions {sensitivity?: number; padSpeed?: number; minPitch?: number; maxPitch?: number; height?: number}
+  const camera: {
+    get position(): Vec3; set position(v: VecLike);
+    /** 0은 -z를 본다. 왼쪽으로 돌면 + (도) */
+    yaw: number;
+    /** 올려다보면 + (도) */
+    pitch: number;
+    fov: number;
+    readonly forward: Vec3;
+    lookAt(point: VecLike): void;
+    /** update에서 프레임마다 부른다 */
+    firstPerson(target: GameNode | Character, options?: LookOptions): void;
+    thirdPerson(target: GameNode | Character, options?: LookOptions & {distance?: number}): void;
+  };
+
+  const physics: {
+    /** 처음 맞는 몸체. 땅이나 건물이면 node가 null. 아무것도 없으면 null */
+    raycast(from: VecLike, direction: VecLike, distance?: number, ignore?: GameNode | null):
+      {node: GameNode | null; point: Vec3; normal: Vec3; distance: number} | null;
+  };
+
+  /** sound 컴포넌트가 있는 노드의 소리 */
+  const audio: {play(node: GameNode): void; stop(node?: GameNode): void};
+
+  /** 2D 화면(HTML). 화면은 prism.on('state')로 값을 받고 prism.call('script.event', {name, data})로 알린다 */
+  const ui: {
+    set(key: string, value: unknown): void;
+    get(key: string): any;
+    show(screen: string, visible?: boolean): void;
+    on(name: string, fn: (data: any) => void): void;
+  };
+
+  const game: {
+    /** 시작한 뒤의 시간 */
+    readonly time: number;
+    readonly dt: number;
+    /** 다음 프레임에 처음부터. 이름을 주면 그 씬으로 */
+    restart(scene?: string): void;
+    /** 엔진 명령. 파일·프로젝트를 건드리는 명령은 막혀 있다 */
+    call<K extends PrismCommandName>(name: K, args?: PrismArgs<K>): PrismResult<K>;
+  };
+
+  /** await wait(1) */
+  function wait(seconds: number): Promise<void>;
+  /** 돌려준 함수를 부르면 그만둔다 */
+  function after(seconds: number, fn: () => void): () => void;
+  function every(seconds: number, fn: () => void): () => void;
+}
+export {};

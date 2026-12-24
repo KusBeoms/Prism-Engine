@@ -98,8 +98,8 @@ export function toolbar(call: (name: string, args?: Record<string, unknown>) => 
   const play = iconButton('play', '플레이 (Ctrl+P)');
   const pause = iconButton('pause', '멈춤');
   const step = iconButton('step', '한 프레임');
-  const playMode = h('select', {class: 'pr-select', title: '플레이 방식'},
-    h('option', {value: 'walk', textContent: '걷기'}), h('option', {value: 'fly', textContent: '날기'}), h('option', {value: 'none', textContent: '몸체만'}));
+  const playMode = h('select', {class: 'pr-select', title: '플레이 방식. 게임은 노드에 붙은 스크립트를 돌린다(없으면 걷기)'},
+    h('option', {value: 'game', textContent: '게임'}), h('option', {value: 'walk', textContent: '걷기'}), h('option', {value: 'fly', textContent: '날기'}), h('option', {value: 'none', textContent: '몸체만'}));
   play.addEventListener('click', () => play.getAttribute('aria-pressed') === 'true' ? call('play.stop') : call('play.start', {mode: playMode.value}));
   pause.addEventListener('click', () => call('play.pause'));
   step.addEventListener('click', () => call('play.step'));

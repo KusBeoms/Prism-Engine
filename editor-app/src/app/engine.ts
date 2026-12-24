@@ -37,6 +37,10 @@ export interface Engine {
   kind: 'wasm' | 'native';
   /** 연 파일에 든 2D 화면 스크립트를 막아 두었는가. 사람이 2D 화면 창에서 켜기 전에는 돌리지 않는다 */
   scriptsBlocked: boolean;
+  /** 받은 파일의 2D 화면과 게임 스크립트를 켠다. 사람이 단추를 눌렀을 때만 부른다 */
+  allowScripts(): void;
+  /** 명령을 부르기 직전에 할 일(고친 스크립트를 바꿔 넣기 등). 이름을 보고 거른다 */
+  before: Set<(command: string) => void>;
 }
 
 const BRINGS_SCREENS = new Set(['file.open', 'file.recover', 'ui.root.set']);
@@ -44,6 +48,7 @@ const BRINGS_SCREENS = new Set(['file.open', 'file.recover', 'ui.root.set']);
 /** 명령 API와 파일, 변경 묶음으로 Engine을 만든다(테스트는 가짜를 넣는다). */
 export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => string, fsRoot = '', kind: 'wasm' | 'native' = 'wasm'): Engine {
   const run = (name: string, args: unknown, origin: string): NativeCallResult => {
+    for (const f of engine.before) f(name);
     const r = api.call(name, args ?? {}, origin);
     // 파일에서 2D 화면이 들어왔으면(사람이 열든, AI가 열든, 복구든) 그 스크립트를 막는다
     if (r.ok && BRINGS_SCREENS.has(name) && (args as {load?: boolean} | undefined)?.load !== false) {
@@ -69,6 +74,11 @@ export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => s
     fsRoot,
     kind,
     scriptsBlocked: false,
+    allowScripts() {
+      engine.scriptsBlocked = false;
+      run('script.allow', {on: true}, 'editor');
+    },
+    before: new Set(),
   };
   return engine;
 }
@@ -152,14 +162,16 @@ export function openFileSet(engine: Engine, set: FileSet): OpenDoc {
     enginePath = `${dir}/${set.name}`;
   }
   engine.call('file.open', {path: enginePath});
-  // 프로젝트는 엔진이 2D 화면까지 연다. .pscene은 옆 폴더의 화면을 여기서 잇는다
-  if (!isProject(set.name)) engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: true});
+  // 프로젝트는 엔진이 2D 화면과 스크립트까지 연다. .pscene은 옆 폴더의 것을 여기서 잇는다
+  if (!isProject(set.name)) sceneFolders(engine, enginePath, true);
   return {target: set.path, name: set.name, enginePath};
 }
 
-/** 씬의 2D 화면 폴더: <씬 폴더>/<이름>.assets/ui (씬과 같이 저장된다) */
-export function uiRoot(enginePath: string): string {
-  return `${enginePath.replace(/\.pscene$/, '')}.assets/ui`;
+/** 씬의 2D 화면과 스크립트 폴더: <씬 폴더>/<이름>.assets/ui, /scripts (씬과 같이 저장된다). 플러그인이 없으면 넘어간다 */
+export function sceneFolders(engine: Engine, enginePath: string, load: boolean): void {
+  const assets = `${enginePath.replace(/\.pscene$/, '')}.assets`;
+  engine.tryCall('ui.root.set', {path: `${assets}/ui`, load});
+  engine.tryCall('script.root.set', {path: `${assets}/scripts`, load});
 }
 
 /** 저장한 파일을 엔진 FS에서 모은다(그 파일이 있는 폴더 기준 경로). 프로젝트는 파일 하나, 씬은 옆 <이름>.assets/ 폴더까지. */
@@ -213,8 +225,7 @@ export function saveAs(engine: Engine, target: string): {doc: OpenDoc; files: Sa
   engine.fs.mkdirTree(dir);
   const enginePath = `${dir}/${name}`;
   engine.call('file.save.as', {path: enginePath});
-  // .pscene의 2D 화면은 씬 옆 <씬>.assets/ui에 둔다: 지금 화면을 새 자리에 쓴다 (ui 플러그인이 없으면 넘어간다)
-  if (!isProject(name)) engine.tryCall('ui.root.set', {path: uiRoot(enginePath), load: false});
+  if (!isProject(name)) sceneFolders(engine, enginePath, false);
   return {doc: {target, name, enginePath}, files: collectSaved(engine, enginePath)};
 }
 

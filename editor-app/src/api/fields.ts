@@ -19,6 +19,7 @@ export function fieldKind(s: FieldSchema | undefined, value: unknown): string {
   const t = Array.isArray(s?.type) ? s!.type[0] : s?.type;
   if (s?.['x-widget'] === 'color') return 'color';
   if (s?.['x-widget'] === 'code') return 'code';
+  if (s?.['x-widget'] === 'script' || s?.['x-widget'] === 'script-values') return s['x-widget'];
   if (s?.enum) return 'enum';
   if (t === 'boolean' || (!t && typeof value === 'boolean')) return 'bool';
   if (t === 'number' || t === 'integer' || (!t && typeof value === 'number')) return 'number';

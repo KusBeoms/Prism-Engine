@@ -1,18 +1,9 @@
 // 2D 화면 작업대: 화면 파일(HTML·CSS·TS)을 미리보기 문서 하나로 묶고, 스타일 칸이 CSS 규칙을 고친다.
 // 미리보기는 격리된 iframe(ui-preview.html, 다른 출처) 안에서 돈다. 그래서 파일을 참조하는 link·script를
 // 그 글로 바꿔 넣고, TS는 sucrase로 타입만 지운 JS로 바꾼다. 같은 변환이 앱(prism_app)용 .js도 만든다.
-import {transform} from 'sucrase';
+import {tsToJs} from '@prism/editor';
 
 export type ScreenFiles = Record<string, string>;
-
-/** TS → JS (타입만 지운다. import·export와 최신 문법은 그대로 둔다). 틀리면 줄 번호가 든 오류를 던진다 */
-export function tsToJs(code: string, file = 'app.ts'): string {
-  try {
-    return transform(code, {transforms: ['typescript'], disableESTransforms: true, filePath: file}).code;
-  } catch (e) {
-    throw new Error(`${file}: ${(e as Error).message}`);
-  }
-}
 
 /** 상대 경로를 진입 파일 폴더 기준으로 푼다. 밖(http:, data:, /로 시작)이나 폴더 밖이면 null */
 export function resolveRef(base: string, ref: string): string | null {
