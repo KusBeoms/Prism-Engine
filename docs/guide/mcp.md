@@ -21,6 +21,7 @@ C++ 판 화면 없는 MCP 서버(`prism_mcp`)는 [빌드하고 실행하기](bui
 - **거리 재기:** `measure_distance`(점 또는 노드 사이). 3D 뷰의 M 도구와 같은 값이다.
 - **읽기 전용 모드:** 상태를 바꾸지 않는 명령(길 찾기 상태·경로, 카메라 옮기기, 거리 재기)은 "읽기만"에서도 돈다.
 - **Electron 에디터의 파일:** 디스크 파일은 사람이 파일 메뉴로 고른다. AI는 사람이 연 씬을 `file_save`(경로 없이)로 저장하고, 에디터가 그 파일에 바로 쓴다. 경로를 주는 file 도구는 이 앱에서 막힌다.
+- **앱으로 내보내기:** `game_settings_set`으로 이름·첫 씬을 정하고 `game_export`로 부탁한다. 에디터에 창이 열리고, 폴더를 고르고 시작하는 것은 사람이다. 결과는 `game_export_status`로 본다.
 - **창 없는 `prism_mcp --render`:** 창 없이 화면 밖에 3D 뷰를 그려, 카메라(`view_camera_*`, `viewer_camera_*`)와 `view_screenshot`이 에디터 없이도 돈다. `--render` 없이 켜면 3D 뷰 명령(`view_*`, `perf_flythrough_*`)이 없다.
 - **AI가 한 일 보기:** Electron 에디터의 `기록` 탭에서 AI(MCP)가 한 일은 보라색 줄로 보이고, 줄에 마우스를 올리면 누가 했는지 나온다.
 

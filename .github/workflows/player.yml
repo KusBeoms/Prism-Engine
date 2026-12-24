@@ -1,0 +1,112 @@
+# 게임 플레이어(prism_app): 에디터의 "앱으로 내보내기"가 쓰는 미리 빌드한 실행 파일을 운영체제마다 만든다.
+# 만든 플레이어로 시험 게임(tools/sample-game)을 내보내 압축을 풀고 켜 본다. release.yml이 이 결과를 에디터에 넣는다.
+# 러너에는 진짜 GPU가 없다: 리눅스는 lavapipe, 윈도우는 Electron에 든 SwiftShader, 맥은 가상 GPU(Metal)로 돈다. 그림이 나오는지만 본다.
+name: player
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/player.yml'
+      - 'tools/build-player.mjs'
+      - 'tools/export-game.mjs'
+      - 'tools/sample-game/**'
+      - 'engine/apps/app/**'
+      - 'editor-app/src/export/**'
+      - 'editor-app/src/player/**'
+permissions:
+  contents: read
+env:
+  NAGA_VERSION: 31.0.1
+jobs:
+  build:
+    name: 플레이어 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: mac, runner: macos-15, arch: arm64 x64, run: mac-arm64}
+          - {os: win, runner: windows-2025, arch: x64, run: win-x64}
+          - {os: linux, runner: ubuntu-24.04, arch: x64, run: linux-x64}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editor-app/package-lock.json
+      - name: 도구 설치 (맥)
+        if: runner.os == 'macOS'
+        run: brew install ninja spirv-tools
+      - name: 도구 설치 (리눅스. SDL3 소스 빌드와 WebKitGTK, 켜 볼 때 쓸 lavapipe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build g++-13 libvulkan-dev mesa-vulkan-drivers spirv-tools xvfb \
+            libwebkit2gtk-4.1-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
+            libwayland-dev libxkbcommon-dev libegl1-mesa-dev libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+          echo "CC=gcc-13" >> "$GITHUB_ENV"
+          echo "CXX=g++-13" >> "$GITHUB_ENV"
+      - name: Vulkan 헤더·로더 (윈도우)
+        if: runner.os == 'Windows'
+        run: |
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install vulkan-headers vulkan-loader --triplet x64-windows
+          echo "PLAYER_FLAGS=-DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake" >> "$GITHUB_ENV"
+      - name: naga 캐시
+        id: naga
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/naga
+            ~/.cargo/bin/naga.exe
+          key: naga-${{ env.NAGA_VERSION }}-${{ runner.os }}-${{ runner.arch }}-player
+      - name: naga 설치 (WGSL → SPIR-V)
+        if: steps.naga.outputs.cache-hit != 'true'
+        run: cargo install naga-cli --version "$NAGA_VERSION" --locked
+      - name: 플레이어 빌드
+        run: |
+          for arch in ${{ matrix.arch }}; do node tools/build-player.mjs --arch $arch --configure "$PLAYER_FLAGS"; done
+      - name: 시험 게임 내보내기
+        run: |
+          (cd editor-app && npm ci && npm run build)
+          mkdir -p out run
+          node tools/export-game.mjs tools/sample-game/sample.prism --out out
+          ls -la out
+      - name: 내보낸 게임 켜 보기 (맥)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k out/*-mac-arm64.zip run
+          codesign --verify --deep --strict run/*.app
+          node editor-app/e2e/exported.mjs app run/*.app/Contents/MacOS/game run/game.png
+      - name: 내보낸 게임 켜 보기 (윈도우)
+        if: runner.os == 'Windows'
+        run: |
+          powershell -NoProfile -Command 'Expand-Archive (Get-Item out/*-win-x64.zip).FullName run'
+          # 러너에는 Vulkan 드라이버가 없다. Electron에 든 로더와 SwiftShader를 쓴다
+          dist="$PWD/editor-app/node_modules/electron/dist"
+          test -f "$dist/vulkan-1.dll"
+          export VK_DRIVER_FILES="$(cygpath -w "$dist/vk_swiftshader_icd.json")" PATH="$dist:$PATH"
+          node editor-app/e2e/exported.mjs app "$(find run -name '*.exe' | head -1)" run/game.png
+      - name: 내보낸 게임 켜 보기 (리눅스)
+        if: runner.os == 'Linux'
+        run: |
+          tar -xzf out/*-linux-x64.tar.gz -C run
+          SDL_VIDEO_DRIVER=x11 xvfb-run -a -s "-screen 0 1280x800x24" \
+            node editor-app/e2e/exported.mjs app "$(find run -maxdepth 2 -type f -perm -u+x ! -name '*.so' | head -1)" run/game.png
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shot-player-${{ matrix.os }}
+          path: run/game.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-${{ matrix.os }}
+          path: editor-app/players/
+          if-no-files-found: error
+          retention-days: 7

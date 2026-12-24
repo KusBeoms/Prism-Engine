@@ -1,7 +1,7 @@
 # C++ 판 검사(웹). 같은 엔진 코드를 Emscripten으로 WASM + WebGPU로 빌드하고,
 # 커널 테스트는 node로, 삼각형·장면·뷰어는 헤드리스 Chrome의 WebGPU(SwiftShader)로 돈다.
-# 빌드(build)는 한 번만 하고, 뷰어(viewer)와 에디터 창 검사(editor: 두 판 × 네 조각)는 그 결과를 받아 동시에 돈다.
-# wasm은 셋이 모두 통과했는지만 본다.
+# 빌드(build)는 한 번만 하고, 뷰어(viewer), 에디터 창 검사(editor: 두 판 × 네 조각), 내보낸 게임(game)은 그 결과를 받아 동시에 돈다.
+# wasm은 넷이 모두 통과했는지만 본다.
 # 뷰어 검사는 캔버스 표시와 TS 에디터·MCP 다리로 C++ 명령을 부르는 길까지 본다.
 name: web
 on:
@@ -16,6 +16,8 @@ on:
       - 'editor/**'
       - 'editor-app/**'
       - 'kernel/**'
+      - 'tools/export-game.mjs'
+      - 'tools/sample-game/**'
       - '.github/workflows/web.yml'
   pull_request:
     paths:
@@ -27,6 +29,8 @@ on:
       - 'editor/**'
       - 'editor-app/**'
       - 'kernel/**'
+      - 'tools/export-game.mjs'
+      - 'tools/sample-game/**'
       - '.github/workflows/web.yml'
 permissions:
   contents: read
@@ -184,10 +188,57 @@ jobs:
             build/web/browser/*.png
           if-no-files-found: ignore
           retention-days: 14
+  game:
+    name: 내보낸 게임 (브라우저 판)
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            editor-app/package-lock.json
+      - name: 도구 설치 (fonts-nanum은 웹 에디터 화면의 한글 글꼴, OFL)
+        run: |
+          # 러너의 microsoft 저장소가 가끔 403을 내서 apt-get update 전체가 실패한다. 쓰지 않으니 뺀다.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build fonts-nanum xvfb
+          # Electron 창 검사: 우분투 24.04의 AppArmor가 크로미움 샌드박스(사용자 이름공간)를 막아서 푼다
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-viewer
+          path: build/web/engine/apps/viewer
+      - name: 에디터 앱 묶기 (내보내기 도구와 게임 페이지)
+        working-directory: editor-app
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+      - name: 시험 게임을 브라우저 판으로 내보내 켜 보기
+        env:
+          PRISM_ENGINE_DIR: ${{ github.workspace }}/build/web/engine/apps/viewer
+          PRISM_WEBGPU_SWIFTSHADER: '1'
+        run: |
+          mkdir -p build/web/export
+          node tools/export-game.mjs tools/sample-game/sample.prism --out build/web/export --target web
+          node editor-app/e2e/exported.mjs web build/web/export/*-web build/web/exported-web.png
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-images-game
+          path: |
+            build/web/*.png
+          if-no-files-found: ignore
+          retention-days: 14
   wasm:
     if: always()
-    needs: [build, viewer, editor]
+    needs: [build, viewer, editor, game]
     runs-on: ubuntu-24.04
     steps:
       - name: 모두 통과했는지
-        run: test '${{ needs.build.result }} ${{ needs.viewer.result }} ${{ needs.editor.result }}' = 'success success success'
+        run: test '${{ needs.build.result }} ${{ needs.viewer.result }} ${{ needs.editor.result }} ${{ needs.game.result }}' = 'success success success success'
