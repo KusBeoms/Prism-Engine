@@ -13891,12 +13891,14 @@
                   "type": "boolean"
                 },
                 "precip_kind": {
+                  "description": "auto면 기온이 정한다. 나머지는 기온과 상관없이 내리게 하는 연출용",
                   "enum": [
+                    "auto",
                     "rain",
                     "sleet",
                     "snow"
                   ],
-                  "title": "내리는 것 (비, 진눈깨비, 눈)",
+                  "title": "내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈)",
                   "type": "string"
                 },
                 "puddle_size": {
@@ -13915,7 +13917,7 @@
                 "rain": {
                   "maximum": 1,
                   "minimum": 0,
-                  "title": "내리는 것 세기 (빗줄기·눈송이·물결)",
+                  "title": "강수 세기 (무엇이 내릴지는 기온이 정한다)",
                   "type": "number"
                 },
                 "rain_cover": {
@@ -14903,12 +14905,14 @@
                   "type": "boolean"
                 },
                 "precip_kind": {
+                  "description": "auto면 기온이 정한다. 나머지는 기온과 상관없이 내리게 하는 연출용",
                   "enum": [
+                    "auto",
                     "rain",
                     "sleet",
                     "snow"
                   ],
-                  "title": "내리는 것 (비, 진눈깨비, 눈)",
+                  "title": "내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈)",
                   "type": "string"
                 },
                 "puddle_size": {
@@ -14927,7 +14931,7 @@
                 "rain": {
                   "maximum": 1,
                   "minimum": 0,
-                  "title": "내리는 것 세기 (빗줄기·눈송이·물결)",
+                  "title": "강수 세기 (무엇이 내릴지는 기온이 정한다)",
                   "type": "number"
                 },
                 "rain_cover": {
@@ -15923,12 +15927,14 @@
             "type": "boolean"
           },
           "precip_kind": {
+            "description": "auto면 기온이 정한다. 나머지는 기온과 상관없이 내리게 하는 연출용",
             "enum": [
+              "auto",
               "rain",
               "sleet",
               "snow"
             ],
-            "title": "내리는 것 (비, 진눈깨비, 눈)",
+            "title": "내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈)",
             "type": "string"
           },
           "puddle_size": {
@@ -15947,7 +15953,7 @@
           "rain": {
             "maximum": 1,
             "minimum": 0,
-            "title": "내리는 것 세기 (빗줄기·눈송이·물결)",
+            "title": "강수 세기 (무엇이 내릴지는 기온이 정한다)",
             "type": "number"
           },
           "rain_cover": {
@@ -22962,11 +22968,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23033,11 +23039,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23072,6 +23078,17 @@
               "description": "날씨가 그리기에 들어가는가",
               "title": "켜기",
               "type": "boolean"
+            },
+            "falling": {
+              "description": "카메라 자리에 지금 내리는 것 (기온이 정한다): 없음, 비, 진눈깨비, 눈",
+              "enum": [
+                "none",
+                "rain",
+                "sleet",
+                "snow"
+              ],
+              "title": "지금 내리는 것",
+              "type": "string"
             },
             "preset": {
               "description": "고른 미리 설정 (값을 손으로 고치면 custom)",
@@ -23121,11 +23138,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23279,11 +23296,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23350,11 +23367,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23389,6 +23406,17 @@
               "description": "날씨가 그리기에 들어가는가",
               "title": "켜기",
               "type": "boolean"
+            },
+            "falling": {
+              "description": "카메라 자리에 지금 내리는 것 (기온이 정한다): 없음, 비, 진눈깨비, 눈",
+              "enum": [
+                "none",
+                "rain",
+                "sleet",
+                "snow"
+              ],
+              "title": "지금 내리는 것",
+              "type": "string"
             },
             "preset": {
               "description": "고른 미리 설정 (값을 손으로 고치면 custom)",
@@ -23438,11 +23466,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23571,11 +23599,11 @@
                         "type": "number"
                       },
                       "precip_kind": {
-                        "title": "강수 종류",
+                        "title": "내리는 것 (auto는 기온으로)",
                         "type": "string"
                       },
                       "precipitation": {
-                        "title": "비·눈 세기",
+                        "title": "강수 세기",
                         "type": "number"
                       },
                       "puddles": {
@@ -23627,7 +23655,7 @@
       "tool": "weather_presets"
     },
     {
-      "description": "날씨 값을 바꾼다 (준 칸만). 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다",
+      "description": "날씨 값을 바꾼다 (준 칸만). 강수(precipitation)가 비로 내릴지 눈으로 내릴지는 기온(temperature)이 정한다: 2°C 위는 비, -1°C 아래는 눈, 그 사이는 진눈깨비. 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다",
       "group": "weather",
       "history": true,
       "human_only": false,
@@ -23727,18 +23755,20 @@
             "type": "number"
           },
           "precip_kind": {
+            "description": "auto면 기온이 정한다. 나머지는 기온과 상관없이 내리게 하는 연출용",
             "enum": [
+              "auto",
               "rain",
               "sleet",
               "snow"
             ],
-            "title": "내리는 것 (비, 진눈깨비, 눈)",
+            "title": "내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈)",
             "type": "string"
           },
           "precipitation": {
             "maximum": 1,
             "minimum": 0,
-            "title": "비·눈 세기",
+            "title": "강수 세기 (무엇이 내릴지는 기온이 정한다)",
             "type": "number"
           },
           "puddles": {
@@ -23769,7 +23799,7 @@
           "temperature": {
             "maximum": 60,
             "minimum": -60,
-            "title": "기온(°C)",
+            "title": "기온(°C, 2도 위는 비, -1도 아래는 눈, 그 사이는 진눈깨비)",
             "type": "number"
           },
           "wetness": {
@@ -23832,11 +23862,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23903,11 +23933,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {
@@ -23942,6 +23972,17 @@
               "description": "날씨가 그리기에 들어가는가",
               "title": "켜기",
               "type": "boolean"
+            },
+            "falling": {
+              "description": "카메라 자리에 지금 내리는 것 (기온이 정한다): 없음, 비, 진눈깨비, 눈",
+              "enum": [
+                "none",
+                "rain",
+                "sleet",
+                "snow"
+              ],
+              "title": "지금 내리는 것",
+              "type": "string"
             },
             "preset": {
               "description": "고른 미리 설정 (값을 손으로 고치면 custom)",
@@ -23991,11 +24032,11 @@
                   "type": "number"
                 },
                 "precip_kind": {
-                  "title": "강수 종류",
+                  "title": "내리는 것 (auto는 기온으로)",
                   "type": "string"
                 },
                 "precipitation": {
-                  "title": "비·눈 세기",
+                  "title": "강수 세기",
                   "type": "number"
                 },
                 "puddles": {

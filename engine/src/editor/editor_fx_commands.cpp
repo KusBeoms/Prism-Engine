@@ -174,8 +174,8 @@ void Editor::snow_tick(double dt) {
       fx.walkers.clear();
       return;
     }
-    // 새 눈이 자국을 메운다 (진눈깨비는 반)
-    if (look.precip_kind >= 1) fx.snow.fill(look.rain * (look.precip_kind == 1 ? 0.5 : 1.0), dt);
+    // 새 눈이 자국을 메운다 (내리는 것 가운데 눈의 몫만큼)
+    if (const double snow = look.rain * gfx::snow_share(look); snow > 0) fx.snow.fill(snow, dt);
     ++fx.walk_tick;
     for (const Tracker& t : trackers(scene())) {
       const xf::Box b = node_world_bounds(scene(), t.id);

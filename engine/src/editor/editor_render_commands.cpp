@@ -113,7 +113,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("puddles", s.puddles);
   j.set("puddle_size", s.puddle_size);
   j.set("rain", s.rain);
-  j.set("precip_kind", std::string(gfx::kPrecipKindNames[size_t(std::clamp(s.precip_kind, 0, 2))]));
+  j.set("precip_kind", std::string(gfx::kPrecipKindNames[size_t(std::clamp(s.precip_kind, 0, 3))]));
   j.set("rain_streaks", s.rain_streaks);
   j.set("rain_cover", s.rain_cover);
   j.set("rain_splashes", s.rain_splashes);
@@ -407,8 +407,8 @@ constexpr const char* kSettingsProps = R"J(
   "surface_wetness":{"type":"number","minimum":0,"maximum":1,"title":"젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값)"},
   "puddles":{"type":"number","minimum":0,"maximum":1,"title":"웅덩이 물 높이 (평평한 위 면에 고인다)"},
   "puddle_size":{"type":"number","minimum":0.2,"maximum":50,"title":"웅덩이 크기(m)","x-unit":"length"},
-  "rain":{"type":"number","minimum":0,"maximum":1,"title":"내리는 것 세기 (빗줄기·눈송이·물결)"},
-  "precip_kind":{"type":"string","enum":["rain","sleet","snow"],"title":"내리는 것 (비, 진눈깨비, 눈)"},
+  "rain":{"type":"number","minimum":0,"maximum":1,"title":"강수 세기 (무엇이 내릴지는 기온이 정한다)"},
+  "precip_kind":{"type":"string","enum":["auto","rain","sleet","snow"],"title":"내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈)","description":"auto면 기온이 정한다. 나머지는 기온과 상관없이 내리게 하는 연출용"},
   "rain_streaks":{"type":"boolean","title":"빗줄기·눈송이 그리기"},
   "rain_cover":{"type":"boolean","title":"지붕 밑 비 가림"},
   "rain_splashes":{"type":"boolean","title":"땅에 튀는 물방울"},

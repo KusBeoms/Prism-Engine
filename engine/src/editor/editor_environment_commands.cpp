@@ -239,6 +239,9 @@ Json weather_result(Editor& E) {
   r.set("state", state_json(s.state));
   r.set("current", state_json(rt.weather.current));
   r.set("at_view", state_json(E.weather_at(E.view_eye)));
+  // 카메라 자리에 지금 내리는 것 (날씨를 꺼 두었으면 그리기 설정에서 켠 비)
+  const gfx::RenderSettings look = E.look_settings();
+  r.set("falling", look.rain > 0.001 ? std::string(gfx::precip_name(gfx::snow_share(look))) : std::string("none"));
   r.set("changing", rt.weather.changing());
   r.set("progress", r3(rt.weather.progress));
   r.set("seconds_left", r3(rt.weather.changing() ? (1 - rt.weather.progress) * rt.weather.seconds : 0.0));
@@ -290,12 +293,12 @@ constexpr const char* kUndo = R"("x-undo":{"read":"environment.get","write":"env
 constexpr const char* kStateProps = R"J(
   "cloud_cover":{"type":"number","minimum":0,"maximum":1,"title":"구름 덮임 (0 맑음, 1 흐림)"},
   "cloud_type":{"type":"string","enum":["cumulus","stratocumulus","stratus","cumulonimbus","altocumulus","cirrus"],"title":"구름 종류 (적운, 층적운, 층운, 적란운, 고적운, 권운)"},
-  "precipitation":{"type":"number","minimum":0,"maximum":1,"title":"비·눈 세기"},
-  "precip_kind":{"type":"string","enum":["rain","sleet","snow"],"title":"내리는 것 (비, 진눈깨비, 눈)"},
+  "precipitation":{"type":"number","minimum":0,"maximum":1,"title":"강수 세기 (무엇이 내릴지는 기온이 정한다)"},
+  "precip_kind":{"type":"string","enum":["auto","rain","sleet","snow"],"title":"내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈)","description":"auto면 기온이 정한다. 나머지는 기온과 상관없이 내리게 하는 연출용"},
   "wetness":{"type":"number","minimum":0,"maximum":1,"title":"땅 젖음 (비가 오면 쌓인다)"},
   "puddles":{"type":"number","minimum":0,"maximum":1,"title":"웅덩이 물 높이 (비가 오면 쌓인다)"},
   "snow_cover":{"type":"number","minimum":0,"maximum":1,"title":"눈 덮임 (영하에 눈이 오면 쌓인다)"},
-  "temperature":{"type":"number","minimum":-60,"maximum":60,"title":"기온(°C)"},
+  "temperature":{"type":"number","minimum":-60,"maximum":60,"title":"기온(°C, 2도 위는 비, -1도 아래는 눈, 그 사이는 진눈깨비)"},
   "humidity":{"type":"number","minimum":0,"maximum":1,"title":"습도"},
   "fog":{"type":"number","minimum":0,"maximum":1,"title":"안개 짙기"},
   "wind_direction":{"type":"number","minimum":-360,"maximum":360,"title":"바람이 불어 가는 쪽(도)"},
@@ -337,6 +340,7 @@ std::string weather_result_schema() {
     "state":)J") + kStateResult + R"J(,
     "current":)J" + kStateResult + R"J(,
     "at_view":)J" + kStateResult + R"J(,
+    "falling":{"type":"string","enum":["none","rain","sleet","snow"],"title":"지금 내리는 것","description":"카메라 자리에 지금 내리는 것 (기온이 정한다): 없음, 비, 진눈깨비, 눈"},
     "changing":{"type":"boolean","description":"날씨가 바뀌는 중"},
     "progress":{"type":"number"},"seconds_left":{"type":"number"},
     "accumulation":{"type":"object"},
@@ -400,8 +404,8 @@ void Editor::environment_tick(double dt) {
     const gfx::WeatherState w = weather_at(view_eye);
     const float p = float(std::clamp(w.precipitation, 0.0, 1.0));
     audio::WeatherSound ws;
-    ws.rain = w.precip_kind == gfx::PrecipKind::Rain ? p : w.precip_kind == gfx::PrecipKind::Sleet ? p * 0.5f : 0.0f;
-    ws.snow = w.precip_kind == gfx::PrecipKind::Snow ? p : w.precip_kind == gfx::PrecipKind::Sleet ? p * 0.5f : 0.0f;
+    ws.snow = p * float(gfx::snow_share(w));
+    ws.rain = p - ws.snow;
     ws.wind = float(std::max(0.0, w.wind_speed));
     ws.gust = float(std::clamp(w.gust, 0.0, 1.0));
     ws.thunder = float(std::max(0.0, w.lightning_rate));
@@ -446,6 +450,7 @@ gfx::WeatherState Editor::weather_at(DVec3 p) {
 gfx::RenderSettings Editor::look_settings() {
   environment_sync();
   gfx::RenderSettings r = render_settings();
+  r.air_temperature = env_synced_.state.temperature;  // 날씨를 꺼 두어도 손으로 켠 비가 기온을 따른다
   gfx::LightningFlash f;
   if (env_synced_.clock || env_synced_.weather) {
     const gfx::WeatherState w = weather_at(view_eye);
@@ -552,7 +557,7 @@ void Editor::Impl::register_environment_commands() {
           "snow_per_hour":{"type":"number","minimum":0,"maximum":1000},"melt_per_hour":{"type":"number","minimum":0,"maximum":1000}}},)J" +
       kStateProps + R"J(},"x-result":)J" + weather_result_schema() + "}";
   def("weather.set",
-      "날씨 값을 바꾼다 (준 칸만). 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. "
+      "날씨 값을 바꾼다 (준 칸만). 강수(precipitation)가 비로 내릴지 눈으로 내릴지는 기온(temperature)이 정한다: 2°C 위는 비, -1°C 아래는 눈, 그 사이는 진눈깨비. 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. "
       "젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다",
       weather_set_schema.c_str(), [&E](const Json& a) {
         gfx::EnvironmentSettings s = E.environment_settings();
@@ -561,9 +566,12 @@ void Editor::Impl::register_environment_commands() {
         apply_accumulation(s.accumulation, a["accumulation"]);
         s.weather = a.flag("enabled", s.weather);
         if (a["seed"].is_num()) s.seed = uint32_t(a.num("seed", 1));
+        gfx::WeatherState warmer = before;  // 기온만 고치면 꺼 둔 날씨를 켜지 않는다 (손으로 켠 비도 이 기온을 따른다)
+        warmer.temperature = s.state.temperature;
+        const bool only_temperature = warmer == s.state;
         if (!(before == s.state)) {
           s.preset = "custom";
-          if (!a["enabled"].is_bool()) s.weather = true;
+          if (!a["enabled"].is_bool() && !only_temperature) s.weather = true;
         }
         E.environment_transition_seconds = a.num("seconds", 0);
         save(E, s, "날씨");

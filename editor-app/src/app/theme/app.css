@@ -308,6 +308,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-env-time { width: 100%; display: block; }
 .pr-env-line { display: grid; grid-template-columns: auto 1fr 1fr; gap: var(--pr-sp-3); padding: var(--pr-sp-2) var(--pr-sp-4) var(--pr-sp-3); }
 .pr-env-line > * { min-width: 0; }
+.pr-env-falling { padding: var(--pr-sp-2) var(--pr-sp-4); color: var(--pr-fg-2); }
 .pr-env-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--pr-sp-2); padding: var(--pr-sp-3) var(--pr-sp-4); }
 .pr-env-presets > button { justify-content: center; }
 .pr-env-presets > button[aria-pressed="true"], .pr-env-run[aria-pressed="true"] { background: var(--pr-accent-soft); color: var(--pr-fg); box-shadow: inset 0 0 0 1px var(--pr-accent-line); }

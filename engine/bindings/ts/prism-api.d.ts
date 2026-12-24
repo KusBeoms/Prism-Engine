@@ -6275,13 +6275,13 @@ export interface PrismCommands {
         planar_resolution?: number;
         /** 행성 (시간대를 켰을 때) */
         planets?: boolean;
-        /** 내리는 것 (비, 진눈깨비, 눈) */
-        precip_kind?: "rain" | "sleet" | "snow";
+        /** 내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈) */
+        precip_kind?: "auto" | "rain" | "sleet" | "snow";
         /** 웅덩이 크기(m) — 0.2~50, 단위 length */
         puddle_size?: number;
         /** 웅덩이 물 높이 (평평한 위 면에 고인다) — 0~1 */
         puddles?: number;
-        /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
+        /** 강수 세기 (무엇이 내릴지는 기온이 정한다) — 0~1 */
         rain?: number;
         /** 지붕 밑 비 가림 */
         rain_cover?: boolean;
@@ -6663,13 +6663,13 @@ export interface PrismCommands {
         planar_resolution?: number;
         /** 행성 (시간대를 켰을 때) */
         planets?: boolean;
-        /** 내리는 것 (비, 진눈깨비, 눈) */
-        precip_kind?: "rain" | "sleet" | "snow";
+        /** 내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈) */
+        precip_kind?: "auto" | "rain" | "sleet" | "snow";
         /** 웅덩이 크기(m) — 0.2~50, 단위 length */
         puddle_size?: number;
         /** 웅덩이 물 높이 (평평한 위 면에 고인다) — 0~1 */
         puddles?: number;
-        /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
+        /** 강수 세기 (무엇이 내릴지는 기온이 정한다) — 0~1 */
         rain?: number;
         /** 지붕 밑 비 가림 */
         rain_cover?: boolean;
@@ -7048,13 +7048,13 @@ export interface PrismCommands {
       planar_resolution?: number;
       /** 행성 (시간대를 켰을 때) */
       planets?: boolean;
-      /** 내리는 것 (비, 진눈깨비, 눈) */
-      precip_kind?: "rain" | "sleet" | "snow";
+      /** 내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈) */
+      precip_kind?: "auto" | "rain" | "sleet" | "snow";
       /** 웅덩이 크기(m) — 0.2~50, 단위 length */
       puddle_size?: number;
       /** 웅덩이 물 높이 (평평한 위 면에 고인다) — 0~1 */
       puddles?: number;
-      /** 내리는 것 세기 (빗줄기·눈송이·물결) — 0~1 */
+      /** 강수 세기 (무엇이 내릴지는 기온이 정한다) — 0~1 */
       rain?: number;
       /** 지붕 밑 비 가림 */
       rain_cover?: boolean;
@@ -10112,9 +10112,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10148,9 +10148,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10168,6 +10168,8 @@ export interface PrismCommands {
       };
       /** 켜기 */
       enabled: boolean;
+      /** 지금 내리는 것 */
+      falling?: "none" | "rain" | "sleet" | "snow";
       /** 미리 설정 */
       preset: string;
       /** 진행 */
@@ -10192,9 +10194,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10262,9 +10264,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10298,9 +10300,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10318,6 +10320,8 @@ export interface PrismCommands {
       };
       /** 켜기 */
       enabled: boolean;
+      /** 지금 내리는 것 */
+      falling?: "none" | "rain" | "sleet" | "snow";
       /** 미리 설정 */
       preset: string;
       /** 진행 */
@@ -10342,9 +10346,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10407,9 +10411,9 @@ export interface PrismCommands {
           humidity?: number;
           /** 1분 번개 수 */
           lightning_rate?: number;
-          /** 강수 종류 */
+          /** 내리는 것 (auto는 기온으로) */
           precip_kind?: string;
-          /** 비·눈 세기 */
+          /** 강수 세기 */
           precipitation?: number;
           /** 웅덩이 */
           puddles?: number;
@@ -10437,7 +10441,7 @@ export interface PrismCommands {
   /**
    * 날씨 바꾸기
    *
-   * 날씨 값을 바꾼다 (준 칸만). 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다
+   * 날씨 값을 바꾼다 (준 칸만). 강수(precipitation)가 비로 내릴지 눈으로 내릴지는 기온(temperature)이 정한다: 2°C 위는 비, -1°C 아래는 눈, 그 사이는 진눈깨비. 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다
    *
    * MCP 도구 `weather_set` · 묶음 weather
    */
@@ -10474,9 +10478,9 @@ export interface PrismCommands {
       humidity?: number;
       /** 번개 (1분에 몇 번) — 0~120 */
       lightning_rate?: number;
-      /** 내리는 것 (비, 진눈깨비, 눈) */
-      precip_kind?: "rain" | "sleet" | "snow";
-      /** 비·눈 세기 — 0~1 */
+      /** 내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈) */
+      precip_kind?: "auto" | "rain" | "sleet" | "snow";
+      /** 강수 세기 (무엇이 내릴지는 기온이 정한다) — 0~1 */
       precipitation?: number;
       /** 웅덩이 물 높이 (비가 오면 쌓인다) — 0~1 */
       puddles?: number;
@@ -10486,7 +10490,7 @@ export interface PrismCommands {
       seed?: number;
       /** 눈 덮임 (영하에 눈이 오면 쌓인다) — 0~1 */
       snow_cover?: number;
-      /** 기온(°C) — -60~60 */
+      /** 기온(°C, 2도 위는 비, -1도 아래는 눈, 그 사이는 진눈깨비) — -60~60 */
       temperature?: number;
       /** 땅 젖음 (비가 오면 쌓인다) — 0~1 */
       wetness?: number;
@@ -10514,9 +10518,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10550,9 +10554,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;
@@ -10570,6 +10574,8 @@ export interface PrismCommands {
       };
       /** 켜기 */
       enabled: boolean;
+      /** 지금 내리는 것 */
+      falling?: "none" | "rain" | "sleet" | "snow";
       /** 미리 설정 */
       preset: string;
       /** 진행 */
@@ -10594,9 +10600,9 @@ export interface PrismCommands {
         humidity?: number;
         /** 1분 번개 수 */
         lightning_rate?: number;
-        /** 강수 종류 */
+        /** 내리는 것 (auto는 기온으로) */
         precip_kind?: string;
-        /** 비·눈 세기 */
+        /** 강수 세기 */
         precipitation?: number;
         /** 웅덩이 */
         puddles?: number;

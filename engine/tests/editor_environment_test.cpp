@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "check.hpp"
@@ -256,7 +257,7 @@ TEST_CASE("날씨 구역: 상자 안은 구역 날씨, 밖으로 섞이고, 멀�
   CHECK(near(f.ed.weather_at({0, 0, 0}).temperature, clear.temperature, 1e-6));
 }
 
-TEST_CASE("환경 저장·열기: 시간대·날씨·그리기 설정이 씬 파일에 남는다 (형식 3)") {
+TEST_CASE("환경 저장·열기: 시간대·날씨·그리기 설정이 씬 파일에 남는다") {
   const fs::path dir = temp_dir("env");
   const fs::path file = dir / "env.pscene";
   {
@@ -277,5 +278,48 @@ TEST_CASE("환경 저장·열기: 시간대·날씨·그리기 설정이 씬 파
   CHECK(w["enabled"].as_bool());
   CHECK(w["preset"].as_str() == "thunderstorm");
   CHECK(w["state"]["lightning_rate"].as_num() > 0);
+  fs::remove_all(dir);
+}
+
+TEST_CASE("환경 옛 파일(형식 3): 비·눈을 따로 적은 씬을 열어도 내리는 것이 그대로다") {
+  const fs::path dir = temp_dir("precip3");
+  const fs::path file = dir / "old.pscene";
+  auto open = [&](Fx& f, const std::string& kind, double temperature, double amount, const char* where) {
+    const std::string t = std::to_string(temperature), p = std::to_string(amount);
+    const bool weather = std::string(where) == "weather";
+    std::ofstream(file, std::ios::trunc)
+        << R"({"format":"prism.scene","version":3,"name":"옛","next_id":1,"roots":[],"layers":[],"nodes":[],"render":{"rain":)" << (weather ? "0" : p)
+        << R"(,"precip_kind":")" << (weather ? "rain" : kind) << R"("},"environment":{"weather":)" << (weather ? "true" : "false")
+        << R"(,"preset":"custom","state":{"precipitation":)" << (weather ? p : "0") << R"(,"precip_kind":")" << (weather ? kind : "rain")
+        << R"(","temperature":)" << t << "}}}";
+    f.run("file.open", "{\"path\":\"" + file.generic_string() + "\",\"upgrade\":false}");
+    CHECK(f.last_error.empty());
+  };
+  const std::pair<const char*, double> kinds[] = {{"rain", 0.0}, {"sleet", 0.5}, {"snow", 1.0}};
+  for (const char* where : {"weather", "render"})
+    for (const auto& [kind, share] : kinds)
+      for (double t : {-12.0, -1.0, 0.0, 0.5, 2.0, 25.0}) {
+        Fx f;
+        open(f, kind, t, 0.6, where);
+        const gfx::RenderSettings r = f.ed.look_settings();
+        CHECK(near(r.rain, 0.6, 1e-6));
+        CHECK(near(gfx::snow_share(r), share));
+      }
+  // 기온과 맞던 것은 auto가 되어, 기온을 바꾸면 따라 바뀐다
+  Fx f;
+  open(f, "rain", 14, 0.6, "weather");
+  CHECK(f.run("weather.get")["state"].str("precip_kind") == "auto");
+  f.run("weather.set", R"({"temperature":-5})");
+  CHECK(f.run("weather.get").str("falling") == "snow");
+  Fx g;
+  open(g, "snow", 14, 0.6, "weather");
+  CHECK(g.run("weather.get")["state"].str("precip_kind") == "snow");
+  // 미리 설정은 모두 기온으로 정하고, 예전에 적던 종류와 같다
+  for (std::string_view n : gfx::weather_preset_names()) {
+    gfx::WeatherState w;
+    gfx::weather_preset(n, w);
+    CHECK(w.precip_kind == gfx::PrecipKind::Auto);
+    CHECK(gfx::snow_share(w) == (n == "snow" || n == "blizzard" ? 1.0 : 0.0));
+  }
   fs::remove_all(dir);
 }

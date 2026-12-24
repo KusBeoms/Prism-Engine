@@ -3097,10 +3097,10 @@ MCP 도구 `render_settings`
 | `planar_reflections` | boolean |  | 평면 반사 (거울 노드 하나를 장면을 다시 그려 비춘다) |
 | `planar_resolution` | number |  | 평면 반사 해상도 (장면 대비), 0.25~1 |
 | `planets` | boolean |  | 행성 (시간대를 켰을 때) |
-| `precip_kind` | `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 (비, 진눈깨비, 눈) |
+| `precip_kind` | `"auto"` \\| `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈) |
 | `puddle_size` | number |  | 웅덩이 크기(m), 0.2~50, 단위 length |
 | `puddles` | number |  | 웅덩이 물 높이 (평평한 위 면에 고인다), 0~1 |
-| `rain` | number |  | 내리는 것 세기 (빗줄기·눈송이·물결), 0~1 |
+| `rain` | number |  | 강수 세기 (무엇이 내릴지는 기온이 정한다), 0~1 |
 | `rain_cover` | boolean |  | 지붕 밑 비 가림 |
 | `rain_splashes` | boolean |  | 땅에 튀는 물방울 |
 | `rain_streaks` | boolean |  | 빗줄기·눈송이 그리기 |
@@ -4970,6 +4970,7 @@ MCP 도구 `weather_get` · 읽기만
 | `changing` | boolean | 날씨가 바뀌는 중 |
 | `current` | object | 지금 값 |
 | `enabled` | boolean | 날씨가 그리기에 들어가는가 |
+| `falling` | `"none"` \\| `"rain"` \\| `"sleet"` \\| `"snow"` | 카메라 자리에 지금 내리는 것 (기온이 정한다): 없음, 비, 진눈깨비, 눈 |
 | `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
 | `progress` | number | 진행 |
 | `seconds_left` | number | 남은 시간(초) |
@@ -4996,6 +4997,7 @@ MCP 도구 `weather_preset`
 | `changing` | boolean | 날씨가 바뀌는 중 |
 | `current` | object | 지금 값 |
 | `enabled` | boolean | 날씨가 그리기에 들어가는가 |
+| `falling` | `"none"` \\| `"rain"` \\| `"sleet"` \\| `"snow"` | 카메라 자리에 지금 내리는 것 (기온이 정한다): 없음, 비, 진눈깨비, 눈 |
 | `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
 | `progress` | number | 진행 |
 | `seconds_left` | number | 남은 시간(초) |
@@ -5019,7 +5021,7 @@ MCP 도구 `weather_presets` · 읽기만
 
 MCP 도구 `weather_set`
 
-날씨 값을 바꾼다 (준 칸만). 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다
+날씨 값을 바꾼다 (준 칸만). 강수(precipitation)가 비로 내릴지 눈으로 내릴지는 기온(temperature)이 정한다: 2°C 위는 비, -1°C 아래는 눈, 그 사이는 진눈깨비. 값을 바꾸면 미리 설정 이름은 custom이 된다. seconds를 주면 그 시간에 걸쳐 바뀐다. 젖음·웅덩이·눈 덮임을 주면 쌓인 값을 바로 그 값으로 한다. 결과는 weather.get과 같다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -5032,13 +5034,13 @@ MCP 도구 `weather_set`
 | `gust` | number |  | 돌풍 세기 (바람 대비), 0~1 |
 | `humidity` | number |  | 습도, 0~1 |
 | `lightning_rate` | number |  | 번개 (1분에 몇 번), 0~120 |
-| `precip_kind` | `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 (비, 진눈깨비, 눈) |
-| `precipitation` | number |  | 비·눈 세기, 0~1 |
+| `precip_kind` | `"auto"` \\| `"rain"` \\| `"sleet"` \\| `"snow"` |  | 내리는 것 못 박기 (기온으로, 비, 진눈깨비, 눈) |
+| `precipitation` | number |  | 강수 세기 (무엇이 내릴지는 기온이 정한다), 0~1 |
 | `puddles` | number |  | 웅덩이 물 높이 (비가 오면 쌓인다), 0~1 |
 | `seconds` | number |  | 바뀌는 데 걸리는 시간(초), 0~3600, 기본 0 |
 | `seed` | integer |  | 씨앗 (돌풍 잡음), 0~4294967295 |
 | `snow_cover` | number |  | 눈 덮임 (영하에 눈이 오면 쌓인다), 0~1 |
-| `temperature` | number |  | 기온(°C), -60~60 |
+| `temperature` | number |  | 기온(°C, 2도 위는 비, -1도 아래는 눈, 그 사이는 진눈깨비), -60~60 |
 | `wetness` | number |  | 땅 젖음 (비가 오면 쌓인다), 0~1 |
 | `wind_direction` | number |  | 바람이 불어 가는 쪽(도), -360~360 |
 | `wind_speed` | number |  | 바람 세기(m/s), 0~100 |
@@ -5050,6 +5052,7 @@ MCP 도구 `weather_set`
 | `changing` | boolean | 날씨가 바뀌는 중 |
 | `current` | object | 지금 값 |
 | `enabled` | boolean | 날씨가 그리기에 들어가는가 |
+| `falling` | `"none"` \\| `"rain"` \\| `"sleet"` \\| `"snow"` | 카메라 자리에 지금 내리는 것 (기온이 정한다): 없음, 비, 진눈깨비, 눈 |
 | `preset` | string | 고른 미리 설정 (값을 손으로 고치면 custom) |
 | `progress` | number | 진행 |
 | `seconds_left` | number | 남은 시간(초) |
