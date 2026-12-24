@@ -25,6 +25,11 @@ mkdirSync(path.join(stage, 'licenses'));
 const noMaps = {recursive: true, filter: (f) => !f.endsWith('.map')};
 cpSync('dist/app', path.join(stage, 'app/dist/app'), noMaps);
 cpSync('dist/main', path.join(stage, 'app/dist/main'), noMaps);
+cpSync('dist/player', path.join(stage, 'app/dist/player'), noMaps);  // 내보낸 게임의 브라우저 판
+// 내보내기에 쓰는 플레이어(tools/build-player.mjs). 없는 대상은 내보내기 창이 까닭을 알린다
+mkdirSync(path.join(stage, 'players'));
+if (existsSync('players')) cpSync('players', path.join(stage, 'players'), {recursive: true});
+console.log(`플레이어: ${readdirSync(path.join(stage, 'players')).join(', ') || '없음'}`);
 cpSync('icons/icon.png', path.join(stage, 'app/icons/icon.png'));  // 리눅스 창 아이콘
 writeFileSync(path.join(stage, 'app/package.json'),
   JSON.stringify({name: 'prism-engine', productName: 'Prism Engine', version, main: 'dist/main/main.cjs', license: 'MIT',
@@ -98,7 +103,7 @@ for (const arch of process.argv.length > 2 ? process.argv.slice(2) : [process.ar
     appBundleId: 'io.github.kusbeoms.prism-engine', appVersion: version, asar: true,
     icon: path.resolve('icons/icon'),  // 확장자는 운영체제에 맞게 붙는다(.icns, .ico). 리눅스는 데스크톱 파일이 정한다
     extendInfo: process.platform === 'darwin' ? macTypes : undefined,
-    extraResource: [path.join(stage, 'engine'), path.join(stage, 'licenses')],
+    extraResource: [path.join(stage, 'engine'), path.join(stage, 'players'), path.join(stage, 'licenses')],
   });
   chmodSync(dir, 0o755);  // packager는 0700으로 만든다. 그대로 deb에 담기면 깐 뒤 일반 사용자가 켤 수 없다
   const file = `PrismEngine_v${version}_${os}-${arch}.\${ext}`;

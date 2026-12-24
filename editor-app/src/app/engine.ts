@@ -99,12 +99,12 @@ function loadScript(src: string): Promise<void> {
 }
 
 /** WASM 엔진을 읽어 canvas(id="canvas")에 3D 뷰를 띄운다. */
-export async function loadWasmEngine(base: string, canvas: HTMLCanvasElement, log: (line: string) => void): Promise<Engine> {
+export async function loadWasmEngine(base: string, canvas: HTMLCanvasElement, log: (line: string) => void, args = ['--host']): Promise<Engine> {
   if (canvas.id !== 'canvas') throw new Error('엔진은 id="canvas"인 캔버스에 그린다');
   await loadScript(`${base}prism_viewer.js`);
   const factory = (globalThis as unknown as {createPrismViewer?: Factory}).createPrismViewer;
   if (!factory) throw new Error('prism_viewer.js에 createPrismViewer가 없음');
-  const m = await factory({canvas, arguments: ['--host'], print: log, printErr: log,
+  const m = await factory({canvas, arguments: args, print: log, printErr: log,
     locateFile: (f: string) => `${base}${f}`});
   const fs: EngineFs = {
     mkdirTree: (p) => m.FS.mkdirTree(p),

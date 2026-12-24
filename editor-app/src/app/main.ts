@@ -69,6 +69,8 @@ async function boot() {
       else if (spec) dock.api.addPanel({id, component: id, title: spec.title, floating: {width: 420, height: 360}});
     },
     syncFiles: () => docs?.syncSaved() ?? Promise.resolve(null),
+    saveProject: () => docs?.saveProject() ?? Promise.resolve(null),
+    exporter: platform.exporter,
     updates: platform.updates,
     view: {canvas, message: viewMessage},
   };

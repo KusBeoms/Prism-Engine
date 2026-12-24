@@ -46,11 +46,9 @@ const notice = (name, from) => {
   if (!existsSync(from)) throw new Error(`라이선스 파일이 없음: ${from}`);
   copyFileSync(from, join(out, 'licenses', `${name}.txt`));
 };
-const imgui = readFileSync(join(build, 'CMakeCache.txt'), 'utf8').match(/^FETCHCONTENT_SOURCE_DIR_PRISM_IMGUI_SRC:\w+=(.+)$/m)?.[1];
 notice('Prism Engine', join(root, 'LICENSE'));
 notice('SDL3', join(deps, 'sdl3-src/LICENSE.txt'));
-notice('Dear ImGui', join(imgui || join(deps, 'prism_imgui_src-src'), 'LICENSE.txt'));
-for (const f of readdirSync(join(root, 'engine/third_party_notices'))) notice(f.replace(/\.txt$/, ''), join(root, 'engine/third_party_notices', f));
+for (const f of readdirSync(join(root, 'engine/third_party_notices'))) notice(f.replace(/\.(txt|md)$/, ''), join(root, 'engine/third_party_notices', f));
 if (os === 'win') notice('Microsoft WebView2 SDK', join(deps, 'prism_webview2-src/LICENSE.txt'));
 
 // 빌드한 사람의 폴더 이름이 남지 않았는지

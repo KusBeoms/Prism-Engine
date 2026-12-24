@@ -39,6 +39,18 @@ contextBridge.exposeInMainWorld('prismHost', {
       return () => {ipcRenderer.off('update:state', on);};
     },
   } : undefined,
+  exporter: {
+    targets: () => ipcRenderer.invoke('export:targets'),
+    check: (project: string) => ipcRenderer.invoke('export:check', project),
+    pickDir: () => ipcRenderer.invoke('export:pick-dir'),
+    start: async (project: string, dir: string, targets: string[], step: (text: string) => void) => {
+      const on = (_e: unknown, text: string) => step(text);
+      ipcRenderer.on('export:step', on);
+      try {return await ipcRenderer.invoke('export:start', project, dir, targets);} finally {ipcRenderer.off('export:step', on);}
+    },
+    cancel: () => ipcRenderer.send('export:cancel'),
+    reveal: (file: string) => ipcRenderer.send('export:reveal', file),
+  },
   nativeHost: {
     sync: (op: string, ...args: unknown[]) => ipcRenderer.sendSync('host:sync', op, ...args),
     frame: (w: number, h: number, ratio: number, dt: number, input: unknown[]) => ipcRenderer.invoke('host:frame', w, h, ratio, dt, input),
