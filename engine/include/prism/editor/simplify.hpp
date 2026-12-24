@@ -28,6 +28,9 @@ std::vector<SoupVertex> column_impostor(const std::vector<SoupVertex>& tris, dou
 // 도형(primitive 이름)을 삼각형 비율 ratio(0..1]로 줄인 것 (한 번 만들면 기억한다)
 const Primitive& lod_primitive(std::string_view shape, double ratio);
 
+// 칸 크기 cell(모양 단위)로 모은 것. 원래 법선·정점색·UV와 재질 슬롯, 판의 평면을 지킨다 (화면에서 한 화소보다 작게 어긋날 때 쓰는 자동 LOD).
+Primitive cluster_primitive(const Primitive& src, double cell);
+
 // 노드 "lod" 성분(levels:[{ratio, distance}])에서 카메라 거리 distance(m)에 맞는 단계.
 // 0은 원래 메시, k는 distance가 그 단계 거리 이상인 마지막 단계(1부터). ratio에 그 단계 비율(0이면 1).
 int lod_level(const city::Json& lod, double distance, double* ratio = nullptr);

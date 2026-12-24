@@ -65,6 +65,7 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("shadow_split", s.shadow_split);
   j.set("shadow_strength", s.shadow_strength);
   j.set("local_shadows", double(s.local_shadows));
+  j.set("auto_batch", s.auto_batch);
   j.set("sky_mode", std::string(gfx::kSkyModeNames[size_t(std::clamp(s.sky_mode, 0, 2))]));
   j.set("atmo_rayleigh", s.atmo_rayleigh);
   j.set("atmo_mie", s.atmo_mie);
@@ -195,6 +196,7 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.shadow_split = std::clamp(j.num("shadow_split", s.shadow_split), 0.0, 1.0);
   s.shadow_strength = std::clamp(j.num("shadow_strength", s.shadow_strength), 0.0, 1.0);
   s.local_shadows = std::clamp(int(j.num("local_shadows", s.local_shadows)), 0, 8);
+  s.auto_batch = j.flag("auto_batch", s.auto_batch);
   if (j["sky_mode"].is_str()) s.sky_mode = name_index(gfx::kSkyModeNames, j.str("sky_mode"), s.sky_mode);
   s.atmo_rayleigh = std::clamp(j.num("atmo_rayleigh", s.atmo_rayleigh), 0.0, 10.0);
   s.atmo_mie = std::clamp(j.num("atmo_mie", s.atmo_mie), 0.0, 50.0);
@@ -358,6 +360,7 @@ constexpr const char* kSettingsProps = R"J(
   "shadow_split":{"type":"number","minimum":0,"maximum":1,"title":"단계 나누기 (0 고르게, 1 가까이 촘촘)"},
   "shadow_strength":{"type":"number","minimum":0,"maximum":1,"title":"그림자 진하기"},
   "local_shadows":{"type":"integer","minimum":0,"maximum":8,"title":"그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔)"},
+  "auto_batch":{"type":"boolean","title":"자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기)"},
   "sky_mode":{"type":"string","enum":["simple","physical","image"],"title":"하늘 (간단, 물리 대기 산란, HDR 그림)"},
   "atmo_rayleigh":{"type":"number","minimum":0,"maximum":10,"title":"물리 하늘: 파란 정도 (레일리 배율)"},
   "atmo_mie":{"type":"number","minimum":0,"maximum":50,"title":"물리 하늘: 뿌연 정도 (미 배율)"},
@@ -680,6 +683,8 @@ void Editor::Impl::register_render_commands() {
         r.set("shadow_cascades", double(v.shadow_cascades));
         r.set("shadow_draws", double(v.shadow_draws));
         r.set("local_shadows", double(v.local_shadows));
+        r.set("batched_nodes", double(v.batched_nodes));
+        r.set("batch_draws", double(v.batch_draws));
         r.set("local_shadow_draws", double(v.local_shadow_draws));
         const gfx::RenderSettings& rs = E.render_settings();
         gfx::DirectLight dl = gfx::direct_light(rs.sun_elevation, rs.sun_azimuth);

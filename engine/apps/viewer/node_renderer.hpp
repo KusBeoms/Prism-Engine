@@ -8,6 +8,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,11 @@ struct NodeDrawOptions {
   bool cull_show = false;
   // 깊이를 먼저 그리고 보이는 화소만 셰이딩한다. 화소마다 광선을 쏘는 레이트레이싱에서 가려질 면의 광선을 아낀다
   bool depth_first = false;
+  // 자동 묶기 (node_batches.cpp): 가만히 있는 메시 노드를 모아 적은 명령으로 그린다. 꺼짐이면 노드마다 그린다
+  bool batch = false;
+  std::function<bool(editor::NodeId)> batch_ok;       // 묶어도 되는 노드인가 (숨기지 않음). 씬이 바뀔 때만 묻는다
+  std::function<bool(editor::NodeId)> batch_visible;  // 이 노드가 든 월드 셀을 지금 그리는가. 묶음마다 프레임에 한 번 묻는다
+  double pixel_height = 720;                          // 세로 화소 수 (묶음의 LOD는 한 화소보다 작게 어긋날 때만 줄인다)
 };
 
 // LOD 보기 색 (도시 칸과 노드가 같이 쓴다)
@@ -77,6 +83,9 @@ public:
   const std::array<size_t, 5>& lod_draws() const { return lod_draws_; }
   // 마지막 prepare의 컬링 수 (메시 노드)
   const scene::CullCount& culled() const { return culled_; }
+  // 자동 묶기: 묶어 그리는 노드 수, 마지막 prepare가 낸 묶음 그리기 수
+  size_t batched_nodes() const { return batched_nodes_; }
+  size_t batch_draws() const { return batch_draws_; }
   // GPU에 올린 메시 모양 수와 그 바이트 (정점·인덱스·데칼 조각, 424)
   size_t mesh_count() const;
   uint64_t mesh_bytes() const;
@@ -98,6 +107,75 @@ private:
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
   Shape build_shape(gpu::Device& device, const editor::Primitive& p);
+  // ---- 자동 묶기 (node_batches.cpp)
+  static constexpr int kBatchLods = 3;
+  static constexpr double kBatchCells[kBatchLods] = {0.1, 0.4, 1.6};  // LOD 단계의 칸 (m)
+  struct Look {  // 재질 하나로 그리는 값
+    std::string material;  // 재질 에셋 id. 비면 노드 값
+    Vec4 tint, params_material, emissive;
+    bool vertex_colors = false;
+    bool cast = true;
+    std::string key() const;
+  };
+  struct BatchMesh {  // 원래 모양과 줄인 것들. 줄인 것은 처음 쓸 때 만든다
+    Shape lod[kBatchLods];
+    int state[kBatchLods] = {};  // 0 아직, 1 있음, 2 앞 단계와 같음
+  };
+  struct BatchPiece {
+    editor::NodeId id = 0;
+    const editor::Primitive* src = nullptr;  // 합친 묶음: 원래 모양과 그 범위
+    uint32_t first = 0, count = 0;
+    uint32_t at = 0;                         // 합친 묶음: 첫 정점, 인스턴스 묶음: 인스턴스 번호
+    xf::Affine rel;                          // 묶음 원점 기준
+  };
+  struct BatchGroup {  // 여러 번 되풀이되는 모양 하나 (묶음들이 같이 쓴다)
+    std::string shape;
+    const editor::Primitive* src = nullptr;
+    std::vector<Look> looks;  // 슬롯마다
+    double scale = 1;         // 가장 큰 크기 배율
+    BatchMesh mesh;
+  };
+  struct Batch {
+    DVec3 origin;              // 씬 좌표
+    DVec3 center;              // 감싸는 구 (origin 기준)
+    double radius = 0;
+    editor::NodeId probe = 0;  // 이 묶음이 든 셀을 대신 묻는 노드
+    uint32_t nodes = 0;
+    int group = -1;            // 0 이상이면 인스턴스 묶음
+    gpu::BufferHandle instances;
+    Look look;                 // 합친 묶음
+    Shape merged;
+    BatchMesh mesh;
+    bool damaged = false;      // 조각을 뺐다: 줄인 것은 쓰지 않는다
+    std::vector<BatchPiece> pieces;
+  };
+  struct BatchRef {
+    editor::NodeId id;
+    uint32_t batch, piece;
+  };
+  bool update_batches(gpu::Device& device, const editor::Scene& scene, const NodeDrawOptions& options);
+  void build_batches(gpu::Device& device, const editor::Scene& scene, const NodeDrawOptions& options);
+  void clear_batches(gpu::Device& device);
+  void unbatch(gpu::Device& device, editor::NodeId id);
+  editor::Primitive batch_primitive(const Batch& b) const;
+  // 카메라에서 어긋남이 pixels 화소보다 작은 가장 거친 모양과 그 단계 (0 원래)
+  const Shape* batch_shape(gpu::Device& device, Batch& b, const Camera& camera, const NodeDrawOptions& options, double pixels, int* level);
+  // 그릴 노드들: 묶기를 쓰면 묶이지 않은 것만
+  std::vector<const editor::Node*> draw_list(const editor::Scene& scene, bool batched) const;
+  std::vector<Batch> batches_;
+  std::vector<BatchGroup> groups_;
+  std::vector<BatchRef> batch_refs_;            // id 차례
+  std::set<editor::NodeId> loose_;              // 묶이지 않은 노드 (모양이 있는 것)
+  std::map<editor::NodeId, size_t> parents_;    // 묶인 노드의 조상 → 자리·숨김 값의 해시
+  std::map<std::string, int> batch_materials_;  // 쓰는 재질 → 상태 (0 없음, 1 묶을 수 있음, 2 못 묶음)
+  uintptr_t batch_scene_ = 0;
+  uint64_t batch_seen_ = 0, batch_mat_rev_ = 0;
+  size_t batch_scene_size_ = 0;
+  int batch_quiet_ = 0, batch_budget_ = 0;
+  size_t batch_waiting_ = 0;                    // 묶음에서 빠져 다시 묶이기를 기다리는 노드
+  size_t batched_nodes_ = 0, batch_draws_ = 0;
+  gpu::PipelineHandle inst_pbr_, inst_depth_pbr_, inst_visible_pbr_;
+
   const Shape* skin_shape(gpu::Device& device, const editor::Scene& scene, editor::NodeId id);
   struct SkinSlot {
     Shape shape;

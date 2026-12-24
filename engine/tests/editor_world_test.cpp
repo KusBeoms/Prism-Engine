@@ -272,6 +272,29 @@ TEST_CASE("mesh: LOD 단계 만들기와 거리로 고르기 (428)") {
   const auto& p = prism::editor::lod_primitive("sphere", 0.25);
   CHECK(p.positions.size() % 3 == 0);
   CHECK(p.positions.size() < prism::editor::primitive("sphere").positions.size());
+  // 자동 묶기의 줄이기: 칸보다 작은 것은 모이고, 슬롯·UV·정점색을 지킨다
+  prism::editor::Primitive two = prism::editor::primitive("sphere");
+  const uint32_t half = uint32_t(two.positions.size());
+  two.positions.insert(two.positions.end(), two.positions.begin(), two.positions.begin() + half);
+  two.normals.insert(two.normals.end(), two.normals.begin(), two.normals.begin() + half);
+  for (uint32_t i = half; i < half * 2; ++i) two.positions[i].x += 5;
+  two.uvs.assign(half * 2, {0.5f, 0.25f});
+  two.colors.assign(half * 2, {1, 0, 0});
+  two.slots = {{0, half, 0}, {half, half, 3}};
+  const auto tiny = prism::editor::cluster_primitive(two, 1e-6);
+  CHECK(tiny.slots.size() == 2 && tiny.slots[1].material == 3);
+  const auto rough = prism::editor::cluster_primitive(two, 0.3);
+  CHECK(!rough.positions.empty() && rough.positions.size() < tiny.positions.size() / 2);
+  CHECK(rough.uvs.size() == rough.positions.size() && rough.colors.size() == rough.positions.size());
+  CHECK(rough.slots.size() == 2 && rough.slots[1].material == 3 && rough.slots[0].count == rough.slots[1].first);
+  CHECK(rough.slots[1].first + rough.slots[1].count == rough.positions.size());
+  // 얇은 상자(두께 1 cm)를 큰 칸으로 모아도 앞뒤 판은 제 평면에 남는다
+  prism::editor::Primitive slab = prism::editor::primitive("box");
+  for (auto& v : slab.positions) v = {v.x * 4, v.y * 4, v.z * 0.01};
+  double z_hi = -1, z_lo = 1;
+  for (const auto& v : prism::editor::cluster_primitive(slab, 0.5).positions) z_hi = std::max(z_hi, v.z), z_lo = std::min(z_lo, v.z);
+  CHECK(std::abs(z_hi - 0.005) < 1e-9);
+  CHECK(std::abs(z_lo + 0.005) < 1e-9);
   // 되돌리기, 지우기
   f.run("edit.undo");
   CHECK(!f.ed.scene().get(s)->components["lod"].is_obj());

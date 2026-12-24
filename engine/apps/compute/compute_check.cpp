@@ -28,6 +28,7 @@ struct State {
 // 입자 계산 셰이더를 몇 걸음 돌리고 읽어 CPU 판과 견준다
 void run_particles(gpu::Device& device, std::shared_ptr<State> st);
 void run_ocean(gpu::Device& device, std::shared_ptr<State> st);
+void run_instances(gpu::Device& device, std::shared_ptr<State> st);
 
 // 입자 검사 (자연현상 2단계): 같은 시뮬레이션 블록으로 GPU(particles.wgsl cs_main)와 CPU(gfx::particle_step)를 돌려 견준다
 constexpr uint32_t kParticles = 256;
@@ -352,6 +353,62 @@ void run_ocean(gpu::Device& device, std::shared_ptr<State> st) {
     std::string why;
     if (!(rms > 0.2)) why = "FFT 바다: 파도가 없음";
     if (!(worst < 0.01)) why = "FFT 바다: GPU와 CPU 수면이 " + std::to_string(worst) + " m 다르다";
+    if (!why.empty()) st->done(why, st->image);
+    else run_instances(*dev, st);
+  });
+}
+
+// 인스턴스 그리기 검사: 네모 하나를 자리 버퍼의 가운데 셋(instance_offset부터 instances개)에만 그린다.
+// 앞(0번)과 뒤(4번) 자리는 왼쪽 위라서, 하나라도 그려지면 거기가 검정이 아니다.
+void run_instances(gpu::Device& device, std::shared_ptr<State> st) {
+  constexpr uint32_t kSize = 64;
+  const float corners[] = {0, 0, 1, 0, 1, 1, 0, 1};
+  const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
+  const float places[5][8] = {{-1, 0, 1, 1, 1, 1, 0, 1},   // 왼쪽 위, 노랑 (건너뜀)
+                              {0, 0, 1, 1, 1, 0, 0, 1},    // 오른쪽 위, 빨강
+                              {-1, -1, 1, 1, 0, 1, 0, 1},  // 왼쪽 아래, 초록
+                              {0, -1, 1, 1, 0, 0, 1, 1},   // 오른쪽 아래, 파랑
+                              {-1, 0, 1, 1, 1, 1, 1, 1}};  // 왼쪽 위, 하양 (넘침)
+  const gpu::BufferHandle vb = device.create_buffer({sizeof corners, gpu::BufferUsage::Vertex}, gpu::as_bytes(std::span<const float>(corners)));
+  const gpu::BufferHandle ib = device.create_buffer({sizeof indices, gpu::BufferUsage::Index}, gpu::as_bytes(std::span<const uint32_t>(indices)));
+  const gpu::BufferHandle at = device.create_buffer({sizeof places, gpu::BufferUsage::Vertex},
+                                                    gpu::as_bytes(std::span<const float>(&places[0][0], 40)));
+  gpu::PipelineDesc pd;
+  pd.shader = &shaders::instance_check;
+  pd.vertex.stride = 8;
+  pd.vertex.attribute_count = 1;
+  pd.vertex.attributes[0] = {0, gpu::VertexFormat::Float32x2, 0};
+  pd.instance.stride = 32;
+  pd.instance.attribute_count = 2;
+  pd.instance.attributes[0] = {1, gpu::VertexFormat::Float32x4, 0};
+  pd.instance.attributes[1] = {2, gpu::VertexFormat::Float32x4, 16};
+  const gpu::PipelineHandle pipe = device.create_pipeline(pd);
+  const gpu::TextureHandle target = device.create_texture({kSize, kSize, gpu::Format::RGBA8Unorm});
+  if (!vb.id || !ib.id || !at.id || !pipe.id || !target.id) {
+    st->done("인스턴스 그리기를 준비하지 못함: " + device.last_error(), st->image);
+    return;
+  }
+  gpu::Draw d;
+  d.pipeline = pipe;
+  d.vertices = vb;
+  d.indices = ib;
+  d.count = 6;
+  d.instance_data = at;
+  d.instance_offset = 32;
+  d.instances = 3;
+  gpu::PassDesc pass;
+  pass.color = target;
+  pass.label = "compute check instances";
+  device.render(pass, std::span(&d, 1));
+  device.read_texture(target, [st](bool ok, std::span<const uint8_t> rgba) {
+    std::string why;
+    if (!ok || rgba.size() < size_t(kSize) * kSize * 4) why = "인스턴스 그림을 읽지 못함";
+    const uint8_t want[4][3] = {{0, 0, 0}, {255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
+    for (uint32_t q = 0; q < 4 && why.empty(); ++q) {
+      const uint8_t* px = &rgba[((q / 2 ? 48u : 16u) * kSize + (q % 2 ? 48u : 16u)) * 4];
+      for (int c = 0; c < 3; ++c)
+        if (px[c] != want[q][c]) why = "인스턴스 그리기: " + std::to_string(q) + "번 칸의 색이 다르다";
+    }
     st->done(why, st->image);
   });
 }

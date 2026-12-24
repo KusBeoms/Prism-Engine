@@ -73,6 +73,7 @@ struct Pipeline {
   WGPUBindGroupLayout uniform_layout = nullptr;  // 유니폼을 쓰면 있음
   uint32_t uniform_size = 0;
   bool has_vertices = false;
+  bool has_instances = false;  // slot 1 (인스턴스마다)
   uint32_t textures = 0;  // 쓰는 텍스처 수 (0~6)
   uint32_t frame_size = 0;  // binding 8 프레임 유니폼 (0이면 없음)
   bool storage = false;     // binding 9~11 저장 버퍼
@@ -549,22 +550,26 @@ public:
     rpd.vertex.module = module;
     rpd.vertex.entryPoint = sv(desc.vertex_entry);
     rpd.fragment = &fragment;
-    WGPUVertexAttribute attrs[4];
-    WGPUVertexBufferLayout vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    WGPUVertexAttribute attrs[2][4];
+    WGPUVertexBufferLayout vbl[2] = {WGPU_VERTEX_BUFFER_LAYOUT_INIT, WGPU_VERTEX_BUFFER_LAYOUT_INIT};
     if (desc.vertex.stride > 0) {
-      size_t n = desc.vertex.attribute_count < 4 ? desc.vertex.attribute_count : 4;
-      for (size_t i = 0; i < n; ++i) {
-        attrs[i] = WGPU_VERTEX_ATTRIBUTE_INIT;
-        attrs[i].format = to_wgpu(desc.vertex.attributes[i].format);
-        attrs[i].offset = desc.vertex.attributes[i].offset;
-        attrs[i].shaderLocation = desc.vertex.attributes[i].location;
+      const size_t slots = desc.instance.stride > 0 ? 2 : 1;
+      for (size_t slot = 0; slot < slots; ++slot) {
+        const VertexLayout& l = slot ? desc.instance : desc.vertex;
+        const size_t n = l.attribute_count < 4 ? l.attribute_count : 4;
+        for (size_t i = 0; i < n; ++i) {
+          attrs[slot][i] = WGPU_VERTEX_ATTRIBUTE_INIT;
+          attrs[slot][i].format = to_wgpu(l.attributes[i].format);
+          attrs[slot][i].offset = l.attributes[i].offset;
+          attrs[slot][i].shaderLocation = l.attributes[i].location;
+        }
+        vbl[slot].stepMode = slot ? WGPUVertexStepMode_Instance : WGPUVertexStepMode_Vertex;
+        vbl[slot].arrayStride = l.stride;
+        vbl[slot].attributeCount = n;
+        vbl[slot].attributes = attrs[slot];
       }
-      vbl.stepMode = WGPUVertexStepMode_Vertex;
-      vbl.arrayStride = desc.vertex.stride;
-      vbl.attributeCount = n;
-      vbl.attributes = attrs;
-      rpd.vertex.bufferCount = 1;
-      rpd.vertex.buffers = &vbl;
+      rpd.vertex.bufferCount = slots;
+      rpd.vertex.buffers = vbl;
     }
     rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
     rpd.primitive.frontFace = WGPUFrontFace_CCW;
@@ -579,6 +584,7 @@ public:
     Pipeline p;
     p.uniform_size = desc.uniform_size;
     p.has_vertices = desc.vertex.stride > 0;
+    p.has_instances = p.has_vertices && desc.instance.stride > 0;
     p.textures = desc.texture_count();
     p.frame_size = desc.frame_uniform_size;
     p.repeat = desc.repeat;
@@ -709,6 +715,8 @@ public:
       if (!p) continue;
       Buffer* vb = p->has_vertices ? buffer(d.vertices) : nullptr;
       if (p->has_vertices && !vb) continue;
+      Buffer* inst = p->has_instances ? buffer(d.instance_data) : nullptr;
+      if (p->has_instances && !inst) continue;
       if (d.clip) {
         int64_t x0 = std::max<int64_t>(d.clip_rect.x, 0), y0 = std::max<int64_t>(d.clip_rect.y, 0);
         int64_t x1 = std::min<int64_t>(int64_t(d.clip_rect.x) + d.clip_rect.width, t->desc.width);
@@ -723,6 +731,7 @@ public:
       wgpuRenderPassEncoderSetPipeline(pe, p->pipeline);
       if (groups[i]) wgpuRenderPassEncoderSetBindGroup(pe, 0, groups[i], 1, &d.uniform_offset);
       if (vb) wgpuRenderPassEncoderSetVertexBuffer(pe, 0, vb->buffer, 0, WGPU_WHOLE_SIZE);
+      if (inst) wgpuRenderPassEncoderSetVertexBuffer(pe, 1, inst->buffer, d.instance_offset, WGPU_WHOLE_SIZE);
       Buffer* args = d.indirect.id ? buffer(d.indirect) : nullptr;
       if (d.indirect.id && (!args || !(args->desc.usage & BufferUsage::Indirect) || d.indirect_offset % 4)) continue;
       if (Buffer* ib = d.indices.id ? buffer(d.indices) : nullptr) {

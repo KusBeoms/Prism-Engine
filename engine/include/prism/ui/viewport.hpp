@@ -64,6 +64,7 @@ public:
   bool city_visible() const { return isolated_.empty(); }
   // 선택만 보기와 숨김(눈, 레이어)을 따진다
   bool node_visible(NodeId id) const;
+  bool node_hidden(NodeId id) const { return (flags_of(id) & 1) != 0; }  // 숨긴 것 (셀·고립은 보지 않는다)
   // 그룹 안으로 들어가 고르기 (더블클릭). 0이면 맨 위에서 고른다.
   NodeId entered_group() const { return entered_; }
   void enter_group(NodeId id) { entered_ = id; }

@@ -2,7 +2,7 @@
 // MoltenVK를 거치지 않아 Metal의 기능을 바로 쓴다.
 // 셰이더: 빌드가 naga로 WGSL을 MSL로 바꿔 넣는다. naga는 바인딩 번호 자리에 [[user(fake0)]]을 적어 두므로,
 // 파이프라인을 만들 때 WGSL 원문의 @binding 번호를 이름으로 찾아 채운다 (bind_msl).
-// 자리: 버퍼 = binding 번호, 텍스처 = binding 번호, 샘플러 = 0, 정점 버퍼 = kVertexSlot.
+// 자리: 버퍼 = binding 번호, 텍스처 = binding 번호, 샘플러 = 0, 정점 버퍼 = kVertexSlot, 인스턴스 버퍼 = kInstanceSlot.
 // 버퍼는 CPU와 함께 보는 메모리(Apple Silicon은 통합 메모리)이고, 패스 순서와 장벽은 Metal의 위험 추적에 맡긴다.
 // 제출은 Vulkan처럼 묶음으로 한다: 읽기, 창에 보이기, 시간 읽기 때 끝날 때까지 기다린다.
 #import <Foundation/Foundation.h>
@@ -24,7 +24,7 @@ namespace prism::gpu {
 namespace {
 
 constexpr uint32_t kAccelSlot = 18;  // WGSL의 @binding(18) rt_accel
-constexpr uint32_t kVertexSlot = 29, kSizesSlot = 30;
+constexpr uint32_t kInstanceSlot = 28, kVertexSlot = 29, kSizesSlot = 30;
 constexpr uint32_t kMaxTimed = 256;  // 묶음 하나에 담는 패스 수
 
 MTLPixelFormat to_mtl(Format f) {
@@ -351,6 +351,16 @@ public:
           v.attributes[a.location].bufferIndex = kVertexSlot;
         }
         v.layouts[kVertexSlot].stride = desc.vertex.stride;
+        if (desc.instance.stride > 0) {
+          for (uint32_t i = 0; i < desc.instance.attribute_count && i < 4; ++i) {
+            const VertexAttribute& a = desc.instance.attributes[i];
+            v.attributes[a.location].format = to_mtl(a.format);
+            v.attributes[a.location].offset = a.offset;
+            v.attributes[a.location].bufferIndex = kInstanceSlot;
+          }
+          v.layouts[kInstanceSlot].stride = desc.instance.stride;
+          v.layouts[kInstanceSlot].stepFunction = MTLVertexStepFunctionPerInstance;
+        }
         d.vertexDescriptor = v;
       }
       MTLRenderPipelineColorAttachmentDescriptor* c = d.colorAttachments[0];
@@ -608,6 +618,8 @@ public:
         if (!p) continue;
         Buffer* vb = p->desc.vertex.stride ? buffer(d.vertices) : nullptr;
         if (p->desc.vertex.stride && !vb) continue;
+        Buffer* inst = vb && p->desc.instance.stride ? buffer(d.instance_data) : nullptr;
+        if (vb && p->desc.instance.stride && !inst) continue;
         Buffer* args = d.indirect.id ? buffer(d.indirect) : nullptr;
         if (d.indirect.id && (!args || !(args->desc.usage & BufferUsage::Indirect) || d.indirect_offset % 4)) continue;
         Buffer* ib = d.indices.id ? buffer(d.indices) : nullptr;
@@ -635,6 +647,10 @@ public:
         if (vb) {
           [e setVertexBuffer:vb->buf offset:0 atIndex:kVertexSlot];
           vb->batch = batch_id_;
+        }
+        if (inst) {
+          [e setVertexBuffer:inst->buf offset:d.instance_offset atIndex:kInstanceSlot];
+          inst->batch = batch_id_;
         }
         if (args) args->batch = batch_id_;
         if (ib) {

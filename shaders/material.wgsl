@@ -118,6 +118,24 @@ fn vs_main(in: VsIn) -> VsOut {
   return out;
 }
 
+// 같은 메시를 한 번에 여러 곳에 (자동 묶기): 인스턴스마다 묶음 원점 기준 3×4 행렬(행 우선, location 5~7). u.model은 묶음의 자리다.
+// 바람에 흔들리는 노드는 묶지 않으므로 흔들림은 없다.
+@vertex
+fn vs_instanced(in: VsIn, @location(5) r0: vec4<f32>, @location(6) r1: vec4<f32>, @location(7) r2: vec4<f32>) -> VsOut {
+  var out: VsOut;
+  let p = vec4<f32>(in.position, 1.0);
+  let n = vec4<f32>(in.normal, 0.0);
+  let world = u.model * vec4<f32>(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
+  out.position = u.view_proj * world;
+  out.rel = world.xyz;
+  out.normal = (u.model * vec4<f32>(dot(r0, n), dot(r1, n), dot(r2, n), 0.0)).xyz;
+  out.color = mix(in.color, vec3<f32>(1.0), u.params.y) * u.tint.rgb;
+  let corner = in.index % 3u;
+  out.bary = vec3<f32>(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
+  out.uv = in.uv * u.uv.xy + u.uv.zw;
+  return out;
+}
+
 fn d_ggx(NoH: f32, a: f32) -> f32 {
   let a2 = a * a;
   let d = NoH * NoH * (a2 - 1.0) + 1.0;

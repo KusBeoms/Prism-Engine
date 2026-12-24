@@ -134,6 +134,15 @@ struct SceneLighting {
   }
 };
 
+// 인스턴스마다 3×4 행렬(행 우선)을 location 5~7에: material.wgsl·shadow.wgsl의 vs_instanced
+inline gpu::InstanceLayout instance_layout() {
+  gpu::InstanceLayout l;
+  l.stride = 48;
+  l.attribute_count = 3;
+  for (uint32_t i = 0; i < 3; ++i) l.attributes[i] = {5 + i, gpu::VertexFormat::Float32x4, i * 16};
+  return l;
+}
+
 // 그림자를 드리우는 것 하나 (C3a 183): 정점 버퍼의 위치(location 0, 앞 12바이트)만 쓴다.
 struct ShadowCaster {
   gpu::BufferHandle vertices;
@@ -150,6 +159,9 @@ struct ShadowCaster {
   float uv_scale[2]{1, 1};
   // 색유리면 빛에 곱할 색 (w 1이면 유리. cutout은 그 바탕색 그림이나 흰 그림)
   Vec4 glass{0, 0, 0, 0};
+  // 같은 메시를 여러 곳에 (자동 묶기): 인스턴스마다 3×4 행렬 (48바이트, stride 44만). 없으면 한 번
+  gpu::BufferHandle instance_data;
+  uint32_t instances = 1;
 };
 
 // 도시 그리기 방식: 에디터 보기(빛·빛 없이·선·법선)와 도시를 숨길지

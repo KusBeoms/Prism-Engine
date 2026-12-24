@@ -85,6 +85,7 @@ struct Pipeline {
   VkPipeline pipeline = VK_NULL_HANDLE;
   uint32_t uniform_size = 0;
   bool has_vertices = false;
+  bool has_instances = false;  // slot 1 (인스턴스마다)
   uint32_t textures = 0;  // 쓰는 텍스처 수 (0~6)
   uint32_t frame_size = 0;  // binding 8 프레임 유니폼 (0이면 없음)
   bool storage = false;     // binding 9~11 저장 버퍼
@@ -572,6 +573,7 @@ public:
     p.frame_size = desc.frame_uniform_size;
     p.storage = desc.storage;
     p.has_vertices = desc.vertex.stride > 0;
+    p.has_instances = p.has_vertices && desc.instance.stride > 0;
     p.textures = ntex;
     p.repeat = desc.repeat;
     p.pipeline = build_graphics(desc, {desc.shader->spirv, desc.shader->spirv_words},
@@ -607,16 +609,19 @@ public:
     stages[1].pName = desc.fragment_entry;
 
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    VkVertexInputBindingDescription vbinding{0, desc.vertex.stride, VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription vattrs[4]{};
+    const VkVertexInputBindingDescription vbindings[2] = {{0, desc.vertex.stride, VK_VERTEX_INPUT_RATE_VERTEX},
+                                                          {1, desc.instance.stride, VK_VERTEX_INPUT_RATE_INSTANCE}};
+    VkVertexInputAttributeDescription vattrs[8]{};
     if (desc.vertex.stride > 0) {
-      for (uint32_t i = 0; i < desc.vertex.attribute_count && i < 4; ++i) {
-        const VertexAttribute& a = desc.vertex.attributes[i];
-        vattrs[i] = {a.location, 0, to_vk(a.format), a.offset};
+      uint32_t n = 0;
+      for (uint32_t slot = 0; slot < (desc.instance.stride ? 2u : 1u); ++slot) {
+        const VertexLayout& l = slot ? desc.instance : desc.vertex;
+        for (uint32_t i = 0; i < l.attribute_count && i < 4; ++i)
+          vattrs[n++] = {l.attributes[i].location, slot, to_vk(l.attributes[i].format), l.attributes[i].offset};
       }
-      vin.vertexBindingDescriptionCount = 1;
-      vin.pVertexBindingDescriptions = &vbinding;
-      vin.vertexAttributeDescriptionCount = desc.vertex.attribute_count < 4 ? desc.vertex.attribute_count : 4;
+      vin.vertexBindingDescriptionCount = desc.instance.stride ? 2 : 1;
+      vin.pVertexBindingDescriptions = vbindings;
+      vin.vertexAttributeDescriptionCount = n;
       vin.pVertexAttributeDescriptions = vattrs;
     }
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -903,6 +908,8 @@ public:
       if (!p) continue;
       Buffer* vb = p->has_vertices ? buffer(d.vertices) : nullptr;
       if (p->has_vertices && !vb) continue;
+      Buffer* inst = p->has_instances ? buffer(d.instance_data) : nullptr;
+      if (p->has_instances && !inst) continue;
       if (d.clip) {
         VkRect2D r;
         if (!clip_to(d.clip_rect, t->desc.width, t->desc.height, r)) continue;  // 보이는 곳이 없다
@@ -922,6 +929,10 @@ public:
       if (vb) {
         VkDeviceSize zero = 0;
         vkCmdBindVertexBuffers(cmd_, 0, 1, &vb->buffer, &zero);
+        if (inst) {
+          const VkDeviceSize at = d.instance_offset;
+          vkCmdBindVertexBuffers(cmd_, 1, 1, &inst->buffer, &at);
+        }
       }
       Buffer* args = d.indirect.id ? buffer(d.indirect) : nullptr;
       if (d.indirect.id && (!args || !(args->desc.usage & BufferUsage::Indirect) || d.indirect_offset % 4)) continue;

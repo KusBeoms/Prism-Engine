@@ -5794,6 +5794,10 @@ export interface PrismCommands {
   "render.info": {
     args: Record<string, never>;
     result: {
+      /** 묶음 그리기 수 */
+      batch_draws?: number;
+      /** 묶어 그리는 노드 수 */
+      batched_nodes?: number;
       /** 블룸 단계 */
       bloom_levels?: number;
       /** 품질까지 합친 실제 값 */
@@ -5810,6 +5814,8 @@ export interface PrismCommands {
         atmo_rayleigh?: number;
         /** 오로라 — 0~1 */
         aurora?: number;
+        /** 자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기) */
+        auto_batch?: boolean;
         /** 자동 노출 */
         auto_exposure?: boolean;
         /** 자동 노출이 맞출 중간 회색 — 0.01~1 */
@@ -6196,6 +6202,8 @@ export interface PrismCommands {
         atmo_rayleigh?: number;
         /** 오로라 — 0~1 */
         aurora?: number;
+        /** 자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기) */
+        auto_batch?: boolean;
         /** 자동 노출 */
         auto_exposure?: boolean;
         /** 자동 노출이 맞출 중간 회색 — 0.01~1 */
@@ -6579,6 +6587,8 @@ export interface PrismCommands {
       atmo_rayleigh?: number;
       /** 오로라 — 0~1 */
       aurora?: number;
+      /** 자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기) */
+      auto_batch?: boolean;
       /** 자동 노출 */
       auto_exposure?: boolean;
       /** 자동 노출이 맞출 중간 회색 — 0.01~1 */

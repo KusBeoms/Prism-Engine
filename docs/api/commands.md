@@ -2778,6 +2778,8 @@ MCP 도구 `render_info` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
+| `batch_draws` | integer | 묶음 그리기 수 |
+| `batched_nodes` | integer | 묶어 그리는 노드 수 |
 | `bloom_levels` | integer | 블룸 단계 |
 | `effective` | object | 품질까지 합친 실제 값 |
 | `env_bake_ms` | number | 환경광 굽기(ms) |
@@ -2853,6 +2855,7 @@ MCP 도구 `render_settings`
 | `atmo_mie` | number |  | 물리 하늘: 뿌연 정도 (미 배율), 0~50 |
 | `atmo_rayleigh` | number |  | 물리 하늘: 파란 정도 (레일리 배율), 0~10 |
 | `aurora` | number |  | 오로라, 0~1 |
+| `auto_batch` | boolean |  | 자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기) |
 | `auto_exposure` | boolean |  | 자동 노출 |
 | `auto_key` | number |  | 자동 노출이 맞출 중간 회색, 0.01~1 |
 | `auto_max_ev` | number |  | 자동 노출 범위: 가장 밝게(EV), -16~16 |

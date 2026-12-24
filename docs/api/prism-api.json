@@ -12603,6 +12603,14 @@
         "x-readonly": true,
         "x-result": {
           "properties": {
+            "batch_draws": {
+              "title": "묶음 그리기 수",
+              "type": "integer"
+            },
+            "batched_nodes": {
+              "title": "묶어 그리는 노드 수",
+              "type": "integer"
+            },
             "bloom_levels": {
               "title": "블룸 단계",
               "type": "integer"
@@ -12644,6 +12652,10 @@
                   "minimum": 0,
                   "title": "오로라",
                   "type": "number"
+                },
+                "auto_batch": {
+                  "title": "자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기)",
+                  "type": "boolean"
                 },
                 "auto_exposure": {
                   "title": "자동 노출",
@@ -13652,6 +13664,10 @@
                   "minimum": 0,
                   "title": "오로라",
                   "type": "number"
+                },
+                "auto_batch": {
+                  "title": "자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기)",
+                  "type": "boolean"
                 },
                 "auto_exposure": {
                   "title": "자동 노출",
@@ -14668,6 +14684,10 @@
             "minimum": 0,
             "title": "오로라",
             "type": "number"
+          },
+          "auto_batch": {
+            "title": "자동 묶기 (조각이 많은 모델을 적은 명령으로 그리기, 멀면 모양 줄이기)",
+            "type": "boolean"
           },
           "auto_exposure": {
             "title": "자동 노출",

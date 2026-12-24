@@ -244,6 +244,17 @@ bool EditorView::node_drawn(editor::NodeId id) const {
   return std::find(sel.begin(), sel.end(), id) != sel.end();
 }
 
+void EditorView::batch_options(NodeDrawOptions& no) const {
+  // 몇 개만 보기(고립)에서는 묶지 않는다
+  no.batch = editor_->render_settings().auto_batch && viewport_->city_visible();
+  no.batch_ok = [this](editor::NodeId id) { return !viewport_->node_hidden(id); };
+  no.batch_visible = [this](editor::NodeId id) {
+    const editor::World& world = editor_->world();
+    return world.node_loaded(editor_->scene(), id) && !world.node_in_hlod(editor_->scene(), id);
+  };
+  no.pixel_height = view_pixels_;
+}
+
 scene::CityDrawOptions::Lod EditorView::city_lod() const {
   scene::CityDrawOptions::Lod lod;
   lod.colors = viewport_->lod_view();
@@ -622,6 +633,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   in.output = output;
   in.output_width = width;
   in.output_height = height;
+  view_pixels_ = std::max(1.0, double(view.height));
   in.view = view;
   in.dt = dt;
   // 후처리 구역 (221): 카메라 눈이 들어간 구역의 색 보정·블룸·노출·비네트를 섞는다
@@ -651,6 +663,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     no.mode = viewport_->render_mode();
     no.visible = [this](editor::NodeId id) { return node_drawn(id); };
     no.lod_colors = viewport_->lod_view();
+    batch_options(no);
     no.depth_first = gfx::effective(editor_->render_settings(), editor_->render_quality()).mode == gfx::RenderMode::RayTraced;
     no.target = target;
     no.light = light;
@@ -679,6 +692,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
       // 굽는 면(90도) 밖의 노드는 뺀다. 면마다 모든 노드를 그리면 유니폼이 커져 면마다 제출하고 기다린다
       probe_culler_.begin(c, aspect, false, 8, 8);
       no.cull = &probe_culler_;
+      batch_options(no);
       no.mode = 0;
       no.visible = [this](editor::NodeId id) { return node_drawn(id); };
       no.target = target;
@@ -706,6 +720,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
       NodeDrawOptions no;
       no.origin = viewport_->world_origin;
       no.mode = 0;
+      batch_options(no);
       no.visible = [this](editor::NodeId id) { return node_drawn(id); };
       no.target = target;
       no.light = light;
@@ -718,6 +733,7 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     NodeDrawOptions no;
     no.origin = viewport_->world_origin;
     no.visible = [this](editor::NodeId id) { return node_drawn(id); };
+    batch_options(no);
     nodes_.shadow_casters(*device_, editor_->scene(), c, no, out);
   };
   // 레이트레이싱 (C6): 그림자를 드리우는 메시 노드를 BVH에 넣는다
@@ -813,6 +829,8 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   st.lights_total = fi.lights_total;
   st.shadow_cascades = fi.shadow_cascades;
   st.shadow_draws = fi.shadow_draws;
+  st.batched_nodes = nodes_.batched_nodes();
+  st.batch_draws = nodes_.batch_draws();
   st.local_shadows = fi.local_shadows;
   st.local_shadow_draws = fi.local_shadow_draws;
   st.shadow_from_light = fi.shadow_from_light;

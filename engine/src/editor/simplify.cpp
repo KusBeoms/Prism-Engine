@@ -15,8 +15,9 @@ struct Clusters {
   std::vector<DVec3> center;     // 모인 점 자리 (평균)
 };
 
-template <class Pos>
-Clusters cluster(size_t n, Pos pos, double cell) {
+// 갈래(kind, 10비트)가 다른 정점은 같은 칸이어도 따로 모은다
+template <class Pos, class Kind>
+Clusters cluster(size_t n, Pos pos, double cell, Kind kind) {
   Clusters c;
   c.id.resize(n);
   std::unordered_map<uint64_t, uint32_t> map;
@@ -25,8 +26,8 @@ Clusters cluster(size_t n, Pos pos, double cell) {
   const double inv = 1.0 / std::max(cell, 1e-9);
   for (size_t i = 0; i < n; ++i) {
     const DVec3 p = pos(i);
-    const auto q = [&](double v) { return uint64_t(int64_t(std::floor(v * inv)) & 0x1FFFFF); };
-    const uint64_t key = q(p.x) | (q(p.y) << 21) | (q(p.z) << 42);
+    const auto q = [&](double v) { return uint64_t(int64_t(std::floor(v * inv)) & 0x3FFFF); };
+    const uint64_t key = q(p.x) | (q(p.y) << 18) | (q(p.z) << 36) | (uint64_t(kind(i)) << 54);
     auto [it, fresh] = map.emplace(key, uint32_t(c.center.size()));
     if (fresh) {
       c.center.push_back({0, 0, 0});
@@ -38,6 +39,11 @@ Clusters cluster(size_t n, Pos pos, double cell) {
   }
   for (size_t k = 0; k < c.center.size(); ++k) c.center[k] = c.center[k] * (1.0 / count[k]);
   return c;
+}
+
+template <class Pos>
+Clusters cluster(size_t n, Pos pos, double cell) {
+  return cluster(n, pos, cell, [](size_t) { return 0u; });
 }
 
 DVec3 face_normal(DVec3 a, DVec3 b, DVec3 c) {
@@ -211,6 +217,38 @@ const Primitive& lod_primitive(std::string_view shape, double ratio) {
   if (out.positions.empty()) out = src;  // 모두 사라지면 원래 것
   if (out.slots.size() <= 1 && src.slots.empty()) out.slots.clear();
   return cache.emplace(key, std::move(out)).first->second;
+}
+
+Primitive cluster_primitive(const Primitive& src, double cell) {
+  const size_t n = src.positions.size();
+  // 같은 쪽(여섯 방향)을 보는 정점끼리만 모은다: 판은 제 평면에 남아서, 벽에 붙은 얇은 조각이 벽 뒤로 들어가지 않는다
+  const auto facing = [&](size_t i) {
+    if (i >= src.normals.size()) return 0u;
+    const DVec3 m = src.normals[i];
+    const double x = std::abs(m.x), y = std::abs(m.y), z = std::abs(m.z);
+    if (y >= x && y >= z) return m.y < 0 ? 1u : 0u;
+    return x >= z ? (m.x < 0 ? 3u : 2u) : (m.z < 0 ? 5u : 4u);
+  };
+  const Clusters c = cluster(n, [&](size_t i) { return src.positions[i]; }, cell, facing);
+  Primitive out;
+  out.bounds = src.bounds;
+  std::vector<Primitive::Slot> slots = src.slots;
+  if (slots.empty()) slots.push_back({0, uint32_t(n), 0});
+  for (const auto& sl : slots) {
+    Primitive::Slot ns{uint32_t(out.positions.size()), 0, sl.material};
+    for (size_t i = sl.first; i + 2 < size_t(sl.first) + sl.count && i + 2 < n; i += 3) {
+      if (c.id[i] == c.id[i + 1] || c.id[i + 1] == c.id[i + 2] || c.id[i] == c.id[i + 2]) continue;
+      for (size_t k = i; k < i + 3; ++k) {
+        out.positions.push_back(c.center[c.id[k]]);
+        out.normals.push_back(k < src.normals.size() ? src.normals[k] : DVec3{0, 1, 0});
+        if (k < src.colors.size()) out.colors.push_back(src.colors[k]);
+        if (k < src.uvs.size()) out.uvs.push_back(src.uvs[k]);
+      }
+    }
+    ns.count = uint32_t(out.positions.size()) - ns.first;
+    if (ns.count) out.slots.push_back(ns);
+  }
+  return out;
 }
 
 int lod_level(const city::Json& lod, double distance, double* ratio) {
