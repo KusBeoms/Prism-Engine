@@ -6,7 +6,7 @@ import {ScriptService} from './service.js';
 
 export default defineFeature({
   id: 'script', api: EDITOR_API,
-  workspaces: [{id: 'game', title: '게임', order: 55, hide: ['project', 'history']}],
+  workspaces: [{id: 'game', title: '게임', order: 55, hide: ['project', 'history'], centerRatio: 0.42}],
   panels: [{id: 'script-bench', title: '스크립트', order: 105, places: [{workspace: 'game', side: 'center', order: 10}], create: scriptBench}],
   menus: [{menu: '만들기', label: '예제 게임: 하늘섬 별 모으기', order: 990, needs: 'engine', action(app) {
     try {

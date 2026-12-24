@@ -1,6 +1,6 @@
 # 빌드하고 실행하기
 
-처음 `cmake`를 돌릴 때 ImGui 소스(`v1.93.1-docking`)를 받으므로 인터넷이 필요하다(받아 둔 폴더는 `-DPRISM_IMGUI_DIR=`).
+처음 `cmake`를 돌릴 때 ImGui 소스(`v1.93.1-docking`)를 받으므로 인터넷이 필요하다(받아 둔 폴더는 `-DPRISM_IMGUI_DIR=`). 게임 스크립트를 돌리는 QuickJS-ng(MIT, `v0.18.0`)도 이때 받는다.
 
 ## macOS (Apple Silicon)
 

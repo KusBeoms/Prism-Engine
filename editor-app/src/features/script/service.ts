@@ -10,6 +10,9 @@ export function listScripts(engine: Engine): {files: ScriptFile[]; blocked: bool
   return r.ok ? r.result as {files: ScriptFile[]; blocked: boolean} : {files: [], blocked: false};
 }
 
+/** 바꾸지 못한 .ts와 까닭. 스크립트 창이 오류 목록에 보인다 */
+export const compileErrors = new Map<string, string>();
+
 export class ScriptService {
   /** 바꾸지 못한 글: 같은 글로 다시 알리지 않는다 */
   private bad = new Map<string, string>();
@@ -21,20 +24,22 @@ export class ScriptService {
   /** JS가 없는 .ts를 모두 바꿔 넣는다. 넣은 수 */
   compile(): number {
     let n = 0;
+    compileErrors.clear();
     for (const f of listScripts(this.engine).files) {
       if (f.compiled || f.path.endsWith('.d.ts')) continue;
       const g = this.engine.tryCall('script.file.get', {path: f.path});
       if (!g.ok) continue;
       const text = (g.result as {text: string}).text;
-      if (this.bad.get(f.path) === text) continue;
       try {
         const r = this.engine.tryCall('script.file.compiled', {path: `${f.path.slice(0, -3)}.js`, text: tsToJs(text, f.path)});
         if (!r.ok) throw new Error(`${f.path}: ${r.error}`);
         this.bad.delete(f.path);
         ++n;
       } catch (e) {
+        const why = (e as Error).message;
+        compileErrors.set(f.path, why);
+        if (this.bad.get(f.path) !== text) this.notify('error', why);
         this.bad.set(f.path, text);
-        this.notify('error', (e as Error).message);
       }
     }
     return n;

@@ -62,7 +62,7 @@ export function applyDefaultLayout(api: DockviewApi, width: number, height: numb
     const first = center[0];
     api.addPanel({id: first, component: first, title: titles.get(first)!, position: {referencePanel: 'scene', direction: 'left'}});
     add(center.slice(1), first);
-    api.getPanel(first)?.group.api.setSize({width: Math.round((width - s.right) * 0.74)});
+    api.getPanel(first)?.group.api.setSize({width: Math.round((width - s.right) * (ws?.centerRatio ?? 0.74))});
     api.getPanel(first)?.api.setActive();
   }
   api.getPanel('scene')?.api.setActive();

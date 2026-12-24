@@ -1,7 +1,7 @@
 // 스크립트 창: 왼쪽 파일 목록과 새로 만들기, 가운데 코드, 아래 상태와 오류(누르면 그 줄로).
 // 모든 고침은 script.* 명령으로 한다(되돌리기·MCP와 같은 기록).
 import {codeBox, h, subscribe, type PanelContext, type PanelView} from '@prism/editor';
-import {listScripts, type ScriptFile} from './service.js';
+import {compileErrors, listScripts, type ScriptFile} from './service.js';
 
 const TEMPLATES: [string, string, string][] = [
   ['third-person', '3인칭 캐릭터', 'player.ts'], ['first-person', '1인칭 캐릭터', 'player.ts'],
@@ -18,8 +18,8 @@ export function freeName(want: string, taken: Iterable<string>): string {
 
 /** "player.ts:12: 까닭" 앞의 파일과 줄 */
 export function errorPlace(message: string): {path: string; line: number} | null {
-  const m = /^([^\s:]+\.(?:ts|js)):(\d+): /.exec(message);
-  return m ? {path: m[1], line: Number(m[2])} : null;
+  const m = /^([^\s:]+\.(?:ts|js))(?::(\d+))?[: ]/.exec(message);
+  return m ? {path: m[1], line: Number(m[2] ?? 1)} : null;
 }
 
 /** 다른 창이 열어 달라고 한 파일. 창이 만들어지기 전에 와도 남는다 */
@@ -174,6 +174,7 @@ export function scriptBench(ctx: PanelContext): PanelView {
     const s = r.result as {running: boolean; scripts: number; frame_ms: number; memory: number; errors: {node: number; message: string}[]};
     if (s.running) say(`도는 중: 스크립트 ${s.scripts}개, ${s.frame_ms.toFixed(2)} ms, ${(s.memory / 1048576).toFixed(1)} MB`);
     else if (/^도는 중/.test(status.textContent ?? '')) say('');
+    s.errors = [...[...compileErrors.values()].map((message) => ({node: 0, message})), ...s.errors];
     const text = JSON.stringify(s.errors);
     if (text === errorText) return;
     errorText = text;

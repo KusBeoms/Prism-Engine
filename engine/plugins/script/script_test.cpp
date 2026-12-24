@@ -173,6 +173,27 @@ TEST_CASE("script: 캐릭터가 걷고 뛰고 벽에 막히고 물건을 모은�
   CHECK(f.ed.scene().get(coin) != nullptr);
 }
 
+TEST_CASE("script: 떨어졌다 돌아와도 바닥 위에 선다") {
+  Fixture f;
+  f.file("player.ts",
+         "export default class extends Script {\n  start() { this.body = this.node.character({height: 1.75, radius: 0.35}); this.home = this.body.feet.clone(); }\n"
+         "  update() {\n    this.body.walk({speed: 4});\n    if (this.body.feet.y < this.home.y - 12) { this.body.teleport(this.home); ui.set('falls', (ui.get('falls') ?? 0) + 1); }\n  }\n}\n");
+  f.make(R"({"shape":"box","name":"Island","components":{"transform":{"position":[0,119.5,0],"scale":[12,1,12]},"collider":{},"body":{"type":"static"}}})");
+  f.make(R"({"shape":"box","name":"Bridge","components":{"transform":{"position":[0,119.5,-13],"scale":[3,1,14]},"collider":{},"body":{"type":"static"}}})");
+  const NodeId p = f.make(R"({"shape":"cylinder","name":"Player","components":{"transform":{"position":[0,120.875,4],"scale":[0.7,1.75,0.7]},"script":{"file":"player.ts"}}})");
+  f.play();
+  f.frames(5);
+  f.run("input.send", R"({"events":[["key","KeyW",1],["key","KeyD",1]]})");
+  double top = 0;
+  for (int i = 0; i < 60 * 20; ++i) {
+    f.frames(1);
+    top = std::max(top, f.pos(p, 1));
+  }
+  CHECK_EQ(f.errors(), std::string());
+  CHECK(f.state("falls").as_num() >= 2);
+  CHECK(top < 120.9);
+}
+
 TEST_CASE("script: 접촉, 복사와 없애기, 기다리기, 광선") {
   Fixture f;
   f.file("ball.ts",
