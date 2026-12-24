@@ -13,6 +13,9 @@ const nodes = async (page: Page, name: string) =>
 const place = async (page: Page, id: number) => (await call(page, 'scene.node', {id}) as {components: {transform: {position: V3}}}).components.transform.position;
 const play = (page: Page) => page.locator('.pr-play button').first();
 
+/** 검사가 이 컴퓨터를 쓰는 사람의 마우스를 가두지 않게 한다 (갇히지 않으면 게임은 마우스 움직임을 받지 않는다) */
+const noLock = (page: Page) => page.evaluate(() => {HTMLCanvasElement.prototype.requestPointerLock = async () => {};});
+
 /** 누를 키만 바꿔 누른다 */
 function pad(page: Page) {
   const held = new Set<string>();
@@ -41,6 +44,7 @@ async function walkTo(page: Page, keys: (k: string[]) => Promise<void>, id: numb
 test('예제 게임을 키로 끝까지 한다', async () => {
   test.setTimeout(600_000);
   const {app, page} = await launch(newUserData());
+  await noLock(page);
   await clickMenu(app, page, '만들기', '예제 게임');
   await expect.poll(async () => (await nodes(page, 'Star')).length).toBe(6);
   await expect.poll(async () => (await call(page, 'script.list') as {files: {compiled: boolean}[]}).files.map((f) => f.compiled)).toEqual([true, true, true]);
@@ -56,7 +60,10 @@ test('예제 게임을 키로 끝까지 한다', async () => {
   expect(y0).toBeGreaterThan(119);
   const keys = pad(page);
   const stars: [number, number][] = [[-4, 2], [0, -4], [0, -13], [4, -25], [-4, -27], [0, -30]];
-  for (const [i, s] of stars.entries()) await walkTo(page, keys, player, s, async () => ((await state(page)).score ?? 0) > i);
+  for (const [i, s] of stars.entries()) {
+    if (i === 3) await walkTo(page, keys, player, [0, -21.5], async () => (await place(page, player))[2] < -21);  // 좁은 다리는 곧게
+    await walkTo(page, keys, player, s, async () => ((await state(page)).score ?? 0) > i);
+  }
   await expect(hud.locator('#score')).toHaveText('6');
   await shot(page, 'game-stars.png');
   await walkTo(page, keys, player, [0, -39], async () => (await state(page)).done === true);
@@ -116,8 +123,13 @@ test('스크립트 창, 인스펙터 공개 값, 오류, .prism의 막힘과 켜
   await play(page).click();
 
   // 오류: 목록에 줄 번호와 함께 보인다
-  await write('export default class extends Script {\n  start() {\n    const a: any = null;\n    a.b = 1;\n  }\n}\n');
-  await expect.poll(async () => (await call(page, 'script.file.get', {path: 'script.js'}) as any).text).toContain('a.b = 1');
+  // 틀린 글은 바로, 도는 중 오류는 줄 번호와 함께. 여기서는 AI처럼 명령으로 쓴다(편집기의 자동 들여쓰기를 피한다)
+  await call(page, 'script.file.set', {path: 'script.ts', text: 'const = ;'});
+  await expect(bench.locator('.pr-script-error')).toContainText('script.ts');
+  await call(page, 'edit.undo');
+  await expect(bench.locator('.pr-script-error')).toHaveCount(0);
+  await call(page, 'script.file.set', {path: 'script.ts', text: 'export default class extends Script {\n  start() {\n    const a: any = null;\n    a.b = 1;\n  }\n}\n'});
+  await expect.poll(async () => (await call(page, 'script.get') as any).files['script.js'] ?? '').toContain('a.b = 1');
   await play(page).click();
   await expect(bench.locator('.pr-script-error')).toContainText('script.ts:4');
   await play(page).click();
@@ -128,15 +140,22 @@ test('스크립트 창, 인스펙터 공개 값, 오류, .prism의 막힘과 켜
   await clickMenu(app, page, '파일', '다른 이름으로 저장');
   await expect.poll(async () => (await call(page, 'status.get') as any).dirty).toBe(false);
   await page.waitForTimeout(1000);  // 브라우저 판은 내려받기가 끝나야 한다
-  await clickMenu(app, page, '파일', '열기');
-  await expect.poll(async () => (await call(page, 'script.list') as any).blocked, {timeout: 60_000}).toBe(true);
-  await expect(bench.locator('.pr-ui-trust')).toBeVisible();
-  await play(page).click();
-  await page.locator('.pr-ask button', {hasText: '취소'}).click();
-  expect((await call(page, 'play.state') as any).active).toBe(false);
-  await play(page).click();
-  await page.locator('.pr-ask button', {hasText: '켜고 시작'}).click();
-  await expect.poll(async () => (await state(page)).speed).toBe(5);
-  await expect(bench.locator('.pr-ui-trust')).toBeHidden();
   await app.close();
+
+  // 받은 사람: 새로 켠 에디터에서 연다
+  const got = await launch(newUserData());
+  await stubDialogs(got.app, file, null);
+  await got.page.locator('.pr-workspaces button', {hasText: '게임'}).click();
+  const trust = got.page.locator('.pr-script-bench');
+  await clickMenu(got.app, got.page, '파일', '열기');
+  await expect.poll(async () => (await call(got.page, 'script.list') as any).blocked, {timeout: 60_000}).toBe(true);
+  await expect(trust.locator('.pr-ui-trust')).toBeVisible();
+  await play(got.page).click();
+  await got.page.locator('.pr-ask button', {hasText: '취소'}).click();
+  expect((await call(got.page, 'play.state') as any).active).toBe(false);
+  await play(got.page).click();
+  await got.page.locator('.pr-ask button', {hasText: '켜고 시작'}).click();
+  await expect.poll(async () => (await state(got.page)).speed).toBe(5);
+  await expect(trust.locator('.pr-ui-trust')).toBeHidden();
+  await got.app.close();
 });

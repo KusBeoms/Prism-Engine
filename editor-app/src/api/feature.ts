@@ -65,6 +65,8 @@ export interface WorkspaceSpec {
   order?: number;
   /** 이 공간에서 닫아 둘 기본 창(자리를 넓힌다. 창 메뉴로 다시 연다) */
   hide?: string[];
+  /** 가운데 창이 3D 뷰와 나눠 갖는 비율(기본 0.74) */
+  centerRatio?: number;
 }
 
 /** 메뉴 한 칸. command, panel, action 가운데 하나를 적는다 */
