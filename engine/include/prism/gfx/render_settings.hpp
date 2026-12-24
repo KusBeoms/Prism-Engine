@@ -75,6 +75,8 @@ struct RenderSettings {
   double shadow_strength = 1;    // 0..1
   // 점·스포트·면광 그림자: 그림자를 드리우는 광원(light.cast_shadow) 가운데 화면에 닿는, 가깝고 센 것부터 이만큼.
   // 래스터는 그림자 지도, 레이트레이싱은 그림자 광선. 경로 추적은 모든 광원을 늘 가린다
+  // 자동 묶기: 가만히 있는 메시 노드가 많으면 같은 모양은 인스턴스로, 나머지는 재질별로 모아 그린다 (씬은 그대로)
+  bool auto_batch = true;
   int local_shadows = 8;         // 0..8 (0 끔). 품질 단계의 최대를 넘지 않는다
   // 하늘 (C4a 218): 0 간단(해석적 색 섞기), 1 물리(대기 산란 LUT, 해 원반), 2 HDR 그림(등장방형 HDR·EXR 파일)
   int sky_mode = 0;

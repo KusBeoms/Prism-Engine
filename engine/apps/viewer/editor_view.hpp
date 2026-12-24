@@ -62,6 +62,8 @@ public:
 
 private:
   bool node_drawn(editor::NodeId id) const;   // 보이고, 합친 메시가 대신 그리지 않는 노드
+  void batch_options(NodeDrawOptions& no) const;  // 자동 묶기 칸을 채운다
+  double view_pixels_ = 720;                      // 3D 뷰의 세로 화소 수
   scene::CityDrawOptions::Lod city_lod() const;
   bool screenshot(int width, int height, int samples, const std::string& path, std::string* error);
   void apply_shaders();

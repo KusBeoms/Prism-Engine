@@ -32,6 +32,17 @@ fn vs_main(@location(0) position: vec3<f32>) -> VsOut {
   return out;
 }
 
+// 자동 묶기의 인스턴스 (material.wgsl의 vs_instanced와 같은 배치)
+@vertex
+fn vs_instanced(@location(0) position: vec3<f32>, @location(5) r0: vec4<f32>, @location(6) r1: vec4<f32>,
+                @location(7) r2: vec4<f32>) -> VsOut {
+  var out: VsOut;
+  let p = vec4<f32>(position, 1.0);
+  out.position = u.clip * vec4<f32>(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
+  out.dist = out.position.w;
+  return out;
+}
+
 fn pack_depth(z: f32, dist: f32) -> vec4<f32> {
   let depth = select(z, 1.0 - dist * u.params.x, u.params.x > 0.0);
   let k = clamp(depth, 0.0, 1.0) * 1024.0;

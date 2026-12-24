@@ -1,6 +1,7 @@
 #include "prism/editor/scene.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <set>
 
@@ -19,6 +20,24 @@ Node* Scene::get_mut(NodeId id) {
 std::vector<NodeId>& Scene::siblings(NodeId parent) {
   if (Node* p = get_mut(parent)) return p->children;
   return roots_;
+}
+
+Scene::Scene(std::string name) : name_(std::move(name)) {
+  static std::atomic<uint64_t> serial{0};
+  change_base_ = change_count_ = ++serial << 40;
+}
+
+void Scene::forget_changes() {
+  change_base_ = ++change_count_;
+  changed_.clear();
+}
+
+bool Scene::changes_since(uint64_t since, std::vector<NodeId>* out) const {
+  out->clear();
+  if (since < change_base_ || since > change_count()) return false;
+  auto it = std::upper_bound(changed_.begin(), changed_.end(), since, [](uint64_t v, const Change& c) { return v < c.at; });
+  for (; it != changed_.end(); ++it) out->push_back(it->id);
+  return true;
 }
 
 std::vector<NodeId> Scene::subtree(NodeId id) const {
@@ -180,11 +199,13 @@ void Scene::raw_put(const Json& j) {
     for (auto& c : ch.arr()) n.children.push_back(NodeId(c.as_num()));
   n.components = j["components"].is_obj() ? j["components"] : Json::object();
   next_id_ = std::max(next_id_, n.id + 1);
+  note_change(n.id);
   nodes_[n.id] = std::move(n);
 }
 
 void Scene::raw_erase(NodeId id) {
   ++revision_;
+  note_change(id);
   nodes_.erase(id);
 }
 

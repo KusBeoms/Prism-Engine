@@ -40,7 +40,7 @@ struct NodeUniforms {
 static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
 
 gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target,
-                                  const char* over = nullptr) {
+                                  const char* over = nullptr, bool instanced = false) {
   const bool pbr = target == scene::DrawTarget::HdrPbr;
   gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader ? shader : pbr ? &shaders::material : nullptr, target);
   if (over) {
@@ -75,6 +75,10 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
     pd.storage = true;  // 9~11 레이트레이싱 BVH (C6)
     pd.repeat = true;
     pd.uniform_size = sizeof(NodeUniforms);
+    if (instanced) {
+      pd.vertex_entry = "vs_instanced";
+      pd.instance = scene::instance_layout();
+    }
   }
   return device.create_pipeline(pd);
 }
@@ -108,7 +112,11 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
   tint_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_tint");
   depth_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_depth");
   visible_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_main");
-  if (!decal_ldr_.id || !decal_classic_.id || !decal_pbr_.id || !glass_pbr_.id || !tint_pbr_.id || !depth_pbr_.id || !visible_pbr_.id) {
+  inst_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, nullptr, true);
+  inst_depth_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_depth", true);
+  inst_visible_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_main", true);
+  if (!decal_ldr_.id || !decal_classic_.id || !decal_pbr_.id || !glass_pbr_.id || !tint_pbr_.id || !depth_pbr_.id || !visible_pbr_.id ||
+      !inst_pbr_.id || !inst_depth_pbr_.id || !inst_visible_pbr_.id) {
     if (error) *error = "데칼·유리 파이프라인: " + device.last_error();
     return false;
   }
@@ -124,6 +132,10 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
       if (error) *error = device.last_error();
       return false;
     }
+    // 고친 셰이더에 vs_instanced가 없으면 묶기를 쓰지 않는다
+    inst_pbr_ = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, nullptr, true);
+    inst_depth_pbr_ = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_depth", true);
+    inst_visible_pbr_ = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_main", true);
     hdr_pbr_ = p;
     // 깊이 먼저는 둘을 같이 바꾼다. 고친 셰이더에 fs_depth가 없으면 깊이 먼저를 쓰지 않는다
     depth_pbr_ = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_depth");
@@ -162,12 +174,14 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   }
   skins_.clear();
   clear_decals(device);
+  clear_batches(device);
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
   capacity_ = 0;
   textures_.clear(device);
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
   decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = tint_pbr_ = refract_pbr_ = depth_pbr_ = visible_pbr_ = {};
+  inst_pbr_ = inst_depth_pbr_ = inst_visible_pbr_ = {};
 }
 
 void NodeRenderer::clear_decals(gpu::Device& device) {
@@ -298,6 +312,16 @@ uint64_t NodeRenderer::mesh_bytes() const {
     b += uint64_t(s.count) * sizeof(NodeVertex);
     if (s.indices.id) b += uint64_t(s.count) * 4;
   }
+  auto add = [&](const Shape& s) {
+    if (s.vertices.id) b += uint64_t(s.count) * (sizeof(NodeVertex) + (s.indices.id ? 4 : 0));
+  };
+  for (const Batch& q : batches_) {
+    add(q.merged);
+    for (const Shape& s : q.mesh.lod) add(s);
+    if (q.instances.id) b += uint64_t(q.pieces.size()) * 48;
+  }
+  for (const BatchGroup& g : groups_)
+    for (const Shape& s : g.mesh.lod) add(s);
   for (const auto& [id, d] : decals_) b += uint64_t(d.count) * sizeof(NodeVertex);
   return b;
 }
@@ -311,7 +335,31 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     sc.uv_scale[0] = m->uv_scale[0];
     sc.uv_scale[1] = m->uv_scale[1];
   };
-  for (auto& [id, node] : scene.nodes()) {
+  const bool batched = update_batches(device, scene, options);
+  if (batched)
+    for (Batch& b : batches_) {
+      if (!b.nodes || (options.batch_visible && !options.batch_visible(b.probe))) continue;
+      const std::vector<Look>& looks = b.group >= 0 ? groups_[size_t(b.group)].looks : std::vector<Look>{b.look};
+      if (!looks.empty() && !looks[0].cast) continue;
+      int level = 0;
+      const Shape* s = batch_shape(device, b, camera, options, 2.0, &level);
+      if (!s) continue;
+      scene::ShadowCaster sc;
+      sc.vertices = s->vertices;
+      sc.count = s->count;
+      sc.stride = sizeof(NodeVertex);
+      sc.model = camera.model_relative(options.origin + b.origin, Mat4::identity());
+      sc.center = to_float(options.origin + b.origin + b.center - camera.eye);
+      sc.radius = float(b.radius);
+      if (b.group >= 0) {
+        sc.instance_data = b.instances;
+        sc.instances = uint32_t(b.pieces.size());
+      }
+      out.push_back(sc);
+    }
+  for (const Node* np : draw_list(scene, batched)) {
+    const Node& node = *np;
+    const editor::NodeId id = node.id;
     const Json& mesh = node.components["mesh"];
     if (!mesh.is_obj() || (mesh["cast_shadow"].is_bool() && !mesh["cast_shadow"].as_bool())) continue;
     if (options.visible && !options.visible(id)) continue;
@@ -604,6 +652,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     bool glass = false;
     bool refract = false;  // 뒤 장면 복사본을 꺾거나 흐려 읽는 유리
     float dist = 0;  // 유리를 먼 것부터 그리는 차례
+    gpu::BufferHandle instance_data{};  // 있으면 인스턴스 묶음
+    uint32_t instances = 1;
   };
   std::vector<Item> items;
   size_t wants_refract = 0;
@@ -612,7 +662,67 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   culled_ = {};
   const Mat4 view_proj = camera.view_proj(aspect);
   editor::MaterialStore& mats = editor::material_store();
-  for (auto& [id, node] : scene.nodes()) {
+  // 자동 묶기: PBR 빛 보기에서만 (선·법선·LOD 색·컬링 보기는 노드마다 그린다)
+  batch_draws_ = 0;
+  const bool batched = pbr && options.mode == 0 && !options.lod_colors && !options.cull_show && inst_pbr_.id &&
+                       inst_depth_pbr_.id && inst_visible_pbr_.id && update_batches(device, scene, options);
+  if (batched) {
+    batch_budget_ = 4;  // 프레임마다 새로 줄이는 모양 수
+    for (Batch& b : batches_) {
+      if (!b.nodes || (options.batch_visible && !options.batch_visible(b.probe))) continue;
+      const DVec3 at = options.origin + b.origin;
+      if (options.cull) {
+        culled_.tested += b.nodes;
+        const gfx::Culler::Result r = options.cull->test(at + b.center, b.radius);
+        if (r != gfx::Culler::Result::Visible) {
+          if (r == gfx::Culler::Result::Frustum) culled_.frustum += b.nodes;
+          else culled_.occluded += b.nodes;
+          continue;
+        }
+      }
+      int level = 0;
+      const Shape* s = batch_shape(device, b, camera, options, 1.0, &level);
+      if (!s) continue;
+      lod_draws_[size_t(level)] += b.nodes;
+      const BatchGroup* g = b.group >= 0 ? &groups_[size_t(b.group)] : nullptr;
+      auto put = [&](const Look& look, uint32_t first, uint32_t count) {
+        Item it{s, {}, first, count, {}, {}};
+        scene::MeshUniforms& u = it.u.mesh;
+        u.view_proj = view_proj;
+        u.model = camera.model_relative(at, Mat4::identity());
+        u.sun_dir = options.light.sun_dir;
+        u.sun_color = options.light.sun_color;
+        u.tint = look.tint;
+        u.material = look.params_material;
+        u.emissive = look.emissive;
+        u.params = {0, look.vertex_colors ? 0.0f : 1.0f, 0, 0};
+        if (const editor::Material* m = look.material.empty() ? nullptr : mats.resolve(look.material)) {
+          u.tint = {m->base_color[0], m->base_color[1], m->base_color[2], 0.6f};
+          u.params.y = 1.0f;
+          u.material = {m->roughness, m->metallic, 0.5f, 0};
+          u.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
+                        m->emissive[2] * m->emissive_strength, 0};
+          it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
+          it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
+          it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->alpha_cutoff};
+          it.u.uv = {m->uv_scale[0], m->uv_scale[1], 0, 0};
+        }
+        if (g) {
+          it.instance_data = b.instances;
+          it.instances = uint32_t(b.pieces.size());
+        }
+        items.push_back(it);
+        ++batch_draws_;
+      };
+      if (!g) put(b.look, 0, 0);
+      else if (g->looks.size() == 1 || !s->indices.id) put(g->looks[std::min<size_t>(s->ranges[0].slot, g->looks.size() - 1)], 0, 0);
+      else
+        for (const Range& r : s->ranges) put(g->looks[std::min<size_t>(r.slot, g->looks.size() - 1)], r.first, r.count);
+    }
+  }
+  for (const Node* np : draw_list(scene, batched)) {
+    const Node& node = *np;
+    const editor::NodeId id = node.id;
     if (options.visible && !options.visible(id)) continue;
     std::string name = editor::node_shape(node);
     if (name.empty()) continue;
@@ -850,6 +960,11 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.more[10] = options.light.behind.id ? options.light.behind : options.light.clouds;  // 읽는 것은 fs_refract뿐
       options.light.bind(d);
     }
+    if (it.instance_data.id) {
+      d.pipeline = inst_pbr_;
+      d.instance_data = it.instance_data;
+      d.instances = it.instances;
+    }
     if (it.decal) {
       d.vertices = it.decal->vertices;
       d.count = it.decal->count;
@@ -881,6 +996,10 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
         first.push_back(d);
         first.back().pipeline = depth_pbr_;
         d.pipeline = visible_pbr_;
+      } else if (d.pipeline.id == inst_pbr_.id) {
+        first.push_back(d);
+        first.back().pipeline = inst_depth_pbr_;
+        d.pipeline = inst_visible_pbr_;
       }
     depth_draws_ = first.size();
     draws.insert(draws.begin(), first.begin(), first.end());

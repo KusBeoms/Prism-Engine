@@ -290,6 +290,11 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     pd.depth_compare = gpu::CompareOp::Greater;
     pd.uniform_size = sizeof(ShadowUniforms);
     (stride == 36 ? shadow_city_ : shadow_node_) = device.create_pipeline(pd);
+    if (stride == 44) {
+      pd.vertex_entry = "vs_instanced";
+      pd.instance = instance_layout();
+      shadow_inst_ = device.create_pipeline(pd);
+    }
   }
   {
     gpu::PipelineDesc pd;
@@ -315,7 +320,7 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
     pd.write_mask = 4 | 8;
     shadow_glass_ = device.create_pipeline(pd);
   }
-  if (!shadow_city_.id || !shadow_node_.id || !shadow_cutout_.id || !shadow_glass_.id) {
+  if (!shadow_city_.id || !shadow_node_.id || !shadow_inst_.id || !shadow_cutout_.id || !shadow_glass_.id) {
     if (error) *error = "그림자 파이프라인: " + device.last_error();
     return false;
   }
@@ -822,12 +827,14 @@ bool FrameRenderer::caster_draws(gpu::Device& device, std::span<const CasterItem
     const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}, {it.caster->uv_scale[0], it.caster->uv_scale[1], it.caster->cutoff, 0}, it.caster->glass};
     std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &su, sizeof su);
     gpu::Draw d;
-    d.pipeline = it.caster->glass.w > 0 ? shadow_glass_ : it.caster->cutout.id ? shadow_cutout_ : it.caster->stride == 36 ? shadow_city_ : shadow_node_;
+    d.pipeline = it.caster->glass.w > 0 ? shadow_glass_ : it.caster->cutout.id ? shadow_cutout_ : it.caster->instance_data.id ? shadow_inst_ : it.caster->stride == 36 ? shadow_city_ : shadow_node_;
     d.texture = it.caster->cutout;
     d.vertices = it.caster->vertices;
     d.indices = it.caster->indices;
     d.count = it.caster->count;
     d.first_index = it.caster->first;
+    d.instance_data = it.caster->instance_data;
+    d.instances = it.caster->instances;
     d.uniforms = uniforms;
     d.uniform_offset = k * gpu::kUniformAlign;
     d.clip = true;

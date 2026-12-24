@@ -82,7 +82,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
   static const std::string render_info =
       std::string("width:i=그린 가로(픽셀),height:i=그린 세로(픽셀),pbr:b=PBR로 그림,taa:b=TAA(시간 안티에일리어싱),bloom_levels:i=블룸 단계,"
                   "env_bakes:i=환경광 구운 횟수,env_bake_ms:n=환경광 굽기(ms),lights:i=그린 광원,lights_total:i=모든 광원,shadow_cascades:i=그림자 단계,"
-                  "shadow_draws:i=그림자 그리기 수,local_shadows:i=그림자를 드리운 점·스포트·면광 수,local_shadow_draws:i=광원 그림자 그리기 수,shadow_from:s=그림자를 만든 빛,"
+                  "shadow_draws:i=그림자 그리기 수,batched_nodes:i=묶어 그리는 노드 수,batch_draws:i=묶음 그리기 수,local_shadows:i=그림자를 드리운 점·스포트·면광 수,local_shadow_draws:i=광원 그림자 그리기 수,shadow_from:s=그림자를 만든 빛,"
                   "sky:{phase:s=하늘 때,direct:s=직사광,direction:N=빛이 오는 쪽,mode:s=하늘 방식,atmosphere_ms:n=대기 계산(ms),atmosphere_builds:i=대기 계산 횟수,"
                   "clouds:b=구름,clouds_volumetric:b=볼륨 구름,cloud_shadow:b=구름 그림자,fog:b=안개,fog_volumetric:b=볼륨 안개,precip_drops:i=빗방울·눈송이,rain_cover:b=비 가림,rain_splashes:i=튀는 물방울,lightning:n=번개 밝기,bolt_segments:i=번개 줄기 토막 수,"
                   "night_sky:b=밤하늘,star_limit:n=보이는 별 등급,stars_drawn:i=그린 별 수,planets_drawn:i=그린 행성 수,rainbow:n=무지개,aerial:b=공기 원근,direct_color:N=직사광 색,image_error:s=하늘 그림 오류}=하늘,post:{") +

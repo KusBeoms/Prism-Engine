@@ -32,7 +32,7 @@ public:
     virtual void touch_roots(Scene& scene) = 0;
   };
 
-  explicit Scene(std::string name) : name_(std::move(name)) {}
+  explicit Scene(std::string name);
 
   const std::string& name() const { return name_; }
   void set_recorder(Recorder* r) { recorder_ = r; }
@@ -80,6 +80,7 @@ public:
   void raw_set_layers(Json layers) {
     layers_ = std::move(layers);
     ++revision_;
+    forget_changes();
   }
   // 도시 원본(city.json 꼴, 없으면 null). 바꾸는 것은 city.* 명령(실행 취소는 city.get/city.put)이 한다.
   const Json& city() const { return city_; }
@@ -112,6 +113,11 @@ public:
   }
   // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
   uint64_t revision() const { return revision_; }
+  // 노드 변경 기록: 렌더러가 바뀐 노드만 다시 만들 때 쓴다 (도시·환경·그리기 설정은 세지 않는다).
+  // since는 앞서 본 change_count. 그 뒤로 바뀐 노드를 담는다(겹칠 수 있고, 지운 노드도 든다).
+  // 기록이 모자라거나 모두 바뀌었으면(불러오기, 레이어) false: 처음부터 다시 봐야 한다.
+  uint64_t change_count() const { return change_count_; }
+  bool changes_since(uint64_t since, std::vector<NodeId>* out) const;
 
   Json to_json() const;  // {"name","next_id","roots","nodes":[...], "layers":[...]}
   static Scene from_json(const Json& j);
@@ -119,8 +125,16 @@ public:
 private:
   Node* get_mut(NodeId id);
   std::vector<NodeId>& siblings(NodeId parent);  // parent의 children 또는 roots
+  void note_change(NodeId id) {
+    if (changed_.size() >= 65536) forget_changes();
+    ++change_count_;
+    if (changed_.empty() || changed_.back().id != id) changed_.push_back({change_count_, id});
+    else changed_.back().at = change_count_;  // 같은 노드를 잇달아 고침: 순번만 늘린다
+  }
+  void forget_changes();
   void touch(NodeId id) {
     ++revision_;
+    if (id) note_change(id);
     if (recorder_ && id) recorder_->touch_node(*this, id);
   }
   void touch_roots() {
@@ -144,6 +158,12 @@ private:
   Json audio_;
   Recorder* recorder_ = nullptr;
   uint64_t revision_ = 0;
+  struct Change {
+    uint64_t at;  // 이 노드를 마지막으로 고친 순번 (커지는 차례)
+    NodeId id;
+  };
+  std::vector<Change> changed_;
+  uint64_t change_base_ = 0, change_count_ = 0;  // 씬마다 다른 곳에서 시작한다 (다른 씬의 수와 헷갈리지 않게)
 };
 
 }  // namespace prism::editor

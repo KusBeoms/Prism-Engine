@@ -1,7 +1,7 @@
 # C1-4 뷰어: 창(네이티브, SDL3)과 캔버스(웹)에 같은 도시를 그린다.
 # 둘 다 같은 C++ 명령(viewer.camera.*, viewer.stats)을 커널에 등록한다. TS 에디터와 MCP는 그 명령을 부른다.
 # editor_view: 에디터 화면(ImGui 패널)을 도시 위에 겹쳐 그린다. 창과 캔버스가 같이 쓴다.
-add_library(prism_viewer_core STATIC viewer_commands.cpp editor_view.cpp node_renderer.cpp texture_cache.cpp)
+add_library(prism_viewer_core STATIC viewer_commands.cpp editor_view.cpp node_renderer.cpp node_batches.cpp texture_cache.cpp)
 target_include_directories(prism_viewer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(prism_viewer_core PUBLIC prism_scene_check prism_kernel prism_editor prism_ui PRIVATE prism_city prism_image prism_warnings)
 
@@ -92,6 +92,21 @@ if(PRISM_BUILD_TESTS)
   if(APPLE)
     add_test(NAME gpu.material.metal COMMAND prism_material_check ${CMAKE_CURRENT_BINARY_DIR}/material_metal.png)
     set_tests_properties(gpu.material.metal PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+      ENVIRONMENT "PRISM_GPU=metal;MTL_DEBUG_LAYER=1")
+  endif()
+endif()
+
+# 자동 묶기 검사: 묶어 그린 그림과 노드마다 그린 그림이 같은지, 고치기·되돌리기 뒤에도 같은지.
+add_executable(prism_batch_check batch_check.cpp)
+target_link_libraries(prism_batch_check PRIVATE prism_viewer_core prism_image prism_warnings)
+prism_link_plugins(prism_batch_check)
+if(PRISM_BUILD_TESTS)
+  add_test(NAME gpu.batch.vulkan COMMAND prism_batch_check ${CMAKE_CURRENT_BINARY_DIR}/batch)
+  set_tests_properties(gpu.batch.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+    ENVIRONMENT "PRISM_GPU=vulkan;ASAN_OPTIONS=detect_leaks=0")
+  if(APPLE)
+    add_test(NAME gpu.batch.metal COMMAND prism_batch_check ${CMAKE_CURRENT_BINARY_DIR}/batch_metal)
+    set_tests_properties(gpu.batch.metal PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
       ENVIRONMENT "PRISM_GPU=metal;MTL_DEBUG_LAYER=1")
   endif()
 endif()

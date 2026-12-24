@@ -152,6 +152,9 @@ struct VertexLayout {
   uint32_t attribute_count = 0;
   VertexAttribute attributes[4]{};
 };
+// 인스턴스마다 한 번 읽는 버퍼(slot 1)의 배치: 같은 메시를 한 번에 여러 곳에 그릴 때의 자리 값. stride가 0이면 안 쓴다.
+// 정점 버퍼(slot 0)가 있는 파이프라인에서만 쓴다.
+using InstanceLayout = VertexLayout;
 
 enum class CullMode { None, Back };
 // 섞기: Alpha = src*a + dst*(1-a) (알파도 같은 식), Add = src + dst (블룸 합치기),
@@ -166,6 +169,7 @@ struct PipelineDesc {
   const char* fragment_entry = "fs_main";
   Format color_format = Format::RGBA8Unorm;
   VertexLayout vertex;
+  InstanceLayout instance;
   // 앞면은 반시계(CCW, y 위쪽 NDC 기준). Back이면 시계 방향 면을 버린다.
   CullMode cull = CullMode::None;
   Format depth_format = Format::Undefined;  // Undefined면 깊이 없음
@@ -212,6 +216,8 @@ struct Draw {
   BufferHandle uniforms;       // 파이프라인이 유니폼을 쓰면 필요
   uint32_t uniform_offset = 0;  // kUniformAlign의 배수
   uint32_t instances = 1;
+  BufferHandle instance_data;    // 파이프라인에 인스턴스 배치가 있으면 필요 (BufferUsage::Vertex)
+  uint64_t instance_offset = 0;  // 첫 인스턴스가 있는 바이트 (4의 배수)
   TextureHandle texture;       // 파이프라인이 텍스처를 쓰면 필요 (색 텍스처, 이 패스의 색 타깃이면 안 됨)
   TextureHandle more[kMaxTextures - 1];  // 파이프라인이 텍스처를 둘 이상 쓰면 둘째~열두째 (binding 3~7, 12~17)
   BufferHandle frame_uniforms;  // 파이프라인에 frame_uniform_size가 있으면 필요 (binding 8, 앞에서부터)

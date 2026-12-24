@@ -76,6 +76,61 @@ TEST_CASE("에디터: 만들기·값 바꾸기·지우기가 기록 하나씩이
   CHECK_EQ(f.ed.scene().get(child)->parent, a);
 }
 
+TEST_CASE("씬: 노드 변경 기록 (렌더러가 바뀐 노드만 다시 본다)") {
+  using prism::editor::NodeId;
+  using prism::editor::Scene;
+  Scene sc("a");
+  std::vector<NodeId> got;
+  const NodeId a = sc.create("a"), b = sc.create("b", a);
+  uint64_t seen = sc.change_count();
+  CHECK(sc.changes_since(seen, &got) && got.empty());
+  sc.set_component(b, "mesh", Json::parse(R"({"shape":"box"})"));
+  CHECK(sc.changes_since(seen, &got) && got == std::vector<NodeId>{b});
+  // 같은 노드를 잇달아 고쳐도 본 뒤의 변경은 놓치지 않는다
+  seen = sc.change_count();
+  for (int i = 0; i < 3; ++i) {
+    Json v = Json::object();
+    v.set("k", double(i));
+    sc.set_component(b, "mesh", v);
+    CHECK(sc.change_count() != seen);
+    CHECK(sc.changes_since(seen, &got) && !got.empty() && got.back() == b);
+    seen = sc.change_count();
+    CHECK(sc.changes_since(seen, &got) && got.empty());
+  }
+  // 본 뒤에 같은 노드를 여러 번 고쳐도 그 전에 고친 노드는 나오지 않는다
+  sc.set_component(a, "mesh", Json(1.0));
+  seen = sc.change_count();
+  for (int i = 0; i < 5; ++i) sc.set_component(b, "mesh", Json(double(i)));
+  CHECK(sc.changes_since(seen, &got) && got == std::vector<NodeId>{b});
+  seen = sc.change_count();
+  // 환경·그리기 설정은 노드 변경이 아니다
+  sc.raw_set_environment(Json::object());
+  sc.raw_set_render(Json::object());
+  CHECK(sc.change_count() == seen);
+  // 되돌리기의 날것 연산도 적는다
+  const Json keep = sc.node_json(b);
+  sc.raw_erase(b);
+  CHECK(sc.changes_since(seen, &got) && got == std::vector<NodeId>{b});
+  seen = sc.change_count();
+  sc.raw_put(keep);
+  CHECK(sc.changes_since(seen, &got) && got == std::vector<NodeId>{b});
+  // 레이어는 많은 노드를 숨길 수 있다: 모두 다시
+  seen = sc.change_count();
+  sc.raw_set_layers(Json::array());
+  CHECK(!sc.changes_since(seen, &got));
+  // 넘침
+  seen = sc.change_count();
+  for (int i = 0; i < 70000; ++i) sc.set_component(i % 2 ? a : b, "mesh", Json(double(i)));
+  CHECK(!sc.changes_since(seen, &got));
+  seen = sc.change_count();
+  CHECK(sc.changes_since(seen, &got) && got.empty());
+  // 다른 씬의 수로는 물을 수 없다
+  Scene other("b");
+  other.create("x");
+  CHECK(!other.changes_since(seen, &got));
+  CHECK(!sc.changes_since(other.change_count(), &got));
+}
+
 TEST_CASE("에디터: 같은 설정을 이어서 바꾸면 기록 한 줄로 묶는다") {
   Fixture f;
   const auto ev = [&] { return f.run("render.settings")["settings"].num("exposure_ev", -99); };
