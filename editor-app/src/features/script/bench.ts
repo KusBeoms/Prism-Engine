@@ -171,7 +171,8 @@ export function scriptBench(ctx: PanelContext): PanelView {
   const poll = () => {
     const r = engine()?.tryCall('script.status');
     if (!r?.ok) return;
-    const s = r.result as {running: boolean; scripts: number; frame_ms: number; memory: number; errors: {node: number; message: string}[]};
+    const s = r.result as {running: boolean; blocked: boolean; scripts: number; frame_ms: number; memory: number; errors: {node: number; message: string}[]};
+    trust.hidden = !s.blocked;  // 플레이 때 물어 켰을 수도 있다
     if (s.running) say(`도는 중: 스크립트 ${s.scripts}개, ${s.frame_ms.toFixed(2)} ms, ${(s.memory / 1048576).toFixed(1)} MB`);
     else if (/^도는 중/.test(status.textContent ?? '')) say('');
     s.errors = [...[...compileErrors.values()].map((message) => ({node: 0, message})), ...s.errors];
