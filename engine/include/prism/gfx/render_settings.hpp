@@ -126,7 +126,9 @@ struct RenderSettings {
   double puddles = 0;                 // 웅덩이 물 높이 0..1 (평평한 위 면에 고여 거울처럼 비춘다)
   double puddle_size = 3;             // 웅덩이 크기 (m)
   double rain = 0;                    // 내리는 것 세기 0..1 (빗줄기·눈송이와 웅덩이 물결)
-  int precip_kind = 0;                // 0 비, 1 진눈깨비, 2 눈 (gfx::kPrecipKindNames)
+  int precip_kind = 3;                // 0 비, 1 진눈깨비, 2 눈, 3 기온으로 (gfx::kPrecipKindNames)
+  double air_temperature = 20;        // °C, 내리는 것을 정한다 (날씨의 기온이 매 프레임 정한다, 저장하지 않음)
+  double precip_snow = -1;            // 날씨가 섞는 중인 눈의 몫 (음수면 기온으로, 저장하지 않음)
   bool rain_streaks = true;           // 빗줄기·눈송이를 그린다
   bool rain_cover = true;             // 지붕·차양 밑에는 비·눈이 내리지 않고 젖지 않는다
   bool rain_splashes = true;          // 비가 떨어진 자리에 튀는 물방울

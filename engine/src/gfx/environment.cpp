@@ -139,13 +139,12 @@ struct Preset {
   WeatherState w;
 };
 
-WeatherState make(double cover, CloudType type, double precip, PrecipKind kind, double temp, double humidity,
+WeatherState make(double cover, CloudType type, double precip, double temp, double humidity,
                   double fog, double wind, double gust, double lightning = 0, double dust = 0) {
   WeatherState w;
   w.cloud_cover = cover;
   w.cloud_type = type;
   w.precipitation = precip;
-  w.precip_kind = kind;
   w.temperature = temp;
   w.humidity = humidity;
   w.fog = fog;
@@ -156,26 +155,38 @@ WeatherState make(double cover, CloudType type, double precip, PrecipKind kind, 
   return w;
 }
 
+// 무엇이 내릴지는 기온이 정한다 (precip_kind auto): 비 12°C 위, 눈 -3°C 아래
 const std::vector<Preset>& presets() {
   using C = CloudType;
-  using P = PrecipKind;
   static const std::vector<Preset> p = {
-      {"clear", make(0.05, C::Cumulus, 0, P::Rain, 22, 0.35, 0, 3, 0.2)},
-      {"partly_cloudy", make(0.35, C::Cumulus, 0, P::Rain, 20, 0.45, 0, 4, 0.3)},
-      {"overcast", make(0.9, C::Stratocumulus, 0, P::Rain, 15, 0.7, 0.05, 5, 0.3)},
-      {"fog", make(0.7, C::Stratus, 0, P::Rain, 10, 0.95, 0.8, 1, 0.1)},
-      {"drizzle", make(0.95, C::Stratus, 0.2, P::Rain, 12, 0.9, 0.2, 3, 0.2)},
-      {"rain", make(0.95, C::Stratocumulus, 0.6, P::Rain, 14, 0.9, 0.15, 6, 0.4)},
-      {"shower", make(0.7, C::Cumulonimbus, 0.8, P::Rain, 20, 0.8, 0.05, 7, 0.5)},
-      {"thunderstorm", make(1.0, C::Cumulonimbus, 1.0, P::Rain, 22, 0.9, 0.1, 12, 0.7, 6)},
-      {"snow", make(0.95, C::Stratus, 0.6, P::Snow, -3, 0.85, 0.15, 3, 0.2)},
-      {"blizzard", make(1.0, C::Stratus, 1.0, P::Snow, -10, 0.8, 0.5, 18, 0.8)},
-      {"sandstorm", make(0.2, C::Cirrus, 0, P::Rain, 32, 0.1, 0, 15, 0.7, 0, 0.9)},
+      {"clear", make(0.05, C::Cumulus, 0, 22, 0.35, 0, 3, 0.2)},
+      {"partly_cloudy", make(0.35, C::Cumulus, 0, 20, 0.45, 0, 4, 0.3)},
+      {"overcast", make(0.9, C::Stratocumulus, 0, 15, 0.7, 0.05, 5, 0.3)},
+      {"fog", make(0.7, C::Stratus, 0, 10, 0.95, 0.8, 1, 0.1)},
+      {"drizzle", make(0.95, C::Stratus, 0.2, 12, 0.9, 0.2, 3, 0.2)},
+      {"rain", make(0.95, C::Stratocumulus, 0.6, 14, 0.9, 0.15, 6, 0.4)},
+      {"shower", make(0.7, C::Cumulonimbus, 0.8, 20, 0.8, 0.05, 7, 0.5)},
+      {"thunderstorm", make(1.0, C::Cumulonimbus, 1.0, 22, 0.9, 0.1, 12, 0.7, 6)},
+      {"snow", make(0.95, C::Stratus, 0.6, -3, 0.85, 0.15, 3, 0.2)},
+      {"blizzard", make(1.0, C::Stratus, 1.0, -10, 0.8, 0.5, 18, 0.8)},
+      {"sandstorm", make(0.2, C::Cirrus, 0, 32, 0.1, 0, 15, 0.7, 0, 0.9)},
   };
   return p;
 }
 
 }  // namespace
+
+double snow_share(PrecipKind kind, double temperature) {
+  switch (kind) {
+    case PrecipKind::Rain: return 0;
+    case PrecipKind::Sleet: return 0.5;
+    case PrecipKind::Snow: return 1;
+    case PrecipKind::Auto: break;
+  }
+  return std::clamp((2.0 - temperature) / 3.0, 0.0, 1.0);
+}
+
+std::string_view precip_name(double share) { return share < 0.1 ? "rain" : share > 0.9 ? "snow" : "sleet"; }
 
 double julian_day(int year, int month, int day, double hour_utc) {
   // 날 수로 바꾸면 날짜 넘김과 음수 시각이 한 식으로 된다 (1970-01-01 0시 = JD 2440587.5)
@@ -264,6 +275,11 @@ WeatherState mix(const WeatherState& a, const WeatherState& b, double t) {
   r.cloud_type = t < 0.5 ? a.cloud_type : b.cloud_type;
   r.precipitation = lerp(a.precipitation, b.precipitation, t);
   r.precip_kind = t < 0.5 ? a.precip_kind : b.precip_kind;
+  if (t <= 0 || t >= 1) {
+    r.snow = t <= 0 ? a.snow : b.snow;
+  } else if (const double pa = a.precipitation * (1 - t), pb = b.precipitation * t; pa + pb > 1e-9) {
+    r.snow = (snow_share(a) * pa + snow_share(b) * pb) / (pa + pb);
+  }
   r.wetness = lerp(a.wetness, b.wetness, t);
   r.puddles = lerp(a.puddles, b.puddles, t);
   r.snow_cover = lerp(a.snow_cover, b.snow_cover, t);
@@ -309,8 +325,7 @@ void WeatherSim::step(double dt, double scene_hours, const Accumulation& acc) {
   if (h <= 0) return;
   WeatherState& w = current;
   const double p = std::clamp(w.precipitation, 0.0, 1.0);
-  const double rain = w.precip_kind == PrecipKind::Rain ? p : w.precip_kind == PrecipKind::Sleet ? p * 0.5 : 0.0;
-  const double snow = w.precip_kind == PrecipKind::Snow ? p : w.precip_kind == PrecipKind::Sleet ? p * 0.5 : 0.0;
+  const double snow = p * snow_share(w), rain = p - snow;
   // 마르는 빠르기: 따뜻하고 바람 불고 건조할수록 빠르다
   const double dry = (1 + std::max(0.0, w.temperature) / 20.0 + w.wind_speed / 10.0) * (1 - 0.5 * w.humidity);
   if (rain > 0.01)
@@ -471,6 +486,7 @@ LightningFlash lightning_flash(double seconds, double rate, uint32_t seed) {
 RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSettings& env, const TimeOfDay& now,
                                  const WeatherState& w) {
   RenderSettings r = look;
+  r.air_temperature = env.weather ? w.temperature : env.state.temperature;  // 그리기 설정에서 직접 켠 비도 같은 기온을 따른다
   if (env.clock) {
     const SkyBodies b = sky_bodies(now);
     r.sun_elevation = std::clamp(b.sun_elevation, -90.0, 90.0);
@@ -523,17 +539,18 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
         return t * t * (3 - 2 * t);
       };
       const double e = r.sun_elevation;
-      const double rb = (w.precip_kind == PrecipKind::Rain ? ss(0.05, 0.3, p) : 0.0) * (1 - ss(0.6, 0.92, cover)) *
+      const double rb = ss(0.05, 0.3, p) * std::clamp(1 - 2 * snow_share(w), 0.0, 1.0) * (1 - ss(0.6, 0.92, cover)) *
                         ss(0, 4, e) * (1 - ss(36, 42, e));
       r.rainbow = std::max(look.rainbow, rb);
     }
     if (p > look.rain) {
       r.rain = p;
       r.precip_kind = int(w.precip_kind);
+      r.precip_snow = w.snow;
     }
     // 비·눈·안개·먼지는 땅 가까운 공기를 뿌옇게 한다 (1/km). 거의 다 높이 안개로 넣어 위를 보면 구름이 보이게 한다:
     // 안개는 얇게(150 m), 먼지는 300 m, 비·눈은 구름 밑까지(800 m) 옅어진다. 거리 안개는 조금만
-    const double snowy = w.precip_kind == PrecipKind::Rain ? 0.0 : 1.0;
+    const double snowy = std::min(1.0, 2 * snow_share(w));
     const double h_fog = w.fog * 40, h_rain = p * (2.5 + 4.0 * snowy), h_dust = w.dust * 30;
     const double extra_height = h_fog + h_rain + h_dust;
     const double extra_distance = w.fog * 0.6 + p * 0.3 * (1 + snowy) + w.dust * 1.5;
@@ -562,6 +579,10 @@ RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSe
     r.env_intensity *= std::clamp(1 - 0.35 * cover * cover - 0.1 * p, 0.5, 1.0);
   }
   return r;
+}
+
+double snow_share(const RenderSettings& s) {
+  return s.precip_snow >= 0 ? s.precip_snow : snow_share(PrecipKind(std::clamp(s.precip_kind, 0, 3)), s.air_temperature);
 }
 
 }  // namespace prism::gfx

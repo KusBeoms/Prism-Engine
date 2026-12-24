@@ -958,6 +958,11 @@ double FrameRenderer::flash_light(const gfx::RenderSettings& s) const {
   return s.lightning * std::min(2.0, 0.01 + 4.0 * sky_luminance(s));
 }
 
+namespace {
+// 비로 내리는 세기 (물결·렌즈 빗방울): 진눈깨비까지는 그대로, 눈이 많아질수록 준다
+double rain_part(const gfx::RenderSettings& s) { return s.rain * std::min(1.0, 2 * (1 - gfx::snow_share(s))); }
+}  // namespace
+
 Vec3 FrameRenderer::ground_wind(const gfx::RenderSettings& s) {
   const double wa = s.cloud_wind * gfx::kPiD / 180, ws = s.cloud_speed * 0.5;  // 땅 가까운 바람은 구름 높이의 반
   return {float(std::sin(wa) * ws), 0, float(std::cos(wa) * ws)};
@@ -1277,7 +1282,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     block_.wet[0] = float(s.surface_wetness);
     block_.wet[1] = float(s.puddles);
     block_.wet[2] = float(1.0 / std::max(0.2, s.puddle_size));
-    block_.wet[3] = s.precip_kind == 2 ? 0.0f : float(s.rain);  // 눈은 물결이 없다
+    block_.wet[3] = float(rain_part(s));  // 눈은 물결이 없다
     write_wet_eye(block_, in.camera.eye, s);
     // 눈 덮임·바람 (자연현상 6단계): 바람은 눈 자리의 날씨 바람 (돌풍 포함)
     block_.snow[0] = float(s.snow_cover);
@@ -1296,7 +1301,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     for (float& v : block_.snow2) v = 0;
     info_.snow_tracks = 0;
     if (s.rain_cover && in.mode == 0 && (s.rain > 0.001 || s.surface_wetness > 0 || s.puddles > 0 || s.snow_cover > 0) &&
-        render_top_map(device, city, in, in.camera, rain_, precip_fall(s.precip_kind, ground_wind(s)),
+        render_top_map(device, city, in, in.camera, rain_, precip_slant(gfx::PrecipKind(s.precip_kind), gfx::snow_share(s), ground_wind(s)),
                        in.quality.precip_max >= 9000 ? 1024 : 512, "prism.render/rain_cover")) {
       light.rain = rain_.color;
       info_.rain_cover = true;
@@ -1555,8 +1560,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       for (int c = 0; c < 3; ++c) pu.inv_view_proj.m[4 + c] = sun_lum > 1e-6 ? float(direct_[size_t(c)] / sun_lum) : 1.0f;
       pu.inv_view_proj.m[7] = lens ? float(std::clamp(s.lens_dirt, 0.0, 2.0)) : 0.0f;
       pu.inv_view_proj.m[8] = lens ? float(std::clamp(s.chromatic_aberration, 0.0, 1.0)) : 0.0f;
-      const bool raining = s.lens_rain && s.precip_kind != 2 && s.rain > 0.01;  // 눈은 렌즈에 맺히지 않는다
-      pu.inv_view_proj.m[9] = lens && raining ? float(std::clamp(s.rain * 0.3, 0.0, 0.3)) : 0.0f;
+      const bool raining = s.lens_rain && rain_part(s) > 0.01;  // 눈은 렌즈에 맺히지 않는다
+      pu.inv_view_proj.m[9] = lens && raining ? float(std::clamp(rain_part(s) * 0.3, 0.0, 0.3)) : 0.0f;
       lens_wet = lens && raining;
       pu.inv_view_proj.m[10] = float(std::fmod(precip_time_, 3600.0));
       pu.inv_view_proj.m[11] = float(w) / float(std::max(1u, h));
@@ -1839,7 +1844,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     wl.sun_color = light.sun_color;
     wl.env = {float(s.env_intensity * block_.sky[0]), float(s.env_intensity * block_.sky[1]),
               float(s.env_intensity * block_.sky[2])};
-    wl.rain = s.precip_kind == 2 ? 0.0 : s.rain;
+    wl.rain = rain_part(s);
     wl.ssr_steps = s.ssr ? std::min(s.ssr_steps, 32) : 0;
     wl.rings = in.quality.water_rings;
     wl.underwater = s.underwater;
@@ -1889,7 +1894,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   if (!path && pbr && (s.rain_streaks || s.rain_splashes) && s.rain > 0.001 && in.mode == 0 && !in.camera.ortho) {
     PrecipFrame pf;
     pf.intensity = s.rain;
-    pf.kind = s.precip_kind;
+    pf.kind = gfx::PrecipKind(s.precip_kind);
+    pf.snow = gfx::snow_share(s);
     pf.wind = ground_wind(s);
     pf.cover_map = light.rain;
     pf.cover = info_.rain_cover ? &rain_.at : nullptr;

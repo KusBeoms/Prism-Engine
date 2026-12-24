@@ -1,10 +1,10 @@
 // 에디터 파일 명령 (C1-7): 씬 저장·열기, 다른 이름으로 저장, 씬 복제, 형식 버전과 예전 파일 바꾸기(백업),
 // 셀 폴더 저장(바뀐 셀만 쓴다), 자동 저장과 비정상 종료 뒤 복구.
 //
-// 파일 꼴 (버전 3):
-//   한 파일   {"format":"prism.scene","version":3,"name","next_id","roots","layers","render","environment","audio","nodes":[...]}
-//   셀 폴더   <폴더>/scene.json {"format":"prism.world","version":3,"name","next_id","roots","layers","render","environment","audio","cells":["0_0",...]}
-//             <폴더>/cells/<cx>_<cz>.json {"format":"prism.cell","version":3,"cell":[cx,cz],"nodes":[...]}
+// 파일 꼴 (버전 4: 내리는 것을 기온이 정한다. 3까지는 비·진눈깨비·눈을 따로 적었다):
+//   한 파일   {"format":"prism.scene","version":4,"name","next_id","roots","layers","render","environment","audio","nodes":[...]}
+//   셀 폴더   <폴더>/scene.json {"format":"prism.world","version":4,"name","next_id","roots","layers","render","environment","audio","cells":["0_0",...]}
+//             <폴더>/cells/<cx>_<cz>.json {"format":"prism.cell","version":4,"cell":[cx,cz],"nodes":[...]}
 //   render(그리기 설정)·environment(시간대·날씨·바람)·audio(소리 설정)는 있을 때만 쓴다.
 //   프로젝트(.prism)는 project_file.cpp. 안의 씬은 위의 한 파일 꼴이다.
 //   버전 2    render·environment가 없다 (그 값은 기본값). 열면 3으로 바꾸고 <파일>.v2.bak 백업을 남긴다.
@@ -24,11 +24,12 @@
 #include "prism/editor/prefab.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
+#include "prism/gfx/environment.hpp"
 
 namespace prism::editor {
 namespace fs = std::filesystem;
 namespace {
-constexpr int kVersion = 3;
+constexpr int kVersion = 4;
 
 Json head(const char* format, const Json& scene) {
   Json j = Json::object();
@@ -43,6 +44,29 @@ Json head(const char* format, const Json& scene) {
   if (scene["environment"].is_obj()) j.set("environment", scene["environment"]);
   if (scene["audio"].is_obj()) j.set("audio", scene["audio"]);
   return j;
+}
+
+// 버전 3까지는 내리는 것을 기온과 따로 적었다. 적힌 종류가 그 기온에서 저절로 내릴 것과 같거나 내리는 것이 없으면
+// auto로 바꾸고, 다르면(영상인데 눈 같은 것) 못 박은 채로 두어 연 결과가 같게 한다.
+void upgrade_precip(Json* scene) {
+  double temperature = 20;  // 환경 기본값(구름 조금)의 기온
+  auto fix = [&](Json o, const char* amount) {
+    const std::string was = o.str("precip_kind", "rain");
+    int kind = 0;
+    for (size_t i = 0; i < 3; ++i)
+      if (gfx::kPrecipKindNames[i] == was) kind = int(i);
+    const double fixed = gfx::snow_share(gfx::PrecipKind(kind), temperature);
+    const bool same = o.num(amount, 0) <= 0 || std::abs(fixed - gfx::snow_share(gfx::PrecipKind::Auto, temperature)) < 1e-9;
+    o.set("precip_kind", same ? std::string("auto") : was);
+    return o;
+  };
+  if (const Json& env = (*scene)["environment"]; env.is_obj() && env["state"].is_obj()) {
+    temperature = env["state"].num("temperature", temperature);
+    Json e = env;
+    e.set("state", fix(e["state"], "precipitation"));
+    scene->set("environment", std::move(e));
+  }
+  if ((*scene)["render"].is_obj()) scene->set("render", fix((*scene)["render"], "rain"));
 }
 }  // namespace
 
@@ -108,6 +132,7 @@ bool scene_from_file(const Json& j, Json* scene, int* from, std::string* error) 
   if (j["render"].is_obj()) s.set("render", j["render"]);
   if (j["environment"].is_obj()) s.set("environment", j["environment"]);
   if (j["audio"].is_obj()) s.set("audio", j["audio"]);
+  if (*from < 4) upgrade_precip(&s);
   *scene = std::move(s);
   return true;
 }
@@ -527,6 +552,7 @@ void Editor::Impl::register_file_commands() {
           if (m["render"].is_obj()) scene.set("render", m["render"]);
           if (m["environment"].is_obj()) scene.set("environment", m["environment"]);
           if (m["audio"].is_obj()) scene.set("audio", m["audio"]);
+          if (from < 4) upgrade_precip(&scene);
         } else {
           if (!read_text(path, &text)) return err("파일을 읽을 수 없음: " + path);
           if (!Json::valid(text)) return err("JSON이 아님: " + path);

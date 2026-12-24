@@ -78,8 +78,8 @@ void EditorUi::draw_environment() {
         Json cur = w["state"];
         cur.set("enabled", w["enabled"]);
         fields_table("##weather", m->schema["properties"], cur,
-                     {"enabled", "cloud_cover", "precipitation", "precip_kind", "temperature", "fog", "lightning_rate", "dust",
-                      "wetness", "puddles", "snow_cover"},
+                     {"enabled", "cloud_cover", "precipitation", "temperature", "fog", "lightning_rate", "dust",
+                      "wetness", "puddles", "snow_cover", "precip_kind"},
                      "weather.set", trf, call);
       }
       command_item("weather.set", tr("날씨 값 모두 고치기..."), false);

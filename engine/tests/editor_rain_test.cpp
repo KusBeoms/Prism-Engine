@@ -51,13 +51,91 @@ TEST_CASE("비: 날씨가 젖음·웅덩이·내리는 것을 덮는다 (손 값
   CHECK(std::abs(r.surface_wetness - 0.8) < 1e-9);
   CHECK(std::abs(r.puddles - 0.6) < 1e-9);
   CHECK(r.rain > 0.3);
-  CHECK(r.precip_kind == 0);
+  CHECK(gfx::snow_share(r) == 0);
   gfx::WeatherState s;
   gfx::weather_preset("snow", s);
   const gfx::RenderSettings rs = gfx::apply_environment({}, env, env.time, s);
-  CHECK(rs.precip_kind == 2);
+  CHECK(gfx::snow_share(rs) == 1);
   env.weather = false;
   CHECK(gfx::apply_environment({}, env, env.time, w).rain == 0);
+}
+
+TEST_CASE("강수: 비를 켜 두고 기온만 내리면 눈, 올리면 비 (날씨, 방울·소리·쌓임·무지개가 함께)") {
+  Fx f;
+  f.run("weather.preset", R"({"name":"rain","seconds":0})");
+  CHECK(f.run("weather.get").str("falling") == "rain");
+  f.run("weather.set", R"({"temperature":-5})");
+  CHECK(f.last_error.empty());
+  CHECK(f.run("weather.get").str("falling") == "snow");
+  CHECK(gfx::snow_share(f.ed.look_settings()) == 1);
+  f.ed.environment_tick(0.1);
+  CHECK(f.run("audio.ambience.info")["source"].as_str() == "weather");
+  gfx::WeatherSim sim;
+  sim.current = f.ed.weather_at({});
+  sim.step(1, 0.5);
+  CHECK(sim.current.snow_cover > 0.2);
+  CHECK(sim.current.puddles == 0);
+  f.run("weather.set", R"({"temperature":0.5})");
+  CHECK(f.run("weather.get").str("falling") == "sleet");
+  f.run("weather.set", R"({"temperature":10})");
+  CHECK(f.run("weather.get").str("falling") == "rain");
+  sim.current.temperature = 10;
+  sim.step(1, 1);
+  CHECK(sim.current.snow_cover < 0.2);  // 녹는다
+  CHECK(sim.current.wetness > 0.5);
+  f.run("edit.undo");  // 이어 고친 기온은 되돌리기 하나로 합쳐진다
+  CHECK(f.run("weather.get").str("falling") == "rain");
+  CHECK(f.run("weather.get")["state"].num("temperature", 0) == 14);
+  f.run("weather.set", R"({"temperature":10,"precip_kind":"snow"})");  // 연출용으로 못 박은 것
+  CHECK(f.run("weather.get").str("falling") == "snow");
+  // 무지개는 비에만
+  gfx::EnvironmentSettings env;
+  env.weather = true;
+  gfx::WeatherState w;
+  w.precipitation = 0.6;
+  gfx::RenderSettings look;
+  look.sun_elevation = 20;
+  CHECK(gfx::apply_environment(look, env, env.time, w).rainbow > 0.5);
+  w.temperature = -5;
+  CHECK(gfx::apply_environment(look, env, env.time, w).rainbow == 0);
+}
+
+TEST_CASE("강수: 날씨를 꺼 두고 손으로 켠 비도 같은 기온을 따른다") {
+  Fx f;
+  f.run("render.settings", R"({"rain":0.6})");
+  CHECK(f.run("weather.get").str("falling") == "rain");
+  f.run("weather.set", R"({"temperature":-5})");
+  const Json w = f.run("weather.get");
+  CHECK(!w["enabled"].as_bool());  // 기온만 고치면 날씨가 켜지지 않는다
+  CHECK(w.str("falling") == "snow");
+  f.run("time.set", R"({"clock":true})");
+  CHECK(f.run("weather.get").str("falling") == "snow");
+  f.run("render.settings", R"({"rain":0})");
+  CHECK(f.run("weather.get").str("falling") == "none");
+}
+
+TEST_CASE("강수: 눈의 몫은 기온에 따라 이어지고, 날씨를 바꾸는 동안 튀지 않는다") {
+  double last = gfx::snow_share(gfx::PrecipKind::Auto, -10);
+  CHECK(last == 1);
+  for (double t = -10; t <= 10; t += 0.05) {
+    const double s = gfx::snow_share(gfx::PrecipKind::Auto, t);
+    CHECK(s <= last + 1e-12);
+    CHECK(last - s < 0.02);
+    last = s;
+  }
+  CHECK(last == 0);
+  gfx::WeatherState clear, rain, snow;
+  gfx::weather_preset("clear", clear);
+  gfx::weather_preset("rain", rain);
+  gfx::weather_preset("snow", snow);
+  double prev = 0;
+  for (int i = 0; i <= 100; ++i) {
+    CHECK(i == 0 || gfx::snow_share(gfx::mix(clear, snow, i / 100.0)) == 1);  // 맑음 → 눈: 비를 거치지 않는다
+    const double s = gfx::snow_share(gfx::mix(rain, snow, i / 100.0));
+    CHECK(std::abs(s - prev) < 0.03);
+    prev = s;
+  }
+  CHECK(prev == 1);
 }
 
 TEST_CASE("번개: 결정적이고 1분 번개 수를 따른다") {
@@ -113,7 +191,7 @@ TEST_CASE("비: render.settings로 바꾸고 끝값을 막고 되돌린다") {
   CHECK(f.ed.render_settings().rain == 0);
   CHECK(f.ed.render_settings().rain_streaks);
   const Json info = f.run("render.info");
-  CHECK(info["settings"]["precip_kind"].as_str() == "rain");
+  CHECK(info["settings"]["precip_kind"].as_str() == "auto");
   CHECK(info["sky"]["precip_drops"].is_num());
   CHECK(info["sky"]["lightning"].is_num());
 }

@@ -43,7 +43,7 @@ const Names& names() {
       {"latitude", "위도"}, {"longitude", "경도"}, {"utc_offset", "시간대(UTC와 차이)"}, {"north_azimuth", "북쪽 방위각(도)"},
       {"now", "지금"}, {"sun", "해"}, {"moon", "달"}, {"elevation", "고도(도)"}, {"azimuth", "방위각(도)"}, {"phase", "위상"},
       {"illumination", "밝은 비율"}, {"night", "밤"}, {"time.get:running", "시간 흐름"}, {"time.set:running", "시간 흐름"},
-      {"cloud_cover", "구름 양"}, {"cloud_type", "구름 종류"}, {"precipitation", "비·눈 세기"}, {"precip_kind", "강수 종류"},
+      {"cloud_cover", "구름 양"}, {"cloud_type", "구름 종류"}, {"precipitation", "강수 세기"}, {"precip_kind", "내리는 것 (auto는 기온으로)"},
       {"wetness", "젖음"}, {"puddles", "웅덩이"}, {"snow_cover", "눈 덮임"}, {"snow_depth", "눈 깊이(m)"}, {"temperature", "기온(℃)"}, {"humidity", "습도"}, {"fog", "안개"},
       {"wind_direction", "바람 방향(도)"}, {"wind_speed", "바람 빠르기(m/s)"}, {"gust", "돌풍"}, {"lightning_rate", "1분 번개 수"},
       {"dust", "먼지"}, {"current", "지금 값"}, {"at_view", "카메라 자리의 값"}, {"changing", "바뀌는 중"}, {"progress", "진행"},

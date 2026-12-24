@@ -3,10 +3,13 @@
 // 날씨를 켜면 날씨가 구름 모양을 정하므로(engine/src/gfx/environment.cpp apply_environment), 그동안 안 먹는 칸은 잠그고 까닭을 보인다.
 import {caller, controlRows, groupedRange, h, section, type ControlBox, type ControlRow, type CustomPanel, type PanelContext} from '@prism/editor';
 
+type Falling = 'none' | 'rain' | 'sleet' | 'snow';
+const FALLING: Record<Falling, string> = {none: '내리지 않음', rain: '비', sleet: '진눈깨비', snow: '눈'};
+
 interface Env {
   time: {clock: boolean; running: boolean; time_scale: number; date: string; now: {date: string; hour: number};
     sun: {elevation: number}; moon: {elevation: number; illumination: number}; night: boolean} & Record<string, unknown>;
-  weather: {enabled: boolean; preset: string; state: Record<string, unknown>; current: Record<string, unknown>; changing: boolean; seconds_left: number};
+  weather: {enabled: boolean; preset: string; state: Record<string, unknown>; current: Record<string, unknown>; falling: Falling; changing: boolean; seconds_left: number};
   wind: Record<string, unknown>;
   render: Record<string, unknown>;
 }
@@ -82,8 +85,11 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
     rows({command: 'weather.set', key: 'enabled', label: '날씨 켜기', read: (s) => s.weather.enabled}),
     presets,
     h('div', {class: 'pr-field-row'}, h('span', {class: 'pr-label'}, '바뀌는 시간(초)'), h('div', {class: 'pr-cell pr-env-seconds'}, seconds, change)),
-    rows(weather('temperature', {min: -30, max: 45}), weather('humidity'), weather('lightning_rate', {max: 30}), weather('dust'), look('lightning_bolts')),
+    rows(weather('humidity'), weather('lightning_rate', {max: 30}), weather('dust'), look('lightning_bolts')),
     h('div', {class: 'pr-env-line'}, strike));
+
+  // 비인지 눈인지는 고르지 않는다: 기온이 정한 것을 보여 준다
+  const falling = h('div', {class: 'pr-env-falling', title: '2°C 위는 비, -1°C 아래는 눈, 그 사이는 진눈깨비'});
 
   const el = h('div', {class: 'pr-env'}, timeBox, weatherBox,
     section('바람', true, rows(wind('speed', {max: 40}), wind('direction', {min: 0}), wind('gust'), look('vegetation_wind'))),
@@ -97,11 +103,14 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
       look('fog'), look('fog_distance_density', {max: 5}), look('fog_height_density', {max: 50}), look('fog_height', {min: -50, max: 200}),
       look('fog_height_falloff', {max: 500}), look('fog_color'), look('fog_volumetric'), look('fog_sun_scatter'), look('fog_lights'),
       look('fog_noise'))),
-    section('비·눈', false, rows(
-      weather('precipitation', {show: weatherOn}), weather('precip_kind', {show: weatherOn}),
+    section('강수', true, rows(
+      weather('precipitation', {show: weatherOn, label: '강수 세기'}), look('rain', {show: weatherOff, label: '강수 세기'}),
+      weather('temperature', {min: -30, max: 45, label: '기온(°C)'})),
+    falling,
+    rows(
       piled('wetness'), piled('puddles'), piled('snow_cover'), look('snow_depth', {max: 0.5}),
-      look('rain', {show: weatherOff}), look('precip_kind', {show: weatherOff}),
-      look('rain_streaks'), look('rain_cover'), look('rain_splashes'), look('puddle_size', {max: 20}), look('lens_rain'), look('particle_collision'), look('smoke_shadows'))),
+      look('rain_streaks'), look('rain_cover'), look('rain_splashes'), look('puddle_size', {max: 20}), look('lens_rain'), look('particle_collision'), look('smoke_shadows'),
+      weather('precip_kind', {show: weatherOn, label: '연출용으로 못 박기'}), look('precip_kind', {show: weatherOff, label: '연출용으로 못 박기'}))),
     section('밤하늘', false, rows(
       look('stars'), look('planets'), look('star_brightness'), look('milky_way'), look('light_pollution'), look('aurora'), look('rainbow'), look('night_key'))));
 
@@ -123,6 +132,7 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
     if (document.activeElement !== date) date.value = t.now.date;
     for (const b of presets.querySelectorAll('button')) b.setAttribute('aria-pressed', String(w.enabled && b.dataset.preset === w.preset));
     change.textContent = w.changing ? `바뀌는 중, ${Math.ceil(w.seconds_left)}초 남음` : '';
+    falling.textContent = `지금 내리는 것: ${FALLING[w.falling]}`;
     for (const b of boxes) b.update(state);
   };
   // 흐르는 시각과 바뀌는 날씨는 씬을 고치지 않아 토픽이 오지 않는다: 창이 보이고 움직이는 것이 있을 때만 다시 읽는다

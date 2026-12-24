@@ -44,7 +44,17 @@ test('환경 패널: 시간 막대, 날씨 단추, 값 칸', async () => {
   await call(page, 'render.settings', {rain: 0.8});
   const wet = async () => ((await call(page, 'render.info')) as {sky: {rain_cover: boolean; rain_splashes: number}}).sky;
   await expect.poll(async () => (await wet()).rain_cover && (await wet()).rain_splashes > 0).toBe(true);
-  await env.locator('summary', {hasText: '비·눈'}).click();
+  // 비를 켜 둔 채 기온만 영하로 내리면 눈, 올리면 다시 비 (날씨를 꺼 두어도)
+  const temperature = env.locator('[data-key="temperature"] input[type="number"]');
+  await expect(env.locator('.pr-env-falling')).toHaveText('지금 내리는 것: 비');
+  await temperature.fill('-5');
+  await temperature.press('Enter');
+  await expect(env.locator('.pr-env-falling')).toHaveText('지금 내리는 것: 눈');
+  await expect.poll(async () => (await wet()).rain_splashes).toBe(0);
+  await temperature.fill('12');
+  await temperature.press('Enter');
+  await expect(env.locator('.pr-env-falling')).toHaveText('지금 내리는 것: 비');
+  await expect.poll(async () => (await wet()).rain_splashes > 0).toBe(true);
   await env.locator('[data-key="rain_splashes"] input[type="checkbox"]').click();
   await expect.poll(async () => (await wet()).rain_splashes).toBe(0);
 

@@ -57,14 +57,21 @@ double star_limiting_magnitude(double sun_elevation, double light_pollution, dou
 
 enum class CloudType { Cumulus = 0, Stratocumulus, Stratus, Cumulonimbus, Altocumulus, Cirrus };
 // 이름은 render_settings.hpp의 kCloudTypeNames (그리기 설정 cloud_type과 같은 번호)
-enum class PrecipKind { Rain = 0, Sleet, Snow };
-inline constexpr std::array<std::string_view, 3> kPrecipKindNames{"rain", "sleet", "snow"};
+// 내리는 것은 하나(강수)이고, 무엇으로 내릴지는 기온이 정한다 (Auto). Rain·Sleet·Snow는 연출용으로 못 박은 것.
+enum class PrecipKind { Rain = 0, Sleet, Snow, Auto };
+inline constexpr std::array<std::string_view, 4> kPrecipKindNames{"rain", "sleet", "snow", "auto"};
+// 내리는 것 가운데 눈의 몫 0(비)..1(눈). Auto: -1°C 아래는 모두 눈, 2°C 위는 모두 비, 그 사이는 곧게 섞는다
+// (문턱이 없으니 기온이 흔들려도 비와 눈이 번갈아 깜빡이지 않는다)
+double snow_share(PrecipKind kind, double temperature);
+// 사람에게 보일 이름: rain, sleet, snow
+std::string_view precip_name(double share);
 
 struct WeatherState {
   double cloud_cover = 0.3;       // 0 맑음 .. 1 흐림
   CloudType cloud_type = CloudType::Cumulus;
   double precipitation = 0;       // 비·눈 세기 0..1
-  PrecipKind precip_kind = PrecipKind::Rain;
+  PrecipKind precip_kind = PrecipKind::Auto;
+  double snow = -1;               // 날씨를 섞는 동안의 눈 몫 (mix가 정한다, 저장하지 않음). 음수면 기온으로 정한다
   double wetness = 0;             // 땅이 젖은 정도 0..1 (쌓이는 값)
   double puddles = 0;             // 웅덩이 물 높이 0..1 (쌓이는 값)
   double snow_cover = 0;          // 눈 덮임 0..1 (쌓이는 값)
@@ -83,7 +90,10 @@ struct WeatherState {
 std::vector<std::string_view> weather_preset_names();
 // 미리 설정 하나 (모르는 이름이면 false). 쌓이는 값(wetness·puddles·snow_cover)은 0으로 둔다
 bool weather_preset(std::string_view name, WeatherState& out);
-// a에서 b로 섞는다 (0..1). 종류 값은 절반에서 바뀐다
+// 이 날씨에 내리는 것 가운데 눈의 몫
+inline double snow_share(const WeatherState& w) { return w.snow >= 0 ? w.snow : snow_share(w.precip_kind, w.temperature); }
+// a에서 b로 섞는다 (0..1). 종류 값은 절반에서 바뀐다. 눈의 몫은 내리는 양으로 무게를 준다
+// (맑은 여름에서 눈으로 바꿀 때 기온이 내려가는 동안 비가 쏟아지지 않는다)
 WeatherState mix(const WeatherState& a, const WeatherState& b, double t);
 
 // 쌓이는 값의 빠르기 (장면 시간 1시간당)
@@ -167,5 +177,8 @@ struct EnvironmentSettings {
 // 해·하늘빛 세기(흐릴수록 줄어든다). 볼륨 구름·비 입자 같은 효과는 뒤 단계가 같은 값을 읽는다.
 RenderSettings apply_environment(const RenderSettings& look, const EnvironmentSettings& env, const TimeOfDay& now,
                                  const WeatherState& weather);
+
+// 그리기 설정으로 본 눈의 몫 (0 비 .. 1 눈). 방울·물결·렌즈 빗방울·눈 자국이 모두 이 값을 읽는다
+double snow_share(const RenderSettings& s);
 
 }  // namespace prism::gfx
