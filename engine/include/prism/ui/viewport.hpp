@@ -157,6 +157,8 @@ public:
   std::optional<ImVec2> lane_edge_screen(int edge) const;
 
 private:
+  void look_through_camera_node();
+  std::string game_scene_;  // game_mode: 카메라를 맞춘 씬
   struct Start {
     NodeId id = 0;
     xf::Affine world;   // 처음 월드 변형

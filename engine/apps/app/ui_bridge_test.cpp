@@ -80,3 +80,17 @@ TEST_CASE("앱 다리: 게임 상태 값은 구독하면 전부, 그다음은 �
   b.on_state("깨진 글");
   CHECK(b.state_topic().empty());
 }
+
+TEST_CASE("앱 다리: 페이지가 넘긴 키는 게임으로, 가둔 마우스는 3D 화면으로") {
+  UiBridge b([](const std::string&, const std::string&) { return std::string("{\"ok\":true,\"result\":null}"); });
+  std::string got;
+  b.on_message(R"({"type":"key","code":"KeyW","down":true})");  // 받을 곳이 없어도 된다
+  b.on_key = [&](const std::string& code, bool down) { got += code + (down ? "+" : "-"); };
+  b.on_message(R"({"type":"key","code":"KeyW","down":true})");
+  b.on_message(R"({"type":"key","code":"KeyW","down":false})");
+  CHECK_EQ(got, std::string("KeyW+KeyW-"));
+  b.on_message(R"({"type":"hit","rects":[[10,10,20,20]]})");
+  CHECK(b.hit(15, 15));
+  b.interactive = false;
+  CHECK(!b.hit(15, 15));
+}

@@ -49,7 +49,9 @@ std::string UiBridge::on_message(std::string_view text) {
     if (m.str("topic") == "state") send_all_ = true;
   }
   else if (type == "unsubscribe") topics_.erase(m.str("topic"));
-  else if (type == "hit") {
+  else if (type == "key") {
+    if (on_key && m.str("code").size() <= 32) on_key(m.str("code"), m.flag("down", false));
+  } else if (type == "hit") {
     rects_.clear();
     if (m["rects"].is_arr())
       for (const auto& r : m["rects"].arr())
@@ -103,6 +105,7 @@ std::string UiBridge::state_topic() {
 }
 
 bool UiBridge::hit(double x, double y) const {
+  if (!interactive) return false;
   for (size_t i = 0; i + 3 < rects_.size(); i += 4)
     if (x >= rects_[i] && y >= rects_[i + 1] && x < rects_[i] + rects_[i + 2] && y < rects_[i + 1] + rects_[i + 3]) return true;
   return false;
@@ -140,6 +143,16 @@ const char* UiBridge::bootstrap_js() {
     },
   };
   // 마우스를 받을 UI 영역을 엔진에 알린다: data-prism-ui가 붙은 요소와 단추·입력 칸. 나머지는 3D 화면이 받는다
+  // 글자 칸에 있지 않으면 키는 게임 몫이다. 단추는 누른 뒤 포커스를 놓아 스페이스·엔터가 다시 누르지 않게 한다
+  const typing = () => { const e = document.activeElement; return !!e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
+  const key = (down) => (e) => {
+    if (typing() || e.metaKey) return;
+    if (!e.repeat) post({type: 'key', code: e.code, down});
+    e.preventDefault();
+  };
+  addEventListener('keydown', key(true));
+  addEventListener('keyup', key(false));
+  addEventListener('click', () => { if (!typing() && document.activeElement) document.activeElement.blur(); });
   let timer = 0;
   const report = () => {
     timer = 0;
