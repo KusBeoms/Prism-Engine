@@ -1,10 +1,10 @@
 // 1단계 통과 기준: 씬 열기·저장·되돌리기가 되고, 탭을 끌어 옮긴 배치가 다시 켜도 남는다.
 // 엔진 파일 자리: PRISM_ENGINE_DIR(없으면 ../build/web/engine/apps/viewer). 화면 사진은 PRISM_SHOT_DIR에 남긴다.
 import {test, expect} from '@playwright/test';
-import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
-import {call, clickMenu, isBrowser, launch as launchWith, newUserData, shot, stubDialogs, treeNames} from './helpers.js';
+import {call, clickMenu, isBrowser, launch as launchWith, newUserData, savedText, shot, stubDialogs, treeNames} from './helpers.js';
 
 const userData = newUserData();
 const work = mkdtempSync(path.join(tmpdir(), 'prism-work-'));
@@ -60,11 +60,12 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   await call(page, 'scene.create', {name: 'E2E 상자', shape: 'box'});
   await expect(page.locator('.pr-row:visible', {hasText: 'E2E 상자'})).toBeVisible();
   await expect(page.locator('.pr-component-header').first()).toBeVisible();
-  const scenePath = path.join(work, 'e2e.pscene');
+  // 브라우저 판의 저장은 늘 프로젝트(.prism)로 내려받는다
+  const scenePath = path.join(work, isBrowser ? 'e2e.prism' : 'e2e.pscene');
   await stubDialogs(app, null, scenePath);
   await clickMenu(app, page, '파일', '다른 이름으로 저장');
   // 파일은 빈 채로 먼저 생긴다. 내용이 써질 때까지 본다
-  await expect.poll(() => existsSync(scenePath) ? readFileSync(scenePath, 'utf8') : '').toContain('E2E 상자');
+  await expect.poll(() => savedText(scenePath)).toContain('E2E 상자');
   await shot(page, 'editor-stage1.png');
 
   // 되돌리기: 창(캔버스 밖)에서 Ctrl+Z
@@ -109,6 +110,6 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
   await call(page, 'scene.create', {name: 'E2E 두번째', shape: 'sphere'});
   await page.locator('.pr-status').click({position: {x: 5, y: 5}});
   await page.keyboard.press('Control+s');
-  await expect.poll(() => readFileSync(scenePath, 'utf8').includes('E2E 두번째')).toBeTruthy();
+  await expect.poll(() => savedText(scenePath).includes('E2E 두번째')).toBeTruthy();
   await app.close();
 });

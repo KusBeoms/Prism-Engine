@@ -2,9 +2,10 @@
 // 같은 검사 묶음을 두 화면에서 돈다: PRISM_E2E_TARGET=electron(기본, Electron 창) 또는 browser(브라우저 판, Chromium WebGPU).
 // 브라우저 판에서는 파일 열기 = 파일 고르기, 저장 = 내려받기라서 stubDialogs가 그 둘을 디스크 경로로 잇는다.
 import {_electron as electron, chromium, type BrowserContext, type Download, type ElectronApplication, type FileChooser, type Page} from '@playwright/test';
-import {mkdirSync, mkdtempSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
+import {inflateRawSync} from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {defaultTokenFile, readOrCreateToken} from '../src/main/mcp-token.js';
 import {startWebServer, type WebServer} from '../src/main/web-server.js';
@@ -115,11 +116,34 @@ export async function stubDialogs(app: Session, open: string | null, save: strin
   }, [open, save] as const);
 }
 
+/** 저장된 파일의 글. 프로젝트(.prism)는 ZIP이라 안의 파일을 모두 풀어 잇는다. 없거나 아직 덜 써졌으면 빈 글 */
+export function savedText(file: string): string {
+  if (!existsSync(file)) return '';
+  const b = readFileSync(file);
+  if (b.toString('latin1', 0, 2) !== 'PK') return b.toString('utf8');
+  const end = b.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
+  if (end < 0) return '';
+  let out = '';
+  for (let i = 0, at = b.readUInt32LE(end + 16); i < b.readUInt16LE(end + 10); ++i) {
+    const local = b.readUInt32LE(at + 42);
+    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    const data = b.subarray(start, start + b.readUInt32LE(at + 20));
+    out += (b.readUInt16LE(at + 10) === 8 ? inflateRawSync(data) : data).toString('utf8') + '\n';
+    at += 46 + b.readUInt16LE(at + 28) + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  return out;
+}
+
+/** 보여 줄 그림을 남긴다. 검사가 아니므로, CI의 소프트웨어 GPU가 느려 못 찍으면 알리고 넘어간다 */
 export async function shot(page: Page, name: string) {
   if (!shotDir) return;
   mkdirSync(shotDir, {recursive: true});
-  // CI의 소프트웨어 GPU에서는 한 장에 30초를 넘기도 한다
-  await page.screenshot({path: path.join(shotDir, name), timeout: 90_000});
+  try {
+    await page.screenshot({path: path.join(shotDir, name), timeout: 90_000});
+  } catch (e) {
+    if ((e as Error).name !== 'TimeoutError') throw e;
+    console.warn(`그림을 못 남김(90초 넘김): ${name}`);
+  }
 }
 
 /** 메뉴 항목 고르기. macOS Electron은 시스템 메뉴바, 그 밖은 창 위 띠의 HTML 메뉴. item은 항목 이름의 일부(앞의 것부터) */

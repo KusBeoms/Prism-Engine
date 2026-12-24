@@ -1,5 +1,7 @@
 # C++ 판 검사(웹). 같은 엔진 코드를 Emscripten으로 WASM + WebGPU로 빌드하고,
 # 커널 테스트는 node로, 삼각형·장면·뷰어는 헤드리스 Chrome의 WebGPU(SwiftShader)로 돈다.
+# 빌드(build)는 한 번만 하고, 뷰어(viewer)와 에디터 창 검사(editor: 두 판 × 네 조각)는 그 결과를 받아 동시에 돈다.
+# wasm은 셋이 모두 통과했는지만 본다.
 # 뷰어 검사는 캔버스 표시와 TS 에디터·MCP 다리로 C++ 명령을 부르는 길까지 본다.
 name: web
 on:
@@ -31,7 +33,7 @@ permissions:
 env:
   EMSDK_VERSION: 7.0.5
 jobs:
-  wasm:
+  build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -70,30 +72,15 @@ jobs:
         run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/scene build/web/scene.png
       - name: UI 그리개 (Chrome WebGPU, 섞기·잘라내기·텍스처)
         run: node engine/tests/web/run_web_check.mjs build/web/engine/apps/ui_check build/web/ui.png
-      - name: 뷰어 (Chrome WebGPU 캔버스, TS 에디터·MCP에서 C++ 명령)
-        run: node engine/tests/web/run_viewer_check.mjs build/web/engine/apps/viewer build/web/viewer
-      - name: 에디터 앱 (Electron) 타입 검사·단위 검사
-        working-directory: editor-app
-        run: |
-          npm ci
-          npm run check
-          npm run build
-      - name: 에디터 앱 (Electron 창, 같은 WASM 엔진) — 열기·저장·되돌리기, 배치 남기기
-        working-directory: editor-app
-        env:
-          PRISM_ENGINE_DIR: ${{ github.workspace }}/build/web/engine/apps/viewer
-          PRISM_SHOT_DIR: ${{ github.workspace }}/build/web
-        run: xvfb-run -a -s '-screen 0 1920x1080x24' npx playwright test
-      - name: 에디터 앱 (브라우저 판, Chromium WebGPU) — 같은 검사 묶음
-        working-directory: editor-app
-        env:
-          PRISM_E2E_TARGET: browser
-          PRISM_ENGINE_DIR: ${{ github.workspace }}/build/web/engine/apps/viewer
-          PRISM_SHOT_DIR: ${{ github.workspace }}/build/web/browser
-        run: |
-          npx playwright install chromium
-          npm run build:web
-          xvfb-run -a -s '-screen 0 1920x1080x24' npx playwright test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-viewer
+          path: |
+            build/web/engine/apps/viewer/index.html
+            build/web/engine/apps/viewer/prism_viewer.js
+            build/web/engine/apps/viewer/prism_viewer.wasm
+          if-no-files-found: error
+          retention-days: 3
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -103,3 +90,104 @@ jobs:
             build/web/browser/*.png
           if-no-files-found: ignore
           retention-days: 14
+  viewer:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            editor-app/package-lock.json
+      - name: 도구 설치 (fonts-nanum은 웹 에디터 화면의 한글 글꼴, OFL)
+        run: |
+          # 러너의 microsoft 저장소가 가끔 403을 내서 apt-get update 전체가 실패한다. 쓰지 않으니 뺀다.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build fonts-nanum xvfb
+          # Electron 창 검사: 우분투 24.04의 AppArmor가 크로미움 샌드박스(사용자 이름공간)를 막아서 푼다
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-viewer
+          path: build/web/engine/apps/viewer
+      - name: 뷰어 (Chrome WebGPU 캔버스, TS 에디터·MCP에서 C++ 명령)
+        run: node engine/tests/web/run_viewer_check.mjs build/web/engine/apps/viewer build/web/viewer
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-images-viewer
+          path: |
+            build/web/*.png
+            build/web/browser/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+  editor:
+    name: editor (${{ matrix.target }} ${{ matrix.shard }}/4)
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [electron, browser]
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            editor-app/package-lock.json
+      - name: 도구 설치 (fonts-nanum은 웹 에디터 화면의 한글 글꼴, OFL)
+        run: |
+          # 러너의 microsoft 저장소가 가끔 403을 내서 apt-get update 전체가 실패한다. 쓰지 않으니 뺀다.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build fonts-nanum xvfb
+          # Electron 창 검사: 우분투 24.04의 AppArmor가 크로미움 샌드박스(사용자 이름공간)를 막아서 푼다
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-viewer
+          path: build/web/engine/apps/viewer
+      - run: npm ci
+      - name: 에디터 앱 타입 검사·단위 검사, 묶기
+        working-directory: editor-app
+        env:
+          PRISM_ENGINE_DIR: ${{ github.workspace }}/build/web/engine/apps/viewer
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run check
+          npm run build
+          npm run build:web
+      - name: 에디터 창 검사 (electron은 Electron 창, browser는 Chromium WebGPU. 같은 검사 묶음)
+        working-directory: editor-app
+        env:
+          PRISM_E2E_TARGET: ${{ matrix.target }}
+          PRISM_ENGINE_DIR: ${{ github.workspace }}/build/web/engine/apps/viewer
+          PRISM_SHOT_DIR: ${{ github.workspace }}/build/web${{ matrix.target == 'browser' && '/browser' || '' }}
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' npx playwright test --shard=${{ matrix.shard }}/4
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-images-${{ matrix.target }}-${{ matrix.shard }}
+          path: |
+            build/web/*.png
+            build/web/browser/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+  wasm:
+    if: always()
+    needs: [build, viewer, editor]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 모두 통과했는지
+        run: test '${{ needs.build.result }} ${{ needs.viewer.result }} ${{ needs.editor.result }}' = 'success success success'
