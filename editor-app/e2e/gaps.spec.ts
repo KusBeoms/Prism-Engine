@@ -2,14 +2,12 @@
 // 사람 확인 모드에서 MCP 창의 승인 단추로 AI 요청이 적용되고, 아웃라이너 오른쪽 클릭 메뉴가 3D 뷰와 같은 명령을 부른다.
 import {test, expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
-import {mkdtempSync} from 'node:fs';
-import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 import {createInterface} from 'node:readline';
-import {call, launch, newUserData, root, savedText, shot, stubDialogs, treeNames} from './helpers.js';
+import {call, launch, newUserData, root, savedText, shot, stubDialogs, treeNames, tempDir} from './helpers.js';
 
 test('AI 저장은 디스크 파일에 남고, 승인 단추와 오른쪽 클릭 메뉴가 같은 명령을 부른다', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'prism-gaps-'));
+  const dir = tempDir('prism-gaps-');
   const tokenFile = path.join(dir, 'mcp-token');
   const port = 19500 + Math.floor(Math.random() * 400);
   process.env.PRISM_MCP_TOKEN_FILE = tokenFile;

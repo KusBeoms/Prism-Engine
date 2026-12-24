@@ -422,6 +422,7 @@ EM_BOOL on_key(int type, const EmscriptenKeyboardEvent* e, void*) {
 // IndexedDB를 다 읽으면 JS가 부른다: 설정을 읽고 지난 작업 복구를 묻는다.
 extern "C" EMSCRIPTEN_KEEPALIVE void prism_storage_ready() {
   if (!g_app) return;
+  g_app->editor.set_recovery(!g_app->game);
   g_app->editor.use_data_dir(prism::editor::Editor::default_data_dir());
   g_app->storage = true;
   if (g_app->view) g_app->view->ui().storage_ready();

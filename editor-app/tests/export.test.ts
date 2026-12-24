@@ -2,11 +2,11 @@
 // 앱으로 내보내기: 묶음 구성, 덮어쓰지 않기, 이 컴퓨터의 이름·경로가 새지 않기. 진짜 플레이어로 켜 보는 것은 e2e/exported.mjs
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 import * as ResEdit from 'resedit';
-import {describe, expect, it} from 'vitest';
+import {afterAll, describe, expect, it} from 'vitest';
 import {defaultTargets} from '../../engine/plugins/game/editor/export.js';
 import {writeTarGz, writeZip, type AppFile} from '../src/export/archive.js';
 import {exportGame, freePath, infoPlist, targetProblem, type Kit, type Target} from '../src/export/game.js';
@@ -15,7 +15,13 @@ import {cleanName, readProject} from '../src/export/project.js';
 import {bytesSource, openZip, type Zip} from '../src/player/zip.js';
 
 const HOME = '/Users/hong-gildong';
-const tmp = () => mkdtempSync(path.join(tmpdir(), 'prism-exp-'));
+const made: string[] = [];
+const tmp = () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'prism-exp-'));
+  made.push(dir);
+  return dir;
+};
+afterAll(() => {for (const dir of made) rmSync(dir, {recursive: true, force: true});});
 const png = (size: number) => writePng({size, rgba: new Uint8Array(size * size * 4).fill(200)});
 const text = (s: string) => new Uint8Array(Buffer.from(s));
 const zipOf = (file: string) => openZip(bytesSource(new Uint8Array(readFileSync(file))));

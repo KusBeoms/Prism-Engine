@@ -1,10 +1,8 @@
 // 게임: 예제 게임을 만들어 플레이 단추로 시작하고, 진짜 키로 걷고 뛰어 별을 다 모아 끝낸다.
 // 스크립트 창에서 고치기, 인스펙터의 공개 값, 오류 알림, .prism에 담아 다시 열면 막혀 있다가 사람이 켜기.
-import {mkdtempSync} from 'node:fs';
-import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 import {test, expect, type Page} from '@playwright/test';
-import {call, clickMenu, launch, newUserData, shot, stubDialogs} from './helpers.js';
+import {call, clickMenu, launch, newUserData, shot, stubDialogs, tempDir} from './helpers.js';
 
 type V3 = [number, number, number];
 const state = async (page: Page) => (await call(page, 'ui.state.get') as {values: Record<string, any>}).values;
@@ -88,7 +86,7 @@ test('예제 게임을 키로 끝까지 한다', async () => {
 test('스크립트 창, 인스펙터 공개 값, 오류, .prism의 막힘과 켜기', async () => {
   test.setTimeout(600_000);
   const {app, page} = await launch(newUserData());
-  const file = path.join(mkdtempSync(path.join(tmpdir(), 'prism-game-')), 'game.prism');
+  const file = path.join(tempDir('prism-game-'), 'game.prism');
   const {id} = await call(page, 'scene.create', {name: 'Spinner', shape: 'box', position: [0, 60, 0]}) as {id: number};
 
   // 새로 만들어 붙이고 고친다

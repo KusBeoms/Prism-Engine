@@ -10,8 +10,16 @@ namespace fs = std::filesystem;
 using namespace prism::app;
 
 namespace {
+struct Temp {
+  const fs::path dir = fs::temp_directory_path() / "prism-game-files";
+  ~Temp() {
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+  }
+};
 fs::path folder(const char* name) {
-  const fs::path d = fs::temp_directory_path() / "prism-game-files" / name;
+  static const Temp temp;  // 시험이 끝나면 지운다
+  const fs::path d = temp.dir / name;
   fs::remove_all(d);
   fs::create_directories(d / "game");
   return d;

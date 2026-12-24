@@ -391,6 +391,7 @@ int main(int argc, char** argv) {
     state.adapter = device->info().adapter;
     viewer::register_commands(kernel, state);
     editor::Editor editor(kernel);
+    editor.set_recovery(false);  // 게임을 끄는 것은 저장 안 한 작업이 아니다
     if (!home.empty()) editor.use_data_dir(text_of(home));
     if (!kernel.plugins().add_builtin(&error) || !kernel.plugins().start(&error)) log("[error] 플러그인: " + error);
     log("장치: " + state.adapter + " (" + state.backend + ")");

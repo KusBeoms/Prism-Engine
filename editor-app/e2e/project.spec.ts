@@ -1,17 +1,16 @@
 // 프로젝트 파일(.prism): 씬 둘과 재질·메시·2D 화면을 파일 하나로 저장하고, 에셋 자료실이 빈 새 폴더에서 열어 같은지 본다.
 // 연 파일의 스크립트는 사람이 켜기 전에 돌지 않고, 깨진 파일은 까닭을 알리고 지금 씬을 그대로 둔다.
 import {test, expect, type Page} from '@playwright/test';
-import {existsSync, mkdtempSync, readFileSync, statSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {existsSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import * as path from 'node:path';
-import {call, clickMenu, isBrowser, launch, newUserData, shot, stubDialogs, treeNames} from './helpers.js';
+import {call, clickMenu, isBrowser, launch, newUserData, shot, stubDialogs, treeNames, tempDir} from './helpers.js';
 
 const magic = (f: string) => existsSync(f) ? readFileSync(f).subarray(0, 2).toString() : '';
 const active = async (page: Page) => (await call(page, 'scene.tree', {depth: 1}) as {scene: string}).scene;
 const scenes = async (page: Page) => (await call(page, 'file.status') as {scenes: {name: string; path: string; dirty: boolean}[]}).scenes;
 
 test('프로젝트 하나로 저장하고 빈 자료실에서 연다', async () => {
-  const work = mkdtempSync(path.join(tmpdir(), 'prism-project-'));
+  const work = tempDir('prism-project-');
   const file = path.join(work, '거리.prism');
   let {app, page} = await launch(newUserData());
   const first = await active(page);
