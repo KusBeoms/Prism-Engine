@@ -13,6 +13,7 @@ import {macMenuTemplate} from './mac-menu.js';
 import type {MenuSpec} from '../app/platform.js';
 import {findHostExe, HostProcess} from './host.js';
 import {registerExport} from './export.js';
+import {FreezeLog, SLOW_MS} from './freeze-log.js';
 import {findTarget, RELEASES_PAGE, Updater} from './updater.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
@@ -67,6 +68,43 @@ function startHost(): HostProcess | null {
   return host;
 }
 app.on('will-quit', () => host?.stop());
+/** 멈춤 기록 (사용자 폴더의 logs/) */
+let freeze: FreezeLog | null = null;
+const logDir = () => path.join(app.getPath('userData'), 'logs');
+const ASK_MS = 2000;
+function watchFreezes(win: BrowserWindow) {
+  const log = freeze = new FreezeLog(logDir());
+  log.write(`켜짐 ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.arch}, 엔진 ${wantedEngine()}`);
+  ipcMain.on('freeze:mark', (_e, name: unknown, ms: unknown) => log.mark(name, ms));
+  ipcMain.on('freeze:long', (_e, ms: unknown) => log.longTask(ms));
+  ipcMain.on('freeze:error', (_e, message: unknown) => log.pageError(message));
+  ipcMain.on('freeze:answer', () => log.answered(ASK_MS));
+  ipcMain.on('freeze:open', () => {
+    try {mkdirSync(logDir(), {recursive: true});} catch { /* 디스크가 찼음: 있는 폴더라도 연다 */ }
+    void shell.openPath(logDir());
+  });
+  win.on('unresponsive', () => log.write('창이 응답 없음 (unresponsive)'));
+  win.on('responsive', () => log.write('창이 다시 응답함 (responsive)'));
+  win.webContents.on('render-process-gone', (_e, d) => log.gone('화면 프로세스', d.reason, d.exitCode));
+  app.on('child-process-gone', (_e, d) => log.gone(`${d.type} 프로세스`, d.reason, d.exitCode));
+  const timer = setInterval(() => {
+    if (win.isDestroyed() || win.webContents.isCrashed() || win.webContents.isLoadingMainFrame()) return;
+    if (log.tick(ASK_MS)) win.webContents.send('freeze:ask');
+  }, ASK_MS);
+  app.on('will-quit', () => {
+    clearInterval(timer);
+    log.write('꺼짐');
+    log.close();
+  });
+}
+/** 네이티브 호스트가 프레임 안(붓, 도로 끌기)에서 부른 느린 명령. 느린 프레임 뒤에만 묻는다 */
+function noteSlowFrame(h: HostProcess, ms: number) {
+  if (!freeze || ms < SLOW_MS) return;
+  freeze.longTask(ms);
+  const r = h.call('perf.slow', {}, 'editor') as {ok?: boolean; result?: {commands?: {name: string; ms: number; ago_s: number}[]}};
+  for (const c of r.result?.commands ?? []) if (c.ago_s * 1000 <= ms) freeze.end(c.name, c.ms);
+}
+
 /** 이번 실행에서 사용자가 대화 상자로 고른 씬 파일들. 여기 있는 곳에만 쓴다. */
 const chosen = new Set<string>();
 
@@ -255,7 +293,11 @@ function registerIpc(win: BrowserWindow) {
       const p = () => h.resolve(String(args[0]));
       let value: unknown;
       switch (op) {
-        case 'call': value = h.call(String(args[0]), args[1], String(args[2] ?? 'editor')); break;
+        case 'call': {
+          const run = () => h.call(String(args[0]), args[1], String(args[2] ?? 'editor'));
+          value = freeze ? freeze.around(String(args[0]), run) : run();
+          break;
+        }
         case 'list': value = h.request({list: true}); break;
         case 'changes': value = h.request({changes: true}); break;
         case 'fs.mkdirTree': mkdirSync(p(), {recursive: true}); break;
@@ -275,7 +317,12 @@ function registerIpc(win: BrowserWindow) {
   ipcMain.handle('host:frame', (_e, w: number, h: number, ratio: number, dt: number, input: unknown[]) => {
     if (!host) return {error: '네이티브 엔진이 켜져 있지 않음'};
     try {
-      return host.frame(w, h, ratio, dt, input);
+      const t0 = performance.now();
+      const h1 = host;
+      const run = () => h1.frame(w, h, ratio, dt, input);
+      const f = freeze ? freeze.frame(run) : run();
+      noteSlowFrame(h1, performance.now() - t0);
+      return f;
     } catch (err) {
       return {error: (err as Error).message};
     }
@@ -337,6 +384,7 @@ async function createWindow() {
   registerIpc(win);
   registerExport(win, {players: app.isPackaged ? path.join(process.resourcesPath, 'players') : path.join(appRoot, 'players'), engine: engineDir, icon: appIcon,
     page: path.join(appRoot, 'dist', 'player'), licenses: path.join(appRoot, 'dist', 'player', 'licenses')}, chosen);
+  watchFreezes(win);
   if (app.isPackaged) startUpdates(win);
   await win.loadURL('prism://app/index.html');
 }

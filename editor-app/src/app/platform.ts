@@ -106,6 +106,10 @@ export interface PrismHost {
   nativeHost?: NativeHostApi;
   updates?: UpdateApi;
   exporter?: ExportApi;
+  /** 멈춤 기록에 엔진 명령의 시작(ms < 0)과 끝을 알린다. 인자는 넘기지 않는다 */
+  markCommand?(name: string, ms: number): void;
+  /** 멈춤 기록 폴더를 운영체제 파일 창으로 연다 */
+  openLogs?(): void;
   /** 엔진을 바꿔 앱을 다시 켠다 */
   switchEngine?(kind: 'wasm' | 'native'): void;
 }
@@ -141,6 +145,9 @@ export interface Platform {
   updates?: UpdateApi;
   /** 앱으로 내보내기 (Electron만) */
   exporter?: ExportApi;
+  /** 멈춤 기록 (Electron만) */
+  markCommand?(name: string, ms: number): void;
+  openLogs?(): void;
   /** 엔진을 바꿔 다시 켠다 (Electron만) */
   switchEngine?(kind: 'wasm' | 'native'): void;
 }
@@ -174,6 +181,8 @@ export function electronPlatform(host: PrismHost): Platform {
     nativeHost: host.nativeHost,
     updates: host.updates,
     exporter: host.exporter,
+    markCommand: host.markCommand,
+    openLogs: host.openLogs,
     switchEngine: host.switchEngine ? (k) => host.switchEngine!(k) : undefined,
   };
 }

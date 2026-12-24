@@ -193,6 +193,7 @@ NodeId node_of(const Json& a) {
 CommandResult Editor::call_gated(std::string_view name, std::string_view args, std::string_view origin, bool gate) {
   auto m = meta(name);
   if (!m) return fail("알 수 없는 명령: " + std::string(name));
+  const Commands::Scope scope(kernel_.commands(), m->name);  // 되돌리기 읽기와 규칙까지 잰다
   const bool from_mcp = origin == "mcp";
   if (gate && from_mcp) {
     ++mcp_.calls;

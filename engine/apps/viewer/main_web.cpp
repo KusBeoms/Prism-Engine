@@ -270,6 +270,10 @@ EM_JS(void, install_file_input, (), {
   });
 });
 
+// 명령의 시작(ms < 0)과 끝을 페이지에 알린다. 바깥 에디터가 Module.prismCommand를 넣었을 때만 잇는다
+EM_JS(int, has_command_watch, (), { return Module.prismCommand ? 1 : 0; });
+EM_JS(void, command_watch, (const char* name, double ms), { Module.prismCommand(UTF8ToString(name), ms); });
+
 // "찾기": 열기는 <input type=file>로 받아 /upload에 쓰고, 저장은 이름만 물어 /downloads 아래 경로를 준다
 // (그 폴더에 파일이 생기면 내려받기로 넘긴다).
 EM_JS(void, pick_file_js, (int token, int save, const char* current_ptr), {
@@ -473,6 +477,7 @@ int main(int argc, char** argv) {
   g_app->state.backend = "webgpu";
   g_app->state.city = &g_app->city;
   viewer::register_commands(g_app->kernel, g_app->state);
+  if (has_command_watch()) g_app->kernel.commands().set_watch(command_watch);
   if (!g_app->game) mount_storage();  // 게임은 에디터의 설정·자동 저장·복구를 쓰지 않는다
   std::string plugin_error;
   if (!g_app->kernel.plugins().add_builtin(&plugin_error) || !g_app->kernel.plugins().start(&plugin_error))

@@ -24,6 +24,10 @@ export const HELP_SECTIONS: [string, string[]][] = [
     'Ctrl+K 명령 찾기: 모든 엔진 명령을 이름·설명으로 찾고, 입력이 필요한 명령은 칸을 채워 부른다.',
     'Ctrl+Z 되돌리기, Ctrl+Shift+Z 다시 하기, Ctrl+S 저장, Ctrl+D 복제, Ctrl+G 묶기. 키 바꾸기는 설정·단축키 창.',
   ]],
+  ['멈췄을 때', [
+    '화면이 0.5초 넘게 막히면 그때 돌던 명령의 이름과 시간을 이 컴퓨터의 로그 폴더에 남긴다. 도움말 > 로그 폴더 열기 (Electron 판).',
+    '명령에 넣은 값, 씬 내용, 파일 이름은 적지 않고 밖으로 보내지 않는다.',
+  ]],
   ['AI(MCP) 잇기', [
     'claude mcp add prism -- node <저장소>/mcp/server.mjs --token-file ~/.prism/mcp-token 뒤 에디터를 켜면 툴바에 연결 표시가 뜬다.',
     '브라우저 판은 주소 끝에 ?mcpToken=<토큰>&mcpPort=7357을 붙인다. 툴바의 "읽기만"을 누르면 AI가 바꾸는 도구가 막힌다.',

@@ -1,6 +1,9 @@
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "check.hpp"
 #include "prism/kernel/kernel.hpp"
@@ -68,6 +71,56 @@ TEST_CASE("명령: 등록, 중복 거절, 호출, 실패 코드") {
   CHECK_EQ(lst.front().schema_json, std::string("{\"type\":\"object\"}"));
   c.remove_plugin("t");
   CHECK(c.list().empty());
+}
+
+namespace {
+Commands* g_c = nullptr;
+std::vector<std::pair<std::string, double>> g_marks;
+int32_t nested(void*, const char*, PrismCommandCtx*) { return g_c->call("t.slow", "{}").ok ? 0 : 1; }
+int32_t slow_one(void*, const char*, PrismCommandCtx*) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(12);
+  while (std::chrono::steady_clock::now() < end) {}
+  return 0;
+}
+}  // namespace
+
+TEST_CASE("느린 명령: 바깥 명령만 이름과 시간으로 남기고, 읽기 명령은 느렸던 뒤부터 시작을 알린다") {
+  Commands c;
+  g_c = &c;
+  g_marks.clear();
+  CHECK_EQ(c.slow_ms(), 500.0);
+  const char* read = "{\"type\":\"object\",\"x-readonly\":true}";
+  c.add({"t.fast", "", nullptr, counter, nullptr}, "t");
+  c.add({"t.read", "", read, counter, nullptr}, "t");
+  c.add({"t.slow", "", read, slow_one, nullptr}, "t");
+  c.add({"t.nested", "", nullptr, nested, nullptr}, "t");
+  c.call("t.slow", "{}");
+  CHECK(c.slow().empty());  // 12 ms는 느린 것이 아니다
+  c.set_slow_ms(10);
+  c.set_watch([](const char* name, double ms) { g_marks.emplace_back(name, ms); });
+  c.call("t.read", "{}");
+  c.call("t.none", "{}");
+  CHECK(g_marks.empty());  // 읽기 명령과 없는 명령은 알리지 않는다
+  c.call("t.fast", "{}");
+  CHECK(g_marks.size() == 2);
+  if (!(g_marks.size() == 2)) return;
+  CHECK(g_marks[0].first == "t.fast" && g_marks[0].second < 0 && g_marks[1].second >= 0);
+  CHECK(c.slow().empty());
+  g_marks.clear();
+  c.call("t.nested", "{\"secret\":\"값\"}");
+  CHECK(c.slow().size() == 1);
+  if (!(c.slow().size() == 1)) return;
+  CHECK_EQ(c.slow()[0].name, std::string("t.nested"));
+  CHECK(c.slow()[0].ms >= 10);
+  CHECK_EQ(g_marks.size(), size_t(2));
+  g_marks.clear();
+  c.call("t.slow", "{}");  // 처음 느린 읽기: 끝만
+  CHECK_EQ(g_marks.size(), size_t(1));
+  c.call("t.slow", "{}");  // 다음부터 시작도
+  CHECK_EQ(g_marks.size(), size_t(3));
+  c.set_slow_ms(0);
+  for (size_t i = 0; i < Commands::kSlowKept + 5; ++i) c.call("t.fast", "{}");
+  CHECK_EQ(c.slow().size(), Commands::kSlowKept);
 }
 
 TEST_CASE("JSON 문자열 이스케이프") {

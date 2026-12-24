@@ -78,6 +78,7 @@ async function boot() {
     saveProject: () => docs?.saveProject() ?? Promise.resolve(null),
     exporter: platform.exporter,
     updates: platform.updates,
+    openLogs: platform.openLogs,
     view: {canvas, message: viewMessage, game: gameLayer},
   };
   // 기능이 선언한 메뉴 칸 → 메뉴 항목
@@ -224,7 +225,7 @@ async function boot() {
     const choice = platform.engine;
     engine = choice?.kind === 'native' && platform.nativeHost
       ? loadNativeEngine(platform.nativeHost, choice.root, canvas, (line) => console.log(`[engine] ${line}`))
-      : await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`));
+      : await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`), undefined, platform.markCommand);
     if (choice?.kind === 'wasm' && choice.note) notify('warn', choice.note);
     docs = new Documents(engine, platform, notify);
     game = new GamePlay(engine, canvas, gameLayer, () => editor.showPanel('scene'), (e) => {

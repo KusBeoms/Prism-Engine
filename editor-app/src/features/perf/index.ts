@@ -9,7 +9,7 @@ export default defineFeature({
     {id: 'v-perf', title: '성능 그래프', order: 100, places: [{workspace: 'perf', side: 'right', order: 10}], create: perfGraphPanel},
     commandPanel({
       id: 'f-perf', title: '성능', order: 330, places: [{workspace: 'perf', side: 'right', order: 20}],
-      prefixes: ['perf.'], status: ['perf.stats', 'perf.memory'], refresh: ['nodes', 'history'],
+      prefixes: ['perf.'], status: ['perf.stats', 'perf.memory', 'perf.slow'], refresh: ['nodes', 'history'],
     }),
   ],
 });

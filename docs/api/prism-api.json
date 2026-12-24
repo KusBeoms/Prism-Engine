@@ -11972,6 +11972,55 @@
       "tool": "perf_plugins"
     },
     {
+      "description": "화면을 오래(500 ms 이상) 막은 명령: 이름, 걸린 시간(ms), 몇 초 전. 최근 64개까지, 새것부터",
+      "group": "view",
+      "history": true,
+      "human_only": false,
+      "name": "perf.slow",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "느린 명령",
+        "type": "object",
+        "x-group": "view",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "commands": {
+              "items": {
+                "properties": {
+                  "ago_s": {
+                    "title": "몇 초 전",
+                    "type": "number"
+                  },
+                  "ms": {
+                    "title": "걸린 시간(ms)",
+                    "type": "number"
+                  },
+                  "name": {
+                    "title": "명령",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "느린 명령(새것부터)",
+              "type": "array"
+            },
+            "threshold_ms": {
+              "title": "느리다고 보는 시간(ms)",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "느린 명령",
+      "tool": "perf_slow"
+    },
+    {
       "description": "화면 통계: 프레임 시간, 그리기 호출, 정점·삼각형, 노드(보이는 것·모두), 컬링, 셀 스트리밍(올라온·기다리는 셀, 올린 도시 칸 수와 시간), 3D 뷰 크기",
       "group": "view",
       "history": true,
