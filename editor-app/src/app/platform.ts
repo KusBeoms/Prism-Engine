@@ -61,6 +61,21 @@ export interface UpdateApi {
   onChange(fn: (s: UpdateState) => void): () => void;
 }
 
+/** 앱으로 내보내기 (Electron 에디터에만 있다). 하는 일은 main의 src/export */
+export interface ExportApi {
+  /** 만들 수 있는 대상과, 못 만들면 그 까닭 */
+  targets(): Promise<{target: string; problem: string | null}[]>;
+  /** 저장한 프로젝트를 살펴본다: 빠진 에셋(그래도 됨), 내보낼 수 없는 까닭 */
+  check(project: string): Promise<{missing: string[]; problems: string[]; name: string; id: string; scene: string}>;
+  pickDir(): Promise<string | null>;
+  /** 그만두면 null */
+  start(project: string, dir: string, targets: string[], step: (text: string) => void):
+    Promise<{files: {target: string; path: string; size: number}[]; missing: string[]; notes: string[]} | null>;
+  cancel(): void;
+  /** 만든 파일을 운영체제의 파일 창에서 보인다 */
+  reveal(file: string): void;
+}
+
 /** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
 export interface PrismHost {
   version: string;
@@ -90,6 +105,7 @@ export interface PrismHost {
   engineChoice?(): EngineChoice;
   nativeHost?: NativeHostApi;
   updates?: UpdateApi;
+  exporter?: ExportApi;
   /** 엔진을 바꿔 앱을 다시 켠다 */
   switchEngine?(kind: 'wasm' | 'native'): void;
 }
@@ -123,6 +139,8 @@ export interface Platform {
   /** 네이티브 엔진일 때만 */
   nativeHost?: NativeHostApi;
   updates?: UpdateApi;
+  /** 앱으로 내보내기 (Electron만) */
+  exporter?: ExportApi;
   /** 엔진을 바꿔 다시 켠다 (Electron만) */
   switchEngine?(kind: 'wasm' | 'native'): void;
 }
@@ -155,6 +173,7 @@ export function electronPlatform(host: PrismHost): Platform {
     engine: host.engineChoice ? host.engineChoice() : {kind: 'wasm'},
     nativeHost: host.nativeHost,
     updates: host.updates,
+    exporter: host.exporter,
     switchEngine: host.switchEngine ? (k) => host.switchEngine!(k) : undefined,
   };
 }

@@ -409,3 +409,12 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-update-panel { display: flex; flex-direction: column; gap: var(--pr-sp-4); padding: var(--pr-sp-5, 12px); }
 .pr-update-version { font-weight: var(--pr-fw-strong); font-size: var(--pr-fs-md); }
 .pr-update-panel progress { width: 100%; }
+
+/* 앱으로 내보내기 */
+.pr-export { display: flex; flex-direction: column; gap: var(--pr-sp-4); padding: var(--pr-sp-5, 12px); height: 100%; overflow: auto; box-sizing: border-box; user-select: text; }
+.pr-export .pr-cell { display: flex; gap: var(--pr-sp-3); align-items: center; }
+.pr-export-targets { display: flex; flex-direction: column; gap: var(--pr-sp-2); }
+.pr-export-status { white-space: pre-wrap; }
+.pr-export-status:empty { display: none; }
+.pr-export-file { display: flex; gap: var(--pr-sp-4); align-items: center; justify-content: space-between; margin-bottom: var(--pr-sp-2); }
+.pr-export-result ul { margin: var(--pr-sp-3) 0 0; padding-left: 16px; color: var(--pr-fg-2); line-height: 1.5; }

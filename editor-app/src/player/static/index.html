@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- 내보낸 게임의 브라우저 판 (editor-app/src/player). 웹 서버에 올려서 연다. -->
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'">
+<title>{{이름}}</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="player.css">
+<body>
+  <canvas id="canvas" tabindex="0" aria-label="{{이름}}"></canvas>
+  <div id="ui"></div>
+  <div id="cover" role="status">
+    <img src="icon.png" alt="" width="96" height="96">
+    <h1>{{이름}}</h1>
+    <p id="message">불러오는 중…</p>
+    <button id="start" type="button" hidden>시작</button>
+  </div>
+  <script src="player.js"></script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 // 묶기: 페이지(src/app → dist/app), main·preload(src/main → dist/main, CommonJS)
 //   node build.mjs              Electron 판과 브라우저 판이 같이 쓰는 dist/app, Electron main
+//   (dist/player: 내보낸 게임의 브라우저 판 페이지, dist/main/export-game.cjs: 명령줄 내보내기)
 //   node build.mjs --web [엔진]  브라우저 판 올릴 폴더 dist/web(페이지 + engine/에 WASM 엔진)
 import * as esbuild from 'esbuild';
 import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
@@ -31,8 +32,14 @@ const code = await esbuild.build({...common, sourcemap: false, minify: true, out
     monaco: 'src/code/monaco.ts', 'editor.worker': 'monaco-editor/editor/editor.worker.js',
     ...Object.fromEntries([['ts', 'typescript'], ['css', 'css'], ['html', 'html'], ['json', 'json']]
       .map(([w, l]) => [`${w}.worker`, `monaco-editor/language/${l}/${w}.worker.js`]))}});
-const main = await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts'},
+const main = await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts', 'export-game': 'src/export/cli.ts'},
   outdir: 'dist/main', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']});
+// 내보낸 게임의 브라우저 판 (src/export가 WASM 엔진·프로젝트와 함께 새 폴더에 담는다)
+await esbuild.build({...common, sourcemap: false, minify: true, entryPoints: {player: 'src/player/main.ts'}, outdir: 'dist/player', platform: 'browser', format: 'iife'});
+cpSync('src/player/static', 'dist/player', {recursive: true});
+cpSync('src/app/ui-preview.html', 'dist/player/ui-preview.html');
+cpSync('../LICENSE', 'dist/player/licenses/Prism Engine.txt');
+for (const f of readdirSync('../engine/third_party_notices')) cpSync(`../engine/third_party_notices/${f}`, `dist/player/licenses/${f.replace(/\.(txt|md)$/, '')}.txt`);
 // 묶음에 들어간 파일 목록. 앱 포장(package.mjs)이 남의 라이선스를 모을 때 읽는다
 writeFileSync('dist/inputs.json', JSON.stringify([page, code, main].flatMap((r) => Object.keys(r.metafile.inputs))));
 console.log('editor-app: dist/ 묶음 완료');

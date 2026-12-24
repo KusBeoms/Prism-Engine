@@ -1,5 +1,5 @@
 // 기능 하나가 에디터에 더하는 것의 모양. 기능 폴더의 index.ts가 defineFeature(...)를 기본으로 내보내면 빌드가 찾아 붙인다.
-import type {UpdateApi} from '../app/platform.js';
+import type {ExportApi, UpdateApi} from '../app/platform.js';
 import type {PanelContext} from './dom.js';
 
 /** UI API 판. 여기서 내보낸 것의 모양이 예전 기능과 맞지 않게 바뀌면 올린다. 다른 판으로 만든 기능은 붙이지 않고 알린다 */
@@ -15,6 +15,10 @@ export interface EditorApp extends PanelContext {
   showPanel(id: string): void;
   /** 바뀐 씬과 화면 파일을 사람이 연 운영체제 파일에 쓴다(연 파일이 없으면 아무 일도 안 함) */
   syncFiles(): Promise<unknown>;
+  /** 지금 프로젝트를 .prism으로 저장하고(처음이면 자리를 묻는다) 그 운영체제 경로를 돌려준다. 그만두면 null */
+  saveProject(): Promise<string | null>;
+  /** 앱으로 내보내기. Electron 에디터에만 있다 */
+  exporter?: ExportApi;
   /** 앱 자동 업데이트. 설치한 앱에만 있다 */
   updates?: UpdateApi;
   /** 엔진이 그리는 3D 뷰와 그 위 안내 글. 하나뿐이라 3D 뷰 창만 쓴다 */

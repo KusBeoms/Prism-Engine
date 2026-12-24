@@ -15,7 +15,7 @@ export function readPng(data: Uint8Array): Image {
   const channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[type];
   if (depth !== 8 || !channels || b[28] !== 0) throw new Error('아이콘은 8비트 PNG여야 함 (16비트·인터레이스는 받지 않음)');
   const parts: Buffer[] = [];
-  let plte = Buffer.alloc(0), trns = Buffer.alloc(0);
+  let plte: Buffer = Buffer.alloc(0), trns: Buffer = Buffer.alloc(0);
   for (let p = 8; p + 12 <= b.length;) {
     const n = b.readUInt32BE(p), k = b.toString('latin1', p + 4, p + 8), d = b.subarray(p + 8, p + 8 + n);
     if (k === 'IDAT') parts.push(d);

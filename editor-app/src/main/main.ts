@@ -12,6 +12,7 @@ import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
 import {macMenuTemplate} from './mac-menu.js';
 import type {MenuSpec} from '../app/platform.js';
 import {findHostExe, HostProcess} from './host.js';
+import {registerExport} from './export.js';
 import {findTarget, RELEASES_PAGE, Updater} from './updater.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
@@ -334,6 +335,8 @@ async function createWindow() {
   mainWindow = win;
   buildMenu(win);
   registerIpc(win);
+  registerExport(win, {players: app.isPackaged ? path.join(process.resourcesPath, 'players') : path.join(appRoot, 'players'), engine: engineDir, icon: appIcon,
+    page: path.join(appRoot, 'dist', 'player'), licenses: path.join(appRoot, 'dist', 'player', 'licenses')}, chosen);
   if (app.isPackaged) startUpdates(win);
   await win.loadURL('prism://app/index.html');
 }

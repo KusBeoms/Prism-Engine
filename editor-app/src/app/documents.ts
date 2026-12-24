@@ -118,6 +118,15 @@ export class Documents {
     return true;
   }
 
+  /** 프로젝트 파일(.prism)로 저장하고 그 자리를 돌려준다. 연 것이 씬 파일이거나 없으면 자리를 묻는다 */
+  async saveProject(): Promise<string | null> {
+    const now = this.current();
+    if (!(now && isProject(now.name) ? await this.save() : await this.saveAs())) return null;
+    const doc = this.current();
+    if (!doc || !isProject(doc.name)) throw new Error('프로젝트(.prism)로 저장해야 합니다');
+    return doc.target;
+  }
+
   /** 운영체제 파일에 쓴다. 지문을 먼저 남겨, 쓰는 동안 syncSaved가 같은 것을 또 쓰지 않게 한다. */
   private async write(doc: OpenDoc, files: SavedFile[]): Promise<void> {
     const before = this.written.get(doc.enginePath);
