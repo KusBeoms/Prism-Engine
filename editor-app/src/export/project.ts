@@ -86,8 +86,11 @@ async function inspect(zip: Zip, base: string, home: string): Promise<ProjectInf
   const refs: Refs = {files: new Set(), assets: new Map()}, have = new Set<string>();
   for (const name of zip.entries.keys()) {
     const kind = /\.(pscene|pmat|pprefab|pmesh)$/.exec(name)?.[1];
-    if (MEDIA.test(name)) continue;
     const data = (await zip.read(name))!;
+    if (MEDIA.test(name)) {  // 그림 프로그램이 원본 경로를 그림 안에 적어 두기도 한다
+      if (home.length > 3 && Buffer.from(data.buffer, data.byteOffset, data.length).includes(home)) leaks.push(name);
+      continue;
+    }
     const j = kind === 'pmesh' ? meshHead(data) : kind ? JSON.parse(text.decode(data)) as Json : null;
     if (kind) {
       const id = (j as {id?: string} | null)?.id;
