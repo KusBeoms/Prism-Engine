@@ -164,6 +164,7 @@ struct Editor::Impl {
   std::string data_dir;
   double last_autosave = -1;
   bool recovery = false;
+  bool recovery_on = true;  // 내보낸 게임은 끈다
   // 내용 해시 캐시 (기록이 바뀌었을 때만 다시 잰다)
   struct HashCache {
     uint64_t key = ~0ull;

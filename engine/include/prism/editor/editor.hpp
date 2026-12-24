@@ -221,6 +221,8 @@ public:
   static std::string default_data_dir();
   // 그 폴더를 쓴다: settings.json을 읽고(바꾸면 거기 저장), 자동 저장·복구 파일을 둔다
   void use_data_dir(const std::string& dir);
+  // 자동 저장과 복구를 쓸지 (기본 켬). 내보낸 게임은 저장할 작업이 없으므로 use_data_dir 전에 끈다
+  void set_recovery(bool on);
   // 매 프레임: 자동 저장 간격(autosave_minutes)이 지났고 저장 안 된 것이 있으면 복구 파일을 쓴다. 썼으면 true.
   bool autosave_tick();
   // 온라인 재질 라이브러리(texlib.*): 끝난 내려받기를 처리한다 (에디터 화면이 매 프레임 부른다. 명령도 스스로 부른다)

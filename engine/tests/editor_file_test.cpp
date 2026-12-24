@@ -214,6 +214,29 @@ TEST_CASE("자동 저장과 복구: 저장 안 하고 끝나면 다음에 다시
   fs::remove_all(dir);
 }
 
+TEST_CASE("복구를 끄면(내보낸 게임) 저장 안 한 채 끝나도 남기지 않고 알리지 않는다") {
+  const fs::path dir = temp_dir("norecover");
+  const fs::path rec = dir / "recovery" / "recovery.json";
+  {
+    Fx f;
+    f.ed.set_recovery(false);
+    f.ed.use_data_dir(dir.generic_string());
+    f.box("게임 속 상자", {1, 2, 3});
+    CHECK(!f.ed.autosave_tick());
+  }
+  CHECK(!fs::exists(rec));
+  // 예전 판이 남긴 복구 파일이 있어도 묻지 않는다
+  fs::create_directories(rec.parent_path());
+  std::ofstream(rec) << "{}";
+  {
+    Fx g;
+    g.ed.set_recovery(false);
+    g.ed.use_data_dir(dir.generic_string());
+    CHECK(!g.ed.recovery_available());
+  }
+  fs::remove_all(dir);
+}
+
 TEST_CASE("씬 복제본: 새 이름으로 통째로, 원본은 그대로") {
   Fx f;
   f.box("하나", {0, 0, 0});

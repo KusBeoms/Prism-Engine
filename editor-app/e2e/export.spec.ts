@@ -1,13 +1,12 @@
 // 앱으로 내보내기 창: 설정(되돌리기), 저장하고 브라우저 판으로 내보내기, 덮어쓰지 않기, AI의 부탁은 창만 연다.
 // 내보낸 게임을 켜 보는 것은 e2e/exported.mjs, 다른 운영체제의 묶음 구성은 tests/export.test.ts
 import {test, expect} from '@playwright/test';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {existsSync, mkdirSync, readFileSync, readdirSync} from 'node:fs';
 import * as path from 'node:path';
-import {call, clickMenu, isBrowser, launch, newUserData, shot, stubDialogs} from './helpers.js';
+import {call, clickMenu, isBrowser, launch, newUserData, shot, stubDialogs, tempDir} from './helpers.js';
 
 test('설정을 정해 브라우저 판으로 내보낸다', async () => {
-  const work = mkdtempSync(path.join(tmpdir(), 'prism-export-')), out = path.join(work, '결과');
+  const work = tempDir('prism-export-'), out = path.join(work, '결과');
   mkdirSync(out);
   const {app, page} = await launch(newUserData());
   await call(page, 'scene.create', {name: '상자', shape: 'box'});

@@ -1,13 +1,11 @@
 // 1단계 통과 기준: 씬 열기·저장·되돌리기가 되고, 탭을 끌어 옮긴 배치가 다시 켜도 남는다.
 // 엔진 파일 자리: PRISM_ENGINE_DIR(없으면 ../build/web/engine/apps/viewer). 화면 사진은 PRISM_SHOT_DIR에 남긴다.
 import {test, expect} from '@playwright/test';
-import {mkdtempSync} from 'node:fs';
-import {tmpdir} from 'node:os';
 import * as path from 'node:path';
-import {call, clickMenu, isBrowser, launch as launchWith, newUserData, savedText, shot, stubDialogs, treeNames} from './helpers.js';
+import {call, clickMenu, isBrowser, launch as launchWith, newUserData, savedText, shot, stubDialogs, treeNames, tempDir} from './helpers.js';
 
 const userData = newUserData();
-const work = mkdtempSync(path.join(tmpdir(), 'prism-work-'));
+const work = tempDir('prism-work-');
 const launch = () => launchWith(userData);
 
 test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기', async () => {

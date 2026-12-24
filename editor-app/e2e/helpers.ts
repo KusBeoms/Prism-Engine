@@ -2,7 +2,7 @@
 // 같은 검사 묶음을 두 화면에서 돈다: PRISM_E2E_TARGET=electron(기본, Electron 창) 또는 browser(브라우저 판, Chromium WebGPU).
 // 브라우저 판에서는 파일 열기 = 파일 고르기, 저장 = 내려받기라서 stubDialogs가 그 둘을 디스크 경로로 잇는다.
 import {_electron as electron, chromium, type BrowserContext, type Download, type ElectronApplication, type FileChooser, type Page} from '@playwright/test';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 import {inflateRawSync} from 'node:zlib';
@@ -16,7 +16,21 @@ const shotDir = process.env.PRISM_SHOT_DIR;
 export const target: 'electron' | 'browser' = process.env.PRISM_E2E_TARGET === 'browser' ? 'browser' : 'electron';
 export const isBrowser = target === 'browser';
 
-export const newUserData = () => mkdtempSync(path.join(tmpdir(), 'prism-editor-'));
+const made: string[] = [];
+process.on('exit', () => {
+  for (const dir of made) {
+    try {
+      rmSync(dir, {recursive: true, force: true});
+    } catch {}  // 아직 쥐고 있는 프로세스가 있으면 둔다 (윈도우)
+  }
+});
+/** 시험용 임시 폴더. 검사가 끝나면 스스로 지운다 */
+export function tempDir(prefix: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+}
+export const newUserData = () => tempDir('prism-editor-');
 
 /** 띄운 에디터 하나. electron은 Electron 판에서만 있다 */
 export interface Session {

@@ -237,7 +237,7 @@ void Editor::set_data_dir(std::string dir) {
   impl_->data_dir = std::move(dir);
   impl_->recovery = false;
   shaders_->set_dir(impl_->data_dir.empty() ? std::string() : (fs::path(impl_->data_dir) / "shaders").string());
-  if (impl_->data_dir.empty()) return;
+  if (impl_->data_dir.empty() || !impl_->recovery_on) return;
   std::error_code ec;
   fs::create_directories(fs::path(impl_->data_dir) / "recovery", ec);
   impl_->recovery = fs::exists(fs::path(impl_->data_dir) / "recovery" / kRecoveryFile, ec);
@@ -275,6 +275,12 @@ void Editor::use_data_dir(const std::string& dir) {
   set_data_dir(dir);
   mesh_store().add_folder((fs::path(dir) / "assets").string());
 }
+
+void Editor::set_recovery(bool on) {
+  impl_->recovery_on = on;
+  if (!on) impl_->recovery = false;
+}
+
 bool Editor::recovery_available() const { return impl_->recovery; }
 
 std::string Editor::scene_path(std::string_view scene) const {
@@ -316,7 +322,7 @@ bool Editor::autosave_now(std::string* error) {
 }
 
 bool Editor::autosave_tick() {
-  if (impl_->data_dir.empty() || playing()) return false;  // 플레이 중 상태는 저장하지 않는다
+  if (impl_->data_dir.empty() || !impl_->recovery_on || playing()) return false;  // 플레이 중 상태는 저장하지 않는다
   const double t = now();
   if (impl_->last_autosave < 0) {
     impl_->last_autosave = t;
@@ -344,7 +350,7 @@ bool Editor::autosave_tick() {
 }
 
 void Editor::Impl::on_exit() {
-  if (data_dir.empty() || recovery) return;  // 복구를 고르지 않은 채 끝나면 남겨 둔다
+  if (data_dir.empty() || !recovery_on || recovery) return;  // 복구를 고르지 않은 채 끝나면 남겨 둔다
   bool any = false;
   for (auto& name : ed.scene_order_) any = any || ed.scene_dirty(name);
   std::error_code ec;
