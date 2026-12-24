@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 334개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 340개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1580,6 +1580,133 @@ MCP 도구 `snow_track` · 기록 안 남김
 |---|---|---|
 | `count` | integer | 지금 자국 수 |
 
+## game
+
+### `game.export` — 앱으로 내보내기
+
+MCP 도구 `game_export` · 기록 안 남김
+
+프로젝트를 에디터 없이 켜지는 앱으로 내보내기를 부탁한다. 에디터에 내보내기 창이 열리고, 폴더를 고르고 시작하는 것은 사람이 한다. game.export.status로 결과를 본다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `targets` | `"mac-arm64"` \\| `"mac-x64"` \\| `"win-x64"` \\| `"linux-x64"` \\| `"web"`[] |  | 대상 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 요청 번호 |
+| `message` | string | 안내 |
+| `state` | `"none"` \\| `"asked"` \\| `"running"` \\| `"done"` \\| `"failed"` \\| `"cancelled"` | 상태 |
+| `targets` | `"mac-arm64"` \\| `"mac-x64"` \\| `"win-x64"` \\| `"linux-x64"` \\| `"web"`[] | 대상 |
+
+### `game.export.report` — 내보내기 상태 적기
+
+MCP 도구 `game_export_report` · 사람만 (MCP 불가) · 기록 안 남김
+
+에디터가 내보내기 상태를 적는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `message` | string |  | 안내 |
+| `state` | `"none"` \\| `"running"` \\| `"done"` \\| `"failed"` \\| `"cancelled"` |  | 상태 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 요청 번호 |
+| `message` | string | 안내 |
+| `state` | `"none"` \\| `"asked"` \\| `"running"` \\| `"done"` \\| `"failed"` \\| `"cancelled"` | 상태 |
+| `targets` | `"mac-arm64"` \\| `"mac-x64"` \\| `"win-x64"` \\| `"linux-x64"` \\| `"web"`[] | 대상 |
+
+### `game.export.status` — 내보내기 상태
+
+MCP 도구 `game_export_status` · 읽기만
+
+앱으로 내보내기의 상태: asked(사람을 기다림), running, done, failed, cancelled
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 요청 번호 |
+| `message` | string | 안내 |
+| `state` | `"none"` \\| `"asked"` \\| `"running"` \\| `"done"` \\| `"failed"` \\| `"cancelled"` | 상태 |
+| `targets` | `"mac-arm64"` \\| `"mac-x64"` \\| `"win-x64"` \\| `"linux-x64"` \\| `"web"`[] | 대상 |
+
+### `game.settings.get` — 게임 설정
+
+MCP 도구 `game_settings_get` · 읽기만
+
+앱으로 내보낼 때 쓰는 게임 설정: 이름, 앱 id, 버전, 첫 씬, 창 크기, 전체 화면, 아이콘
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `fullscreen` | boolean | 전체 화면으로 시작 |
+| `height` | integer | 창 높이 |
+| `icon` | string | 정사각형 PNG 파일 경로 (512×512 권장). 비우면 Prism 아이콘 |
+| `id` | string | com.example.game 꼴. 저장 자료가 이 이름의 자리에 남으니 한 번 내면 바꾸지 않는다. 비우면 프로젝트마다 저절로 정한다 |
+| `name` | string | 창 제목과 앱 파일 이름. 비우면 프로젝트 파일 이름 |
+| `scene` | string | 켜면 처음 여는 씬 이름. 비우면 저장할 때 보던 씬 |
+| `version` | string | 1.2.3 꼴 |
+| `width` | integer | 창 너비 |
+
+### `game.settings.put` — 게임 설정 통째로 쓰기
+
+MCP 도구 `game_settings_put` · 사람만 (MCP 불가) · 기록 안 남김
+
+게임 설정을 통째로 쓴다 (되돌리기용 날것, 기록 안 함)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `fullscreen` | boolean |  | 전체 화면으로 시작, 기본 false |
+| `height` | integer |  | 창 높이, 320~7680, 기본 720 |
+| `icon` | string |  | 아이콘 (PNG), 기본 "" |
+| `id` | string |  | 앱 id, 기본 "" |
+| `name` | string |  | 게임 이름, 기본 "" |
+| `scene` | string |  | 첫 씬, 기본 "" |
+| `version` | string |  | 버전, 기본 "1.0.0" |
+| `width` | integer |  | 창 너비, 320~7680, 기본 1280 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `fullscreen` | boolean | 전체 화면으로 시작 |
+| `height` | integer | 창 높이 |
+| `icon` | string | 정사각형 PNG 파일 경로 (512×512 권장). 비우면 Prism 아이콘 |
+| `id` | string | com.example.game 꼴. 저장 자료가 이 이름의 자리에 남으니 한 번 내면 바꾸지 않는다. 비우면 프로젝트마다 저절로 정한다 |
+| `name` | string | 창 제목과 앱 파일 이름. 비우면 프로젝트 파일 이름 |
+| `scene` | string | 켜면 처음 여는 씬 이름. 비우면 저장할 때 보던 씬 |
+| `version` | string | 1.2.3 꼴 |
+| `width` | integer | 창 너비 |
+
+### `game.settings.set` — 게임 설정
+
+MCP 도구 `game_settings_set`
+
+게임 설정을 바꾼다. 준 칸만 바뀌고 프로젝트 파일(.prism)에 저장된다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `fullscreen` | boolean |  | 전체 화면으로 시작, 기본 false |
+| `height` | integer |  | 창 높이, 320~7680, 기본 720 |
+| `icon` | string |  | 아이콘 (PNG), 기본 "" |
+| `id` | string |  | 앱 id, 기본 "" |
+| `name` | string |  | 게임 이름, 기본 "" |
+| `scene` | string |  | 첫 씬, 기본 "" |
+| `version` | string |  | 버전, 기본 "1.0.0" |
+| `width` | integer |  | 창 너비, 320~7680, 기본 1280 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `fullscreen` | boolean | 전체 화면으로 시작 |
+| `height` | integer | 창 높이 |
+| `icon` | string | 정사각형 PNG 파일 경로 (512×512 권장). 비우면 Prism 아이콘 |
+| `id` | string | com.example.game 꼴. 저장 자료가 이 이름의 자리에 남으니 한 번 내면 바꾸지 않는다. 비우면 프로젝트마다 저절로 정한다 |
+| `name` | string | 창 제목과 앱 파일 이름. 비우면 프로젝트 파일 이름 |
+| `scene` | string | 켜면 처음 여는 씬 이름. 비우면 저장할 때 보던 씬 |
+| `version` | string | 1.2.3 꼴 |
+| `width` | integer | 창 너비 |
+
 ## help
 
 ### `help.command` — 명령 도움말
@@ -2477,7 +2604,7 @@ MCP 도구 `node_unhide_all`
 
 MCP 도구 `scene_find` · 기록 안 남김
 
-노드를 찾는다. 낱말은 이름, t:종류(mesh·light·camera·decal·folder), tag:태그, mat:재질 이름이나 기본 도형 색(#rrggbb), layer:레이어. select면 찾은 것을 고른다
+노드를 찾는다. 낱말은 이름, t:종류(mesh·light·camera·decal·folder), tag:태그, mat:재질 이름이나 기본 도형 색(#rrggbb), layer:레이어, comp:컴포넌트(예: comp:script). select면 찾은 것을 고른다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
