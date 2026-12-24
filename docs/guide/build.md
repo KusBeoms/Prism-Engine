@@ -64,20 +64,23 @@ Electron 창과 같은 코드라 창·명령·되돌리기·MCP가 같다. 파�
 
 AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_undo`). 새 C++ 플러그인은 `plugin.scaffold`(또는 `engine/plugins/_template` 복사)로 만든다.
 
-## 빌드한 앱 시험판 (`prism_app`, 맥)
+## 게임 플레이어 (`prism_app`)
 
-게임을 빌드했을 때의 모양을 미리 보는 앱이다. C++ 엔진이 3D 화면을 그리고, 그 위에 투명한 맥 웹뷰(WKWebView)가 HTML·CSS·JS로 만든 2D 화면을 겹친다. 창은 하나로 보인다.
+[앱으로 내보내기](export.md)가 쓰는 실행 파일이다. 맥은 Metal, 윈도우·리눅스는 Vulkan으로 3D 화면을 그리고, 그 위에 투명한 웹뷰로 HTML·CSS·JS 2D 화면을 겹친다. 에디터와 MCP는 들어 있지 않다.
 
 ```sh
-./build/mac/engine/apps/app/prism_app                    # 실행 파일 옆 ui/index.html을 띄운다
+./build/mac/engine/apps/app/prism_app 게임.prism         # 프로젝트를 게임으로 켠다
 ./build/mac/engine/apps/app/prism_app --ui ~/my-ui/index.html
 ./build/mac/engine/apps/app/prism_app --screens ~/game/city.assets/ui   # 에디터 2D 화면 작업대가 씬 옆에 저장한 화면들
+./build/mac/engine/apps/app/prism_app 게임.prism --frames 200 --png 사진.png --report 결과.json   # 검사
 ```
+
+배포용은 `node tools/build-player.mjs`로 만든다(CMake `-DPRISM_PLAYER=ON`: SDL3를 안에 넣고, 테스트와 이 컴퓨터의 경로를 뺀다).
 
 페이지에서는 `prism.call('viewer.camera.reset')`으로 에디터·MCP와 같은 엔진 명령을 부르고(이름·인자 자동완성, 타입은 `engine/apps/app/ui/prism.d.ts`), `prism.on('frame', fn)`으로 FPS 같은 프레임 정보를, `prism.on('state', fn)`으로 게임 상태 값(`ui.state.set`)을 받는다.
 2D 화면 목록은 `ui` 플러그인([`engine/plugins/ui`](../../engine/plugins/ui/README.md))이 들고 있다. 앱은 `--ui` 페이지를 "main" 화면으로 더하고, 보이는 화면을 웹뷰에 띄운다. 에디터의 "2D 화면" 창과 MCP(`ui_screen_add`, `ui_screen_show` 등)가 같은 명령으로 화면을 더하고 보이거나 숨긴다.
 단추·입력 칸과 `data-prism-ui`가 붙은 요소만 마우스를 받고, 나머지 자리는 3D 화면이 받는다(끌어서 돌리기, 휠로 당기기).
-투명 배경은 애플의 비공개 설정(`drawsBackground`)을 쓴다. 앞으로 macOS가 바뀌면 배경이 흰색이 될 수 있다. 윈도·리눅스는 아직 3D 화면만 뜬다.
+맥의 투명 배경은 애플의 비공개 설정(`drawsBackground`)을 쓴다. 앞으로 macOS가 바뀌면 배경이 흰색이 될 수 있다. 윈도우(WebView2)와 리눅스(WebKitGTK)의 겹치기는 코드만 있고 실제 데스크톱에서 아직 확인하지 못했다.
 
 ## 리눅스, Windows
 

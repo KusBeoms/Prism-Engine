@@ -41,15 +41,17 @@ for (const f of files) {
   if (os !== 'win') execFileSync('strip', [os === 'mac' ? '-x' : '--strip-unneeded', join(out, f)]);
 }
 // 라이선스: 플레이어 안에 들어간 것 모두
-const deps = join(build, '_deps');
+const cache = readFileSync(join(build, 'CMakeCache.txt'), 'utf8');
+/** 내려받은 소스 폴더 (FETCHCONTENT_SOURCE_DIR_…로 바꿨으면 그 자리) */
+const source = (name) => cache.match(new RegExp(`^FETCHCONTENT_SOURCE_DIR_${name.toUpperCase()}:\\w+=(.+)$`, 'm'))?.[1] ?? join(build, '_deps', `${name}-src`);
 const notice = (name, from) => {
   if (!existsSync(from)) throw new Error(`라이선스 파일이 없음: ${from}`);
   copyFileSync(from, join(out, 'licenses', `${name}.txt`));
 };
 notice('Prism Engine', join(root, 'LICENSE'));
-notice('SDL3', join(deps, 'sdl3-src/LICENSE.txt'));
+notice('SDL3', join(source('sdl3'), 'LICENSE.txt'));
 for (const f of readdirSync(join(root, 'engine/third_party_notices'))) notice(f.replace(/\.(txt|md)$/, ''), join(root, 'engine/third_party_notices', f));
-if (os === 'win') notice('Microsoft WebView2 SDK', join(deps, 'prism_webview2-src/LICENSE.txt'));
+if (os === 'win') notice('Microsoft WebView2 SDK', join(source('prism_webview2'), 'LICENSE.txt'));
 
 // 빌드한 사람의 폴더 이름이 남지 않았는지
 const list = (dir) => readdirSync(dir, {withFileTypes: true}).flatMap((e) => (e.isDirectory() ? list(join(dir, e.name)) : [join(dir, e.name)]));
