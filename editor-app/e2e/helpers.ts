@@ -15,6 +15,9 @@ const engineDir = process.env.PRISM_ENGINE_DIR ?? path.resolve(root, '..', 'buil
 const shotDir = process.env.PRISM_SHOT_DIR;
 export const target: 'electron' | 'browser' = process.env.PRISM_E2E_TARGET === 'browser' ? 'browser' : 'electron';
 export const isBrowser = target === 'browser';
+const swiftshader = process.env.PRISM_WEBGPU_SWIFTSHADER ?? (process.platform === 'darwin' ? '0' : '1');
+/** 소프트웨어로 그린다: 한 장에 몇 초가 걸려 실시간 조작을 못 한다 */
+export const isSoft = isBrowser || swiftshader === '1';
 
 const made: string[] = [];
 process.on('exit', () => {
@@ -82,7 +85,6 @@ export async function launch(userData: string, files: string[] = []): Promise<{a
   } else {
     const args = [path.join(root, 'dist', 'main', 'main.cjs'), ...files];
     if (process.getuid?.() === 0) args.unshift('--no-sandbox');
-    const swiftshader = process.env.PRISM_WEBGPU_SWIFTSHADER ?? (process.platform === 'darwin' ? '0' : '1');
     const app = await electron.launch({
       args, cwd: root,
       // 네이티브 엔진의 자료실·설정도 임시 폴더에: 쓰는 사람의 것을 건드리지 않는다
