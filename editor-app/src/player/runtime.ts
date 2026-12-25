@@ -149,15 +149,21 @@ export function startGame(opts: GameOptions): GameHandle {
 
   // ---- 프레임마다
   let seen = 0;
-  let count = 0;
+  // 프레임 수가 아니라 시간으로 센다: 느린 컴퓨터에서도 점수 화면이 밀리지 않는다
+  const last = new Map<string, number>();
+  const due = (what: string, now: number, ms: number) => {
+    if (now - (last.get(what) ?? -Infinity) < ms) return false;
+    last.set(what, now);
+    return true;
+  };
   let handle = 0;
   const pads = new Map<string, number>();
   const tick = () => {
     handle = requestAnimationFrame(tick);
-    ++count;
+    const now = performance.now();
     const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard') ?? null;
     if (pad || pads.size) queue.push(...padEvents(pad, pads));
-    if (queue.length || count % 6 === 0) {
+    if (queue.length || due('input', now, 100)) {
       const r = engine.tryCall('input.send', {events: queue.slice(0, 1000)});
       queue = [];
       const want = r.ok && !!(r.result as {mouse_lock?: boolean}).mouse_lock;
@@ -168,9 +174,9 @@ export function startGame(opts: GameOptions): GameHandle {
         else if (locked()) document.exitPointerLock();
       }
     }
-    if (count % 15 === 1) syncScreens();
-    if (count % 4 === 1) syncState();
-    if (count % 15 === 2) {
+    if (due('screens', now, 250)) syncScreens();
+    if (due('state', now, 60)) syncState();
+    if (due('errors', now, 250)) {
       const r = engine.tryCall('script.status');
       const errors = r.ok ? (r.result as {errors: {node: number; message: string}[]}).errors : [];
       if (errors.length < seen) seen = 0;  // 다시 시작했다
