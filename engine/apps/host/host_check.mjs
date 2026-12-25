@@ -67,12 +67,30 @@ try {
     const frame = (await ask({frame: {width: 64, height: 64}})).reply;
     if (frame.ok) fail('장치 없이 프레임이 그려졌다고 함');
     console.log(`명령 ${list.length}개, 만들기·되돌리기·변경 묶음 통과`);
+    // 저장한 뒤에 에디터가 .ts에서 만든 .js를 넣어도 고친 것으로 보지 않는다. 사람이 고친 파일은 본다
+    const saveDir = mkdtempSync(join(tmpdir(), 'prism-host-save-'));
+    process.on('exit', () => rmSync(saveDir, {recursive: true, force: true}));
+    const must = async (call, args = {}) => {
+      const r = (await ask({call, args})).reply;
+      if (!r.ok) fail(`${call}: ${r.error}`);
+      return r.result;
+    };
+    const dirty = async () => (await must('file.status')).scenes.some((s) => s.dirty);
+    await must('scene.create', {shape: 'box'});
+    await must('ui.screen.add', {name: 'hud'});
+    await must('ui.file.set', {name: 'hud', path: 'extra.ts', text: 'let a: number = 1;'});
+    await must('file.save.as', {path: join(saveDir, 'a.prism')});
+    if (await dirty()) fail('저장했는데 고친 것으로 보임');
+    await must('ui.file.compiled', {name: 'hud', path: 'extra.js', text: 'let a = 1;'});
+    if (await dirty()) fail('저절로 만든 .js를 고친 것으로 봄');
+    await must('ui.file.set', {name: 'hud', path: 'extra.ts', text: 'let a: number = 2;'});
+    if (!await dirty()) fail('고친 .ts를 보지 못함');
     if (mode === '--pipes') {
       // 저장하지 않은 작업을 둔 채 강제로 끝내고, 적어 둔 것으로 프로젝트 파일을 만든다
       const journal = join(dir, 'work.json'), out = join(dir, 'rescued.prism');
       await ask({call: 'scene.create', args: {shape: 'box', name: '살린 상자'}});
-      await ask({call: 'ui.screen.add', args: {name: 'hud'}});
-      for (let i = 0; !(existsSync(journal) && /살린 상자[^]*hud/.test(readFileSync(journal, 'utf8'))); ++i) {
+      await ask({call: 'ui.screen.add', args: {name: 'score'}});
+      for (let i = 0; !(existsSync(journal) && /살린 상자[^]*score/.test(readFileSync(journal, 'utf8'))); ++i) {
         if (i > 200) fail('작업을 적어 두지 않음');
         await ask({frame: {width: 64, height: 64}});
         await new Promise((r) => setTimeout(r, 50));
@@ -91,7 +109,7 @@ try {
       const open = await reply('file.open', {path: out, unsaved: true});
       if (!open.ok || open.result.nodes < 1) fail(`살린 파일을 열지 못함: ${JSON.stringify(open)}`);
       const screens = await reply('ui.get'), files = await reply('file.status');
-      if (screens.result?.screens?.length !== 1) fail('2D 화면이 돌아오지 않음');
+      if (screens.result?.screens?.length !== 2) fail('2D 화면이 돌아오지 않음');
       if (!files.result.scenes.some((s) => s.dirty)) fail('되살린 씬이 저장된 것으로 보임');
       again.kill();
       console.log(`강제로 끝낸 뒤 되살림: 노드 ${open.result.nodes}개`);
