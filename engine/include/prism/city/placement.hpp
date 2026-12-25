@@ -111,9 +111,15 @@ inline constexpr double kStreetTreeReach = 6;  // 구역 둘레 이만큼까지�
 struct StreetTree { double x, z, r; };
 StreetTree street_tree(const PropRec& t);
 GreenOut green_zones(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<StreetTree>& streetTrees, const std::vector<SightAxis>& axes);
+/** 구역에서 나무를 심을 수 있는 자리(도로·건물 밖). 칸마다 따로 정해지므로 간직해 두고, 도로나 장애물이 바뀐 타일의 칸만 다시 본다 */
+struct GreenAvail {
+  enum : std::uint8_t { kNo, kYes, kNever };  // kNever: 구역 밖이거나 물
+  std::vector<std::uint8_t> cell;
+};
 /** 구역 하나의 나무를 out 에 더한다. before: out 에 없는 앞 구역들의 나무 수 (온 도시 상한을 같이 쓴다) */
 void green_zone(PlaceCtx& ctx, const ZoneSource& zone, const std::vector<ZoneSource>& zones, const std::vector<StreetTree>& streetTrees, const std::vector<SightAxis>& axes,
-                std::size_t before, GreenOut& out);
+                std::size_t before, GreenOut& out,
+                GreenAvail* avail = nullptr, const ReadTrack* changed = nullptr);
 std::vector<Placement> edge_forest(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<SightAxis>& axes, double budget);
 
 // ── 충돌체 (colliders.ts) ──

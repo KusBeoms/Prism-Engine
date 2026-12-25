@@ -80,7 +80,7 @@ GreenOut green_zones(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const 
   return out;
 }
 void green_zone(PlaceCtx& ctx, const ZoneSource& zone, const std::vector<ZoneSource>& zones, const std::vector<StreetTree>& streetTrees, const std::vector<SightAxis>& axes,
-                std::size_t before, GreenOut& out) {
+                std::size_t before, GreenOut& out, GreenAvail* avail, const ReadTrack* changed) {
   const double cap = (ctx.opts.maxTrees ? *ctx.opts.maxTrees : 80000) - static_cast<double>(before);
   std::vector<const ZoneSource*> water;
   for (const auto& z : zones) if (z.use == "water") water.push_back(&z);
@@ -97,17 +97,36 @@ void green_zone(PlaceCtx& ctx, const ZoneSource& zone, const std::vector<ZoneSou
   Grid g(bb);
   Rng rng = rng_for(ctx.src.seed, {"green", zone.id});
   int availN = 0;
+  GreenAvail fresh;
+  if (!avail) avail = &fresh;
+  const bool have = changed && avail->cell.size() == g.avail.size();
+  if (!have) avail->cell.assign(g.avail.size(), GreenAvail::kNo);
+  constexpr double kReach = 0.4;
   for (int j = 0; j < g.rows; ++j)
     for (int i = 0; i < g.cols; ++i) {
       const double x = g.x0 + (i + 0.5) * kGreenCell, z = g.z0 + (j + 0.5) * kGreenCell;
+      std::uint8_t& known = avail->cell[static_cast<std::size_t>(j * g.cols + i)];
+      if (have) {
+        if (known == GreenAvail::kNever) continue;
+        if (!changed->roads.hits(x, z, x, z) && !changed->things.hits(x - kReach, z - kReach, x + kReach, z + kReach)) {
+          // 읽은 자리는 그대로 적는다
+          if (ctx.track) ctx.track->roads.mark(x, z, x, z), ctx.track->things.mark(x - kReach, z - kReach, x + kReach, z + kReach);
+          if (known == GreenAvail::kYes) g.avail[static_cast<std::size_t>(j * g.cols + i)] = 1, availN++;
+          continue;
+        }
+      }
+      known = GreenAvail::kNever;
       if (!point_in_polygon(x, z, poly)) continue;
       bool inWater = false;
       for (const auto* w : water) if (point_in_polygon(x, z, w->poly)) { inWater = true; break; }
-      if (inWater || ctx.in_junction(x, z) >= 0) continue;
+      if (inWater) continue;
+      known = GreenAvail::kNo;
+      if (ctx.in_junction(x, z) >= 0) continue;
       bool onRoad = false;
       for (const auto& h : ctx.hits(x, z, 0)) if (h.dist < h.e4) { onRoad = true; break; }
       if (onRoad) continue;
-      if (!ctx.obstacles(x, z, 0.4, -1e9, 1e9, {"building", "parking"}).empty()) continue;
+      if (!ctx.obstacles(x, z, kReach, -1e9, 1e9, {"building", "parking"}).empty()) continue;
+      known = GreenAvail::kYes;
       g.avail[static_cast<std::size_t>(j * g.cols + i)] = 1;
       availN++;
     }
