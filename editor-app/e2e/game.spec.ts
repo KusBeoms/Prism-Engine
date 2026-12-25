@@ -25,7 +25,7 @@ function pad(page: Page) {
 
 /** 카메라는 -z를 보고 있다: W 앞, S 뒤, A 왼쪽, D 오른쪽. 섬 사이 틈(-32 ~ -35)은 뛰어넘는다 */
 async function walkTo(page: Page, keys: (k: string[]) => Promise<void>, id: number, to: [number, number], done: () => Promise<boolean>) {
-  for (const end = Date.now() + (isSoft ? 240_000 : 60_000); Date.now() < end;) {
+  for (const end = Date.now() + (isSoft ? 600_000 : 60_000); Date.now() < end;) {
     if (await done()) return keys([]);
     const [x, , z] = await place(page, id);
     const dx = to[0] - x, dz = to[1] - z;
@@ -43,7 +43,7 @@ async function walkTo(page: Page, keys: (k: string[]) => Promise<void>, id: numb
 }
 
 test('예제 게임을 키로 끝까지 한다', async () => {
-  test.setTimeout(1_200_000);
+  test.setTimeout(2_400_000);  // CI의 소프트웨어 렌더에서는 15분쯤 걸린다
   const {app, page} = await launch(newUserData());
   await noLock(page);
   await clickMenu(app, page, '만들기', '예제 게임');
