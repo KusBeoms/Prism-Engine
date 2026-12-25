@@ -13,6 +13,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "prism/gpu/shader_blob.hpp"
@@ -356,6 +357,15 @@ public:
   // 색 텍스처를 읽는다. Vulkan은 이 안에서 콜백을 부르고, WebGPU는 나중에(다음 이벤트 루프) 부른다.
   // RGBA16Float는 화소마다 half 넷(8바이트)이 그대로 온다.
   virtual void read_texture(TextureHandle texture, ReadCallback done) = 0;
+  // 기다리지 않는 읽기 (한 번에 하나): start_read가 여태 기록한 것을 제출하고 바로 돌아온다. read_ready가 참이 되면
+  // finish_read가 막지 않고 콜백을 부른다 (그 앞에 부르면 기다린다). 그 사이 이 장치에 다른 일을 시켜도 된다:
+  // 제출한 것이 끝나기를 기다린 뒤 하므로 결과는 같다. 따로 만들지 않은 백엔드는 finish_read가 read_texture를 부른다.
+  virtual bool start_read(TextureHandle texture) {
+    reading_ = texture;
+    return true;
+  }
+  virtual bool read_ready() { return true; }
+  virtual void finish_read(ReadCallback done) { read_texture(std::exchange(reading_, {}), std::move(done)); }
 
   // 색 텍스처를 창(캔버스)에 보여 준다. width·height는 창의 픽셀 크기이고, 바뀌면 스왑체인을 다시 만든다.
   // 텍스처 크기가 창과 다르면 늘이거나 줄여 채운다. 표면이 없거나 실패하면 false.
@@ -421,6 +431,9 @@ protected:
 private:
   RenderStats stats_;
   MemoryStats memory_;
+
+protected:
+  TextureHandle reading_;  // start_read로 읽는 중인 것
 };
 
 // 바이트로 보기: create_buffer/write_buffer에 구조체 배열을 넘길 때 쓴다.

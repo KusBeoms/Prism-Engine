@@ -117,6 +117,7 @@ int main(int argc, char** argv) {
   state.city = &city;
   state.backend = gpu::native_backend() == gpu::Backend::Metal ? "metal" : "vulkan";
   state.adapter = info.adapter;
+  state.hardware_rays = device->ray_query();
   viewer::register_commands(kernel, state);
   // 에디터 코어: 모든 명령 호출이 실행 취소 기록·MCP 규칙·인자 검사를 지난다.
   editor::Editor editor(kernel);

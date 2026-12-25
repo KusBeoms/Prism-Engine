@@ -21,6 +21,7 @@ struct ViewerState {
   uint64_t frames = 0;
   std::string adapter;
   std::string backend;
+  bool hardware_rays = false;  // 장치가 하드웨어 광선 추적을 받는가
   const EditorView* view = nullptr;  // 에디터 화면 (글꼴 상태를 묻는다). 없으면 글꼴 칸이 빈다
 };
 

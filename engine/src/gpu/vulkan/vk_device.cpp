@@ -159,6 +159,14 @@ struct RawBuffer {
   uint64_t bytes = 0;
 };
 
+// start_read가 받는 버퍼
+struct RawRead {
+  VkBuffer buffer = VK_NULL_HANDLE;
+  VkDeviceMemory memory = VK_NULL_HANDLE;
+  void* mapped = nullptr;
+  VkDeviceSize size = 0, used = 0;
+};
+
 struct Accel {
   VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
   VkDeviceAddress address = 0;
@@ -449,7 +457,7 @@ public:
     if (bytes.empty()) return;
     if (batch_open_ && b->batch == batch_id_) {
       // 앞에 기록한 패스가 이 버퍼를 읽는다: 바로 쓰면 그 패스까지 새 값을 본다. 작은 것은 명령으로 순서를 지켜 쓴다
-      if (bytes.size() <= 65536) {
+      if (bytes.size() <= 65536 && !batch_sent_) {
         memory_barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
                        VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         vkCmdUpdateBuffer(cmd_, b->buffer, offset, bytes.size(), bytes.data());
@@ -1037,6 +1045,54 @@ public:
     return true;
   }
 
+  bool start_read(TextureHandle handle) override {
+    Texture* t = texture(handle);
+    if (!t || is_depth(t->desc.format) || t->desc.depth > 1) return fail("start_read: bad texture");
+    if (batch_sent_) flush();
+    const VkDeviceSize size = VkDeviceSize(t->desc.width) * t->desc.height * bytes_per_pixel(t->desc.format);
+    if (read_.size < size) {
+      free_read();
+      VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+      bci.size = size;
+      bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+      VK_TRY(vkCreateBuffer(device_, &bci, nullptr, &read_.buffer));
+      VkMemoryRequirements req;
+      vkGetBufferMemoryRequirements(device_, read_.buffer, &req);
+      // 통째로 읽으므로 CPU 캐시가 되는 메모리가 훨씬 빠르다. 없는 장치면 보통 것으로
+      read_.memory = allocate(req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+      if (!read_.memory) read_.memory = allocate(req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+      if (!read_.memory || vkBindBufferMemory(device_, read_.buffer, read_.memory, 0) != VK_SUCCESS ||
+          vkMapMemory(device_, read_.memory, 0, VK_WHOLE_SIZE, 0, &read_.mapped) != VK_SUCCESS) {
+        free_read();
+        return fail("start_read: readback buffer");
+      }
+      read_.size = size;
+    }
+    if (!begin_pass()) return false;
+    transition(*t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {t->desc.width, t->desc.height, 1};
+    vkCmdCopyImageToBuffer(cmd_, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, read_.buffer, 1, &region);
+    memory_barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
+    if (query_pool_)
+      vkCmdWriteTimestamp2(cmd_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, query_pool_, uint32_t(batch_labels_.size()) * 2 + 1);
+    batch_labels_.push_back("prism.render/readback");
+    read_.used = size;
+    if (!submit()) {
+      batch_open_ = false;
+      return false;
+    }
+    batch_sent_ = read_ok_ = true;
+    return true;
+  }
+  bool read_ready() override { return !batch_sent_ || vkGetFenceStatus(device_, fence_) != VK_NOT_READY; }
+  void finish_read(ReadCallback done) override {
+    if (batch_sent_) flush();
+    if (std::exchange(read_ok_, false)) done(true, {static_cast<const uint8_t*>(read_.mapped), size_t(read_.used)});
+    else done(false, {});
+  }
+
   void read_texture(TextureHandle handle, ReadCallback done) override {
     Texture* t = texture(handle);
     if (!t || is_depth(t->desc.format) || t->desc.depth > 1) {
@@ -1620,6 +1676,11 @@ private:
     b.address = vkGetBufferDeviceAddress(device_, &ai);
     return true;
   }
+  void free_read() {
+    if (read_.buffer) vkDestroyBuffer(device_, read_.buffer, nullptr);
+    if (read_.memory) vkFreeMemory(device_, read_.memory, nullptr);
+    read_ = {};
+  }
   void free_raw(RawBuffer& b) {
     if (b.buffer) vkDestroyBuffer(device_, b.buffer, nullptr);
     if (b.memory) vkFreeMemory(device_, b.memory, nullptr);
@@ -2021,7 +2082,7 @@ private:
   }
 
   bool begin_pass() {
-    if (batch_open_ && batch_labels_.size() >= kMaxTimed) flush();
+    if (batch_sent_ || (batch_open_ && batch_labels_.size() >= kMaxTimed)) flush();
     if (!batch_open_) {
       if (!begin()) return false;
       batch_open_ = true;
@@ -2048,7 +2109,9 @@ private:
   bool flush() {
     if (!batch_open_) return true;
     batch_open_ = false;
-    const bool ok = submit_and_wait();
+    const bool sent = std::exchange(batch_sent_, false);  // start_read가 이미 냈다
+    const bool ok = sent ? wait_submitted() : submit_and_wait();
+    if (sent && !ok) read_ok_ = false;
     if (!batch_sets_.empty()) vkFreeDescriptorSets(device_, descriptor_pool_, uint32_t(batch_sets_.size()), batch_sets_.data());
     batch_sets_.clear();
     for (RawBuffer& b : batch_raw_) free_raw(b);
@@ -2076,7 +2139,8 @@ private:
     return true;
   }
 
-  bool submit_and_wait() {
+  bool submit_and_wait() { return submit() && wait_submitted(); }
+  bool submit() {
     if (vkEndCommandBuffer(cmd_) != VK_SUCCESS) return fail("vkEndCommandBuffer");
     VkCommandBufferSubmitInfo cbsi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
     cbsi.commandBuffer = cmd_;
@@ -2084,6 +2148,9 @@ private:
     si.commandBufferInfoCount = 1;
     si.pCommandBufferInfos = &cbsi;
     if (vkQueueSubmit2(queue_, 1, &si, fence_) != VK_SUCCESS) return fail("vkQueueSubmit2");
+    return true;
+  }
+  bool wait_submitted() {
     if (vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX) != VK_SUCCESS) return fail("vkWaitForFences");
     vkResetFences(device_, 1, &fence_);
     return true;
@@ -2143,6 +2210,7 @@ private:
     if (device_) {
       flush();
       vkDeviceWaitIdle(device_);
+      free_read();
       for (auto& p : pipelines_) {
         vkDestroyPipeline(device_, p.pipeline, nullptr);
         if (p.rq && p.rq->pipeline) vkDestroyPipeline(device_, p.rq->pipeline, nullptr);
@@ -2225,6 +2293,9 @@ private:
   // PRISM_GPU_SYNC=1: 패스마다 기다린다. 느리지만 패스별 시간이 섞이지 않는다 (타일 GPU는 이어진 패스를 겹쳐 돌린다)
   const bool sync_passes_ = std::getenv("PRISM_GPU_SYNC") != nullptr;
   bool batch_open_ = false;                   // 제출하지 않은 패스가 있다
+  bool batch_sent_ = false;                   // 묶음을 이미 냈다 (start_read). 더 적을 수 없고 끝나기를 기다리기만 한다
+  RawRead read_;                              // start_read가 받는 곳 (다시 쓴다)
+  bool read_ok_ = false;
   uint64_t batch_id_ = 0;
   std::vector<std::string> batch_labels_;       // 묶음 안 패스 이름 (타임스탬프 순서)
   std::vector<VkDescriptorSet> batch_sets_;     // 묶음이 끝나면 돌려줄 계산 세트

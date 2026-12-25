@@ -104,6 +104,7 @@ int32_t camera_reset(void* user, const char*, PrismCommandCtx* ctx) {
 int32_t stats(void* user, const char*, PrismCommandCtx* ctx) {
   auto* s = static_cast<ViewerState*>(user);
   std::string out = "{\"backend\":" + json_quote(s->backend) + ",\"adapter\":" + json_quote(s->adapter) +
+                    ",\"hardware_rays\":" + (s->hardware_rays ? "true" : "false") +
                     ",\"width\":" + std::to_string(s->width) + ",\"height\":" + std::to_string(s->height) +
                     ",\"frames\":" + std::to_string(s->frames);
   if (s->city) {
@@ -123,6 +124,7 @@ const char* kStats =
     "\"x-result\":{\"type\":\"object\",\"properties\":{"
     "\"backend\":{\"type\":\"string\",\"title\":\"그래픽 방식\"},"
     "\"adapter\":{\"type\":\"string\",\"title\":\"그래픽 장치\"},"
+    "\"hardware_rays\":{\"type\":\"boolean\",\"title\":\"하드웨어 광선 추적\",\"description\":\"장치가 받으면 참. 거짓이면 레이트레이싱을 소프트웨어로 계산한다\"},"
     "\"width\":{\"type\":\"integer\",\"title\":\"가로(픽셀)\"},"
     "\"height\":{\"type\":\"integer\",\"title\":\"세로(픽셀)\"},"
     "\"frames\":{\"type\":\"integer\",\"title\":\"그린 프레임\"},"
@@ -165,7 +167,7 @@ void register_commands(Kernel& kernel, ViewerState& state) {
   kernel.commands().add({"viewer.camera.set", "뷰어 카메라를 바꾼다. 준 값만 바뀐다", kCameraSet, camera_set, &state},
                         plugin);
   kernel.commands().add({"viewer.camera.reset", "뷰어 카메라를 처음 자리로", kReset, camera_reset, &state}, plugin);
-  kernel.commands().add({"viewer.stats", "뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)",
+  kernel.commands().add({"viewer.stats", "뷰어 상태(백엔드, 장치, 하드웨어 광선 지원, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)",
                          kStats, stats, &state},
                         plugin);
 }

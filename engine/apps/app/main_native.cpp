@@ -389,6 +389,7 @@ int main(int argc, char** argv) {
     state.city = &city;
     state.backend = gpu::native_backend() == gpu::Backend::Metal ? "metal" : "vulkan";
     state.adapter = device->info().adapter;
+    state.hardware_rays = device->ray_query();
     viewer::register_commands(kernel, state);
     editor::Editor editor(kernel);
     editor.set_recovery(false);  // 게임을 끄는 것은 저장 안 한 작업이 아니다

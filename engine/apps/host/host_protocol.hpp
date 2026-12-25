@@ -6,10 +6,11 @@
 //   {"id":3,"changes":true}                                       → {"id":3,"reply":{변경 묶음} | null}
 //   {"id":4,"frame":{"width":W,"height":H,"ratio":R,"dt":S},"input":[사건…]}
 //        → 그 크기로 한 프레임을 그려 그림 파일(--frames)에 쓰고 {"id":4,"reply":{"ok":true,"seq":N,"width":PW,"height":PH}}
-//   {"id":5,"quit":true}                                          → {"id":5,"reply":{"ok":true}} 뒤 끝낸다
+//        --frame-out이 있으면 이 답만 그 관으로 간다: main이 명령과 따로 막지 않고 기다린다
+//   {"id":5,"quit":true,"carried":B}                                         → {"id":5,"reply":{"ok":true}} 뒤 끝낸다
 //
+// 그림 파일은 둘을 번갈아 쓴다: <--frames>.<차례 & 1>. main이 앞 그림을 읽는 동안 다음 것을 그려도 섞이지 않는다.
 // 그림 파일: 16바이트 머리("PRFM", 차례 번호, 가로, 세로: 작은 끝 u32) 뒤에 RGBA8 픽셀(위 줄부터).
-// 방식 B(복사): 호스트가 파일에 쓰고, main이 답을 받은 뒤 읽는다. 묻고 답하기가 한 번에 하나라 겹치지 않는다.
 //
 // 입력 사건(3D 뷰 캔버스에서 받은 것): {"t":"move","x","y"}, {"t":"button","b":0|1|2,"down"}, {"t":"wheel","dx","dy"},
 //   {"t":"key","code":"KeyW","down","ctrl","shift","alt","meta"}, {"t":"text","s":"가"}, {"t":"focus","on"}
@@ -32,9 +33,13 @@ struct Renderer {
   virtual ~Renderer() = default;
   // 입력 사건을 다음 프레임에 넣는다
   virtual void input(const Json& event) = 0;
-  // 논리 크기·비율로 한 프레임을 그리고 RGBA8 픽셀을 out에 (가로·세로는 픽셀). 못 하면 거짓과 까닭
-  virtual bool frame(float width, float height, float ratio, float dt, std::vector<uint8_t>* out, uint32_t* pw, uint32_t* ph,
-                     std::string* why) = 0;
+  // 논리 크기·비율로 한 프레임을 그려 장치에 낸다 (끝나기를 기다리지 않는다). 못 하면 거짓과 까닭
+  using Sink = std::function<bool(uint32_t w, uint32_t h, std::span<const uint8_t> rgba)>;
+  virtual bool begin(float width, float height, float ratio, float dt, std::string* why) = 0;
+  // 낸 그림이 다 됐는가. 참이면 finish가 막지 않는다
+  virtual bool ready() = 0;
+  // RGBA8 픽셀(가로·세로는 픽셀)을 sink에 넘긴다. begin이 참이었을 때 한 번 부른다
+  virtual bool finish(const Sink& sink, std::string* why) = 0;
 };
 
 class Host {
@@ -49,9 +54,20 @@ public:
   Host(Engine engine, Renderer* renderer, std::string frame_path)
       : engine_(std::move(engine)), renderer_(renderer), frame_path_(std::move(frame_path)) {}
 
-  // 한 줄을 받아 답 한 줄(끝 줄바꿈 없음). quit이면 done()이 참이 된다
-  std::string handle(const std::string& line);
+  // 한 줄을 받아 답 한 줄(끝 줄바꿈 없음). quit이면 done()이 참이 된다.
+  // frame을 주면 프레임 요청을 기다리지 않는다: 그리기를 냈으면 빈 글을 돌려주고(pending), 다 되면(frame_ready) finish_frame이 답한다.
+  // 그 사이 명령을 받아도 된다. 비우면 그림이 다 될 때까지 기다려 답한다
+  struct Frame {
+    bool asked = false, pending = false;
+  };
+  std::string handle(const std::string& line, Frame* frame = nullptr);
+  bool drawing() const { return drawing_; }
+  bool frame_ready() { return renderer_->ready(); }
+  std::string finish_frame();
+  // 프레임 요청 줄인가 (줄을 다 읽지 않고 본다. 에디터는 id 바로 뒤에 할 일을 적는다)
+  static bool is_frame(const std::string& line);
   bool done() const { return done_; }
+  bool carried() const { return carried_; }  // 하던 작업을 에디터가 이미 옮겼다 (복구 파일을 남기지 않아도 된다)
   uint32_t frames() const { return seq_; }
 
   // 그림 파일 쓰기 (머리 + 픽셀). 테스트도 쓴다
@@ -63,8 +79,8 @@ private:
   Renderer* renderer_;
   std::string frame_path_;
   uint32_t seq_ = 0;
-  bool done_ = false;
-  std::vector<uint8_t> pixels_;
+  Json frame_id_;
+  bool done_ = false, carried_ = false, drawing_ = false;
 };
 
 }  // namespace prism::host

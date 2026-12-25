@@ -355,3 +355,59 @@ TEST_CASE("프로젝트: 버전 3 씬이 든 예전 파일도 스크립트와 �
   CHECK(g.run("weather.get").str("falling") == "rain");
   fs::remove_all(dir);
 }
+
+TEST_CASE("프로젝트: 사본 저장은 연 파일과의 이음과 저장 안 됨 표시를 그대로 둔다") {
+  const fs::path dir = temp_dir();
+  Fx f(dir / "home");
+  f.run("scene.create", R"({"shape":"box","name":"상자"})");
+  CHECK(!f.run("file.save.as", R"({"path":)" + q(dir / "본.prism") + "}").is_null());
+  const std::string name = f.ed.active_scene(), path = f.ed.scene_path(name);
+  CHECK(!f.ed.scene_dirty(name));
+  f.run("scene.create", R"({"shape":"box","name":"나중 상자"})");
+  CHECK(f.ed.scene_dirty(name));
+  const std::string before = slurp(dir / "본.prism");
+  CHECK(!f.run("file.save.copy", R"({"path":)" + q(dir / "사본.prism") + "}").is_null());
+  CHECK(f.ed.scene_dirty(name));
+  CHECK_EQ(f.ed.scene_path(name), path);
+  CHECK(slurp(dir / "본.prism") == before);
+  CHECK(f.run("file.save.copy", R"({"path":)" + q(dir / "사본.pscene") + "}").is_null());  // 프로젝트로만
+  // 다른 곳에서 저장 안 한 것으로 연다
+  Fx g(dir / "home2");
+  const Json r = g.run("file.open", R"({"unsaved":true,"path":)" + q(dir / "사본.prism") + "}");
+  CHECK_EQ(r.num("nodes", 0), 2.0);
+  CHECK(g.ed.scene_dirty(g.ed.active_scene()));
+  CHECK(!g.run("file.save").is_null());
+  CHECK(!g.ed.scene_dirty(g.ed.active_scene()));
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("프로젝트: 적어 둔 작업을 되살리면 씬이 이름 그대로 모두 돌아온다") {
+  const fs::path dir = temp_dir();
+  std::string error, first;
+  {
+    Fx f(dir / "home");
+    f.run("scene.create", R"({"shape":"box","name":"상자"})");
+    f.run("material.create", R"({"name":"빨강","base_color":[1,0,0]})");
+    f.run("scene.new", R"({"name":"둘째"})");
+    f.run("scene.create", R"({"shape":"sphere","name":"공"})");
+    first = f.ed.active_scene();
+    CHECK(f.ed.write_work((dir / "work.json").string(), &error));
+    CHECK(f.ed.scene_dirty("둘째"));
+  }
+  {
+    Fx f(dir / "home");
+    CHECK(f.ed.rescue_work((dir / "work.json").string(), (dir / "살림.prism").string(), &error));
+    CHECK_EQ(error, std::string());
+  }
+  Fx f(dir / "home2");
+  const Json r = f.run("file.open", R"({"path":)" + q(dir / "살림.prism") + "}");
+  CHECK_EQ(r["scenes"].size(), size_t(2));
+  CHECK_EQ(f.ed.active_scene(), first);
+  // 깨진 것·없는 것은 까닭을 알린다
+  std::ofstream(dir / "bad.json") << "{\"format\":\"prism.work\"";
+  CHECK(!f.ed.rescue_work((dir / "bad.json").string(), (dir / "x.prism").string(), &error));
+  CHECK(!error.empty());
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}

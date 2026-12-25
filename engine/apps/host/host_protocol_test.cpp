@@ -16,16 +16,21 @@ namespace {
 
 struct FakeRenderer : prism::host::Renderer {
   std::vector<std::string> inputs;
-  float last_w = 0, last_ratio = 0;
+  float last_w = 0, last_h = 0, last_ratio = 0;
+  bool done = true;  // GPU가 다 그렸는가
   void input(const Json& e) override { inputs.push_back(e.str("t")); }
-  bool frame(float w, float h, float ratio, float, std::vector<uint8_t>* out, uint32_t* pw, uint32_t* ph, std::string*) override {
+  bool begin(float w, float h, float ratio, float, std::string*) override {
     last_w = w;
+    last_h = h;
     last_ratio = ratio;
-    *pw = uint32_t(w * ratio);
-    *ph = uint32_t(h * ratio);
-    out->assign(size_t(*pw) * *ph * 4, 0);
-    (*out)[0] = 255;  // 첫 화소 빨강
     return true;
+  }
+  bool ready() override { return done; }
+  bool finish(const Sink& sink, std::string*) override {
+    const uint32_t pw = uint32_t(last_w * last_ratio), ph = uint32_t(last_h * last_ratio);
+    std::vector<uint8_t> px(size_t(pw) * ph * 4, 0);
+    px[0] = 255;  // 첫 화소 빨강
+    return sink(pw, ph, px);
   }
 };
 
@@ -60,11 +65,12 @@ TEST_CASE("host: 명령·목록·변경 묶음을 그대로 넘긴다") {
 
 TEST_CASE("host: 프레임 요청은 입력을 넣고 그림 파일을 쓴다") {
   namespace fs = std::filesystem;
-  const fs::path file = fs::temp_directory_path() / "prism_host_frame_test.bin";
+  const fs::path base = fs::temp_directory_path() / "prism_host_frame_test";
+  const fs::path file = base.string() + ".1";  // 첫 프레임(차례 1)
   std::vector<std::string> calls;
   int ticks = 0;
   FakeRenderer r;
-  Host h(fake_engine(&calls, &ticks), &r, file.string());
+  Host h(fake_engine(&calls, &ticks), &r, base.string());
   Json a = Json::parse(h.handle(
       R"({"id":5,"frame":{"width":4,"height":2,"ratio":2},"input":[{"t":"move","x":1,"y":1},{"t":"button","b":0,"down":true}]})"));
   CHECK(a["reply"]["ok"].as_bool());
@@ -85,8 +91,41 @@ TEST_CASE("host: 프레임 요청은 입력을 넣고 그림 파일을 쓴다") 
   CHECK_EQ(int(bytes[12]), 4);  // 세로
   CHECK_EQ(int(bytes[16]), 255);
   CHECK(!Json::parse(h.handle(R"({"id":6,"frame":{"width":0,"height":2}})"))["reply"]["ok"].as_bool());
+  // 다음 그림은 다른 파일에, 작아진 그림은 있던 파일 위에 (머리의 크기만큼만 읽는다)
+  h.handle(R"({"id":7,"frame":{"width":4,"height":2}})");
+  CHECK(fs::exists(base.string() + ".0"));
+  CHECK(Json::parse(h.handle(R"({"id":8,"frame":{"width":2,"height":2}})"))["reply"]["ok"].as_bool());
+  CHECK_EQ(size_t(fs::file_size(file)), size_t(16 + 8 * 4 * 4));
   std::error_code ec;
   fs::remove(file, ec);
+  fs::remove(base.string() + ".0", ec);
+}
+
+TEST_CASE("host: GPU가 그리는 동안에도 명령에 답한다") {
+  std::vector<std::string> calls;
+  int ticks = 0;
+  FakeRenderer r;
+  r.done = false;
+  Host h(fake_engine(&calls, &ticks), &r, "");
+  Host::Frame f;
+  CHECK(h.handle(R"({"id":1,"frame":{"width":4,"height":2}})", &f).empty());
+  CHECK(f.asked && f.pending && h.drawing() && !h.frame_ready());
+  Host::Frame c;
+  CHECK(Json::parse(h.handle(R"({"id":2,"call":"edit.undo"})", &c))["reply"]["ok"].as_bool());
+  CHECK(!c.asked && !c.pending && h.drawing());
+  // 그리는 중에 또 그리라면 거절한다 (main.cpp는 다 그린 뒤에 넘긴다)
+  Host::Frame again;
+  CHECK(!Json::parse(h.handle(R"({"id":3,"frame":{"width":4,"height":2}})", &again))["reply"]["ok"].as_bool());
+  CHECK(again.asked && !again.pending);
+  r.done = true;
+  CHECK(h.frame_ready());
+  const Json a = Json::parse(h.finish_frame());
+  CHECK_EQ(a["id"].as_num(), 1.0);
+  CHECK_EQ(a["reply"]["seq"].as_num(), 1.0);
+  CHECK(!h.drawing());
+  CHECK_EQ(ticks, 1);
+  CHECK(Host::is_frame(R"({"id":12,"frame":{"width":4},"input":[]})"));
+  CHECK(!Host::is_frame(R"({"id":12,"call":"a.b","args":{"frame":{"width":4}}})"));
 }
 
 TEST_CASE("host: 답은 한 줄이다 (스키마 글에 줄바꿈이 있어도)") {

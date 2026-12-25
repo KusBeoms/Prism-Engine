@@ -293,7 +293,7 @@ public:
     if (bytes.empty()) return;
     if (cmd_ && b->batch == batch_id_) {
       // 앞에 기록한 패스가 이 버퍼를 읽는다: 바로 쓰면 그 패스까지 새 값을 본다. 작은 것은 명령으로 순서를 지켜 쓴다
-      if (bytes.size() <= 65536) {
+      if (bytes.size() <= 65536 && !sent_) {
         @autoreleasepool {
           id<MTLBuffer> up = [device_ newBufferWithBytes:bytes.data() length:bytes.size() options:MTLResourceStorageModeShared];
           id<MTLBlitCommandEncoder> e = [cmd_ blitCommandEncoder];
@@ -746,6 +746,32 @@ public:
     }
   }
 
+  bool start_read(TextureHandle h) override {
+    Texture* t = texture(h);
+    if (!t || is_depth(t->desc.format) || is_block_compressed(t->desc.format) || t->desc.depth > 1) return fail("start_read: bad texture");
+    @autoreleasepool {
+      const NSUInteger row = NSUInteger(t->desc.width) * bytes_per_pixel(t->desc.format);
+      read_size_ = row * t->desc.height;
+      if (!read_ || read_.length < read_size_) read_ = [device_ newBufferWithLength:read_size_ options:MTLResourceStorageModeShared];
+      if (!read_ || !begin()) return fail("start_read: out of memory");
+      id<MTLBlitCommandEncoder> e = [cmd_ blitCommandEncoder];
+      [e copyFromTexture:t->tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+                     sourceSize:MTLSizeMake(t->desc.width, t->desc.height, 1) toBuffer:read_ destinationOffset:0
+         destinationBytesPerRow:row destinationBytesPerImage:read_size_];
+      [e endEncoding];
+      [cmd_ commit];
+      sent_ = true;
+      read_ok_ = true;
+    }
+    return true;
+  }
+  bool read_ready() override { return !sent_ || cmd_.status >= MTLCommandBufferStatusCompleted; }
+  void finish_read(ReadCallback done) override {
+    if (sent_) flush();
+    if (std::exchange(read_ok_, false)) done(true, {static_cast<const uint8_t*>(read_.contents), size_t(read_size_)});
+    else done(false, {});
+  }
+
   bool present(TextureHandle handle, uint32_t width, uint32_t height) override {
     if (!layer_) return fail("present: device has no surface");
     Texture* t = texture(handle);
@@ -1023,6 +1049,7 @@ private:
   }
 
   bool begin() {
+    if (sent_) flush();  // 앞에 낸 것이 끝난 뒤에 새 묶음을 연다
     if (cmd_) return true;
     cmd_ = [queue_ commandBuffer];
     if (!cmd_) return fail("command buffer");
@@ -1040,9 +1067,11 @@ private:
     @autoreleasepool {
       id<MTLCommandBuffer> c = std::exchange(cmd_, nil);
       pending_upload_ = 0;
-      [c commit];
+      const bool sent = std::exchange(sent_, false);  // start_read가 이미 냈다
+      if (!sent) [c commit];
       [c waitUntilCompleted];
       const auto labels = std::exchange(labels_, {});
+      if (sent && c.status == MTLCommandBufferStatusError) read_ok_ = false;
       if (c.status == MTLCommandBufferStatusError) return fail("command buffer: " + text(c.error));
       if (samples_ && !labels.empty()) take_samples(labels);
     }
@@ -1071,6 +1100,10 @@ private:
   id<MTLDevice> device_ = nil;
   id<MTLCommandQueue> queue_ = nil;
   id<MTLCommandBuffer> cmd_ = nil;  // 열린 묶음
+  bool sent_ = false;               // cmd_를 이미 냈다 (start_read). 더 적을 수 없고 끝나기를 기다리기만 한다
+  id<MTLBuffer> read_ = nil;        // start_read가 받는 곳 (다시 쓴다)
+  NSUInteger read_size_ = 0;
+  bool read_ok_ = false;
   id<MTLSamplerState> sampler_ = nil, repeat_sampler_ = nil;
   id<MTLCounterSampleBuffer> samples_ = nil;
   CAMetalLayer* layer_ = nil;  // 창 없는 장치면 nil

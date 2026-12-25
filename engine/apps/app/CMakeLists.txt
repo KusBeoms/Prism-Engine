@@ -11,7 +11,7 @@ if(PRISM_BUILD_TESTS)
   add_test(NAME prism_app_bridge_tests COMMAND prism_app_bridge_tests)
 endif()
 
-if(EMSCRIPTEN)
+if(EMSCRIPTEN OR PRISM_HOST)
   return()
 endif()
 if(NOT TARGET SDL3::SDL3)

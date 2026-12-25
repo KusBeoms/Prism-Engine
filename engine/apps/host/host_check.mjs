@@ -1,9 +1,9 @@
 // prism_editor_host 검사 (ctest가 부른다). Electron main처럼 한 줄 JSON으로 묻고 답을 본다.
 //   node host_check.mjs <prism_editor_host> --no-gpu          명령·목록·되돌리기·변경 묶음
-//   node host_check.mjs <prism_editor_host> --fifo            같은 검사를 에디터처럼 이름 있는 관(FIFO)으로 (윈도는 없음)
-//   node host_check.mjs <prism_editor_host> --frame <파일>     그림 한 장 (Vulkan 장치가 없으면 2로 끝 = 건너뜀)
+//   node host_check.mjs <prism_editor_host> --pipes           같은 검사를 에디터처럼 관 셋으로. 그 뒤 강제로 끝내고 적어 둔 작업을 되살린다
+//   node host_check.mjs <prism_editor_host> --frame <파일>     그림 한 장 (그래픽 장치가 없으면 2로 끝 = 건너뜀)
 import {execFileSync, spawn} from 'node:child_process';
-import {createReadStream, createWriteStream, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {createReadStream, createWriteStream, existsSync, mkdtempSync, openSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -11,20 +11,36 @@ import {createInterface} from 'node:readline';
 const [exe, mode, file] = process.argv.slice(2);
 const args = mode === '--frame' ? ['--frames', file] : ['--no-gpu'];
 let dir = '';
-if (mode === '--fifo') {
+const windows = process.platform === 'win32';
+const home = mkdtempSync(join(tmpdir(), 'prism-host-home-'));  // 쓰는 사람의 자료 폴더를 건드리지 않는다
+const env = {...process.env, PRISM_HOME: home};
+if (mode === '--pipes') {
   dir = mkdtempSync(join(tmpdir(), 'prism-host-check-'));
-  execFileSync('mkfifo', [join(dir, 'in'), join(dir, 'out')]);
-  args.push('--in', join(dir, 'in'), '--out', join(dir, 'out'));
-  process.on('exit', () => rmSync(dir, {recursive: true, force: true}));
+  const base = windows ? `\\\\.\\pipe\\prism-check-${process.pid}-` : `${dir}/`;
+  if (!windows) execFileSync('mkfifo', ['in', 'out', 'done'].map((n) => base + n));
+  args.push('--in', `${base}in`, '--out', `${base}out`, '--frame-out', `${base}done`, '--journal', join(dir, 'work.json'));
 }
-const child = spawn(exe, args, {stdio: ['pipe', 'pipe', 'inherit']});
-const send = dir ? createWriteStream(join(dir, 'in')) : child.stdin;
-const lines = createInterface({input: dir ? createReadStream(join(dir, 'out')) : child.stdout});
-const waiting = [];
-lines.on('line', (l) => waiting.shift()?.(JSON.parse(l)));
+process.on('exit', () => {for (const d of [dir, home]) if (d) try {rmSync(d, {recursive: true, force: true});} catch {/* 윈도우: 아직 쥐고 있다 */}});
+const child = spawn(exe, args, {stdio: ['pipe', 'pipe', 'inherit'], env});
+/** 관을 연다. 윈도우는 호스트가 만들 때까지 다시 해 본다 */
+const channel = async (name) => {
+  const p = args[args.indexOf(name) + 1];
+  for (let i = 0; windows; ++i) {
+    try {return openSync(p, 'r+');} catch (e) {if (i > 600) throw e;}
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+};
+const opened = {};
+if (dir) for (const n of ['--in', '--out', '--frame-out']) opened[n] = {path: args[args.indexOf(n) + 1], fd: await channel(n) ?? undefined};
+const from = (n) => createReadStream(opened[n].path, {fd: opened[n].fd});
+const send = dir ? createWriteStream(opened['--in'].path, {fd: opened['--in'].fd}) : child.stdin;
+const waiting = [], waitingFrames = [];
+createInterface({input: dir ? from('--out') : child.stdout}).on('line', (l) => waiting.shift()?.(JSON.parse(l)));
+if (dir) createInterface({input: from('--frame-out')}).on('line', (l) => waitingFrames.shift()?.(JSON.parse(l)));
 let next = 1;
 const ask = (req) => new Promise((resolve) => {
-  waiting.push(resolve);
+  (dir && req.frame ? waitingFrames : waiting).push(resolve);
   send.write(JSON.stringify({id: next++, ...req}) + '\n');
 });
 const fail = (why) => {
@@ -32,7 +48,7 @@ const fail = (why) => {
   child.kill();
   process.exit(1);
 };
-const timer = setTimeout(() => fail('시간 초과'), mode === '--fifo' ? 60000 : 240000);
+const timer = setTimeout(() => fail('시간 초과'), mode === '--pipes' ? 60000 : 240000);
 
 try {
   if (mode !== '--frame') {
@@ -51,6 +67,36 @@ try {
     const frame = (await ask({frame: {width: 64, height: 64}})).reply;
     if (frame.ok) fail('장치 없이 프레임이 그려졌다고 함');
     console.log(`명령 ${list.length}개, 만들기·되돌리기·변경 묶음 통과`);
+    if (mode === '--pipes') {
+      // 저장하지 않은 작업을 둔 채 강제로 끝내고, 적어 둔 것으로 프로젝트 파일을 만든다
+      const journal = join(dir, 'work.json'), out = join(dir, 'rescued.prism');
+      await ask({call: 'scene.create', args: {shape: 'box', name: '살린 상자'}});
+      await ask({call: 'ui.screen.add', args: {name: 'hud'}});
+      for (let i = 0; !(existsSync(journal) && /살린 상자[^]*hud/.test(readFileSync(journal, 'utf8'))); ++i) {
+        if (i > 200) fail('작업을 적어 두지 않음');
+        await ask({frame: {width: 64, height: 64}});
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const gone = new Promise((r) => child.once('exit', r));
+      child.kill('SIGKILL');
+      await gone;
+      execFileSync(exe, ['--no-gpu', '--rescue', journal, out], {stdio: ['ignore', 'ignore', 'inherit'], env});
+      if (readFileSync(out).toString('latin1', 0, 2) !== 'PK') fail('살린 파일이 프로젝트가 아님');
+      const again = spawn(exe, ['--no-gpu'], {stdio: ['pipe', 'pipe', 'inherit'], env});
+      const answers = createInterface({input: again.stdout})[Symbol.asyncIterator]();
+      const reply = async (call, args = {}) => {
+        again.stdin.write(JSON.stringify({id: 1, call, args}) + '\n');
+        return JSON.parse((await answers.next()).value).reply;
+      };
+      const open = await reply('file.open', {path: out, unsaved: true});
+      if (!open.ok || open.result.nodes < 1) fail(`살린 파일을 열지 못함: ${JSON.stringify(open)}`);
+      const screens = await reply('ui.get'), files = await reply('file.status');
+      if (screens.result?.screens?.length !== 1) fail('2D 화면이 돌아오지 않음');
+      if (!files.result.scenes.some((s) => s.dirty)) fail('되살린 씬이 저장된 것으로 보임');
+      again.kill();
+      console.log(`강제로 끝낸 뒤 되살림: 노드 ${open.result.nodes}개`);
+      process.exit(0);
+    }
   } else {
     const r = (await ask({frame: {width: 320, height: 180, ratio: 1}, input: [{t: 'move', x: 160, y: 90}]})).reply;
     if (!r.ok) {
@@ -64,7 +110,7 @@ try {
     // 두 번째 프레임까지 그려 본다 (첫 프레임은 셰이더를 준비한다)
     const r2 = (await ask({frame: {width: 320, height: 180, ratio: 1}})).reply;
     if (!r2.ok || r2.seq !== 2) fail(`두 번째 프레임: ${JSON.stringify(r2)}`);
-    const b = readFileSync(file);
+    const b = readFileSync(`${file}.0`);  // 차례 2
     if (b.toString('latin1', 0, 4) !== 'PRFM') fail('그림 파일 머리가 아님');
     const w = b.readUInt32LE(8), h = b.readUInt32LE(12);
     if (w !== 320 || h !== 180 || b.length !== 16 + w * h * 4) fail(`크기가 맞지 않음 ${w}×${h}, ${b.length}바이트`);
