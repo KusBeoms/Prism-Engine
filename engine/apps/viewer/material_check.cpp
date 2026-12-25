@@ -579,8 +579,8 @@ int main(int argc, char** argv) {
             ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + mode + "\",\"rt_hardware\":" +
                    (hw ? "true}" : "false}")), "editor", &err);
             if (!frames(6)) return false;
-            const editor::Json info = ed.run("render.info", editor::Json::object(), "editor", &err);
-            if (info["rt"].flag("hardware", !hw) != hw) fail("rt_hardware 설정과 쓰는 광선이 다름");
+            const editor::Json rt_info = ed.run("render.info", editor::Json::object(), "editor", &err);
+            if (rt_info["rt"].flag("hardware", !hw) != hw) fail("rt_hardware 설정과 쓰는 광선이 다름");
             device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
               if (!ok) return;
               const auto v = view.ui().view();  // 3D 뷰 안쪽만 (명령 기록 칸의 글자는 설정마다 다르다)
@@ -603,10 +603,10 @@ int main(int argc, char** argv) {
           double mean = 0, same = 0;
           int off = 0;
           for (size_t i = 0; i < cells[0].size(); ++i) {
-            const double d = std::abs(cells[1][i] - (cells[0][i] + cells[2][i]) / 2);
-            mean += d;
+            const double gap = std::abs(cells[1][i] - (cells[0][i] + cells[2][i]) / 2);
+            mean += gap;
             same += std::abs(cells[0][i] - cells[2][i]);
-            off += d > 12;
+            off += gap > 12;
           }
           mean /= double(cells[0].size());
           same /= double(cells[0].size());
