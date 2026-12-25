@@ -1,5 +1,6 @@
 // 앱 포장: dist/(node build.mjs)와 웹 빌드의 WASM 엔진을 Electron 앱 하나로 묶고, 운영체제에 맞는 설치 파일로 낸다. 릴리즈 워크플로가 운영체제마다 부른다.
 //   node package.mjs [arch…]   지금 운영체제용. arch는 x64, arm64 (비우면 이 컴퓨터). 엔진 폴더는 PRISM_ENGINE_DIR
+//   네이티브 엔진은 PRISM_HOST_DIR(기본 host/)의 <mac|win|linux>-<arch>에서 넣는다 (tools/build-host.mjs). none이면 웹 엔진만 든 앱
 // 결과: release/PrismEngine_v<버전>_<mac|win|linux>-<arch>.<확장자>
 //   맥 dmg(Applications로 끌어 놓기, 복사 단추가 있는 '여는 법'), 윈도우 exe(NSIS), 리눅스 deb·AppImage
 import {packager} from '@electron/packager';
@@ -15,6 +16,14 @@ if (!existsSync(path.join(engineDir, 'prism_viewer.wasm'))) {
   console.error(`엔진이 없습니다: ${engineDir}/prism_viewer.wasm (먼저 웹 빌드)`);
   process.exit(1);
 }
+const os = {darwin: 'mac', win32: 'win', linux: 'linux'}[process.platform];
+const arches = process.argv.length > 2 ? process.argv.slice(2) : [process.arch];
+const hostRoot = process.env.PRISM_HOST_DIR === 'none' ? null : path.resolve(process.env.PRISM_HOST_DIR ?? 'host');
+for (const arch of hostRoot ? arches : [])
+  if (!existsSync(path.join(hostRoot, `${os}-${arch}`, `prism_editor_host${os === 'win' ? '.exe' : ''}`))) {
+    console.error(`네이티브 엔진이 없습니다: ${hostRoot}/${os}-${arch} (먼저 node tools/build-host.mjs --arch ${arch}, 웹 엔진만 넣으려면 PRISM_HOST_DIR=none)`);
+    process.exit(1);
+  }
 const run = (cmd, args, cwd) => execFileSync(cmd, args, {cwd, stdio: 'inherit'});
 
 // 앱에 들어갈 것만 모은 폴더. 페이지와 main은 이미 한 파일로 묶여 있어 node_modules가 필요 없다
@@ -92,18 +101,28 @@ const installer = {
   },
   // 관리자 권한 없이 내 계정에 깔고, 폴더를 고를 수 있다. 시작 메뉴·바탕화면 바로 가기와 제거 프로그램이 생긴다
   nsis: {oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, differentialPackage: false},
+  // 네이티브 엔진은 Vulkan 드라이버를 쓴다. 없어도 웹 엔진으로 켜지므로 꼭 필요한 것으로 두지 않는다
+  deb: {recommends: ['libappindicator3-1', 'libvulkan1', 'mesa-vulkan-drivers']},
   linux: {icon: path.join(project, 'icons/icon.png'), executableName: 'prism-engine', category: 'Development', maintainer: 'Prism Engine <kusbeoms@users.noreply.github.com>'},
 };
 
-const os = {darwin: 'mac', win32: 'win', linux: 'linux'}[process.platform];
-for (const arch of process.argv.length > 2 ? process.argv.slice(2) : [process.arch]) {
+for (const arch of arches) {
+  const extraResource = [path.join(stage, 'engine'), path.join(stage, 'players'), path.join(stage, 'licenses')];
+  if (hostRoot) {
+    // 네이티브 엔진은 앱 안 resources/host에. 라이선스는 다른 것과 한 폴더에 모은다
+    const host = path.join(stage, 'host');
+    rmSync(host, {recursive: true, force: true});
+    cpSync(path.join(hostRoot, `${os}-${arch}`), host, {recursive: true, filter: (f) => path.basename(f) !== 'licenses'});
+    cpSync(path.join(hostRoot, `${os}-${arch}`, 'licenses'), path.join(stage, 'licenses'), {recursive: true});
+    extraResource.push(host);
+  }
   const [dir] = await packager({
     dir: path.join(stage, 'app'), out: 'release', overwrite: true, platform: process.platform, arch, electronVersion, prune: false,
     name: 'Prism Engine', executableName: process.platform === 'linux' ? 'prism-engine' : undefined,
     appBundleId: 'io.github.kusbeoms.prism-engine', appVersion: version, asar: true,
     icon: path.resolve('icons/icon'),  // 확장자는 운영체제에 맞게 붙는다(.icns, .ico). 리눅스는 데스크톱 파일이 정한다
     extendInfo: process.platform === 'darwin' ? macTypes : undefined,
-    extraResource: [path.join(stage, 'engine'), path.join(stage, 'players'), path.join(stage, 'licenses')],
+    extraResource,
   });
   chmodSync(dir, 0o755);  // packager는 0700으로 만든다. 그대로 deb에 담기면 깐 뒤 일반 사용자가 켤 수 없다
   const file = `PrismEngine_v${version}_${os}-${arch}.\${ext}`;

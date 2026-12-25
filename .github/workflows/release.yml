@@ -1,5 +1,8 @@
 # 릴리즈: v로 시작하는 태그를 올리면 맥·윈도우·리눅스용 에디터 앱을 만들어 GitHub 릴리즈 초안에 붙인다.
-# 엔진(WASM)은 한 번만 빌드한다. 내보내기에 쓰는 게임 플레이어는 운영체제마다 빌드해(player.yml) 세 앱에 모두 넣는다. 운영체제마다 설치 파일(dmg, exe, deb·AppImage)을 만들고, 그걸로 설치한 앱을 켜 본 것만 올린다.
+# 웹 엔진(WASM)은 한 번만, 네이티브 엔진(prism_editor_host: 맥 Metal, 윈도우·리눅스 Vulkan)은 운영체제마다 빌드해 함께 넣는다.
+# 내보내기에 쓰는 게임 플레이어도 운영체제마다 빌드해(player.yml) 세 앱에 모두 넣는다.
+# 러너에는 진짜 GPU가 없다: 맥은 가상 GPU(Metal), 윈도우는 Electron에 든 SwiftShader, 리눅스는 lavapipe로 그림이 나오는지만 본다.
+# 운영체제마다 설치 파일(dmg, exe, deb·AppImage)을 만들고, 그걸로 설치한 앱을 켜 본 것만 올린다.
 # 설명은 docs/releases/<태그>.md. 초안을 사람이 확인하고 공개한다. PR과 직접 실행에서는 앱만 만들고 릴리즈는 만들지 않는다.
 name: release
 on:
@@ -13,6 +16,12 @@ on:
       - 'editor-app/e2e/packaged.mjs'
       - 'editor-app/e2e/update.mjs'
       - 'editor-app/src/main/updater.ts'
+      - 'editor-app/src/main/host.ts'
+      - 'editor-app/src/main/engine-session.ts'
+      - 'tools/build-host.mjs'
+      - 'engine/apps/host/**'
+      - 'engine/src/gpu/**'
+      - 'CMakeLists.txt'
       - 'editor-app/package.json'
       - 'editor-app/installer/**'
       - 'editor-app/icons/**'
@@ -20,6 +29,7 @@ permissions:
   contents: read
 env:
   EMSDK_VERSION: 7.0.5
+  NAGA_VERSION: 31.0.1
 jobs:
   engine:
     name: 릴리즈 엔진 (WASM)
@@ -53,9 +63,67 @@ jobs:
   players:
     name: 게임 플레이어
     uses: ./.github/workflows/player.yml
+  host:
+    name: 릴리즈 네이티브 엔진 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: mac, runner: macos-15, arch: arm64 x64}
+          - {os: win, runner: windows-2025, arch: x64}
+          - {os: linux, runner: ubuntu-24.04, arch: x64}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 도구 설치 (맥)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ninja spirv-tools
+          rustup target add x86_64-apple-darwin
+      - name: 도구 설치 (리눅스. SDL3 소스 빌드와 3D 뷰의 한글 글꼴)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build g++-13 libvulkan-dev spirv-tools fonts-nanum \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
+            libwayland-dev libxkbcommon-dev libegl1-mesa-dev libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+          echo "CC=gcc-13" >> "$GITHUB_ENV"
+          echo "CXX=g++-13" >> "$GITHUB_ENV"
+      - name: Vulkan 헤더·로더 (윈도우)
+        if: runner.os == 'Windows'
+        run: |
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install vulkan-headers vulkan-loader --triplet x64-windows
+          echo "HOST_FLAGS=-DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake" >> "$GITHUB_ENV"
+      - name: naga 캐시 (빌드 도구)
+        id: naga
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/naga
+            ~/.cargo/bin/naga.exe
+          key: naga-${{ env.NAGA_VERSION }}-${{ runner.os }}-${{ runner.arch }}-host
+      - name: naga 설치 (WGSL → SPIR-V)
+        if: steps.naga.outputs.cache-hit != 'true'
+        run: cargo install naga-cli --version "$NAGA_VERSION" --locked
+      - name: 네이티브 엔진 빌드
+        run: |
+          for arch in ${{ matrix.arch }}; do node tools/build-host.mjs --arch $arch --configure "$HOST_FLAGS"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ matrix.os }}
+          path: editor-app/host/
+          if-no-files-found: error
+          retention-days: 7
   app:
     name: 릴리즈 앱 (${{ matrix.os }})
-    needs: [engine, players]
+    needs: [engine, host, players]
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +156,13 @@ jobs:
           merge-multiple: true
       - name: 플레이어 네 개가 다 있는지
         run: for t in mac-arm64 mac-x64 win-x64 linux-x64; do test -f players/$t/player.json; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: host-${{ matrix.os }}
+          path: editor-app/host
+      - name: 실행 권한 (올렸다 받으면 사라진다)
+        if: runner.os != 'Windows'
+        run: chmod 755 host/*/prism_editor_host host/*/naga
       - run: npm ci
       - run: npm run package -- ${{ matrix.arch }}
       - name: 설치해서 켜 보기 (맥 dmg)
@@ -99,7 +174,10 @@ jobs:
           ls "$vol" | grep -q html
           ditto "$vol/Prism Engine.app" "/Applications/Prism Engine.app"
           hdiutil detach "$vol"
-          PRISM_WEBGPU_SWIFTSHADER=0 node e2e/packaged.mjs "/Applications/Prism Engine.app/Contents/MacOS/Prism Engine" release/packaged.png
+          app="/Applications/Prism Engine.app/Contents"
+          codesign --verify --strict "$app/Resources/host/prism_editor_host" "$app/Resources/host/naga"
+          PRISM_SMOKE_EXPECT=native PRISM_WEBGPU_SWIFTSHADER=0 node e2e/packaged.mjs "$app/MacOS/Prism Engine" release/packaged.png
+          PRISM_SMOKE_EXPECT=wasm PRISM_ENGINE=wasm PRISM_WEBGPU_SWIFTSHADER=0 node e2e/packaged.mjs "$app/MacOS/Prism Engine" release/packaged-web.png
           PRISM_WEBGPU_SWIFTSHADER=0 node e2e/update.mjs "/Applications/Prism Engine.app/Contents/MacOS/Prism Engine" "$dmg" release/packaged-update.png
       - name: 설치해서 켜 보기 (윈도우 exe)
         if: runner.os == 'Windows'
@@ -112,7 +190,9 @@ jobs:
           exe=$(find "$(cygpath "$LOCALAPPDATA")/Programs" -name 'Prism Engine.exe' | head -1)
           echo "설치된 곳: $exe"
           test -f "$(dirname "$exe")/Uninstall Prism Engine.exe"
-          node e2e/packaged.mjs "$(cygpath -w "$exe")" release/packaged.png
+          # 러너에는 Vulkan 드라이버가 없다: 처음에는 까닭을 알리고 웹 엔진으로 켜져야 하고, SwiftShader를 알려 주면 네이티브로 켜져야 한다
+          PRISM_SMOKE_EXPECT=wasm node e2e/packaged.mjs "$(cygpath -w "$exe")" release/packaged-web.png
+          VK_DRIVER_FILES="$(cygpath -w "$(dirname "$exe")/vk_swiftshader_icd.json")" PRISM_SMOKE_EXPECT=native node e2e/packaged.mjs "$(cygpath -w "$exe")" release/packaged.png
           node e2e/update.mjs "$(cygpath -w "$exe")" release/*_win-x64.exe release/packaged-update.png
       - name: 설치해서 켜 보기 (리눅스 deb, AppImage)
         if: runner.os == 'Linux'
@@ -121,11 +201,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb
-          sudo apt-get install -y ./release/*_linux-x64.deb
-          xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs "/opt/Prism Engine/prism-engine" release/packaged.png
+          sudo apt-get install -y ./release/*_linux-x64.deb  # mesa-vulkan-drivers(lavapipe)도 함께 깔린다
+          PRISM_SMOKE_EXPECT=native xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs "/opt/Prism Engine/prism-engine" release/packaged.png
+          PRISM_SMOKE_EXPECT=wasm PRISM_ENGINE=wasm xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs "/opt/Prism Engine/prism-engine" release/packaged-web.png
           # AppImage에는 AppArmor 프로필이 없어, 우분투 24.04의 크로미움 샌드박스 제한을 풀고 켠다
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs release/*.AppImage release/packaged-appimage.png
+          PRISM_SMOKE_EXPECT=native APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/packaged.mjs release/*.AppImage release/packaged-appimage.png
           # 쓰는 사람처럼 다른 폴더에 둔 AppImage를 업데이트한다
           mkdir -p "$RUNNER_TEMP/apps" && cp release/*.AppImage "$RUNNER_TEMP/apps/Prism.AppImage"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1920x1080x24" node e2e/update.mjs "$RUNNER_TEMP/apps/Prism.AppImage" release/*.AppImage release/packaged-update.png
