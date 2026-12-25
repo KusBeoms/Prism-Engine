@@ -328,3 +328,30 @@ TEST_CASE("프로젝트: 쓰지 못하면 옛 파일이 남고, .pworld는 바�
   CHECK(r["cells_kept"].size() == 1);
   fs::remove_all(dir);
 }
+
+TEST_CASE("프로젝트: 버전 3 씬이 든 예전 파일도 스크립트와 날씨까지 열린다") {
+  const fs::path dir = temp_dir();
+  {
+    Fx f(dir / "home");
+    f.run("scene.create", R"({"name":"주인공","shape":"box","components":{"script":{"file":"player.ts"}}})");
+    f.run("weather.set", R"({"precipitation":0.6,"temperature":-5})");
+    f.run("file.save.as", "{\"path\":" + q(dir / "new.prism") + "}");
+    CHECK(f.last_error == "");
+  }
+  int changed = 0;
+  CHECK(rezip(dir / "new.prism", dir / "old.prism", [&](const std::string& n, std::string& t) {
+    if (!n.starts_with("scenes/")) return true;
+    for (const auto& [a, b] : {std::pair<std::string, std::string>{"\"version\":4", "\"version\":3"}, {"\"precip_kind\":\"auto\"", "\"precip_kind\":\"snow\""}})
+      for (size_t p = t.find(a); p != std::string::npos; p = t.find(a, p + b.size())) t.replace(p, a.size(), b), ++changed;
+    return true;
+  }));
+  CHECK(changed >= 2);
+  Fx g(dir / "home2");
+  g.run("file.open", "{\"path\":" + q(dir / "old.prism") + "}");
+  CHECK(g.last_error == "");
+  CHECK(g.ed.scene().to_json().stringify().find("\"script\":{\"file\":\"player.ts\"") != std::string::npos);
+  CHECK(g.run("weather.get").str("falling") == "snow");
+  g.run("weather.set", R"({"temperature":10})");  // 기온과 맞던 눈은 기온을 따라 비로 바뀐다
+  CHECK(g.run("weather.get").str("falling") == "rain");
+  fs::remove_all(dir);
+}
