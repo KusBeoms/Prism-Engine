@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/player.yml'
       - 'tools/build-player.mjs'
+      - 'tools/ci/**'
       - 'tools/export-game.mjs'
       - 'tools/sample-game/**'
       - 'engine/apps/app/**'
@@ -86,19 +87,11 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           powershell -NoProfile -Command 'Expand-Archive (Get-Item out/*-win-x64.zip).FullName run'
-          # 러너에는 Vulkan 드라이버가 없다. 로더는 Electron에 든 것, 드라이버는 Mesa lavapipe(mesa-dist-win, MIT)를 쓴다.
-          # Electron의 SwiftShader는 셰이더 준비에만 10분 가까이 걸린다. 검사에만 쓰고 배포물에는 넣지 않는다
-          mesa=mesa3d-26.2.8-release-msvc.7z
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mesa.7z" "https://github.com/pal1000/mesa-dist-win/releases/download/26.2.8/$mesa"
-          echo "e4d6da116961fc5ab94c0b94ec3717a2f1c6fb93571d39f7544a20bb56c13c53 *$(cygpath -u "$RUNNER_TEMP")/mesa.7z" | sha256sum -c -
-          7z x -y -o"$RUNNER_TEMP/mesa" "$RUNNER_TEMP/mesa.7z" x64 > /dev/null
+          # 러너에는 Vulkan 드라이버가 없다. 로더는 Electron에 든 것, 드라이버는 Mesa lavapipe를 쓴다
+          bash tools/ci/win-lavapipe.sh
           node editor-app/node_modules/electron/install.js  # npm ci는 Electron 본체를 받지 않는다 (처음 켤 때 받는다)
           dist="$PWD/editor-app/node_modules/electron/dist"
           test -f "$dist/vulkan-1.dll"
-          icd="$(cygpath -u "$RUNNER_TEMP")/mesa/x64/lvp_icd.x86_64.json"
-          test -f "$icd"
-          # 러너는 관리자 권한이라 로더가 VK_DRIVER_FILES를 무시한다. 레지스트리에 적는다
-          ICD="$(cygpath -w "$icd")" powershell -NoProfile -Command '$k = "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers"; New-Item -Force $k | Out-Null; New-ItemProperty -Force -Path $k -Name $env:ICD -Value 0 -PropertyType DWord | Out-Null'
           export PATH="$dist:$PATH" VK_LOADER_DEBUG=error,warn
           node editor-app/e2e/exported.mjs app "$(find run -name '*.exe' | head -1)" run/game.png --frames=40
       - name: 내보낸 게임 켜 보기 (리눅스)
