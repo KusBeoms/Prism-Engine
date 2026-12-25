@@ -100,6 +100,13 @@ try {
         await ask({frame: {width: 64, height: 64}});
         await new Promise((r) => setTimeout(r, 50));
       }
+      // 고친 바로 다음 그림에서 죽어도 남는다: 그림을 한 장도 청하지 않고 끝낸다 (드라이버는 흔히 새로 고친 것을 그리다 죽는다)
+      await new Promise((r) => setTimeout(r, 400));
+      await must('scene.create', {shape: 'box', name: '그리기 전 상자'});
+      for (let i = 0; !readFileSync(journal, 'utf8').includes('그리기 전 상자'); ++i) {
+        if (i > 40) fail('그림이 끝나기 전에는 고친 것을 적어 두지 않음');
+        await new Promise((r) => setTimeout(r, 50));
+      }
       const gone = new Promise((r) => child.once('exit', r));
       child.kill('SIGKILL');
       await gone;

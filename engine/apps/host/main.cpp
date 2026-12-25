@@ -198,7 +198,9 @@ public:
     }
     if (seen_ == written_) return;
     const auto idle = now - changed_, since = now - last_;
-    const auto busy_gap = std::max<Clock::duration>(std::chrono::seconds(5), cost_ * 30);
+    // 적는 값이 싼 씬은 고치는 중에도 자주 적는다. 비싼 씬은 끌기가 끊기지 않게 드물게
+    const auto busy_gap = cost_ < std::chrono::milliseconds(10) ? Clock::duration(std::chrono::milliseconds(200))
+                                                                : std::max<Clock::duration>(std::chrono::seconds(5), cost_ * 30);
     if (idle < std::chrono::milliseconds(700) ? since < busy_gap : since < std::max<Clock::duration>(std::chrono::seconds(1), cost_ * 10)) return;
     std::string error;
     if (!ed.write_work(path_, &error) && !told_) {
@@ -589,7 +591,8 @@ int main(int argc, char** argv) {
       prism::host::Host::Frame frame;
       const std::string reply = host.handle(line, &frame);
       if (!frame.pending) ok = frame.asked ? send_done(reply) : send(out, reply);
-      if (frame.asked && !frame.pending) journal.tick(editor);  // 그릴 장치가 없어도 작업은 적어 둔다
+      // 그리기 전에도 적는다: 고친 것을 처음 그리다가 멈추거나 죽는 일이 가장 흔하다. 그릴 장치가 없어도 적어 둔다
+      if (!frame.pending) journal.tick(editor);
       if (host.drawing()) watchdog.arm(180);
       else watchdog.disarm();
       if (ok && !host.done()) inbox.settled(line);
