@@ -295,8 +295,17 @@ TEST_CASE("script: .prism에 담기고, 받은 쪽은 켜야 돈다") {
     CHECK(!f.ed.scene_dirty(f.ed.active_scene()));
     f.file("lib/a.ts", "export default class extends Script { update(dt) { this.node.position.x += dt * 2; } }");
     CHECK(f.ed.scene_dirty(f.ed.active_scene()));  // 스크립트만 고쳐도 저장할 것이 있다
+    f.run("ui.screen.add", R"({"name":"hud"})");
+    f.run("ui.file.set", R"({"name":"hud","path":"score.ts","text":"let a: number = 1;"})");
     f.run("file.save");
+    // 저장한 뒤에 에디터가 화면의 .ts를 .js로 바꿔 넣어도 고친 것이 아니다
+    f.run("ui.file.compiled", R"({"name":"hud","path":"score.js","text":"let a = 1;"})");
+    f.run("scene.create", R"({"name":"잠깐","shape":"box"})");
+    f.run("edit.undo");
     CHECK(!f.ed.scene_dirty(f.ed.active_scene()));
+    f.run("ui.file.set", R"({"name":"hud","path":"score.ts","text":"let a: number = 2;"})");
+    CHECK(f.ed.scene_dirty(f.ed.active_scene()));
+    f.run("file.save");
   }
   Fixture f;
   f.ed.use_data_dir((dir / "home2").string());
