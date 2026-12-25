@@ -19,6 +19,8 @@ struct Terrain {
   int cols = 0, rows = 0;
   std::vector<double> h;
   std::vector<std::uint8_t> road;
+  // 칸 번호로 자르는 창 [i0, i1] × [j0, j1]. 깎기·찍기·대지가 이 안의 칸만 고친다 (바뀐 자리만 다시 셈할 때)
+  struct Window { int i0 = 0, j0 = 0, i1 = 1 << 30, j1 = 1 << 30; } window;
 };
 Terrain make_terrain(const HeightGridRef& g, const std::vector<std::int32_t>& cm);
 /** 원본 격자(인라인 data 또는 base) → 지형. 해시가 있으면 검증한다 */

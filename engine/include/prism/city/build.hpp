@@ -47,4 +47,8 @@ std::vector<std::vector<CorridorVertex>> corridor_runs(const RoadGeo& r, const T
 // 교차로 포장과 모퉁이를 땅에 눌러 찍는다
 void raster_junction(Terrain& t, const JunctionGeom& j);
 Json rej_json(const std::vector<Rej>& r);
+// compiled 의 조각
+Json junction_json(const JunctionGeom& j);
+Json compiled_header(const CitySource& source, double chunk);
+Json compiled_bounds(const CitySource& source);
 }  // namespace prism::city

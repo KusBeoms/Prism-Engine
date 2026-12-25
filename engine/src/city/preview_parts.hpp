@@ -2,6 +2,7 @@
 // 미리보기 메시의 조각 만들기. 도시 통째(preview_mesh.cpp)와 끄는 동안 바뀐 칸(live_city.cpp)이 같은 함수를 쓴다.
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "prism/city/ground_cover.hpp"
@@ -14,6 +15,7 @@ struct QuadRange {
 };
 void add_terrain(PreviewMesh& m, const Terrain& t, const std::vector<std::array<float, 3>>& layers, double lo, double hi, QuadRange q = {});
 void add_ribbons(PreviewMesh& m, const Json& ribbons);
+void add_ribbon(PreviewMesh& m, const std::string& surface, const std::vector<double>& pos, const std::vector<double>& idx);
 void add_collider(PreviewMesh& m, const Json& c, double dy = 0);
 void add_foliage(PreviewMesh& m, const Foliage& f);
 std::uint64_t hash_cell(const std::vector<PreviewVertex>& v);

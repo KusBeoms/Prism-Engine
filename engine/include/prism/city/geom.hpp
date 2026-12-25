@@ -67,6 +67,21 @@ class SpatialHash {
     for (auto i = i0; i <= i1; ++i)
       for (auto j = j0; j <= j1; ++j) cells_[key(i, j)].push_back(v);
   }
+  /** before(a, b)가 매긴 차례에 맞는 자리에 끼운다 (칸 안이 이미 그 차례일 때) */
+  template <class Before>
+  void insert_sorted(double x0, double z0, double x1, double z1, const T& v, Before&& before) {
+    each(x0, z0, x1, z1, [&](std::int64_t k) {
+      auto& c = cells_[k];
+      if (c.empty() || before(c.back(), v)) c.push_back(v);
+      else c.insert(std::upper_bound(c.begin(), c.end(), v, before), v);
+    });
+  }
+  void remove(double x0, double z0, double x1, double z1, const T& v) {
+    each(x0, z0, x1, z1, [&](std::int64_t k) {
+      const auto it = cells_.find(k);
+      if (it != cells_.end()) it->second.erase(std::remove(it->second.begin(), it->second.end(), v), it->second.end());
+    });
+  }
   std::vector<T> query(double x0, double z0, double x1, double z1) const {
     std::vector<T> out;
     visit(x0, z0, x1, z1, [&](const T& v) { out.push_back(v); return true; });
@@ -85,6 +100,12 @@ class SpatialHash {
   }
 
  private:
+  template <class F>
+  void each(double x0, double z0, double x1, double z1, F&& fn) const {
+    const auto i0 = idx(js::min(x0, x1)), i1 = idx(js::max(x0, x1)), j0 = idx(js::min(z0, z1)), j1 = idx(js::max(z0, z1));
+    for (auto i = i0; i <= i1; ++i)
+      for (auto j = j0; j <= j1; ++j) fn(key(i, j));
+  }
   std::int64_t idx(double v) const { return static_cast<std::int64_t>(std::floor(v / cell_)); }
   static std::int64_t key(std::int64_t i, std::int64_t j) { return (i + 32768) * 65536 + (j + 32768); }
   double cell_;

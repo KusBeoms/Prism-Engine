@@ -94,6 +94,11 @@ struct PropsIn {
 struct Layout { int n; double g; };
 std::optional<Layout> layout(double l, double mn, double target, double mx);
 PropsResult place_props(PlaceCtx& ctx, const PropsIn& inp);
+// place_props 를 이루는 일감: 교차로 하나, 도로 하나(규칙은 rules_by_prio 로 줄 세운 것, doors·drives 는 이 도로의 것만)
+PropsResult junction_props(PlaceCtx& ctx, const JunctionGeom& j, const std::vector<SightAxis>& axes);
+std::vector<PropRule> rules_by_prio(std::vector<PropRule> rules);
+PropsResult road_props(PlaceCtx& ctx, int ri, const std::vector<PropRule>& rules, const std::vector<const DoorIv*>& doors, const std::vector<Interval>& drives,
+                       const std::vector<SightAxis>& axes);
 }  // namespace prism::city
 
 namespace prism::city {
@@ -102,7 +107,13 @@ inline constexpr double kGreenCell = 2.5, kTreeMaxSlope = 0.4;
 struct GreenReport { std::string zone, key; double target, lo, hi, coverage, availM2; int trees; bool shortfall; };
 struct GreenOut { std::vector<Placement> trees; std::vector<GreenReport> report; };
 std::string coverage_key(const ZoneSource& z);
-GreenOut green_zones(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<const PropRec*>& streetTrees, const std::vector<SightAxis>& axes);
+inline constexpr double kStreetTreeReach = 6;  // 구역 둘레 이만큼까지의 가로수 그늘을 센다
+struct StreetTree { double x, z, r; };
+StreetTree street_tree(const PropRec& t);
+GreenOut green_zones(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<StreetTree>& streetTrees, const std::vector<SightAxis>& axes);
+/** 구역 하나의 나무를 out 에 더한다. before: out 에 없는 앞 구역들의 나무 수 (온 도시 상한을 같이 쓴다) */
+void green_zone(PlaceCtx& ctx, const ZoneSource& zone, const std::vector<ZoneSource>& zones, const std::vector<StreetTree>& streetTrees, const std::vector<SightAxis>& axes,
+                std::size_t before, GreenOut& out);
 std::vector<Placement> edge_forest(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<SightAxis>& axes, double budget);
 
 // ── 충돌체 (colliders.ts) ──

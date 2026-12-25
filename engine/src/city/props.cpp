@@ -1,5 +1,6 @@
 // city/gen/props-profiles.ts + props.ts 이식: 교차로 신호기·표지 → 등급별 프로필(가로등·가로수·벤치·휴지통·볼라드).
 #include <algorithm>
+#include <iterator>
 
 #include "prism/city/placement.hpp"
 #include "prism/city/rng.hpp"
@@ -158,147 +159,163 @@ std::optional<Layout> layout(double l, double mn, double target, double mx) {
   return Layout{static_cast<int>(n), g};
 }
 
-PropsResult place_props(PlaceCtx& ctx, const PropsIn& inp) {
-  Placer pl(ctx, *inp.axes);
+PropsResult junction_props(PlaceCtx& ctx, const JunctionGeom& j, const std::vector<SightAxis>& axes) {
+  Placer pl(ctx, axes);
   const double seed = ctx.src.seed;
   auto rank_ri = [&](const std::string& rid) { return rank_of(ctx.roads[static_cast<std::size_t>(ctx.byId.at(rid))].cls); };
-  // ── 1 교차로: 신호기·표지판 ──
-  for (const auto& j : ctx.juncs) {
-    const bool stop = j.arms.size() >= 3 || j.kind == "roundabout";
-    double maxRank = -js::kInf;
-    for (const auto& a : j.arms) maxRank = js::max(maxRank, rank_ri(a.roadId));
-    for (std::size_t ai = 0; ai < j.arms.size(); ++ai) {
-      const auto& a = j.arms[ai];
-      const auto rio = ctx.road_index(a.roadId);
-      if (!rio) continue;
-      const int ri = *rio;
-      const auto& r = ctx.roads[static_cast<std::size_t>(ri)];
-      const bool signal = !j.crosswalks.empty();
-      bool lower = false;
-      for (const auto& b : j.arms) if (rank_ri(b.roadId) < maxRank) lower = true;
-      if (r.cls == "expressway" || (!signal && !stop) || (!signal && rank_of(r.cls) == maxRank && lower)) continue;
-      const std::string side = a.dir == 1 ? "left" : "right";
-      const double s = a.sNode + a.dir * (a.trim + (signal ? 4.4 : 2.0));
-      if (s < 1 || s > r.length - 1) continue;
-      const auto p = point_at(r, s);
-      const Edges e = side_edges(p.sec, side == "right");
-      const std::string kind = signal ? "signal" : "sign";
-      const std::string id = kind + "." + j.id + "." + js::num(static_cast<double>(ai));
-      if (e.e4 - e.e3 < 1.2) {
-        pl.rej.push_back({"junction." + kind, kind, r.id, side, s, "no-sidewalk", "보도가 좁아 놓을 수 없다"});
-        continue;
-      }
-      Rng rng = rng_for(seed, {"prop", id});
-      const auto f = foot_for(kind, PropRule{}, rng);
-      const auto res = pl.attempt(id, "road:" + r.id, "junction." + kind, kind, ri, side, s, e.e3 + (signal ? 0.7 : 0.6), f.asset, f.foot, 1, rng);
-      if (const auto* code = std::get_if<std::string>(&res)) {
-        pl.rej.push_back({"junction." + kind, kind, r.id, side, s, *code, j.id + " 접근로 " + r.id + " 의 " + kind + " 를 놓지 못했다"});
-      } else {
-        const auto t = point_at(r, a.sNode + a.dir * 8);
-        const auto p0 = point_at(r, a.sNode);
-        const double ux = t.x - p0.x, uz = t.z - p0.z;
-        pl.props[std::get<std::size_t>(res)].rot = r2(jsmath::atan2(ux, uz) / kRad);
-      }
+  const bool stop = j.arms.size() >= 3 || j.kind == "roundabout";
+  double maxRank = -js::kInf;
+  for (const auto& a : j.arms) maxRank = js::max(maxRank, rank_ri(a.roadId));
+  for (std::size_t ai = 0; ai < j.arms.size(); ++ai) {
+    const auto& a = j.arms[ai];
+    const auto rio = ctx.road_index(a.roadId);
+    if (!rio) continue;
+    const int ri = *rio;
+    const auto& r = ctx.roads[static_cast<std::size_t>(ri)];
+    const bool signal = !j.crosswalks.empty();
+    bool lower = false;
+    for (const auto& b : j.arms) if (rank_ri(b.roadId) < maxRank) lower = true;
+    if (r.cls == "expressway" || (!signal && !stop) || (!signal && rank_of(r.cls) == maxRank && lower)) continue;
+    const std::string side = a.dir == 1 ? "left" : "right";
+    const double s = a.sNode + a.dir * (a.trim + (signal ? 4.4 : 2.0));
+    if (s < 1 || s > r.length - 1) continue;
+    const auto p = point_at(r, s);
+    const Edges e = side_edges(p.sec, side == "right");
+    const std::string kind = signal ? "signal" : "sign";
+    const std::string id = kind + "." + j.id + "." + js::num(static_cast<double>(ai));
+    if (e.e4 - e.e3 < 1.2) {
+      pl.rej.push_back({"junction." + kind, kind, r.id, side, s, "no-sidewalk", "보도가 좁아 놓을 수 없다"});
+      continue;
+    }
+    Rng rng = rng_for(seed, {"prop", id});
+    const auto f = foot_for(kind, PropRule{}, rng);
+    const auto res = pl.attempt(id, "road:" + r.id, "junction." + kind, kind, ri, side, s, e.e3 + (signal ? 0.7 : 0.6), f.asset, f.foot, 1, rng);
+    if (const auto* code = std::get_if<std::string>(&res)) {
+      pl.rej.push_back({"junction." + kind, kind, r.id, side, s, *code, j.id + " 접근로 " + r.id + " 의 " + kind + " 를 놓지 못했다"});
+    } else {
+      const auto t = point_at(r, a.sNode + a.dir * 8);
+      const auto p0 = point_at(r, a.sNode);
+      const double ux = t.x - p0.x, uz = t.z - p0.z;
+      pl.props[std::get<std::size_t>(res)].rot = r2(jsmath::atan2(ux, uz) / kRad);
     }
   }
-  // ── 2 프로필 ──
-  std::vector<PropRule> rules = *inp.rules;
+  return {std::move(pl.props), std::move(pl.rej)};
+}
+std::vector<PropRule> rules_by_prio(std::vector<PropRule> rules) {
   std::stable_sort(rules.begin(), rules.end(), [](const PropRule& a, const PropRule& b) {
     return (a.prio ? *a.prio : prop_prio(a.kind)) - (b.prio ? *b.prio : prop_prio(b.kind)) < 0;
   });
+  return rules;
+}
+PropsResult road_props(PlaceCtx& ctx, int ri, const std::vector<PropRule>& rules, const std::vector<const DoorIv*>& doors, const std::vector<Interval>& drives,
+                       const std::vector<SightAxis>& axes) {
+  Placer pl(ctx, axes);
+  const double seed = ctx.src.seed;
   struct Raw { double s0, s1; bool clr; };
-  for (std::size_t rix = 0; rix < ctx.roads.size(); ++rix) {
-    const auto& r = ctx.roads[rix];
-    const int ri = static_cast<int>(rix);
-    static const std::vector<ArmIv> kNone;
-    const auto ait = ctx.arms.find(ri);
-    const auto& arms = ait == ctx.arms.end() ? kNone : ait->second;
-    auto raw_for = [&](const std::string& side) {
-      std::vector<Raw> out;
-      for (const auto& d : *inp.doors) if (d.ri == ri && d.side == side) out.push_back({d.s - d.half, d.s + d.half, true});
-      const auto dit = inp.drives->find(ri);
-      if (dit != inp.drives->end())
-        for (const auto& d : dit->second) if (d.side == side || d.side == "both") out.push_back({d.s0, d.s1, false});
-      for (const auto& rs : ctx.opts.reserve)
-        if (rs.road == r.id && (rs.side.empty() || rs.side == "both" || rs.side == side)) out.push_back({rs.s0, rs.s1, false});
-      return out;
-    };
-    const std::vector<Raw> rawL = raw_for("left"), rawR = raw_for("right");
-    for (const auto& rule : rules) {
-      if (rule.roadClass != r.cls) continue;
-      const std::string& kind = rule.kind;
-      std::vector<std::string> sides;
-      if (rule.side == "median") sides = {"median"};
-      else if (rule.side == "left") sides = {"left"};
-      else if (rule.side == "right") sides = {"right"};
-      else sides = {"left", "right"};
-      const bool stagger = rule.side == "stagger";
-      const auto& sp = rule.spacing;
-      const double mult = stagger ? 2 : 1;
-      for (const auto& side : sides) {
-        const bool right = side != "left";
-        Rng probe = rng_for(seed, {"probe", rule.id});
-        const auto fp = foot_for(kind, rule, probe);
-        const double rad = kind == "tree" ? 0.35 : (fp.foot.rect ? fp.foot.hd : fp.foot.r);
-        std::vector<Iv2> forb;
-        for (const auto& a : arms) forb.push_back({a.s0 - rule.clearance, a.s1 + rule.clearance});
-        if (side != "median") {
-          for (const auto& f : side == "left" ? rawL : rawR) forb.push_back({f.s0 - (f.clr ? rule.clearance : 0), f.s1 + (f.clr ? rule.clearance : 0)});
-        } else {
-          for (const auto& f : rawL) if (!f.clr) forb.push_back({f.s0, f.s1});
-          for (const auto& f : rawR) if (!f.clr) forb.push_back({f.s0, f.s1});
-        }
-        const auto fm = merge_iv(std::move(forb));
-        std::vector<Iv2> runs;
-        double a = -1;
-        std::size_t k = 0;
-        for (int i = 0; i < r.n; ++i) {
-          const std::size_t iu = static_cast<std::size_t>(i);
-          const double s = r.s[iu];
-          while (k < fm.size() && fm[k][1] < s) k++;
-          const auto& seg = r.segs[r.segIdx[iu]];
-          const bool ok = seg.kind == "ground" && seg.layer == 0 && !(k < fm.size() && s >= fm[k][0]) && lat_for(rule, r.sec.data() + iu * 9, right, rad).has_value();
-          if (ok) { if (a < 0) a = s; }
-          else if (a >= 0) { runs.push_back({a, r.s[iu - 1]}); a = -1; }
-        }
-        if (a >= 0) runs.push_back({a, r.s[static_cast<std::size_t>(r.n - 1)]});
-        int seq = 0;
-        const std::string sideKey = side == "median" ? "m" : side.substr(0, 1);
-        for (const auto& run : runs) {
-          const double sa = run[0], sb = run[1];
-          const auto lay = layout(sb - sa, sp.min * mult, sp.target * mult, sp.max * mult);
-          if (!lay) continue;
-          std::vector<double> pos;
-          if (stagger && side == "right") { for (int q = 0; q < lay->n - 1; ++q) pos.push_back(sa + lay->g * (q + 1)); }
-          else for (int q = 0; q < lay->n; ++q) pos.push_back(sa + lay->g * (q + 0.5));
-          const double slack = js::min(3, js::max(0, js::min(lay->g - sp.min * mult, sp.max * mult - lay->g) / 2));
-          for (const double s0 : pos) {
-            const std::string id = rule.id + "." + r.id + "." + sideKey + "." + js::num(seq++);
-            Rng rng = rng_for(seed, {"prop", id});
-            const auto f = foot_for(kind, rule, rng);
-            std::string res = "none", first;
-            bool placed = false;
-            std::vector<double> shifts{0};
-            for (double d = 0.5; d <= slack + 1e-9 && shifts.size() < 9; d += 0.5) { shifts.push_back(d); shifts.push_back(-d); }
-            for (const double d : shifts) {
-              const double s = s0 + d;
-              if (s < sa + 0.3 || s > sb - 0.3) continue;
-              const auto lat = lat_for(rule, point_at(r, s).sec.data(), right, rad);
-              if (!lat) { res = "no-room"; continue; }
-              const auto rr = pl.attempt(id, "road:" + r.id, rule.id, kind, ri, side, s, *lat, f.asset, f.foot, f.scale, rng);
-              if (std::holds_alternative<std::size_t>(rr)) { placed = true; break; }
-              res = std::get<std::string>(rr);
-              if (first.empty()) first = res;
-            }
-            if (!placed) {
-              const std::string code = first.empty() ? res : first;
-              pl.rej.push_back({rule.id, kind, r.id, side, r2(s0), code, rule.id + " @" + r.id + ":" + js::num(r2(s0)) + " " + side + ": " + code});
-            }
+  const auto& r = ctx.roads[static_cast<std::size_t>(ri)];
+  static const std::vector<ArmIv> kNone;
+  const auto ait = ctx.arms.find(ri);
+  const auto& arms = ait == ctx.arms.end() ? kNone : ait->second;
+  auto raw_for = [&](const std::string& side) {
+    std::vector<Raw> out;
+    for (const auto* d : doors) if (d->side == side) out.push_back({d->s - d->half, d->s + d->half, true});
+    for (const auto& d : drives) if (d.side == side || d.side == "both") out.push_back({d.s0, d.s1, false});
+    for (const auto& rs : ctx.opts.reserve)
+      if (rs.road == r.id && (rs.side.empty() || rs.side == "both" || rs.side == side)) out.push_back({rs.s0, rs.s1, false});
+    return out;
+  };
+  const std::vector<Raw> rawL = raw_for("left"), rawR = raw_for("right");
+  for (const auto& rule : rules) {
+    if (rule.roadClass != r.cls) continue;
+    const std::string& kind = rule.kind;
+    std::vector<std::string> sides;
+    if (rule.side == "median") sides = {"median"};
+    else if (rule.side == "left") sides = {"left"};
+    else if (rule.side == "right") sides = {"right"};
+    else sides = {"left", "right"};
+    const bool stagger = rule.side == "stagger";
+    const auto& sp = rule.spacing;
+    const double mult = stagger ? 2 : 1;
+    for (const auto& side : sides) {
+      const bool right = side != "left";
+      Rng probe = rng_for(seed, {"probe", rule.id});
+      const auto fp = foot_for(kind, rule, probe);
+      const double rad = kind == "tree" ? 0.35 : (fp.foot.rect ? fp.foot.hd : fp.foot.r);
+      std::vector<Iv2> forb;
+      for (const auto& a : arms) forb.push_back({a.s0 - rule.clearance, a.s1 + rule.clearance});
+      if (side != "median") {
+        for (const auto& f : side == "left" ? rawL : rawR) forb.push_back({f.s0 - (f.clr ? rule.clearance : 0), f.s1 + (f.clr ? rule.clearance : 0)});
+      } else {
+        for (const auto& f : rawL) if (!f.clr) forb.push_back({f.s0, f.s1});
+        for (const auto& f : rawR) if (!f.clr) forb.push_back({f.s0, f.s1});
+      }
+      const auto fm = merge_iv(std::move(forb));
+      std::vector<Iv2> runs;
+      double a = -1;
+      std::size_t k = 0;
+      for (int i = 0; i < r.n; ++i) {
+        const std::size_t iu = static_cast<std::size_t>(i);
+        const double s = r.s[iu];
+        while (k < fm.size() && fm[k][1] < s) k++;
+        const auto& seg = r.segs[r.segIdx[iu]];
+        const bool ok = seg.kind == "ground" && seg.layer == 0 && !(k < fm.size() && s >= fm[k][0]) && lat_for(rule, r.sec.data() + iu * 9, right, rad).has_value();
+        if (ok) { if (a < 0) a = s; }
+        else if (a >= 0) { runs.push_back({a, r.s[iu - 1]}); a = -1; }
+      }
+      if (a >= 0) runs.push_back({a, r.s[static_cast<std::size_t>(r.n - 1)]});
+      int seq = 0;
+      const std::string sideKey = side == "median" ? "m" : side.substr(0, 1);
+      for (const auto& run : runs) {
+        const double sa = run[0], sb = run[1];
+        const auto lay = layout(sb - sa, sp.min * mult, sp.target * mult, sp.max * mult);
+        if (!lay) continue;
+        std::vector<double> pos;
+        if (stagger && side == "right") { for (int q = 0; q < lay->n - 1; ++q) pos.push_back(sa + lay->g * (q + 1)); }
+        else for (int q = 0; q < lay->n; ++q) pos.push_back(sa + lay->g * (q + 0.5));
+        const double slack = js::min(3, js::max(0, js::min(lay->g - sp.min * mult, sp.max * mult - lay->g) / 2));
+        for (const double s0 : pos) {
+          const std::string id = rule.id + "." + r.id + "." + sideKey + "." + js::num(seq++);
+          Rng rng = rng_for(seed, {"prop", id});
+          const auto f = foot_for(kind, rule, rng);
+          std::string res = "none", first;
+          bool placed = false;
+          std::vector<double> shifts{0};
+          for (double d = 0.5; d <= slack + 1e-9 && shifts.size() < 9; d += 0.5) { shifts.push_back(d); shifts.push_back(-d); }
+          for (const double d : shifts) {
+            const double s = s0 + d;
+            if (s < sa + 0.3 || s > sb - 0.3) continue;
+            const auto lat = lat_for(rule, point_at(r, s).sec.data(), right, rad);
+            if (!lat) { res = "no-room"; continue; }
+            const auto rr = pl.attempt(id, "road:" + r.id, rule.id, kind, ri, side, s, *lat, f.asset, f.foot, f.scale, rng);
+            if (std::holds_alternative<std::size_t>(rr)) { placed = true; break; }
+            res = std::get<std::string>(rr);
+            if (first.empty()) first = res;
+          }
+          if (!placed) {
+            const std::string code = first.empty() ? res : first;
+            pl.rej.push_back({rule.id, kind, r.id, side, r2(s0), code, rule.id + " @" + r.id + ":" + js::num(r2(s0)) + " " + side + ": " + code});
           }
         }
       }
     }
   }
   return {std::move(pl.props), std::move(pl.rej)};
+}
+PropsResult place_props(PlaceCtx& ctx, const PropsIn& inp) {
+  PropsResult out;
+  auto add = [&](PropsResult r) {
+    out.props.insert(out.props.end(), std::make_move_iterator(r.props.begin()), std::make_move_iterator(r.props.end()));
+    out.rej.insert(out.rej.end(), std::make_move_iterator(r.rej.begin()), std::make_move_iterator(r.rej.end()));
+  };
+  for (const auto& j : ctx.juncs) add(junction_props(ctx, j, *inp.axes));
+  const auto rules = rules_by_prio(*inp.rules);
+  std::vector<std::vector<const DoorIv*>> doors(ctx.roads.size());
+  for (const auto& d : *inp.doors) doors[static_cast<std::size_t>(d.ri)].push_back(&d);
+  static const std::vector<Interval> kNone;
+  for (std::size_t ri = 0; ri < ctx.roads.size(); ++ri) {
+    const auto dit = inp.drives->find(static_cast<int>(ri));
+    add(road_props(ctx, static_cast<int>(ri), rules, doors[ri], dit == inp.drives->end() ? kNone : dit->second, *inp.axes));
+  }
+  return out;
 }
 }  // namespace prism::city

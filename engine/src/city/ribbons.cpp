@@ -85,7 +85,12 @@ void MeshSet::tri(int layer, const char* surface, V5 a, V5 b, V5 c, Orient o) {
       }
     }
 }
-Json MeshSet::chunks() const {
+std::vector<MeshSet::View> MeshSet::views() const {
+  std::vector<View> out;
+  for (const Bucket* b : sorted()) out.push_back({b->layer, b->surface, b->cx, b->cz, b->pos, b->idx});
+  return out;
+}
+std::vector<const MeshSet::Bucket*> MeshSet::sorted() const {
   std::vector<const Bucket*> arr;
   for (const auto& b : buckets_) if (!b.idx.empty()) arr.push_back(&b);
   std::stable_sort(arr.begin(), arr.end(), [](const Bucket* a, const Bucket* b) {
@@ -95,8 +100,11 @@ Json MeshSet::chunks() const {
     if (a->cx != b->cx) return a->cx < b->cx;
     return a->cz < b->cz;
   });
+  return arr;
+}
+Json MeshSet::chunks() const {
   Json out = Json::array();
-  for (const Bucket* b : arr) {
+  for (const Bucket* b : sorted()) {
     Json o = Json::object();
     o.set("key", js::num(b->cx) + "," + js::num(b->cz));
     o.set("layer", b->layer);

@@ -33,10 +33,10 @@ std::int32_t to_int32(double v) {
 
 template <class F>
 void for_cells(const Terrain& t, double x0, double z0, double x1, double z1, F&& f) {
-  const int i0 = static_cast<int>(js::max(0, std::floor((x0 - t.x0) / t.cell)));
-  const int i1 = static_cast<int>(js::min(t.cols - 1, std::ceil((x1 - t.x0) / t.cell)));
-  const int j0 = static_cast<int>(js::max(0, std::floor((z0 - t.z0) / t.cell)));
-  const int j1 = static_cast<int>(js::min(t.rows - 1, std::ceil((z1 - t.z0) / t.cell)));
+  const int i0 = static_cast<int>(js::max(t.window.i0, std::floor((x0 - t.x0) / t.cell)));
+  const int i1 = static_cast<int>(js::min(std::min(t.cols - 1, t.window.i1), std::ceil((x1 - t.x0) / t.cell)));
+  const int j0 = static_cast<int>(js::max(t.window.j0, std::floor((z0 - t.z0) / t.cell)));
+  const int j1 = static_cast<int>(js::min(std::min(t.rows - 1, t.window.j1), std::ceil((z1 - t.z0) / t.cell)));
   for (int j = j0; j <= j1; ++j)
     for (int i = i0; i <= i1; ++i) f(static_cast<std::size_t>(j) * static_cast<std::size_t>(t.cols) + static_cast<std::size_t>(i), t.x0 + i * t.cell, t.z0 + j * t.cell);
 }

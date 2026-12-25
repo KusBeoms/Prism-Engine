@@ -37,12 +37,71 @@ ZoneRes merge_res(const ZoneRes& a, const ZoneRes& b) {
 ZoneRes run_zone(PlaceCtx& ctx, const ZoneSource& zone, const std::vector<SightAxis>& axes, const std::map<std::string, std::string>& styleOver, bool autoLots,
                  const std::string& phase, std::vector<Lot>* prevLots) {
   ZoneRes res = empty_res(zone);
-  const std::optional<std::string> style = zone.id == kFreeZone ? std::optional<std::string>("house") : zone_style(zone);
-  if (!style) return res;
-  if (autoLots) {
-    auto gl = gen_lots(ctx, zone, *style, phase, prevLots);
-    append(res.lots, gl.lots); append(res.rej, gl.rej); res.tried = gl.tried;
+  if (autoLots) zone_lots(ctx, res, phase, prevLots);
+  zone_buildings(ctx, res, axes, styleOver, phase);
+  return res;
+}
+std::vector<DoorRef> door_refs(const PlaceCtx& ctx, const std::vector<const PlacedBuilding*>& list, std::vector<LotRej>& rej) {
+  std::vector<DoorRef> out;
+  for (const auto* b : list) if (auto d = door_ref(ctx, *b, rej)) out.push_back(std::move(*d));
+  return out;
+}
+
+void finish_street(PlaceCtx& ctx, PlaceModel& model, const std::vector<SightAxis>& axes) {
+  std::vector<const PlacedBuilding*> allB;
+  for (const auto& b : model.expl.buildings) allB.push_back(&b);
+  for (const auto& [id, z] : model.zones) for (const auto& b : z.buildings) allB.push_back(&b);
+  std::map<int, std::vector<Interval>> drives;
+  for (const auto& [id, z] : model.zones) for (const auto& d : z.drives) drives[d.first].push_back(d.second);
+  for (int ri = 0; ri < static_cast<int>(ctx.roads.size()); ++ri) {
+    static const std::vector<Interval> kNone;
+    const auto it = drives.find(ri);
+    model.streetPark[ri] = street_parking(ctx, ri, it == drives.end() ? kNone : it->second);
   }
+  for (const auto& a : ctx.src.anchors) if (a.kind == "stadium") append(model.anchorPark, anchor_parking(ctx, a));
+  std::vector<LotRej> rej;
+  model.doors = door_refs(ctx, allB, rej);
+  append(model.expl.rej, rej);
+  std::vector<DoorIv> doorIv;
+  std::unordered_map<std::string_view, const PlacedBuilding*> byId;  // 같은 id 는 처음 것
+  for (const auto* x : allB) byId.emplace(bid(*x), x);
+  for (const auto& d : model.doors) {
+    const PlacedBuilding* b = byId.at(d.id);
+    doorIv.push_back({d.ri, d.side, d.s, b->src["interior"]["door"].num("w", 0) / 2});
+  }
+  const auto rules = rules_of(ctx);
+  auto pr = place_props(ctx, {&rules, &doorIv, &drives, &axes});
+  model.props = std::move(pr.props);
+  model.propRej = std::move(pr.rej);
+  std::vector<StreetTree> streetTrees;
+  for (const auto& p : model.props) if (p.kind == "tree") streetTrees.push_back(street_tree(p));
+  auto g = green_zones(ctx, ctx.src.zones, streetTrees, axes);
+  model.trees.clear();
+  model.green.clear();
+  for (const auto& t : g.trees) {
+    const std::string id = t.owner.substr(5);
+    auto it = std::find_if(model.trees.begin(), model.trees.end(), [&](const auto& e) { return e.first == id; });
+    if (it == model.trees.end()) { model.trees.push_back({id, {}}); it = model.trees.end() - 1; }
+    it->second.push_back(t);
+  }
+  model.green = g.report;
+  const double budget = js::max(0, (ctx.opts.maxTrees ? *ctx.opts.maxTrees : 80000) - static_cast<double>(g.trees.size()));
+  model.edge = edge_forest(ctx, ctx.src.zones, axes, budget);
+}
+}  // namespace
+
+std::optional<std::string> style_of(const ZoneSource& z) { return z.id == kFreeZone ? std::optional<std::string>("house") : zone_style(z); }
+
+void zone_lots(PlaceCtx& ctx, ZoneRes& res, const std::string& phase, std::vector<Lot>* prevLots) {
+  const auto style = style_of(res.zone);
+  if (!style) return;
+  auto gl = gen_lots(ctx, res.zone, *style, phase, prevLots);
+  append(res.lots, gl.lots); append(res.rej, gl.rej); res.tried += gl.tried;
+}
+void zone_buildings(PlaceCtx& ctx, ZoneRes& res, const std::vector<SightAxis>& axes, const std::map<std::string, std::string>& styleOver, const std::string& phase) {
+  const ZoneSource& zone = res.zone;
+  const auto style = style_of(zone);
+  if (!style) return;
   if (phase != "back" && phase != "infill") {
     for (const auto& p : ctx.src.parcels) {
       const std::string pz = p.zone ? *p.zone : kFreeZone;
@@ -109,62 +168,14 @@ ZoneRes run_zone(PlaceCtx& ctx, const ZoneSource& zone, const std::vector<SightA
     append(res.slots, pk.slots);
     if (pk.drive) res.drives.push_back({pl.lot.ri, *pk.drive});
   }
-  return res;
 }
 
-std::vector<DoorRef> door_refs(const PlaceCtx& ctx, const std::vector<const PlacedBuilding*>& list, std::vector<LotRej>& rej) {
-  std::vector<DoorRef> out;
-  for (const auto* b : list) {
-    const auto o = door_out(*b, 0.8);
-    const auto t = door_target(ctx, o.x, o.z);
-    if (!t) { rej.push_back({bid(*b), "door-no-road", "문 근처(90m)에 도로가 없다"}); continue; }
-    out.push_back({bid(*b), o.x, o.z, t->ri, t->side, t->s, b->obb});
-  }
-  return out;
+std::optional<DoorRef> door_ref(const PlaceCtx& ctx, const PlacedBuilding& b, std::vector<LotRej>& rej) {
+  const auto o = door_out(b, 0.8);
+  const auto t = door_target(ctx, o.x, o.z);
+  if (!t) { rej.push_back({bid(b), "door-no-road", "문 근처(90m)에 도로가 없다"}); return std::nullopt; }
+  return DoorRef{bid(b), o.x, o.z, t->ri, t->side, t->s, b.obb};
 }
-
-void finish_street(PlaceCtx& ctx, PlaceModel& model, const std::vector<SightAxis>& axes) {
-  std::vector<const PlacedBuilding*> allB;
-  for (const auto& b : model.expl.buildings) allB.push_back(&b);
-  for (const auto& [id, z] : model.zones) for (const auto& b : z.buildings) allB.push_back(&b);
-  std::map<int, std::vector<Interval>> drives;
-  for (const auto& [id, z] : model.zones) for (const auto& d : z.drives) drives[d.first].push_back(d.second);
-  for (int ri = 0; ri < static_cast<int>(ctx.roads.size()); ++ri) {
-    static const std::vector<Interval> kNone;
-    const auto it = drives.find(ri);
-    model.streetPark[ri] = street_parking(ctx, ri, it == drives.end() ? kNone : it->second);
-  }
-  for (const auto& a : ctx.src.anchors) if (a.kind == "stadium") append(model.anchorPark, anchor_parking(ctx, a));
-  std::vector<LotRej> rej;
-  model.doors = door_refs(ctx, allB, rej);
-  append(model.expl.rej, rej);
-  std::vector<DoorIv> doorIv;
-  std::unordered_map<std::string_view, const PlacedBuilding*> byId;  // 같은 id 는 처음 것
-  for (const auto* x : allB) byId.emplace(bid(*x), x);
-  for (const auto& d : model.doors) {
-    const PlacedBuilding* b = byId.at(d.id);
-    doorIv.push_back({d.ri, d.side, d.s, b->src["interior"]["door"].num("w", 0) / 2});
-  }
-  const auto rules = rules_of(ctx);
-  auto pr = place_props(ctx, {&rules, &doorIv, &drives, &axes});
-  model.props = std::move(pr.props);
-  model.propRej = std::move(pr.rej);
-  std::vector<const PropRec*> streetTrees;
-  for (const auto& p : model.props) if (p.kind == "tree") streetTrees.push_back(&p);
-  auto g = green_zones(ctx, ctx.src.zones, streetTrees, axes);
-  model.trees.clear();
-  model.green.clear();
-  for (const auto& t : g.trees) {
-    const std::string id = t.owner.substr(5);
-    auto it = std::find_if(model.trees.begin(), model.trees.end(), [&](const auto& e) { return e.first == id; });
-    if (it == model.trees.end()) { model.trees.push_back({id, {}}); it = model.trees.end() - 1; }
-    it->second.push_back(t);
-  }
-  model.green = g.report;
-  const double budget = js::max(0, (ctx.opts.maxTrees ? *ctx.opts.maxTrees : 80000) - static_cast<double>(g.trees.size()));
-  model.edge = edge_forest(ctx, ctx.src.zones, axes, budget);
-}
-}  // namespace
 
 ZoneRes* PlaceModel::zone(const std::string& id) {
   for (auto& [k, v] : zones) if (k == id) return &v;
@@ -230,22 +241,39 @@ std::vector<PropRule> rules_of(const PlaceCtx& ctx) {
   return rules;
 }
 
+std::map<std::string, std::string> style_overrides(const CitySource& src) {
+  std::map<std::string, std::string> m;
+  for (const auto& e : src.exceptions) if (e.kind == "style") m[e.target] = e.style;
+  return m;
+}
+std::optional<ZoneSource> free_zone(const CitySource& src) {
+  for (const auto& p : src.parcels) {
+    if (p.zone && std::any_of(src.zones.begin(), src.zones.end(), [&](const ZoneSource& z) { return z.id == *p.zone; })) continue;
+    ZoneSource free;
+    free.id = kFreeZone; free.use = "residential";
+    return free;
+  }
+  return std::nullopt;
+}
+ExplicitRes place_explicit(PlaceCtx& ctx) {
+  ExplicitRes out;
+  for (const auto& b : ctx.src.buildings) {
+    auto e = explicit_building(ctx, b, "");
+    out.buildings.push_back(std::move(e.pb));
+    if (e.warn) out.warns.push_back(*e.warn);
+  }
+  std::vector<PlacedBuilding*> list;
+  for (auto& b : out.buildings) list.push_back(&b);
+  apply_exceptions(ctx, list, ctx.src.exceptions, out.rej);
+  for (const auto& b : out.buildings) { register_building(ctx, b); out.pads.push_back(make_pad("pad-" + bid(b), b.obb, ground_of(b))); }
+  return out;
+}
+
 PlaceModel place_all(PlaceCtx& ctx, const std::vector<SightAxis>& axes) {
   const auto& src = ctx.src;
-  std::map<std::string, std::string> styleOver;
-  for (const auto& e : src.exceptions) if (e.kind == "style") styleOver[e.target] = e.style;
+  const auto styleOver = style_overrides(src);
   PlaceModel model;
-  for (const auto& b : src.buildings) {
-    auto e = explicit_building(ctx, b, "");
-    model.expl.buildings.push_back(std::move(e.pb));
-    if (e.warn) model.expl.warns.push_back(*e.warn);
-  }
-  {
-    std::vector<PlacedBuilding*> list;
-    for (auto& b : model.expl.buildings) list.push_back(&b);
-    apply_exceptions(ctx, list, src.exceptions, model.expl.rej);
-  }
-  for (const auto& b : model.expl.buildings) { register_building(ctx, b); model.expl.pads.push_back(make_pad("pad-" + bid(b), b.obb, ground_of(b))); }
+  model.expl = place_explicit(ctx);
   auto set_zone = [&](const std::string& id, ZoneRes r) {
     if (auto* z = model.zone(id)) *z = std::move(r);
     else model.zones.push_back({id, std::move(r)});
@@ -257,19 +285,26 @@ PlaceModel place_all(PlaceCtx& ctx, const std::vector<SightAxis>& axes) {
       ZoneRes r = run_zone(ctx, z, axes, styleOver, true, phase, &prev->lots);
       *prev = merge_res(*prev, r);
     }
-  bool anyFree = false;
-  for (const auto& p : src.parcels) {
-    bool known = false;
-    for (const auto& z : src.zones) if (p.zone && z.id == *p.zone) { known = true; break; }
-    if (!p.zone || !known) { anyFree = true; break; }
-  }
-  if (anyFree) {
-    ZoneSource free;
-    free.id = kFreeZone; free.use = "residential";
-    set_zone(kFreeZone, run_zone(ctx, free, axes, styleOver, false, "all", nullptr));
+  if (const auto free = free_zone(src)) {
+    set_zone(kFreeZone, run_zone(ctx, *free, axes, styleOver, false, "all", nullptr));
   }
   finish_street(ctx, model, axes);
   return model;
+}
+
+Json parcel_json(const Lot& l, bool built) {
+  Json o = Json::object();
+  o.set("id", l.id); o.set("zone", l.zone); o.set("road", l.road); o.set("side", l.side);
+  o.set("x", rnd(l.cx)); o.set("z", rnd(l.cz)); o.set("w", rnd(l.w)); o.set("d", rnd(l.d));
+  o.set("rot", rnd(jsmath::atan2(-l.uz, l.ux) * 180 / js::kPi)); o.set("building", built);
+  return o;
+}
+Rej prop_rej(const PropRej& r) { return {r.profile + "@" + r.road, r.code, r.msg}; }
+Rej warn_rej(const std::string& w) { return {w.substr(0, w.find(':')), "site-warning", w}; }
+std::optional<Rej> green_rej(const GreenReport& g) {
+  if (!g.shortfall) return std::nullopt;
+  return Rej{g.zone, "green-shortfall",
+             "녹지율 " + js::to_fixed(g.coverage * 100, 1) + "% 가 하한 " + js::to_fixed(g.lo * 100, 0) + "% 에 못 미친다 (가용 " + js::num(js::round(g.availM2)) + "㎡)"};
 }
 
 CityBuildResult build_city(const CitySource& source, const BuildOptions& opts, const PlaceOpts& popts) {
@@ -330,22 +365,15 @@ CityBuildResult build_city(const CitySource& source, const BuildOptions& opts, c
   for (const auto* b : all) built.insert(b->lot);
   Json parcels = Json::array();
   for (const auto* l : lots) {
-    Json o = Json::object();
-    o.set("id", l->id); o.set("zone", l->zone); o.set("road", l->road); o.set("side", l->side);
-    o.set("x", rnd(l->cx)); o.set("z", rnd(l->cz)); o.set("w", rnd(l->w)); o.set("d", rnd(l->d));
-    o.set("rot", rnd(jsmath::atan2(-l->uz, l->ux) * 180 / js::kPi)); o.set("building", built.count(l->id) > 0);
-    parcels.push(std::move(o));
+    parcels.push(parcel_json(*l, built.count(l->id) > 0));
   }
   std::vector<Rej> extra;
   for (const auto& [id, z] : model.zones) append(extra, z.rej);
   append(extra, model.expl.rej);
-  for (const auto& w : model.expl.warns) extra.push_back({w.substr(0, w.find(':')), "site-warning", w});
-  for (const auto& r : model.propRej) extra.push_back({r.profile + "@" + r.road, r.code, r.msg});
+  for (const auto& w : model.expl.warns) extra.push_back(warn_rej(w));
+  for (const auto& r : model.propRej) extra.push_back(prop_rej(r));
   append(extra, gr.rej);
-  for (const auto& g : model.green)
-    if (g.shortfall)
-      extra.push_back({g.zone, "green-shortfall",
-                       "녹지율 " + js::to_fixed(g.coverage * 100, 1) + "% 가 하한 " + js::to_fixed(g.lo * 100, 0) + "% 에 못 미친다 (가용 " + js::num(js::round(g.availM2)) + "㎡)"});
+  for (const auto& g : model.green) if (auto w = green_rej(g)) extra.push_back(std::move(*w));
 
   Json& c = base.compiled;
   c.set("terrain", encode_terrain_compiled(terrain, opts.surfaceMask));
