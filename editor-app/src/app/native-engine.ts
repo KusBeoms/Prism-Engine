@@ -70,7 +70,7 @@ export function loadNativeEngine(host: NativeHostApi, fsRoot: string, canvas: HT
     if (e.type === 'wheel' || e.type.startsWith('key')) e.preventDefault();
     if (e.type === 'pointerdown') {
       canvas.focus();
-      canvas.setPointerCapture((e as PointerEvent).pointerId);
+      if (document.pointerLockElement !== canvas) canvas.setPointerCapture((e as PointerEvent).pointerId);  // 게임이 마우스를 가둔 동안은 못 잡는다
     }
   };
   for (const t of ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'focus', 'blur'])

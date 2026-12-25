@@ -591,7 +591,7 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
 
 std::string Editor::Impl::save_copy(const std::string& path, Json* result) {
   if (!file::is_project_path(path)) return "사본은 프로젝트 파일(.prism)로만 쓴다: " + path;
-  const std::string root = plugin_call("ui.root.get").str("path");
+  const std::string root = plugin_call("ui.root.get").str("path"), scripts = plugin_call("script.root.get").str("path");
   // 파일과의 이음을 잠깐 비우면 모든 씬이 이 사본에 담긴다. 쓰고 나서 되돌린다
   auto files_before = std::exchange(files, {});
   auto projects_before = std::exchange(projects, {});
@@ -606,6 +606,8 @@ std::string Editor::Impl::save_copy(const std::string& path, Json* result) {
   a.set("path", root);
   a.set("load", false);
   plugin_call("ui.root.set", a);
+  a.set("path", scripts);
+  plugin_call("script.root.set", a);
   return why;
 }
 
@@ -641,6 +643,8 @@ bool Editor::write_work(const std::string& path, std::string* error) {
   j.set("materials", std::move(materials));
   j.set("prefabs", std::move(prefabs));
   j.set("ui", impl_->plugin_call("ui.get"));
+  j.set("scripts", impl_->plugin_call("script.get"));
+  j.set("game", impl_->plugin_call("game.settings.get"));
   // 다 쓴 뒤 바꿔 넣는다: 쓰다가 죽어도 앞의 것이 남는다
   const fs::path tmp = path + ".tmp";
   std::error_code ec;
@@ -712,7 +716,8 @@ bool Editor::rescue_work(const std::string& path, const std::string& project, st
     *error = "적어 둔 작업에 읽을 수 있는 씬이 없음";
     return false;
   }
-  if (j["ui"].is_obj()) impl_->plugin_call("ui.put", j["ui"]);
+  for (const auto& [key, command] : {std::pair{"ui", "ui.put"}, std::pair{"scripts", "script.put"}, std::pair{"game", "game.settings.put"}})
+    if (j[key].is_obj()) impl_->plugin_call(command, j[key]);
   Json r;
   *error = impl_->save_copy(project, &r);
   return error->empty();
