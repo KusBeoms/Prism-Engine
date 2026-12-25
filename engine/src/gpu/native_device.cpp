@@ -7,7 +7,7 @@
 namespace prism::gpu {
 
 namespace {
-std::string_view wanted() {
+[[maybe_unused]] std::string_view wanted() {
   const char* v = std::getenv("PRISM_GPU");
   return v ? v : "";
 }
