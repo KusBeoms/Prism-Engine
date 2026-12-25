@@ -1,8 +1,10 @@
 // 멈춤 기록: 화면을 일부러 막고, 막혀 있는 동안 로그 파일에 까닭이 남는지 본다 (Electron만)
 import {expect, test} from '@playwright/test';
-import {existsSync, readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import * as path from 'node:path';
-import {call, clickMenu, isBrowser, launch, newUserData} from './helpers.js';
+import {call, clickMenu, isBrowser, launch, newUserData, root} from './helpers.js';
 
 test('막힌 동안에도 도는 명령이 남고, 풀린 뒤 걸린 시간이 남는다', async () => {
   test.skip(isBrowser, '로그 파일은 Electron에만 있다');
@@ -33,17 +35,17 @@ test('막힌 동안에도 도는 명령이 남고, 풀린 뒤 걸린 시간이 �
   await expect.poll(text).toMatch(/화면 오류 RuntimeError \(엔진 중단\)/);
   expect(text()).not.toContain('비밀글');
 
-  // 진짜 엔진 명령: 큰 도시를 만든다. 넣은 값은 남지 않는다
+  // 진짜 엔진 명령: 1.5 km 도시를 고친다(도시를 통째로 다시 만들어 느리다). 넣은 값은 남지 않는다
   await call(page, 'scene.create', {name: '비밀이름'});
-  for (let size = 2000; size <= 6000 && !/느린 명령 city/.test(text()); size += 2000) {
-    await call(page, 'city.new', {from: 'empty', size});
-    await call(page, 'city.road.add', {pts: [[-900, 7], [900, 7]]});
-    await page.waitForTimeout(300);
-  }
+  const gen = path.join(mkdtempSync(path.join(tmpdir(), 'prism-city-')), 'city.json');
+  execFileSync('python3', [path.resolve(root, '..', 'tools', 'bench', 'city_gen.py'), '--size', '1500', '--out', gen]);
+  const scene = (await call(page, 'scene.list') as {active: string}).active;
+  await call(page, 'city.put', {scene, city: JSON.parse(readFileSync(gen, 'utf8'))});
+  await call(page, 'terrain.brush', {pts: [[0, 0], [20, 0]]});
   const slow = await call(page, 'perf.slow') as {threshold_ms: number; commands: {name: string; ms: number}[]};
   expect(slow.threshold_ms).toBe(500);
   for (const c of slow.commands) expect(text()).toContain(`느린 명령 ${c.name} ${Math.round(c.ms)} ms`);
-  expect(slow.commands.map((c) => c.name).join()).toContain('city.');
+  expect(slow.commands.map((c) => c.name).join()).toContain('terrain.brush');
   expect(text()).not.toContain('비밀이름');
 
   // 도움말 > 로그 폴더 열기: 그 폴더를 연다
