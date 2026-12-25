@@ -133,6 +133,45 @@ TEST_CASE("예전(버전 1) 씬 파일은 열 때 새 형식으로 바꾸고 백
   fs::remove_all(dir);
 }
 
+TEST_CASE("중간 번호(버전 2·3) 파일도 열린다: 한 파일과 셀 폴더, 스크립트와 강수가 함께") {
+  // 버전 3에는 게임 스크립트가 든 것과 비·눈을 따로 적은 것이 섞여 있다
+  const std::string nodes = R"([{"id":1,"name":"주인공","parent":0,"children":[],"components":{"transform":{"position":[1,2,3]},"script":{"file":"player.ts"}}}])";
+  const std::string env = R"("render":{"rain":0.4,"precip_kind":"rain"},"environment":{"weather":true,"preset":"custom","state":{"precipitation":0.6,"precip_kind":"snow","temperature":14}},)";
+  for (int v : {2, 3})
+    for (bool cells : {false, true}) {
+      const fs::path dir = temp_dir("mid");
+      const std::string n = std::to_string(v), look = v == 3 ? env : std::string();
+      fs::path file = dir / "mid.pscene";
+      if (cells) {
+        file = dir / "mid.pworld";
+        fs::create_directories(file / "cells");
+        std::ofstream(file / "scene.json") << R"({"format":"prism.world","version":)" << n << R"(,"name":"중간","next_id":2,"roots":[1],"layers":[],)" << look << R"("cells":["0_0"]})";
+        std::ofstream(file / "cells" / "0_0.json") << R"({"format":"prism.cell","version":)" << n << R"(,"cell":[0,0],"nodes":)" << nodes << "}";
+      } else {
+        std::ofstream(file) << R"({"format":"prism.scene","version":)" << n << R"(,"name":"중간","next_id":2,"roots":[1],"layers":[],)" << look << R"("nodes":)" << nodes << "}";
+      }
+      auto same = [&](Fx& f) {
+        CHECK_EQ(f.last_error, std::string());
+        const auto* node = f.ed.scene().get(1);
+        CHECK(node != nullptr);
+        if (!node) return;
+        CHECK_EQ(node->components["script"].str("file"), std::string("player.ts"));
+        CHECK(near3(f.world(1), {1, 2, 3}));
+        if (v == 3) CHECK_EQ(f.run("weather.get").str("falling"), std::string("snow"));  // 영상 14도지만 눈으로 못 박은 것
+      };
+      Fx f;
+      CHECK_EQ(f.run("file.open", "{\"path\":" + q(file) + "}").num("version", 0), double(v));
+      same(f);
+      // 새 번호로 저장해 다시 열어도 같다
+      f.run("file.save.as", "{\"path\":" + q(dir / (cells ? "new.pworld" : "new.pscene")) + "}");
+      CHECK_EQ(f.last_error, std::string());
+      Fx g;
+      CHECK_EQ(g.run("file.open", "{\"path\":" + q(dir / (cells ? "new.pworld" : "new.pscene")) + "}").num("version", 0), 4.0);
+      same(g);
+      fs::remove_all(dir);
+    }
+}
+
 TEST_CASE("셀 폴더 저장: 바뀐 셀만 쓰고, 빈 셀 파일은 지우고, 다시 열면 같다") {
   Fx f;
   const fs::path dir = temp_dir("world");

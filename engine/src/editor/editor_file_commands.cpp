@@ -7,8 +7,9 @@
 //             <폴더>/cells/<cx>_<cz>.json {"format":"prism.cell","version":4,"cell":[cx,cz],"nodes":[...]}
 //   render(그리기 설정)·environment(시간대·날씨·바람)·audio(소리 설정)는 있을 때만 쓴다.
 //   프로젝트(.prism)는 project_file.cpp. 안의 씬은 위의 한 파일 꼴이다.
-//   버전 2    render·environment가 없다 (그 값은 기본값). 열면 3으로 바꾸고 <파일>.v2.bak 백업을 남긴다.
-//   버전 1    {"name","next_id","roots","nodes"} (형식 이름 없음). 열면 3으로 바꾸고 <파일>.v1.bak 백업을 남긴다.
+//   버전 3    비·진눈깨비·눈을 precip_kind에 따로 적었다. 열면 4로 바꾸고 <파일>.v3.bak 백업을 남긴다.
+//   버전 2    render·environment가 없다 (그 값은 기본값). 열면 4로 바꾸고 <파일>.v2.bak 백업을 남긴다.
+//   버전 1    {"name","next_id","roots","nodes"} (형식 이름 없음). 열면 4로 바꾸고 <파일>.v1.bak 백업을 남긴다.
 // 노드 꼴은 Scene::node_json 그대로다. 셀은 맨 위 노드의 월드 위치로 정하고, 그 아래는 함께 간다.
 #include <algorithm>
 #include <cstdlib>
