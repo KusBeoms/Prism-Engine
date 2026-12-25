@@ -1265,6 +1265,13 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
     features[nf++] = WGPUFeatureName_TextureCompressionBC;
   dd.requiredFeatureCount = nf;
   dd.requiredFeatures = features;
+  // 큰 버퍼: 기본 한도(버퍼 256 MB, 한 번에 묶기 128 MB)로는 4 km 도시의 광선용 정점·BVH가 안 들어간다. 어댑터가 받는 만큼 달라고 한다
+  WGPULimits have = WGPU_LIMITS_INIT, want = WGPU_LIMITS_INIT;
+  if (wgpuAdapterGetLimits(adapter, &have) == WGPUStatus_Success) {
+    want.maxBufferSize = have.maxBufferSize;
+    want.maxStorageBufferBindingSize = have.maxStorageBufferBindingSize;
+    dd.requiredLimits = &want;
+  }
   dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type, WGPUStringView msg, void* u,
                                                void*) { static_cast<Request*>(u)->device->on_error(type, msg); };
   dd.uncapturedErrorCallbackInfo.userdata1 = r;
