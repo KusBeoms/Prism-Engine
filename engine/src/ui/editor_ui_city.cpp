@@ -269,8 +269,8 @@ void EditorUi::draw_city() {
                            mesh.foliage_capped ? tr(" (상한에 닿음)") : "");
       }
     } else if (mode < 4) {
-      if (mode < 2) num_row("한 획 높이", "terrain_strength", 2, 0, 50, "%.2f m", "한 획에 가운데가 올라가거나 내려가는 높이");
-      else num_row("붓 세기", "terrain_strength", 1, 0, 1, "%.2f", "0이면 그대로, 1이면 한 획에 끝까지");
+      if (mode < 2) num_row("붓 세기", "terrain_strength", 2, 0, 50, "%.2f m/초", "누르고 있는 1초에 가운데가 올라가거나 내려가는 높이");
+      else num_row("붓 세기", "terrain_strength", 1, 0, 1, "%.2f", "0이면 그대로, 1이면 1초 안에 거의 끝까지");
     } else {
       num_row("길 폭", "terrain_width", 8, 0.5, 200, "%.1f m", nullptr);
       num_row("깎는 비탈", "terrain_cut", 2, 0, 50, "%.1f", "가로/세로. 클수록 완만하다");

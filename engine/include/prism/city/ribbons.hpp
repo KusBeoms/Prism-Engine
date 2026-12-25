@@ -2,8 +2,10 @@
 // 리본 메시 (city/gen/ribbon-mesh.ts + ribbons.ts 이식): 도로 조각·교차로를 표면별·청크별 메시로.
 #include <array>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "prism/city/junctions.hpp"
@@ -31,6 +33,8 @@ class MeshSet {
   Json chunks() const;
   MeshStats stats() const;
   bool overflow = false;
+  // 있으면 이 조각(chunk 칸)의 삼각형만 만든다
+  const std::set<std::pair<int, int>>* only = nullptr;
 
  private:
   struct Bucket {

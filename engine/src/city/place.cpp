@@ -367,6 +367,7 @@ CityBuildResult build_city(const CitySource& source, const BuildOptions& opts, c
     c.set("colliders", std::move(cols));
   }
   base.debug.terrainFinal = std::move(terrain);
+  base.debug.pads = std::move(pads);
   out.rejected = std::move(allRej);
   auto& st = out.place;
   st.lotsAccepted = static_cast<int>(lots.size());

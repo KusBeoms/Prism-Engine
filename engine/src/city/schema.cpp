@@ -110,6 +110,8 @@ CitySource read_source(Json j, bool validate) {
       } else if (te.kind == "brush") {
         te.mode = need_str(e, "mode", te.id); te.r = need_num(e, "r", te.id); te.strength = need_num(e, "strength", te.id);
         te.amount = opt_num(e, "amount");
+        if (e["times"].is_arr())
+          for (const auto& v : e["times"].arr()) te.times.push_back(v.as_num());
         te.pts = read_pts(e["pts"]); te.warp = read_warp(e["warp"]);
       } else if (te.kind == "path") {
         te.pts = read_pts(e["pts"]); te.width = need_num(e, "width", te.id);

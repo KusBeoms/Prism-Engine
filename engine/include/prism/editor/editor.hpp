@@ -19,6 +19,7 @@
 //   x-irreversible  "이유" — 돌리기 전에 알리고 confirm: true를 받는다
 //   x-human-only    true면 MCP에서 부를 수 없다 (MCP 설정, 승인 같은 것)
 //   x-group         팔레트·도움말의 묶음 이름
+//   x-preview       true면 Editor::preview로 끄는 동안 미리 볼 수 있다 (도시 원본을 고치는 붓·도로 명령)
 //   x-result        결과의 JSON Schema (문서와 TS 결과 타입이 된다, tools/gen-api.mjs)
 #pragma once
 
@@ -141,6 +142,12 @@ public:
   Json run(std::string_view name, const Json& args = Json::object(), std::string_view origin = "editor",
            std::string* error = nullptr);
 
+  // 끄는 동안의 미리보기: 명령을 돌리되 씬과 기록은 그대로 두고 도시 화면만 바꾼다 (스키마에 "x-preview": true인 명령).
+  // 손을 떼면 preview_end() 뒤에 같은 인자로 run()을 부른다.
+  bool preview(std::string_view name, const Json& args, std::string* error = nullptr);
+  void preview_end();
+  bool previewing() const { return previewing_; }  // 지금 도는 명령이 미리보기인가 (명령 안에서 본다)
+
   // --- 명령 정보 ---
   std::optional<CommandMeta> meta(std::string_view name) const;
   std::vector<CommandMeta> commands() const;
@@ -165,6 +172,7 @@ public:
   bool jump(long index);  // index번 기록까지 적용된 상태로 (-1이면 처음)
   void group_begin(std::string label, std::string origin = "editor");
   void group_end();
+  void group_cancel();  // 묶음이 바꾼 것을 되돌리고 기록에 남기지 않는다
   bool in_group() const { return group_depth_ > 0; }
   bool dirty() const;
   void mark_saved();
@@ -532,6 +540,7 @@ private:
   int depth_ = 0;
   int group_depth_ = 0;
   std::string pending_label_;
+  bool previewing_ = false;  // Editor::preview가 부른 명령을 도는 중
   bool applying_ = false;  // 되돌리는 중에는 기록하지 않는다
 
   std::deque<LogEntry> log_;

@@ -3748,7 +3748,7 @@ MCP 도구 `settings_set` · 기록 안 남김
 | `terrain_mode` | `"raise"` \\| `"lower"` \\| `"flatten"` \\| `"smooth"` \\| `"path"` \\| `"layer"` \\| `"foliage"` \\| `"place"` |  | 지형 붓 |
 | `terrain_paint_strength` | number |  | 땅 층 붓 세기, 0~1 |
 | `terrain_radius` | number |  | 지형 붓 반경(m), 0.5~200 |
-| `terrain_strength` | number |  | 지형 붓 세기 (올리기·내리기는 m), 0~50 |
+| `terrain_strength` | number |  | 지형 붓 세기 (올리기·내리기는 누르고 있는 1초에 m), 0~50 |
 | `terrain_width` | number |  | 지형 길 폭(m), 0.5~200 |
 | `theme` | `"dark"` \\| `"light"` \\| `"classic"` |  | 화면 밝기 테마 (어둡게, 밝게, 고전) |
 | `ui_scale` | number |  | 화면 크기 배율, 0.5~3 |
@@ -3955,14 +3955,15 @@ MCP 도구 `place_paint`
 
 MCP 도구 `terrain_brush`
 
-지형 붓 한 획: 점들을 지나며 반경 안의 땅을 올리거나(raise) 내리거나(lower) 평평하게(flatten, 획이 지난 곳의 평균 높이로) 부드럽게(smooth) 한다. 도로를 깎기 전에 들어간다
+지형 붓 한 획: 점들을 지나며 반경 안의 땅을 올리거나(raise) 내리거나(lower) 평평하게(flatten, 획이 지난 곳의 평균 높이로, times를 주면 시작한 자리의 높이로) 부드럽게(smooth) 한다. 도로를 깎기 전에 들어간다. times로 점마다 머문 시간을 주면 누르고 있는 붓처럼 시간만큼 쌓인다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `mode` | `"raise"` \\| `"lower"` \\| `"flatten"` \\| `"smooth"` |  | 붓, 기본 "raise" |
 | `pts` | number[][] | 예 | 점 [x, z] |
 | `radius` | number |  | 반경(m), 0.5~200, 기본 15 |
-| `strength` | number |  | 세기 (올리기·내리기는 m, 평평하게·부드럽게는 0..1), 0~50, 기본 2 |
+| `strength` | number |  | 세기 (올리기·내리기는 m, times를 주면 1초에 m. 평평하게·부드럽게는 0..1), 0~50, 기본 2 |
+| `times` | number[] |  | 점마다 머문 시간(초) |
 
 ### `terrain.edit.remove` — 지형 편집 지우기
 

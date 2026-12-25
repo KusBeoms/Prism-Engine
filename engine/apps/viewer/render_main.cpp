@@ -8,6 +8,8 @@
 //     (프레임 번호로 정하므로 빠르기와 상관없이 늘 같은 자리를 지난다. 셀이 올라오는 비용을 잴 때).
 //     gpu_error가 있으면 그 전에 GPU 오류가 난 것이라 시간을 믿을 수 없다.
 //     frames_ms는 프레임마다의 시간이다. process_mb는 프로세스 메모리(맥은 GPU 버퍼도 든다).
+//   {"mouse":[x,y],"down":true}는 마우스를 그 화면 점에 두고 왼쪽 버튼을 누르거나(true) 뗀다(false).
+//     measure에 "drag":[x,y]를 주면 재는 동안 마우스를 거기까지 곧게 옮긴다 (붓을 누르는 동안의 프레임을 잴 때).
 //   perf.gpu는 GPU 패스마다의 시간이다. 패스는 한 번에 제출되어 겹쳐 돌 수 있으니, 패스별로 정확히 가르려면
 //   PRISM_GPU_SYNC=1로 돌린다 (프레임 시간은 그만큼 늘어난다).
 //   "full_view":true면 3D 뷰가 화면 전체를 쓴다 (네이티브 엔진 호스트와 같다).
@@ -15,6 +17,7 @@
 //   대본의 상대 경로는 실행한 폴더 기준이다.
 // 종료 코드: 0 다 함, 1 실패, 2 Vulkan 장치 없음.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -29,6 +32,8 @@
 #elif defined(__linux__)
 #include <unistd.h>
 #endif
+
+#include <imgui.h>
 
 #include "city_renderer.hpp"
 #include "editor_view.hpp"
@@ -107,6 +112,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "타깃: %s\n", device->last_error().c_str());
     return 1;
   }
+  std::array<float, 2> mouse{0, 0};
   auto frames = [&](int n) {
     for (int f = 0; f < n; ++f) {
       view.begin_frame(float(width), float(height), 1.0f, 1.0f / 60.0f);
@@ -118,7 +124,7 @@ int main(int argc, char** argv) {
     }
     return true;
   };
-  auto measure = [&](int n, const std::string& label, const editor::Json& path) {
+  auto measure = [&](int n, const std::string& label, const editor::Json& path, const editor::Json& drag) {
     using Clock = std::chrono::steady_clock;
     const auto since = [](Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); };
     std::vector<double> update_ms, scene_ms, frame_ms;
@@ -128,7 +134,13 @@ int main(int argc, char** argv) {
     };
     const uint64_t uploaded0 = ed.view().cells_uploaded;
     const double upload0 = ed.view().cells_upload_ms;
+    const std::array<float, 2> from = mouse;
     for (int f = 0; f < n; ++f) {
+      if (drag.size() == 2) {
+        const float t = float(f + 1) / float(n);
+        mouse = {from[0] + (float(drag[0].as_num()) - from[0]) * t, from[1] + (float(drag[1].as_num()) - from[1]) * t};
+        ImGui::GetIO().AddMousePosEvent(mouse[0], mouse[1]);
+      }
       if (path.size() >= 2) {
         const double s = double(f) / double(std::max(1, n - 1)) * double(path.size() - 1);
         const size_t i = std::min(path.size() - 2, size_t(s));
@@ -199,7 +211,17 @@ int main(int argc, char** argv) {
       continue;
     }
     if (step["measure"].is_num()) {
-      if (!measure(std::max(1, int(step.num("measure", 60))), step.str("label"), step["path"])) return 1;
+      if (!measure(std::max(1, int(step.num("measure", 60))), step.str("label"), step["path"], step["drag"])) return 1;
+      continue;
+    }
+    if (step["mouse"].size() == 2) {
+      mouse = {float(step["mouse"][0].as_num()), float(step["mouse"][1].as_num())};
+      ImGui::GetIO().AddMousePosEvent(mouse[0], mouse[1]);
+      if (!frames(1)) return 1;
+      if (step["down"].is_bool()) ImGui::GetIO().AddMouseButtonEvent(0, step["down"].as_bool());
+      const auto t0 = std::chrono::steady_clock::now();
+      if (!frames(1)) return 1;
+      std::printf("{\"mouse\":true,\"ms\":%.2f}\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
       continue;
     }
     const std::string name = step.str("command");

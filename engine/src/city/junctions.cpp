@@ -87,7 +87,12 @@ std::vector<Cluster> merge_cands(const std::vector<Cand>& cands, const std::vect
 }  // namespace
 
 std::vector<Cluster> detect_clusters(const std::vector<RoadGeo>& roads, const std::vector<NodeSource>& nodes,
-                                     const std::vector<RampSource>& ramps, std::vector<Rej>& warn) {
+                                     const std::vector<RampSource>& ramps, std::vector<Rej>& warn, const std::array<double, 4>* window) {
+  auto outside = [&](const RoadGeo& r, std::size_t i) {
+    if (!window) return false;
+    const auto& w = *window;
+    return js::max(r.x[i], r.x[i + 1]) < w[0] || js::min(r.x[i], r.x[i + 1]) > w[2] || js::max(r.z[i], r.z[i + 1]) < w[1] || js::min(r.z[i], r.z[i + 1]) > w[3];
+  };
   std::vector<Cand> cands;
   std::unordered_map<std::string, int> byId;
   for (std::size_t i = 0; i < roads.size(); ++i) byId[roads[i].id] = static_cast<int>(i);
@@ -96,6 +101,7 @@ std::vector<Cluster> detect_clusters(const std::vector<RoadGeo>& roads, const st
   for (std::size_t ri = 0; ri < roads.size(); ++ri) {
     const auto& r = roads[ri];
     for (std::size_t i = 0; i + 1 < static_cast<std::size_t>(r.n); ++i) {
+      if (outside(r, i)) continue;
       segRef.emplace_back(static_cast<int>(ri), static_cast<int>(i));
       hash.insert(r.x[i], r.z[i], r.x[i + 1], r.z[i + 1], static_cast<int>(segRef.size() - 1));
     }
@@ -104,6 +110,7 @@ std::vector<Cluster> detect_clusters(const std::vector<RoadGeo>& roads, const st
   for (std::size_t ai = 0; ai < roads.size(); ++ai) {
     const auto& a = roads[ai];
     for (std::size_t i = 0; i + 1 < static_cast<std::size_t>(a.n); ++i) {
+      if (outside(a, i)) continue;
       const int la = layer_at(a, i);
       if (is_ramp(a, i)) continue;
       const P2 pa{a.x[i], a.z[i]}, pb{a.x[i + 1], a.z[i + 1]};

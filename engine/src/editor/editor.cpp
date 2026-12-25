@@ -161,6 +161,24 @@ Json Editor::run(std::string_view name, const Json& args, std::string_view origi
   return Json::valid(r.json) ? Json::parse(r.json) : Json(nullptr);
 }
 
+bool Editor::preview(std::string_view name, const Json& args, std::string* error) {
+  const auto m = meta(name);
+  std::string why;
+  if (!m) why = "알 수 없는 명령: " + std::string(name);
+  else if (!m->schema.flag("x-preview", false)) why = "미리 볼 수 없는 명령: " + m->name;
+  else if (const auto issues = check_schema(m->schema, args); !issues.empty()) why = "인자 오류: " + issues_text(issues);
+  if (why.empty()) {
+    previewing_ = true;
+    const CommandResult r = kernel_.commands().call(name, args.stringify());
+    previewing_ = false;
+    why = r.error;
+  }
+  if (error) *error = why;
+  return why.empty();
+}
+
+void Editor::preview_end() { city_model().end_live(); }
+
 namespace {
 CommandResult fail(std::string why) { return {false, "", std::move(why)}; }
 
@@ -400,6 +418,15 @@ void Editor::group_end() {
   HistoryEntry e = std::move(*txn_);
   txn_.reset();
   finalize(std::move(e));
+}
+
+void Editor::group_cancel() {
+  if (group_depth_ == 0) return;
+  if (--group_depth_ > 0 || depth_ > 0 || !txn_) return;
+  HistoryEntry e = std::move(*txn_);
+  txn_.reset();
+  impl_->close(e);
+  apply(e, false);
 }
 
 bool Editor::dirty() const {
@@ -680,7 +707,7 @@ const Json& Editor::settings_schema() {
       "place_density": {"type": "number", "minimum": 0.01, "maximum": 100, "default": 4, "title": "칠해 놓기 밀도 (100m²마다)"},
       "place_node": {"type": "integer", "minimum": 0, "default": 0, "title": "칠해 놓을 노드 id"},
       "terrain_radius": {"type": "number", "minimum": 0.5, "maximum": 200, "default": 15, "title": "지형 붓 반경(m)"},
-      "terrain_strength": {"type": "number", "minimum": 0, "maximum": 50, "default": 2, "title": "지형 붓 세기 (올리기·내리기는 m)"},
+      "terrain_strength": {"type": "number", "minimum": 0, "maximum": 50, "default": 2, "title": "지형 붓 세기 (올리기·내리기는 누르고 있는 1초에 m)"},
       "terrain_width": {"type": "number", "minimum": 0.5, "maximum": 200, "default": 8, "title": "지형 길 폭(m)"},
       "terrain_cut": {"type": "number", "minimum": 0, "maximum": 50, "default": 2, "title": "지형 길 깎는 비탈"},
       "terrain_fill": {"type": "number", "minimum": 0, "maximum": 50, "default": 2, "title": "지형 길 메우는 비탈"},

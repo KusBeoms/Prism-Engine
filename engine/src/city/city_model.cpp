@@ -7,6 +7,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "live_city.hpp"
 #include "prism/city/roads.hpp"
 #include "prism/city/terrain.hpp"
 #include "prism/city/validate.hpp"
@@ -142,6 +143,7 @@ CityModel::~CityModel() = default;
 bool CityModel::update(const Json& city, double cell) {
   const uint64_t h = fnv(city.stringify()) ^ static_cast<uint64_t>(cell * 1000);
   if (have_ && h == hash_) return false;
+  end_live();
   have_ = true;
   hash_ = h;
   cell_ = cell;
@@ -176,6 +178,20 @@ bool CityModel::update(const Json& city, double cell) {
   diff_ = diff_cells(cells_, next);
   cells_ = std::move(next);
   return true;
+}
+
+bool CityModel::live(const Json& next) {
+  if (!built_ || !source_) return false;
+  if (!live_) live_ = std::make_unique<LiveCity>(*built_, *source_, source_json_, cell_, cells_);
+  if (live_->update(next)) ++live_revision_;
+  return true;
+}
+
+void CityModel::end_live() {
+  if (!live_) return;
+  live_->restore();
+  live_.reset();
+  ++live_revision_;
 }
 
 void CityModel::locate(CityIssue& is) const {
@@ -251,7 +267,7 @@ std::vector<CityIssue> CityModel::issues() const {
 
 std::optional<double> CityModel::ground(double x, double z) const {
   if (!built_) return std::nullopt;
-  const Terrain& t = built_->base.debug.terrainFinal;
+  const Terrain& t = live_ ? live_->ground() : built_->base.debug.terrainFinal;
   if (!inside_grid(t, x, z)) return std::nullopt;
   return sample_bilinear(t, x, z);
 }

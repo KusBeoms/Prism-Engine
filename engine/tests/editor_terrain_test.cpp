@@ -362,3 +362,151 @@ TEST_CASE("place: 칠해 놓기와 지우개, 겹치지 않기, 노드 놓기 (1
   CHECK_EQ(copy->components["painted"].str("brush"), "node:" + std::to_string(bid));
   CHECK(f.fails("place.paint", R"({"pts":[[0,0]],"source":"node","node":99999})"));
 }
+
+// ---------------- 누르는 동안의 미리보기 ----------------
+namespace {
+struct LiveDiff {
+  double ground = 0;      // 땅 높이의 가장 큰 차이
+  double before = 0;      // 미리보기가 원래 땅과 달라진 가장 큰 차이
+  size_t cells = 0;       // 삼각형까지 똑같은 칸 가운데 어긋난 칸
+  size_t changed = 0;     // 미리보기가 바꾼 칸
+};
+// 같은 명령을 조금씩 늘려 미리 보고, 확정한 결과와 견준다
+LiveDiff live_against_commit(Editor& ed, const char* name, const std::vector<std::string>& steps) {
+  LiveDiff d;
+  auto& m = ed.city_model();
+  const auto base = m.cells();
+  const auto rev = m.revision();
+  auto heights = [&] {
+    std::vector<double> h;
+    for (double z = -198; z <= 198; z += 3)
+      for (double x = -198; x <= 198; x += 3) h.push_back(m.ground(x, z).value_or(-999));
+    return h;
+  };
+  const auto h0 = heights();
+  const size_t undo = ed.history().size();
+  for (const auto& s : steps) {
+    std::string error;
+    CHECK(ed.preview(name, Json::parse(s), &error));
+    if (!error.empty()) std::fprintf(stderr, "  미리보기 %s: %s\n", name, error.c_str());
+  }
+  CHECK(m.is_live());
+  CHECK_EQ(m.revision(), rev);                  // 원본은 그대로
+  CHECK_EQ(ed.history().size(), undo);          // 기록도 그대로
+  const auto live = m.cells();
+  const auto h1 = heights();
+  for (const auto& [k, c] : live) d.changed += !base.count(k) || base.at(k).hash != c.hash;
+  // 취소하면 처음 그대로
+  ed.preview_end();
+  CHECK(!m.is_live());
+  CHECK_EQ(m.cells().size(), base.size());
+  for (const auto& [k, c] : base) CHECK(m.cells().count(k) && m.cells().at(k).hash == c.hash && m.cells().at(k).triangles.size() == c.triangles.size());
+  // 확정
+  std::string error;
+  ed.run(name, Json::parse(steps.back()), "editor", &error);
+  CHECK(error.empty());
+  CHECK_EQ(ed.history().size(), undo + 1);
+  const auto h2 = heights();
+  for (size_t i = 0; i < h0.size(); ++i) {
+    d.before = std::max(d.before, std::fabs(h1[i] - h0[i]));
+    d.ground = std::max(d.ground, std::fabs(h2[i] - h1[i]));
+  }
+  // 가로수·건물·소품은 확정할 때 다시 놓이니 땅·도로·풀의 삼각형만 견준다
+  auto fixed = [](const std::vector<prism::city::PreviewVertex>& v) {
+    std::vector<prism::city::PreviewVertex> out;
+    for (const auto& p : v)
+      if (!(p.r == 0.16f && p.g == 0.42f) && !(p.r == 0.46f && p.g == 0.42f && p.b == 0.38f)) out.push_back(p);
+    return out;
+  };
+  for (const auto& [k, c] : m.cells()) {
+    const auto a = fixed(c.triangles), b = live.count(k) ? fixed(live.at(k).triangles) : std::vector<prism::city::PreviewVertex>{};
+    d.cells += a.size() != b.size() || std::memcmp(a.data(), b.data(), a.size() * sizeof a[0]) != 0;
+  }
+  return d;
+}
+}  // namespace
+
+TEST_CASE("terrain.brush times: 머문 시간만큼 쌓이고, 시간을 어떻게 나누어도 같다") {
+  for (const char* mode : {"raise", "lower", "flatten"}) {
+    const std::string m = std::string(R"("mode":")") + mode + R"(","radius":20,"strength":)" + (mode[0] == 'f' ? "0.5" : "3");
+    double got[2];
+    for (int split = 0; split < 2; ++split) {
+      Fx f;
+      f.run("terrain.brush", R"({"pts":[[10,0]],"radius":30,"strength":5})");
+      f.run("terrain.brush", split ? "{" + m + R"(,"pts":[[0,0],[0,0],[0,0]],"times":[0.25,0.25,0.5]})" : "{" + m + R"(,"pts":[[0,0]],"times":[1]})");
+      got[split] = f.y(5, 5);
+    }
+    CHECK(std::fabs(got[0] - got[1]) < 1e-3 || mode[0] == 'f');  // 평평하게는 시작 높이가 같아 이어 붙여도 같다
+    CHECK(std::fabs(got[0] - got[1]) < 1e-2);
+  }
+  Fx f;
+  f.run("terrain.brush", R"({"pts":[[0,0]],"radius":20,"strength":3,"times":[2]})");
+  CHECK(std::fabs(f.y(0, 0) - 6) < 0.01);  // 1초에 3m씩 2초
+  CHECK(f.fails("terrain.brush", R"({"pts":[[0,0],[5,0]],"times":[1]})"));
+  CHECK(f.ed.undo());
+  CHECK(std::fabs(f.y(0, 0)) < 0.01);
+  // times가 없으면 예전 그대로: 획 전체가 한 번
+  f.run("terrain.brush", R"({"pts":[[0,0],[0,0]],"radius":20,"strength":3})");
+  CHECK(std::fabs(f.y(0, 0) - 3) < 0.01);
+}
+
+TEST_CASE("지형 붓 미리보기: 땅만 있으면 확정한 칸과 한 톨도 다르지 않다") {
+  for (const char* mode : {"raise", "lower", "smooth", "flatten"}) {
+    Fx f;
+    f.run("terrain.brush", R"({"pts":[[-10,0],[20,10]],"radius":25,"strength":6})");
+    const std::string m = std::string(R"("mode":")") + mode + R"(","radius":15,"strength":)" + (mode[0] == 's' || mode[0] == 'f' ? "0.6" : "3");
+    const auto d = live_against_commit(f.ed, "terrain.brush",
+        {"{" + m + R"(,"pts":[[0,0]],"times":[0.1]})", "{" + m + R"(,"pts":[[0,0]],"times":[0.33]})",
+         "{" + m + R"(,"pts":[[0,0],[4,1]],"times":[0.35,0.016]})", "{" + m + R"(,"pts":[[0,0],[4,1],[8,3],[12,6]],"times":[0.35,0.05,0.1,0.42]})"});
+    CHECK(d.before > 0.1);
+    CHECK(d.ground < 1e-6);
+    CHECK_EQ(d.cells, size_t(0));
+    CHECK(d.changed > 0);
+  }
+  for (const auto& [name, args] : std::vector<std::pair<const char*, std::string>>{
+           {"terrain.paint", R"("layer":"rock","radius":20)"}, {"terrain.foliage", R"("kind":"grass","density":60,"radius":20)"}, {"terrain.path", R"("width":6)"}}) {
+    Fx f;
+    f.run("terrain.brush", R"({"pts":[[-10,0],[20,10]],"radius":25,"strength":6})");
+    f.run("terrain.paint", R"({"pts":[[0,0]],"layer":"dirt","radius":30})");
+    f.run("terrain.foliage", R"({"pts":[[0,0]],"density":30,"radius":30})");
+    const auto d = live_against_commit(f.ed, name, {"{" + args + R"(,"pts":[[0,0],[10,0]]})", "{" + args + R"(,"pts":[[0,0],[10,0],[20,-20]]})"});
+    CHECK(d.changed > 0);
+    CHECK(d.ground < 1e-6);
+    CHECK_EQ(d.cells, size_t(0));
+  }
+}
+
+TEST_CASE("도로 미리보기: 그리기와 점 끌기가 확정한 땅·도로와 같다 (교차로 포함)") {
+  Fx f;
+  f.run("terrain.brush", R"({"pts":[[-40,-20],[40,20]],"radius":40,"strength":5})");
+  f.run("city.road.add", R"({"pts":[[-80,0],[0,5],[80,0]]})");
+  auto d = live_against_commit(f.ed, "city.road.add", {R"({"pts":[[0,-70],[0,-40]]})", R"({"pts":[[0,-70],[5,60]]})", R"({"pts":[[0,-70],[10,0],[30,60]]})"});
+  CHECK(d.changed > 0);
+  CHECK(d.before > 0.05);
+  CHECK(d.ground < 0.01);
+  CHECK_EQ(d.cells, size_t(0));
+  const std::string id = f.run("city.get")["city"]["roads"][1].str("id");
+  const std::string a = R"({"road":")" + id + R"(","index":2,"at":)";
+  d = live_against_commit(f.ed, "city.road.point", {a + "[32,55]}", a + "[50,40]}", a + "[-30,70]}"});
+  CHECK(d.changed > 0);
+  CHECK(d.ground < 0.01);
+  CHECK_EQ(d.cells, size_t(0));
+  // 도로 위를 붓으로 올리면 도로가 따라 오른다
+  d = live_against_commit(f.ed, "terrain.brush", {R"({"pts":[[-40,0]],"radius":25,"strength":4,"times":[0.4]})", R"({"pts":[[-40,0]],"radius":25,"strength":4,"times":[1.5]})"});
+  CHECK(d.before > 2);
+  CHECK(d.ground < 0.01);
+  std::printf("  도로 위 붓: 다른 칸 %zu, 땅 차이 %.4f\n", d.cells, d.ground);
+}
+
+TEST_CASE("예시 도시 미리보기: 되돌리면 처음 그대로고, 자동 필지가 다시 놓이는 곳만 확정 때 달라진다") {
+  Kernel kernel;
+  Editor ed{kernel};
+  for (const char* at : {"[0,0]", "[-120,40]", "[100,100]", "[-60,-150]"}) {
+    const std::string p = std::string(R"({"pts":[)") + at + R"(],"radius":20,"strength":2,"times":)";
+    const auto d = live_against_commit(ed, "terrain.brush", {p + "[0.3]}", p + "[1]}"});
+    std::printf("  %s: 바뀐 칸 %zu, 땅 차이 %.3f, 다른 칸 %zu\n", at, d.changed, d.ground, d.cells);
+    CHECK(d.before > 0.5);
+  }
+  const auto d = live_against_commit(ed, "city.road.add", {R"({"pts":[[-150,-120],[-20,-100]]})"});
+  std::printf("  새 도로: 바뀐 칸 %zu, 땅 차이 %.3f, 다른 칸 %zu\n", d.changed, d.ground, d.cells);
+}

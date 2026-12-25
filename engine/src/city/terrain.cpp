@@ -233,6 +233,7 @@ void apply_pad(Terrain& t, const TerrainEdit& e) {
 void apply_brush(Terrain& t, const TerrainEdit& e) {
   const auto& pts = e.pts;
   if (pts.empty()) return;
+  if (!e.times.empty()) return apply_dabs(t, e);
   std::vector<double> snapCopy;
   if (e.mode == "smooth") snapCopy = t.h;
   const std::vector<double>& snap = e.mode == "smooth" ? snapCopy : t.h;
@@ -266,6 +267,43 @@ void apply_brush(Terrain& t, const TerrainEdit& e) {
       t.h[idx] += (sum / cnt - t.h[idx]) * w * st;
     }
   });
+}
+void apply_dabs(Terrain& t, const TerrainEdit& e, std::size_t from, std::optional<double> goal) {
+  if (e.pts.empty()) return;
+  constexpr double kStep = 0.1, kRate = 6;  // 부드럽게는 0.1초마다 한 번 고른다. 세기 1이면 1초에 e^-6만 남는다
+  const double st = clamp(e.strength, 0, 1), rate = e.amount ? *e.amount : e.strength;
+  // 평평하게: 획을 시작한 자리의 높이로 맞춘다
+  const double target = goal ? *goal : e.mode == "flatten" ? sample_bilinear(t, e.pts[0][0], e.pts[0][1]) : 0;
+  const auto cols = static_cast<std::size_t>(t.cols);
+  std::vector<std::pair<std::size_t, double>> next;
+  for (std::size_t k = from; k < e.pts.size() && k < e.times.size(); ++k) {
+    const double px = e.pts[k][0], pz = e.pts[k][1], time = e.times[k];
+    auto each = [&](auto&& f) {
+      for_cells(t, px - e.r, pz - e.r, px + e.r, pz + e.r, [&](std::size_t idx, double x, double z) {
+        const double d = hyp(x - px, z - pz);
+        if (d < e.r) f(idx, smooth01(1 - d / e.r));
+      });
+    };
+    if (e.mode == "raise" || e.mode == "lower") {
+      const double lift = (e.mode == "raise" ? rate : -rate) * time;
+      each([&](std::size_t idx, double w) { t.h[idx] += lift * w; });
+    } else if (e.mode == "flatten") {
+      each([&](std::size_t idx, double w) { t.h[idx] += (target - t.h[idx]) * (1 - std::exp(-kRate * st * w * time)); });
+    } else {
+      for (double left = time; left > 1e-9; left -= kStep) {
+        const double dt = js::min(left, kStep);
+        next.clear();
+        each([&](std::size_t idx, double w) {
+          const std::size_t i = idx % cols, j = idx / cols;
+          double sum = 0, cnt = 0;
+          for (std::size_t jj = j ? j - 1 : 0; jj <= j + 1 && jj < static_cast<std::size_t>(t.rows); ++jj)
+            for (std::size_t ii = i ? i - 1 : 0; ii <= i + 1 && ii < cols; ++ii) { sum += t.h[jj * cols + ii]; cnt++; }
+          next.emplace_back(idx, t.h[idx] + (sum / cnt - t.h[idx]) * (1 - std::exp(-2 * kRate * st * w * dt)));
+        });
+        for (const auto& [idx, h] : next) t.h[idx] = h;
+      }
+    }
+  }
 }
 void apply_pre_edits(Terrain& t, const std::vector<TerrainEdit>& edits) {
   for (const auto& e : edits) {

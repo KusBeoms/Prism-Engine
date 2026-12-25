@@ -185,6 +185,9 @@ double sample_map(const HeightMap& m, double u, double v) {  // u, v: 0..1 (모�
 }
 
 constexpr const char* kUndo = R"("x-undo":{"read":"city.get","write":"city.put"})";
+// 붓은 누르고 있는 동안 점이 많이 쌓인다
+const std::string kBrushPts = R"({"type":"array","minItems":1,"maxItems":)" + std::to_string(city::kMaxBrushPoints) +
+    R"(,"title":"점 [x, z]","items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}})";
 constexpr const char* kPts = R"({"type":"array","minItems":1,"maxItems":500,"title":"점 [x, z]",
     "items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}})";
 
@@ -204,6 +207,10 @@ void Editor::Impl::register_terrain_commands() {
     return c.is_obj() ? c : Editor::city_sample();
   };
   auto commit = [&E, current](Json next, const std::string& label, Json result = Json::object()) -> Out {
+    if (E.previewing()) {  // 끄는 동안: 씬과 기록은 그대로, 화면만
+      if (!E.city_model().live(next)) return err("도시 원본이 틀려서 미리 볼 수 없음");
+      return ok(std::move(result));
+    }
     const auto before = city::validate_city_source(current());
     const auto after = city::validate_city_source(next);
     if (before.ok && !after.ok) return err("도시 원본 검증 오류: " + first_errors(after.errors));
@@ -217,13 +224,16 @@ void Editor::Impl::register_terrain_commands() {
 
   // ---------------- 붓 ----------------
   static const std::string brush_schema = schema("지형 붓",
-      std::string(R"J("required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
+      std::string(R"J("x-preview":true,"required":["pts"],"properties":{"pts":)J") + kBrushPts + R"J(,
           "mode":{"type":"string","enum":["raise","lower","flatten","smooth"],"default":"raise","title":"붓"},
           "radius":{"type":"number","minimum":0.5,"maximum":200,"default":15,"title":"반경(m)"},
           "strength":{"type":"number","minimum":0,"maximum":50,"default":2,
-            "title":"세기 (올리기·내리기는 m, 평평하게·부드럽게는 0..1)"}})J");
+            "title":"세기 (올리기·내리기는 m, times를 주면 1초에 m. 평평하게·부드럽게는 0..1)"},
+          "times":{"type":"array","minItems":1,"maxItems":)J" + std::to_string(city::kMaxBrushPoints) + R"J(,"items":{"type":"number","minimum":0,"maximum":600},
+            "title":"점마다 머문 시간(초)","description":"pts와 길이가 같다. 주면 붓을 누르고 있는 것처럼 점마다 그 시간만큼 쌓인다. 없으면 획 전체가 한 번에 들어간다"}})J");
   def("terrain.brush", "지형 붓 한 획: 점들을 지나며 반경 안의 땅을 올리거나(raise) 내리거나(lower) "
-      "평평하게(flatten, 획이 지난 곳의 평균 높이로) 부드럽게(smooth) 한다. 도로를 깎기 전에 들어간다",
+      "평평하게(flatten, 획이 지난 곳의 평균 높이로, times를 주면 시작한 자리의 높이로) 부드럽게(smooth) 한다. 도로를 깎기 전에 들어간다. "
+      "times로 점마다 머문 시간을 주면 누르고 있는 붓처럼 시간만큼 쌓인다",
       brush_schema.c_str(), [current, commit](const Json& a) {
         Json c = current();
         Json pts;
@@ -243,6 +253,12 @@ void Editor::Impl::register_terrain_commands() {
         e.set("strength", lift ? 1.0 : r2(std::min(strength, 1.0)));
         if (lift) e.set("amount", r2(strength));
         e.set("pts", std::move(pts));
+        if (a["times"].is_arr()) {
+          if (a["times"].size() != e["pts"].size()) return err("times는 pts와 길이가 같아야 한다");
+          Json times = Json::array();
+          for (const auto& v : a["times"].arr()) times.push(std::round(v.as_num() * 1000) / 1000);
+          e.set("times", std::move(times));
+        }
         edits.push(std::move(e));
         Json r = Json::object();
         r.set("id", id);
@@ -253,7 +269,7 @@ void Editor::Impl::register_terrain_commands() {
 
   // ---------------- 길 깎고 메우기 ----------------
   static const std::string path_schema = schema("길 따라 깎고 메우기",
-      std::string(R"J("required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
+      std::string(R"J("x-preview":true,"required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
           "width":{"type":"number","minimum":0.5,"maximum":200,"default":8,"title":"길 폭(m)"},
           "cut":{"type":"number","minimum":0,"maximum":50,"default":2,"title":"깎는 비탈 (가로/세로)"},
           "fill":{"type":"number","minimum":0,"maximum":50,"default":2,"title":"메우는 비탈 (가로/세로)"},
@@ -287,7 +303,7 @@ void Editor::Impl::register_terrain_commands() {
 
   // ---------------- 땅 층 칠하기 (281) ----------------
   static const std::string paint_schema = schema("땅 층 칠하기",
-      std::string(R"J("required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
+      std::string(R"J("x-preview":true,"required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
           "layer":{"type":"string","enum":["dirt","grass","rock","clear"],"default":"grass","title":"층 (흙·풀·바위·지우기)"},
           "radius":{"type":"number","minimum":0.5,"maximum":200,"default":10,"title":"반경(m)"},
           "strength":{"type":"number","minimum":0,"maximum":1,"default":0.6,"title":"세기 (0..1)"}})J");
@@ -317,7 +333,7 @@ void Editor::Impl::register_terrain_commands() {
 
   // ---------------- 풀·나무 밀도 칠하기 (283) ----------------
   static const std::string foliage_schema = schema("풀·나무 칠하기",
-      std::string(R"J("required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
+      std::string(R"J("x-preview":true,"required":["pts"],"properties":{"pts":)J") + kPts + R"J(,
           "kind":{"type":"string","enum":["grass","tree"],"default":"grass","title":"풀 / 나무"},
           "radius":{"type":"number","minimum":0.5,"maximum":200,"default":10,"title":"반경(m)"},
           "density":{"type":"number","minimum":0,"maximum":100,"default":40,"title":"밀도 (100m²마다 그루 수)"},
