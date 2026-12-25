@@ -236,6 +236,11 @@ public:
   // 온라인 재질 라이브러리(texlib.*): 끝난 내려받기를 처리한다 (에디터 화면이 매 프레임 부른다. 명령도 스스로 부른다)
   void texlib_tick();
   bool autosave_now(std::string* error = nullptr);
+  // 갑자기 끝날 때를 위한 적어 두기 (prism_editor_host --journal): 열린 씬 모두와 쓰는 재질·프리팹, 2D 화면을 path에 쓴다.
+  // 자동 저장·복구 파일과는 따로다. 큰 에셋은 자료실과 프로젝트를 푼 자리에 이미 있어 담지 않는다
+  bool write_work(const std::string& path, std::string* error);
+  // write_work가 쓴 것을 읽어 프로젝트 파일 하나로 만든다 (새로 띄운 화면 없는 호스트가 부른다)
+  bool rescue_work(const std::string& path, const std::string& project, std::string* error);
   // 지난번에 저장하지 않고 끝난 작업(복구 파일)이 있는가
   bool recovery_available() const;
   // 씬의 파일 경로(없으면 빈 문자열)와, 저장한 내용과 다른지

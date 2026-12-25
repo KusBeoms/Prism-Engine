@@ -1,6 +1,6 @@
 #include "host_protocol.hpp"
 
-#include <fstream>
+#include <cstdio>
 
 namespace prism::host {
 namespace {
@@ -21,25 +21,32 @@ std::string fail(const Json& id, const std::string& why) {
 }  // namespace
 
 bool Host::write_frame(const std::string& path, uint32_t seq, uint32_t w, uint32_t h, std::span<const uint8_t> rgba, std::string* why) {
-  std::ofstream o(path, std::ios::binary | std::ios::trunc);
+  // 있던 파일을 줄이지 않고 덮어쓴다: 자리를 다시 잡지 않아 빠르다. 읽는 쪽은 머리의 크기만큼만 읽는다
+  std::FILE* o = std::fopen(path.c_str(), "r+b");
+  if (!o) o = std::fopen(path.c_str(), "wb");
   if (!o) {
     *why = "그림 파일을 열 수 없음: " + path;
     return false;
   }
+  std::setvbuf(o, nullptr, _IONBF, 0);
+  unsigned char bytes[16];
   const uint32_t head[4] = {0x4d465250u /* "PRFM" */, seq, w, h};
-  for (uint32_t v : head) {
-    const char b[4] = {char(v & 0xff), char((v >> 8) & 0xff), char((v >> 16) & 0xff), char((v >> 24) & 0xff)};
-    o.write(b, 4);
-  }
-  o.write(reinterpret_cast<const char*>(rgba.data()), std::streamsize(rgba.size()));
-  if (!o) {
+  for (size_t i = 0; i < 16; ++i) bytes[i] = static_cast<unsigned char>(head[i / 4] >> (8 * (i % 4)));
+  bool ok = std::fwrite(bytes, 1, 16, o) == 16 && std::fwrite(rgba.data(), 1, rgba.size(), o) == rgba.size();
+  ok = std::fclose(o) == 0 && ok;
+  if (!ok) {
     *why = "그림 파일에 쓰지 못함: " + path;
     return false;
   }
   return true;
 }
 
-std::string Host::handle(const std::string& line) {
+bool Host::is_frame(const std::string& line) {
+  const size_t at = line.find(',');
+  return at != std::string::npos && line.compare(at + 1, 9, "\"frame\":{") == 0;
+}
+
+std::string Host::handle(const std::string& line, Frame* frame) {
   if (!Json::valid(line)) return fail(nullptr, "JSON이 아님");
   const Json m = Json::parse(line);
   if (!m.is_obj()) return fail(nullptr, "객체가 아님");
@@ -54,35 +61,52 @@ std::string Host::handle(const std::string& line) {
     return reply(id, c.empty() ? "null" : c);
   }
   if (m["frame"].is_obj()) {
+    if (frame) frame->asked = true;
+    if (drawing_) return fail(id, "앞 그림을 아직 그리는 중");
     if (m["input"].is_arr() && renderer_)
       for (const Json& e : m["input"].arr())
         if (e.is_obj()) renderer_->input(e);
     if (!renderer_) {
       if (engine_.tick) engine_.tick();
-      return fail(id, "그림을 그릴 장치가 없음 (Vulkan 장치를 찾지 못함)");
+      return fail(id, "그림을 그릴 장치가 없음 (그래픽 장치를 찾지 못함)");
     }
     const Json& f = m["frame"];
     const float w = float(f.num("width", 1280)), h = float(f.num("height", 720));
     if (!(w >= 1 && h >= 1 && w <= 16384 && h <= 16384)) return fail(id, "크기가 맞지 않음");
-    uint32_t pw = 0, ph = 0;
     std::string why;
-    if (!renderer_->frame(w, h, float(f.num("ratio", 1)), float(f.num("dt", 1.0 / 60.0)), &pixels_, &pw, &ph, &why))
-      return fail(id, why);
-    if (engine_.tick) engine_.tick();
-    ++seq_;
-    if (!frame_path_.empty() && !write_frame(frame_path_, seq_, pw, ph, pixels_, &why)) return fail(id, why);
-    Json r = Json::object();
-    r.set("ok", true);
-    r.set("seq", double(seq_));
-    r.set("width", double(pw));
-    r.set("height", double(ph));
-    return reply(id, r.stringify());
+    if (!renderer_->begin(w, h, float(f.num("ratio", 1)), float(f.num("dt", 1.0 / 60.0)), &why)) return fail(id, why);
+    drawing_ = true;
+    frame_id_ = id;
+    if (!frame) return finish_frame();
+    frame->pending = true;
+    return {};
   }
   if (m.flag("quit", false)) {
     done_ = true;
+    carried_ = m.flag("carried", false);
     return reply(id, "{\"ok\":true}");
   }
   return fail(id, "모르는 요청");
+}
+
+std::string Host::finish_frame() {
+  drawing_ = false;
+  uint32_t pw = 0, ph = 0;
+  std::string why;
+  const auto sink = [&](uint32_t w, uint32_t h, std::span<const uint8_t> rgba) {
+    pw = w;
+    ph = h;
+    ++seq_;
+    return frame_path_.empty() || write_frame(frame_path_ + (seq_ & 1 ? ".1" : ".0"), seq_, w, h, rgba, &why);
+  };
+  if (!renderer_->finish(sink, &why)) return fail(frame_id_, why);
+  if (engine_.tick) engine_.tick();
+  Json r = Json::object();
+  r.set("ok", true);
+  r.set("seq", double(seq_));
+  r.set("width", double(pw));
+  r.set("height", double(ph));
+  return reply(frame_id_, r.stringify());
 }
 
 }  // namespace prism::host

@@ -97,6 +97,7 @@ TEST_CASE("뷰어 명령: 상태 보고") {
   Json r = call("viewer.stats", "{}");
   CHECK(r.flag("ok", false));
   CHECK_EQ(r["result"].str("backend"), std::string("test"));
+  CHECK(!r["result"].flag("hardware_rays", true));
   CHECK_EQ(num(r["result"], "frames"), 7.0);
   CHECK_EQ(num(r["result"], "width"), 640.0);
   // 화면이 없으면 글꼴 칸은 비어 있다

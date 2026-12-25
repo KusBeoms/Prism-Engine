@@ -157,6 +157,8 @@ struct Editor::Impl {
   uint64_t project_extra(const std::string& name);
   bool project_changed(const std::string& name);
   std::string save_project(const std::string& scene, const std::string& path, Json* result);  // 실패하면 까닭
+  // 열린 씬 모두를 사본 하나로 쓴다. 연 파일과의 이음, 저장 안 됨 표시, 2D 화면 폴더는 그대로 둔다
+  std::string save_copy(const std::string& path, Json* result);
   std::string open_project(const std::string& path, Json* result);
   // 다른 플러그인의 명령 (기록 없이). 없거나 실패하면 null
   Json plugin_call(const std::string& name, const Json& args = Json::object());

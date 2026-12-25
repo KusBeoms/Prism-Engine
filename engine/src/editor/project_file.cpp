@@ -16,6 +16,8 @@
 #include <fstream>
 #include <functional>
 #include <set>
+#include <sstream>
+#include <utility>
 
 #include "editor_impl.hpp"
 #include "file_internal.hpp"
@@ -585,6 +587,135 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
   r.set("shaders_left_out", strings(shaders));
   *result = std::move(r);
   return {};
+}
+
+std::string Editor::Impl::save_copy(const std::string& path, Json* result) {
+  if (!file::is_project_path(path)) return "사본은 프로젝트 파일(.prism)로만 쓴다: " + path;
+  const std::string root = plugin_call("ui.root.get").str("path");
+  // 파일과의 이음을 잠깐 비우면 모든 씬이 이 사본에 담긴다. 쓰고 나서 되돌린다
+  auto files_before = std::exchange(files, {});
+  auto projects_before = std::exchange(projects, {});
+  const uint64_t saved_seq = ed.saved_seq_;
+  hash_cache.clear();
+  const std::string why = save_project(ed.active_, path, result);
+  files = std::move(files_before);
+  projects = std::move(projects_before);
+  ed.saved_seq_ = saved_seq;
+  hash_cache.clear();
+  Json a = Json::object();
+  a.set("path", root);
+  a.set("load", false);
+  plugin_call("ui.root.set", a);
+  return why;
+}
+
+// ---------------------------------------------------------------- 갑자기 끝날 때를 위한 적어 두기
+
+bool Editor::write_work(const std::string& path, std::string* error) {
+  Json j = Json::object();
+  j.set("format", "prism.work");
+  j.set("version", 1);
+  j.set("active", active_);
+  Refs refs;
+  Json scenes = Json::array(), dirs = Json::array(), materials = Json::array(), prefabs = Json::array();
+  for (const std::string& n : scene_order_) {
+    Json data = file::scene_file(scene(n)->to_json());
+    find_refs(data, refs);
+    Json s = Json::object();
+    s.set("name", n);
+    s.set("data", std::move(data));
+    scenes.push(std::move(s));
+  }
+  for (auto& [file, p] : impl_->projects) dirs.push(p.dir);
+  // 재질·프리팹은 고친 판이 메모리에만 있을 수 있어 같이 적는다 (프리팹이 쓰는 재질까지)
+  for (const std::string& id : std::set<std::string>(refs.prefabs))
+    if (const Prefab* p = prefab_store().resolve(id)) {
+      Json f = prefab_file(*p);
+      find_refs(f, refs);
+      prefabs.push(std::move(f));
+    }
+  for (const std::string& id : refs.materials)
+    if (const Material* m = material_store().resolve(id)) materials.push(material_file(*m));
+  j.set("scenes", std::move(scenes));
+  j.set("dirs", std::move(dirs));
+  j.set("materials", std::move(materials));
+  j.set("prefabs", std::move(prefabs));
+  j.set("ui", impl_->plugin_call("ui.get"));
+  // 다 쓴 뒤 바꿔 넣는다: 쓰다가 죽어도 앞의 것이 남는다
+  const fs::path tmp = path + ".tmp";
+  std::error_code ec;
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    out << j.stringify();
+    if (!out.flush()) {
+      if (error) *error = "쓸 수 없음: " + path;
+      out.close();
+      fs::remove(tmp, ec);
+      return false;
+    }
+  }
+  fs::rename(tmp, path, ec);
+  if (ec && error) *error = "바꿔 넣지 못함: " + path;
+  return !ec;
+}
+
+bool Editor::rescue_work(const std::string& path, const std::string& project, std::string* error) {
+  std::ifstream in(path, std::ios::binary);
+  std::stringstream text;
+  text << in.rdbuf();
+  if (!in || !Json::valid(text.str())) {
+    *error = "적어 둔 작업을 읽을 수 없음";
+    return false;
+  }
+  const Json j = Json::parse(text.str());
+  if (j.str("format") != "prism.work" || !j["scenes"].is_arr()) {
+    *error = "적어 둔 작업이 아님";
+    return false;
+  }
+  for (const Json& d : j["dirs"].arr())
+    if (d.is_str()) mesh_store().add_folder((fs::path(d.as_str()) / "assets").string());
+  material_store().rescan();
+  prefab_store().rescan();
+  // 재질·프리팹은 파일 읽기와 같은 길로 (꼴이 틀린 것은 건너뛴다)
+  const std::string tmp = path + ".asset";
+  std::error_code ec;
+  auto put = [&](const Json& list, auto read) {
+    for (const Json& a : list.arr()) {
+      std::ofstream(tmp, std::ios::binary | std::ios::trunc) << a.stringify();
+      read();
+    }
+  };
+  std::string why;
+  put(j["materials"], [&] {
+    Material m;
+    if (read_pmat(tmp, &m, &why) && !m.id.empty()) material_store().put(std::move(m));
+  });
+  put(j["prefabs"], [&] {
+    Prefab p;
+    if (read_pprefab(tmp, &p, &why) && !p.id.empty()) prefab_store().put(std::move(p));
+  });
+  fs::remove(tmp, ec);
+  bool any = false;
+  for (const Json& s : j["scenes"].arr()) {
+    Json data;
+    int from = 0;
+    if (!file::scene_from_file(s["data"], &data, &from, &why)) continue;
+    const bool reuse = scene(s.str("name")) && !scene_dirty(s.str("name"));  // 켤 때 있는 빈 씬
+    const std::string name = reuse ? s.str("name") : file::unique_scene_name(*this, s.str("name", "씬"));
+    data.set("name", name);
+    if (!reuse) impl_->create_scene(name);
+    impl_->replace_scene(name, data);
+    if (!any || s.str("name") == j.str("active")) active_ = name;
+    any = true;
+  }
+  if (!any) {
+    *error = "적어 둔 작업에 읽을 수 있는 씬이 없음";
+    return false;
+  }
+  if (j["ui"].is_obj()) impl_->plugin_call("ui.put", j["ui"]);
+  Json r;
+  *error = impl_->save_copy(project, &r);
+  return error->empty();
 }
 
 // ---------------------------------------------------------------- 열기

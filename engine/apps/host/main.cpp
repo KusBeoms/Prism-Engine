@@ -1,22 +1,39 @@
-// prism_editor_host: 에디터 엔진을 네이티브(Vulkan)로 돌리는 호스트 (에디터 재구성 계획서 4단계).
+// prism_editor_host: 에디터 엔진을 네이티브(맥은 Metal, 윈도우·리눅스는 Vulkan)로 돌리는 호스트.
 // Electron 에디터의 main 프로세스가 띄운다. 웹(WASM·WebGPU) 엔진과 같은 명령·같은 변경 묶음을 내고,
-// 3D 뷰(에디터 오버레이 포함)를 창 없이 Vulkan으로 그려 그림 파일로 넘긴다 (방식 B: 복사).
+// 3D 뷰(에디터 오버레이 포함)를 창 없이 그려 그림 파일로 넘긴다. 소리도 이 프로그램이 낸다.
 // 네이티브에서만 되는 패스(광선 질의 등)가 그대로 보인다.
 //
-//   prism_editor_host [--in 요청FIFO] [--out 답FIFO] [--frames 그림파일] [--no-gpu]
+//   prism_editor_host [--in 요청] [--out 답] [--frames 그림파일] [--frame-out 그림답] [--journal 파일] [--no-gpu | --need-gpu]
+//     요청·답·그림답은 관이다: 맥·리눅스는 부른 쪽이 만든 FIFO, 윈도우는 이 프로그램이 만드는 이름 있는 파이프.
 //     --in/--out이 없으면 stdin/stdout. 로그는 stderr로 간다.
-//     --no-gpu: 장치를 찾지 않고 명령만 받는다 (검사용)
+//     --journal: 저장 안 한 작업을 때때로 이 파일에 적는다. 갑자기 끝나면 --rescue로 되살린다
+//     --no-gpu: 장치를 찾지 않고 명령만 받는다 (검사용), --need-gpu: 3D 뷰를 그릴 수 없으면 까닭을 적고 3으로 끝난다
+//   prism_editor_host --no-gpu --rescue <journal> <나갈 .prism>
+//     적어 둔 작업을 프로젝트 파일 하나로 만들고 끝난다
 // 말은 host_protocol.hpp.
 #include <imgui.h>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#endif
+#if PRISM_HOST_AUDIO
+#include <SDL3/SDL.h>
+#endif
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <iostream>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "change_stamp.hpp"
@@ -59,8 +76,8 @@ ImGuiKey key_of(const std::string& c) {
   return ImGuiKey_None;
 }
 
-// Vulkan으로 창 없이 그린다: 장치, 도시, 에디터 화면, 그릴 곳
-struct VulkanRenderer final : prism::host::Renderer {
+// 창 없이 그린다: 장치, 도시, 에디터 화면, 그릴 곳
+struct ViewRenderer final : prism::host::Renderer {
   std::unique_ptr<prism::gpu::Device> device;
   prism::scene::CityRenderer city;
   prism::viewer::ViewerState state;
@@ -72,6 +89,8 @@ struct VulkanRenderer final : prism::host::Renderer {
     device = prism::gpu::create_native_device({}, error);
     if (!device) return false;
     state.backend = device->info().backend == prism::gpu::Backend::Metal ? "metal" : "vulkan";
+    state.adapter = device->info().adapter;
+    state.hardware_rays = device->ray_query();
     if (!city.init(*device, error)) return false;
     state.city = &city;  // 이 뒤로 뷰어 명령이 이 상태를 쓴다
     prism::viewer::register_commands(kernel, state);
@@ -100,14 +119,14 @@ struct VulkanRenderer final : prism::host::Renderer {
         io.AddKeyEvent(ImGuiMod_Shift, e.flag("shift", false));
         io.AddKeyEvent(ImGuiMod_Alt, e.flag("alt", false));
         if (const ImGuiKey k = key_of(e.str("code")); k != ImGuiKey_None) io.AddKeyEvent(k, e.flag("down", false));
+        if (const std::string s = e.str("s"); !s.empty()) io.AddInputCharactersUTF8(s.c_str());
       } else if (t == "text") io.AddInputCharactersUTF8(e.str("s").c_str());
       else if (t == "focus") io.AddFocusEvent(e.flag("on", true));
     }
     pending.clear();
   }
 
-  bool frame(float width, float height, float ratio, float dt, std::vector<uint8_t>* out, uint32_t* pw, uint32_t* ph,
-             std::string* why) override {
+  bool begin(float width, float height, float ratio, float dt, std::string* why) override {
     const uint32_t w = uint32_t(width * ratio + 0.5f), h = uint32_t(height * ratio + 0.5f);
     if (!targets.ensure(*device, w, h)) {
       *why = "그릴 곳을 만들지 못함: " + device->last_error();
@@ -124,22 +143,27 @@ struct VulkanRenderer final : prism::host::Renderer {
     state.width = w;
     state.height = h;
     ++state.frames;
-    bool ok = false;
-    device->read_texture(targets.color, [&](bool good, std::span<const uint8_t> rgba) {
-      ok = good && rgba.size() >= size_t(w) * h * 4;
-      if (ok) out->assign(rgba.begin(), rgba.begin() + std::ptrdiff_t(size_t(w) * h * 4));
+    if (device->start_read(targets.color)) return true;
+    *why = "그림을 읽지 못함: " + device->last_error();
+    return false;
+  }
+  bool ready() override { return device->read_ready(); }
+  bool finish(const Sink& sink, std::string* why) override {
+    const uint32_t w = state.width, h = state.height;
+    bool read = false, ok = false;
+    device->finish_read([&](bool good, std::span<const uint8_t> rgba) {
+      read = good && rgba.size() >= size_t(w) * h * 4;
+      if (read) ok = sink(w, h, rgba.first(size_t(w) * h * 4));
     });
-    if (!ok) {
+    if (!read) {
       *why = "그림을 읽지 못함: " + device->last_error();
       return false;
     }
-    *pw = w;
-    *ph = h;
-    return true;
+    return ok;
   }
 
   bool viewing = false;  // view.init까지 됐다
-  ~VulkanRenderer() override {
+  ~ViewRenderer() override {
     if (viewing) view.shutdown();
   }
 };
@@ -148,6 +172,132 @@ std::string take(char* p) {
   std::string s = p ? p : "";
   prism_string_free(p);
   return s;
+}
+
+// 저장 안 한 작업을 적어 둔다: 고친 뒤 손을 멈춘 때, 계속 고치고 있으면 적는 데 걸린 시간의 30배마다 (끊김을 3% 안으로)
+class Journal {
+public:
+  explicit Journal(std::string path) : path_(std::move(path)) {}
+  void tick(prism::editor::Editor& ed) {
+    if (path_.empty() || ed.playing()) return;  // 플레이 중 상태는 적지 않는다
+    const auto now = Clock::now();
+    uint64_t rev = ed.asset_changes() * 1000003ull + ed.history_pos() * 31ull + ed.history().size();
+    for (const auto& n : ed.scene_order())
+      if (auto* sc = ed.scene(n)) rev = rev * 1000003ull + sc->revision();
+    if (rev != seen_) {
+      seen_ = rev;
+      changed_ = now;
+    }
+    if (seen_ == written_) return;
+    const auto idle = now - changed_, since = now - last_;
+    const auto busy_gap = std::max<Clock::duration>(std::chrono::seconds(5), cost_ * 30);
+    if (idle < std::chrono::milliseconds(700) ? since < busy_gap : since < std::max<Clock::duration>(std::chrono::seconds(1), cost_ * 10)) return;
+    std::string error;
+    if (!ed.write_work(path_, &error) && !told_) {
+      told_ = true;  // 디스크가 가득 찬 동안 프레임마다 알리지 않는다
+      std::fprintf(stderr, "[host] 작업을 적어 두지 못함: %s\n", error.c_str());
+    }
+    written_ = seen_;
+    last_ = Clock::now();
+    cost_ = last_ - now;
+  }
+
+private:
+  using Clock = std::chrono::steady_clock;
+  std::string path_;
+  uint64_t seen_ = 0, written_ = 0;
+  Clock::time_point changed_{}, last_{};
+  Clock::duration cost_{};
+  bool told_ = false;
+};
+
+// 답이 없는 그리기를 끊는다: GPU가 멈추면 에디터까지 끝없이 기다린다. 넘기면 프로그램을 끝내고, 에디터는 적어 둔 작업으로 이어 간다.
+// 끝낼 때(닫기 요청 뒤)에도 같은 까닭으로 시간을 둔다.
+class Watchdog {
+public:
+  Watchdog() : thread_([this] {
+    while (!stop_.load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      const int64_t until = until_.load();
+      if (until && now() > until) {
+        std::fprintf(stderr, "[host] 그래픽 장치가 답하지 않아 끝냄\n");
+        std::fflush(stderr);
+        std::_Exit(3);
+      }
+    }
+  }) {}
+  ~Watchdog() {
+    stop_.store(true);
+    thread_.join();
+  }
+  Watchdog(const Watchdog&) = delete;
+  Watchdog& operator=(const Watchdog&) = delete;
+  void arm(int seconds) { until_.store(now() + int64_t(seconds) * 1000); }
+  void disarm() { until_.store(0); }
+
+private:
+  static int64_t now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
+  std::atomic<int64_t> until_{0};
+  std::atomic<bool> stop_{false};
+  std::thread thread_;  // 위의 것이 다 만들어진 뒤에 돈다
+};
+
+// 소리: 스피커를 열고 에디터 섞개에서 당겨 간다 (prism_viewer와 같은 길). 장치가 없으면 소리 없이 돈다
+struct Audio {
+  explicit Audio([[maybe_unused]] prism::editor::Editor& editor) {
+#if PRISM_HOST_AUDIO
+    if (std::getenv("PRISM_NO_AUDIO") || !SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+    const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
+    auto pull = [](void* user, SDL_AudioStream* to, int additional, int) {
+      if (additional <= 0) return;
+      auto* self = static_cast<Audio*>(user);
+      const int frames = additional / int(2 * sizeof(float));
+      if (self->buf.size() < size_t(frames) * 2) self->buf.resize(size_t(frames) * 2);
+      self->ed->audio().mix(self->buf.data(), frames, 48000);
+      SDL_PutAudioStreamData(to, self->buf.data(), frames * int(2 * sizeof(float)));
+    };
+    ed = &editor;
+    stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, pull, this);
+    if (stream && SDL_ResumeAudioStreamDevice(stream)) editor.audio().set_device(true, 48000);
+#endif
+  }
+  ~Audio() {
+#if PRISM_HOST_AUDIO
+    if (stream) {
+      ed->audio().set_device(false, 0);
+      SDL_DestroyAudioStream(stream);
+    }
+    SDL_Quit();
+#endif
+  }
+  Audio(const Audio&) = delete;
+  Audio& operator=(const Audio&) = delete;
+#if PRISM_HOST_AUDIO
+  prism::editor::Editor* ed = nullptr;
+  SDL_AudioStream* stream = nullptr;
+  std::vector<float> buf;
+#endif
+};
+
+// 관을 연다. 윈도우는 여기서 만들고 에디터가 붙기를 기다린다 (이 컴퓨터 안에서만, 한 번만 붙을 수 있다)
+std::FILE* open_channel(const std::string& path, const char* mode) {
+#if defined(_WIN32)
+  if (path.rfind("\\\\.\\pipe\\", 0) == 0) {
+    const HANDLE h = CreateNamedPipeA(path.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 16, 1 << 16, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return nullptr;
+    if (!ConnectNamedPipe(h, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) {
+      CloseHandle(h);
+      return nullptr;
+    }
+    const bool write = mode[0] == 'w';
+    const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(h), (write ? _O_WRONLY : _O_RDONLY) | _O_BINARY);
+    return fd < 0 ? nullptr : _fdopen(fd, write ? "wb" : "rb");
+  }
+#endif
+  return std::fopen(path.c_str(), mode);
 }
 
 }  // namespace
@@ -163,20 +313,90 @@ bool read_line(std::FILE* in, std::string& line) {
   return !line.empty();
 }
 
+// 요청을 따로 읽어 쌓는다. GPU가 그리는 동안에도 명령에 바로 답해, 에디터 화면이 그리기를 기다리지 않게 한다.
+class Inbox {
+public:
+  explicit Inbox(std::FILE* in) : thread_([this, in] {
+    for (std::string line; read_line(in, line);) {
+      const bool last = line.find("\"quit\":true") != std::string::npos;
+      std::unique_lock lock(mutex_);
+      lines_.push_back(std::move(line));
+      changed_.notify_all();
+      if (!last) continue;
+      changed_.wait(lock, [this] { return settled_ || stop_; });  // 정말 끝내라는 말이면 더 읽지 않는다 (통로가 안 닫혀도 끝난다)
+      if (stop_) break;
+      settled_ = false;
+    }
+    std::lock_guard lock(mutex_);
+    closed_ = true;
+    changed_.notify_all();
+  }) {}
+  ~Inbox() {
+    {
+      std::lock_guard lock(mutex_);
+      stop_ = true;
+    }
+    changed_.notify_all();
+    thread_.join();
+  }
+  Inbox(const Inbox&) = delete;
+  Inbox& operator=(const Inbox&) = delete;
+
+  enum class Got { Line, Nothing, Closed };
+  // 다음 요청. 명령이 그림보다 먼저다. drawing이면 그림 요청은 두고, 올 것이 없으면 잠깐만 기다린다
+  Got next(std::string& line, bool drawing) {
+    std::unique_lock lock(mutex_);
+    const auto pick = [&] {
+      auto it = std::find_if(lines_.begin(), lines_.end(), [](const std::string& l) { return !prism::host::Host::is_frame(l); });
+      return it == lines_.end() && !drawing ? lines_.begin() : it;
+    };
+    const auto any = [&] { return pick() != lines_.end() || closed_; };
+    if (drawing) changed_.wait_for(lock, std::chrono::microseconds(300), any);
+    else changed_.wait(lock, any);
+    const auto it = pick();
+    if (it == lines_.end()) return closed_ && !drawing ? Got::Closed : Got::Nothing;
+    line = std::move(*it);
+    lines_.erase(it);
+    return Got::Line;
+  }
+  // 받은 줄을 다 처리했다
+  void settled(const std::string& line) {
+    if (line.find("\"quit\":true") == std::string::npos) return;
+    std::lock_guard lock(mutex_);
+    settled_ = true;
+    changed_.notify_all();
+  }
+
+private:
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  std::deque<std::string> lines_;
+  bool closed_ = false, settled_ = false, stop_ = false;
+  std::thread thread_;  // 위의 것이 다 만들어진 뒤에 돈다
+};
+
 int main(int argc, char** argv) {
-  std::string in_path, out_path, frames_path;
-  bool gpu = true;
+  std::string in_path, out_path, frames_path, done_path, journal_path, rescue_from, rescue_to;
+  bool gpu = true, need_gpu = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--in" && i + 1 < argc) in_path = argv[++i];
     else if (a == "--out" && i + 1 < argc) out_path = argv[++i];
     else if (a == "--frames" && i + 1 < argc) frames_path = argv[++i];
-    else if (a == "--no-gpu") gpu = false;
+    else if (a == "--frame-out" && i + 1 < argc) done_path = argv[++i];
+    else if (a == "--journal" && i + 1 < argc) journal_path = argv[++i];
+    else if (a == "--rescue" && i + 2 < argc) {
+      rescue_from = argv[++i];
+      rescue_to = argv[++i];
+    } else if (a == "--no-gpu") gpu = false;
+    else if (a == "--need-gpu") need_gpu = true;
     else {
-      std::fprintf(stderr, "쓰는 법: prism_editor_host [--in 요청] [--out 답] [--frames 그림파일] [--no-gpu]\n");
+      std::fprintf(stderr, "쓰는 법: prism_editor_host [--in 요청] [--out 답] [--frames 그림파일] [--frame-out 그림답] [--journal 파일] "
+                           "[--no-gpu | --need-gpu] [--rescue 적어 둔 작업 나갈.prism]\n");
       return 2;
     }
   }
+  Watchdog watchdog;  // 에디터보다 오래 산다: 끝낼 때 복구 파일을 쓰다 멈추는 것도 본다
   prism::Kernel kernel;
   std::string error;
   if (!kernel.plugins().add_builtin(&error) || !kernel.plugins().start(&error)) {
@@ -185,17 +405,28 @@ int main(int argc, char** argv) {
   }
   prism::editor::Editor editor(kernel);
   editor.use_data_dir(prism::editor::Editor::default_data_dir());
-  // 그리개는 실패해도 main 끝까지 둔다: 뷰어 명령(viewer.*)이 그 상태를 가리킨다
-  auto vk = std::make_unique<VulkanRenderer>();
-  VulkanRenderer* renderer = nullptr;
-  if (gpu) {
-    if (vk->init(kernel, editor, &error)) renderer = vk.get();
-    else std::fprintf(stderr, "[host] 3D 뷰를 그리지 못해 명령만 받는다: %s\n", error.c_str());
+  if (!rescue_from.empty()) {
+    if (editor.rescue_work(rescue_from, rescue_to, &error)) {
+      std::fflush(nullptr);
+      std::_Exit(0);  // 살린 씬을 이 프로그램의 "저장 안 한 작업"으로 또 남기지 않는다
+    }
+    std::fprintf(stderr, "[host] %s\n", error.c_str());
+    std::_Exit(1);
   }
-  if (!vk->state.city) {
+  // 그리개는 실패해도 main 끝까지 둔다: 뷰어 명령(viewer.*)이 그 상태를 가리킨다
+  auto view = std::make_unique<ViewRenderer>();
+  ViewRenderer* renderer = nullptr;
+  if (gpu) {
+    if (view->init(kernel, editor, &error)) renderer = view.get();
+    else if (need_gpu) {
+      std::fprintf(stderr, "[host] 그래픽 장치를 쓰지 못함: %s\n", error.c_str());
+      return 3;
+    } else std::fprintf(stderr, "[host] 3D 뷰를 그리지 못해 명령만 받는다: %s\n", error.c_str());
+  }
+  if (!view->state.city) {
     // 장치가 없어 뷰어 명령을 못 올렸다: 웹 판과 같은 목록이 되게 상태만으로 올린다
-    vk->state.backend = "none";
-    prism::viewer::register_commands(kernel, vk->state);
+    view->state.backend = "none";
+    prism::viewer::register_commands(kernel, view->state);
   }
   prism::viewer::ChangeStamp stamp;
   prism::host::Host host(
@@ -207,20 +438,50 @@ int main(int argc, char** argv) {
        .tick = [&] { kernel.frame(); }},
       renderer, frames_path);
 
-  std::FILE* in = in_path.empty() ? stdin : std::fopen(in_path.c_str(), "rb");
-  std::ofstream fout;
-  if (!out_path.empty()) fout.open(out_path, std::ios::binary);
-  std::ostream& out = out_path.empty() ? std::cout : fout;
-  if (!in || !out) {
+  std::FILE* in = in_path.empty() ? stdin : open_channel(in_path, "rb");
+  std::FILE* out = out_path.empty() ? stdout : open_channel(out_path, "wb");
+  std::FILE* done = done_path.empty() ? out : open_channel(done_path, "wb");
+  if (!in || !out || !done) {
     std::fprintf(stderr, "[host] 요청·답 통로를 열지 못함\n");
     return 1;
   }
-  std::fprintf(stderr, "[host] 준비됨 (%s)\n", renderer ? "Vulkan" : "장치 없음");
-  std::string line;
-  while (!host.done() && read_line(in, line)) {
-    if (line.empty()) continue;
-    out << host.handle(line) << '\n';
-    out.flush();
+  std::fprintf(stderr, "[host] 준비됨 (%s%s%s)\n", renderer ? view->state.backend.c_str() : "장치 없음", renderer ? ", " : "", view->state.adapter.c_str());
+  std::unique_ptr<Audio> audio;
+  if (renderer) audio = std::make_unique<Audio>(editor);
+  Journal journal(journal_path);
+  const auto send = [](std::FILE* to, std::string text) {
+    text += '\n';
+    return std::fwrite(text.data(), 1, text.size(), to) == text.size() && std::fflush(to) == 0;  // 거짓이면 에디터가 끝났다
+  };
+  {
+    Inbox inbox(in);
+    std::string line;
+    for (bool ok = true; ok && !host.done();) {
+      if (host.drawing() && host.frame_ready()) {
+        ok = send(done, host.finish_frame());
+        watchdog.disarm();
+        journal.tick(editor);
+        continue;
+      }
+      const Inbox::Got got = inbox.next(line, host.drawing());
+      if (got == Inbox::Got::Closed) break;
+      if (got == Inbox::Got::Nothing || line.empty()) continue;
+      // 명령은 오래 걸려도 된다(큰 모델 가져오기). 그림만 시간을 본다
+      if (prism::host::Host::is_frame(line)) watchdog.arm(180);
+      else watchdog.disarm();
+      prism::host::Host::Frame frame;
+      const std::string reply = host.handle(line, &frame);
+      if (!frame.pending) ok = send(frame.asked ? done : out, reply);
+      if (frame.asked && !frame.pending) journal.tick(editor);  // 그릴 장치가 없어도 작업은 적어 둔다
+      if (host.drawing()) watchdog.arm(180);
+      else watchdog.disarm();
+      if (ok && !host.done()) inbox.settled(line);
+    }
+    if (host.drawing()) host.finish_frame();
+    if (!host.done()) watchdog.arm(30);  // 통로가 닫혔다: 읽는 쪽도 곧 끝난다
   }
+  watchdog.arm(30);
+  audio.reset();
+  if (host.carried()) std::_Exit(0);  // 작업은 다른 엔진이 이어받았다: 복구 파일로 또 남기지 않는다
   return 0;
 }

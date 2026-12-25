@@ -2,7 +2,10 @@
 // 종료 코드: 0 통과, 1 그림이 틀림 또는 검증 오류, 2 장치 없음.
 #include <cstdio>
 #include <cstdlib>
+#include <span>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "image.hpp"
 #include "triangle.hpp"
@@ -44,6 +47,22 @@ int main(int argc, char** argv) {
     }
     code = 0;
   });
+  // 기다리지 않는 읽기: 그 사이 장치를 다시 써도(만들고 그려도) 먼저 낸 그림이 그대로 온다
+  std::vector<uint8_t> first, second;
+  for (int i = 0; i < 2 && code == 0; ++i) {
+    bool ok = device->start_read(target);
+    if (i == 0) ok = ok && triangle::draw(*device).id != 0;
+    else
+      while (ok && !device->read_ready()) std::this_thread::yield();
+    device->finish_read([&](bool good, std::span<const uint8_t> rgba) {
+      ok = ok && good;
+      (i ? second : first).assign(rgba.begin(), rgba.end());
+    });
+    if (!ok || (i ? second != first : !triangle::check(first, triangle::kWidth, triangle::kHeight).empty())) {
+      std::fprintf(stderr, "기다리지 않는 읽기가 틀림 (%d번째): %s\n", i + 1, device->last_error().c_str());
+      code = 1;
+    }
+  }
   device.reset();
   if (validation_errors > 0) {
     std::fprintf(stderr, "검증 오류 %u개\n", validation_errors);

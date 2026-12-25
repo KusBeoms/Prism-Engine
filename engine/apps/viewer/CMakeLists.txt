@@ -116,11 +116,11 @@ add_executable(prism_render render_main.cpp)
 target_link_libraries(prism_render PRIVATE prism_viewer_core ${PRISM_ENGINE_PLUGINS} prism_warnings)
 prism_link_plugins(prism_render ${PRISM_ENGINE_PLUGINS})
 
-if(PRISM_PLAYER)
+if(PRISM_SHIP)
   set(PRISM_FETCH_SDL3 ON)  # 받은 컴퓨터에 SDL이 없으므로 정적으로 넣는다
 endif()
 
-if(NOT PRISM_PLAYER)
+if(NOT PRISM_SHIP)
 # 창 없는 표시 검사(VK_EXT_headless_surface). SDL3 없이도 늘 빌드한다.
 add_executable(prism_present_check present_check.cpp)
 target_link_libraries(prism_present_check PRIVATE prism_scene_check Vulkan::Vulkan prism_warnings)
@@ -136,7 +136,7 @@ endif()
 
 # SDL3: 설치된 것을 먼저 찾고(brew install sdl3, vcpkg 등), PRISM_FETCH_SDL3=ON이면 소스를 받아 함께 빌드한다.
 option(PRISM_FETCH_SDL3 "SDL3가 없으면 소스를 받아 빌드한다 (CI용)" OFF)
-if(NOT PRISM_PLAYER)
+if(NOT PRISM_SHIP)
   find_package(SDL3 CONFIG QUIET)
 endif()
 if(NOT SDL3_FOUND AND PRISM_FETCH_SDL3)
@@ -156,9 +156,10 @@ if(NOT SDL3_FOUND)
   return()
 endif()
 
-if(PRISM_PLAYER)
+if(PRISM_SHIP)
   return()
 endif()
+
 add_executable(prism_viewer main_native.cpp)
 target_link_libraries(prism_viewer PRIVATE prism_viewer_core SDL3::SDL3 Vulkan::Vulkan ${PRISM_ENGINE_PLUGINS} prism_warnings)
 prism_link_plugins(prism_viewer ${PRISM_ENGINE_PLUGINS})

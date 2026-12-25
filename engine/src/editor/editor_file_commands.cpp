@@ -500,10 +500,21 @@ void Editor::Impl::register_file_commands() {
                         "scene":{"type":"string","title":"씬 이름(없으면 지금 씬)"}}})J",
       save_cmd);
 
+  def("file.save.copy", "열린 씬 모두와 쓰는 에셋을 .prism 사본 하나로 쓴다. 지금 연 파일과의 이음과 저장 안 됨 표시는 그대로다",
+      R"J({"type":"object","title":"사본 저장","x-history":false,"x-group":"file","additionalProperties":false,"required":["path"],
+          "x-ui":"none","x-ui-why":"엔진을 바꿔 켤 때 에디터가 하던 작업을 옮기는 데 쓴다. 사람은 다른 이름으로 저장을 쓴다",
+          "properties":{"path":{"type":"string","minLength":1,"title":"경로 (.prism)"}}})J",
+      [this](const Json& a) -> Out {
+        Json r;
+        const std::string why = save_copy(a.str("path"), &r);
+        return why.empty() ? ok(std::move(r)) : err(why);
+      });
+
   def("file.open", "프로젝트(.prism, 안의 씬 모두)나 씬 파일(.pscene), 셀 폴더(.pworld)를 새 씬으로 연다. 예전 형식이면 새 형식으로 바꾸고 백업을 남긴다. 되돌리면 닫힌다",
       R"J({"type":"object","title":"열기","x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{"path":{"type":"string","minLength":1,"title":"경로"},
-                        "upgrade":{"type":"boolean","default":true,"title":"예전 형식이면 새 형식으로 다시 쓰기(백업 남김)"}}})J",
+                        "upgrade":{"type":"boolean","default":true,"title":"예전 형식이면 새 형식으로 다시 쓰기(백업 남김)"},
+                        "unsaved":{"type":"boolean","default":false,"title":"저장 안 한 것으로 열기 (옮겨 온 작업)"}}})J",
       [this, &E, save_to](const Json& a) -> Out {
         const std::string path = a.str("path");
         // 이미 연 파일이면 그 씬으로
@@ -519,6 +530,8 @@ void Editor::Impl::register_file_commands() {
         if (is_project_path(path)) {
           Json r;
           if (const std::string why = open_project(path, &r); !why.empty()) return err(why);
+          if (a.flag("unsaved", false))
+            for (auto& n : r["scenes"].arr()) files[n.as_str()].saved = false;
           E.set_label("열기: " + fs::path(path).filename().string());
           return ok(std::move(r));
         }

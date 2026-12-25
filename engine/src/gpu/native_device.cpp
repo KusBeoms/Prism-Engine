@@ -26,7 +26,7 @@ Backend native_backend() {
 
 std::unique_ptr<Device> create_native_device(const DeviceDesc& desc, std::string* error) {
 #if !PRISM_VULKAN
-  return create_metal_device(desc, error);  // 맥 게임 플레이어: Vulkan 로더를 싣지 않는다
+  return create_metal_device(desc, error);  // 배포하는 맥 프로그램: Vulkan 로더를 싣지 않는다
 #else
   const std::string_view w = wanted();
 #if defined(__APPLE__)
