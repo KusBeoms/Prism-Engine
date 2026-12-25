@@ -21,6 +21,10 @@ import {changedTopics, Topics, type ChangeStamp, type EditorTopics} from './topi
 async function boot() {
   const platform = detectPlatform();
   const topics = new Topics<EditorTopics>();
+  if (platform.reportError) {
+    window.addEventListener('error', (e) => platform.reportError!(e.message));
+    window.addEventListener('unhandledrejection', (e) => platform.reportError!(String(e.reason)));
+  }
   let engine: Engine | null = null;
   let docs: Documents | null = null;
   const reg = collect(features);
@@ -225,7 +229,7 @@ async function boot() {
     const choice = platform.engine;
     engine = choice?.kind === 'native' && platform.nativeHost
       ? loadNativeEngine(platform.nativeHost, choice.root, canvas, (line) => console.log(`[engine] ${line}`))
-      : await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`), undefined, platform.markCommand);
+      : await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`), undefined, platform.markCommand, platform.reportError);
     if (choice?.kind === 'wasm' && choice.note) notify('warn', choice.note);
     docs = new Documents(engine, platform, notify);
     game = new GamePlay(engine, canvas, gameLayer, () => editor.showPanel('scene'), (e) => {

@@ -110,13 +110,15 @@ function loadScript(src: string): Promise<void> {
 
 /** WASM 엔진을 읽어 canvas(id="canvas")에 3D 뷰를 띄운다. onCommand는 명령의 시작(ms < 0)과 끝을 듣는다(프레임 안에서 부른 것까지). */
 export async function loadWasmEngine(base: string, canvas: HTMLCanvasElement, log: (line: string) => void, args = ['--host'],
-    onCommand?: (name: string, ms: number) => void): Promise<Engine> {
+    onCommand?: (name: string, ms: number) => void, onAbort?: (message: string) => void): Promise<Engine> {
   if (canvas.id !== 'canvas') throw new Error('엔진은 id="canvas"인 캔버스에 그린다');
   await loadScript(`${base}prism_viewer.js`);
   const factory = (globalThis as unknown as {createPrismViewer?: Factory}).createPrismViewer;
   if (!factory) throw new Error('prism_viewer.js에 createPrismViewer가 없음');
   const m = await factory({canvas, arguments: args, print: log, printErr: log,
-    locateFile: (f: string) => `${base}${f}`, ...(onCommand ? {prismCommand: onCommand} : {})});
+    locateFile: (f: string) => `${base}${f}`, ...(onCommand ? {prismCommand: onCommand} : {}),
+    // 엔진이 중단되면 3D 뷰가 그대로 멈춘다. 부른 쪽이 오류를 잡아 버려도 알 수 있게 엔진에서 바로 듣는다
+    ...(onAbort ? {onAbort: (what: unknown) => onAbort(`RuntimeError: Aborted ${String(what)}`)} : {})});
   const fs: EngineFs = {
     mkdirTree: (p) => m.FS.mkdirTree(p),
     writeFile: (p, d) => m.FS.writeFile(p, d),
