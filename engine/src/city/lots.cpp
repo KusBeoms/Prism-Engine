@@ -26,6 +26,7 @@ std::optional<Frame> lot_frame(const PlaceCtx& ctx, int ri, const std::string& s
   if (w < 1) return std::nullopt;
   ux /= w; uz /= w;
   const double vx = right ? -uz : uz, vz = right ? ux : -ux;
+  for (const auto* p : {&A, &B, &M}) ctx.read_roads(p->x, p->z, 0);
   const auto e = [&](const PointAt& p) { return side_edges(p.sec.data(), right).e5; };
   const double cmx = (A.x + B.x) / 2, cmz = (A.z + B.z) / 2, sag = (M.x - cmx) * vx + (M.z - cmz) * vz;
   const double lat0 = js::max({e(A), e(B), sag + e(M)}) + kLotFrontGap;
@@ -86,7 +87,7 @@ LotOrRej lot_from_parcel(const PlaceCtx& ctx, const ParcelSource& p, const std::
 }
 SiteCheck site_check(const PlaceCtx& ctx, const Obb& o) {
   const double maxS = ctx.opts.maxSlope ? *ctx.opts.maxSlope : 0.12, maxA = ctx.opts.maxAlt ? *ctx.opts.maxAlt : 40;
-  const auto rep = site_report(ctx.terrain, o.cx, o.cz, o.hw * 2, o.hd * 2, o.rot, maxS, maxA);
+  const auto rep = ctx.site(o.cx, o.cz, o.hw * 2, o.hd * 2, o.rot, maxS, maxA);
   if (!rep.okAlt) return {"altitude", "발자국 최고 고도 " + js::to_fixed(rep.maxH, 1) + "m 가 건축 상한 " + js::num(maxA) + "m 를 넘는다", rep.centerH};
   if (!rep.okSlope)
     return {"slope", "대지 경사 " + js::to_fixed(rep.planeSlope * 100, 1) + "% (국지 최대 " + js::to_fixed(rep.maxSlope * 100, 1) + "%) 가 한도 " + js::to_fixed(maxS * 100, 0) + "% 를 넘는다", rep.centerH};
@@ -106,8 +107,8 @@ int apply_pads(Terrain& t, const std::vector<PadRec>& pads) {
     const double R = js::min(30, 6 / kPadSlope);
     const auto bb = aabb_of(ob);
     const double x0 = bb[0] - R, z0 = bb[1] - R, x1 = bb[2] + R, z1 = bb[3] + R;
-    const int i0 = static_cast<int>(js::max(0, std::floor((x0 - t.x0) / t.cell))), i1 = static_cast<int>(js::min(t.cols - 1, std::ceil((x1 - t.x0) / t.cell)));
-    const int j0 = static_cast<int>(js::max(0, std::floor((z0 - t.z0) / t.cell))), j1 = static_cast<int>(js::min(t.rows - 1, std::ceil((z1 - t.z0) / t.cell)));
+    const int i0 = static_cast<int>(js::max(t.window.i0, std::floor((x0 - t.x0) / t.cell))), i1 = static_cast<int>(js::min(std::min(t.cols - 1, t.window.i1), std::ceil((x1 - t.x0) / t.cell)));
+    const int j0 = static_cast<int>(js::max(t.window.j0, std::floor((z0 - t.z0) / t.cell))), j1 = static_cast<int>(js::min(std::min(t.rows - 1, t.window.j1), std::ceil((z1 - t.z0) / t.cell)));
     for (int j = j0; j <= j1; ++j)
       for (int i = i0; i <= i1; ++i) {
         const auto idx = static_cast<std::size_t>(j * t.cols + i);
@@ -269,7 +270,9 @@ LotsOut gen_lots(PlaceCtx& ctx, const ZoneSource& zone, const std::string& style
   int zi = -1;
   for (std::size_t k = 0; k < ctx.src.zones.size(); ++k) if (ctx.src.zones[k].id == zone.id) { zi = static_cast<int>(k); break; }
   const double reach = cfg.depth * 1.2 + ctx.maxHW + cfg.pitch;
-  if (phase == "all" || phase == "front")
+  if (phase == "all" || phase == "front") {
+    // 둘레의 도로를 그대로 따라가며 본다
+    ctx.read_roads((zb[0] + zb[2]) / 2, (zb[1] + zb[3]) / 2, js::max(zb[2] - zb[0], zb[3] - zb[1]) / 2 + reach);
     for (std::size_t ri = 0; ri < ctx.roads.size(); ++ri) {
       if (ctx.roads[ri].cls == "expressway") continue;
       const auto& bb = ctx.roadBox[ri];
@@ -277,6 +280,7 @@ LotsOut gen_lots(PlaceCtx& ctx, const ZoneSource& zone, const std::string& style
       for (const char* side : {"left", "right"})
         for (const auto& run : free_runs(ctx, static_cast<int>(ri), side, zi, style)) fill_range(ctx, static_cast<int>(ri), side, zone.id, style, run[0], run[1], true, out);
     }
+  }
   // 앞줄 목록: 바뀌어야 하는 원래 필지(back 단계는 prev, 아니면 out.lots)를 가리킨다
   std::vector<Lot>& src = phase == "back" ? *prev : out.lots;
   std::vector<std::size_t> fronts;

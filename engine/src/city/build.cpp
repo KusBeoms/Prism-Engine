@@ -55,13 +55,51 @@ Json rej_json(const std::vector<Rej>& r) {
   return a;
 }
 
+Json junction_json(const JunctionGeom& j) {
+  Json o = Json::object();
+  o.set("id", j.id); o.set("kind", j.kind); o.set("layer", j.layer); o.set("x", rnd(j.x)); o.set("y", rnd(j.y)); o.set("z", rnd(j.z));
+  Json poly = Json::array();
+  for (const auto& p : j.polygon) poly.push(Json(Json::Array{rnd(p[0]), rnd(p[1])}));
+  o.set("polygon", std::move(poly));
+  Json arms = Json::array();
+  for (const auto& a : j.arms) {
+    Json ao = Json::object();
+    ao.set("road", a.roadId); ao.set("dir", a.dir); ao.set("s", rnd(a.sNode)); ao.set("trim", rnd(a.trim));
+    arms.push(std::move(ao));
+  }
+  o.set("arms", std::move(arms));
+  if (j.island) {
+    Json io = Json::object();
+    io.set("x", rnd(j.island->cx)); io.set("z", rnd(j.island->cz)); io.set("r", rnd(j.island->r));
+    o.set("island", std::move(io));
+  }
+  o.set("crosswalks", static_cast<double>(j.crosswalks.size()));
+  o.set("stopLines", static_cast<double>(j.stops.size()));
+  return o;
+}
+Json compiled_header(const CitySource& source, double chunk) {
+  Json header = Json::object();
+  header.set("compiledVersion", kCityCompiledVersion);
+  header.set("schemaVersion", source.json["schemaVersion"].is_num() ? source.schemaVersion : kCitySchemaVersion);
+  header.set("cityRevision", source.json["cityRevision"]);
+  header.set("generatorVersion", source.json["generatorVersion"]);
+  header.set("seed", source.json["seed"]);
+  header.set("sourceHash", source_hash(source.json));
+  header.set("chunkSize", chunk);
+  return header;
+}
+Json compiled_bounds(const CitySource& source) {
+  Json bounds = Json::array();
+  for (const auto& p : source.bounds) bounds.push(Json(Json::Array{p[0], p[1]}));
+  return bounds;
+}
+
 BuildResult build_roads_and_terrain(const CitySource& source, const BuildOptions& opts) {
   if (opts.validate) {
     auto v = validate_city_source(source.json);
     if (!v.ok) throw BuildError(std::move(v.errors));
   }
   BuildResult res;
-  const std::string hash = source_hash(source.json);
   const double chunk = opts.chunkSize;
   auto& rejected = res.rejected;
   auto& warnings = res.warnings;
@@ -116,43 +154,12 @@ BuildResult build_roads_and_terrain(const CitySource& source, const BuildOptions
   if (mesh.overflow) rejected.push_back({"*", "ribbon-overflow", "리본 정점 수가 상한을 넘어 일부가 잘렸다"});
   // 출력
   Json junctions = Json::array();
-  for (const auto& j : juncs) {
-    Json o = Json::object();
-    o.set("id", j.id); o.set("kind", j.kind); o.set("layer", j.layer); o.set("x", rnd(j.x)); o.set("y", rnd(j.y)); o.set("z", rnd(j.z));
-    Json poly = Json::array();
-    for (const auto& p : j.polygon) poly.push(Json(Json::Array{rnd(p[0]), rnd(p[1])}));
-    o.set("polygon", std::move(poly));
-    Json arms = Json::array();
-    for (const auto& a : j.arms) {
-      Json ao = Json::object();
-      ao.set("road", a.roadId); ao.set("dir", a.dir); ao.set("s", rnd(a.sNode)); ao.set("trim", rnd(a.trim));
-      arms.push(std::move(ao));
-    }
-    o.set("arms", std::move(arms));
-    if (j.island) {
-      Json io = Json::object();
-      io.set("x", rnd(j.island->cx)); io.set("z", rnd(j.island->cz)); io.set("r", rnd(j.island->r));
-      o.set("island", std::move(io));
-    }
-    o.set("crosswalks", static_cast<double>(j.crosswalks.size()));
-    o.set("stopLines", static_cast<double>(j.stops.size()));
-    junctions.push(std::move(o));
-  }
-  Json header = Json::object();
-  header.set("compiledVersion", kCityCompiledVersion);
-  header.set("schemaVersion", source.json["schemaVersion"].is_num() ? source.schemaVersion : kCitySchemaVersion);
-  header.set("cityRevision", source.json["cityRevision"]);
-  header.set("generatorVersion", source.json["generatorVersion"]);
-  header.set("seed", source.json["seed"]);
-  header.set("sourceHash", hash);
-  header.set("chunkSize", chunk);
-  Json bounds = Json::array();
-  for (const auto& p : source.bounds) bounds.push(Json(Json::Array{p[0], p[1]}));
+  for (const auto& j : juncs) junctions.push(junction_json(j));
   Json roads = Json::array();
   for (const auto& g : geos) roads.push(to_compiled_road(g, kDefaultThin));
   Json c = Json::object();
-  c.set("header", std::move(header));
-  c.set("bounds", std::move(bounds));
+  c.set("header", compiled_header(source, chunk));
+  c.set("bounds", compiled_bounds(source));
   c.set("terrain", encode_terrain_compiled(terrain, opts.surfaceMask));
   c.set("roads", std::move(roads));
   c.set("ribbons", mesh.chunks());

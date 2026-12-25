@@ -208,7 +208,7 @@ std::optional<std::string> slot_blocked(const PlaceCtx& ctx, const Obb& o, bool 
   }
   for (const auto* ob : ctx.obstacles(o.cx, o.cz, js::max(o.hw, o.hd) + 0.5, -1e9, 1e9, {"building", "parking"}))
     if (ob->obb && obb_overlap(o, *ob->obb)) return "overlap";
-  const auto rep = site_report(ctx.terrain, o.cx, o.cz, o.hw * 2, o.hd * 2, o.rot, kSlotSlope, 1e9);
+  const auto rep = ctx.site(o.cx, o.cz, o.hw * 2, o.hd * 2, o.rot, kSlotSlope, 1e9);
   if (rep.okSlope) return std::nullopt;
   return "slope";
 }

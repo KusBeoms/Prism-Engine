@@ -32,6 +32,9 @@ class MeshSet {
     tri(layer, surface, p0, p1, q0, o);
     tri(layer, surface, p1, q1, q0, o);
   }
+  /** 층·표면·칸 차례로 줄 세운 묶음 (빈 것은 뺀다). 다음 tri 까지만 쓴다 */
+  struct View { int layer; const std::string& surface; double cx, cz; const std::vector<double>& pos; const std::vector<double>& idx; };
+  std::vector<View> views() const;
   /** RibbonChunk 배열 */
   Json chunks() const;
   MeshStats stats() const;
@@ -61,6 +64,7 @@ class MeshSet {
     std::unordered_map<Key, double, KeyHash> map;
   };
   Bucket& bucket(int layer, const char* surface, double cx, double cz);
+  std::vector<const Bucket*> sorted() const;
   double push(Bucket& b, const V5& v, char tag);
   void emit(Bucket& b, const V5& a, const V5& c, const V5& d, char tag);
   double chunk_;

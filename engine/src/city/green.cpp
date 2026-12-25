@@ -45,7 +45,7 @@ std::array<double, 4> bbox_of(const std::vector<P2>& p) {
 bool tree_ok(const PlaceCtx& ctx, const std::vector<SightAxis>& axes, double x, double z, double trunk, double h, double clr) {
   if (!ctx.in_bounds(x, z) || ctx.in_junction(x, z) >= 0) return false;
   for (const auto& t : ctx.hits(x, z, trunk)) if (t.dist - trunk < t.e5 + 0.8) return false;
-  if (slope_at(ctx.terrain, x, z) > kTreeMaxSlope) return false;
+  if (ctx.slope(x, z) > kTreeMaxSlope) return false;
   if (!ctx.obstacles(x, z, trunk + clr, -1e9, 1e9, {"building", "parking", "prop"}).empty()) return false;
   return !tree_blocks(ctx, axes, x, z, ctx.ground_y(x, z) + h);
 }
@@ -72,83 +72,87 @@ std::string coverage_key(const ZoneSource& z) {
   return coverage_tab(z.use) ? z.use : "residential";
 }
 
-GreenOut green_zones(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<const PropRec*>& streetTrees, const std::vector<SightAxis>& axes) {
+StreetTree street_tree(const PropRec& t) { return {t.x, t.z, crown_of_asset(t.asset) * t.scale}; }
+
+GreenOut green_zones(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<StreetTree>& streetTrees, const std::vector<SightAxis>& axes) {
   GreenOut out;
-  const double cap = ctx.opts.maxTrees ? *ctx.opts.maxTrees : 80000;
+  for (const auto& zone : zones) green_zone(ctx, zone, zones, streetTrees, axes, 0, out);
+  return out;
+}
+void green_zone(PlaceCtx& ctx, const ZoneSource& zone, const std::vector<ZoneSource>& zones, const std::vector<StreetTree>& streetTrees, const std::vector<SightAxis>& axes,
+                std::size_t before, GreenOut& out) {
+  const double cap = (ctx.opts.maxTrees ? *ctx.opts.maxTrees : 80000) - static_cast<double>(before);
   std::vector<const ZoneSource*> water;
   for (const auto& z : zones) if (z.use == "water") water.push_back(&z);
-  for (const auto& zone : zones) {
-    if (zone.use == "water") continue;
-    const std::string key = coverage_key(zone);
-    const auto& tab = *coverage_tab(key);
-    const GreenRule* rule = rule_for(ctx.src.greenery, zone);
-    double target = tab[1];
-    if (auto it = ctx.opts.coverage.find(zone.id); it != ctx.opts.coverage.end()) target = it->second;
-    else if (auto it2 = ctx.opts.coverage.find(key); it2 != ctx.opts.coverage.end()) target = it2->second;
-    else if (rule && rule->coverage) target = *rule->coverage;
-    const auto& poly = zone.poly;
-    const auto bb = bbox_of(poly);
-    Grid g(bb);
-    Rng rng = rng_for(ctx.src.seed, {"green", zone.id});
-    int availN = 0;
-    for (int j = 0; j < g.rows; ++j)
-      for (int i = 0; i < g.cols; ++i) {
-        const double x = g.x0 + (i + 0.5) * kGreenCell, z = g.z0 + (j + 0.5) * kGreenCell;
-        if (!point_in_polygon(x, z, poly)) continue;
-        bool inWater = false;
-        for (const auto* w : water) if (point_in_polygon(x, z, w->poly)) { inWater = true; break; }
-        if (inWater || ctx.in_junction(x, z) >= 0) continue;
-        bool onRoad = false;
-        for (const auto& h : ctx.hits(x, z, 0)) if (h.dist < h.e4) { onRoad = true; break; }
-        if (onRoad) continue;
-        if (!ctx.obstacles(x, z, 0.4, -1e9, 1e9, {"building", "parking"}).empty()) continue;
-        g.avail[static_cast<std::size_t>(j * g.cols + i)] = 1;
-        availN++;
-      }
-    double covered = 0;
-    for (const auto* t : streetTrees)
-      if (t->x > bb[0] - 6 && t->x < bb[2] + 6 && t->z > bb[1] - 6 && t->z < bb[3] + 6) covered += g.stamp(t->x, t->z, crown_of_asset(t->asset) * t->scale);
-    int n = 0;
-    const double nTotal = static_cast<double>(out.trees.size());
-    if (availN > 0 && covered / availN < target && nTotal < cap) {
-      const bool dense = zone.use == "park" || zone.use == "nature";
-      const double rmin = dense ? 3.0 : zone.use == "residential" || zone.use == "farm" ? 4.5 : 5.5;
-      const double mix0 = zone.use == "nature" ? 0.4 : zone.use == "park" ? 0.7 : 0.85;
-      std::vector<std::string> sps;
-      if (rule) for (const auto& s : rule->species) if (species(s)) sps.push_back(s);
-      const double cell = rmin / std::sqrt(2.0);
-      std::map<long long, std::vector<P2>> grid;
-      const double darts = js::min(60000, std::ceil(3 * ((bb[2] - bb[0]) * (bb[3] - bb[1])) / (rmin * rmin)));
-      const double clr = rule ? rule->clearance : 1.2;
-      for (int d = 0; d < darts && covered / availN < target && static_cast<double>(out.trees.size()) < cap && n < 4000; ++d) {
-        const double x = rng.range(bb[0], bb[2]), z = rng.range(bb[1], bb[3]);
-        const long long ci = static_cast<long long>(std::floor((x - bb[0]) / cell)), cj = static_cast<long long>(std::floor((z - bb[1]) / cell));
-        bool near = false;
-        for (long long a = ci - 2; a <= ci + 2 && !near; ++a)
-          for (long long b = cj - 2; b <= cj + 2 && !near; ++b) {
-            const auto it = grid.find(a * 100003 + b);
-            if (it == grid.end()) continue;
-            for (const auto& q : it->second)
-              if ((q[0] - x) * (q[0] - x) + (q[1] - z) * (q[1] - z) < rmin * rmin) { near = true; break; }
-          }
-        if (near || !point_in_polygon(x, z, poly)) continue;
-        const long long ai = static_cast<long long>(std::floor((x - g.x0) / kGreenCell)), aj = static_cast<long long>(std::floor((z - g.z0) / kGreenCell));
-        const long long ak = aj * g.cols + ai;
-        if (ai < 0 || aj < 0 || ak < 0 || ak >= static_cast<long long>(g.avail.size()) || !g.avail[static_cast<std::size_t>(ak)]) continue;
-        const std::string name = !sps.empty() ? rng.pick(std::span<const std::string>(sps)) : rng.chance(mix0) ? "round" : "pine";
-        const Tree t = mk_tree(ctx, "tr-" + zone.id + "-" + js::num(n), "zone:" + zone.id, rng, name, x, z);
-        if (!tree_ok(ctx, axes, x, z, t.trunk, species(name)->h * (t.crown / mean_crown(name)), clr)) continue;
-        grid[ci * 100003 + cj].push_back({x, z});
-        covered += g.stamp(x, z, t.crown);
-        n++;
-        out.trees.push_back(t.pl);
-        add_tree_obstacle(ctx, t, x, z);
-      }
+  if (zone.use == "water") return;
+  const std::string key = coverage_key(zone);
+  const auto& tab = *coverage_tab(key);
+  const GreenRule* rule = rule_for(ctx.src.greenery, zone);
+  double target = tab[1];
+  if (auto it = ctx.opts.coverage.find(zone.id); it != ctx.opts.coverage.end()) target = it->second;
+  else if (auto it2 = ctx.opts.coverage.find(key); it2 != ctx.opts.coverage.end()) target = it2->second;
+  else if (rule && rule->coverage) target = *rule->coverage;
+  const auto& poly = zone.poly;
+  const auto bb = bbox_of(poly);
+  Grid g(bb);
+  Rng rng = rng_for(ctx.src.seed, {"green", zone.id});
+  int availN = 0;
+  for (int j = 0; j < g.rows; ++j)
+    for (int i = 0; i < g.cols; ++i) {
+      const double x = g.x0 + (i + 0.5) * kGreenCell, z = g.z0 + (j + 0.5) * kGreenCell;
+      if (!point_in_polygon(x, z, poly)) continue;
+      bool inWater = false;
+      for (const auto* w : water) if (point_in_polygon(x, z, w->poly)) { inWater = true; break; }
+      if (inWater || ctx.in_junction(x, z) >= 0) continue;
+      bool onRoad = false;
+      for (const auto& h : ctx.hits(x, z, 0)) if (h.dist < h.e4) { onRoad = true; break; }
+      if (onRoad) continue;
+      if (!ctx.obstacles(x, z, 0.4, -1e9, 1e9, {"building", "parking"}).empty()) continue;
+      g.avail[static_cast<std::size_t>(j * g.cols + i)] = 1;
+      availN++;
     }
-    const double cov = availN ? covered / availN : 0;
-    out.report.push_back({zone.id, key, target, tab[0], tab[2], cov, availN * kGreenCell * kGreenCell, n, availN > 0 && cov < js::min(target, tab[0]) - 1e-9});
+  double covered = 0;
+  for (const auto& t : streetTrees)
+    if (t.x > bb[0] - kStreetTreeReach && t.x < bb[2] + kStreetTreeReach && t.z > bb[1] - kStreetTreeReach && t.z < bb[3] + kStreetTreeReach) covered += g.stamp(t.x, t.z, t.r);
+  int n = 0;
+  const double nTotal = static_cast<double>(out.trees.size());
+  if (availN > 0 && covered / availN < target && nTotal < cap) {
+    const bool dense = zone.use == "park" || zone.use == "nature";
+    const double rmin = dense ? 3.0 : zone.use == "residential" || zone.use == "farm" ? 4.5 : 5.5;
+    const double mix0 = zone.use == "nature" ? 0.4 : zone.use == "park" ? 0.7 : 0.85;
+    std::vector<std::string> sps;
+    if (rule) for (const auto& s : rule->species) if (species(s)) sps.push_back(s);
+    const double cell = rmin / std::sqrt(2.0);
+    std::map<long long, std::vector<P2>> grid;
+    const double darts = js::min(60000, std::ceil(3 * ((bb[2] - bb[0]) * (bb[3] - bb[1])) / (rmin * rmin)));
+    const double clr = rule ? rule->clearance : 1.2;
+    for (int d = 0; d < darts && covered / availN < target && static_cast<double>(out.trees.size()) < cap && n < 4000; ++d) {
+      const double x = rng.range(bb[0], bb[2]), z = rng.range(bb[1], bb[3]);
+      const long long ci = static_cast<long long>(std::floor((x - bb[0]) / cell)), cj = static_cast<long long>(std::floor((z - bb[1]) / cell));
+      bool near = false;
+      for (long long a = ci - 2; a <= ci + 2 && !near; ++a)
+        for (long long b = cj - 2; b <= cj + 2 && !near; ++b) {
+          const auto it = grid.find(a * 100003 + b);
+          if (it == grid.end()) continue;
+          for (const auto& q : it->second)
+            if ((q[0] - x) * (q[0] - x) + (q[1] - z) * (q[1] - z) < rmin * rmin) { near = true; break; }
+        }
+      if (near || !point_in_polygon(x, z, poly)) continue;
+      const long long ai = static_cast<long long>(std::floor((x - g.x0) / kGreenCell)), aj = static_cast<long long>(std::floor((z - g.z0) / kGreenCell));
+      const long long ak = aj * g.cols + ai;
+      if (ai < 0 || aj < 0 || ak < 0 || ak >= static_cast<long long>(g.avail.size()) || !g.avail[static_cast<std::size_t>(ak)]) continue;
+      const std::string name = !sps.empty() ? rng.pick(std::span<const std::string>(sps)) : rng.chance(mix0) ? "round" : "pine";
+      const Tree t = mk_tree(ctx, "tr-" + zone.id + "-" + js::num(n), "zone:" + zone.id, rng, name, x, z);
+      if (!tree_ok(ctx, axes, x, z, t.trunk, species(name)->h * (t.crown / mean_crown(name)), clr)) continue;
+      grid[ci * 100003 + cj].push_back({x, z});
+      covered += g.stamp(x, z, t.crown);
+      n++;
+      out.trees.push_back(t.pl);
+      add_tree_obstacle(ctx, t, x, z);
+    }
   }
-  return out;
+  const double cov = availN ? covered / availN : 0;
+  out.report.push_back({zone.id, key, target, tab[0], tab[2], cov, availN * kGreenCell * kGreenCell, n, availN > 0 && cov < js::min(target, tab[0]) - 1e-9});
 }
 
 std::vector<Placement> edge_forest(PlaceCtx& ctx, const std::vector<ZoneSource>& zones, const std::vector<SightAxis>& axes, double budget) {

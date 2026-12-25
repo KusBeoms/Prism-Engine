@@ -73,8 +73,10 @@ Json placement_json(const Placement& p) {
 }
 
 // ───────── PlaceCtx ─────────
-PlaceCtx::PlaceCtx(const CitySource& s, const std::vector<RoadGeo>& rs, const std::vector<JunctionGeom>& js_, const Terrain& t, const PlaceOpts& o)
-    : src(s), roads(rs), juncs(js_), terrain(t), opts(o) {
+PlaceCtx::PlaceCtx(const CitySource& s, const std::vector<RoadGeo>& rs, const std::vector<JunctionGeom>& js_, const Terrain& t, const PlaceOpts& o, const PlaceCtx* prev)
+    : src(s), roads(rs), juncs(js_), terrain(t), opts(o), store(prev ? prev->store : std::make_shared<ObstacleStore>()),
+      own_(std::make_shared<ObUnit>()), zr_(prev ? prev->zr_ : std::make_shared<ZoneRaster>()) {
+  unit = own_.get();
   bounds = s.bounds;
   box = {js::kInf, js::kInf, -js::kInf, -js::kInf};
   for (const auto& p : bounds) { box[0] = js::min(box[0], p[0]); box[1] = js::min(box[1], p[1]); box[2] = js::max(box[2], p[0]); box[3] = js::max(box[3], p[1]); }
@@ -126,10 +128,11 @@ PlaceCtx::PlaceCtx(const CitySource& s, const std::vector<RoadGeo>& rs, const st
 
 int PlaceCtx::zone_at(double x, double z) const {
   constexpr double C = 2;
-  if (!zrBuilt_) {
+  auto& zr = *zr_;
+  if (!zr.built) {
     const double x0 = box[0], z0 = box[1];
     const int cols = static_cast<int>(std::ceil((box[2] - x0) / C)) + 1, rows = static_cast<int>(std::ceil((box[3] - z0) / C)) + 1;
-    zr_.assign(static_cast<std::size_t>(cols) * static_cast<std::size_t>(rows), -1);
+    zr.v.assign(static_cast<std::size_t>(cols) * static_cast<std::size_t>(rows), -1);
     for (std::size_t k = 0; k < src.zones.size(); ++k) {
       const auto& poly = src.zones[k].poly;
       if (poly.size() < 3) continue;
@@ -139,16 +142,16 @@ int PlaceCtx::zone_at(double x, double z) const {
       const int j0 = static_cast<int>(js::max(0, std::floor((b - z0) / C))), j1 = static_cast<int>(js::min(rows - 1, std::ceil((d - z0) / C)));
       for (int jj = j0; jj <= j1; ++jj)
         for (int ii = i0; ii <= i1; ++ii)
-          if (point_in_polygon(x0 + ii * C, z0 + jj * C, poly)) zr_[static_cast<std::size_t>(jj * cols + ii)] = static_cast<std::int16_t>(k);
+          if (point_in_polygon(x0 + ii * C, z0 + jj * C, poly)) zr.v[static_cast<std::size_t>(jj * cols + ii)] = static_cast<std::int16_t>(k);
     }
-    zrCols_ = cols;
-    zrBuilt_ = true;
+    zr.cols = cols;
+    zr.built = true;
   }
   const double i = js::round((x - box[0]) / 2), j = js::round((z - box[1]) / 2);
-  if (i < 0 || j < 0 || i >= zrCols_) return -1;
-  const double k = j * zrCols_ + i;
-  if (k >= static_cast<double>(zr_.size())) return -1;
-  return zr_[static_cast<std::size_t>(k)];
+  if (i < 0 || j < 0 || i >= zr.cols) return -1;
+  const double k = j * zr.cols + i;
+  if (k >= static_cast<double>(zr.v.size())) return -1;
+  return zr.v[static_cast<std::size_t>(k)];
 }
 bool PlaceCtx::buildable_at(double x, double z) const {
   const int k = zone_at(x, z);
@@ -162,6 +165,7 @@ Edges PlaceCtx::edges_at(int ri, int i, bool right) const {
 }
 std::vector<Hit> PlaceCtx::hits(double x, double z, double rad) const {
   const double R = rad + maxHW + 2;
+  read_roads(x, z, rad);
   std::vector<Hit> out;  // 도로마다 하나, 도로 번호 차례
   seenP_.begin(pieces_.size());
   idx_.visit(x - R, z - R, x + R, z + R, [&](int n) {
@@ -196,6 +200,7 @@ bool PlaceCtx::under_deck(double x, double z, double y, double h, int layer) con
 }
 int PlaceCtx::in_junction(double x, double z, double extra) const {
   int found = -1;
+  read_roads(x, z, extra);
   near_junctions(x - extra, z - extra, x + extra, z + extra, [&](int k) {
     const auto& p = keep[static_cast<std::size_t>(k)];
     if (p && point_in_polygon(x, z, *p)) found = k;
@@ -205,6 +210,7 @@ int PlaceCtx::in_junction(double x, double z, double extra) const {
 }
 int PlaceCtx::in_junction_lot(double x, double z) const {
   int found = -1;
+  read_roads(x, z, 0);
   near_junctions(x, z, x, z, [&](int k) {
     const auto& p = lotKeep[static_cast<std::size_t>(k)];
     if (p && point_in_polygon(x, z, *p)) found = k;
@@ -214,11 +220,13 @@ int PlaceCtx::in_junction_lot(double x, double z) const {
 }
 std::vector<int> PlaceCtx::junctions_near(double x, double z, double r) const {
   std::vector<int> out;
+  read_roads(x, z, r);
   near_junctions(x - r, z - r, x + r, z + r, [&](int k) { out.push_back(k); return true; });
   return out;
 }
 int PlaceCtx::junction_near(double x, double z, double r) const {
   int found = -1;
+  read_roads(x, z, r);
   near_junctions(x - r, z - r, x + r, z + r, [&](int k) {
     const auto& p = keep[static_cast<std::size_t>(k)];
     if (!p) return true;
@@ -228,21 +236,56 @@ int PlaceCtx::junction_near(double x, double z, double r) const {
   });
   return found;
 }
-void PlaceCtx::add_obstacle(Obstacle o) {
-  const int n = static_cast<int>(obsList_.size());
-  if (o.obb) { const auto b = aabb_of(*o.obb); obs_.insert(b[0], b[1], b[2], b[3], n); }
-  else obs_.insert(o.cx - o.r, o.cz - o.r, o.cx + o.r, o.cz + o.r, n);
-  obsList_.push_back(std::move(o));
+SiteReport PlaceCtx::site(double cx, double cz, double w, double d, double rot, double maxSlope, double maxAlt) const {
+  if (track) {
+    const auto b = aabb_of({cx, cz, w / 2 + terrain.cell / 2, d / 2 + terrain.cell / 2, rot});
+    read_ground((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, js::max(b[2] - b[0], b[3] - b[1]) / 2 + terrain.cell / 2);
+  }
+  return site_report(terrain, cx, cz, w, d, rot, maxSlope, maxAlt);
+}
+std::array<double, 4> ObstacleStore::box(const Obstacle& o) {
+  if (o.obb) return aabb_of(*o.obb);
+  return {o.cx - o.r, o.cz - o.r, o.cx + o.r, o.cz + o.r};
+}
+void ObstacleStore::add(ObUnit& u, Obstacle o) {
+  const auto b = box(o);
+  Slot s{std::move(o), &u, u.obs.empty() ? 0 : list_[static_cast<std::size_t>(u.obs.back())].k + 1};
+  int n;
+  if (free_.empty()) { n = static_cast<int>(list_.size()); list_.push_back(std::move(s)); }
+  else { n = free_.back(); free_.pop_back(); list_[static_cast<std::size_t>(n)] = std::move(s); }
+  u.obs.push_back(n);
+  idx_.insert_sorted(b[0], b[1], b[2], b[3], n, [&](int p, int q) {
+    const auto &P = list_[static_cast<std::size_t>(p)], &Q = list_[static_cast<std::size_t>(q)];
+    return P.unit->ord != Q.unit->ord ? P.unit->ord < Q.unit->ord : P.k < Q.k;
+  });
+}
+std::vector<Obstacle> ObstacleStore::take(ObUnit& u) {
+  std::vector<Obstacle> out;
+  out.reserve(u.obs.size());
+  for (const int n : u.obs) {
+    auto& s = list_[static_cast<std::size_t>(n)];
+    const auto b = box(s.o);
+    idx_.remove(b[0], b[1], b[2], b[3], n);
+    out.push_back(std::move(s.o));
+    free_.push_back(n);
+  }
+  u.obs.clear();
+  return out;
 }
 void PlaceCtx::remove_owner(const std::string& owner) {
-  for (auto& o : obsList_) if (o.owner == owner) o.owner.clear();
+  for (const int n : unit->obs) if (auto& o = store->at(n); o.owner == owner) o.owner.clear();
+  if (std::any_of(src.buildings.begin(), src.buildings.end(), [&](const Json& b) { return b.str("id") == owner; })) foreign_owner = true;
 }
 std::vector<const Obstacle*> PlaceCtx::obstacles(double x, double z, double r, double y0, double y1, std::initializer_list<std::string_view> kinds) const {
+  if (track) {
+    track->things.mark(x - r, z - r, x + r, z + r);
+    if (y0 > -1e9 || y1 < 1e9) track->heights.mark(x - r, z - r, x + r, z + r);
+  }
   std::vector<const Obstacle*> out;
-  seenO_.begin(obsList_.size());
-  obs_.visit(x - r, z - r, x + r, z + r, [&](int n) {
-    if (!seenO_.first(n)) return true;
-    const auto& o = obsList_[static_cast<std::size_t>(n)];
+  seenO_.begin(store->size());
+  store->visit(x - r, z - r, x + r, z + r, [&](int n) {
+    if (store->ord(n) > unit->ord || !seenO_.first(n)) return true;
+    const auto& o = store->at(n);
     if (o.owner.empty() || o.y1 < y0 || o.y0 > y1) return true;
     if (kinds.size() && std::find(kinds.begin(), kinds.end(), std::string_view(o.kind)) == kinds.end()) return true;
     if (o.obb ? circle_hits_obb(*o.obb, x, z, r) : js::hypot(x - o.cx, z - o.cz) < r + o.r) out.push_back(&o);

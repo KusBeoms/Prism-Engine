@@ -132,23 +132,26 @@ void add_terrain(PreviewMesh& m, const Terrain& t, const std::vector<std::array<
 
 // 리본 조각은 감김이 정해져 있지 않으니 양면으로 넣는다(뒤쪽 면은 법선을 뒤집는다).
 // 지형과 같은 높이에 깔리는 면이 깜빡이지 않게 살짝 띄운다.
-void add_ribbons(PreviewMesh& m, const Json& ribbons) {
+static double num_of(const Json& j) { return j.as_num(); }
+static double num_of(double v) { return v; }
+template <class List>
+static void add_ribbon_list(PreviewMesh& m, const std::string& surface, const List& p, const List& idx) {
   constexpr double kLift = 0.06;
-  for (const auto& chunk : ribbons.arr()) {
-    const Color col = surface_color(chunk["surface"].as_str());
-    const auto& p = chunk["positions"].arr();
-    const auto& idx = chunk["indices"].arr();
-    auto at = [&](const Json& i) {
-      const auto k = std::size_t(i.as_num()) * 3;
-      return P3{p[k].as_num(), p[k + 1].as_num() + kLift, p[k + 2].as_num()};
-    };
-    for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
-      const P3 a = at(idx[i]), b = at(idx[i + 1]), c = at(idx[i + 2]);
-      tri(m.triangles, a, b, c, col);
-      tri(m.triangles, a, c, b, col);
-      ++m.ribbon_triangles;
-    }
+  const Color col = surface_color(surface);
+  auto at = [&](std::size_t i) {
+    const auto k = std::size_t(num_of(idx[i])) * 3;
+    return P3{num_of(p[k]), num_of(p[k + 1]) + kLift, num_of(p[k + 2])};
+  };
+  for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
+    const P3 a = at(i), b = at(i + 1), c = at(i + 2);
+    tri(m.triangles, a, b, c, col);
+    tri(m.triangles, a, c, b, col);
+    ++m.ribbon_triangles;
   }
+}
+void add_ribbon(PreviewMesh& m, const std::string& surface, const std::vector<double>& pos, const std::vector<double>& idx) { add_ribbon_list(m, surface, pos, idx); }
+void add_ribbons(PreviewMesh& m, const Json& ribbons) {
+  for (const auto& chunk : ribbons.arr()) add_ribbon_list(m, chunk["surface"].as_str(), chunk["positions"].arr(), chunk["indices"].arr());
 }
 
 static double num(const Json& o, const char* k) { return o[k].as_num(); }
