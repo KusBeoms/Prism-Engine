@@ -269,7 +269,7 @@ void Editor::Impl::register_city_commands() {
           r.set("buildings", double(res->place.buildings));
           r.set("props", double(res->place.props));
           r.set("junctions", res->base.stats.junctions);
-          r.set("rejected", double(res->rejected.size()));
+          r.set("rejected", double(m.rejects().size()));
           r.set("warnings", double(res->base.warnings.size()));
           r.set("ms", r2(m.build_ms()));
         }

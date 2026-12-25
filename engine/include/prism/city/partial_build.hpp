@@ -32,9 +32,10 @@ class PartialBuild {
   bool can_continue(const Json& city) const;
   /** 검증된 원본으로 결과와 칸을 고친다. 거짓이면 결과를 쓸 수 없다: 통째로 다시 만들어야 한다 */
   bool update(const Json& city, CellDiff& diff);
+  /** 생성이 거른 것 모두. 길 그래프를 만들어야 알 수 있어 물을 때 만든다 (result().rejected 에도 든다) */
+  const std::vector<Rej>& rejects();
   /** 무거운 끝 산출물을 채운다: compiled 의 header terrain roads junctions graph rejected, rejected, place.graph */
   void complete();
-  bool completed() const;
 
   /** 마지막 update 에서 다시 돌린 일감 수와 모든 일감 수 */
   struct Work { int ran = 0, units = 0, cells = 0; };

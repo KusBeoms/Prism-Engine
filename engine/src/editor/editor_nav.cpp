@@ -187,7 +187,7 @@ const nav::BuildStats& Editor::nav_refresh(bool force) {
   gk = mix(gk, text_hash(comp["lanes_off"].canonical() + comp["lanes_add"].canonical()));
   if (gk != rt.graph_key) {
     static const Json kNull;
-    const Json& g = city && city->ok() ? city->result()->base.compiled["graph"] : kNull;
+    const Json& g = city && city->ok() ? city->full_result()->base.compiled["graph"] : kNull;
     rt.lanes = nav::read_graph(g, "car", comp);
     rt.ped = nav::read_graph(g, "ped", kNone);
     nav::clip(rt.lanes, x0, z0, x1, z1);
