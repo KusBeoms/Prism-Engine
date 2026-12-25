@@ -2,7 +2,7 @@
 // 스크립트 창에서 고치기, 인스펙터의 공개 값, 오류 알림, .prism에 담아 다시 열면 막혀 있다가 사람이 켜기.
 import * as path from 'node:path';
 import {test, expect, type Page} from '@playwright/test';
-import {call, clickMenu, launch, newUserData, shot, stubDialogs, tempDir} from './helpers.js';
+import {call, clickMenu, isBrowser, launch, newUserData, shot, stubDialogs, tempDir} from './helpers.js';
 
 type V3 = [number, number, number];
 const state = async (page: Page) => (await call(page, 'ui.state.get') as {values: Record<string, any>}).values;
@@ -25,7 +25,7 @@ function pad(page: Page) {
 
 /** 카메라는 -z를 보고 있다: W 앞, S 뒤, A 왼쪽, D 오른쪽. 섬 사이 틈(-32 ~ -35)은 뛰어넘는다 */
 async function walkTo(page: Page, keys: (k: string[]) => Promise<void>, id: number, to: [number, number], done: () => Promise<boolean>) {
-  for (const end = Date.now() + 60_000; Date.now() < end;) {
+  for (const end = Date.now() + (isBrowser ? 240_000 : 60_000); Date.now() < end;) {
     if (await done()) return keys([]);
     const [x, , z] = await place(page, id);
     const dx = to[0] - x, dz = to[1] - z;
@@ -34,13 +34,16 @@ async function walkTo(page: Page, keys: (k: string[]) => Promise<void>, id: numb
     if (Math.abs(dz) > 0.3) want.push(dz < 0 ? 'KeyW' : 'KeyS');
     if (dz < 0 && z < -29 && z > -34) want.push('ShiftLeft', ...(z < -30.3 ? ['Space'] : []));
     await keys(want);
-    await page.waitForTimeout(30);
+    if (isBrowser) {  // 소프트웨어 렌더는 한 장에 몇 초가 걸려 실시간으로 못 몬다: 키가 들어간 뒤 게임 시간만 넘긴다
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await call(page, 'play.step', {frames: 4});
+    } else await page.waitForTimeout(30);
   }
   throw new Error(`닿지 못함: ${to}, 지금 ${await place(page, id)}, ${JSON.stringify(await state(page))}`);
 }
 
 test('예제 게임을 키로 끝까지 한다', async () => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_200_000);
   const {app, page} = await launch(newUserData());
   await noLock(page);
   await clickMenu(app, page, '만들기', '예제 게임');
@@ -68,6 +71,8 @@ test('예제 게임을 키로 끝까지 한다', async () => {
   await expect(hud.locator('#end')).toBeVisible();
   await shot(page, 'game-end.png');
   expect((await call(page, 'script.status') as {errors: unknown[]}).errors).toEqual([]);
+
+  if (isBrowser) await call(page, 'play.pause', {on: false});
 
   // 화면 단추로 다시 하기: 별이 다시 여섯
   await hud.locator('#again').click();
