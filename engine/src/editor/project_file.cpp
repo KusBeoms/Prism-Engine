@@ -286,11 +286,11 @@ uint64_t Editor::Impl::project_extra(const std::string& name) {
       text += j.stringify();
     }
   // 화면·스크립트의 글. .ts에서 바꾼 .js는 에디터가 뒤늦게 넣기도 하는 것이라 고친 것으로 세지 않는다
-  auto sources = [](const Json& files) {
+  auto sources = [](const Json& table) {
     std::string t;
-    if (files.is_obj())
-      for (const auto& [file, body] : files.obj())
-        if (!file.ends_with(".js") || !files.has(file.substr(0, file.size() - 2) + "ts")) t += file + '\n' + body.as_str();
+    if (table.is_obj())
+      for (const auto& [path, body] : table.obj())
+        if (!path.ends_with(".js") || !table.has(path.substr(0, path.size() - 2) + "ts")) t += path + '\n' + body.as_str();
     return t;
   };
   if (plugin_call("ui.root.get").str("path") == p->second.ui_dir()) {
