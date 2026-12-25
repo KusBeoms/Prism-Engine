@@ -835,10 +835,12 @@ int main(int argc, char** argv) {
             return hi - lo;
           };
           const char* metal = R"({"base_color":[0.8,0.8,0.8],"roughness":1,"metallic":1})";
+          // 거칠기가 1이면 금속과 비금속의 밝기가 비슷해 장치 차이에 묻힌다. 금속도는 둘레가 비치는 매끈한 금속으로 잰다
+          const char* shiny = R"({"base_color":[0.8,0.8,0.8],"roughness":0.4,"metallic":1})";
           const char* chalk = R"({"base_color":[0.8,0.8,0.8],"roughness":1,"metallic":0})";
           for (const std::string mode : {"raster", "raytracing", "path_tracing"}) {
             const double plain_metal = spread(metal, "", mode, ""), rough = spread(metal, "roughness_map", mode, "rough"),
-                         metallic = spread(metal, "metallic_map", mode, "metal");
+                         plain_shiny = spread(shiny, "", mode, ""), metallic = spread(shiny, "metallic_map", mode, "metal");
             // 가림: 둘레 빛만 있을 때는 듣고, 해만 있을 때는 그림이 없는 것과 같아야 한다
             auto light = [&](double sun_k, double env_k) {
               editor::Json set_light = editor::Json::object();
@@ -852,10 +854,10 @@ int main(int argc, char** argv) {
             light(1, 0);
             const double plain_sun = spread(chalk, "", mode, ""), ao_sun = spread(chalk, "ao_map", mode, "");
             light(1, 1);
-            std::printf("반반 그림 %s: 금속 %.1f → 거칠기 %.1f, 금속도 %.1f · 석회 둘레 빛 %.1f → 가림 %.1f, 해 %.1f → 가림 %.1f\n",
-                        mode.c_str(), plain_metal, rough, metallic, plain, ao, plain_sun, ao_sun);
+            std::printf("반반 그림 %s: 금속 %.1f → 거칠기 %.1f, 매끈한 금속 %.1f → 금속도 %.1f · 석회 둘레 빛 %.1f → 가림 %.1f, 해 %.1f → 가림 %.1f\n",
+                        mode.c_str(), plain_metal, rough, plain_shiny, metallic, plain, ao, plain_sun, ao_sun);
             if (!(rough > plain_metal + 8)) fail("거칠기 그림이 화소마다 듣지 않음");
-            if (!(metallic > plain_metal + 8)) fail("금속도 그림이 화소마다 듣지 않음");
+            if (!(metallic > plain_shiny + 25)) fail("금속도 그림이 화소마다 듣지 않음");
             if (mode == "path_tracing") {
               if (std::abs(ao - plain) > 6) fail("경로 추적이 가림 그림을 씀 (광선이 직접 구해야 함)");
             } else {
