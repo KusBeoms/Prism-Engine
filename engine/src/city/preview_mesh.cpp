@@ -111,7 +111,7 @@ void add_terrain(PreviewMesh& m, const Terrain& t, const std::vector<std::array<
       if (sum > 1e-4f) {
         Color paint{0, 0, 0};
         for (std::size_t l = 0; l < 3; ++l)
-          for (std::size_t q = 0; q < 3; ++q) paint[q] += kLayer[l][q] * w[l] / (w[0] + w[1] + w[2]);
+          for (std::size_t ch = 0; ch < 3; ++ch) paint[ch] += kLayer[l][ch] * w[l] / (w[0] + w[1] + w[2]);
         c = mix(c, paint, sum);
       }
     }
