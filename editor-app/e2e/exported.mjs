@@ -63,7 +63,11 @@ if (kind === 'app') {
       const g = globalThis.prismGame;
       return {mode: g.mode, errors: g.errors, title: document.title, play: g.engine.call('play.state'), rt: g.engine.call('render.info').rt};
     });
-    await page.screenshot({path: shot});
+    // 사진은 보여 주려는 것이고 검사가 아니다. 소프트웨어 GPU가 느려 못 찍으면 알리고 넘어간다
+    await page.screenshot({path: shot, timeout: 90_000}).catch((e) => {
+      if (e.name !== 'TimeoutError') throw e;
+      console.warn('그림을 못 남김(90초 넘김)');
+    });
     console.log(JSON.stringify(s));
     if (!s.play.active || s.errors.length || errors.length) fail([...s.errors, ...errors].join('\n') || '플레이가 돌지 않음');
     console.log(`통과: ${s.title} (${s.mode})`);

@@ -10,7 +10,7 @@ test('3D 뷰 글자에 글꼴에 없는 글자가 없다', async () => {
   type Stats = {frames: number; ui_font: string; missing_glyphs: string};
   const stats = () => call(page, 'viewer.stats') as Promise<Stats>;
   const from = (await stats()).frames;
-  await expect.poll(async () => (await stats()).frames).toBeGreaterThan(from + 5);
+  await expect.poll(async () => (await stats()).frames, {timeout: 120_000}).toBeGreaterThan(from + 5);
   await shot(page, 'editor-viewport-font.png');
   const s = await stats();
   console.log('3D 뷰 글꼴', s.ui_font, '없는 글자', JSON.stringify(s.missing_glyphs));

@@ -87,6 +87,7 @@ jobs:
         run: |
           powershell -NoProfile -Command 'Expand-Archive (Get-Item out/*-win-x64.zip).FullName run'
           # 러너에는 Vulkan 드라이버가 없다. Electron에 든 로더와 SwiftShader를 쓴다
+          node editor-app/node_modules/electron/install.js  # npm ci는 Electron 본체를 받지 않는다 (처음 켤 때 받는다)
           dist="$PWD/editor-app/node_modules/electron/dist"
           test -f "$dist/vulkan-1.dll"
           export VK_DRIVER_FILES="$(cygpath -w "$dist/vk_swiftshader_icd.json")" PATH="$dist:$PATH"
