@@ -234,10 +234,18 @@ PreviewMesh preview_mesh(const CityBuildResult& r, const Json* terrain) {
 }
 
 std::uint64_t parts::hash_cell(const std::vector<PreviewVertex>& v) {
-  std::uint64_t h = 1469598103934665603ull;
+  // 8바이트씩 섞는다 (4 km에서 한 바이트씩은 0.5초가 넘는다)
+  std::uint64_t h = 1469598103934665603ull ^ v.size();
   const auto* p = reinterpret_cast<const unsigned char*>(v.data());
   const std::size_t n = v.size() * sizeof(PreviewVertex);
-  for (std::size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
+  std::size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    std::uint64_t w;
+    std::memcpy(&w, p + i, 8);
+    h = (h ^ w) * 0x9E3779B97F4A7C15ull;
+    h ^= h >> 29;
+  }
+  for (; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
   return h;
 }
 

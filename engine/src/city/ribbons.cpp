@@ -32,28 +32,22 @@ std::vector<V5> clip_axis(const std::vector<V5>& poly, std::size_t axis, double 
 }  // namespace
 
 MeshSet::Bucket& MeshSet::bucket(int layer, const char* surface, double cx, double cz) {
-  const std::string k = js::num(layer) + "|" + surface + "|" + js::num(cx) + "|" + js::num(cz);
-  auto it = index_.find(k);
+  const std::tuple<int, std::string_view, double, double> k{layer, surface, cx, cz};
+  const auto it = index_.find(k);
   if (it != index_.end()) return buckets_[it->second];
   index_.emplace(k, buckets_.size());
   buckets_.push_back(Bucket{layer, surface, cx, cz, {}, {}, {}, {}});
   return buckets_.back();
 }
 double MeshSet::push(Bucket& b, const V5& v, char tag) {
-  std::string key(1, tag);
-  key += js::num(js::round(v[0] * 100)); key += ',';
-  key += js::num(js::round(v[1] * 100)); key += ',';
-  key += js::num(js::round(v[2] * 100)); key += ',';
-  if (withUv_) { key += js::num(js::round(v[3] * 10)); key += ','; key += js::num(js::round(v[4] * 10)); }
-  auto it = b.map.find(key);
-  if (it != b.map.end()) return it->second;
+  const auto q = [](double x) { return static_cast<std::int64_t>(js::round(x)); };
+  const Key key{{q(v[0] * 100), q(v[1] * 100), q(v[2] * 100), withUv_ ? q(v[3] * 10) : 0, withUv_ ? q(v[4] * 10) : 0}, tag};
+  const auto [it, fresh] = b.map.try_emplace(key, static_cast<double>(b.pos.size() / 3));
+  if (!fresh) return it->second;
   b.pos.push_back(rnd(v[0])); b.pos.push_back(rnd(v[1])); b.pos.push_back(rnd(v[2]));
   if (withUv_) { b.uv.push_back(rnd(v[3], 1)); b.uv.push_back(rnd(v[4], 1)); }
   nv_++;
-  bySurface_[b.surface] += 1;
-  const double i = static_cast<double>(b.pos.size() / 3 - 1);
-  b.map.emplace(std::move(key), i);
-  return i;
+  return it->second;
 }
 void MeshSet::emit(Bucket& b, const V5& a, const V5& c, const V5& d, char tag) {
   const double i0 = push(b, a, tag), i1 = push(b, c, tag), i2 = push(b, d, tag);
@@ -114,7 +108,11 @@ Json MeshSet::chunks() const {
   }
   return out;
 }
-MeshStats MeshSet::stats() const { return {nv_, nt_, bySurface_, overflow}; }
+MeshStats MeshSet::stats() const {
+  MeshStats s{nv_, nt_, {}, overflow};
+  for (const auto& b : buckets_) if (!b.pos.empty()) s.bySurface[b.surface] += static_cast<double>(b.pos.size() / 3);
+  return s;
+}
 
 // ───────── 도로 리본 ─────────
 namespace {

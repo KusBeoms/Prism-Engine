@@ -4,7 +4,6 @@
 #include <cmath>
 #include <map>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace prism::city {
 namespace {
@@ -106,7 +105,8 @@ std::vector<Cluster> detect_clusters(const std::vector<RoadGeo>& roads, const st
       hash.insert(r.x[i], r.z[i], r.x[i + 1], r.z[i + 1], static_cast<int>(segRef.size() - 1));
     }
   }
-  std::unordered_set<std::string> seen;
+  // (ai, i, bi, j)는 한 번씩만 본다: 바깥 두 고리가 (ai, i)를 한 번씩 돌고, 조회 안의 겹침은 seg가 거른다
+  SeenIds seg;
   for (std::size_t ai = 0; ai < roads.size(); ++ai) {
     const auto& a = roads[ai];
     for (std::size_t i = 0; i + 1 < static_cast<std::size_t>(a.n); ++i) {
@@ -114,18 +114,18 @@ std::vector<Cluster> detect_clusters(const std::vector<RoadGeo>& roads, const st
       const int la = layer_at(a, i);
       if (is_ramp(a, i)) continue;
       const P2 pa{a.x[i], a.z[i]}, pb{a.x[i + 1], a.z[i + 1]};
-      for (int k : uniq(hash.query(js::min(pa[0], pb[0]) - 0.1, js::min(pa[1], pb[1]) - 0.1, js::max(pa[0], pb[0]) + 0.1, js::max(pa[1], pb[1]) + 0.1))) {
+      seg.begin(segRef.size());
+      hash.visit(js::min(pa[0], pb[0]) - 0.1, js::min(pa[1], pb[1]) - 0.1, js::max(pa[0], pb[0]) + 0.1, js::max(pa[1], pb[1]) + 0.1, [&](int k) {
+        if (!seg.first(k)) return true;
         const auto [bi, jj] = segRef[static_cast<std::size_t>(k)];
-        if (bi <= static_cast<int>(ai)) continue;
+        if (bi <= static_cast<int>(ai)) return true;
         const auto& b = roads[static_cast<std::size_t>(bi)];
         const auto j = static_cast<std::size_t>(jj);
-        if (layer_at(b, j) != la || is_ramp(b, j)) continue;
-        const std::string key = std::to_string(ai) + "," + std::to_string(i) + "," + std::to_string(bi) + "," + std::to_string(j);
-        if (!seen.insert(key).second) continue;
+        if (layer_at(b, j) != la || is_ramp(b, j)) return true;
         const auto h = seg_intersect(pa, pb, {b.x[j], b.z[j]}, {b.x[j + 1], b.z[j + 1]}, 1e-6);
-        if (!h) continue;
-        cands.push_back({la, h->x, h->z, {{static_cast<int>(ai), a.s[i] + h->t * (a.s[i + 1] - a.s[i])}, {bi, b.s[j] + h->u * (b.s[j + 1] - b.s[j])}}, -1});
-      }
+        if (h) cands.push_back({la, h->x, h->z, {{static_cast<int>(ai), a.s[i] + h->t * (a.s[i + 1] - a.s[i])}, {bi, b.s[j] + h->u * (b.s[j + 1] - b.s[j])}}, -1});
+        return true;
+      });
     }
     for (int endI : {0, a.n - 1}) {
       const auto end = static_cast<std::size_t>(endI);

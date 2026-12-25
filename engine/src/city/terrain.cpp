@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <stdexcept>
-#include <unordered_map>
 
 #include "prism/city/bytes.hpp"
 
@@ -332,8 +331,11 @@ void apply_path(Terrain& t, const TerrainEdit& e) {
 void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut, double fill, double shoulder, bool mark_road,
                     double pave_drop, double verge_rise) {
   const double cutR = js::max(cut, 0.5), fillR = js::max(fill, 0.5), reach = js::min(80, 14 * js::max(cutR, fillR));
-  struct Best { double d, h0; };
-  std::unordered_map<std::size_t, Best> best;
+  // 격자만 한 표를 다시 쓴다. 번호표(turn)가 이번 것이 아니면 비어 있는 칸이다
+  struct Slot { double d = 0, h0 = 0; std::uint32_t turn = 0; };
+  thread_local std::vector<Slot> best;
+  thread_local std::uint32_t turn = 0;
+  if (best.size() != t.h.size() || ++turn == 0) { best.assign(t.h.size(), {}); turn = 1; }
   for (std::size_t k = 1; k < v.size(); ++k) {
     const auto& a = v[k - 1];
     const auto& b = v[k];
@@ -345,9 +347,8 @@ void carve_corridor(Terrain& t, const std::vector<CorridorVertex>& v, double cut
       const double f = clamp(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1), px = a.x + dx * f, pz = a.z + dz * f;
       const double dd = hyp(x - px, z - pz);
       const bool right = (x - px) * nx + (z - pz) * nz >= 0;
-      auto it = best.find(idx);
-      if (it == best.end()) it = best.emplace(idx, Best{js::kInf, t.h[idx]}).first;
-      Best& e = it->second;
+      Slot& e = best[idx];
+      if (e.turn != turn) e = {js::kInf, t.h[idx], turn};
       if (dd >= e.d) return;
       e.d = dd;
       const double y = a.y + (b.y - a.y) * f;
