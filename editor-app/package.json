@@ -1,7 +1,7 @@
 {
   "name": "prism-editor-app",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Prism 에디터 (Electron, HTML·CSS·TypeScript). 같은 코드를 브라우저 판으로도 낸다",
   "license": "MIT",
   "type": "module",
