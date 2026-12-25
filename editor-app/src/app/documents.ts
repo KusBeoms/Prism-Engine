@@ -3,9 +3,9 @@
 // 거울이 바뀌면 syncSaved가 사람이 고른 운영체제 파일에 다시 쓴다. 디스크 경로를 받는 file.* 명령은 MCP에서 막는다.
 
 /** 경로를 받는 file.* 명령. 이 앱에서는 경로가 엔진 FS 안이라 AI가 준 디스크 경로는 뜻이 없다. */
-const PATH_COMMANDS = new Set(['file.open', 'file.save', 'file.save.as', 'file.import', 'file.export']);
-import {baseName, collectSaved, isProject, openFileSet, save, saveAs, savedStamp, type Engine, type OpenDoc, type SavedFile} from './engine.js';
-import type {FileSet, Platform} from './platform.js';
+const PATH_COMMANDS = new Set(['file.open', 'file.save', 'file.save.as', 'file.save.copy', 'file.import', 'file.export']);
+import {baseName, collectSaved, isProject, openFileSet, save, saveAs, saveCopy, savedStamp, type Engine, type OpenDoc, type SavedFile} from './engine.js';
+import type {CarriedWork, FileSet, Platform, WorkToCarry} from './platform.js';
 
 export class Documents {
   /** 씬 이름 → 연 파일 */
@@ -60,6 +60,28 @@ export class Documents {
     this.link(doc);
     this.written.set(doc.enginePath, savedStamp(this.engine, doc.enginePath));
     return true;
+  }
+
+  /** 열린 씬이 모두 한 프로젝트 파일의 것이면 그 파일 (엔진이 바뀌어도 이어서 저장할 곳) */
+  target(): string | null {
+    const all = new Set(this.docs.values());
+    const only = all.size === 1 ? [...all][0] : undefined;
+    return only && isProject(only.name) ? only.target : null;
+  }
+
+  /** 엔진을 바꾸기 전: 하던 작업을 사본으로 저장해 넘길 꼴로. 빈 씬뿐이면 null */
+  carry(): WorkToCarry | null {
+    const {scenes} = this.engine.call<{scenes: {path: string; dirty: boolean}[]}>('file.status');
+    if (!scenes.some((s) => s.path || s.dirty)) return null;
+    const {bytes, from} = saveCopy(this.engine);
+    return {bytes, from, target: this.target(), dirty: scenes.some((s) => s.dirty)};
+  }
+
+  /** 다른 엔진에서 옮겨 온 작업을 연다. 저장 안 한 것이면 그대로 저장 안 된 상태로, 저장할 파일이 있으면 이어 둔다 */
+  openCarried(work: CarriedWork): void {
+    const doc = openFileSet(this.engine, work, work.dirty || !work.path);
+    if (work.path) this.link(doc);
+    this.written.set(doc.enginePath, savedStamp(this.engine, doc.enginePath));
   }
 
   /** 운영체제가 넘긴 파일들을 차례로 연다 */

@@ -10,8 +10,9 @@ import {replaceFile, saveJson} from './atomic-json.js';
 import {isInside, openableArgs, resolveAppUrl, sceneWriteTargets} from './paths.js';
 import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
 import {macMenuTemplate} from './mac-menu.js';
-import type {MenuSpec} from '../app/platform.js';
-import {findHostExe, HostProcess} from './host.js';
+import type {MenuSpec, WorkToCarry} from '../app/platform.js';
+import {findHostExe, type HostProcess} from './host.js';
+import {EngineSession} from './engine-session.js';
 import {registerExport} from './export.js';
 import {FreezeLog, SLOW_MS} from './freeze-log.js';
 import {findTarget, RELEASES_PAGE, Updater} from './updater.js';
@@ -39,42 +40,14 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const layoutFile = () => path.join(app.getPath('userData'), 'layout.json');
-const engineFile = () => path.join(app.getPath('userData'), 'engine.json');
 
-// 엔진 고르기 (4단계): 웹(WASM·WebGPU, 기본) 또는 네이티브(Vulkan 호스트). PRISM_ENGINE이 설정보다 앞선다.
-function wantedEngine(): 'wasm' | 'native' {
-  if (process.env.PRISM_ENGINE === 'native' || process.env.PRISM_ENGINE === 'wasm') return process.env.PRISM_ENGINE;
-  try {
-    return (JSON.parse(readFileSync(engineFile(), 'utf8')) as {engine?: string}).engine === 'native' ? 'native' : 'wasm';
-  } catch {
-    return 'wasm';
-  }
-}
-let host: HostProcess | null = null;
-let engineNote = '';
-function startHost(): HostProcess | null {
-  if (host?.alive) return host;
-  const exe = findHostExe(appRoot);
-  if (!exe) {
-    engineNote = '네이티브 엔진 호스트(prism_editor_host)를 찾지 못해 웹 엔진으로 켰다 (네이티브 빌드나 PRISM_HOST_EXE)';
-    return null;
-  }
-  try {
-    host = new HostProcess(exe);
-  } catch (e) {
-    engineNote = `네이티브 엔진을 띄우지 못해 웹 엔진으로 켰다: ${(e as Error).message}`;
-    host = null;
-  }
-  return host;
-}
-app.on('will-quit', () => host?.stop());
 /** 멈춤 기록 (사용자 폴더의 logs/) */
 let freeze: FreezeLog | null = null;
 const logDir = () => path.join(app.getPath('userData'), 'logs');
 const ASK_MS = 2000;
 function watchFreezes(win: BrowserWindow) {
   const log = freeze = new FreezeLog(logDir());
-  log.write(`켜짐 ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.arch}, 엔진 ${wantedEngine()}`);
+  log.write(`켜짐 ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.arch}, 엔진 ${engine.wanted()}`);
   ipcMain.on('freeze:mark', (_e, name: unknown, ms: unknown) => log.mark(name, ms));
   ipcMain.on('freeze:long', (_e, ms: unknown) => log.longTask(ms));
   ipcMain.on('freeze:error', (_e, message: unknown) => log.pageError(message));
@@ -91,20 +64,51 @@ function watchFreezes(win: BrowserWindow) {
     if (win.isDestroyed() || win.webContents.isCrashed() || win.webContents.isLoadingMainFrame()) return;
     if (log.tick(ASK_MS)) win.webContents.send('freeze:ask');
   }, ASK_MS);
-  app.on('will-quit', () => {
+  app.on('quit', () => {
     clearInterval(timer);
     log.write('꺼짐');
     log.close();
   });
 }
-/** 네이티브 호스트가 프레임 안(붓, 도로 끌기)에서 부른 느린 명령. 느린 프레임 뒤에만 묻는다 */
-function noteSlowFrame(h: HostProcess, ms: number) {
-  if (!freeze || ms < SLOW_MS) return;
-  freeze.longTask(ms);
-  const r = h.call('perf.slow', {}, 'editor') as {ok?: boolean; result?: {commands?: {name: string; ms: number; ago_s: number}[]}};
-  for (const c of r.result?.commands ?? []) if (c.ago_s * 1000 <= ms) freeze.end(c.name, c.ms);
+/** 네이티브 3D 뷰 한 프레임. main을 막지 않으므로 걸린 시간만 본다. 느리면 그 안에서(붓, 도로 끌기) 돈 명령도 묻는다 */
+async function hostFrame(h: HostProcess, ...a: Parameters<HostProcess['frame']>) {
+  const t0 = performance.now();
+  const stuck = setTimeout(() => freeze?.write(`3D 뷰 답 없음 ${ASK_MS / 1000}초째`), ASK_MS);  // 끝나지 않는 프레임도 남게
+  const f = await h.frame(...a), ms = performance.now() - t0;
+  clearTimeout(stuck);
+  if (freeze && ms >= SLOW_MS && h.alive) {
+    freeze.longTask(ms);
+    try {
+      const r = h.call('perf.slow', {}, 'editor') as {result?: {commands?: {name: string; ms: number; ago_s: number}[]}};
+      for (const c of r.result?.commands ?? []) if (c.ago_s * 1000 <= ms) freeze.end(c.name, c.ms);
+    } catch { /* 그 사이 엔진이 끝남: onLost가 적는다 */ }
+  }
+  return f;
 }
 
+// 엔진: 설치한 앱은 네이티브(맥 Metal, 윈도우·리눅스 Vulkan)가 기본이고, 못 띄우거나 죽으면 웹(WASM·WebGPU)으로 돌아간다
+const engine = new EngineSession({
+  userData: app.getPath('userData'), fallback: app.isPackaged ? 'native' : 'wasm',
+  findExe: () => findHostExe(appRoot, app.isPackaged ? process.resourcesPath : undefined),
+  isChosen: (f) => chosen.has(f),
+  onLost: (why) => {
+    freeze?.gone('네이티브 엔진', /SIG[A-Z]+/.exec(why)?.[0] ?? 'exit', Number(/코드 (-?\d+)/.exec(why)?.[1] ?? 0));
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('engine:lost', why);
+  },
+  reload: () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    buildMenu(mainWindow);
+    mainWindow.webContents.reload();
+  },
+});
+// 호스트가 저장 안 한 작업을 복구 파일에 다 적은 뒤에 끝낸다
+let closing = false;
+app.on('will-quit', (e) => {
+  if (closing || !engine.host) return;
+  closing = true;
+  e.preventDefault();
+  void engine.close().finally(() => app.quit());
+});
 /** 이번 실행에서 사용자가 대화 상자로 고른 씬 파일들. 여기 있는 곳에만 쓴다. */
 const chosen = new Set<string>();
 
@@ -134,15 +138,6 @@ function send(win: BrowserWindow | null, action: string) {
   win?.webContents.send('menu', action);
 }
 
-/** 엔진을 바꿔 다시 켠다 (저장 안 한 것은 자동 저장·복구가 지킨다) */
-function switchEngine(kind: 'wasm' | 'native') {
-  if (kind === wantedEngine()) return;
-  mkdirSync(path.dirname(engineFile()), {recursive: true});
-  writeFileSync(engineFile(), JSON.stringify({engine: kind}));
-  app.relaunch({args: process.argv.slice(1).filter((a) => !/\.(prism|pscene)$/i.test(a))});
-  app.exit(0);
-}
-
 function buildMenu(win: BrowserWindow) {
   const item = (label: string, action: string, accelerator?: string): MenuItemConstructorOptions =>
     ({label, accelerator, click: () => send(win, action)});
@@ -162,8 +157,8 @@ function buildMenu(win: BrowserWindow) {
     ]},
     {label: '창', submenu: [item('배치 되돌리기', 'layout.reset'), {type: 'separator'},
       {label: '엔진', submenu: [
-        {label: '웹 (WASM·WebGPU)로 다시 켜기', type: 'radio', checked: wantedEngine() === 'wasm', click: () => switchEngine('wasm')},
-        {label: '네이티브로 다시 켜기', type: 'radio', checked: wantedEngine() === 'native', click: () => switchEngine('native')},
+        {label: '웹 (WASM·WebGPU)', type: 'radio', checked: engine.wanted() === 'wasm', click: () => send(win, 'engine.wasm')},
+        {label: `네이티브 (${process.platform === 'darwin' ? 'Metal' : 'Vulkan'})`, type: 'radio', checked: engine.wanted() === 'native', click: () => send(win, 'engine.native')},
       ]}, {type: 'separator'},
       {role: 'toggleDevTools', label: '개발자 도구'}, {role: 'minimize', label: '최소화'}]},
   ];
@@ -174,6 +169,7 @@ let openSeq = 0;
 async function readSceneSet(scenePath: string) {
   const dir = path.dirname(scenePath);
   const name = path.basename(scenePath);
+  const host = engine.host;
   if (/\.prism$/i.test(name) && host?.alive) {
     // 네이티브 엔진: 큰 파일을 페이지로 읽지 않고 엔진 파일 자리에 바로 둔다
     const placed = path.join(host.root, 'work', `open-${++openSeq}`, name);
@@ -244,6 +240,7 @@ function registerIpc(win: BrowserWindow) {
   });
   ipcMain.handle('file:write', async (_e, target: string, files: {rel: string; bytes?: Uint8Array; from?: string}[]) => {
     const scene = path.resolve(String(target));
+    const host = engine.host;
     if (!chosen.has(scene)) throw new Error('대화 상자로 고른 파일에만 쓸 수 있음');
     // 고른 파일을 맨 나중에: 에셋을 쓰다 실패하면 옛 씬 파일이 그대로 남는다
     for (const f of [...files].reverse()) {
@@ -280,16 +277,18 @@ function registerIpc(win: BrowserWindow) {
     }));
   });
   ipcMain.on('window:title', (_e, title: string) => win.setTitle(String(title)));
-  ipcMain.on('engine:switch', (_e, kind: string) => switchEngine(kind === 'native' ? 'native' : 'wasm'));
-  ipcMain.on('engine:choice', (e) => {
-    const h = wantedEngine() === 'native' ? startHost() : null;
-    e.returnValue = h ? {kind: 'native', root: h.root} : {kind: 'wasm', note: engineNote || undefined};
-  });
+  ipcMain.handle('engine:start', () => engine.start());
+  ipcMain.handle('engine:switch', (_e, kind: string, work: WorkToCarry | null) => engine.switchTo(kind === 'native' ? 'native' : 'wasm', work));
+  ipcMain.handle('engine:needs-web-data', () => engine.needsWebData());
+  ipcMain.handle('engine:import-web-data', (_e, files: {rel: string; bytes: Uint8Array}[]) => engine.importWebData(files));
+  ipcMain.handle('engine:take-carried', () => engine.takeCarried());
+  ipcMain.handle('engine:carried-opened', (_e, ok: unknown) => engine.carriedOpened(ok === true));
+  ipcMain.on('engine:document', (_e, target: unknown) => {engine.document = typeof target === 'string' ? target : null;});
   // 네이티브 호스트에 막고 묻기: 명령·목록·변경 묶음, 그리고 엔진 파일 자리 안 파일 읽기·쓰기
   ipcMain.on('host:sync', (e, op: string, ...args: unknown[]) => {
     try {
-      if (!host) throw new Error('네이티브 엔진이 켜져 있지 않음');
-      const h = host;
+      const h = engine.host;
+      if (!h) throw new Error('네이티브 엔진이 켜져 있지 않음');
       const p = () => h.resolve(String(args[0]));
       let value: unknown;
       switch (op) {
@@ -314,19 +313,8 @@ function registerIpc(win: BrowserWindow) {
       e.returnValue = {ok: false, error: (err as Error).message};
     }
   });
-  ipcMain.handle('host:frame', (_e, w: number, h: number, ratio: number, dt: number, input: unknown[]) => {
-    if (!host) return {error: '네이티브 엔진이 켜져 있지 않음'};
-    try {
-      const t0 = performance.now();
-      const h1 = host;
-      const run = () => h1.frame(w, h, ratio, dt, input);
-      const f = freeze ? freeze.frame(run) : run();
-      noteSlowFrame(h1, performance.now() - t0);
-      return f;
-    } catch (err) {
-      return {error: (err as Error).message};
-    }
-  });
+  ipcMain.handle('host:frame', (_e, w: number, h: number, ratio: number, dt: number, input: unknown[]) =>
+    engine.host ? hostFrame(engine.host, w, h, ratio, dt, input) : {error: '네이티브 엔진이 켜져 있지 않음'});
 }
 
 /** 자동 업데이트: 켜고 조금 뒤, 그다음 6시간마다 본다. 소스에서 켠 앱에는 없다 */
@@ -355,7 +343,7 @@ function startUpdates(win: BrowserWindow) {
   const tick = () => {if (updater.state.auto) void updater.check(true);};
   setTimeout(tick, 5000);
   setInterval(tick, 6 * 3600_000);
-  app.on('will-quit', () => updater.onQuit());
+  app.on('will-quit', () => {if (!engine.host) updater.onQuit();});  // 엔진 호스트가 끝난 뒤에 (윈도우는 켜진 실행 파일을 못 바꾼다)
 }
 
 /** 시험용: 창과 독 아이콘을 보이지 않고 초점도 뺏지 않는다. 창이 안 보여도 그리기는 그대로 돈다 */

@@ -10,7 +10,7 @@ import {createDock} from './dock.js';
 import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
 import {detectPlatform, type MenuAction} from './platform.js';
-import {keyString, menuBar, nativeMenuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs, type Menu, type MenuItem} from './shell.js';
+import {engineLabel, keyString, menuBar, nativeMenuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs, type Menu, type MenuItem} from './shell.js';
 import {connectMcp, type McpStatus} from './mcp.js';
 import {GamePlay} from './play.js';
 import {openPalette} from './palette.js';
@@ -37,7 +37,17 @@ async function boot() {
 
   const run = async (action: MenuAction) => {
     if (action === 'layout.reset') return dock.resetLayout();
-    if (action === 'engine.native' || action === 'engine.wasm') return platform.switchEngine?.(action === 'engine.native' ? 'native' : 'wasm');
+    if (action === 'engine.native' || action === 'engine.wasm') {
+      const kind = action === 'engine.native' ? 'native' : 'wasm';
+      if (!platform.switchEngine || engine?.kind === kind) return;
+      try {
+        notify('info', '엔진을 바꾸는 중…');
+        await platform.switchEngine(kind, docs?.carry() ?? null);
+      } catch (e) {
+        notify('error', (e as Error).message);
+      }
+      return;
+    }
     if (!engine || !docs) return;
     if (action === 'ui.palette') return openPalette(engine, notify);
     try {
@@ -141,8 +151,8 @@ async function boot() {
     {label: '배치 되돌리기', action: act('layout.reset')},
     ...(platform.switchEngine ? [
       {sep: true, label: ''},
-      {label: platform.engine?.kind === 'native' ? '엔진: 웹(WASM)으로 다시 켜기' : '엔진: 네이티브로 다시 켜기',
-        action: act(platform.engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
+      {label: engine?.kind === 'native' ? '엔진: 웹(WASM)으로 바꾸기' : '엔진: 네이티브로 바꾸기',
+        action: act(engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
     ] : []),
   ];
   const windowMenu: Menu = {title: '창', items: windowMenuItems()};
@@ -225,17 +235,39 @@ async function boot() {
   });
   window.addEventListener('beforeunload', () => void dock.flush());
 
+  platform.onEngineLost?.((why) => {
+    viewMessage.textContent = `네이티브 엔진이 멈춤: ${why}. 하던 작업을 웹 엔진으로 옮기는 중…`;
+    viewMessage.hidden = false;
+    notify('error', viewMessage.textContent);
+  });
   try {
-    const choice = platform.engine;
-    engine = choice?.kind === 'native' && platform.nativeHost
+    const choice = await platform.startEngine();
+    engine = choice.kind === 'native' && platform.nativeHost
       ? loadNativeEngine(platform.nativeHost, choice.root, canvas, (line) => console.log(`[engine] ${line}`))
       : await loadWasmEngine(platform.engineBase, canvas, (line) => console.log(`[engine] ${line}`), undefined, platform.markCommand, platform.reportError);
-    if (choice?.kind === 'wasm' && choice.note) notify('warn', choice.note);
     docs = new Documents(engine, platform, notify);
     game = new GamePlay(engine, canvas, gameLayer, () => editor.showPanel('scene'), (e) => {
       notify('error', `${e.file ? `${e.file}:${e.line}: ` : ''}${e.message}`);
       console.warn(`게임: ${e.file ? `${e.file}:${e.line}: ` : ''}${e.message}`);
     });
+    windowMenu.items = windowMenuItems();  // 지금 엔진에 맞는 바꾸기 항목으로
+    // 다른 엔진에서 하던 작업을 이어받는다
+    const carried = await platform.takeCarried?.();
+    let note = choice.kind === 'wasm' ? choice.note ?? '' : '';
+    if (carried) {
+      try {
+        docs.openCarried(carried);
+        await platform.carriedOpened?.(true);
+        if (carried.kept) note += `${note ? '. ' : ''}하던 작업을 이어서 엶 (사본: ${carried.kept})`;
+      } catch (e) {
+        const kept = await platform.carriedOpened?.(false);
+        note += `${note ? '. ' : ''}하던 작업을 열지 못함: ${(e as Error).message}. 작업은 ${kept}에 남아 있음`;
+      }
+    }
+    if (note) {
+      notify('warn', note);
+      engine.tryCall('log.add', {level: 'warn', message: note, source: 'engine'});
+    }
     viewMessage.hidden = true;  // 작업 공간을 바꾸면 3D 뷰 창을 다시 만들며 이 요소를 다시 붙인다. 지우지 않고 숨긴다
     topics.emit('engine', {ready: true});
     // 화면 코드가 없는 플러그인의 명령은 저절로 만든 창으로 창 메뉴에 넣는다
@@ -281,7 +313,10 @@ async function boot() {
     const stamp = engine!.poll();
     if (stamp) {
       for (const t of changedTopics(last, stamp)) topics.emit(t, stamp);
-      if (!last || last.dirty !== stamp.dirty || last.active !== stamp.active) platform.setTitle(docs!.title(stamp.dirty));
+      if (!last || last.dirty !== stamp.dirty || last.active !== stamp.active) {
+        platform.setTitle(docs!.title(stamp.dirty));
+        platform.setDocument?.(docs!.target());
+      }
       // 명령 찾기 등 파일 메뉴 밖에서 file.save를 불러도 사람이 고른 운영체제 파일에 쓴다
       if (last && last.dirty && !stamp.dirty) void docs!.syncSaved();
       if (!last || last.log !== stamp.log) {
@@ -290,10 +325,14 @@ async function boot() {
         status.set({scene: stamp.active, dirty: stamp.dirty, log: e});
       } else status.set({scene: stamp.active, dirty: stamp.dirty});
       syncPlay();
+      setTimeout(syncEngine, 400);  // 그리기 방식을 바꾼 결과는 다음 그림에 나온다
       last = stamp;
     }
     requestAnimationFrame(tick);
   };
+  const syncEngine = () => status.setEngine(engineLabel(engine!));
+  syncEngine();
+  setTimeout(syncEngine, 3000);
   requestAnimationFrame(tick);
   // 검사(Playwright)가 상태를 읽을 수 있게 남긴다
   (globalThis as {prismEditor?: unknown}).prismEditor = {engine, dock, run, topics, lastStamp: () => last, panels: () => panels.map((p) => p.id), mcpStatus: () => mcpStatus};

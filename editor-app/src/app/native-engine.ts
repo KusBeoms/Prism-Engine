@@ -1,4 +1,4 @@
-// 네이티브 엔진 (4단계): main이 띄운 prism_editor_host(Vulkan)에 붙는다. 창 코드가 보는 Engine 접점은 웹 판과 같다.
+// 네이티브 엔진: main이 띄운 prism_editor_host(맥 Metal, 윈도우·리눅스 Vulkan)에 붙는다. 창 코드가 보는 Engine 접점은 웹 판과 같다.
 // - 명령·목록·변경 묶음: main에 막고 묻는다(동기). 웹 판처럼 call이 바로 값을 돌려준다
 // - 3D 뷰: 프레임마다 캔버스 크기와 그동안 받은 입력(마우스·휠·키)을 보내고, 받은 그림을 캔버스(2D)에 놓는다
 // - 파일: 엔진 FS 대신 이번 실행의 임시 폴더(fsRoot) 안 진짜 파일
@@ -29,7 +29,8 @@ export function inputOf(e: Event, canvas: {getBoundingClientRect(): {left: numbe
   }
   if (e.type === 'keydown' || e.type === 'keyup') {
     const k = e as KeyboardEvent;
-    return {t: 'key', code: k.code, down: e.type === 'keydown', ctrl: k.ctrlKey, shift: k.shiftKey, alt: k.altKey, meta: k.metaKey};
+    const typed = e.type === 'keydown' && !k.ctrlKey && !k.metaKey && k.key && [...k.key].length === 1 ? k.key : undefined;  // 글자 입력
+    return {t: 'key', code: k.code, down: e.type === 'keydown', ctrl: k.ctrlKey, shift: k.shiftKey, alt: k.altKey, meta: k.metaKey, s: typed};
   }
   if (e.type === 'focus' || e.type === 'blur') return {t: 'focus', on: e.type === 'focus'};
   return null;
@@ -78,36 +79,39 @@ export function loadNativeEngine(host: NativeHostApi, fsRoot: string, canvas: HT
   if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
   const ctx = canvas.getContext('2d', {alpha: false});
   if (!ctx) throw new Error('캔버스(2D)를 쓸 수 없음');
+  // 한 바퀴(그리기 + 옮기기)가 화면 주기를 넘으면 앞 그림을 옮기는 동안 다음 것을 그리게 한다. 그보다 많이 쌓으면 손이 늦게 따라온다
   let last = performance.now();
-  let busy = false;
-  let errors = 0;
-  const loop = async () => {
-    requestAnimationFrame(() => void loop());
-    if (busy) return;
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (w <= 0 || h <= 0) return;  // 숨어 있다
-    busy = true;
+  let waiting = 0, trip = 0, errors = 0, seq = 0;
+  const step = async () => {
     const now = performance.now();
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (w <= 0 || h <= 0 || waiting >= (trip > 14 ? 2 : 1)) return;  // 0이면 숨어 있다
+    ++waiting;
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
-    const ratio = window.devicePixelRatio || 1;
-    const batch = input.splice(0);
     try {
-      const f = await host.frame(w, h, ratio, dt, batch);
+      const f = await host.frame(w, h, window.devicePixelRatio || 1, dt, input.splice(0));
       if ('error' in f) {
         if (errors++ < 3) log(`3D 뷰: ${f.error}`);
         return;
       }
+      trip = performance.now() - now;
+      if (f.seq < seq) return;
+      seq = f.seq;
       if (canvas.width !== f.width || canvas.height !== f.height) {
         canvas.width = f.width;
         canvas.height = f.height;
       }
-      const px = new Uint8ClampedArray(f.pixels.buffer as ArrayBuffer, f.pixels.byteOffset, f.pixels.byteLength);
-      ctx.putImageData(new ImageData(px, f.width, f.height), 0, 0);
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(f.pixels.buffer as ArrayBuffer, f.pixels.byteOffset, f.pixels.byteLength), f.width, f.height), 0, 0);
     } finally {
-      busy = false;
+      --waiting;
+      if (trip > 14) void step();  // 화면 주기를 기다리지 않고 바로 다음 것을
     }
   };
-  requestAnimationFrame(() => void loop());
+  const loop = () => {
+    requestAnimationFrame(loop);
+    void step();
+  };
+  requestAnimationFrame(loop);
   return engine;
 }

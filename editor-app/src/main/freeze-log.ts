@@ -127,15 +127,6 @@ export class FreezeLog {
     try {return fn();} finally {this.end(command, performance.now() - t0);}
   }
 
-  /** 네이티브 3D 뷰 한 프레임. 도는 동안만 표시하고 바로 앞 명령은 그대로 둔다 */
-  frame<T>(fn: () => T): T {
-    this.begin('frame');
-    try {return fn();} finally {
-      Atomics.store(this.head, 0, 0);
-      this.running = '';
-    }
-  }
-
   private doing(): string {
     if (this.running) return `도는 명령 ${this.running}`;
     return this.last ? `바로 앞 명령 ${this.last.name} (${sec(Date.now() - this.last.at)} 전)` : '부른 명령 없음';
