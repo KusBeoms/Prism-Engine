@@ -5633,6 +5633,11 @@
             "title": "경로",
             "type": "string"
           },
+          "unsaved": {
+            "default": false,
+            "title": "저장 안 한 것으로 열기 (옮겨 온 작업)",
+            "type": "boolean"
+          },
           "upgrade": {
             "default": true,
             "title": "예전 형식이면 새 형식으로 다시 쓰기(백업 남김)",
@@ -5748,6 +5753,36 @@
       },
       "title": "다른 이름으로 저장",
       "tool": "file_save_as"
+    },
+    {
+      "description": "열린 씬 모두와 쓰는 에셋을 .prism 사본 하나로 쓴다. 지금 연 파일과의 이음과 저장 안 됨 표시는 그대로다",
+      "group": "file",
+      "history": false,
+      "human_only": false,
+      "name": "file.save.copy",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "minLength": 1,
+            "title": "경로 (.prism)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "사본 저장",
+        "type": "object",
+        "x-group": "file",
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "엔진을 바꿔 켤 때 에디터가 하던 작업을 옮기는 데 쓴다. 사람은 다른 이름으로 저장을 쓴다"
+      },
+      "title": "사본 저장",
+      "tool": "file_save_copy"
     },
     {
       "description": "씬마다 파일 경로와 저장 안 된 것, 셀 폴더면 셀마다 저장 상태, 자동 저장과 복구",
@@ -22467,7 +22502,7 @@
       "tool": "viewer_camera_set"
     },
     {
-      "description": "뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)",
+      "description": "뷰어 상태(백엔드, 장치, 하드웨어 광선 지원, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)",
       "group": "viewer",
       "history": true,
       "human_only": false,
@@ -22496,6 +22531,11 @@
             "frames": {
               "title": "그린 프레임",
               "type": "integer"
+            },
+            "hardware_rays": {
+              "description": "장치가 받으면 참. 거짓이면 레이트레이싱을 소프트웨어로 계산한다",
+              "title": "하드웨어 광선 추적",
+              "type": "boolean"
             },
             "height": {
               "title": "세로(픽셀)",
