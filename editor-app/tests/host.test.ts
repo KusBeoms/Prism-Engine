@@ -42,8 +42,9 @@ for (;;) {
       const w = m.frame.width, h = m.frame.height, head = Buffer.alloc(16);
       head.write('PRFM', 0, 'latin1'); head.writeUInt32LE(++seq, 4); head.writeUInt32LE(w, 8); head.writeUInt32LE(h, 12);
       const px = Buffer.alloc(w * h * 4, 7);
-      fs.writeFileSync(arg('--frames') + '.' + (seq & 1), Buffer.concat([head, px]));
       done({id: m.id, reply: {ok: true, seq, width: w, height: h, inputs: (m.input || []).length}});
+      const all = Buffer.concat([head, px]);
+      for (let at = 0; at < all.length;) try {at += fs.writeSync(3, all, at);} catch (e) {if (e.code !== 'EAGAIN') throw e;}
     } else if (m.quit) { out({id: m.id, reply: {ok: true}}); process.exit(0); }
   }
 }

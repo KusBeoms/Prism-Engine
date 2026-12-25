@@ -3,7 +3,8 @@
 // 3D 뷰(에디터 오버레이 포함)를 창 없이 그려 그림 파일로 넘긴다. 소리도 이 프로그램이 낸다.
 // 네이티브에서만 되는 패스(광선 질의 등)가 그대로 보인다.
 //
-//   prism_editor_host [--in 요청] [--out 답] [--frames 그림파일] [--frame-out 그림답] [--journal 파일] [--no-gpu | --need-gpu]
+//   prism_editor_host [--in 요청] [--out 답] [--frames 그림파일 | fd:N] [--frame-out 그림답] [--journal 파일] [--no-gpu | --need-gpu]
+//     --frames fd:N: 그림을 파일 대신 물려받은 소켓으로 보낸다 (맥·리눅스 에디터. --frame-out과 같이 쓴다)
 //     요청·답·그림답은 관이다: 맥·리눅스는 부른 쪽이 만든 FIFO, 윈도우는 이 프로그램이 만드는 이름 있는 파이프.
 //     --in/--out이 없으면 stdin/stdout. 로그는 stderr로 간다.
 //     --journal: 저장 안 한 작업을 때때로 이 파일에 적는다. 갑자기 끝나면 --rescue로 되살린다
@@ -16,6 +17,12 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
+#else
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <csignal>
 #endif
 #if PRISM_HOST_AUDIO
 #include <SDL3/SDL.h>
@@ -34,6 +41,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "change_stamp.hpp"
@@ -300,6 +308,97 @@ std::FILE* open_channel(const std::string& path, const char* mode) {
   return std::fopen(path.c_str(), mode);
 }
 
+// 그림 답과 픽셀을 따로 도는 스레드가 보낸다: 에디터 main이 명령 답을 막고 기다리는 동안에는 소켓을 읽지 못하므로,
+// 여기서 막혀도 명령에는 답해야 서로 물리지 않는다. 버퍼는 돌려 쓴다 (에디터는 두 장까지만 겹쳐 묻는다)
+class FrameOut {
+public:
+  FrameOut(std::FILE* done, int fd) : done_(done), fd_(fd), thread_([this] { run(); }) {}
+  ~FrameOut() {
+    {
+      std::unique_lock lock(mutex_);
+      changed_.wait_for(lock, std::chrono::seconds(2), [this] { return (queue_.empty() && !busy_) || failed_; });  // 보내던 것은 마저
+      stop_ = true;
+#if !defined(_WIN32)
+      if (busy_) ::shutdown(fd_, SHUT_RDWR);  // 받는 쪽이 읽지 않는다: 막힌 쓰기를 푼다
+#endif
+    }
+    changed_.notify_all();
+    thread_.join();
+  }
+  FrameOut(const FrameOut&) = delete;
+  FrameOut& operator=(const FrameOut&) = delete;
+
+  // 다음 send의 답에 딸린 픽셀
+  bool pixels(std::span<const uint8_t> head, std::span<const uint8_t> rgba) {
+    {
+      std::lock_guard lock(mutex_);
+      if (failed_) return false;
+      if (!spare_.empty()) {
+        next_ = std::move(spare_.back());
+        spare_.pop_back();
+      }
+    }
+    next_.resize(head.size() + rgba.size());
+    std::memcpy(next_.data(), head.data(), head.size());
+    std::memcpy(next_.data() + head.size(), rgba.data(), rgba.size());
+    return true;
+  }
+  bool send(std::string text) {
+    text += '\n';
+    std::lock_guard lock(mutex_);
+    if (failed_) return false;
+    queue_.push_back({std::move(text), std::exchange(next_, {})});
+    changed_.notify_all();
+    return true;
+  }
+
+private:
+  struct Item {
+    std::string text;
+    std::vector<uint8_t> pixels;
+  };
+  void run() {
+    std::unique_lock lock(mutex_);
+    for (;;) {
+      changed_.wait(lock, [this] { return stop_ || !queue_.empty(); });
+      if (stop_) return;
+      Item item = std::move(queue_.front());
+      queue_.pop_front();
+      busy_ = true;
+      lock.unlock();
+      const bool ok = std::fwrite(item.text.data(), 1, item.text.size(), done_) == item.text.size() && std::fflush(done_) == 0 && write_all(item.pixels);
+      lock.lock();
+      busy_ = false;
+      failed_ = failed_ || !ok;
+      if (!item.pixels.empty() && spare_.size() < 2) spare_.push_back(std::move(item.pixels));
+      changed_.notify_all();
+    }
+  }
+  bool write_all(std::span<const uint8_t> b) const {
+#if defined(_WIN32)
+    return b.empty();
+#else
+    while (!b.empty()) {
+      const ssize_t n = ::write(fd_, b.data(), b.size());
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) return false;
+      b = b.subspan(size_t(n));
+    }
+    return true;
+#endif
+  }
+
+  std::FILE* done_;
+  int fd_;
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  std::deque<Item> queue_;
+  std::vector<uint8_t> next_;
+  std::vector<std::vector<uint8_t>> spare_;
+  bool busy_ = false, failed_ = false, stop_ = false;
+  std::thread thread_;  // 위의 것이 다 만들어진 뒤에 돈다
+};
+
 }  // namespace
 
 // 한 줄을 읽는다. 맥의 std::ifstream은 버퍼(4KB)가 다 찰 때까지 기다려, 관(FIFO)으로 온 짧은 요청에서 멈춘다.
@@ -396,6 +495,18 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+  int pixels_fd = -1;
+#if !defined(_WIN32)
+  if (frames_path.starts_with("fd:")) {
+    pixels_fd = std::atoi(frames_path.c_str() + 3);
+    if (pixels_fd < 3 || done_path.empty()) {
+      std::fprintf(stderr, "[host] --frames fd:N은 N이 3 이상이고 --frame-out이 있어야 한다\n");
+      return 2;
+    }
+    frames_path.clear();
+  }
+  std::signal(SIGPIPE, SIG_IGN);  // 에디터가 먼저 끝나면 쓰기가 실패로 돌아오게 한다: 그때 하던 작업을 복구 파일에 적고 끝난다
+#endif
   Watchdog watchdog;  // 에디터보다 오래 산다: 끝낼 때 복구 파일을 쓰다 멈추는 것도 본다
   prism::Kernel kernel;
   std::string error;
@@ -446,6 +557,11 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::fprintf(stderr, "[host] 준비됨 (%s%s%s)\n", renderer ? view->state.backend.c_str() : "장치 없음", renderer ? ", " : "", view->state.adapter.c_str());
+  std::unique_ptr<FrameOut> frames;
+  if (pixels_fd >= 0) {
+    frames = std::make_unique<FrameOut>(done, pixels_fd);
+    host.send_frames_to([&](auto head, auto rgba) { return frames->pixels(head, rgba); });
+  }
   std::unique_ptr<Audio> audio;
   if (renderer) audio = std::make_unique<Audio>(editor);
   Journal journal(journal_path);
@@ -453,12 +569,13 @@ int main(int argc, char** argv) {
     text += '\n';
     return std::fwrite(text.data(), 1, text.size(), to) == text.size() && std::fflush(to) == 0;  // 거짓이면 에디터가 끝났다
   };
+  const auto send_done = [&](std::string text) { return frames ? frames->send(std::move(text)) : send(done, std::move(text)); };
   {
     Inbox inbox(in);
     std::string line;
     for (bool ok = true; ok && !host.done();) {
       if (host.drawing() && host.frame_ready()) {
-        ok = send(done, host.finish_frame());
+        ok = send_done(host.finish_frame());
         watchdog.disarm();
         journal.tick(editor);
         continue;
@@ -471,16 +588,17 @@ int main(int argc, char** argv) {
       else watchdog.disarm();
       prism::host::Host::Frame frame;
       const std::string reply = host.handle(line, &frame);
-      if (!frame.pending) ok = send(frame.asked ? done : out, reply);
+      if (!frame.pending) ok = frame.asked ? send_done(reply) : send(out, reply);
       if (frame.asked && !frame.pending) journal.tick(editor);  // 그릴 장치가 없어도 작업은 적어 둔다
       if (host.drawing()) watchdog.arm(180);
       else watchdog.disarm();
       if (ok && !host.done()) inbox.settled(line);
     }
-    if (host.drawing()) host.finish_frame();
+    if (host.drawing()) send_done(host.finish_frame());  // 기다리는 쪽이 있으면 받는다
     if (!host.done()) watchdog.arm(30);  // 통로가 닫혔다: 읽는 쪽도 곧 끝난다
   }
   watchdog.arm(30);
+  frames.reset();
   audio.reset();
   if (host.carried()) std::_Exit(0);  // 작업은 다른 엔진이 이어받았다: 복구 파일로 또 남기지 않는다
   return 0;

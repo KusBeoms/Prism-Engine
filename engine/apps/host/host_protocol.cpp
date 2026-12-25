@@ -1,5 +1,6 @@
 #include "host_protocol.hpp"
 
+#include <array>
 #include <cstdio>
 
 namespace prism::host {
@@ -17,22 +18,32 @@ std::string fail(const Json& id, const std::string& why) {
   r.set("error", why);
   return reply(id, r.stringify());
 }
+std::array<uint8_t, 16> frame_head(uint32_t seq, uint32_t w, uint32_t h) {
+  const uint32_t head[4] = {0x4d465250u /* "PRFM" */, seq, w, h};
+  std::array<uint8_t, 16> bytes{};
+  for (size_t i = 0; i < 16; ++i) bytes[i] = static_cast<uint8_t>(head[i / 4] >> (8 * (i % 4)));
+  return bytes;
+}
 
 }  // namespace
 
 bool Host::write_frame(const std::string& path, uint32_t seq, uint32_t w, uint32_t h, std::span<const uint8_t> rgba, std::string* why) {
   // 있던 파일을 줄이지 않고 덮어쓴다: 자리를 다시 잡지 않아 빠르다. 읽는 쪽은 머리의 크기만큼만 읽는다
+  // 윈도우의 T: 잠깐 쓰는 파일이라 되도록 메모리에만 두라는 표시
+#if defined(_WIN32)
+  std::FILE* o = std::fopen(path.c_str(), "r+bT");
+  if (!o) o = std::fopen(path.c_str(), "wbT");
+#else
   std::FILE* o = std::fopen(path.c_str(), "r+b");
   if (!o) o = std::fopen(path.c_str(), "wb");
+#endif
   if (!o) {
     *why = "그림 파일을 열 수 없음: " + path;
     return false;
   }
   std::setvbuf(o, nullptr, _IONBF, 0);
-  unsigned char bytes[16];
-  const uint32_t head[4] = {0x4d465250u /* "PRFM" */, seq, w, h};
-  for (size_t i = 0; i < 16; ++i) bytes[i] = static_cast<unsigned char>(head[i / 4] >> (8 * (i % 4)));
-  bool ok = std::fwrite(bytes, 1, 16, o) == 16 && std::fwrite(rgba.data(), 1, rgba.size(), o) == rgba.size();
+  const auto head = frame_head(seq, w, h);
+  bool ok = std::fwrite(head.data(), 1, 16, o) == 16 && std::fwrite(rgba.data(), 1, rgba.size(), o) == rgba.size();
   ok = std::fclose(o) == 0 && ok;
   if (!ok) {
     *why = "그림 파일에 쓰지 못함: " + path;
@@ -97,6 +108,11 @@ std::string Host::finish_frame() {
     pw = w;
     ph = h;
     ++seq_;
+    if (frame_sink_) {
+      if (frame_sink_(frame_head(seq_, w, h), rgba)) return true;
+      why = "그림을 보내지 못함";
+      return false;
+    }
     return frame_path_.empty() || write_frame(frame_path_ + (seq_ & 1 ? ".1" : ".0"), seq_, w, h, rgba, &why);
   };
   if (!renderer_->finish(sink, &why)) return fail(frame_id_, why);
