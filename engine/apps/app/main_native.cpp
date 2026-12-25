@@ -508,6 +508,9 @@ int main(int argc, char** argv) {
         break;
       }
       ++frame;
+      // 검사: 멈춘 것인지 느린 것인지 기록만 보고 알 수 있게 (1, 2, 3장째와 10장마다)
+      if (args.frames > 0 && (frame <= 3 || frame % 10 == 0))
+        std::fprintf(stderr, "%d장째, %.1f초\n", frame, double(SDL_GetTicksNS() - start) * 1e-9);
       state.width = targets.width;
       state.height = targets.height;
       state.frames = uint64_t(frame);

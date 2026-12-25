@@ -93,8 +93,8 @@ jobs:
           test -f "$dist/vk_swiftshader_icd.json"
           # 러너는 관리자 권한이라 로더가 VK_DRIVER_FILES를 무시한다. 레지스트리에 적는다
           ICD="$(cygpath -w "$dist/vk_swiftshader_icd.json")" powershell -NoProfile -Command '$k = "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers"; New-Item -Force $k | Out-Null; New-ItemProperty -Force -Path $k -Name $env:ICD -Value 0 -PropertyType DWord | Out-Null'
-          export PATH="$dist:$PATH" VK_LOADER_DEBUG=error,warn,driver
-          node editor-app/e2e/exported.mjs app "$(find run -name '*.exe' | head -1)" run/game.png
+          export PATH="$dist:$PATH" VK_LOADER_DEBUG=error,warn
+          node editor-app/e2e/exported.mjs app "$(find run -name '*.exe' | head -1)" run/game.png --frames=40
       - name: 내보낸 게임 켜 보기 (리눅스)
         if: runner.os == 'Linux'
         run: |

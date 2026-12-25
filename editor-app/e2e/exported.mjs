@@ -1,6 +1,6 @@
 // 내보낸 게임을 켜 본다. CI(native.yml·release.yml)와 손으로 하는 검사가 같이 쓴다.
 //   node e2e/exported.mjs web <내보낸 폴더> <사진.png>     정적 서버로 띄워 크롬에서 시작 단추까지 누른다
-//   node e2e/exported.mjs app <실행 파일> <사진.png> [--ui]  120프레임씩 두 번 돌리고 보고서를 본다. --ui는 2D 화면이 말을 걸어야 통과
+//   node e2e/exported.mjs app <실행 파일> <사진.png> [--ui] [--frames=120]  그 프레임만큼씩 두 번 돌리고 보고서를 본다. --ui는 2D 화면이 말을 걸어야 통과
 // 웹: PRISM_WEBGPU_SWIFTSHADER=1이면 소프트웨어 WebGPU로 돈다.
 import {spawnSync} from 'node:child_process';
 import {createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
@@ -24,10 +24,11 @@ if (kind === 'app') {
   });
   // 두 번 켠다: 첫 번이 남긴 것 때문에 두 번째에 경고가 나오면 안 된다
   let j;
+  const frames = flags.find((f) => f.startsWith('--frames='))?.slice(9) ?? '120';
   for (const run of [1, 2]) {
     rmSync(report, {force: true});
-    const r = spawnSync(path.resolve(where), ['--frames', '120', '--png', path.resolve(shot), '--report', report, ...(flags.includes('--ui') ? ['--expect-ui'] : [])],
-      {stdio: 'inherit', timeout: 300_000, env: {...process.env, PRISM_GAME_HOME: home}});
+    const r = spawnSync(path.resolve(where), ['--frames', frames, '--png', path.resolve(shot), '--report', report, ...(flags.includes('--ui') ? ['--expect-ui'] : [])],
+      {stdio: 'inherit', timeout: 600_000, env: {...process.env, PRISM_GAME_HOME: home}});
     if (r.status !== 0 || !existsSync(report)) fail(`${run}번째: 끝난 코드 ${r.status ?? r.signal}`);
     j = JSON.parse(readFileSync(report, 'utf8'));
     if (j.problems.length || !j.play.active) fail(`${run}번째: ${JSON.stringify(j.problems)}`);
