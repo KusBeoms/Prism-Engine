@@ -28,14 +28,20 @@ contextBridge.exposeInMainWorld('prismHost', {
   setTitle: (title: string) => ipcRenderer.send('window:title', title),
   mcp: {port: Number(mcpPort) || 7357, token: mcpToken.join(':')},
   mcpReachable: () => ipcRenderer.invoke('mcp:reachable'),
-  // 엔진 고르기(4단계): main이 정한 엔진. 네이티브면 호스트에 막고 묻는 길과 그림 받기
-  engineChoice: () => ipcRenderer.sendSync('engine:choice'),
-  switchEngine: (kind: 'wasm' | 'native') => ipcRenderer.send('engine:switch', kind),
   // 멈춤 기록: 엔진 명령의 시작(ms < 0)과 끝. 이름만 넘긴다
   markCommand: (name: string, ms: number) => ipcRenderer.send('freeze:mark', name, ms),
   // 오류 글은 main이 정해진 낱말로 바꿔 종류만 적는다
   reportError: (message: string) => ipcRenderer.send('freeze:error', String(message).slice(0, 500)),
   openLogs: () => ipcRenderer.send('freeze:open'),
+  // 엔진: main이 정하고 띄운다. 네이티브면 아래 nativeHost로 막고 묻고 그림을 받는다
+  startEngine: () => ipcRenderer.invoke('engine:start'),
+  switchEngine: (kind: 'wasm' | 'native', work: unknown) => ipcRenderer.invoke('engine:switch', kind, work),
+  needsWebData: () => ipcRenderer.invoke('engine:needs-web-data'),
+  importWebData: (files: unknown) => ipcRenderer.invoke('engine:import-web-data', files),
+  takeCarried: () => ipcRenderer.invoke('engine:take-carried'),
+  carriedOpened: (ok: boolean) => ipcRenderer.invoke('engine:carried-opened', ok),
+  onEngineLost: (fn: (why: string) => void) => ipcRenderer.on('engine:lost', (_e, why: string) => fn(why)),
+  setDocument: (target: string | null) => ipcRenderer.send('engine:document', target),
   // 자동 업데이트: 설치한 앱에서만 main이 --prism-updates를 넘긴다
   updates: process.argv.includes('--prism-updates') ? {
     get: () => ipcRenderer.invoke('update:get'),

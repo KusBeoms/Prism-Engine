@@ -152,7 +152,7 @@ let mirrorSeq = 0;
 const mirrorDir = (engine: Engine) => `${engine.fsRoot}/work/${++mirrorSeq}`;
 
 /** 고른 파일들을 엔진 FS에 내려 놓고 file.open으로 연다. */
-export function openFileSet(engine: Engine, set: FileSet): OpenDoc {
+export function openFileSet(engine: Engine, set: FileSet, unsaved = false): OpenDoc {
   let enginePath = set.placed;
   if (!enginePath) {
     const dir = mirrorDir(engine);
@@ -164,7 +164,7 @@ export function openFileSet(engine: Engine, set: FileSet): OpenDoc {
     }
     enginePath = `${dir}/${set.name}`;
   }
-  engine.call('file.open', {path: enginePath});
+  engine.call('file.open', unsaved ? {path: enginePath, unsaved} : {path: enginePath});
   // 프로젝트는 엔진이 2D 화면과 스크립트까지 연다. .pscene은 옆 폴더의 것을 여기서 잇는다
   if (!isProject(set.name)) sceneFolders(engine, enginePath, true);
   return {target: set.path, name: set.name, enginePath};
@@ -230,6 +230,15 @@ export function saveAs(engine: Engine, target: string): {doc: OpenDoc; files: Sa
   engine.call('file.save.as', {path: enginePath});
   if (!isProject(name)) sceneFolders(engine, enginePath, false);
   return {doc: {target, name, enginePath}, files: collectSaved(engine, enginePath)};
+}
+
+/** 엔진을 바꿀 때 옮길 사본: 열린 씬 모두를 프로젝트 하나로. 지금 연 파일과의 이음은 그대로다 */
+export function saveCopy(engine: Engine): SavedFile {
+  const dir = mirrorDir(engine);
+  engine.fs.mkdirTree(dir);
+  const path = `${dir}/work.prism`;
+  engine.call('file.save.copy', {path});
+  return engine.kind === 'native' ? {rel: 'work.prism', from: path} : {rel: 'work.prism', bytes: engine.fs.readFile(path)};
 }
 
 /** 저장: 지난 경로로 엔진이 쓰고, 쓴 파일들을 돌려준다. */

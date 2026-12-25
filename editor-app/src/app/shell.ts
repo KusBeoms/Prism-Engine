@@ -1,6 +1,7 @@
 // 위 띠 한 줄(로고·메뉴·작업 공간 | 플레이 | AI·명령 찾기)과 아래 상태 줄. 버튼은 모두 명령이나 파일 일을 부른다.
 import {icon} from '../api/icons.js';
 import {h} from '../api/dom.js';
+import type {Engine} from './engine.js';
 import type {MenuAction, MenuSpec, Platform} from './platform.js';
 
 export interface MenuItem {
@@ -157,6 +158,8 @@ export function titleBar(menu: HTMLElement | null, workspaces: HTMLElement, bar:
 export interface StatusBar {
   el: HTMLElement;
   set(info: {scene: string; dirty: boolean; nodes?: number; log?: {level: string; message: string}}): void;
+  /** 지금 엔진·GPU 방식·광선 */
+  setEngine(info: {text: string; title: string}): void;
 }
 
 export function statusBar(): StatusBar {
@@ -168,9 +171,14 @@ export function statusBar(): StatusBar {
     if (!s?.world) return;
     cam.textContent = `${s.ortho ? '평면도 · ' : ''}셀 ${s.cell ?? '?'} · ${s.world.map((v) => v.toFixed(1)).join(', ')}`;
   });
-  const el = h('footer', {class: 'pr-status'}, log, cam, scene);
+  const engine = h('span', {class: 'pr-status-engine'});
+  const el = h('footer', {class: 'pr-status'}, log, cam, engine, scene);
   return {
     el,
+    setEngine(info) {
+      if (engine.textContent !== info.text) engine.textContent = info.text;
+      if (engine.title !== info.title) engine.title = info.title;
+    },
     set(info) {
       scene.textContent = `${info.dirty ? '저장 안 함 · ' : ''}${info.scene}`;
       if (info.log) {
@@ -179,6 +187,21 @@ export function statusBar(): StatusBar {
       }
     },
   };
+}
+
+const BACKENDS: Record<string, string> = {metal: 'Metal', vulkan: 'Vulkan', webgpu: 'WebGPU'};
+
+/** 상태 줄에 보일 지금 엔진: 엔진 종류, GPU 방식, 광선을 하드웨어로 좇는지 소프트웨어로 좇는지 */
+export function engineLabel(engine: Engine): {text: string; title: string} {
+  const s = engine.tryCall('viewer.stats'), i = engine.tryCall('render.info');
+  const stats = (s.ok ? s.result : {}) as {backend?: string; adapter?: string; hardware_rays?: boolean};
+  const rt = ((i.ok ? i.result : {}) as {rt?: {active?: boolean; path_trace?: boolean; hardware?: boolean}}).rt ?? {};
+  // 광선을 쓰는 그리기면 지금 실제로 쓰는 것, 아니면 장치가 할 수 있는 것
+  const hardware = rt.active || rt.path_trace ? !!rt.hardware : !!stats.hardware_rays;
+  const kind = engine.kind === 'native' ? '네이티브' : '웹';
+  const text = `${kind} · ${BACKENDS[stats.backend ?? ''] ?? stats.backend ?? '?'} · ${hardware ? '하드웨어' : '소프트웨어'} 광선`;
+  return {text, title: [`엔진: ${kind === '웹' ? '웹 (WASM)' : kind}`, stats.adapter && `그래픽 장치: ${stats.adapter}`,
+    `레이트레이싱·경로 추적: ${hardware ? '하드웨어 가속' : '소프트웨어로 계산'}`, '창 메뉴에서 엔진을 바꿀 수 있음'].filter(Boolean).join('\n')};
 }
 
 /** 키 이벤트 → 엔진 키맵의 키 글(예: "Ctrl+Shift+D"). 맥의 Cmd는 Ctrl로 본다(엔진 규칙과 같음). */

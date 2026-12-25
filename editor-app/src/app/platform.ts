@@ -2,6 +2,7 @@
 // Electron 판은 preload가 내보낸 window.prismHost를 쓰고, 브라우저 판은 localStorage·파일 고르기·내려받기를 쓴다.
 // 창 코드는 어느 판인지 모른다.
 import {isProject, type SavedFile} from './engine.js';
+import {readWebData} from './web-data.js';
 
 /** 프로젝트 파일(.prism) 하나, 또는 씬 파일(.pscene)과 그 옆 에셋 폴더(<이름>.assets/)의 파일들. rel은 그 파일이 있는 폴더 기준 경로("/" 구분). */
 export interface FileSet {
@@ -26,6 +27,12 @@ export interface MenuSpec {
 
 /** 어느 엔진으로 켰는가. native면 root는 엔진이 쓰는 파일 자리(진짜 디스크, 엔진 FS 대신) */
 export type EngineChoice = {kind: 'wasm'; note?: string} | {kind: 'native'; root: string};
+export type EngineKind = EngineChoice['kind'];
+
+/** 엔진을 바꿀 때 옮길 작업: 사본으로 저장한 프로젝트 파일. from은 네이티브 엔진 파일 자리의 경로 */
+export interface WorkToCarry {bytes?: Uint8Array; from?: string; target: string | null; dirty: boolean}
+/** 옮겨 온 작업. path는 이어서 저장할 운영체제 파일(없으면 빈 글), kept는 되살린 작업이 남아 있는 파일 */
+export interface CarriedWork extends FileSet {dirty: boolean; kept?: string}
 
 /** 네이티브 엔진 호스트(prism_editor_host)에 닿는 길. sync는 막고 답을 받는다(명령은 웹 판처럼 동기) */
 export interface NativeHostApi {
@@ -101,8 +108,18 @@ export interface PrismHost {
   mcp: {port: number; token: string};
   /** 그 포트에 서버가 떠 있는가(없을 때 웹소켓 연결 실패가 콘솔을 채우지 않게 main이 먼저 본다) */
   mcpReachable(): Promise<boolean>;
-  /** 이번 실행의 엔진 (main이 정한다: 설정과 호스트 실행 파일이 있는지) */
-  engineChoice?(): EngineChoice;
+  /** 이번 실행의 엔진 (main이 정하고, 네이티브면 호스트가 준비될 때까지 기다린다) */
+  startEngine?(): Promise<EngineChoice>;
+  /** 웹 엔진의 자료를 네이티브로 옮겨야 하는가, 옮기기 */
+  needsWebData?(): Promise<boolean>;
+  importWebData?(files: {rel: string; bytes: Uint8Array}[]): Promise<number>;
+  takeCarried?(): Promise<CarriedWork | null>;
+  /** 옮겨 온 작업을 열었는지 알린다. 못 열었으면 파일이 남은 자리가 온다 */
+  carriedOpened?(ok: boolean): Promise<string | null>;
+  /** 네이티브 엔진이 갑자기 끝났다. main이 작업을 살린 뒤 페이지를 다시 읽는다 */
+  onEngineLost?(fn: (why: string) => void): void;
+  /** 지금 연 프로젝트 파일 */
+  setDocument?(target: string | null): void;
   nativeHost?: NativeHostApi;
   updates?: UpdateApi;
   exporter?: ExportApi;
@@ -112,8 +129,8 @@ export interface PrismHost {
   reportError?(message: string): void;
   /** 멈춤 기록 폴더를 운영체제 파일 창으로 연다 */
   openLogs?(): void;
-  /** 엔진을 바꿔 앱을 다시 켠다 */
-  switchEngine?(kind: 'wasm' | 'native'): void;
+  /** 엔진을 바꾼다. 하던 작업을 옮기고 페이지를 다시 읽는다 */
+  switchEngine?(kind: EngineKind, work: WorkToCarry | null): Promise<void>;
 }
 
 export interface Platform {
@@ -140,8 +157,8 @@ export interface Platform {
   mcp: {port: number; token: string} | null;
   /** 서버가 떠 있는지 미리 볼 수 있으면 본다(Electron). 브라우저 판은 늘 true */
   mcpReachable(): Promise<boolean>;
-  /** 이번 실행의 엔진. 브라우저 판은 늘 웹(WASM) */
-  engine?: EngineChoice;
+  /** 이번 실행의 엔진을 띄운다. 브라우저 판은 늘 웹(WASM) */
+  startEngine(): Promise<EngineChoice>;
   /** 네이티브 엔진일 때만 */
   nativeHost?: NativeHostApi;
   updates?: UpdateApi;
@@ -151,8 +168,12 @@ export interface Platform {
   markCommand?(name: string, ms: number): void;
   reportError?(message: string): void;
   openLogs?(): void;
-  /** 엔진을 바꿔 다시 켠다 (Electron만) */
-  switchEngine?(kind: 'wasm' | 'native'): void;
+  /** 엔진을 바꾼다 (Electron만) */
+  switchEngine?(kind: EngineKind, work: WorkToCarry | null): Promise<void>;
+  takeCarried?(): Promise<CarriedWork | null>;
+  carriedOpened?(ok: boolean): Promise<string | null>;
+  onEngineLost?(fn: (why: string) => void): void;
+  setDocument?(target: string | null): void;
 }
 
 export const LAYOUT_KEY = 'prism.editor.layout';
@@ -180,14 +201,26 @@ export function electronPlatform(host: PrismHost): Platform {
       ? {set: (m) => host.setNativeMenu!(m), onPick: (fn) => host.onNativeMenu!(fn)} : undefined,
     mcp: host.mcp,
     mcpReachable: () => host.mcpReachable(),
-    engine: host.engineChoice ? host.engineChoice() : {kind: 'wasm'},
+    async startEngine() {
+      if (!host.startEngine) return {kind: 'wasm'};
+      try {
+        if (await host.needsWebData?.()) await host.importWebData!(await readWebData());
+      } catch (e) {
+        console.warn('웹 엔진의 설정을 옮기지 못함', e);  // 다음에 켤 때 다시 해 본다
+      }
+      return host.startEngine();
+    },
     nativeHost: host.nativeHost,
     updates: host.updates,
     exporter: host.exporter,
     markCommand: host.markCommand,
     reportError: host.reportError,
     openLogs: host.openLogs,
-    switchEngine: host.switchEngine ? (k) => host.switchEngine!(k) : undefined,
+    switchEngine: host.switchEngine ? (k, w) => host.switchEngine!(k, w) : undefined,
+    takeCarried: host.takeCarried && (() => host.takeCarried!()),
+    carriedOpened: host.carriedOpened && ((ok) => host.carriedOpened!(ok)),
+    onEngineLost: host.onEngineLost && ((fn) => host.onEngineLost!(fn)),
+    setDocument: host.setDocument && ((t) => host.setDocument!(t)),
   };
 }
 
@@ -254,6 +287,7 @@ export function browserPlatform(opts: {storage?: Storage; doc?: Document; engine
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       }
     },
+    startEngine: async () => ({kind: 'wasm'}),
     onMenu() {},  // 브라우저 판은 운영체제 메뉴가 없다(HTML 메뉴 줄만)
     setTitle(t) {doc.title = t;},
     mcp: opts.mcp ?? null,
