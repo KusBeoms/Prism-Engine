@@ -82,3 +82,17 @@ test('네이티브를 못 띄우면 까닭을 알리고 웹 엔진으로 켠다'
     delete process.env.PRISM_HOST_EXE;
   }
 });
+
+test('웹 엔진에서 만든 내 재질과 설정이 네이티브로 처음 켤 때 따라온다', async () => {
+  const data = newUserData();
+  writeFileSync(path.join(data, 'engine.json'), '{"engine":"wasm"}');
+  let {app, page} = await launch(data);
+  await until(page, 'wasm');
+  await call(page, 'material.create', {name: '내 빨간 재질'});
+  await page.waitForTimeout(5000);  // IndexedDB에 적힐 때까지
+  await app.close();
+  ({app, page} = await launch(native(data)));
+  await until(page, 'native');
+  expect(JSON.stringify(await call(page, 'asset.list', {}))).toContain('내 빨간 재질');
+  await app.close();
+});
