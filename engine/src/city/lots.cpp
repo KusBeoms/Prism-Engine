@@ -159,6 +159,9 @@ std::vector<std::array<double, 2>> free_runs(const PlaceCtx& ctx, int ri, const 
     bool ok = seg.kind == "ground" && seg.layer == 0;
     if (ok) {
       const double e5 = side_edges(p.sec.data(), right).e5;
+      // 값싼 검사 먼저: 긴 도로의 대부분은 이 구역 밖이다
+      const auto mid = off(sg * (e5 + 0.3 + md / 2));
+      if (md / 2 > 3 && ctx.zone_at(mid[0], mid[1]) != zi) { close(i); continue; }
       const auto fr = off(sg * (e5 + 0.6));
       if (ctx.in_junction_lot(fr[0], fr[1]) >= 0) ok = false;
       else

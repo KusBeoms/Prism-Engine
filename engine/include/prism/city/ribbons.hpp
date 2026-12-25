@@ -3,7 +3,10 @@
 #include <array>
 #include <map>
 #include <set>
+#include <cstdint>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -37,12 +40,25 @@ class MeshSet {
   const std::set<std::pair<int, int>>* only = nullptr;
 
  private:
+  // 같은 꼭짓점인가: 자리는 1 cm, uv는 0.1까지 본다
+  struct Key {
+    std::array<std::int64_t, 5> v;
+    char tag;
+    bool operator==(const Key&) const = default;
+  };
+  struct KeyHash {
+    std::size_t operator()(const Key& k) const {
+      std::uint64_t h = static_cast<unsigned char>(k.tag);
+      for (const auto x : k.v) h = (h ^ static_cast<std::uint64_t>(x)) * 0x9E3779B97F4A7C15ull, h ^= h >> 32;
+      return static_cast<std::size_t>(h);
+    }
+  };
   struct Bucket {
     int layer;
     std::string surface;
     double cx, cz;
     std::vector<double> pos, uv, idx;
-    std::unordered_map<std::string, double> map;
+    std::unordered_map<Key, double, KeyHash> map;
   };
   Bucket& bucket(int layer, const char* surface, double cx, double cz);
   double push(Bucket& b, const V5& v, char tag);
@@ -51,9 +67,8 @@ class MeshSet {
   bool withUv_;
   double maxVertices_;
   std::vector<Bucket> buckets_;
-  std::unordered_map<std::string, std::size_t> index_;
+  std::map<std::tuple<int, std::string_view, double, double>, std::size_t> index_;  // 표면 이름은 늘 고정 문자열이다
   double nv_ = 0, nt_ = 0;
-  std::map<std::string, double> bySurface_;
 };
 
 struct Piece { int ri; double sa, sb; bool capA, capB; };
