@@ -238,6 +238,7 @@ struct GreenWork {
   std::vector<Rec> recs;
   std::optional<GreenReport> report;
   std::size_t before = 0;
+  GreenAvail avail;
 };
 struct ZoneWork {
   ZoneSource zone;
@@ -1028,7 +1029,7 @@ void PartialBuild::Impl::place() {
         for (const auto& r : roads) if (r.ri >= 0) street.insert(street.end(), r.props->trees.begin(), r.props->trees.end());
       }
       GreenOut o;
-      green_zone(*ctx, z->zone, src.zones, street, axes, zone_trees, o);
+      green_zone(*ctx, z->zone, src.zones, street, axes, zone_trees, o, &g.avail, dirty.get());
       sync(g.recs, tree_rows(o.trees), d_tree);
       g.report = o.report.empty() ? std::nullopt : std::optional<GreenReport>(o.report[0]);
       g.before = zone_trees;
