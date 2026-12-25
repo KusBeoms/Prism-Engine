@@ -1,12 +1,15 @@
 // 포장한 앱이 켜지는지: 앱을 띄워 안에 든 엔진으로 명령을 부르고 되돌린다. 3D 뷰(WebGPU)가 떴는지도 본다.
 //   node e2e/packaged.mjs <실행 파일> [사진.png]
+// PRISM_SMOKE_EXPECT=native|wasm이면 그 엔진으로 켜졌는지도 본다. native면 셰이더 번역기까지 보고, 엔진을 강제로 끝내 하던 작업째 웹 엔진으로 가는지 본다.
 import {_electron as electron} from '@playwright/test';
+import {execFileSync} from 'node:child_process';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 
 const [exe, shot] = process.argv.slice(2);
-const env = {...process.env, PRISM_EDITOR_USER_DATA: mkdtempSync(path.join(tmpdir(), 'prism-packaged-'))};
+const data = mkdtempSync(path.join(tmpdir(), 'prism-packaged-')), expected = process.env.PRISM_SMOKE_EXPECT;
+const env = {...process.env, PRISM_EDITOR_USER_DATA: data, PRISM_HOME: path.join(data, 'prism')};
 delete env.PRISM_ENGINE_DIR;  // 저장소의 엔진이 아니라 앱 안의 엔진을 써야 한다
 // Playwright는 기본으로 샌드박스를 끈다. 사용자가 켤 때처럼 샌드박스를 켜고 본다
 const app = await electron.launch({chromiumSandbox: true, executablePath: path.resolve(exe), env, args: (process.env.PRISM_SMOKE_ARGS ?? '').split(' ').filter(Boolean), timeout: 120_000});
@@ -19,6 +22,11 @@ try {
   page.on('console', (m) => console.log(`[page] ${m.text()}`));
   const names = () => page.evaluate(() => globalThis.prismEditor?.engine.list().map((c) => c.name) ?? []);
   await page.waitForFunction(() => globalThis.prismEditor?.lastStamp?.() != null, null, {timeout: 120_000});
+  const kind = () => page.evaluate(() => globalThis.prismEditor?.engine.kind).catch(() => null);
+  const label = () => page.locator('.pr-status-engine').textContent();
+  const log = () => page.evaluate(() => JSON.stringify(globalThis.prismEditor.engine.call('log.list', {limit: 20})));
+  console.log(`엔진: ${await kind()} (${await label()})`);
+  if (expected && await kind() !== expected) throw new Error(`${expected} 엔진이어야 하는데 ${await kind()}: ${await log()}`);
   const count = () => page.evaluate(() => globalThis.prismEditor.engine.call('edit.history').position);
   const before = await count();
   await page.evaluate(() => globalThis.prismEditor.engine.call('scene.create', {name: '포장 검사', shape: 'box'}));
@@ -67,6 +75,30 @@ try {
   if (shot) await page.screenshot({path: shot, timeout: 90_000}).catch((e) => console.log(`사진을 못 찍음: ${e.message.split('\n')[0]}`));
   if (!view) throw new Error('3D 뷰가 뜨지 않음');
   if (seen < 8) throw new Error('3D 뷰에 그림이 보이지 않음');
+  if (expected === 'native') {
+    console.log(`그리는 장치: ${await page.evaluate(() => JSON.stringify(globalThis.prismEditor.engine.call('viewer.stats')))}`);
+    // 셰이더 고쳐 보기: 앱에 함께 넣은 naga로 다시 컴파일된다
+    const compiled = await page.evaluate(() => {
+      const e = globalThis.prismEditor.engine, src = e.call('shader.source', {name: 'mesh'}).source;
+      e.call('shader.write', {name: 'mesh', source: `${src}\n// 포장 검사\n`});
+      const {status, error, revision} = e.call('shader.source', {name: 'mesh'});
+      return JSON.stringify({status, error, revision});
+    });
+    console.log(`셰이더 고쳐 보기: ${compiled.slice(0, 300)}`);
+    if (/"status":"error"/.test(compiled) || !/"revision":[1-9]/.test(compiled)) throw new Error('셰이더를 다시 컴파일하지 못함');
+    // 엔진이 죽으면 하던 작업째 웹 엔진으로
+    await page.evaluate(() => globalThis.prismEditor.engine.call('scene.create', {name: '살아남을 상자', shape: 'box'}));
+    await page.waitForTimeout(8000);  // 느린 러너에서도 적어 둘 틈
+    if (process.platform === 'win32') execFileSync('taskkill', ['/F', '/IM', 'prism_editor_host.exe']);
+    else execFileSync('pkill', process.env.CI ? ['-9', '-f', 'host/prism_editor_host'] : ['-9', '-P', String(child.pid), '-f', 'prism_editor_host']);  // 사람의 컴퓨터에서는 이 앱이 띄운 것만
+    for (const until = Date.now() + 120_000; await kind() !== 'wasm' || !/웹/.test(await label().catch(() => ''));) {
+      if (Date.now() > until) throw new Error('엔진이 죽은 뒤 웹 엔진으로 가지 않음');
+      await page.waitForTimeout(500);
+    }
+    const tree = await page.evaluate(() => JSON.stringify(globalThis.prismEditor.engine.call('scene.tree')));
+    if (!tree.includes('살아남을 상자')) throw new Error(`하던 작업이 사라짐: ${await log()}`);
+    console.log('엔진을 강제로 끝낸 뒤: 하던 작업째 웹 엔진으로 옮김');
+  }
 } catch (e) {
   failed = e;
 }

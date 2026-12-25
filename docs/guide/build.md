@@ -92,21 +92,26 @@ AI가 바꾼 것은 사람과 같은 실행 취소 기록에 남는다(`edit_und
 
 ## 네이티브 엔진 호스트 (`prism_editor_host`)
 
-새 에디터(`editor-app/`)가 웹(WASM·WebGPU) 엔진 대신 띄울 수 있는 네이티브 엔진이다. 창 없이 Vulkan으로 3D 뷰(에디터 오버레이 포함)를 그리고, 웹 판과 같은 명령·같은 변경 묶음을 낸다. 네이티브에서만 되는 패스(광선 질의 등)가 에디터에 그대로 보인다.
+에디터(`editor-app/`)가 띄우는 네이티브 엔진이다. 창 없이 맥은 Metal, 윈도우·리눅스는 Vulkan으로 3D 뷰(에디터 오버레이 포함)를 그리고, 웹 엔진과 같은 명령·같은 변경 묶음을 낸다. 하드웨어 광선 추적을 쓰고, 웹 엔진의 메모리 2 GB 한계가 없다. 소리도 이 프로그램이 낸다(SDL3).
 
 ```sh
 cmake --build --preset native --target prism_editor_host
-cd editor-app && PRISM_ENGINE=native npm start      # 또는 에디터의 창 > 엔진 > 네이티브로 다시 켜기
+cd editor-app && PRISM_ENGINE=native npm start      # 또는 에디터의 창 > 엔진 > 네이티브
 ```
 
-에디터는 `build/native/engine/apps/host/prism_editor_host`를 찾는다(다른 곳이면 `PRISM_HOST_EXE`). 찾지 못하면 웹 엔진으로 켜고 알림에 적는다.
-말은 한 줄에 JSON 하나다([`engine/apps/host/host_protocol.hpp`](../../engine/apps/host/host_protocol.hpp)): 명령(`call`), 목록(`list`), 변경 묶음(`changes`), 프레임(`frame` + 입력 사건). 그림은 머리 16바이트(`PRFM`, 차례, 가로, 세로) 뒤 RGBA8을 파일로 넘긴다(방식 B: 복사). GPU 공유(방식 C)는 다음 단계다.
-지금은 리눅스·맥에서 이름 있는 관(FIFO)으로 잇는다. 윈도는 웹 엔진을 쓴다.
+어느 엔진으로 켤지는 `PRISM_ENGINE`(`native`·`wasm`), 사람이 고른 설정(`engine.json`), 기본값 차례다. 설치한 앱의 기본은 네이티브, 소스에서 켠 에디터의 기본은 웹이다. 에디터 안에서 바꾸면 이번 실행에서는 그것이 `PRISM_ENGINE`보다 앞선다.
+소스에서 켜면 `build/native-release`, `build/native`에서 찾고, 설치한 앱은 앱 안 `resources/host/`를 쓴다(다른 곳이면 `PRISM_HOST_EXE`).
+
+못 띄우거나 도중에 죽으면 까닭을 알리고 웹 엔진으로 돌아간다. 호스트는 고친 뒤 손을 멈추면 하던 작업을 적어 두고(`--journal`), 죽으면 에디터가 그것을 프로젝트 파일로 되살려(`--rescue`) 웹 엔진에서 저장 안 한 상태로 연다. 되살린 파일은 앱 자료 폴더의 `rescued/`에 셋까지 남는다.
+
+말은 한 줄에 JSON 하나다([`engine/apps/host/host_protocol.hpp`](../../engine/apps/host/host_protocol.hpp)): 명령(`call`), 목록(`list`), 변경 묶음(`changes`), 프레임(`frame` + 입력 사건). 맥·리눅스는 이름 있는 관(FIFO), 윈도우는 이름 있는 파이프로 잇는다. GPU가 그리는 동안에도 명령에 답하므로 무거운 그리기 방식에서도 창과 메뉴가 멈추지 않는다.
+그림은 파일로 복사해 넘긴다. 레티나 1568×1066에서 한 장에 2~4 ms쯤 든다. GPU 텍스처를 바로 나눠 쓰는 길은 운영체제마다 Electron 네이티브 애드온이 필요해 아직 없다.
 
 ## 에디터 앱 묶기와 릴리즈
 
 ```sh
-cd editor-app && npm run package      # release/에 지금 운영체제용 설치 파일 (엔진은 위 웹 빌드)
+node tools/build-host.mjs              # editor-app/host/에 네이티브 엔진 (맥은 --arch arm64, --arch x64 따로)
+cd editor-app && npm run package      # release/에 지금 운영체제용 설치 파일 (웹 엔진은 위 웹 빌드)
 node e2e/packaged.mjs "<실행 파일>"   # 묶은 앱을 켜서 명령·되돌리기·3D 뷰 확인
 node e2e/update.mjs "<설치된 실행 파일>" "<설치 파일>"   # 가짜 릴리즈로 자동 업데이트 확인
 ```
@@ -119,7 +124,8 @@ node e2e/update.mjs "<설치된 실행 파일>" "<설치 파일>"   # 가짜 릴
 
 맥 DMG 창의 배경과 `여는 법` 화면은 `editor-app/installer/mac/`에 있다. 배경을 고치면 맥에서 `node installer/mac/render-background.mjs`로 PNG를 다시 만든다.
 
-앱에는 웹(WASM·WebGPU) 엔진이 들어가고 네이티브 호스트는 아직 넣지 않는다. 지금 운영체제용만 만든다.
+앱에는 웹(WASM·WebGPU) 엔진과 네이티브 엔진이 함께 들어간다. 네이티브 엔진 폴더(`resources/host/`)에는 `prism_editor_host`, 셰이더 고쳐 보기가 쓰는 `naga`, 리눅스는 한글 글꼴이 있고, 라이선스는 `resources/licenses/`에 모은다. `PRISM_HOST_DIR=none`이면 웹 엔진만 넣는다. 지금 운영체제용만 만든다.
+윈도우는 그래픽 드라이버가 까는 Vulkan을, 리눅스는 배포판의 Vulkan 드라이버를 쓴다. 없으면 웹 엔진으로 켜진다.
 
 릴리즈는 `.github/workflows/release.yml`이 만든다.
 
