@@ -89,6 +89,11 @@ try {
       // 저장하지 않은 작업을 둔 채 강제로 끝내고, 적어 둔 것으로 프로젝트 파일을 만든다
       const journal = join(dir, 'work.json'), out = join(dir, 'rescued.prism');
       await ask({call: 'scene.create', args: {shape: 'box', name: '살린 상자'}});
+      await must('script.add', {path: 'player.ts', template: 'first-person'});
+      await must('game.settings.set', {name: '살린 게임'});
+      const roots = async () => [(await must('ui.root.get')).path, (await must('script.root.get')).path], before = await roots();
+      await must('file.save.copy', {path: join(saveDir, 'copy.prism')});
+      if ((await roots()).join() !== before.join()) fail('사본을 저장한 뒤 2D 화면·스크립트 폴더가 바뀜');
       await ask({call: 'ui.screen.add', args: {name: 'score'}});
       for (let i = 0; !(existsSync(journal) && /살린 상자[^]*score/.test(readFileSync(journal, 'utf8'))); ++i) {
         if (i > 200) fail('작업을 적어 두지 않음');
@@ -110,6 +115,8 @@ try {
       if (!open.ok || open.result.nodes < 1) fail(`살린 파일을 열지 못함: ${JSON.stringify(open)}`);
       const screens = await reply('ui.get'), files = await reply('file.status');
       if (screens.result?.screens?.length !== 2) fail('2D 화면이 돌아오지 않음');
+      if (!(await reply('script.get')).result?.files?.['player.ts']) fail('스크립트가 돌아오지 않음');
+      if ((await reply('game.settings.get')).result?.name !== '살린 게임') fail('게임 설정이 돌아오지 않음');
       if (!files.result.scenes.some((s) => s.dirty)) fail('되살린 씬이 저장된 것으로 보임');
       again.kill();
       console.log(`강제로 끝낸 뒤 되살림: 노드 ${open.result.nodes}개`);
