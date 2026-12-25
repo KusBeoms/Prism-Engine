@@ -193,6 +193,7 @@ int main(int argc, char** argv) {
     };
 
     batch(false);
+    frames(12);  // 금속 면은 앞 프레임을 비춘다: 처음 몇 프레임은 묶기와 상관없이 그림이 달라진다
     const Image off0 = shot("off");
     const uint64_t draws_off = device->stats().draws;
     if (!view.frame_info().pbr) {
@@ -224,6 +225,7 @@ int main(int argc, char** argv) {
         fail(name + ": 묶음에서 " + std::to_string(before - after) + "개가 빠짐 (바란 것 " + std::to_string(left_out) + ")");
       if (differ(base, on, 6) < 0.02) fail(name + ": 고쳐도 그림이 그대로임");
       runs("edit.undo", "{}");
+      frames(12);  // 반사가 다시 쌓일 때까지
       same(name + " 되돌림", shot(name + "_undo"), base, 0.05);
       runs("edit.redo", "{}");
       batch(false);
@@ -264,16 +266,33 @@ int main(int argc, char** argv) {
     batch(true);
     const Image dry = shot("mix_dry");
     runs("render.settings", R"({"snow_cover":0.7,"snow_depth":0.3})");
+    // 광선 그림은 프레임마다 잡음이 달라서(같은 설정끼리도 0.9%) 여러 장을 평균 낸다
+    auto mean = [&](const std::string& name) {
+      frames(12);
+      constexpr int kShots = 32;
+      std::vector<uint32_t> sum(size_t(kW) * kH * 4, 0);
+      Image out;
+      for (int k = 0; k < kShots; ++k) {
+        out = shot(name);
+        if (out.size() != sum.size()) return Image{};
+        for (size_t i = 0; i < sum.size(); ++i) sum[i] += out[i];
+      }
+      for (size_t i = 0; i < sum.size(); ++i) out[i] = uint8_t((sum[i] + kShots / 2) / kShots);
+      return out;
+    };
     for (const char* mode : {"raster", "raytracing"}) {
       runs("render.settings", std::string("{\"rt_gi\":false,\"mode\":\"") + mode + "\"}");
       batch(true);
-      const Image on = shot(std::string("mix_on_") + mode);
+      const Image on = mean(std::string("mix_on_") + mode);
+      if (view.nodes().batched_nodes() < 540) fail("눈+유리+ORM: 묶인 노드가 적음");
       batch(false);
-      const Image off = shot(std::string("mix_off_") + mode);
+      const Image off = mean(std::string("mix_off_") + mode);
+      std::printf("눈+유리+ORM %s 대조(끔-끔): 다른 화소 %.3f%%\n", mode, differ(off, mean(std::string("mix_off_") + mode), 6));
       same(std::string("눈+유리+ORM ") + mode, on, off, 0.2);
       if (differ(on, dry, 6) < 5) fail("눈 깊이가 보이지 않음");
     }
     runs("render.settings", R"({"snow_cover":0,"mode":"raster"})");
+    batch(true);
 
     // 멀리서: 줄인 모양을 써도 거의 같다
     runs("viewer.camera.set", R"({"eye":[320,180,440],"target":[0,0,0],"fov":12})");
