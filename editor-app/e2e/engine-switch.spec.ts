@@ -89,7 +89,19 @@ test('웹 엔진에서 만든 내 재질과 설정이 네이티브로 처음 켤
   let {app, page} = await launch(data);
   await until(page, 'wasm');
   await call(page, 'material.create', {name: '내 빨간 재질'});
-  await page.waitForTimeout(5000);  // IndexedDB에 적힐 때까지
+  // IndexedDB(Emscripten IDBFS)에 적힐 때까지
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((done) => {
+    const open = indexedDB.open('/prism');
+    open.onerror = () => done(false);
+    open.onsuccess = () => {
+      const all = open.result.transaction('FILE_DATA').objectStore('FILE_DATA').getAll();
+      all.onerror = () => done(false);
+      all.onsuccess = () => {
+        open.result.close();
+        done(all.result.some((f) => f.contents && new TextDecoder().decode(f.contents).includes('내 빨간 재질')));
+      };
+    };
+  })), {timeout: 30_000}).toBe(true);
   await app.close();
   ({app, page} = await launch(native(data)));
   await until(page, 'native');
