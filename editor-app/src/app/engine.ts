@@ -1,5 +1,5 @@
 // 엔진 다리: 창 코드는 이것만 부른다. 엔진 상태를 바꾸는 일은 모두 명령 한 번 부르기다.
-// 1단계는 WASM+WebGPU 엔진(prism_viewer --host)을 3D 뷰 캔버스에 띄운다. 2단계에서 같은 접점 뒤에 네이티브 호스트가 온다.
+// 웹 엔진은 WASM+WebGPU(prism_viewer --host)를 3D 뷰 캔버스에 띄운다. 같은 접점 뒤의 네이티브 엔진은 native-engine.ts.
 import {wasmCommandApi, type NativeCallResult, type NativeCommandApi, type NativeCommandInfo, type PrismWasmModule}
   from '../../../editor/native-bridge.js';
 import type {ChangeStamp} from './topics.js';
