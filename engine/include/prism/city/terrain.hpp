@@ -39,6 +39,9 @@ SiteReport site_report(const Terrain& t, double cx, double cz, double w, double 
 double warp_at(const TerrainWarp& w, double x, double z);
 void apply_pad(Terrain& t, const TerrainEdit& e);
 void apply_brush(Terrain& t, const TerrainEdit& e);
+// 누르고 있는 붓 (times): 점마다 머문 시간만큼 차례로 쌓는다. 같은 시간이면 프레임 수와 상관없이 같은 결과다
+// from번째 자국부터 쌓는다. target은 평평하게의 목표 높이 (없으면 첫 점의 지금 땅 높이)
+void apply_dabs(Terrain& t, const TerrainEdit& e, std::size_t from = 0, std::optional<double> target = {});
 // 길 깎고 메우기 (C3b 284): 시작·끝 높이를 잇는 평평한 길 (도로 표시는 하지 않는다)
 void apply_path(Terrain& t, const TerrainEdit& e);
 void apply_pre_edits(Terrain& t, const std::vector<TerrainEdit>& edits);

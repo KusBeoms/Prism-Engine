@@ -8121,7 +8121,7 @@ export interface PrismCommands {
         terrain_paint_strength?: number;
         /** 지형 붓 반경(m) — 0.5~200, 기본 15 */
         terrain_radius?: number;
-        /** 지형 붓 세기 (올리기·내리기는 m) — 0~50, 기본 2 */
+        /** 지형 붓 세기 (올리기·내리기는 누르고 있는 1초에 m) — 0~50, 기본 2 */
         terrain_strength?: number;
         /** 지형 길 폭(m) — 0.5~200, 기본 8 */
         terrain_width?: number;
@@ -8277,7 +8277,7 @@ export interface PrismCommands {
       terrain_paint_strength?: number;
       /** 지형 붓 반경(m) — 0.5~200 */
       terrain_radius?: number;
-      /** 지형 붓 세기 (올리기·내리기는 m) — 0~50 */
+      /** 지형 붓 세기 (올리기·내리기는 누르고 있는 1초에 m) — 0~50 */
       terrain_strength?: number;
       /** 지형 길 폭(m) — 0.5~200 */
       terrain_width?: number;
@@ -8671,7 +8671,7 @@ export interface PrismCommands {
   /**
    * 지형 붓
    *
-   * 지형 붓 한 획: 점들을 지나며 반경 안의 땅을 올리거나(raise) 내리거나(lower) 평평하게(flatten, 획이 지난 곳의 평균 높이로) 부드럽게(smooth) 한다. 도로를 깎기 전에 들어간다
+   * 지형 붓 한 획: 점들을 지나며 반경 안의 땅을 올리거나(raise) 내리거나(lower) 평평하게(flatten, 획이 지난 곳의 평균 높이로, times를 주면 시작한 자리의 높이로) 부드럽게(smooth) 한다. 도로를 깎기 전에 들어간다. times로 점마다 머문 시간을 주면 누르고 있는 붓처럼 시간만큼 쌓인다
    *
    * MCP 도구 `terrain_brush` · 묶음 terrain
    */
@@ -8683,8 +8683,10 @@ export interface PrismCommands {
       pts: [number, number][];
       /** 반경(m) — 0.5~200, 기본 15 */
       radius?: number;
-      /** 세기 (올리기·내리기는 m, 평평하게·부드럽게는 0..1) — 0~50, 기본 2 */
+      /** 세기 (올리기·내리기는 m, times를 주면 1초에 m. 평평하게·부드럽게는 0..1) — 0~50, 기본 2 */
       strength?: number;
+      /** 점마다 머문 시간(초) */
+      times?: number[];
     };
     result: unknown;
     argsRequired: true;

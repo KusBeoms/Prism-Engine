@@ -299,6 +299,17 @@ private:
   void city_finish_road();
   void city_finish_path();  // 지형 길 모드: 찍은 점으로 terrain.path
   bool city_run(const char* command, Json args);
+  // 끄는 동안의 미리보기: 명령을 기록 없이 화면에만 (같은 인자면 다시 하지 않는다)
+  void city_show(const char* command, Json args);
+  void city_hide();
+  // 누르고 있는 붓 한 획: 시작, 프레임마다, 끝(확정 또는 취소)
+  void city_stroke_begin(const std::string& mode);
+  void city_stroke_step(double dt);
+  void city_stroke_end(bool cancel);
+  Json city_stroke_args() const;
+  Json city_draft_json(bool to_mouse) const;
+  Json city_path_args(Json pts) const;
+  bool city_cancel();  // 붓이나 점 끌기를 그만두고 처음으로. 하던 것이 없으면 거짓
   std::optional<DVec3> city_ground(ImVec2 m) const;  // 마우스 아래 땅 점 (도시 좌표 = 에디터 좌표)
   std::optional<DVec3> city_snap_at(DVec3 p, std::string_view mode, double radius) const;
   CityTool city_tool_ = CityTool::Off;
@@ -307,6 +318,14 @@ private:
   std::optional<DVec3> city_snap_;   // 붙인 자리 표시
   std::string city_pick_, city_hover_building_;
   bool city_painting_ = false;
+  std::vector<double> city_times_;      // 점마다 머문 시간(초) (올리기·내리기·평평하게·부드럽게)
+  std::string city_stroke_command_;     // 획이 부를 명령과 점을 뺀 인자 (획 중에 설정이 바뀌어도 그대로)
+  Json city_stroke_base_;
+  double city_stroke_radius_ = 1;
+  float city_stroke_mx_ = 0, city_stroke_my_ = 0;  // 앞 프레임의 마우스
+  bool city_stroke_group_ = false;      // 칠해 놓기: 조금씩 놓은 것을 되돌리기 하나로 묶는 중
+  std::string city_show_command_;       // 지금 미리 보는 명령
+  Json city_show_args_;
   bool city_moving_ = false;         // 고른 건물을 끄는 중
   DVec3 city_move0_, city_move_at_;  // 끌기 처음 땅 점, 지금 건물 가운데
   // 도로 고치기: 고른 도로와 점, 마우스 아래 도로와 점, 점 끌기

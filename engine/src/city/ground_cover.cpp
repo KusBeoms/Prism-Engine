@@ -77,35 +77,33 @@ std::vector<std::array<float, 3>> layer_weights(const Terrain& t, const Json& pa
   const std::size_t n = std::size_t(std::max(t.cols, 0)) * std::size_t(std::max(t.rows, 0));
   std::vector<std::array<float, 3>> w(n, {0, 0, 0});
   if (n == 0) return w;
-  Stroke s;
-  for (const auto& e : items(paint)) {
-    if (!read_stroke(e, &s)) continue;
-    const std::string layer = e.str("layer");
-    int slot = -1;
-    for (int k = 0; k < 3; ++k)
-      if (layer == kGroundLayers[k]) slot = k;
-    if (slot < 0 && layer != "clear") continue;
-    const double strength = std::clamp(e.num("strength", 1), 0.0, 1.0);
-    const int i0 = std::max(0, int(std::floor((s.x0 - t.x0) / t.cell))), i1 = std::min(t.cols - 1, int(std::ceil((s.x1 - t.x0) / t.cell)));
-    const int j0 = std::max(0, int(std::floor((s.z0 - t.z0) / t.cell))), j1 = std::min(t.rows - 1, int(std::ceil((s.z1 - t.z0) / t.cell)));
-    for (int j = j0; j <= j1; ++j)
-      for (int i = i0; i <= i1; ++i) {
-        const double d = dist(s, t.x0 + i * t.cell, t.z0 + j * t.cell);
-        if (d >= s.r) continue;
-        const float f = float(ease01(1 - d / s.r) * strength);
-        auto& v = w[std::size_t(j) * std::size_t(t.cols) + std::size_t(i)];
-        for (int k = 0; k < 3; ++k) v[std::size_t(k)] += ((k == slot ? 1.0f : 0.0f) - v[std::size_t(k)]) * f;
-      }
-  }
+  for (const auto& e : items(paint)) paint_layer(t, e, w);
   return w;
 }
 
-Foliage scatter_foliage(const Terrain& t, const Json& foliage, const Json& colliders) {
-  Foliage out;
-  if (t.cols < 2 || t.rows < 2 || items(foliage).empty()) return out;
-  // 건물 둘레 상자 (높이 3.5m 넘는 obb·aabb)
-  struct Box { double x0, z0, x1, z1; };
-  std::vector<Box> blocks;
+void paint_layer(const Terrain& t, const Json& e, std::vector<std::array<float, 3>>& w) {
+  Stroke s;
+  if (!read_stroke(e, &s)) return;
+  const std::string layer = e.str("layer");
+  int slot = -1;
+  for (int k = 0; k < 3; ++k)
+    if (layer == kGroundLayers[k]) slot = k;
+  if (slot < 0 && layer != "clear") return;
+  const double strength = std::clamp(e.num("strength", 1), 0.0, 1.0);
+  const int i0 = std::max(0, int(std::floor((s.x0 - t.x0) / t.cell))), i1 = std::min(t.cols - 1, int(std::ceil((s.x1 - t.x0) / t.cell)));
+  const int j0 = std::max(0, int(std::floor((s.z0 - t.z0) / t.cell))), j1 = std::min(t.rows - 1, int(std::ceil((s.z1 - t.z0) / t.cell)));
+  for (int j = j0; j <= j1; ++j)
+    for (int i = i0; i <= i1; ++i) {
+      const double d = dist(s, t.x0 + i * t.cell, t.z0 + j * t.cell);
+      if (d >= s.r) continue;
+      const float f = float(ease01(1 - d / s.r) * strength);
+      auto& v = w[std::size_t(j) * std::size_t(t.cols) + std::size_t(i)];
+      for (int k = 0; k < 3; ++k) v[std::size_t(k)] += ((k == slot ? 1.0f : 0.0f) - v[std::size_t(k)]) * f;
+    }
+}
+
+std::vector<GroundBox> foliage_blocks(const Json& colliders) {
+  std::vector<GroundBox> blocks;
   for (const auto& c : items(colliders)) {
     if (c.num("y1", 0) - c.num("y0", 0) <= 3.5) continue;
     const Json& s = c["shape"];
@@ -116,6 +114,17 @@ Foliage scatter_foliage(const Terrain& t, const Json& foliage, const Json& colli
       blocks.push_back({s.num("cx", 0) - r, s.num("cz", 0) - r, s.num("cx", 0) + r, s.num("cz", 0) + r});
     }
   }
+  return blocks;
+}
+
+Foliage scatter_foliage(const Terrain& t, const Json& foliage, const Json& colliders) {
+  if (items(foliage).empty()) return {};
+  return scatter_foliage(t, foliage, foliage_blocks(colliders), nullptr);
+}
+
+Foliage scatter_foliage(const Terrain& t, const Json& foliage, const std::vector<GroundBox>& blocks, const GroundBox* clip) {
+  Foliage out;
+  if (t.cols < 2 || t.rows < 2 || items(foliage).empty()) return out;
   const double tx1 = t.x0 + (t.cols - 1) * t.cell, tz1 = t.z0 + (t.rows - 1) * t.cell;
   for (int kind = 0; kind < 2; ++kind) {  // 0 풀, 1 나무
     const char* name = kind ? "tree" : "grass";
@@ -133,6 +142,7 @@ Foliage scatter_foliage(const Terrain& t, const Json& foliage, const Json& colli
     }
     if (strokes.empty()) continue;
     x0 = std::max(x0, t.x0), z0 = std::max(z0, t.z0), x1 = std::min(x1, tx1), z1 = std::min(z1, tz1);
+    if (clip) x0 = std::max(x0, clip->x0), z0 = std::max(z0, clip->z0), x1 = std::min(x1, clip->x1), z1 = std::min(z1, clip->z1);
     const std::size_t cap = kind ? kMaxTrees : kMaxGrass;
     std::size_t& count = kind ? out.trees : out.grass;
     for (int j = int(std::floor(z0 / cell)); j <= int(std::floor(z1 / cell)) && !out.capped; ++j)
@@ -155,7 +165,7 @@ Foliage scatter_foliage(const Terrain& t, const Json& foliage, const Json& colli
         const std::size_t gk = std::size_t(gj) * std::size_t(t.cols) + std::size_t(gi);
         if (gk < t.road.size() && t.road[gk]) continue;
         bool blocked = false;
-        for (const Box& b : blocks)
+        for (const GroundBox& b : blocks)
           if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) {
             blocked = true;
             break;

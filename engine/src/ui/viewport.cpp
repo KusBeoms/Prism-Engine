@@ -545,7 +545,7 @@ bool Viewport::context_request() {
 }
 
 bool Viewport::busy() const {
-  return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None || elem_grab_ || city_moving_ || city_painting_;
+  return modal_ != Modal::None || rmb_used_ || drag_ != Drag::None || elem_grab_ || city_moving_ || city_painting_ || city_road_dragging_;
 }
 
 bool Viewport::snapping() const { return ed_.settings().flag("snap", false) != ImGui::GetIO().KeyCtrl; }

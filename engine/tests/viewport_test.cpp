@@ -750,12 +750,12 @@ TEST_CASE("3D 뷰 지형 도구: 끌어 올리고, 길 모드로 점을 찍어 �
   auto height = [&](double x, double z) {
     return f.run("terrain.height", (R"({"x":)" + std::to_string(x) + R"(,"z":)" + std::to_string(z) + "}").c_str()).num("y", -1);
   };
-  f.run("settings.set", R"({"terrain_mode":"raise","terrain_radius":20,"terrain_strength":4})");
+  f.run("settings.set", R"({"terrain_mode":"raise","terrain_radius":20,"terrain_strength":20})");
   f.run("view.city", R"({"tool":"terrain"})");
   CHECK(f.vp->city_tool() == Viewport::CityTool::Terrain);
   // 한 획: 서쪽에서 동쪽으로 끈다
   const ImVec2 a = f.screen({-20, 0, 0}), b = f.screen({20, 0, 0});
-  f.drag(a.x, a.y, b.x, b.y);
+  f.drag(a.x, a.y, b.x, b.y, 40);  // 세기는 1초에 20m, 0.7초쯤 끈다
   f.idle();
   CHECK(height(0, 0) > 3.5);
   CHECK(f.run("terrain.edits")["edits"].size() == 1);
@@ -1304,4 +1304,181 @@ TEST_CASE("3D 뷰 군중 (303): 돌려 보는 동안 프레임마다 움직이�
   f.run("nav.sim.stop");
   f.idle(2);
   CHECK(f.ed.nav().crowd.agents().empty());
+}
+
+TEST_CASE("지형 붓: 누르는 동안 쌓이고, 프레임 속도와 상관없고, 한 획이 되돌리기 하나다") {
+  double still[3], stroke[3];
+  const int fps[3] = {30, 60, 144};
+  for (int k = 0; k < 3; ++k) {
+    Fixture f;
+    f.run("city.new", R"({"from":"empty","size":400})");
+    f.run("settings.set", R"({"terrain_mode":"raise","terrain_radius":20,"terrain_strength":3})");
+    f.camera.pitch = 60;
+    f.camera.distance = 120;
+    f.run("view.city", R"({"tool":"terrain"})");
+    f.idle(3);
+    ImGui::GetIO().DeltaTime = 1.0f / float(fps[k]);
+    auto y = [&](double x, double z) { return *f.ed.city_model().ground(x, z); };
+    const ImVec2 c = f.screen({0, 0, 0}), e = f.screen({40, 0, 0});
+    const size_t undo = f.ed.history_pos();
+    // 가만히 1초
+    f.move(c.x, c.y);
+    f.button(0, true);
+    f.idle(fps[k] / 2);
+    const double half = y(0, 0);
+    CHECK(half > 1);                              // 누르는 동안 벌써 올라왔다
+    CHECK(f.ed.history_pos() == undo);         // 아직 기록은 없다
+    CHECK(!f.run("city.get")["city"]["terrain"]["edits"].size());
+    f.idle(fps[k] - fps[k] / 2 - 1);
+    CHECK(y(0, 0) > half + 1);                    // 움직이지 않아도 계속 쌓인다
+    const double held = y(0, 0);
+    f.button(0, false);
+    CHECK(f.ed.history_pos() == undo + 1);
+    still[k] = y(0, 0);
+    CHECK(std::abs(still[k] - held) < 0.15);      // 손을 떼도 튀지 않는다 (마지막 프레임 몫만)
+    CHECK(f.ed.undo());
+    f.idle(1);
+    CHECK(near(y(0, 0), 0));
+    // 1초 동안 끌기
+    f.move(c.x, c.y);
+    f.button(0, true);
+    for (int i = 1; i <= fps[k]; ++i) f.move(c.x + (e.x - c.x) * float(i) / float(fps[k]), c.y);
+    f.button(0, false);
+    stroke[k] = y(20, 0);
+    CHECK(f.ed.undo());
+  }
+  std::printf("  가만히 1초 %.3f %.3f %.3f m, 끌기 %.3f %.3f %.3f m\n", still[0], still[1], still[2], stroke[0], stroke[1], stroke[2]);
+  for (int k = 0; k < 2; ++k) {
+    CHECK(std::abs(still[k] - still[2]) < 0.12);
+    CHECK(std::abs(stroke[k] - stroke[2]) < 0.12);
+  }
+}
+
+TEST_CASE("지형 붓: Esc는 취소, 창을 벗어나거나 포커스를 잃으면 거기까지 확정") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":400})");
+  f.camera.pitch = 60;
+  f.camera.distance = 120;
+  f.run("view.city", R"({"tool":"terrain"})");
+  f.idle(3);
+  auto y = [&] { return *f.ed.city_model().ground(0, 0); };
+  const ImVec2 c = f.screen({0, 0, 0});
+  for (const char* mode : {"raise", "layer", "foliage", "place"}) {
+    f.run("settings.set", std::string(R"({"terrain_mode":")") + mode + R"("})");
+    const size_t undo = f.ed.history_pos(), nodes = f.ed.scene().size();
+    const auto cells = f.ed.city_model().cells();
+    f.move(c.x, c.y);
+    f.button(0, true);
+    f.move(c.x + 60, c.y);
+    f.move(c.x + 120, c.y);
+    CHECK(f.vp->busy());
+    if (std::string(mode) == "place") CHECK(f.ed.scene().size() > nodes);
+    else CHECK(f.ed.city_model().is_live());
+    f.key(ImGuiKey_Escape);
+    f.idle(3);  // 아직 누르고 있어도 다시 시작하지 않는다
+    f.move(c.x + 60, c.y);
+    f.button(0, false);
+    CHECK(!f.vp->busy());
+    CHECK(f.ed.history_pos() == undo);
+    CHECK(f.ed.scene().size() == nodes);
+    for (const auto& [k, cell] : cells) CHECK(f.ed.city_model().cells().at(k).hash == cell.hash);
+    CHECK(f.vp->city_tool() == Viewport::CityTool::Terrain);
+    // 그대로 두면 한 획이 기록 하나
+    f.drag(c.x, c.y, c.x + 120, c.y);
+    f.idle(2);
+    CHECK(f.ed.history_pos() == undo + 1);
+    CHECK(f.ed.undo());
+    CHECK(f.ed.scene().size() == nodes);
+    f.idle(40);
+  }
+  f.run("settings.set", R"({"terrain_mode":"raise"})");
+  // 뷰 밖에서는 쌓이지 않고, 밖에서 떼면 확정된다
+  size_t undo = f.ed.history_pos();
+  f.move(c.x, c.y);
+  f.button(0, true);
+  f.idle(10);
+  f.move(-50, -50);
+  const double out = y();
+  f.idle(30);
+  CHECK(near(y(), out));
+  f.button(0, false);
+  CHECK(f.ed.history_pos() == undo + 1);
+  CHECK(y() > 0.2);
+  // 포커스를 잃음
+  undo = f.ed.history_pos();
+  f.idle(40);
+  f.move(c.x, c.y);
+  f.button(0, true);
+  f.idle(10);
+  ImGui::GetIO().AddFocusEvent(false);
+  f.idle(3);
+  CHECK(!f.vp->busy());
+  CHECK(f.ed.history_pos() == undo + 1);
+  // 도구를 바꾸면 취소
+  ImGui::GetIO().AddFocusEvent(true);
+  f.button(0, false);
+  f.idle(40);
+  f.button(0, true);
+  f.idle(5);
+  f.run("view.city", R"({"tool":"off"})");
+  CHECK(!f.ed.city_model().is_live());
+  CHECK(f.ed.history_pos() == undo + 1);
+}
+
+TEST_CASE("도로: 점을 찍고 움직이는 동안, 점을 끄는 동안 도로가 바로 보인다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":400})");
+  f.camera.pitch = 60;
+  f.camera.distance = 150;
+  f.run("view.city", R"({"tool":"road"})");
+  f.idle(3);
+  auto& m = f.ed.city_model();
+  auto triangles = [&] {
+    size_t n = 0;
+    for (const auto& [k, c] : m.cells())
+      for (const auto& v : c.triangles) n += !(v.g == 0.42f && v.r < 0.17f);  // 가로수 잎은 지을 때 심는다
+    return n;
+  };
+  const size_t empty = triangles();
+  const ImVec2 a = f.screen({-40, 0, 0}), b = f.screen({30, 0, 0}), c = f.screen({30, 0, 30});
+  const size_t undo = f.ed.history_pos();
+  f.click(a.x, a.y);
+  f.idle();
+  CHECK(!m.is_live());
+  f.move(b.x, b.y);
+  CHECK(m.is_live());
+  const size_t drawn = triangles();
+  CHECK(drawn > empty);  // 도로 띠가 생겼다
+  CHECK(f.ed.history_pos() == undo);
+  f.click(b.x, b.y);
+  f.key(ImGuiKey_Enter);
+  CHECK(!m.is_live());
+  CHECK(f.ed.history_pos() == undo + 1);
+  CHECK(triangles() == drawn);  // 지은 것이 미리 본 것과 같다
+  f.idle();
+  // Esc: 점을 버리면 미리보기도 사라진다
+  f.click(c.x, c.y);
+  f.idle();
+  f.move(a.x, a.y + 60);
+  CHECK(m.is_live());
+  f.key(ImGuiKey_Escape);
+  CHECK(!m.is_live());
+  CHECK(triangles() == drawn);
+  // 점 끌기
+  f.run("view.city", R"({"tool":"road_edit"})");
+  f.idle(40);
+  f.move(b.x, b.y);
+  f.button(0, true);
+  f.move(c.x, c.y - 10);
+  f.move(c.x, c.y);
+  CHECK(m.is_live());
+  CHECK(f.ed.history_pos() == undo + 1);
+  f.key(ImGuiKey_Escape);
+  CHECK(!m.is_live());
+  f.button(0, false);
+  CHECK(f.ed.history_pos() == undo + 1);
+  f.idle(40);
+  f.drag(b.x, b.y, c.x, c.y);
+  CHECK(f.ed.history_pos() == undo + 2);
+  CHECK(std::abs(f.run("city.get")["city"]["roads"][0]["pts"][1][1].as_num() - 30) < 1);
 }

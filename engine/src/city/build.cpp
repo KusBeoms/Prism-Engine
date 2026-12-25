@@ -1,13 +1,13 @@
 #include "prism/city/build.hpp"
 #include "prism/city/validate.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <unordered_map>
 
 #include "prism/city/bytes.hpp"
 
 namespace prism::city {
-namespace {
 std::vector<std::vector<CorridorVertex>> corridor_runs(const RoadGeo& r, const Terrain& terrain) {
   std::vector<std::vector<CorridorVertex>> out;
   int a = -1;
@@ -33,7 +33,17 @@ std::vector<std::vector<CorridorVertex>> corridor_runs(const RoadGeo& r, const T
   flush(r.n - 1);
   return out;
 }
-}  // namespace
+
+void raster_junction(Terrain& t, const JunctionGeom& j) {
+  raster_triangles(t, j.pave, kPaveDrop);
+  std::vector<double> bt;
+  for (const auto& b : j.bands)
+    for (std::size_t i = 0; i + 1 < b.inner.size(); ++i) {
+      const V3 &a0 = b.inner[i], &a1 = b.inner[i + 1], &o0 = b.outer[i], &o1 = b.outer[i + 1];
+      for (const V3* p : {&a0, &o0, &a1, &o0, &o1, &a1}) bt.insert(bt.end(), p->begin(), p->end());
+    }
+  raster_triangles(t, bt, 0.1);
+}
 
 Json rej_json(const std::vector<Rej>& r) {
   Json a = Json::array();
@@ -56,6 +66,11 @@ BuildResult build_roads_and_terrain(const CitySource& source, const BuildOptions
   auto& rejected = res.rejected;
   auto& warnings = res.warnings;
   Terrain terrainPre = terrain_from_source(source, opts.baseHeights);
+  if (!terrainPre.h.empty()) {
+    const auto [lo, hi] = std::minmax_element(terrainPre.h.begin(), terrainPre.h.end());
+    res.debug.base_lo = *lo;
+    res.debug.base_hi = *hi;
+  }
   apply_pre_edits(terrainPre, source.edits);
   BuildOpts ro;
   if (opts.step && *opts.step != 0) ro.step = *opts.step;
@@ -91,16 +106,7 @@ BuildResult build_roads_and_terrain(const CitySource& source, const BuildOptions
                  shoulder = it != explicitE.end() ? it->second->shoulder : 1.5;
     for (const auto& run : corridor_runs(g, terrainPre)) carve_corridor(terrain, run, cut, fill, shoulder);
   }
-  for (const auto& j : juncs) {
-    raster_triangles(terrain, j.pave, kPaveDrop);
-    std::vector<double> bt;
-    for (const auto& b : j.bands)
-      for (std::size_t i = 0; i + 1 < b.inner.size(); ++i) {
-        const V3 &a0 = b.inner[i], &a1 = b.inner[i + 1], &o0 = b.outer[i], &o1 = b.outer[i + 1];
-        for (const V3* p : {&a0, &o0, &a1, &o0, &o1, &a1}) bt.insert(bt.end(), p->begin(), p->end());
-      }
-    raster_triangles(terrain, bt, 0.1);
-  }
+  for (const auto& j : juncs) raster_junction(terrain, j);
   // 리본
   MeshSet mesh(chunk, opts.uv, opts.maxVertices);
   RibbonCtx ctx{mesh, terrain, kDefaultThin};

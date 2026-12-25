@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "prism/city/place_types.hpp"
 #include "prism/city/ribbons.hpp"
 
 namespace prism::city {
@@ -30,6 +31,8 @@ struct BuildDebug {
   std::vector<RoadGeo> roads;
   std::vector<JunctionGeom> junctions;
   Terrain terrainPre, terrainFinal;
+  std::vector<PadRec> pads;         // 건물·필지 자리를 고른 것 (terrainFinal에 들어 있다)
+  double base_lo = 0, base_hi = 0;  // 편집 전 원본 땅의 가장 낮고 높은 곳 (미리보기 땅 빛깔의 기준)
 };
 struct BuildResult {
   Json compiled;
@@ -39,5 +42,9 @@ struct BuildResult {
 };
 /** 도로·지형 단계. source 는 결과가 쓰는 동안 살아 있어야 한다(RoadGeo 가 원본 도로를 가리킨다) */
 BuildResult build_roads_and_terrain(const CitySource& source, const BuildOptions& opts = {});
+// 도로 하나가 땅을 깎는 토막들 (다리·터널은 빼고)
+std::vector<std::vector<CorridorVertex>> corridor_runs(const RoadGeo& r, const Terrain& terrain);
+// 교차로 포장과 모퉁이를 땅에 눌러 찍는다
+void raster_junction(Terrain& t, const JunctionGeom& j);
 Json rej_json(const std::vector<Rej>& r);
 }  // namespace prism::city

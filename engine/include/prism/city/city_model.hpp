@@ -64,6 +64,8 @@ struct Frontage {
   double dist = 0;    // 점에서 도로까지
 };
 
+class LiveCity;
+
 class CityModel {
  public:
   CityModel();
@@ -81,6 +83,12 @@ class CityModel {
   // 생성 결과. compiled의 ribbons(도로 띠)는 메시로 만든 뒤 지운다
   const CityBuildResult* result() const { return built_.get(); }
   uint64_t revision() const { return revision_; }   // 다시 만들 때마다 는다
+  // 끄는 동안의 미리보기: 원본에 붓 획·도로를 더하거나 도로 점을 옮긴 판을 받아 바뀐 칸과 땅 높이만 다시 만든다.
+  // 원본·생성 결과·revision은 그대로다. end_live()나 update()가 처음으로 돌린다. 원본이 틀렸으면 거짓.
+  bool live(const Json& next);
+  void end_live();
+  bool is_live() const { return live_ != nullptr; }
+  uint64_t live_revision() const { return live_revision_; }  // 미리보기 칸이 바뀔 때마다 는다
   uint64_t hash() const { return hash_; }
   double build_ms() const { return build_ms_; }
 
@@ -120,6 +128,8 @@ class CityModel {
   double build_ms_ = 0, cell_ = 64;
   PreviewMesh mesh_;
   std::map<CellKey, PreviewCell> cells_;
+  std::unique_ptr<LiveCity> live_;
+  uint64_t live_revision_ = 0;
   CellDiff diff_;
 };
 

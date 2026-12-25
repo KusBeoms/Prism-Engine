@@ -71,9 +71,12 @@ void MeshSet::tri(int layer, const char* surface, V5 a, V5 b, V5 c, Orient o) {
   const double cs = chunk_;
   const double x0 = js::min({a[0], b[0], c[0]}), x1 = js::max({a[0], b[0], c[0]}), z0 = js::min({a[2], b[2], c[2]}), z1 = js::max({a[2], b[2], c[2]});
   const double i0 = std::floor(x0 / cs), i1 = std::floor(x1 / cs), j0 = std::floor(z0 / cs), j1 = std::floor(z1 / cs);
+  auto wanted = [&](double i, double j) { return !only || only->count({static_cast<int>(i), static_cast<int>(j)}); };
+  if (i0 == i1 && j0 == j1 && !wanted(i0, j0)) return;
   if (i0 == i1 && j0 == j1) { emit(bucket(layer, surface, i0, j0), a, b, c, tag); return; }
   for (double i = i0; i <= i1; ++i)
     for (double j = j0; j <= j1; ++j) {
+      if (!wanted(i, j)) continue;
       std::vector<V5> poly{a, b, c};
       poly = clip_axis(poly, 0, i * cs, true);
       poly = clip_axis(poly, 0, (i + 1) * cs, false);

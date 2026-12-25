@@ -70,6 +70,7 @@ struct NodeSource {
 };
 struct RampSource { std::string id, road, fromNode, toNode; };
 struct TerrainWarp { double amp, lambda, seed; };
+inline constexpr int kMaxBrushPoints = 5000;  // 붓 한 획의 점 상한
 struct TerrainEdit {
   std::string kind, id;
   // pad
@@ -85,6 +86,8 @@ struct TerrainEdit {
   std::vector<P2> pts;
   // path (C3b 284): pts를 따라 폭만큼 평평한 길을 내고 둘레는 cut·fill 기울기로 깎고 메운다
   double width = 0;
+  // brush: 점마다 머문 시간(초). 있으면 점 하나하나가 붓 자국이고 amount는 1초에 올리는 높이(m/s)다
+  std::vector<double> times;
   std::optional<double> amount;  // brush 올리기·내리기 높이(m) (C3b 280). 없으면 strength
   std::optional<double> y0, y1;  // 시작·끝 높이 (없으면 그 자리 땅 높이)
 };

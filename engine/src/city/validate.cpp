@@ -1,6 +1,7 @@
 // city/city-validate.ts + city-validate-port.ts 이식. 입력은 JSON 파싱 결과 그대로(형이 어긋나도 된다).
 // JS 의 undefined(키 없음)는 nullptr, null 은 Json Null 로 구분한다.
 #include "prism/city/validate.hpp"
+#include "prism/city/schema.hpp"
 
 #include <array>
 #include <cctype>
@@ -493,7 +494,13 @@ void check_terrain(Ctx& c, V v, const Coll& roads) {
       c.num(p + ".strength", at(e, "strength"), 0, 1);
       // 올리기·내리기의 높이 (C3b, 미터). 없으면 strength 를 미터로 쓴다 (TS 와 같다)
       c.num(p + ".amount", at(e, "amount"), 0, 50, false);
-      c.pts(p + ".pts", at(e, "pts"), 500, 1);
+      auto q = c.pts(p + ".pts", at(e, "pts"), kMaxBrushPoints, 1);
+      // 점마다 머문 시간 (에디터에서 누르고 있는 붓)
+      if (V tm = at(e, "times")) {
+        if (!tm->is_arr() || !q || tm->size() != q->size()) c.err(p + ".times", "type", "times 는 pts 와 길이가 같은 배열이어야 합니다");
+        else
+          for (std::size_t i = 0; i < tm->size(); ++i) c.num(p + ".times[" + z2s(i) + "]", &(*tm)[i], 0, 600);
+      }
     } else if (k == "path") {
       c.pts(p + ".pts", at(e, "pts"), 500, 2);
       auto wd = c.num(p + ".width", at(e, "width"), 0, 200);

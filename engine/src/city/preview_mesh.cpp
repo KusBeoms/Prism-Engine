@@ -9,8 +9,10 @@
 
 #include "prism/city/ground_cover.hpp"
 #include "prism/city/place_types.hpp"
+#include "preview_parts.hpp"
 
 namespace prism::city {
+using namespace parts;
 namespace {
 
 using Color = std::array<float, 3>;
@@ -79,11 +81,13 @@ Color building_color(const std::string& owner) {
   return kWallColors[h % (sizeof kWallColors / sizeof kWallColors[0])];
 }
 
-void add_terrain(PreviewMesh& m, const Terrain& t, const std::vector<std::array<float, 3>>& layers) {
+}  // namespace
+
+namespace parts {
+void add_terrain(PreviewMesh& m, const Terrain& t, const std::vector<std::array<float, 3>>& layers, double lo, double hi, QuadRange q) {
   if (t.cols < 2 || t.rows < 2) return;
   const auto cols = std::size_t(t.cols), rows = std::size_t(t.rows);
-  double lo = t.h[0], hi = t.h[0];
-  for (double v : t.h) lo = std::min(lo, v), hi = std::max(hi, v);
+  // 빛깔의 높낮이 기준은 편집하기 전 땅이다. 봉우리를 올려도 온 도시의 빛깔이 바뀌지 않는다
   const double span = std::max(hi - lo, 1.0);
   auto pos = [&](std::size_t i, std::size_t j) {
     return P3{t.x0 + double(i) * t.cell, t.h[j * cols + i], t.z0 + double(j) * t.cell};
@@ -114,8 +118,8 @@ void add_terrain(PreviewMesh& m, const Terrain& t, const std::vector<std::array<
     if (k < t.road.size() && t.road[k]) c = mix(c, graded, 0.6);
     return c;
   };
-  for (std::size_t j = 0; j + 1 < rows; ++j)
-    for (std::size_t i = 0; i + 1 < cols; ++i) {
+  for (std::size_t j = q.j0; j + 1 < rows && j < q.j1; ++j)
+    for (std::size_t i = q.i0; i + 1 < cols && i < q.i1; ++i) {
       // 위에서 볼 때 반시계: (i,j) → (i,j+1) → (i+1,j+1) → (i+1,j)
       const std::array<std::array<std::size_t, 2>, 6> v{{{i, j}, {i, j + 1}, {i + 1, j + 1}, {i, j}, {i + 1, j + 1}, {i + 1, j}}};
       for (auto [a, b] : v) push(m.triangles, pos(a, b), normal(a, b), color(a, b));
@@ -147,21 +151,20 @@ void add_ribbons(PreviewMesh& m, const Json& ribbons) {
   }
 }
 
-double num(const Json& o, const char* k) { return o[k].as_num(); }
+static double num(const Json& o, const char* k) { return o[k].as_num(); }
 
-void add_colliders(PreviewMesh& m, const Json& colliders) {
+void add_collider(PreviewMesh& m, const Json& c, double dy) {
   const Color prop{0.46f, 0.42f, 0.38f}, leaf{0.16f, 0.42f, 0.18f}, roof{0.36f, 0.33f, 0.32f};
-  for (const auto& c : colliders.arr()) {
     const auto& s = c["shape"];
     const std::string& t = s["t"].as_str();
     const std::string& owner = c["owner"].as_str();
-    const double y0 = num(c, "y0"), y1 = num(c, "y1");
+    const double y0 = num(c, "y0") + dy, y1 = num(c, "y1") + dy;
     if (t == "circle") {
       // 나무: 줄기 원 대신 잎 덩어리 상자를 세운다
       const double cx = num(s, "cx"), cz = num(s, "cz"), r = 1.8;
       prism4(m.triangles, {{{cx - r, cz - r}, {cx + r, cz - r}, {cx + r, cz + r}, {cx - r, cz + r}}}, y0 + 1.6, y0 + 5.5, leaf, leaf);
       ++m.trees;
-      continue;
+      return;
     }
     std::array<std::array<double, 2>, 4> q{};
     if (t == "obb") {
@@ -173,7 +176,7 @@ void add_colliders(PreviewMesh& m, const Json& colliders) {
       const double x0 = num(s, "x0"), z0 = num(s, "z0"), x1 = num(s, "x1"), z1 = num(s, "z1");
       q = {{{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}}};
     } else {
-      continue;
+      return;
     }
     if (y1 - y0 > 3.5) {
       prism4(m.triangles, q, y0, y1, building_color(owner), roof);
@@ -182,7 +185,6 @@ void add_colliders(PreviewMesh& m, const Json& colliders) {
       prism4(m.triangles, q, y0, y1, prop, prop);
       ++m.props;
     }
-  }
 }
 
 // 칠한 풀·나무. 나무는 줄기 상자 + 잎 상자, 풀 포기는 엇갈린 잎 3장(양면)
@@ -211,8 +213,7 @@ void add_foliage(PreviewMesh& m, const Foliage& f) {
   }
   m.foliage_capped = f.capped;
 }
-
-}  // namespace
+}  // namespace parts
 
 PreviewMesh preview_mesh(const CityBuildResult& r, const Json* terrain) {
   PreviewMesh m;
@@ -225,11 +226,19 @@ PreviewMesh preview_mesh(const CityBuildResult& r, const Json* terrain) {
   for (const auto& chunk : c["ribbons"].arr()) want += chunk["indices"].arr().size() / 3 * 6;  // 양면
   want += c["colliders"].arr().size() * 30;                                                     // 상자: 옆 넷과 위
   m.triangles.reserve(want);
-  add_terrain(m, t, layers);
+  add_terrain(m, t, layers, r.base.debug.base_lo, r.base.debug.base_hi);
   add_ribbons(m, c["ribbons"]);
-  add_colliders(m, c["colliders"]);
+  for (const auto& col : c["colliders"].arr()) add_collider(m, col);
   if (terrain && terrain->is_obj() && (*terrain)["foliage"].is_arr()) add_foliage(m, scatter_foliage(t, (*terrain)["foliage"], c["colliders"]));
   return m;
+}
+
+std::uint64_t parts::hash_cell(const std::vector<PreviewVertex>& v) {
+  std::uint64_t h = 1469598103934665603ull;
+  const auto* p = reinterpret_cast<const unsigned char*>(v.data());
+  const std::size_t n = v.size() * sizeof(PreviewVertex);
+  for (std::size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
+  return h;
 }
 
 std::map<CellKey, PreviewCell> split_cells(const PreviewMesh& m, double cell) {
@@ -248,13 +257,7 @@ std::map<CellKey, PreviewCell> split_cells(const PreviewMesh& m, double cell) {
     auto& v = out[key(i)].triangles;
     v.insert(v.end(), t.begin() + std::ptrdiff_t(i), t.begin() + std::ptrdiff_t(i + 3));
   }
-  for (auto& [k, c] : out) {
-    std::uint64_t h = 1469598103934665603ull;
-    const auto* p = reinterpret_cast<const unsigned char*>(c.triangles.data());
-    const std::size_t n = c.triangles.size() * sizeof(PreviewVertex);
-    for (std::size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
-    c.hash = h;
-  }
+  for (auto& [k, c] : out) c.hash = hash_cell(c.triangles);
   return out;
 }
 

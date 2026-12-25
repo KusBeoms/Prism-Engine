@@ -209,6 +209,10 @@ void Editor::Impl::register_city_commands() {
   };
   // 고친 원본을 검증하고 씬에 쓴다. 고치기 전에 맞던 원본을 깨뜨리면 쓰지 않는다.
   auto commit = [&E, current](Json next, const std::string& label, Json result = Json::object()) -> Out {
+    if (E.previewing()) {  // 끄는 동안: 씬과 기록은 그대로, 화면만
+      if (!E.city_model().live(next)) return err("도시 원본이 틀려서 미리 볼 수 없음");
+      return ok(std::move(result));
+    }
     const auto before = city::validate_city_source(current());
     const auto after = city::validate_city_source(next);
     if (before.ok && !after.ok) return err("도시 원본 검증 오류: " + first_errors(after.errors));
@@ -277,7 +281,7 @@ void Editor::Impl::register_city_commands() {
 
   // ---------------- 도로 ----------------
   static const std::string road_add = sub(schema("도로 그리기",
-      R"J("required":["pts"],"properties":{"pts":{"type":"array","minItems":2,"maxItems":400,"title":"점",
+      R"J("x-preview":true,"required":["pts"],"properties":{"pts":{"type":"array","minItems":2,"maxItems":400,"title":"점",
           "items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},
           "profile":{"type":"string","enum":@P@,"default":"2lane","title":"단면 (2차선, 4차선, 일방통행, 골목, 고속도로, 간선 1, 간선 2, 집산, 국지)"},
           "curve":{"type":"string","enum":["line","catmull"],"default":"catmull","title":"곡선"},
@@ -312,7 +316,7 @@ void Editor::Impl::register_city_commands() {
       });
 
   static const std::string road_point = schema("도로 점 고치기",
-      R"J("required":["road","index"],"properties":{"road":{"type":"string","title":"도로"},
+      R"J("x-preview":true,"required":["road","index"],"properties":{"road":{"type":"string","title":"도로"},
           "index":{"type":"integer","minimum":0,"title":"몇 번째 점"},
           "op":{"type":"string","enum":["move","insert","remove"],"default":"move","title":"할 일"},
           "at":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2,"title":"자리"}})J");

@@ -188,9 +188,9 @@ void EditorView::sync_city() {
     for (const auto& [k, h] : world.hlod()) src[k] = {&h.lod1, &h.lod2, h.serial};
     city_->sync_hlod(*device_, src);
   }
-  if (&m == city_model_ && m.revision() == city_rev_ && world.revision() == world_rev_) return;
+  if (&m == city_model_ && m.revision() + m.live_revision() == city_rev_ && world.revision() == world_rev_) return;
   city_model_ = &m;
-  city_rev_ = m.revision();
+  city_rev_ = m.revision() + m.live_revision();
   world_rev_ = world.revision();
   if (!m.ok()) return;  // 원본이 틀렸으면 앞의 그림을 둔다 (도시 패널이 오류를 보여 준다)
   const double cs = m.cell_size();

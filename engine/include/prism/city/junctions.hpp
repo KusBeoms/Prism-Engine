@@ -30,8 +30,10 @@ struct Cluster {
   std::vector<Member> members;
   std::vector<Arm> arms;
 };
+// window [x0, z0, x1, z1]가 있으면 그 안을 지나는 토막만 본다 (바뀐 둘레만 다시 찾을 때)
 std::vector<Cluster> detect_clusters(const std::vector<RoadGeo>& roads, const std::vector<NodeSource>& nodes,
-                                     const std::vector<RampSource>& ramps, std::vector<Rej>& warn);
+                                     const std::vector<RampSource>& ramps, std::vector<Rej>& warn,
+                                     const std::array<double, 4>* window = nullptr);
 void build_arms(Cluster& c, const std::vector<RoadGeo>& roads);
 
 using V3 = std::array<double, 3>;
