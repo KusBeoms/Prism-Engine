@@ -1,7 +1,7 @@
 #pragma once
 // 편집하는 도시 한 벌: 원본 JSON → 검증 → 생성 결과 → 미리보기 메시·칸(셀).
-// 원본 내용이 같으면 다시 만들지 않는다. 다시 만들면 칸마다 해시를 비교해 바뀐 칸만 알려 준다
-// (생성 자체는 통째로 다시 돌고, 화면에 다시 올리는 것은 바뀐 칸뿐이다).
+// 원본 내용이 같으면 다시 만들지 않는다. 땅 편집·칠하기·풀·도로만 바뀌었으면 바뀐 자리만 다시 만들고(PartialBuild),
+// 그 밖에는 처음부터 만든다. 어느 쪽이든 결과는 같다. 칸마다 해시를 비교해 바뀐 칸만 알려 준다.
 // 에디터 명령(city.*)과 뷰포트가 같이 쓴다. 에디터 좌표 = 도시 좌표 (미터, 동쪽 +x).
 #include <cstdint>
 #include <map>
@@ -65,6 +65,7 @@ struct Frontage {
 };
 
 class LiveCity;
+class PartialBuild;
 
 class CityModel {
  public:
@@ -81,15 +82,21 @@ class CityModel {
   const Json& source_json() const { return source_json_; }
   const CitySource* source() const { return source_.get(); }
   // 생성 결과. compiled의 ribbons(도로 띠)는 메시로 만든 뒤 지운다
+  // 가벼운 것만 늘 들어 있다: placements colliders parking buildings parcels, debug, 수.
+  // compiled의 header terrain roads junctions graph rejected와 rejected 목록은 full_result()가 채운다
   const CityBuildResult* result() const { return built_.get(); }
+  const CityBuildResult* full_result() const;
+  // 생성이 거른 것 모두 (길 그래프를 만들어 봐야 알 수 있어 물을 때 만든다)
+  const std::vector<Rej>& rejects() const;
   uint64_t revision() const { return revision_; }   // 다시 만들 때마다 는다
   // 끄는 동안의 미리보기: 원본에 붓 획·도로를 더하거나 도로 점을 옮긴 판을 받아 바뀐 칸과 땅 높이만 다시 만든다.
-  // 원본·생성 결과·revision은 그대로다. end_live()나 update()가 처음으로 돌린다. 원본이 틀렸으면 거짓.
+  // source_json()과 revision은 그대로다. end_live()가 처음으로 돌린다. 원본이 틀렸으면 거짓.
+  // 도로가 그대로면(붓·칠하기) result()까지 그 판의 것이 되어 확정한 결과와 똑같고,
+  // 도로를 고치는 동안은 필지·건물을 다시 나누지 않는 가벼운 미리보기(LiveCity)다.
   bool live(const Json& next);
   void end_live();
-  bool is_live() const { return live_ != nullptr; }
+  bool is_live() const { return live_ != nullptr || exact_live_; }
   uint64_t live_revision() const { return live_revision_; }  // 미리보기 칸이 바뀔 때마다 는다
-  uint64_t hash() const { return hash_; }
   double build_ms() const { return build_ms_; }
 
   // 메시의 수와 범위. 삼각형은 칸으로 나눈 뒤 비운다 (cells()에 있다)
@@ -117,18 +124,23 @@ class CityModel {
 
  private:
   void locate(CityIssue& is) const;
+  void rebuild(const Json& city);
 
   Json source_json_;
   std::unique_ptr<CitySource> source_;
   std::unique_ptr<CityBuildResult> built_;
   std::vector<ValidationError> verrors_;
   std::string error_;
-  uint64_t hash_ = 0, revision_ = 0;
+  uint64_t revision_ = 0;
   bool have_ = false;
   double build_ms_ = 0, cell_ = 64;
   PreviewMesh mesh_;
   std::map<CellKey, PreviewCell> cells_;
+  std::map<CellKey, uint64_t> committed_;  // 확정한 판의 칸 해시
+  std::unique_ptr<PartialBuild> partial_;  // source_·built_·mesh_·cells_를 제자리에서 고친다. 통째로 만들었으면 없음
   std::unique_ptr<LiveCity> live_;
+  bool exact_live_ = false;  // 붓을 끄는 동안: partial_이 미리 보는 판에 있다
+  bool exact_off_ = false;   // 이 판에서는 이어 만들 수 없었다
   uint64_t live_revision_ = 0;
   CellDiff diff_;
 };

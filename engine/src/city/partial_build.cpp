@@ -327,6 +327,9 @@ struct PartialBuild::Impl {
   std::map<CellKey, PreviewCell>& cells;
 
   bool have = false, poison = false, completed = false;
+  std::unique_ptr<GraphOut> graph;  // 물을 때 만든다
+  Terrain stem;                      // 마지막 하나를 뺀 편집까지 넣은 땅. 붓을 끄는 동안 마지막 편집만 다시 넣는다
+  std::size_t stem_n = 0;
   Work work;
   PlaceOpts opts;
   Terrain base, carved;  // 편집 전 땅, 도로까지 깎은 땅(대지 앞)
@@ -382,6 +385,7 @@ struct PartialBuild::Impl {
   void apply_rows(Json::Array& list, Json::Array* second, Json::Array* third, std::vector<ColInfo>* info, std::size_t begin, std::size_t& count, Delta& d);
   void update_pieces();
   void rebuild_cells(CellDiff& diff);
+  const std::vector<Rej>& rejects();
   void complete();
 
   template <class F>
@@ -399,18 +403,26 @@ struct PartialBuild::Impl {
 void PartialBuild::Impl::resolve_ground(const CitySource& next, Blocks& carve, TileMap& moved) {
   auto& pre = out.base.debug.terrainPre;
   Terrain now;
-  // 뒤에 편집이 붙기만 했으면 앞 결과에 이어 쌓는다
+  // 앞에서부터 같은 편집까지는 앞 결과에 이어 쌓는다
   const auto& a = items(src.json["terrain"]["edits"]);
   const auto& b = items(next.json["terrain"]["edits"]);
+  const std::size_t n = next.edits.size();
+  std::size_t same = 0;
+  if (have && src.edits.size() == a.size() && n == b.size()) while (same < a.size() && same < n && a[same] == b[same]) ++same;
+  if (have && same == a.size() && same == n) return;
   std::size_t from = 0;
-  if (have && a.size() <= b.size() && std::equal(a.begin(), a.end(), b.begin()) && src.edits.size() == a.size() && next.edits.size() == b.size()) {
-    if (a.size() == b.size()) return;
-    now = pre;
-    from = a.size();
-  } else {
-    now = base;
+  if (have && same == a.size() && a.size() < n) now = pre, from = same;
+  else if (have && stem_n > 0 && stem_n <= same) now = stem, from = stem_n;
+  else now = base;
+  auto apply = [&](std::size_t to) {
+    if (from < to) apply_pre_edits(now, std::vector<TerrainEdit>(next.edits.begin() + std::ptrdiff_t(from), next.edits.begin() + std::ptrdiff_t(to)));
+    from = std::max(from, to);
+  };
+  if (n > 0 && !(stem_n == n - 1 && stem_n <= same && stem_n > 0)) {
+    if (from <= n - 1) apply(n - 1), stem = now, stem_n = n - 1;
+    else stem_n = 0;
   }
-  apply_pre_edits(now, std::vector<TerrainEdit>(next.edits.begin() + std::ptrdiff_t(from), next.edits.end()));
+  apply(n);
   if (have)
     for (int j = 0; j < now.rows; ++j) {
       const auto at = std::size_t(j) * std::size_t(now.cols);
@@ -1170,9 +1182,9 @@ void PartialBuild::Impl::assemble() {
   st.junctions = double(juncs().size());
 
   auto& ps = out.place;
-  const GraphStats graph = ps.graph;
+  const GraphStats before = ps.graph;
   ps = {};
-  ps.graph = graph;
+  ps.graph = before;
   double dev = 0;
   auto count = [&](const BuildWork& b) {
     ps.lotsAccepted += b.lots, ps.lotsBuilt += b.built;
@@ -1357,6 +1369,8 @@ void PartialBuild::Impl::rebuild_cells(CellDiff& diff) {
 bool PartialBuild::Impl::update(const Json& city, CellDiff& diff) {
   CitySource next = read_source(city, false);
   completed = false;
+  graph.reset();
+  diff = {};
   poison = false;
   work = {};
   dirty_cells.clear();
@@ -1449,18 +1463,8 @@ bool PartialBuild::Impl::update(const Json& city, CellDiff& diff) {
   return true;
 }
 
-void PartialBuild::Impl::complete() {
-  if (completed || !have) return;
-  completed = true;
-  Json& c = out.base.compiled;
-  c.set("header", compiled_header(src, kCell));
-  c.set("terrain", encode_terrain_compiled(out.base.debug.terrainFinal, true));
-  Json rs = Json::array(), js = Json::array();
-  for (const auto& g : geos()) rs.push(to_compiled_road(g, kDefaultThin));
-  for (const auto& j : juncs()) js.push(junction_json(j));
-  c.set("roads", std::move(rs));
-  c.set("junctions", std::move(js));
-
+const std::vector<Rej>& PartialBuild::Impl::rejects() {
+  if (graph || !have) return out.rejected;
   std::vector<DoorRef> refs;
   std::vector<Rej> all = out.base.rejected;
   auto add = [&](const std::vector<Rej>& v) { all.insert(all.end(), v.begin(), v.end()); };
@@ -1476,13 +1480,27 @@ void PartialBuild::Impl::complete() {
   for (const auto& j : junctions) add(j.props->rej);
   for (const auto& r : roads) if (r.ri >= 0) add(r.props->rej);
   ctx->unit = &edge.u;  // 모든 일감의 장애물이 보인다
-  const GraphOut g = build_graph(*ctx, refs);
-  add(g.rej);
+  graph = std::make_unique<GraphOut>(build_graph(*ctx, refs));
+  add(graph->rej);
   for (const auto& z : zones) if (z->green.report) if (auto w = green_rej(*z->green.report)) all.push_back(std::move(*w));
-  c.set("graph", graph_json(g));
-  c.set("rejected", rej_json(all));
   out.rejected = std::move(all);
-  out.place.graph = g.stats;
+  out.place.graph = graph->stats;
+  return out.rejected;
+}
+
+void PartialBuild::Impl::complete() {
+  if (completed || !have) return;
+  completed = true;
+  Json& c = out.base.compiled;
+  c.set("header", compiled_header(src, kCell));
+  c.set("terrain", encode_terrain_compiled(out.base.debug.terrainFinal, true));
+  Json rs = Json::array(), js = Json::array();
+  for (const auto& g : geos()) rs.push(to_compiled_road(g, kDefaultThin));
+  for (const auto& j : juncs()) js.push(junction_json(j));
+  c.set("roads", std::move(rs));
+  c.set("junctions", std::move(js));
+  c.set("rejected", rej_json(rejects()));
+  c.set("graph", graph_json(*graph));
 }
 
 // ───────── 바깥 ─────────
@@ -1507,8 +1525,8 @@ bool PartialBuild::can_continue(const Json& city) const {
   return true;
 }
 bool PartialBuild::update(const Json& city, CellDiff& diff) { return p_->update(city, diff); }
+const std::vector<Rej>& PartialBuild::rejects() { return p_->rejects(); }
 void PartialBuild::complete() { p_->complete(); }
-bool PartialBuild::completed() const { return p_->completed; }
 PartialBuild::Work PartialBuild::last_work() const { return p_->work; }
 
 }  // namespace prism::city

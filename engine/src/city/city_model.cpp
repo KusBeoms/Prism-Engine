@@ -8,6 +8,7 @@
 #include <numbers>
 
 #include "live_city.hpp"
+#include "prism/city/partial_build.hpp"
 #include "prism/city/roads.hpp"
 #include "prism/city/terrain.hpp"
 #include "prism/city/validate.hpp"
@@ -15,15 +16,6 @@
 namespace prism::city {
 
 namespace {
-uint64_t fnv(std::string_view s) {
-  uint64_t h = 1469598103934665603ull;
-  for (unsigned char c : s) {
-    h ^= c;
-    h *= 1099511628211ull;
-  }
-  return h;
-}
-
 // "roads[2].pts[1]" → ["roads", 2, "pts", 1]
 struct Step {
   std::string key;
@@ -140,20 +132,46 @@ std::vector<P2> hull_of(std::vector<P2> p) {
 CityModel::CityModel() = default;
 CityModel::~CityModel() = default;
 
+// 검증된 원본으로 결과와 칸을 만든다. 이어 만들 수 있으면 바뀐 자리만
+void CityModel::rebuild(const Json& city) {
+  if (built_ && source_ && source_->json == city) return;  // 미리 보던 그대로 확정했다
+  CellDiff ignore;
+  if (partial_ && partial_->can_continue(city) && partial_->update(city, ignore)) return;
+  // 처음부터. 옛 결과를 먼저 버려 옛것과 새것을 함께 들지 않는다
+  auto drop = [&] {
+    partial_.reset();
+    built_.reset();
+    source_.reset();
+  };
+  drop();
+  if (cell_ == PartialBuild::kCell && PartialBuild::supports(city)) {
+    source_ = std::make_unique<CitySource>();
+    built_ = std::make_unique<CityBuildResult>();
+    partial_ = std::make_unique<PartialBuild>(*source_, *built_, mesh_, cells_);
+    if (partial_->update(city, ignore)) return;
+    drop();
+  }
+  cells_.clear();
+  source_ = std::make_unique<CitySource>(read_source(city, false));
+  built_ = std::make_unique<CityBuildResult>(build_city(*source_));
+  mesh_ = preview_mesh(*built_, &city["terrain"]);
+  cells_ = split_cells(mesh_, cell_);
+  // 나눈 뒤에는 칸(cells)만 쓴다. 온 도시 삼각형과, 메시로 만든 도로 띠 JSON을 들고 있지 않는다 (4 km에서 1 GB)
+  std::vector<PreviewVertex>().swap(mesh_.triangles);
+  built_->base.compiled.erase("ribbons");
+}
+
 bool CityModel::update(const Json& city, double cell) {
-  const uint64_t h = fnv(city.stringify()) ^ static_cast<uint64_t>(cell * 1000);
-  if (have_ && h == hash_) return false;
-  end_live();
+  if (have_ && cell == cell_ && city == source_json_) return false;
+  if (live_) end_live();
+  exact_live_ = false;  // 미리 보던 것에서 이어 간다
+  exact_off_ = false;
   have_ = true;
-  hash_ = h;
   cell_ = cell;
   ++revision_;
   source_json_ = city;
   error_.clear();
   verrors_.clear();
-  built_.reset();
-  source_.reset();
-  std::map<CellKey, PreviewCell> next;
   if (!city.is_obj()) {
     error_ = "도시 원본이 없음";
   } else {
@@ -164,34 +182,77 @@ bool CityModel::update(const Json& city, double cell) {
       error_ = "도시 원본 검증 오류 " + std::to_string(verrors_.size()) + "개";
     } else {
       const auto t0 = std::chrono::steady_clock::now();
-      source_ = std::make_unique<CitySource>(read_source(city, false));
-      built_ = std::make_unique<CityBuildResult>(build_city(*source_));
+      rebuild(city);
       build_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-      mesh_ = preview_mesh(*built_, &source_json_["terrain"]);
-      next = split_cells(mesh_, cell);
-      // 나눈 뒤에는 칸(cells)만 쓴다. 온 도시 삼각형과, 메시로 만든 도로 띠 JSON을 들고 있지 않는다 (4 km에서 1 GB)
-      std::vector<PreviewVertex>().swap(mesh_.triangles);
-      built_->base.compiled.erase("ribbons");
     }
   }
-  if (!built_) mesh_ = PreviewMesh{};
-  diff_ = diff_cells(cells_, next);
-  cells_ = std::move(next);
+  if (!error_.empty()) {
+    partial_.reset();
+    built_.reset();
+    source_.reset();
+    mesh_ = PreviewMesh{};
+    cells_.clear();
+  }
+  // 앞 판과 해시가 다른 칸
+  diff_ = {};
+  std::map<CellKey, uint64_t> now;
+  for (const auto& [k, c] : cells_) {
+    const auto it = committed_.find(k);
+    if (it == committed_.end() || it->second != c.hash) diff_.changed.push_back(k);
+    now.emplace_hint(now.end(), k, c.hash);
+  }
+  for (const auto& [k, h] : committed_) if (!now.count(k)) diff_.removed.push_back(k);
+  diff_.total = cells_.size();
+  committed_ = std::move(now);
   return true;
 }
 
 bool CityModel::live(const Json& next) {
   if (!built_ || !source_) return false;
+  // 도로가 그대로면(붓·칠하기) 바로 다시 만든다: 보이는 것이 확정한 결과와 같다
+  if (!live_ && !exact_off_ && partial_ && next["roads"] == source_json_["roads"] && partial_->can_continue(next)) {
+    if (!validate_city_source(next).ok) return false;
+    if (source_->json == next) {
+      if (!exact_live_) ++live_revision_;
+      exact_live_ = true;
+      return true;
+    }
+    CellDiff d;
+    exact_live_ = true;
+    if (partial_->update(next, d)) {
+      if (!d.changed.empty() || !d.removed.empty()) ++live_revision_;
+      return true;
+    }
+    partial_.reset();
+    built_.reset();   // 쓸 수 없는 결과다. 확정한 원본으로 되돌린다
+    exact_off_ = true;
+  }
+  if (exact_live_) end_live();
   if (!live_) live_ = std::make_unique<LiveCity>(*built_, *source_, source_json_, cell_, cells_);
   if (live_->update(next)) ++live_revision_;
   return true;
 }
 
 void CityModel::end_live() {
+  if (exact_live_) {
+    exact_live_ = false;
+    rebuild(source_json_);
+    ++live_revision_;
+  }
   if (!live_) return;
   live_->restore();
   live_.reset();
   ++live_revision_;
+}
+
+const CityBuildResult* CityModel::full_result() const {
+  if (built_ && partial_) partial_->complete();
+  return built_.get();
+}
+const std::vector<Rej>& CityModel::rejects() const {
+  static const std::vector<Rej> none;
+  if (!built_) return none;
+  return partial_ ? partial_->rejects() : built_->rejected;
 }
 
 void CityModel::locate(CityIssue& is) const {
@@ -258,7 +319,7 @@ std::vector<CityIssue> CityModel::issues() const {
   for (const auto& e : verrors_) out.push_back({"error", e.path, e.code, e.msg});
   if (!error_.empty() && verrors_.empty()) out.push_back({"error", "", "source", error_});
   if (built_) {
-    for (const auto& r : built_->rejected) out.push_back({"reject", r.owner, r.code, r.msg});
+    for (const auto& r : rejects()) out.push_back({"reject", r.owner, r.code, r.msg});
     for (const auto& r : built_->base.warnings) out.push_back({"warning", r.owner, r.code, r.msg});
   }
   for (auto& is : out) locate(is);

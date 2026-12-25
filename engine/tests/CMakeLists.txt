@@ -44,7 +44,7 @@ endif()
 
 # citygen 비교 테스트: fixtures/city.txt는 gen_city.ts(TS citygen)가 만든 기준이다.
 set(PRISM_CITY_FIXTURE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/city.txt)
-add_executable(prism_city_tests main.cpp city_test.cpp)
+add_executable(prism_city_tests main.cpp city_test.cpp city_partial_test.cpp)
 target_link_libraries(prism_city_tests PRIVATE prism_city prism_warnings)
 target_include_directories(prism_city_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 if(EMSCRIPTEN)
