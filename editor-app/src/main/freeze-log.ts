@@ -152,6 +152,10 @@ export class FreezeLog {
     if (now - (this.errors.get(kind) ?? -Infinity) < 60_000) return;
     this.errors.set(kind, now);
     this.write(`화면 오류 ${kind}, ${this.doing()}`);
+    if (/중단|부족/.test(kind)) {  // 멈춘 엔진은 끝을 알리지 않는다
+      Atomics.store(this.head, 0, 0);
+      this.running = '';
+    }
   }
 
   /**

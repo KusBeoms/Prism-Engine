@@ -10,10 +10,6 @@ ipcRenderer.on('freeze:ask', () => ipcRenderer.send('freeze:answer'));
 new PerformanceObserver((list) => {
   for (const e of list.getEntries()) if (e.duration >= 500) ipcRenderer.send('freeze:long', e.duration);
 }).observe({entryTypes: ['longtask']});
-// 잡히지 않은 오류의 글만 넘긴다. main이 정해진 낱말로 바꿔 종류만 적는다 (엔진이 중단되면 3D 뷰가 그대로 멈춘다)
-window.addEventListener('error', (e) => ipcRenderer.send('freeze:error', String(e.message).slice(0, 500)));
-window.addEventListener('unhandledrejection', (e) => ipcRenderer.send('freeze:error', String((e.reason as Error | undefined)?.stack ?? e.reason).slice(0, 500)));
-
 contextBridge.exposeInMainWorld('prismHost', {
   version: process.versions.electron,
   platform: process.platform,
@@ -37,6 +33,8 @@ contextBridge.exposeInMainWorld('prismHost', {
   switchEngine: (kind: 'wasm' | 'native') => ipcRenderer.send('engine:switch', kind),
   // 멈춤 기록: 엔진 명령의 시작(ms < 0)과 끝. 이름만 넘긴다
   markCommand: (name: string, ms: number) => ipcRenderer.send('freeze:mark', name, ms),
+  // 오류 글은 main이 정해진 낱말로 바꿔 종류만 적는다
+  reportError: (message: string) => ipcRenderer.send('freeze:error', String(message).slice(0, 500)),
   openLogs: () => ipcRenderer.send('freeze:open'),
   // 자동 업데이트: 설치한 앱에서만 main이 --prism-updates를 넘긴다
   updates: process.argv.includes('--prism-updates') ? {
