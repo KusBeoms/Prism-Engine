@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 340개.
+// 엔진 API 3, 명령 342개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -2524,6 +2524,8 @@ export interface PrismCommands {
     args: {
       /** 경로 */
       path: string;
+      /** 저장 안 한 것으로 열기 (옮겨 온 작업) — 기본 false */
+      unsaved?: boolean;
       /** 예전 형식이면 새 형식으로 다시 쓰기(백업 남김) — 기본 true */
       upgrade?: boolean;
     };
@@ -2589,6 +2591,22 @@ export interface PrismCommands {
       path: string;
       /** 씬 이름(없으면 지금 씬) */
       scene?: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 사본 저장
+   *
+   * 열린 씬 모두와 쓰는 에셋을 .prism 사본 하나로 쓴다. 지금 연 파일과의 이음과 저장 안 됨 표시는 그대로다
+   *
+   * MCP 도구 `file_save_copy` · 묶음 file
+   */
+  "file.save.copy": {
+    args: {
+      /** 경로 (.prism) */
+      path: string;
     };
     result: unknown;
     argsRequired: true;
@@ -5409,6 +5427,33 @@ export interface PrismCommands {
         plugin?: string;
         [key: string]: unknown;
       }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 느린 명령
+   *
+   * 화면을 오래(500 ms 이상) 막은 명령: 이름, 걸린 시간(ms), 몇 초 전. 최근 64개까지, 새것부터
+   *
+   * MCP 도구 `perf_slow` · 묶음 view · 읽기만
+   */
+  "perf.slow": {
+    args: Record<string, never>;
+    result: {
+      /** 느린 명령(새것부터) */
+      commands?: {
+        /** 몇 초 전 */
+        ago_s?: number;
+        /** 걸린 시간(ms) */
+        ms?: number;
+        /** 명령 */
+        name?: string;
+        [key: string]: unknown;
+      }[];
+      /** 느리다고 보는 시간(ms) */
+      threshold_ms?: number;
       [key: string]: unknown;
     };
     argsRequired: false;
@@ -9851,7 +9896,7 @@ export interface PrismCommands {
   /**
    * viewer.stats
    *
-   * 뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)
+   * 뷰어 상태(백엔드, 장치, 하드웨어 광선 지원, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)
    *
    * MCP 도구 `viewer_stats` · 묶음 viewer · 읽기만
    */
@@ -9866,6 +9911,8 @@ export interface PrismCommands {
       buildings?: number;
       /** 그린 프레임 */
       frames?: number;
+      /** 하드웨어 광선 추적 */
+      hardware_rays?: boolean;
       /** 세로(픽셀) */
       height?: number;
       /** 글꼴에 없는 글자 */

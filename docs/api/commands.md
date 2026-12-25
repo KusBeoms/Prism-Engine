@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 340개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 342개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (10) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (6) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1406,6 +1406,7 @@ MCP 도구 `file_open`
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `path` | string | 예 | 경로 |
+| `unsaved` | boolean |  | 저장 안 한 것으로 열기 (옮겨 온 작업), 기본 false |
 | `upgrade` | boolean |  | 예전 형식이면 새 형식으로 다시 쓰기(백업 남김), 기본 true |
 
 ### `file.recover` — 복구
@@ -1445,6 +1446,16 @@ MCP 도구 `file_save_as` · 기록 안 남김
 |---|---|---|---|
 | `path` | string | 예 | 경로 (.prism 프로젝트, .pscene 씬만, .pworld 셀 폴더) |
 | `scene` | string |  | 씬 이름(없으면 지금 씬) |
+
+### `file.save.copy` — 사본 저장
+
+MCP 도구 `file_save_copy` · 기록 안 남김
+
+열린 씬 모두와 쓰는 에셋을 .prism 사본 하나로 쓴다. 지금 연 파일과의 이음과 저장 안 됨 표시는 그대로다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `path` | string | 예 | 경로 (.prism) |
 
 ### `file.status` — 파일 상태
 
@@ -4766,6 +4777,19 @@ MCP 도구 `perf_plugins` · 읽기만
 | `gpu_supported` | boolean | GPU 시간을 잴 수 있음 |
 | `plugins` | object[] | 플러그인 |
 
+### `perf.slow` — 느린 명령
+
+MCP 도구 `perf_slow` · 읽기만
+
+화면을 오래(500 ms 이상) 막은 명령: 이름, 걸린 시간(ms), 몇 초 전. 최근 64개까지, 새것부터
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `commands` | object[] | 느린 명령(새것부터) |
+| `threshold_ms` | number | 느리다고 보는 시간(ms) |
+
 ### `perf.stats` — 화면 통계
 
 MCP 도구 `perf_stats` · 읽기만
@@ -4833,7 +4857,7 @@ MCP 도구 `viewer_camera_set`
 
 MCP 도구 `viewer_stats` · 읽기만
 
-뷰어 상태(백엔드, 장치, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)
+뷰어 상태(백엔드, 장치, 하드웨어 광선 지원, 크기, 그린 프레임 수, 도시 삼각형·건물·소품·나무 수, 3D 뷰 글꼴과 글꼴에 없는 글자)
 
 인자 없음.
 
@@ -4843,6 +4867,7 @@ MCP 도구 `viewer_stats` · 읽기만
 | `backend` | string | 그래픽 방식 |
 | `buildings` | integer | 건물 |
 | `frames` | integer | 그린 프레임 |
+| `hardware_rays` | boolean | 장치가 받으면 참. 거짓이면 레이트레이싱을 소프트웨어로 계산한다 |
 | `height` | integer | 세로(픽셀) |
 | `missing_glyphs` | string | 쓰려고 했지만 글꼴에 없어 ?로 보인 글자들 |
 | `props` | integer | 소품 |
