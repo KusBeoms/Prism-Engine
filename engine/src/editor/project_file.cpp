@@ -285,18 +285,26 @@ uint64_t Editor::Impl::project_extra(const std::string& name) {
       j.erase("version");  // 고쳤다 되돌리면 같은 것으로
       text += j.stringify();
     }
+  // 화면·스크립트의 글. .ts에서 바꾼 .js는 에디터가 뒤늦게 넣기도 하는 것이라 고친 것으로 세지 않는다
+  auto sources = [](const Json& files) {
+    std::string t;
+    if (files.is_obj())
+      for (const auto& [file, body] : files.obj())
+        if (!file.ends_with(".js") || !files.has(file.substr(0, file.size() - 2) + "ts")) t += file + '\n' + body.as_str();
+    return t;
+  };
   if (plugin_call("ui.root.get").str("path") == p->second.ui_dir()) {
-    p->second.ui_hash = content_hash(plugin_call("ui.get").stringify());
+    std::string t;
+    const Json all = plugin_call("ui.get");
+    if (all["screens"].is_arr())
+      for (const Json& s : all["screens"].arr())
+        t += s.str("name") + '\n' + s.str("entry") + (s.flag("visible", false) ? "\n1\n" : "\n0\n") + sources(s["files"]);
+    p->second.ui_hash = content_hash(t);
     p->second.game = plugin_call("game.settings.get");
   }
-  // 스크립트와 입력 표. 바꾼 JS는 에디터가 만든 것이라 고친 것으로 세지 않는다
   if (plugin_call("script.root.get").str("path") == p->second.scripts_dir()) {
     const Json all = plugin_call("script.get");
-    std::string t = all["input"].stringify();
-    if (all["files"].is_obj())
-      for (const auto& [file, body] : all["files"].obj())
-        if (!file.ends_with(".js") || !all["files"].has(file.substr(0, file.size() - 2) + "ts")) t += file + '\n' + body.as_str();
-    p->second.scripts_hash = content_hash(t);
+    p->second.scripts_hash = content_hash(all["input"].stringify() + sources(all["files"]));
   }
   return content_hash(text + std::to_string(p->second.ui_hash) + (p->second.scripts_hash ? std::to_string(p->second.scripts_hash) : "") +
                       p->second.game.stringify());
