@@ -1,6 +1,7 @@
 // 네이티브 엔진 호스트(prism_editor_host)를 띄우고 말을 잇는다.
 // - 명령: 관 두 개로 한 줄 JSON. 페이지의 엔진 명령은 동기라(웹 판과 같은 Engine 접점), main이 관에 쓰고 답 한 줄을 막고 읽는다.
-// - 그림: 호스트가 그림 파일 둘을 번갈아 쓰고(머리 16바이트 + RGBA), 다 쓰면 따로 둔 관으로 알린다.
+// - 그림: 다 그리면 따로 둔 관으로 알리고, 픽셀(머리 16바이트 + RGBA)은 맥·리눅스는 소켓(fd 3)으로, 윈도우는 번갈아 쓰는 파일 둘로 온다.
+//   맥에서 파일을 프레임마다 덮어쓰면 디스크로 나가는 것이 밀려 100 ms 넘게 막힌다.
 //   main은 그 관을 막지 않고 기다려, 그리는 동안 창과 메뉴가 멈추지 않는다.
 // - 파일: 네이티브 엔진은 진짜 디스크를 쓴다. 엔진 FS 대신 이번 실행의 임시 폴더(root) 안만 페이지에 내준다.
 // 관: 맥·리눅스는 이름 있는 관(FIFO, main이 만든다), 윈도우는 \\.\pipe\ 이름 있는 파이프(호스트가 만든다).
@@ -9,6 +10,7 @@ import {randomBytes} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type {Readable} from 'node:stream';
 
 export interface HostFrame {seq: number; width: number; height: number; pixels: Uint8Array}
 
@@ -65,7 +67,9 @@ export class HostProcess {
   private next = 1;
   private frameTail: Promise<unknown> = Promise.resolve();
   private readonly framesPath: string;
-  private pixels = Buffer.alloc(0);
+  private readonly pixels = [Buffer.alloc(0), Buffer.alloc(0)];  // 번갈아 쓴다: 앞 그림을 페이지로 넘기는 동안 다음 것이 덮지 않게
+  private socket: Readable | null = null;
+  private wake: (() => void) | null = null;
   private stderr = '';
   private dead = '';
   private stopping = false;
@@ -97,10 +101,14 @@ export class HostProcess {
     const base = windows ? `\\\\.\\pipe\\prism-${process.pid}-${randomBytes(12).toString('hex')}-` : this.dir + path.sep;
     const [inPath, outPath, donePath] = ['in', 'out', 'done'].map((n) => base + n);
     if (!windows) execFileSync('mkfifo', ['-m', '600', inPath, outPath, donePath]);
-    const child = spawn(this.exe, ['--in', inPath, '--out', outPath, '--frames', this.framesPath, '--frame-out', donePath, '--journal', this.journal, ...args],
-      {stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true,
+    const child = spawn(this.exe, ['--in', inPath, '--out', outPath, '--frames', windows ? this.framesPath : 'fd:3', '--frame-out', donePath, '--journal', this.journal, ...args],
+      {stdio: windows ? ['ignore', 'ignore', 'pipe'] : ['ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true,
         env: hostEnv(this.exe)});
     this.child = child;
+    if (!windows) {
+      this.socket = child.stdio[3] as Readable;
+      for (const e of ['readable', 'end', 'close', 'error']) this.socket.on(e, () => this.wake?.());
+    }
     child.stderr!.setEncoding('utf8').on('data', (s: string) => {
       this.stderr = (this.stderr + s).slice(-8192);
       process.stderr.write(s);
@@ -228,21 +236,40 @@ export class HostProcess {
     const r = msg.reply;
     if (!r.ok) return {error: r.error ?? '그리지 못함'};
     const size = 16 + r.width * r.height * 4;
-    if (this.pixels.length < size) this.pixels = Buffer.allocUnsafeSlow(size);
-    const file = await fs.promises.open(`${this.framesPath}.${r.seq & 1}`, 'r');
+    if (this.pixels[r.seq & 1].length < size) this.pixels[r.seq & 1] = Buffer.allocUnsafeSlow(size);
+    const b = this.pixels[r.seq & 1];
+    if (this.socket) await this.readSocket(this.socket, b, size);
+    else if (!await this.readFile(b, size, r.seq)) return {error: '그림 파일이 짧음'};
+    if (b.toString('latin1', 0, 4) !== 'PRFM' || b.readUInt32LE(4) !== r.seq || b.readUInt32LE(8) !== r.width || b.readUInt32LE(12) !== r.height)
+      return {error: '그림이 맞지 않음'};
+    return {seq: r.seq, width: r.width, height: r.height, pixels: new Uint8Array(b.buffer, b.byteOffset + 16, size - 16)};
+  }
+
+  private async readSocket(from: Readable, to: Buffer, size: number): Promise<void> {
+    for (let at = 0; at < size;) {
+      const piece = from.read(Math.min(size - at, from.readableLength) || undefined) as Buffer | null;
+      if (piece) {
+        at += piece.copy(to, at);
+        continue;
+      }
+      if (from.destroyed || from.readableEnded) throw new Error(this.dead || '엔진 호스트가 그림을 보내다 끝남');
+      await new Promise<void>((r) => {this.wake = r;});
+      this.wake = null;
+    }
+  }
+
+  private async readFile(to: Buffer, size: number, seq: number): Promise<boolean> {
+    const file = await fs.promises.open(`${this.framesPath}.${seq & 1}`, 'r');
     try {
       for (let at = 0; at < size;) {
-        const {bytesRead} = await file.read(this.pixels, at, size - at, at);
-        if (bytesRead <= 0) return {error: '그림 파일이 짧음'};
+        const {bytesRead} = await file.read(to, at, size - at, at);
+        if (bytesRead <= 0) return false;
         at += bytesRead;
       }
     } finally {
       await file.close();
     }
-    const b = this.pixels;
-    if (b.toString('latin1', 0, 4) !== 'PRFM' || b.readUInt32LE(4) !== r.seq || b.readUInt32LE(8) !== r.width || b.readUInt32LE(12) !== r.height)
-      return {error: '그림 파일이 맞지 않음'};
-    return {seq: r.seq, width: r.width, height: r.height, pixels: new Uint8Array(b.buffer, b.byteOffset + 16, size - 16)};
+    return true;
   }
 
   /** 페이지가 준 경로(엔진이 받는 진짜 경로)가 이 실행의 파일 자리 안인지 본다 (밖이면 던진다) */

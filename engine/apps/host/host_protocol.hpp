@@ -12,6 +12,9 @@
 // 그림 파일은 둘을 번갈아 쓴다: <--frames>.<차례 & 1>. main이 앞 그림을 읽는 동안 다음 것을 그려도 섞이지 않는다.
 // 그림 파일: 16바이트 머리("PRFM", 차례 번호, 가로, 세로: 작은 끝 u32) 뒤에 RGBA8 픽셀(위 줄부터).
 //
+// 맥·리눅스 에디터는 파일 대신 소켓(--frames fd:N)으로 받는다: 답 한 줄(그림답 관) 뒤에 같은 머리와 픽셀이 소켓으로 온다.
+// 파일은 프레임마다 덮어쓰는 것도 디스크로 나가, 밀리면 쓰기가 100 ms 넘게 막힌다.
+//
 // 입력 사건(3D 뷰 캔버스에서 받은 것): {"t":"move","x","y"}, {"t":"button","b":0|1|2,"down"}, {"t":"wheel","dx","dy"},
 //   {"t":"key","code":"KeyW","down","ctrl","shift","alt","meta"}, {"t":"text","s":"가"}, {"t":"focus","on"}
 #pragma once
@@ -64,6 +67,9 @@ public:
   bool drawing() const { return drawing_; }
   bool frame_ready() { return renderer_->ready(); }
   std::string finish_frame();
+  // 그림을 파일 대신 이리로 넘긴다 (finish_frame 안에서 부른다)
+  using FrameSink = std::function<bool(std::span<const uint8_t> head, std::span<const uint8_t> rgba)>;
+  void send_frames_to(FrameSink sink) { frame_sink_ = std::move(sink); }
   // 프레임 요청 줄인가 (줄을 다 읽지 않고 본다. 에디터는 id 바로 뒤에 할 일을 적는다)
   static bool is_frame(const std::string& line);
   bool done() const { return done_; }
@@ -78,6 +84,7 @@ private:
   Engine engine_;
   Renderer* renderer_;
   std::string frame_path_;
+  FrameSink frame_sink_;
   uint32_t seq_ = 0;
   Json frame_id_;
   bool done_ = false, carried_ = false, drawing_ = false;

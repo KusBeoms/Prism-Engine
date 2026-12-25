@@ -136,6 +136,36 @@ try {
     for (let i = 16; i < b.length; i += 4) if (b[i] + b[i + 1] + b[i + 2] > 30) ++lit;
     if (lit < (w * h) / 4) fail(`그림이 거의 비었음 (${lit}화소)`);
     console.log(`그림 ${w}×${h}, 밝은 화소 ${lit}개`);
+    if (!windows) {
+      // 에디터처럼 그림을 소켓(fd 3)으로: 읽지 않고 두어도 명령에 답하고(서로 물리지 않음), 픽셀이 차례대로 다 온다
+      const box = mkdtempSync(join(tmpdir(), 'prism-host-fd-'));
+      const doneAt = join(box, 'done');
+      execFileSync('mkfifo', [doneAt]);
+      const other = spawn(exe, ['--need-gpu', '--frames', 'fd:3', '--frame-out', doneAt], {stdio: ['pipe', 'pipe', 'inherit', 'pipe'], env});
+      const done = createInterface({input: createReadStream(doneAt)})[Symbol.asyncIterator](), out = createInterface({input: other.stdout})[Symbol.asyncIterator]();
+      const fw = 1280, fh = 720, size = 16 + fw * fh * 4;
+      for (const id of [1, 2]) other.stdin.write(JSON.stringify({id, frame: {width: fw, height: fh, ratio: 1}, input: []}) + '\n');
+      const first = JSON.parse((await done.next()).value);
+      for (let id = 3; id < 23; ++id) {
+        other.stdin.write(JSON.stringify({id, call: 'scene.list', args: {}}) + '\n');
+        if (JSON.parse((await out.next()).value).id !== id) fail('그림을 읽지 않는 동안 명령 답의 차례가 틀림');
+      }
+      const pixels = [];
+      let got = 0;
+      await new Promise((r) => other.stdio[3].on('data', (d) => {pixels.push(d); if ((got += d.length) >= size * 2) r();}));
+      const second = JSON.parse((await done.next()).value), all = Buffer.concat(pixels);
+      for (const [i, m] of [first, second].entries())
+        if (!m.reply.ok || m.id !== i + 1 || all.toString('latin1', i * size, i * size + 4) !== 'PRFM' || all.readUInt32LE(i * size + 4) !== i + 1) fail(`소켓 그림 ${i + 1}: ${JSON.stringify(m)}`);
+      if (all.length !== size * 2) fail('소켓으로 온 양이 맞지 않음');
+      // 에디터가 그림을 읽다 말고 사라져도 스스로 끝난다
+      other.stdin.write(JSON.stringify({id: 30, frame: {width: fw, height: fh, ratio: 1}, input: []}) + '\n');
+      other.stdio[3].pause();
+      other.stdin.end();
+      const gone = await Promise.race([new Promise((r) => other.once('exit', () => r(true))), new Promise((r) => setTimeout(() => r(false), 15000))]);
+      if (!gone) {other.kill('SIGKILL'); fail('에디터가 사라졌는데 끝나지 않음');}
+      rmSync(box, {recursive: true, force: true});
+      console.log('소켓으로 그림 두 장, 그동안 명령 20개');
+    }
   }
   await ask({quit: true});
   clearTimeout(timer);
