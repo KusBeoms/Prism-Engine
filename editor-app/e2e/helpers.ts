@@ -74,7 +74,9 @@ export async function launch(userData: string, files: string[] = []): Promise<{a
       // 네이티브 엔진의 자료실·설정도 임시 폴더에: 쓰는 사람의 것을 건드리지 않는다
       env: {...process.env, PRISM_HOME: process.env.PRISM_HOME ?? path.join(userData, 'prism'), PRISM_ENGINE_DIR: engineDir, PRISM_EDITOR_USER_DATA: userData,
         PRISM_MCP_TOKEN_FILE: process.env.PRISM_MCP_TOKEN_FILE ?? path.join(userData, 'mcp-token'),
-        PRISM_WEBGPU_SWIFTSHADER: swiftshader},
+        PRISM_WEBGPU_SWIFTSHADER: swiftshader,
+        // 맥에서는 쓰는 사람 화면에 창을 띄우지 않는다. 보면서 고치려면 PRISM_E2E_SHOW=1
+        PRISM_EDITOR_HIDDEN: process.platform === 'darwin' && process.env.PRISM_E2E_SHOW !== '1' ? '1' : '0'},
     });
     session = {page: await app.firstWindow(), electron: app, close: () => app.close()};
     if (swiftshader === '1') {

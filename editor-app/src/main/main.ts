@@ -76,7 +76,7 @@ function openFromSystem(files: string[]) {
   opened.push(...files);
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.focus();
+  if (!hidden) mainWindow.focus();
   if (files.length) mainWindow.webContents.send('file:opened');
 }
 // 맥은 이 사건으로(켜기 전에도 온다), 윈도우·리눅스는 실행 인자로 온다. 이미 켜져 있으면 켜진 창에 넘기고 끝난다
@@ -310,6 +310,10 @@ function startUpdates(win: BrowserWindow) {
   app.on('will-quit', () => updater.onQuit());
 }
 
+/** 시험용: 창과 독 아이콘을 보이지 않고 초점도 뺏지 않는다. 창이 안 보여도 그리기는 그대로 돈다 */
+const hidden = process.env.PRISM_EDITOR_HIDDEN === '1';
+if (hidden && process.platform === 'darwin') app.setActivationPolicy('accessory');
+
 async function createWindow() {
   protocol.handle('prism', (req) => {
     const file = resolveAppUrl(req.url, pageDir, engineDir);
@@ -317,9 +321,9 @@ async function createWindow() {
     return net.fetch(pathToFileURL(file).toString());
   });
   const win = new BrowserWindow({
-    width: 1600, height: 900, minWidth: 960, minHeight: 600, title: 'Prism Editor', backgroundColor: '#191919',
+    width: 1600, height: 900, minWidth: 960, minHeight: 600, title: 'Prism Editor', backgroundColor: '#191919', show: !hidden,
     icon: process.platform === 'linux' ? appIcon : undefined,  // 맥·윈도우는 실행 파일의 아이콘을 쓴다
-    webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
+    webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: !hidden,
       // MCP 다리: AI 클라이언트가 띄운 mcp/server.mjs --token-file <같은 파일>에 127.0.0.1로 붙는다
       additionalArguments: [`--prism-mcp=${Number(process.env.PRISM_MCP_PORT) || 7357}:${readOrCreateToken(defaultTokenFile())}`,
         ...(app.isPackaged ? ['--prism-updates'] : [])]},
@@ -336,7 +340,7 @@ async function createWindow() {
 
 if (!firstInstance) app.quit();
 else app.whenReady().then(() => {
-  if (!app.isPackaged) app.dock?.setIcon(appIcon);  // 소스에서 켜면 Electron 아이콘이라 바꿔 둔다
+  if (!app.isPackaged && !hidden) app.dock?.setIcon(appIcon);  // 소스에서 켜면 Electron 아이콘이라 바꿔 둔다
   return createWindow();
 });
 app.on('window-all-closed', () => app.quit());
