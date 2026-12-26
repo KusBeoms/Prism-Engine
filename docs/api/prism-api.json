@@ -423,7 +423,15 @@
         },
         "title": "클립 사건",
         "type": "object",
-        "x-group": "anim"
+        "x-context": [
+          "node"
+        ],
+        "x-group": "anim",
+        "x-when": {
+          "has": [
+            "animator"
+          ]
+        }
       },
       "title": "클립 사건",
       "tool": "anim_event_set"

@@ -55,7 +55,7 @@ void Editor::Impl::anim_auto_key() {
       const Node* n = sc->get(id);
       if (!n || !before.is_obj()) continue;  // 새로 만든 노드는 키를 찍지 않는다
       const Json& bt = before["components"]["transform"];
-      if (bt == n->components["transform"]) continue;
+      if (bt == node_transform(*n)) continue;
       const NodeId root = anim::animator_of(*sc, id);
       if (!root) continue;
       auto it = anims.find(root);
@@ -381,7 +381,8 @@ void Editor::Impl::register_anim_commands() {
              R"J("clip":{"type":"integer","minimum":0,"title":"클립 (없으면 고른 클립)"},
                 "time":{"type":"number","minimum":0,"maximum":3600,"title":"시각(초, 없으면 재생 헤드)"},
                 "name":{"type":"string","maxLength":80,"title":"이름"},
-                "remove":{"type":"boolean","default":false,"title":"지우기"})J")
+                "remove":{"type":"boolean","default":false,"title":"지우기"})J",
+             R"J("x-context":["node"],"x-when":{"has":["animator"]},)J")
           .c_str(),
       [&E, target, load, store, clip_ok](const Json& a) -> Out {
         std::string why;
@@ -727,7 +728,7 @@ void Editor::Impl::register_anim_commands() {
         size_t keyed = 0;
         for (auto& [id, t] : changes) {
           const xf::Trs before = node_trs(*sc.get(id));
-          Json tr = sc.get(id)->components["transform"];
+          Json tr = node_transform(*sc.get(id));
           set_trs(tr, t);
           sc.set_component(id, "transform", std::move(tr));
           if (!key) continue;
