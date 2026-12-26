@@ -126,10 +126,11 @@ void Viewport::nav_draw(ImDrawList* dl) {
   const Json& st = ed_.settings();
   const DVec3 tg = camera_.target;
   // 칸
-  if (st.flag("show_nav", false) && !rt.mesh.empty()) {
-    const double c = rt.mesh.settings().cell;
+  const editor::nav::NavMesh& mesh = ed_.shown_nav();
+  if (st.flag("show_nav", false) && !mesh.empty()) {
+    const double c = mesh.settings().cell;
     size_t quads = 0;
-    for (const auto& [key, t] : rt.mesh.tiles()) {
+    for (const auto& [key, t] : mesh.tiles()) {
       const double ts = t.n * c;
       if (t.x0 + ts < tg.x - kNavRadius || t.x0 > tg.x + kNavRadius || t.z0 + ts < tg.z - kNavRadius || t.z0 > tg.z + kNavRadius) continue;
       for (int j = 0; j < t.n && quads < kMaxQuads; ++j) {
@@ -149,6 +150,25 @@ void Viewport::nav_draw(ImDrawList* dl) {
           }
           i = e;
         }
+      }
+      for (size_t i = 0; i < t.upper.size() && quads < kMaxQuads;) {  // 물체 위: 옆으로 이어지는 같은 높이를 한 띠로
+        const auto& u = t.upper[i];
+        size_t e = i + 1;
+        while (e < t.upper.size() && t.upper[e].cell == u.cell + (e - i) && t.upper[e].cell % uint32_t(t.n) != 0 && t.upper[e].y == u.y) ++e;
+        const double y = double(u.y) + 0.06, xa = t.x0 + (u.cell % uint32_t(t.n)) * c, xb = xa + double(e - i) * c, za = t.z0 + (u.cell / uint32_t(t.n)) * c;
+        ImVec2 p[4];
+        if (to_screen({xa, y, za}, &p[0]) && to_screen({xb, y, za}, &p[1]) && to_screen({xb, y, za + c}, &p[2]) && to_screen({xa, y, za + c}, &p[3])) {
+          dl->AddQuadFilled(p[0], p[1], p[2], p[3], area_color(editor::nav::kWalk));
+          ++quads;
+        }
+        i = e;
+      }
+    }
+    for (const editor::AgentInfo& a : ed_.nav_agents()) {  // 게임 에이전트가 갈 길
+      DVec3 from = a.feet;
+      for (const DVec3& p : a.path) {
+        draw_line(dl, from + DVec3{0, 0.1, 0}, p + DVec3{0, 0.1, 0}, IM_COL32(255, 220, 90, 230), 2.0f);
+        from = p;
       }
     }
   }

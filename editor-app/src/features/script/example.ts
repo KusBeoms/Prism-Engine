@@ -130,7 +130,7 @@ export type V3 = [number, number, number];
 const ISLANDS: [V3, V3][] = [[[0, H, 0], [12, 1, 12]], [[0, H, -13], [3, 1, 14]], [[0, H, -26], [12, 1, 12]], [[0, H, -39], [8, 1, 8]]];
 const STARS: V3[] = [[0, H, -4], [-4, H, 2], [0, H, -13], [4, H, -25], [-4, H, -27], [0, H, -30]];
 
-type AddNode = (name: string, shape: string, position: V3, scale: V3, color: V3 | null, components?: Record<string, unknown>) => number;
+export type AddNode = (name: string, shape: string, position: V3, scale: V3, color: V3 | null, components?: Record<string, unknown>) => number;
 export const SOLID = {body: {type: 'static'}, collider: {}};
 
 interface Example {

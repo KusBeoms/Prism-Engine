@@ -131,6 +131,19 @@ struct PendingCall {
 
 struct GameAnim;
 
+// 플레이 중 길을 따라 걷는 노드 하나 (보기용)
+struct AgentInfo {
+  NodeId id = 0;
+  const char* state = "";
+  DVec3 feet, goal;
+  NodeId target = 0;
+  double speed = 0;
+  std::vector<DVec3> path;  // 남은 길
+};
+struct GameNav;
+namespace phys { struct World; }
+struct GameAgent;
+
 class Editor {
 public:
   explicit Editor(Kernel& kernel);
@@ -469,6 +482,10 @@ public:
   const nav::Runtime& nav() const { return *nav_; }
   // 씬·도시가 바뀌었으면 고친 타일만 다시 만들고(표시를 켰거나 돌려 보는 중일 때) 군중을 dt만큼 움직인다
   void nav_tick(double dt);
+  // 3D 뷰에 보일 칸: 게임이 길을 찾고 있으면 그 칸, 아니면 편집용
+  const nav::NavMesh& shown_nav() const;
+  // 플레이 중 길을 따라 걷는 노드
+  std::vector<AgentInfo> nav_agents() const;
   // 지금 씬의 길 찾기 설정 노드 (없으면 0)
   NodeId nav_node();
 
@@ -535,6 +552,16 @@ private:
   double play_support(DVec3 p, double radius, double below, NodeId skip) const;
   Json play_stop(const std::string& keep, const std::vector<NodeId>& ids);
   struct PlayData;
+  // 길 찾기와 에이전트 (editor_game_nav.cpp). city_same이면 도시에서 온 것은 그대로 둔다
+  void nav_inputs(const nav::Settings& s, nav::Inputs* out, phys::World* solids, bool city_same = false);
+  GameNav* play_nav(DVec3 near);
+  void play_nav_update();
+  void play_nav_search();
+  uint32_t play_nav_ask(NodeId agent, DVec3 from, DVec3 to, bool avoid_road, bool partial);
+  int play_agent_go(NodeId id, const DVec3* to, NodeId target, double reach, bool keep);
+  bool play_agent_target(GameAgent& a);
+  void play_agent_route(GameAgent& a, DVec3 feet);
+  void play_agents(double dt);
   std::unique_ptr<PlayData> play_data_;
   PlayInfo play_info_;
   GameInput game_input_;
