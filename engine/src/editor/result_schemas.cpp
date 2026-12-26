@@ -206,7 +206,8 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"physics.info",
        "playing:b=플레이 중,static:i=멈춘 몸체,dynamic:i=움직이는 몸체,kinematic:i=스스로 가는 몸체,awake:i=깨어 있음,sleeping:i=잠듦,contacts:i=닿은 곳,show_colliders:b=충돌체 보이기,"
        "bodies:[id:i,name:s,kind:s,shape:s=실제 모양,asked_shape:s=고른 모양,fitted:b=메시에 맞춤,center:N=가운데,half:N=반 크기(m),radius:n,points:i=껍질 점 수,faces:i=껍질 면 수,"
-       "triangles:i,bounds_lo:N=감싼 상자 아래,bounds_hi:N=감싼 상자 위,mass:n,friction:n=마찰,bounce:n=튀기,velocity:N,sleeping:b=잠듦]=몸체"},
+       "triangles:i,bounds_lo:N=감싼 상자 아래,bounds_hi:N=감싼 상자 위,mass:n,friction:n=마찰,bounce:n=튀기,velocity:N,sleeping:b=잠듦]=몸체,"
+       "joints:[id:i,name:s,type:s=종류,a:i=매인 몸체,b:i=상대 몸체(0이면 월드),ok:b=이어짐,value:n=지금 값(도나 m),force:n=붙드는 힘(N),broken:b=끊어짐]=관절"},
       {"play.changes",
        "count:i=바뀐 수,changes:[id:i,name:s,kind:s,fields:S=바뀐 것,by_play:b=시뮬레이션이 옮김,by_edit:b=플레이 중 고침]=바뀐 노드"},
       {"play.state",

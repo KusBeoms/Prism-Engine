@@ -112,6 +112,7 @@
     agent(options) { return new Agent(this.id, options ?? {}); }
     // 볼 수 있는가: 거리, 앞쪽 각도(도, 기본 360), 가리는 것
     sees(target, o = {}) { return sees(this, target, o); }
+    get joint() { return n.jointState(this.id) < 0 ? null : new Joint(this.id); }
     script(cls) {
       for (const s of byNode.get(this.id) ?? []) if (!cls || (typeof cls === 'string' ? s.file === cls : s.self instanceof cls)) return s.self;
       return null;
@@ -947,7 +948,37 @@
   const half = (size) => (typeof size === 'number' ? new Vec3(size, size, size) : Vec3.from(size)).scale(0.5);
   const RAY = 0, SPHERE = 1, BOX = 2, CAPSULE = 3;
 
+  class Joint {
+    constructor(id) { this.id = id; }
+    get node() { return wrap(this.id); }
+    get value() { return n.jointState(this.id) < 0 ? 0 : b[0]; }
+    get speed() { return n.jointState(this.id) < 0 ? 0 : b[1]; }
+    get force() { return n.jointState(this.id) < 0 ? 0 : b[2]; }
+    get broken() { return n.jointState(this.id) !== 0; }
+    motor(speed, force) { n.jointSet(this.id, 0, speed, num(force, 1000)); }
+    limit(min, max) { n.jointSet(this.id, 1, min, max); }
+    free() { n.jointSet(this.id, 1, 1, 0); }
+    spring(stiffness, damping = 5) { n.jointSet(this.id, 2, stiffness, damping); }
+    rest(length) { n.jointSet(this.id, 3, length, 0); }
+    break() { n.jointSet(this.id, 4, 0, 0); }
+    remove() { n.joint(this.id, null); }
+  }
+  const JOINT_KEYS = {type: 'type', axis: 'axis', anchor: 'anchor', toAnchor: 'to_anchor', min: 'min', max: 'max', twist: 'twist', motor: 'motor', force: 'motor_force',
+    hold: 'hold', rest: 'rest', stiffness: 'stiffness', damping: 'damping', breakForce: 'break_force', collide: 'collide'};
+
   const physics = Object.freeze({
+    // node를 target에 잇는다. target이 null이면 월드. 노드 하나에 관절 하나
+    join(node, target, o = {}) {
+      const comp = {to: target ? '#' + target.id : ''};
+      for (const k of Object.keys(o)) {
+        if (!JOINT_KEYS[k]) throw new Error('모르는 관절 값: ' + k);
+        if (o[k] !== undefined) comp[JOINT_KEYS[k]] = k.toLowerCase().endsWith('anchor') || k === 'axis' ? Vec3.from(o[k]).toArray() : o[k];
+      }
+      comp.limited = o.min !== undefined || o.max !== undefined;
+      const r = n.joint(node.id, JSON.stringify(comp));
+      if (r !== true) throw new Error('관절을 만들지 못함: ' + (r || '이을 몸체가 없다 (둘 가운데 하나는 움직이는 몸체)'));
+      return new Joint(node.id);
+    },
     raycastAll: (from, dir, distance = 1000, o = {}) => query(RAY, from, null, 0, Vec3.from(dir).normalize().scale(distance), o, true),
     overlapSphere: (center, radius, o = {}) => nodesOf(query(SPHERE, center, null, radius, null, o, true)),
     overlapBox: (center, size, o = {}) => nodesOf(query(BOX, center, half(size), 0, null, o, true)),

@@ -62,6 +62,7 @@ struct Body {
   bool sleeping = false;
   int still = 0;  // 거의 멈춘 단계 수
   DVec3 force{0, 0, 0}, torque{0, 0, 0};  // 다음 단계 한 번에 주고 비운다 (N, N·m, 월드)
+  bool jointed = false;  // 관절에 매였다 (prepare가 채운다)
   // 풀이가 채운다
   DVec3 from{0, 0, 0};  // 지난 단계를 시작한 자리
   double inv_mass = 0;
@@ -76,6 +77,31 @@ struct Contact {
   // 풀고 난 뒤 미끄러지는 속도(접선, m/s), 굴러가는 표면 속도(m/s)
   double impulse = 0, approach = 0, slip = 0, roll = 0;
 };
+
+// 관절: 두 몸체(b = -1이면 월드)의 자리와 틀을 맞춘다. 틀의 x축이 도는 축·미끄러지는 축이다.
+enum class JointType { Fixed, Hinge, Ball, Slider, Spring };
+struct Joint {
+  uint64_t id = 0;
+  JointType type = JointType::Fixed;
+  int a = -1, b = -1;
+  DVec3 at_a{0, 0, 0}, at_b{0, 0, 0};  // 관절 자리 (몸체 가운데 기준, 몸체 축). b = -1이면 월드
+  xf::M3 frame_a, frame_b;             // 관절 틀 (몸체 축 기준). 만들 때의 모습이 0이다
+  bool limited = false;
+  double lo = 0, hi = 0;               // 경첩은 rad, 미끄럼은 m, 공은 hi가 축이 벌어지는 각(rad)
+  double twist = -1;                   // 공: 축 둘레로 도는 각 (rad, 음수면 끝없이)
+  double motor = 0, motor_max = 0;     // 경첩 rad/s와 N·m, 미끄럼 m/s와 N. motor_max가 0이면 끔
+  double rest = 0, stiffness = 0, damping = 0;  // 스프링: 두 자리 사이 거리(m), N/m, N·s/m
+  double pose = 0, pose_damping = 0;   // 공·경첩: 처음 모습으로 되돌리려는 힘 (N·m/rad, N·m·s/rad)
+  double break_force = 0;              // N. 0이면 안 끊어진다
+  bool collide = false;                // 이은 둘이 서로 부딪히는가
+  bool broken = false;
+  // 풀이가 채운다
+  double value = 0, speed = 0;         // 경첩 각(rad)·미끄럼 거리(m)·스프링 길이(m)·공이 벌어진 각(rad)
+  double force = 0;                    // 지난 단계에 자리를 붙드는 데 든 힘 (N)
+  std::array<double, 9> warm{};        // 지난 단계의 충격량
+};
+// 지금 두 몸체의 자리에서 관절 틀을 잡는다. point와 frame은 월드
+void attach(Joint& j, const Body* a, const Body* b, DVec3 point, const xf::M3& frame);
 
 // 몸체 상자의 나무: 가까운 짝, 광선, 겹침을 몸체 수만큼 훑지 않고 찾는다. 상자는 조금 부풀려 두어 조금 움직인 것은 고치지 않는다.
 class BodyTree {
@@ -128,6 +154,14 @@ struct World {
   void prepare();  // 질량·관성 (몸체를 넣거나 바꾼 뒤)
   void step(double dt);
   std::vector<Contact> contacts;  // 마지막 단계의 접촉 (보기용)
+  std::vector<Joint> joints;      // 넣거나 빼거나 상대를 바꾼 뒤에는 prepare
+  int joint_iterations = 24;
+  void wake(size_t i);            // 관절로 이어진 것까지 깨운다
+
+private:
+  bool recut_ = false;
+  std::vector<uint64_t> apart_;   // 서로 부딪히지 않는 짝 (작은 번호 << 32 | 큰 번호, 차례대로)
+  std::vector<int> island_;       // 몸체 → 관절로 이어진 무리의 대표 (매이지 않았으면 자기)
 };
 
 // 광선이 맞은 자리

@@ -113,6 +113,19 @@ typedef struct PrismGameAgentState {
 } PrismGameAgentState;
 typedef enum PrismGameNavPoint { PRISM_GAME_NAV_NEAREST = 0, PRISM_GAME_NAV_RANDOM = 1, PRISM_GAME_NAV_CLEAR = 2 } PrismGameNavPoint;
 
+/* 관절. 각은 도, 길이는 m */
+typedef enum PrismGameJointWhat {
+  PRISM_GAME_JOINT_MOTOR = 0,  /* a 빠르기, b 가장 센 힘 (0이면 끔) */
+  PRISM_GAME_JOINT_LIMIT = 1,  /* a부터 b까지. a가 b보다 크면 푼다 */
+  PRISM_GAME_JOINT_SPRING = 2, /* a 세기, b 출렁임 줄이기 */
+  PRISM_GAME_JOINT_REST = 3,   /* a 스프링 길이 */
+  PRISM_GAME_JOINT_BREAK = 4   /* 끊는다 */
+} PrismGameJointWhat;
+typedef struct PrismGameJointState {
+  double value, speed, force; /* 경첩 각·미끄럼 거리·스프링 길이·공이 벌어진 각, 그 빠르기, 붙드는 데 든 힘 (N) */
+  int32_t broken;
+} PrismGameJointState;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -181,6 +194,10 @@ typedef struct PrismGameHostV1 {
   int32_t (*nav_ask)(void* host, const double from[3], const double to[3], int32_t avoid_road, int32_t partial); /* 번호, 0이면 못 함 */
   int32_t (*nav_answer)(void* host, int32_t ask, double* out, uint32_t cap, uint32_t* count); /* 0 아직, 1 길, 2 가까운 데까지, -1 없음. count가 cap보다 크면 다시 부른다 */
   int32_t (*nav_point)(void* host, PrismGameNavPoint what, const double at[3], const double to[3], double radius, double out[3]);
+  /* 관절. id는 joint 컴포넌트가 있는 노드. joint_make는 컴포넌트를 붙인다 (joint_json이 NULL이면 뗀다) */
+  int32_t (*joint_make)(void* host, uint64_t id, const char* joint_json, const char** error);
+  int32_t (*joint_set)(void* host, uint64_t id, PrismGameJointWhat what, double a, double b);
+  int32_t (*joint_state)(void* host, uint64_t id, PrismGameJointState* out);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

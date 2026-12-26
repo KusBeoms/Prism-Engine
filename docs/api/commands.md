@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 354개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 355개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (10) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2812,11 +2812,31 @@ MCP 도구 `physics_info` · 읽기만
 | `bodies` | object[] | 몸체 |
 | `contacts` | integer | 닿은 곳 |
 | `dynamic` | integer | 움직이는 몸체 |
+| `joints` | object[] | 관절 |
 | `kinematic` | integer | 스스로 가는 몸체 |
 | `playing` | boolean | 플레이 중 |
 | `show_colliders` | boolean | 충돌체 보이기 |
 | `sleeping` | integer | 잠듦 |
 | `static` | integer | 멈춘 몸체 |
+
+### `physics.joint.connect` — 관절로 잇기
+
+MCP 도구 `physics_joint_connect`
+
+고른 두 몸체 사이에 관절을 놓는다. 첫 노드 아래에 빈 노드 '관절'을 만들고 joint 컴포넌트를 붙인다. 하나만 고르면 월드에 맨다. 자리는 at(월드), 없으면 둘의 가운데(하나면 그 노드의 자리). 자세한 값은 joint 컴포넌트에서 고친다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `at` | number[] |  | 자리 (월드, m), 3개, 단위 length |
+| `axis` | number[] |  | 축 (월드), 3개, 기본 [0,1,0] |
+| `ids` | integer[] |  | 이을 노드 (하나나 둘) |
+| `type` | `"hinge"` \\| `"ball"` \\| `"fixed"` \\| `"slider"` \\| `"spring"` |  | 종류 (경첩·공·고정·미끄럼·스프링), 기본 "hinge" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `a` | integer | 매인 몸체 |
+| `b` | integer | 상대 몸체 (0이면 월드) |
+| `id` | integer | 만든 관절 노드 |
 
 ### `physics.layer.add` — 충돌 층 더하기
 

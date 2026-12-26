@@ -211,6 +211,14 @@ struct Editor::PlayData {
   std::vector<NodeBody> world_nodes;  // world.bodies와 같은 순서 (건물은 id 0)
   bool world_built = false;
   uint64_t world_rev = ~0ull, world_buildings_rev = ~0ull;
+  // 관절 (joint 컴포넌트): 월드를 다시 만들어도 처음 잡은 자리와 스크립트가 바꾼 값을 이어 간다
+  struct Joined {
+    Json comp;
+    NodeId a = 0, b = 0;
+    phys::Joint joint;  // 월드를 다시 만드는 동안만 여기로 옮겨 둔다
+    int index = -1;     // world.joints 안의 자리
+  };
+  std::map<NodeId, Joined> joints;
   // 접촉 소리 (소리 개편 2단계): 몸체마다 소리 재질·모드·녹음 (world.bodies와 같은 순서, 다시 만들 때 같이)
   struct BodySound {
     acoustics::Acoustic values;

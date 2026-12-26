@@ -8,6 +8,8 @@
 #include <span>
 
 #include "editor_impl.hpp"
+#include "prism/editor/joints.hpp"
+#include "prism/editor/schema.hpp"
 #include "prism/editor/colliders.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
@@ -1110,13 +1112,68 @@ struct GameHost {
     return 0;
   }
 
+  // ---- 관절
+  static phys::Joint* joint_at(void* h, uint64_t id) {
+    if (!ed(h).play_sync_world()) return nullptr;
+    Editor::PlayData& pd = data(h);
+    const auto it = pd.joints.find(id);
+    return it == pd.joints.end() || it->second.index < 0 ? nullptr : &pd.world.joints[size_t(it->second.index)];
+  }
+  static int32_t joint_make(void* h, uint64_t id, const char* text, const char** error) {
+    static thread_local std::string why;
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    if (!text) {
+      structural(h);
+      sc(h).set_component(id, "joint", Json());
+      return 1;
+    }
+    const Json comp = Json::parse(text);
+    why = issues_text(check_schema(ed(h).component_types().at("joint").schema, comp));
+    if (error) *error = why.c_str();
+    if (!why.empty()) return 0;
+    structural(h);
+    ed(h).play_flush_nodes();
+    sc(h).set_component(id, "joint", comp);
+    data(h).joints.erase(id);  // 지금 모습에서 새로 잡는다
+    data(h).world_built = false;
+    return joint_at(h, id) != nullptr;
+  }
+  static int32_t joint_set(void* h, uint64_t id, PrismGameJointWhat what, double a, double b) {
+    phys::Joint* j = joint_at(h, id);
+    if (!j || !std::isfinite(a) || !std::isfinite(b)) return 0;
+    const double unit = j->type == phys::JointType::Hinge || j->type == phys::JointType::Ball ? xf::kDeg : 1;
+    phys::World& w = data(h).world;
+    switch (what) {
+      case PRISM_GAME_JOINT_MOTOR: j->motor = a * unit, j->motor_max = std::max(0.0, b); break;
+      case PRISM_GAME_JOINT_LIMIT: j->limited = a <= b, j->lo = a * unit, j->hi = b * unit; break;
+      case PRISM_GAME_JOINT_SPRING:
+        if (j->type == phys::JointType::Spring) j->stiffness = std::max(0.0, a), j->damping = std::max(0.0, b);
+        else j->pose = std::max(0.0, a), j->pose_damping = std::max(0.0, b);
+        break;
+      case PRISM_GAME_JOINT_REST: j->rest = std::max(0.0, a); break;
+      case PRISM_GAME_JOINT_BREAK: j->broken = true; break;
+    }
+    w.wake(size_t(j->a));
+    if (j->b >= 0) w.wake(size_t(j->b));
+    if (what == PRISM_GAME_JOINT_BREAK) w.prepare();
+    return 1;
+  }
+  static int32_t joint_state(void* h, uint64_t id, PrismGameJointState* out) {
+    const phys::Joint* j = joint_at(h, id);
+    if (!j) return 0;
+    const double unit = j->type == phys::JointType::Hinge || j->type == phys::JointType::Ball ? 1 / xf::kDeg : 1;
+    *out = {j->value * unit, j->speed * unit, j->force, j->broken};
+    return 1;
+  }
+
   static const PrismGameHostV1* table(Editor* e) {
     static PrismGameHostV1 t;
     t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
          character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
          mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query,
          input_player, input_pads, input_keyboard, input_bind, input_keys, input_last, tagged, tag, enable, save_read, save_write, save_slot, agent, agent_go,
-         agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point};
+         agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state};
     return &t;
   }
 };

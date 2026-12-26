@@ -280,6 +280,7 @@ struct Runner::Impl {
   // 3단계에 더한 것 (엔진이 앞 판이면 함수가 없다)
   static bool has_frame(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, save_slot) + sizeof(h->save_slot); }
   // 4단계에 더한 것
+  static bool has_joint(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, joint_state) + sizeof(h->joint_state); }
   static bool has_nav(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, nav_point) + sizeof(h->nav_point); }
   // b: speed, accel, turn, reach, radius, height (NaN이면 컴포넌트의 값)
   FN(f_agent) {
@@ -491,6 +492,27 @@ struct Runner::Impl {
   }
   static bool has_query(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, query) + sizeof(h->query); }
   // b: 힘 셋, 점 셋. 인자: 노드, 종류, 점이 있는가
+  // 붙였으면 true, 아니면 까닭
+  FN(f_joint) {
+    HOST;
+    if (!has_joint(h)) return JS_FALSE;
+    const char* why = "";
+    if (JS_IsNull(v[1])) return JS_NewBool(c, h->joint_make(h->host, id(c, v[0]), nullptr, &why));
+    if (h->joint_make(h->host, id(c, v[0]), text(c, v[1]).c_str(), &why)) return JS_TRUE;
+    return JS_NewString(c, why);
+  }
+  FN(f_joint_set) {
+    HOST;
+    return JS_NewBool(c, has_joint(h) && h->joint_set(h->host, id(c, v[0]), PrismGameJointWhat(int(number(c, v[1]))), number(c, v[2]), number(c, v[3])));
+  }
+  // b: 값, 빠르기, 힘. 없으면 -1, 이어져 있으면 0, 끊어졌으면 1
+  FN(f_joint_state) {
+    HOST;
+    PrismGameJointState s{};
+    if (!has_joint(h) || !h->joint_state(h->host, id(c, v[0]), &s)) return JS_NewInt32(c, -1);
+    d->b[0] = s.value, d->b[1] = s.speed, d->b[2] = s.force;
+    return JS_NewInt32(c, s.broken != 0);
+  }
   FN(f_push) {
     HOST;
     return JS_NewInt32(c, has_query(h) ? h->push(h->host, id(c, v[0]), PrismGamePush(int(number(c, v[1]))), d->b, number(c, v[2]) != 0 ? d->b + 3 : nullptr) : 0);
@@ -709,6 +731,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
                       {"animPlay", Impl::f_anim_play, 7}, {"animStop", Impl::f_anim_stop, 3}, {"animSet", Impl::f_anim_set, 4},
                       {"animState", Impl::f_anim_state, 2}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
+                      {"joint", Impl::f_joint, 2}, {"jointSet", Impl::f_joint_set, 4}, {"jointState", Impl::f_joint_state, 1},
                       {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
                       {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
                       {"inputOf", Impl::f_input_of, 2}, {"pads", Impl::f_pads, 0}, {"keyboard", Impl::f_keyboard, 1}, {"bind", Impl::f_bind, 2},

@@ -12667,6 +12667,51 @@
               "title": "움직이는 몸체",
               "type": "integer"
             },
+            "joints": {
+              "items": {
+                "properties": {
+                  "a": {
+                    "title": "매인 몸체",
+                    "type": "integer"
+                  },
+                  "b": {
+                    "title": "상대 몸체(0이면 월드)",
+                    "type": "integer"
+                  },
+                  "broken": {
+                    "title": "끊어짐",
+                    "type": "boolean"
+                  },
+                  "force": {
+                    "title": "붙드는 힘(N)",
+                    "type": "number"
+                  },
+                  "id": {
+                    "title": "번호",
+                    "type": "integer"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "ok": {
+                    "title": "이어짐",
+                    "type": "boolean"
+                  },
+                  "type": {
+                    "title": "종류",
+                    "type": "string"
+                  },
+                  "value": {
+                    "title": "지금 값(도나 m)",
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "관절",
+              "type": "array"
+            },
             "kinematic": {
               "title": "스스로 가는 몸체",
               "type": "integer"
@@ -12693,6 +12738,95 @@
       },
       "title": "물리 상태",
       "tool": "physics_info"
+    },
+    {
+      "description": "고른 두 몸체 사이에 관절을 놓는다. 첫 노드 아래에 빈 노드 '관절'을 만들고 joint 컴포넌트를 붙인다. 하나만 고르면 월드에 맨다. 자리는 at(월드), 없으면 둘의 가운데(하나면 그 노드의 자리). 자세한 값은 joint 컴포넌트에서 고친다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.joint.connect",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리 (월드, m)",
+            "type": "array",
+            "x-unit": "length"
+          },
+          "axis": {
+            "default": [
+              0,
+              1,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "축 (월드)",
+            "type": "array"
+          },
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "이을 노드 (하나나 둘)",
+            "type": "array"
+          },
+          "type": {
+            "default": "hinge",
+            "enum": [
+              "hinge",
+              "ball",
+              "fixed",
+              "slider",
+              "spring"
+            ],
+            "title": "종류 (경첩·공·고정·미끄럼·스프링)",
+            "type": "string"
+          }
+        },
+        "title": "관절로 잇기",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-result": {
+          "properties": {
+            "a": {
+              "title": "매인 몸체",
+              "type": "integer"
+            },
+            "b": {
+              "title": "상대 몸체 (0이면 월드)",
+              "type": "integer"
+            },
+            "id": {
+              "title": "만든 관절 노드",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "body"
+          ]
+        }
+      },
+      "title": "관절로 잇기",
+      "tool": "physics_joint_connect"
     },
     {
       "description": "충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다",

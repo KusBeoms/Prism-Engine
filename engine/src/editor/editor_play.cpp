@@ -8,6 +8,7 @@
 #include <set>
 
 #include "editor_impl.hpp"
+#include "prism/editor/joints.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
 
@@ -192,6 +193,9 @@ bool Editor::play_sync_world() {
     std::map<NodeId, phys::Body> old;
     for (size_t i = 0; i < w.bodies.size() && i < pd.world_nodes.size(); ++i)
       if (pd.world_nodes[i].id) old[pd.world_nodes[i].id] = w.bodies[i];
+    for (auto& [id, k] : pd.joints)
+      if (k.index >= 0) k.joint = w.joints[size_t(k.index)], k.index = -1;
+    w.joints.clear();
     w.bodies.clear();
     pd.world_nodes.clear();
     pd.triggers.clear();
@@ -241,6 +245,7 @@ bool Editor::play_sync_world() {
     w.has_ground = true;
     w.masks = layer_masks(*sc);
     pd.body_owner.resize(w.bodies.size(), 0);
+    play_join();
     w.prepare();
     pd.world_built = true;
     pd.nav_dirty = true;
@@ -249,6 +254,44 @@ bool Editor::play_sync_world() {
     pd.world_rev = sc->revision();
   }
   return true;
+}
+
+// 씬의 joint 컴포넌트를 월드의 관절로
+void Editor::play_join() {
+  PlayData& pd = *play_data_;
+  const Scene& sc = *scene(play_info_.scene);
+  phys::World& w = pd.world;
+  for (auto it = pd.joints.begin(); it != pd.joints.end();) it = sc.has(it->first) && sc.get(it->first)->components["joint"].is_obj() ? std::next(it) : pd.joints.erase(it);
+  const auto body = [&](NodeId id) {
+    const auto it = pd.body_of.find(id);
+    return it == pd.body_of.end() || it->second.first ? -1 : int(it->second.second);
+  };
+  for (const auto& [id, n] : sc.nodes()) {
+    const Json& c = n.components["joint"];
+    if (!c.is_obj() || !c.flag("enabled", true)) continue;
+    const JointEnds e = joint_ends(sc, id);
+    const int a = e.a ? body(e.a) : -1, b = e.b ? body(e.b) : -1;
+    auto [it, fresh] = pd.joints.try_emplace(id);
+    PlayData::Joined& k = it->second;
+    if (a < 0 || e.missing || (e.b && b < 0) || (!w.bodies[size_t(a)].dynamic && (b < 0 || !w.bodies[size_t(b)].dynamic))) {
+      if (fresh) notify("warn", "관절이 이을 몸체가 없음: " + n.name + (e.missing ? " (잇는 노드 이름 '" + c.str("to") + "'을 못 찾음)" : " (움직이는 몸체에 붙인다)"), "play", id);
+      k.index = -1;
+      k.a = k.b = 0;
+      continue;
+    }
+    if (k.a != e.a || k.b != e.b) {
+      k.joint = make_joint(sc, id, e, &w.bodies[size_t(a)], b < 0 ? nullptr : &w.bodies[size_t(b)]);
+      k.a = e.a;
+      k.b = e.b;
+    } else if (!(k.comp == c)) {
+      joint_values(c, &k.joint);  // 값만 고쳤다: 처음 잡은 자리는 그대로
+    }
+    k.comp = c;
+    k.joint.a = a;
+    k.joint.b = b;
+    k.index = int(w.joints.size());
+    w.joints.push_back(k.joint);
+  }
 }
 
 void Editor::play_bodies(double dt) {
@@ -651,6 +694,10 @@ void Editor::Impl::register_play_commands() {
                          "kinematic은 처음 속도로 스스로 움직이며 밀리지 않는다, static은 움직이지 않는 바닥·벽. "
                          "모양은 collider 컴포넌트 (없으면 메시를 감싸는 상자)",
                          Json::parse(body_schema()), "prism.editor"});
+  ed.add_component_type({"joint", "관절",
+                         "두 몸체를 잇는다: 경첩·공·고정·미끄럼·스프링. 이 노드의 자리가 관절 자리다. 매이는 쪽은 이 노드이거나 가장 가까운 위쪽 몸체라, "
+                         "몸체 아래에 빈 노드를 두고 붙이면 한 몸체에 관절을 여럿 달 수 있다. 플레이를 시작할 때의 모습이 0이다. physics.joint.connect가 고른 둘 사이에 만들어 준다",
+                         Json::parse(joint_schema()), "prism.editor"});
   ed.set_default_keys("play.start", {"Alt+P"});
   ed.set_default_keys("play.pause", {"Alt+Shift+P"});
 }
