@@ -55,6 +55,7 @@ struct Fixture {
     for (const Json& e : r["errors"].arr()) s += e.str("message") + "\n";
     return s;
   }
+  std::string text(const char* key) { return state(key).as_str(); }  // 임시 값을 가리키지 않게 복사
   Json state(const char* key) {
     Json a = Json::object();
     a.set("key", key);
@@ -404,7 +405,7 @@ TEST_CASE("script: 클립을 틀고 섞고, 사건을 받고, 멈추면 포즈�
   f.play();
   f.frames(5);
   CHECK_EQ(f.errors(), std::string());
-  CHECK_EQ(f.state("clips").as_str(), std::string("idle,walk,run,kick"));
+  CHECK_EQ(f.text("clips"), std::string("idle,walk,run,kick"));
   CHECK(near(bone(f, hips, 1), 1, 1e-6));
   f.run("ui.state.set", R"({"key":"want","value":"walk"})");
   f.frames(7);  // 0.1초쯤: 반쯤 스며들었다
@@ -422,7 +423,7 @@ TEST_CASE("script: 클립을 틀고 섞고, 사건을 받고, 멈추면 포즈�
   CHECK(near(bone(f, hips, 1), 3, 1e-6));
   CHECK(f.state("hit").as_bool());
   f.frames(30);
-  CHECK_EQ(f.state("ended").as_str(), std::string("kick"));
+  CHECK_EQ(f.text("ended"), std::string("kick"));
   CHECK(near(bone(f, hips, 1), 1, 1e-6));
   CHECK_EQ(f.errors(), std::string());
   // 포즈는 JSON으로 볼 때 transform에 보이고, 끝나면 편집하던 씬 그대로
