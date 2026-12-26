@@ -539,16 +539,16 @@ TEST_CASE("script: 힘과 모양 질의, 충돌 층, 얇은 트리거를 지나�
   f.play();
   f.frames(1);
   CHECK_EQ(f.errors(), std::string());
-  CHECK_EQ(f.state("near").as_str(), std::string("A,B"));
-  CHECK_EQ(f.state("foe").as_str(), std::string("B"));
-  CHECK_EQ(f.state("sweep").as_str(), std::string("A"));
+  CHECK_EQ(f.text("near"), std::string("A,B"));
+  CHECK_EQ(f.text("foe"), std::string("B"));
+  CHECK_EQ(f.text("sweep"), std::string("A"));
   CHECK(near(f.state("far").as_num(), 6, 1e-3));
-  CHECK_EQ(f.state("all").as_str(), std::string("A,땅"));
-  CHECK_EQ(f.state("trigger").as_str(), std::string("Goal"));
+  CHECK_EQ(f.text("all"), std::string("A,땅"));
+  CHECK_EQ(f.text("trigger"), std::string("Goal"));
   CHECK(f.state("masked").as_bool());
   CHECK(f.state("bad").as_str().find("없는 충돌 층") != std::string::npos);
   f.frames(59);
-  CHECK_EQ(f.state("goal").as_str(), std::string("Ball"));  // 150 m/s로 5 cm 트리거를 지났다
+  CHECK_EQ(f.text("goal"), std::string("Ball"));  // 150 m/s로 5 cm 트리거를 지났다
   CHECK(near(f.pos(push, 0), 10, 0.6));  // 20 N, 1 kg, 1초
   CHECK(near(prism::xf::get(prism::editor::node_trs(*f.ed.scene().get(push)).rotation, 1), 0, 1e-6));  // 겹친 유령과 부딪히지 않는다
   CHECK(std::abs(prism::editor::node_trs(*f.ed.scene().get(spin)).rotation.y) > 30);
