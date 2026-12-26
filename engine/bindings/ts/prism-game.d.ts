@@ -51,11 +51,46 @@ declare global {
     destroy(): void;
     /** 이 노드를 걷는 캡슐 캐릭터로 만든다 */
     character(options?: {radius?: number; height?: number; step?: number; gravity?: number}): Character;
+    /** 이 노드나 그 아래의 애니메이터 (뼈대·동작이 든 모델). 없으면 null */
+    readonly animator: Animator | null;
     /** 노드에 붙은 스크립트 (클래스나 파일 이름으로 고를 수 있다) */
     script<T extends Script = any>(which?: (new () => T) | string): T | null;
     /** 컴포넌트 값 읽기·쓰기 (light, particle_emitter …). 느리니 프레임마다 부르지 않는다 */
     get(component: string): any;
     set(component: string, values: Record<string, unknown>): void;
+  }
+
+  interface AnimationOptions {
+    /** 앞 동작에서 넘어오는 시간 (초, 기본 0.2) */
+    fade?: number;
+    /** 기본 true. false면 한 번 하고 끝나며 onAnimation('end')가 온다 */
+    loop?: boolean;
+    /** 한 번 하는 동작이 끝난 뒤 되풀이할 클립 */
+    then?: string;
+    speed?: number;
+    /** 시작할 자리 (초) */
+    start?: number;
+    /** 0은 온몸, 1~3은 그 위에 덮는다. 한 번 하는 위층 동작은 끝나면 스며 사라진다 */
+    layer?: number;
+    /** 이 관절과 그 아래만 움직인다 (layer 1~3). 예: 'Spine' */
+    mask?: string;
+    /** 이미 도는 같은 동작도 처음부터 (한 번 하는 동작은 기본 true) */
+    restart?: boolean;
+    /** 섞을 줄의 처음 값 */
+    value?: number;
+  }
+  interface Animator {
+    readonly clips: string[];
+    has(clip: string): boolean;
+    /** 클립 이름, 또는 값으로 섞을 줄 [[0, 'idle'], [3, 'walk'], [6, 'run']]. 프레임마다 불러도 도는 동작은 이어진다 */
+    play(clip: string | [number, string][], options?: AnimationOptions): void;
+    stop(options?: {layer?: number; fade?: number}): void;
+    /** 섞을 줄에서의 자리 (빠르기처럼) */
+    value(v: number, layer?: number): void;
+    speed(v: number, layer?: number): void;
+    /** 층의 세기 0~1 */
+    weight(v: number, layer?: number): void;
+    state(layer?: number): {clip: string; time: number; length: number; weight: number; playing: boolean} | null;
   }
 
   /** 계단을 오르고 벽에 막히는 캡슐 */
@@ -95,6 +130,8 @@ declare global {
     /** 닿기 시작했다. 땅이나 건물이면 other가 null */
     onContact?(other: GameNode | null, contact: Contact): void;
     onContactEnd?(other: GameNode | null, contact: Contact): void;
+    /** 클립 사건(발소리, 타격). 한 번 하는 동작이 끝나면 name이 'end' */
+    onAnimation?(name: string, info: {clip: string; layer: number}): void;
     /** 노드가 없어지거나 게임이 끝날 때 */
     stop?(): void;
   }

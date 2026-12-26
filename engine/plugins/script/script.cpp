@@ -392,6 +392,7 @@ int32_t run_start(void* user, const PrismGameHostV1* host) {
   return 0;
 }
 void run_fixed(void* user, double dt) { static_cast<Scripts*>(user)->runner->fixed_update(dt); }
+void run_anim(void* user, const PrismGameAnimEvent* list, uint32_t n) { static_cast<Scripts*>(user)->runner->anim_events(list, n); }
 void run_contacts(void* user, const PrismGameContact* list, uint32_t n) { static_cast<Scripts*>(user)->runner->contacts(list, n); }
 void run_update(void* user, double dt) { static_cast<Scripts*>(user)->runner->update(dt); }
 void run_stop(void* user) {
@@ -490,7 +491,7 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
     s->root = j.str("root");
     s->blocked = j.flag("blocked", false);
   }
-  s->service = {sizeof(PrismGameRunnerV1), s, run_start, run_fixed, run_contacts, run_update, run_stop};
+  s->service = {sizeof(PrismGameRunnerV1), s, run_start, run_fixed, run_contacts, run_update, run_stop, run_anim};
   host->service_put(host->host, PRISM_GAME_RUNNER_SERVICE, &s->service);
   *out = s;
   return 0;

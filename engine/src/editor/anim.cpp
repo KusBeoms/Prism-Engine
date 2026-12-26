@@ -164,6 +164,10 @@ Animator parse(const Json& j) {
           std::sort(c2.keys.begin(), c2.keys.end(), [](const Key& x, const Key& y) { return x.t < y.t; });
           c.channels.push_back(std::move(c2));
         }
+      if (const Json& ev = cj["events"]; ev.is_arr())
+        for (const Json& e : ev.arr())
+          if (e.is_obj() && !e.str("name").empty()) c.events.push_back({std::max(0.0, e.num("t", 0)), e.str("name")});
+      std::stable_sort(c.events.begin(), c.events.end(), [](const ClipEvent& x, const ClipEvent& y) { return x.t < y.t; });
       a.clips.push_back(std::move(c));
     }
   if (const Json& ts = j["tracks"]; ts.is_arr())
@@ -185,6 +189,7 @@ Animator parse(const Json& j) {
   a.loop = j.flag("loop", true);
   a.auto_key = j.flag("auto_key", false);
   a.ik = j.flag("ik", false);
+  a.autoplay = j.str("autoplay");
   if (const Json& t = j["tolerance"]; t.is_obj()) {
     a.tol_deg = t.num("deg", a.tol_deg);
     a.tol_m = t.num("m", a.tol_m);
@@ -224,6 +229,16 @@ Json to_json(const Animator& a) {
       chs.push(std::move(o));
     }
     cj.set("channels", std::move(chs));
+    if (!c.events.empty()) {
+      Json ev = Json::array();
+      for (const ClipEvent& e : c.events) {
+        Json o = Json::object();
+        o.set("t", e.t);
+        o.set("name", e.name);
+        ev.push(std::move(o));
+      }
+      cj.set("events", std::move(ev));
+    }
     clips.push(std::move(cj));
   }
   j.set("clips", std::move(clips));
@@ -250,6 +265,7 @@ Json to_json(const Animator& a) {
   j.set("loop", a.loop);
   j.set("auto_key", a.auto_key);
   j.set("ik", a.ik);
+  if (!a.autoplay.empty()) j.set("autoplay", a.autoplay);
   Json tol = Json::object();
   tol.set("deg", a.tol_deg);
   tol.set("m", a.tol_m);
@@ -695,36 +711,86 @@ std::map<NodeId, xf::Trs> two_bone_ik(const Scene& sc, NodeId end, DVec3 target)
 
 // ---------------------------------------------------------------- 스키닝
 
-bool skinned_mesh(const Scene& sc, NodeId id, MeshData* out) {
+namespace {
+
+// 뼈 찾기가 아직 맞는가: 노드·이름·부모가 그대로인지만 본다
+bool rig_ok(const Scene& sc, const SkinRig& rig, const std::string& asset, size_t joints) {
+  if (rig.asset != asset || rig.joints.size() != joints || !sc.has(rig.ref)) return false;
+  for (const SkinRig::Joint& j : rig.joints) {
+    const Node* n = j.id ? sc.get(j.id) : nullptr;
+    if (!n || n->parent != j.parent || n->name != j.name) return false;
+  }
+  return true;
+}
+
+const xf::Affine& rig_world(const Scene& sc, NodeId id, std::vector<std::pair<NodeId, xf::Affine>>* memo) {
+  static const xf::Affine kIdentity;
+  const Node* n = sc.get(id);
+  if (!n) return kIdentity;
+  for (const auto& [k, w] : *memo)
+    if (k == id) return w;
+  const xf::Affine w = n->parent ? rig_world(sc, n->parent, memo) * node_trs(*n).affine() : node_trs(*n).affine();
+  memo->push_back({id, w});
+  return memo->back().second;
+}
+
+}  // namespace
+
+bool skin_matrices(const Scene& sc, NodeId id, SkinRig* rig, std::vector<xf::Affine>* out) {
   const Node* n = sc.get(id);
   if (!n) return false;
   const Json& skin = n->components["skin"];
+  if (!skin.is_obj()) return false;
+  const Json& joints = skin["joints"];
+  if (!joints.is_arr()) return false;
   const std::string asset = n->components["mesh"].str("asset");
-  if (!skin.is_obj() || asset.empty()) return false;
+  if (!rig_ok(sc, *rig, asset, joints.size())) {
+    NodeId ref = id;
+    for (int up = int(skin.num("root_up", 0)); up > 0; --up) {
+      const Node* r = sc.get(ref);
+      if (!r || !r->parent) return false;
+      ref = r->parent;
+    }
+    rig->asset = asset;
+    rig->ref = ref;
+    rig->joints.assign(joints.size(), {});
+    const Json& ibm = skin["inverse_bind"];
+    for (size_t j = 0; j < joints.size(); ++j) {
+      SkinRig::Joint& k = rig->joints[j];
+      if (ibm.is_arr() && j < ibm.size() && ibm[j].is_arr() && ibm[j].size() == 12) {
+        const Json& m = ibm[j];
+        for (int r = 0; r < 3; ++r)
+          for (int c = 0; c < 3; ++c) k.bind.l.m[r][c] = m[size_t(r * 3 + c)].as_num();
+        k.bind.t = {m[9].as_num(), m[10].as_num(), m[11].as_num()};
+      }
+      const auto jid = joints[j].is_str() ? resolve(sc, ref, joints[j].as_str()) : std::nullopt;
+      if (!jid) continue;
+      const Node* jn = sc.get(*jid);
+      k.id = *jid;
+      k.parent = jn->parent;
+      k.name = jn->name;
+    }
+  }
+  rig->worlds.clear();
+  const xf::Affine inv_node = xf::inverse(rig_world(sc, id, &rig->worlds) * shape_local(*n));
+  out->resize(joints.size());
+  for (size_t j = 0; j < rig->joints.size(); ++j) {
+    const SkinRig::Joint& k = rig->joints[j];
+    (*out)[j] = k.id ? inv_node * rig_world(sc, k.id, &rig->worlds) * k.bind : xf::Affine{};
+  }
+  return true;
+}
+
+bool skinned_mesh(const Scene& sc, NodeId id, MeshData* out) {
+  const Node* n = sc.get(id);
+  if (!n) return false;
+  const std::string asset = n->components["mesh"].str("asset");
+  if (asset.empty()) return false;
   const MeshAsset* a = mesh_store().resolve(asset);
   if (!a || !a->data.skinned()) return false;
-  NodeId ref = id;
-  for (int up = int(skin.num("root_up", 0)); up > 0; --up) {
-    const Node* r = sc.get(ref);
-    if (!r || !r->parent) return false;
-    ref = r->parent;
-  }
-  const Json& joints = skin["joints"];
-  const Json& ibm = skin["inverse_bind"];
-  if (!joints.is_arr()) return false;
-  const xf::Affine inv_node = xf::inverse(node_world(sc, id) * shape_local(*n));
-  std::vector<xf::Affine> mats(joints.size());
-  for (size_t j = 0; j < joints.size(); ++j) {
-    xf::Affine ib;
-    if (ibm.is_arr() && j < ibm.size() && ibm[j].is_arr() && ibm[j].size() == 12) {
-      const Json& m = ibm[j];
-      for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c) ib.l.m[r][c] = m[size_t(r * 3 + c)].as_num();
-      ib.t = {m[9].as_num(), m[10].as_num(), m[11].as_num()};
-    }
-    const auto jid = joints[j].is_str() ? resolve(sc, ref, joints[j].as_str()) : std::nullopt;
-    mats[j] = jid ? inv_node * node_world(sc, *jid) * ib : xf::Affine{};
-  }
+  SkinRig rig;
+  std::vector<xf::Affine> mats;
+  if (!skin_matrices(sc, id, &rig, &mats)) return false;
   *out = a->data;
   const MeshData& src = a->data;
   for (size_t v = 0; v < src.positions.size(); ++v) {

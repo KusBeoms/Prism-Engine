@@ -163,7 +163,7 @@ void EditorView::apply_shaders() {
     if (!blob) continue;
     std::string error;
     bool ok = true;
-    if (name == "material") {
+    if (name == "material" || name == "skin") {
       ok = nodes_.set_shader(*device_, name, *blob, &error) && preview_nodes_.set_shader(*device_, name, *blob, &error);
     } else if (name == "mesh" || name == "pbr") {
       ok = city_->set_shader(*device_, name, *blob, &error) && nodes_.set_shader(*device_, name, *blob, &error) &&

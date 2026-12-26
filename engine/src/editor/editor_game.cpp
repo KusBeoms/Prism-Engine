@@ -1,5 +1,6 @@
 // 게임 방식 플레이: 스크립트 실행기(prism/game_abi.h)에 주는 함수, 캐릭터 이동, 접촉 알림, input.send와 physics.raycast.
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -491,6 +492,7 @@ struct GameHost {
       tree.set("components", std::move(comps));
     }
     const NodeId id = s.import_subtree(tree, n->parent);
+    if (id) ed(h).play_autoplay(id);
     if (id && world) {
       set(h, id, PRISM_GAME_WORLD, world);
       structural(h);
@@ -632,11 +634,64 @@ struct GameHost {
     ed(h).kernel_.log().write(PrismLogLevel(std::clamp(level, 0, 3)), "prism.script", message);
   }
 
+  static int32_t anim_clip(void* h, uint64_t id, const char* name) {
+    GameAnim* g = ed(h).play_animator(id);
+    return g ? g->player.set().find(name) : -2;
+  }
+  static const char* anim_clip_name(void* h, uint64_t id, int32_t clip) {
+    GameAnim* g = ed(h).play_animator(id);
+    return g && clip >= 0 && size_t(clip) < g->player.set().clips.size() ? g->player.set().clips[size_t(clip)].name.c_str() : nullptr;
+  }
+  static int32_t anim_joint(void* h, uint64_t id, const char* name) {
+    GameAnim* g = ed(h).play_animator(id);
+    return g ? g->player.joint(name) : -1;
+  }
+  static int32_t anim_play(void* h, uint64_t id, const PrismGameAnimPlay* p) {
+    GameAnim* g = ed(h).play_animator(id);
+    if (!g || p->count < 1 || p->count > GameAnimator::kBlend) return 0;
+    GameAnimator::Play k;
+    for (size_t i = 0; i < size_t(p->count); ++i) {
+      if (!std::isfinite(p->at[i])) return 0;
+      k.clips[i] = p->clips[i];
+      k.at[i] = p->at[i];
+    }
+    k.count = p->count;
+    k.layer = p->layer;
+    k.speed = std::isfinite(p->speed) ? std::clamp(p->speed, -100.0, 100.0) : 1;
+    k.fade = std::isfinite(p->fade) ? std::clamp(p->fade, 0.0, 60.0) : 0;
+    k.start = std::isfinite(p->start) ? p->start : 0;
+    k.loop = p->loop != 0;
+    k.then = p->then;
+    k.mask = p->mask < int(g->player.set().paths.size()) ? p->mask : -1;
+    k.restart = p->restart != 0;
+    return g->player.play(k);
+  }
+  static int32_t anim_stop(void* h, uint64_t id, int32_t layer, double fade) {
+    GameAnim* g = ed(h).play_animator(id);
+    if (g) g->player.stop(layer, std::isfinite(fade) ? fade : 0);
+    return g != nullptr;
+  }
+  static int32_t anim_set(void* h, uint64_t id, int32_t layer, PrismGameAnimWhat what, double v) {
+    GameAnim* g = std::isfinite(v) ? ed(h).play_animator(id) : nullptr;
+    if (!g) return 0;
+    if (what == PRISM_GAME_ANIM_VALUE) g->player.param(layer, v);
+    else if (what == PRISM_GAME_ANIM_SPEED) g->player.speed(layer, std::clamp(v, -100.0, 100.0));
+    else g->player.weight(layer, v);
+    return 1;
+  }
+  static int32_t anim_state(void* h, uint64_t id, int32_t layer, PrismGameAnimState* out) {
+    GameAnim* g = ed(h).play_animator(id);
+    if (!g) return 0;
+    const GameAnimator::State s = g->player.state(layer);
+    *out = {s.clip, s.playing, s.time, s.length, s.weight};
+    return 1;
+  }
+
   static const PrismGameHostV1* table(Editor* e) {
     static PrismGameHostV1 t;
     t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
          character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
-         mouse_lock, command, restart, notify};
+         mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state};
     return &t;
   }
 };
@@ -648,6 +703,7 @@ void Editor::play_game_frame(int steps, double dt) {
     game_input_.reset();
     play_refresh_obstacles();
     play_sync_world();
+    play_autoplay(0);
     const auto* r = static_cast<const PrismGameRunnerV1*>(kernel_.service(PRISM_GAME_RUNNER_SERVICE));
     if (!r) notify("warn", "스크립트 실행기(prism.script 플러그인)가 없어 몸체만 돈다", "play");
     else if (r->start(r->user, GameHost::table(this)) == 0) pd.runner = r;
@@ -669,9 +725,23 @@ void Editor::play_game_frame(int steps, double dt) {
       r->contacts(r->user, pd.game_contacts.data(), uint32_t(pd.game_contacts.size()));
     }
     pd.touch_events.clear();
+    play_anim_step(kPlayStep);
+    if (!pd.anim_events.empty()) {
+      if (r && r->struct_size >= offsetof(PrismGameRunnerV1, anim_events) + sizeof(r->anim_events)) {
+        const std::vector<std::pair<NodeId, AnimEvent>> list = std::move(pd.anim_events);  // 스크립트가 새 동작을 틀 수 있다
+        pd.anim_events.clear();
+        pd.anim_rows.clear();
+        for (const auto& [id, e] : list)
+          if (auto it = pd.anims.find(id); it != pd.anims.end())
+            pd.anim_rows.push_back({id, e.name.c_str(), it->second->player.set().clips[size_t(e.clip)].name.c_str(), e.layer});
+        r->anim_events(r->user, pd.anim_rows.data(), uint32_t(pd.anim_rows.size()));
+      }
+      pd.anim_events.clear();
+    }
   }
   if (r) r->update(r->user, dt);
   play_flush_nodes();
+  play_anim_pose();
   game_input_.end_frame();
   play_default_camera();
 }

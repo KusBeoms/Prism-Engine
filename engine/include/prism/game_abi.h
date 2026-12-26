@@ -59,6 +59,27 @@ typedef struct PrismGameContact {
   int32_t trigger, begin;     /* begin 1 닿기 시작, 0 떨어짐 */
 } PrismGameContact;
 
+/* 애니메이션. clips는 anim_clip이 준 번호. count가 2 이상이면 값(PRISM_GAME_ANIM_VALUE)이 at에 놓인 자리로 이웃한 둘을 섞는다 */
+#define PRISM_GAME_ANIM_BLEND 8
+typedef struct PrismGameAnimPlay {
+  int32_t clips[PRISM_GAME_ANIM_BLEND];
+  double at[PRISM_GAME_ANIM_BLEND];
+  int32_t count, layer;  /* layer 0은 온몸, 1~3은 위에 덮는다 */
+  double speed, fade, start;
+  int32_t loop, then, mask, restart; /* then·mask는 없으면 -1 (클립 번호, anim_joint의 관절 번호) */
+} PrismGameAnimPlay;
+typedef enum PrismGameAnimWhat { PRISM_GAME_ANIM_VALUE = 0, PRISM_GAME_ANIM_SPEED = 1, PRISM_GAME_ANIM_WEIGHT = 2 } PrismGameAnimWhat;
+typedef struct PrismGameAnimState {
+  int32_t clip, playing; /* clip -1이면 재생한 것이 없다 */
+  double time, length, weight;
+} PrismGameAnimState;
+typedef struct PrismGameAnimEvent {
+  uint64_t node; /* 애니메이터 노드 */
+  const char* name; /* 클립 사건 이름. 되풀이하지 않는 동작이 끝나면 "end" */
+  const char* clip;
+  int32_t layer;
+} PrismGameAnimEvent;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -93,6 +114,14 @@ typedef struct PrismGameHostV1 {
   const char* (*command)(void* host, const char* name, const char* args_json, int32_t* ok);
   void (*restart)(void* host, const char* scene); /* 다음 프레임에 다시 시작. scene이 비면 지금 씬 */
   void (*notify)(void* host, int32_t level, uint64_t node, const char* message); /* PrismLogLevel */
+  /* 여기부터는 뒤에 더한 것이다. struct_size로 있는지 본다. node는 애니메이터이거나 그것을 품은 노드 */
+  int32_t (*anim_clip)(void* host, uint64_t node, const char* name);  /* 번호. 없는 클립 -1, 애니메이터가 없으면 -2 */
+  const char* (*anim_clip_name)(void* host, uint64_t node, int32_t clip); /* 없으면 NULL */
+  int32_t (*anim_joint)(void* host, uint64_t node, const char* name); /* 관절 번호, 없으면 -1 */
+  int32_t (*anim_play)(void* host, uint64_t node, const PrismGameAnimPlay* p);
+  int32_t (*anim_stop)(void* host, uint64_t node, int32_t layer, double fade);
+  int32_t (*anim_set)(void* host, uint64_t node, int32_t layer, PrismGameAnimWhat what, double value);
+  int32_t (*anim_state)(void* host, uint64_t node, int32_t layer, PrismGameAnimState* out);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {
@@ -103,6 +132,8 @@ typedef struct PrismGameRunnerV1 {
   void (*contacts)(void* user, const PrismGameContact* list, uint32_t count);
   void (*update)(void* user, double dt);
   void (*stop)(void* user);
+  /* 뒤에 더한 것 (struct_size로 있는지 본다): 고정 단계에서 지나간 클립 사건 */
+  void (*anim_events)(void* user, const PrismGameAnimEvent* list, uint32_t count);
 } PrismGameRunnerV1;
 
 #ifdef __cplusplus

@@ -138,8 +138,9 @@ bool Scene::rename(NodeId id, std::string name) {
 bool Scene::set_component(NodeId id, std::string_view component, Json value) {
   Node* n = get_mut(id);
   if (!n) return false;
-  if (n->components.has(component) && n->components[component] == value) return true;
+  if (n->components.has(component) && n->components[component] == value && !(n->posed && component == "transform")) return true;
   touch(id);
+  if (component == "transform") n->posed = false;
   n->components.set(component, std::move(value));
   return true;
 }
@@ -152,6 +153,40 @@ bool Scene::remove_component(NodeId id, std::string_view component) {
   return true;
 }
 
+bool Scene::set_pose(NodeId id, const std::array<double, 9>& trs) {
+  Node* n = get_mut(id);
+  if (!n) return false;
+  if (n->posed && n->pose == trs) return true;
+  n->posed = true;
+  n->pose = trs;
+  ++revision_;
+  note_change(id);
+  return true;
+}
+
+bool Scene::clear_pose(NodeId id) {
+  Node* n = get_mut(id);
+  if (!n || !n->posed) return false;
+  n->posed = false;
+  ++revision_;
+  note_change(id);
+  return true;
+}
+
+namespace {
+// 포즈가 얹힌 노드는 그 값을 transform으로 적어 내보낸다
+Json components_of(const Node& n) {
+  if (!n.posed) return n.components;
+  Json c = n.components;
+  Json t = c["transform"].is_obj() ? c["transform"] : Json::object();
+  t.set("position", Json::numbers(n.pose.data(), n.pose.data() + 3));
+  t.set("rotation", Json::numbers(n.pose.data() + 3, n.pose.data() + 6));
+  t.set("scale", Json::numbers(n.pose.data() + 6, n.pose.data() + 9));
+  c.set("transform", std::move(t));
+  return c;
+}
+}  // namespace
+
 Json Scene::node_json(NodeId id) const {
   const Node* n = get(id);
   if (!n) return nullptr;
@@ -162,7 +197,7 @@ Json Scene::node_json(NodeId id) const {
   Json ch = Json::array();
   for (NodeId c : n->children) ch.push(double(c));
   j.set("children", std::move(ch));
-  j.set("components", n->components);
+  j.set("components", components_of(*n));
   return j;
 }
 
@@ -171,7 +206,7 @@ Json Scene::export_subtree(NodeId id) const {
   if (!n) return nullptr;
   Json j = Json::object();
   j.set("name", n->name);
-  j.set("components", n->components);
+  j.set("components", components_of(*n));
   Json ch = Json::array();
   for (NodeId c : n->children) ch.push(export_subtree(c));
   j.set("children", std::move(ch));

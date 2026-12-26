@@ -307,3 +307,39 @@ TEST_CASE("anim: glTF 뼈대 메시를 가져와 포즈대로 굽고, 내보낸 
   }
   fs::remove_all(dir);
 }
+
+TEST_CASE("anim: 클립에 사건을 두고 지우고, 처음 재생할 클립을 고른다") {
+  Fx f;
+  const std::string id = "\"id\":" + Fx::idj(f.body);
+  f.run("anim.setup", "{" + id + "}");
+  for (int k = 0; k < 2; ++k) {
+    f.at(k);
+    f.run("anim.pose.set", "{\"items\":[{\"node\":" + Fx::idj(f.arm) + ",\"rotation\":[0,0," + std::to_string(k * 90) + "]}],\"key\":true}");
+  }
+  auto info = [&] { return f.run("anim.info", "{" + id + "}"); };
+  CHECK_EQ(info()["clips"][0]["events"].size(), size_t(0));
+  f.run("anim.event.set", "{" + id + R"(,"time":0.6,"name":"hit"})");
+  f.run("anim.event.set", "{" + id + R"(,"time":0.2,"name":"step"})");
+  f.run("anim.event.set", "{" + id + R"(,"time":0.2,"name":"step"})");  // 같은 것은 하나만
+  Json ev = info()["clips"][0]["events"];
+  CHECK_EQ(ev.size(), size_t(2));
+  CHECK_EQ(ev[0].str("name"), std::string("step"));  // 시각 차례
+  CHECK(f.fails("anim.event.set", "{" + id + R"(,"time":0.2})"));
+  CHECK(f.fails("anim.event.set", "{" + id + R"(,"time":0.2,"name":"end"})"));
+  CHECK(f.fails("anim.event.set", "{" + id + R"(,"time":3000,"name":"late"})"));
+  CHECK(f.fails("anim.event.set", "{" + id + R"(,"time":0.4,"remove":true})"));
+  f.run("anim.event.set", "{" + id + R"(,"time":0.2,"remove":true})");
+  CHECK_EQ(info()["clips"][0]["events"].size(), size_t(1));
+  f.run("edit.undo");
+  CHECK_EQ(info()["clips"][0]["events"].size(), size_t(2));
+  // 씬 파일을 거쳐도 남고, 이름을 바꾸면 따라간다
+  const std::string name = info()["clips"][0].str("name");
+  f.run("anim.set", "{" + id + ",\"autoplay\":\"" + name + "\"}");
+  CHECK(f.fails("anim.set", "{" + id + R"(,"autoplay":"없는 이름"})"));
+  f.run("anim.clip.set", "{" + id + R"(,"clip":0,"name":"달리기"})");
+  CHECK_EQ(info().str("autoplay"), std::string("달리기"));
+  const auto back = prism::editor::Scene::from_json(f.ed.scene().to_json());
+  const auto a = anim::parse(back.get(f.body)->components["animator"]);
+  CHECK_EQ(a.autoplay, std::string("달리기"));
+  CHECK_EQ(a.clips[0].events.size(), size_t(2));
+}

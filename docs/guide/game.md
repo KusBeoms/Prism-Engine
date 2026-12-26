@@ -39,6 +39,34 @@ export default class extends Script {
 
 `node.position` 같은 값은 배열 하나로 엔진과 주고받아 명령을 거치지 않는다. `node.get`·`node.set`·`game.call`은 명령을 부르므로 프레임마다 쓰지 않는다.
 
+## 애니메이션
+
+뼈대와 클립이 든 glTF를 가져오면 `node.animator`로 재생한다. 캐릭터 노드에서 불러도 그 아래의 첫 애니메이터를 찾는다.
+
+```ts
+export default class extends Script {
+  start() {
+    // 빠르기 0·2·6 m/s에 맞는 클립을 이어 섞는다
+    this.node.animator.play([[0, 'idle'], [2, 'walk'], [6, 'run']], {fade: 0.2});
+  }
+  update() {
+    const a = this.node.animator;
+    a.value(input.down('run') ? 6 : input.down('forward') ? 2 : 0);
+    // 상체(Spine 아래)만 손을 흔들고, 끝나면 스며 나간다
+    if (input.pressed('use')) a.play('wave', {layer: 1, mask: 'Spine', loop: false, fade: 0.15});
+  }
+  onAnimation(name: string, info: {clip: string}) {
+    if (name === 'step') audio.play(scene.find('발소리')!);   // 타임라인에 둔 사건. 소리 노드의 이름
+    if (name === 'end') console.log(info.clip, '끝');  // 되풀이하지 않는 동작이 끝났을 때
+  }
+}
+```
+
+- 한 번만 하고 돌아가기: `play('kick', {loop: false, then: 'idle', fade: 0.1})`
+- 사건은 타임라인에서 재생 헤드를 옮기고 이름을 적은 뒤 `사건 두기`로 둔다. 같은 자리에서 다시 누르면 지운다. 프레임이 느려도 빠지지 않는다
+- 스크립트 없이 재생하려면 타임라인의 `시작할 때`에서 클립을 고른다
+- 플레이를 끝내면 자세도 편집하던 대로 돌아온다
+
 ## 입력
 
 스크립트는 키가 아니라 동작 이름을 본다: `input.down('jump')`, `input.pressed('use')`, `input.value('forward')`. 표는 `창 > 스크립트 명령·입력 표`의 `입력 표`에서 고치고 프로젝트에 저장된다.
@@ -72,4 +100,4 @@ export default class extends Script {
 
 ## 아직 없는 것
 
-게임 저장 데이터(세이브), 여럿이 하는 게임, 스크립트 디버거(중단점), 화면 터치 조작.
+게임 저장 데이터(세이브), 여럿이 하는 게임, 스크립트 디버거(중단점), 화면 터치 조작. 전체 목록과 고치는 순서는 [게임 기능 표준 목록](game-features.md)에 있다.

@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 342개.
+// 엔진 API 3, 명령 343개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -179,6 +179,30 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 클립 사건
+   *
+   * 클립의 한 시각에 사건을 둔다(발소리, 타격). 게임에서 그 시각을 지나면 스크립트의 onAnimation(name)이 받는다. 같은 시각·이름이면 그대로 두고, remove면 그 시각(0.01초 안)의 사건을 지운다 (name을 주면 그 이름만)
+   *
+   * MCP 도구 `anim_event_set` · 묶음 anim
+   */
+  "anim.event.set": {
+    args: {
+      /** 클립 (없으면 고른 클립) — 0~ */
+      clip?: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 이름 */
+      name?: string;
+      /** 지우기 — 기본 false */
+      remove?: boolean;
+      /** 시각(초, 없으면 재생 헤드) — 0~3600 */
+      time?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
    * 동작 내보내기
    *
    * 애니메이터 노드와 아래(메시·뼈대 메시 포함)를 클립과 함께 glTF(.gltf/.glb)로 내보낸다 (487). ease 키가 있는 채널은 1/30초마다 구워 같은 움직임을 남긴다
@@ -223,10 +247,20 @@ export interface PrismCommands {
       active?: number;
       /** 저절로 키 찍기 */
       auto_key?: boolean;
+      /** 게임이 시작될 때 재생할 클립 */
+      autoplay?: string;
       /** 클립 */
       clips?: {
         /** 채널 수 */
         channels?: number;
+        /** 사건 */
+        events?: {
+          /** 이름 */
+          name?: string;
+          /** 시각(초) */
+          time?: number;
+          [key: string]: unknown;
+        }[];
         /** 차례 */
         index?: number;
         /** 키 시각(초) */
@@ -441,7 +475,7 @@ export interface PrismCommands {
   /**
    * 애니메이터 설정
    *
-   * 애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치
+   * 애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치, 게임이 시작될 때 재생할 클립(autoplay)
    *
    * MCP 도구 `anim_set` · 묶음 anim
    */
@@ -451,6 +485,8 @@ export interface PrismCommands {
       active?: number;
       /** 자동 키 */
       auto_key?: boolean;
+      /** 게임이 시작될 때 재생할 클립 이름 (비우면 없음) */
+      autoplay?: string;
       /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
       id?: number;
       /** 손발 끝 끌면 IK */

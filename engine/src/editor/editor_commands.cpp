@@ -348,6 +348,7 @@ void Editor::Impl::register_builtin_components() {
       "loop":{"type":"boolean","default":true,"title":"되풀이"},
       "auto_key":{"type":"boolean","default":false,"title":"자동 키"},
       "ik":{"type":"boolean","default":false,"title":"손발 끝 끌면 IK"},
+      "autoplay":{"type":"string","maxLength":80,"default":"","title":"게임이 시작될 때 재생할 클립"},
       "tolerance":{"type":"object","title":"기본자세 허용치","x-hidden":true,"default":{"deg":0.5,"m":0.001},
         "properties":{"deg":{"type":"number","minimum":0,"maximum":45},"m":{"type":"number","minimum":0,"maximum":1}}},
       "clips":{"type":"array","default":[],"title":"클립","x-hidden":true,"items":{"type":"object"}},

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "prism/game_abi.h"
+#include "prism/editor/game_anim.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/image_preview.hpp"
 #include "prism/editor/colliders.hpp"
@@ -273,6 +274,11 @@ struct Editor::PlayData {
   std::vector<NodeId> char_contact_nodes;  // char_contacts와 같은 순서
   bool camera_set = false;                 // 스크립트가 카메라를 정했다
   NodeId camera_node = 0;                  // 아니면 씬의 첫 카메라
+  std::map<NodeId, std::unique_ptr<GameAnim>> anims;  // 재생한 애니메이터 (editor_game_anim.cpp)
+  std::vector<std::pair<Json, std::shared_ptr<const AnimSet>>> anim_sets;  // 풀어 둔 클립 (같은 모델끼리 같이)
+  std::vector<AnimEvent> anim_step;
+  std::vector<std::pair<NodeId, AnimEvent>> anim_events;  // 스크립트에 알릴 것
+  std::vector<PrismGameAnimEvent> anim_rows;
   std::map<uint64_t, double> pair_impact;      // 쌍 → 마지막 부딪힘 소리 시각
 };
 

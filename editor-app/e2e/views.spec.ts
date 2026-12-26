@@ -31,6 +31,16 @@ test('타임라인·셀 지도·성능 그래프', async () => {
   await page.mouse.click(box.x + 72 + (box.width - 84) / 2.2 * 0.5, box.y + 10);  // 0.5초쯤
   const info = await call(page, 'anim.info') as {time: number};
   expect(info.time).toBeGreaterThan(0);
+  // 사건: 이름을 적고 두면 재생 헤드 자리에 생기고, 한 번 더 누르면 지워진다. 시작할 때 재생할 클립도 고른다
+  type Info = {clips: {name: string; events: {time: number; name: string}[]}[]; autoplay: string};
+  const anim = async () => await call(page, 'anim.info') as Info;
+  await page.getByPlaceholder('사건 이름').fill('step');
+  await page.locator('button', {hasText: '사건 두기'}).click();
+  await expect.poll(async () => (await anim()).clips[0]!.events.map((e) => e.name)).toEqual(['step']);
+  await page.locator('select[title*="autoplay"]').selectOption({index: 1});
+  await expect.poll(async () => (await anim()).autoplay).toBe((await anim()).clips[0]!.name);
   await shot(page, 'editor-stage3-timeline.png');
+  await page.locator('button', {hasText: '사건 두기'}).click();
+  await expect.poll(async () => (await anim()).clips[0]!.events.length).toBe(0);
   await app.close();
 });

@@ -118,7 +118,7 @@ add_library(prism_editor STATIC
   src/editor/editor_paint_commands.cpp
   src/editor/editor_world_commands.cpp
   src/editor/game_input.cpp
-  src/editor/editor_game.cpp
+  src/editor/editor_game.cpp src/editor/editor_game_anim.cpp src/editor/game_anim.cpp
   src/editor/editor_play.cpp
   src/editor/world.cpp
   src/editor/simplify.cpp
@@ -217,6 +217,7 @@ prism_add_shaders(prism_shaders SHADERS
   stars=shaders/stars.wgsl
   fx=shaders/fx.wgsl
   compute_draw=shaders/compute_draw.wgsl
+  skin=shaders/skin.wgsl
   instance_check=shaders/instance_check.wgsl
   RAY_QUERY pbr material raytrace)
 

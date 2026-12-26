@@ -2,6 +2,7 @@
 // 모든 변경은 메서드로만 하고, 변경 직전에 기록기(Recorder)에 알린다. 실행 취소는 그 기록으로 한다.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -21,6 +22,10 @@ struct Node {
   NodeId parent = 0;  // 0이면 맨 위
   std::vector<NodeId> children;
   Json components = Json::object();  // {"transform": {...}, "mesh": {...}}
+  // 게임 중 애니메이션이 정한 변형 (위치·회전(도)·크기). 있으면 transform 컴포넌트 대신 node_trs가 읽는다.
+  // 뼈 수백 개를 프레임마다 JSON으로 쓰지 않으려고 둔다. node_json·export_subtree는 이 값을 transform으로 옮겨 적는다.
+  bool posed = false;
+  std::array<double, 9> pose{};
 };
 
 class Scene {
@@ -58,6 +63,9 @@ public:
   bool rename(NodeId id, std::string name);
   bool set_component(NodeId id, std::string_view component, Json value);
   bool remove_component(NodeId id, std::string_view component);
+  // 게임 중 포즈 (Node::pose). 기록기에 알리지 않는다. transform을 set_component로 쓰면 풀린다
+  bool set_pose(NodeId id, const std::array<double, 9>& trs);
+  bool clear_pose(NodeId id);
 
   // 노드 하나를 JSON으로: {"id","name","parent","children","components"}
   Json node_json(NodeId id) const;
