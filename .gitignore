@@ -7,6 +7,9 @@ dist-demo/
 test-results/
 playwright-report/
 
+# 로고 파일
+docs/files
+
 # C++ 빌드 결과
 /build/
 
@@ -16,3 +19,4 @@ playwright-report/
 .claude/
 __pycache__/
 editor-app/players/
+.DS_Store
