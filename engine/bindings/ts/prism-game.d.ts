@@ -46,6 +46,14 @@ declare global {
     /** 움직이는 몸체에 충격 (N·s) */
     impulse(v: VecLike): boolean;
     impulse(x: number, y: number, z: number): boolean;
+    /** 한 점(월드)에 주는 충격: 가운데를 벗어나면 돈다 */
+    impulse(v: VecLike, at: VecLike): boolean;
+    /** 힘 (N). 물리 한 단계 동안만이니 fixedUpdate마다 부른다. at은 월드 점 */
+    addForce(v: VecLike, at?: VecLike): boolean;
+    /** 돌림힘 (N·m). fixedUpdate마다 부른다 */
+    addTorque(v: VecLike): boolean;
+    /** 바로 돌리는 충격 (N·m·s) */
+    addSpin(v: VecLike): boolean;
     /** 아래와 스크립트까지 복사한다. 숨겨 둔 본보기를 복사하면 보인다 */
     clone(worldPosition?: VecLike): GameNode;
     destroy(): void;
@@ -169,10 +177,27 @@ declare global {
     thirdPerson(target: GameNode | Character, options?: LookOptions & {distance?: number}): void;
   };
 
+  interface PhysicsHit {node: GameNode | null; point: Vec3; normal: Vec3; distance: number}
+  interface QueryOptions {
+    /** 볼 충돌 층의 이름 (없으면 모두) */
+    layers?: string | string[];
+    ignore?: GameNode | null;
+    /** 트리거도 찾는다 */
+    triggers?: boolean;
+  }
   const physics: {
     /** 처음 맞는 몸체. 땅이나 건물이면 node가 null. 아무것도 없으면 null */
-    raycast(from: VecLike, direction: VecLike, distance?: number, ignore?: GameNode | null):
-      {node: GameNode | null; point: Vec3; normal: Vec3; distance: number} | null;
+    raycast(from: VecLike, direction: VecLike, distance?: number, ignore?: GameNode | QueryOptions | null): PhysicsHit | null;
+    /** 지나가며 맞는 것 모두, 가까운 차례 (64개까지) */
+    raycastAll(from: VecLike, direction: VecLike, distance?: number, options?: QueryOptions): PhysicsHit[];
+    /** 겹친 몸체의 노드. 땅과 건물은 빠진다 */
+    overlapSphere(center: VecLike, radius: number, options?: QueryOptions): GameNode[];
+    overlapBox(center: VecLike, size: VecLike | number, options?: QueryOptions & {rotation?: VecLike}): GameNode[];
+    overlapCapsule(a: VecLike, b: VecLike, radius: number, options?: QueryOptions): GameNode[];
+    /** motion만큼 옮기며 처음 닿는 것. distance는 간 거리 */
+    sweepSphere(center: VecLike, radius: number, motion: VecLike, options?: QueryOptions): PhysicsHit | null;
+    sweepBox(center: VecLike, size: VecLike | number, motion: VecLike, options?: QueryOptions & {rotation?: VecLike}): PhysicsHit | null;
+    sweepCapsule(a: VecLike, b: VecLike, radius: number, motion: VecLike, options?: QueryOptions): PhysicsHit | null;
   };
 
   /** sound 컴포넌트가 있는 노드의 소리 */

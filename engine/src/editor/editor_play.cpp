@@ -239,9 +239,8 @@ bool Editor::play_sync_world() {
       w.ground = nullptr;  // y = 0 평면
     }
     w.has_ground = true;
+    w.masks = layer_masks(*sc);
     pd.body_owner.resize(w.bodies.size(), 0);
-    pd.body_box.clear();
-    for (const phys::Body& b : w.bodies) pd.body_box.push_back(phys::world_bounds(b));
     w.prepare();
     pd.world_built = true;
     pd.sounds_rev = ~0ull;  // 소리 재질도 다시
@@ -266,7 +265,6 @@ void Editor::play_bodies(double dt) {
     const NodeBody& nb = pd.world_nodes[i];
     if (!nb.id || (nb.kind != BodyKind::Dynamic && nb.kind != BodyKind::Kinematic)) continue;
     const phys::Body& b = w.bodies[i];
-    if (!b.sleeping) pd.body_box[i] = phys::world_bounds(b);
     if (b.sleeping && pd.sim_nodes.count(nb.id)) continue;  // 쉬는 중: 씬을 건드리지 않는다
     const Node* n = sc->get(nb.id);
     if (!n) continue;
@@ -274,13 +272,7 @@ void Editor::play_bodies(double dt) {
     const xf::Trs next = body_trs(*sc, nb, b);
     const DVec3 dp = next.position - now.position;
     if (xf::length(dp) < 1e-7 && xf::length(next.rotation - now.rotation) < 1e-6) continue;
-    Json j = sc->node_json(nb.id);
-    Json comps = j["components"];
-    Json t = comps["transform"];
-    set_trs(t, next);
-    comps.set("transform", std::move(t));
-    j.set("components", std::move(comps));
-    sc->raw_put(j);
+    sc->set_pose(nb.id, {next.position.x, next.position.y, next.position.z, next.rotation.x, next.rotation.y, next.rotation.z, next.scale.x, next.scale.y, next.scale.z});
     pd.sim_nodes.insert(nb.id);
   }
   // 시뮬레이션이 옮긴 것은 다시 만들 일이 아니다 (dynamic은 장애물이 아님)
@@ -367,7 +359,7 @@ std::vector<PlayChange> Editor::play_changes() const {
       for (const auto& [k, v] : s->components.obj()) keys.insert(k);
       for (const auto& [k, v] : c->components.obj()) keys.insert(k);
       for (const std::string& k : keys)
-        if (!(s->components[k] == c->components[k])) ch.fields.push_back(k);
+        if (k == "transform" ? !(s->components[k] == node_transform(*c)) : !(s->components[k] == c->components[k])) ch.fields.push_back(k);
       if (ch.fields.empty()) continue;
       ch.kind = "changed";
     } else {

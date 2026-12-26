@@ -35,9 +35,32 @@ export default class extends Script {
 
 - 캐릭터: `const body = this.node.character({height, radius})` 뒤 `body.walk({speed, run, jump})`. 계단을 오르고 벽에 막힌다. 직접 움직이려면 `body.move(vx, vz)`, `body.jump()`
 - 카메라: `update`에서 `camera.thirdPerson(body)`나 `camera.firstPerson(body)`. 직접 두려면 `camera.position`, `camera.lookAt()`
-- 광선: `physics.raycast(from, direction, distance, ignore)`
+- 광선과 모양: 아래 [물리](#물리)
 
 `node.position` 같은 값은 배열 하나로 엔진과 주고받아 명령을 거치지 않는다. `node.get`·`node.set`·`game.call`은 명령을 부르므로 프레임마다 쓰지 않는다.
+
+## 물리
+
+충돌체와 몸 종류는 `패널 > 물리`에서 정한다. 빠른 물체도 얇은 벽이나 트리거를 건너뛰지 않는다.
+
+```ts
+export default class Rocket extends Script {
+  fixedUpdate() {
+    this.node.addForce([0, 30, 0]);                       // N. 한 단계 동안만이니 fixedUpdate마다 부른다
+    if (input.down('Space')) this.explode();
+  }
+  explode() {
+    for (const n of physics.overlapSphere(this.node.worldPosition, 5, {layers: '적'}))
+      n.impulse(n.worldPosition.sub(this.node.worldPosition).normalize().scale(8), this.node.worldPosition);
+    this.node.destroy();
+  }
+}
+```
+
+- 힘: `addForce(v, 점?)`, `addTorque(v)`, `impulse(v, 점?)`, `addSpin(v)`. 점은 월드 자리이고, 가운데를 벗어나면 돈다. 몸 종류가 움직임인 노드만 된다
+- 찾기: `overlapSphere`·`overlapBox`·`overlapCapsule`은 겹친 노드를, `sweepSphere`·`sweepBox`·`sweepCapsule`은 옮기면서 처음 닿는 것을 준다. `raycast`는 처음 것, `raycastAll`은 모두(가까운 차례, 64개까지)
+- 찾기의 마지막 값: `{layers: ['적'], ignore: this.node, triggers: true}`
+- 충돌 층: `패널 > 물리`의 `충돌 층`에서 층을 더하고 서로 부딪힐 짝을 고른다. 노드의 층은 충돌체의 `layer`다. 캐릭터와 트리거에도 통한다. 표는 부딪힘에만 쓰고, 찾기는 `layers`로 고른다
 
 ## 애니메이션
 

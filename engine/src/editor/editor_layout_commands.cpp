@@ -73,7 +73,7 @@ std::string hex(uint64_t h) {
 bool put_local(Scene& sc, NodeId id, const xf::Trs& t) {
   const Node* n = sc.get(id);
   if (!n) return false;
-  Json tr = n->components["transform"].is_obj() ? n->components["transform"] : Json::object();
+  Json tr = node_transform(*n).is_obj() ? node_transform(*n) : Json::object();
   const Json old = tr;
   set_trs(tr, t);
   if (tr == old) return false;

@@ -203,7 +203,7 @@ void Editor::Impl::register_water_commands() {
           E.set_selection({id});
         } else {
           // 판 크기로 쓰던 배율을 1로 (곡선 점이 늘어나지 않게)
-          Json t = sc.get(id)->components["transform"];
+          Json t = node_transform(*sc.get(id));
           static constexpr double kOne[3] = {1, 1, 1};
           if (t.is_obj()) {
             t.set("scale", Json::numbers(std::begin(kOne), std::end(kOne)));

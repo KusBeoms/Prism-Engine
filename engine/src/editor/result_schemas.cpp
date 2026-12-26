@@ -201,6 +201,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"perf.stats",
        "frame_ms:n=프레임 시간(ms),fps:n=초당 프레임,draw_calls:i=그리기 호출,vertices:i,triangles:i,nodes:i=모든 노드,visible_nodes:i=보이는 노드,"
        "culling:{enabled:b=켜짐,tested:i=살펴본 것,frustum:i=화면 밖,occluded:i=가려짐,occluders:i=가리개}=컬링,streaming:{cells:i=모든 셀,loaded:i=올라온 셀,queued:i=기다리는 셀,uploaded:i=올린 도시 칸,upload_ms:n=올린 시간(ms)}=셀 스트리밍,view:N=3D 뷰 크기(픽셀),scene:s"},
+      {"physics.get", "scene:s,physics:*=물리 설정 원본"},
       {"physics.info",
        "playing:b=플레이 중,static:i=멈춘 몸체,dynamic:i=움직이는 몸체,kinematic:i=스스로 가는 몸체,awake:i=깨어 있음,sleeping:i=잠듦,contacts:i=닿은 곳,show_colliders:b=충돌체 보이기,"
        "bodies:[id:i,name:s,kind:s,shape:s=실제 모양,asked_shape:s=고른 모양,fitted:b=메시에 맞춤,center:N=가운데,half:N=반 크기(m),radius:n,points:i=껍질 점 수,faces:i=껍질 면 수,"

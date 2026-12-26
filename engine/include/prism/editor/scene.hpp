@@ -28,6 +28,9 @@ struct Node {
   std::array<double, 9> pose{};
 };
 
+// transform 컴포넌트. 게임 중 포즈가 얹혔으면 그 값으로 (없으면 null)
+Json node_transform(const Node& n);
+
 class Scene {
 public:
   // 바뀌기 직전에 불린다. 기록기는 처음 불린 때의 상태만 기억하면 된다.
@@ -119,6 +122,13 @@ public:
     audio_ = std::move(audio);
     ++revision_;
   }
+  // 물리 설정 {"layers":[이름…],"off":[[이름,이름]…]} (없으면 null). 바꾸는 것은 physics.layer.* 명령
+  // (실행 취소는 x-undo의 physics.get/physics.put)이 한다
+  const Json& physics() const { return physics_; }
+  void raw_set_physics(Json physics) {
+    physics_ = std::move(physics);
+    ++revision_;
+  }
   // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
   uint64_t revision() const { return revision_; }
   // 노드 변경 기록: 렌더러가 바뀐 노드만 다시 만들 때 쓴다 (도시·환경·그리기 설정은 세지 않는다).
@@ -164,6 +174,7 @@ private:
   Json render_;
   Json environment_;
   Json audio_;
+  Json physics_;
   Recorder* recorder_ = nullptr;
   uint64_t revision_ = 0;
   struct Change {

@@ -173,16 +173,21 @@ bool Scene::clear_pose(NodeId id) {
   return true;
 }
 
+Json node_transform(const Node& n) {
+  if (!n.posed) return n.components["transform"];
+  Json t = n.components["transform"].is_obj() ? n.components["transform"] : Json::object();
+  t.set("position", Json::numbers(n.pose.data(), n.pose.data() + 3));
+  t.set("rotation", Json::numbers(n.pose.data() + 3, n.pose.data() + 6));
+  t.set("scale", Json::numbers(n.pose.data() + 6, n.pose.data() + 9));
+  return t;
+}
+
 namespace {
 // 포즈가 얹힌 노드는 그 값을 transform으로 적어 내보낸다
 Json components_of(const Node& n) {
   if (!n.posed) return n.components;
   Json c = n.components;
-  Json t = c["transform"].is_obj() ? c["transform"] : Json::object();
-  t.set("position", Json::numbers(n.pose.data(), n.pose.data() + 3));
-  t.set("rotation", Json::numbers(n.pose.data() + 3, n.pose.data() + 6));
-  t.set("scale", Json::numbers(n.pose.data() + 6, n.pose.data() + 9));
-  c.set("transform", std::move(t));
+  c.set("transform", node_transform(n));
   return c;
 }
 }  // namespace
@@ -259,6 +264,7 @@ Json Scene::to_json() const {
   if (render_.is_obj()) j.set("render", render_);
   if (environment_.is_obj()) j.set("environment", environment_);
   if (audio_.is_obj()) j.set("audio", audio_);
+  if (physics_.is_obj()) j.set("physics", physics_);
   return j;
 }
 
@@ -274,6 +280,7 @@ Scene Scene::from_json(const Json& j) {
   if (j["render"].is_obj()) s.render_ = j["render"];
   if (j["environment"].is_obj()) s.environment_ = j["environment"];
   if (j["audio"].is_obj()) s.audio_ = j["audio"];
+  if (j["physics"].is_obj()) s.physics_ = j["physics"];
   return s;
 }
 

@@ -177,6 +177,7 @@ std::optional<NodeBody> node_body(const Scene& sc, NodeId id) {
   b.pos = w.point(nb.spec.center);
   b.dynamic = nb.kind == BodyKind::Dynamic;
   b.kinematic = nb.kind == BodyKind::Kinematic;
+  b.layer = uint8_t(std::max(0, layer_index(sc, n->components["collider"].str("layer"))));
   const Json& bj = n->components["body"];
   if (bj.is_obj()) {
     b.mass = std::max(1e-4, bj.num("mass", 1.0));
@@ -246,6 +247,28 @@ std::optional<NodeBody> node_body(const Scene& sc, NodeId id) {
   return nb;
 }
 
+int layer_index(const Scene& sc, std::string_view name) {
+  if (name.empty() || name == kDefaultLayer) return 0;
+  const Json& l = sc.physics()["layers"];
+  for (size_t i = 0; l.is_arr() && i < l.size() && i < 31; ++i)
+    if (l[i].as_str() == name) return int(i) + 1;
+  return -1;
+}
+
+std::array<uint32_t, 32> layer_masks(const Scene& sc) {
+  std::array<uint32_t, 32> m;
+  m.fill(~0u);
+  const Json& off = sc.physics()["off"];
+  for (size_t i = 0; off.is_arr() && i < off.size(); ++i) {
+    if (!off[i].is_arr() || off[i].size() != 2) continue;
+    const int a = layer_index(sc, off[i][0].as_str()), b = layer_index(sc, off[i][1].as_str());
+    if (a < 0 || b < 0) continue;
+    m[size_t(a)] &= ~(1u << b);
+    m[size_t(b)] &= ~(1u << a);
+  }
+  return m;
+}
+
 std::vector<NodeBody> scene_bodies(const Scene& sc) {
   std::vector<NodeBody> out;
   for (const auto& [id, n] : sc.nodes()) {
@@ -294,6 +317,7 @@ const char* collider_schema() {
     "center":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,0,0],"title":"가운데 (노드 안)","x-unit":"length"},
     "size":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":100000},"minItems":3,"maxItems":3,"default":[1,1,1],"title":"상자 크기 (노드 안)","x-unit":"length"},
     "radius":{"type":"number","exclusiveMinimum":0,"maximum":100000,"default":0.5,"title":"구 반지름 (노드 안)","x-unit":"length"},
+    "layer":{"type":"string","maxLength":40,"default":"","title":"충돌 층 (비면 기본. physics.layer.add로 만든다)"},
     "trigger":{"type":"boolean","default":false,"title":"막지 않고 닿은 것만 알림 (스크립트 onContact)"},
     "enabled":{"type":"boolean","default":true,"title":"켜기"}}})J";
 }

@@ -108,7 +108,7 @@ TEST_CASE("physics: 기운 상자가 떨어져 면으로 눕고, 상자 위에 �
   CHECK(s.num("bodies", 0) == 3);
   // 기운 상자: 바닥에 면으로 누워 바닥 위(아래 면 0), 돌림이 90도의 배수
   CHECK(near(f.bottom(tilt), 0.0, 0.03));
-  const double rz = f.ed.scene().get(tilt)->components["transform"]["rotation"][2].as_num();
+  const double rz = prism::editor::node_transform(*f.ed.scene().get(tilt))["rotation"][2].as_num();
   const double off = std::abs(std::remainder(rz, 90.0));
   CHECK(off < 2.0);
   // 쌓기: 위 상자는 아래 상자 위 (1 + 0.4)
@@ -127,7 +127,7 @@ TEST_CASE("physics: 기운 상자가 떨어져 면으로 눕고, 상자 위에 �
   CHECK(ch.num("count", 0) == 3);
   f.run("play.stop", R"({"keep":"none"})");
   CHECK(near(f.pos(tilt).y, tilt0.y, 1e-9));
-  CHECK(near(f.ed.scene().get(tilt)->components["transform"]["rotation"][2].as_num(), 35.0, 1e-9));
+  CHECK(near(prism::editor::node_transform(*f.ed.scene().get(tilt))["rotation"][2].as_num(), 35.0, 1e-9));
   // 남기기: 되돌리기 한 번에 풀린다
   f.run("play.start", R"({"mode":"none"})");
   f.run("play.step", R"({"frames":240})");
@@ -159,7 +159,7 @@ TEST_CASE("physics: kinematic은 처음 속도로 움직이며 dynamic을 밀고
   // 자식 구는 땅에 닿았다: 월드 y = 반지름, 부모는 그대로
   CHECK(near(f.pos(child).y, 0.5, 0.05));
   CHECK(near(f.pos(parent).y, 3.0, 1e-9));
-  CHECK(near(f.ed.scene().get(child)->components["transform"]["position"][1].as_num(), -2.5, 0.05));
+  CHECK(near(prism::editor::node_transform(*f.ed.scene().get(child))["position"][1].as_num(), -2.5, 0.05));
   f.run("play.stop", R"({"keep":"none"})");
 }
 

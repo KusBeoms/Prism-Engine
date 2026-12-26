@@ -93,7 +93,7 @@ add_library(prism_editor STATIC
   src/editor/particles.cpp
   src/editor/water.cpp
   src/editor/fx.cpp
-  src/editor/probe_volumes.cpp src/editor/physics.cpp
+  src/editor/probe_volumes.cpp src/editor/physics.cpp src/editor/physics_query.cpp
   src/editor/colliders.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
   src/editor/editor_light_commands.cpp
   src/editor/mesh.cpp

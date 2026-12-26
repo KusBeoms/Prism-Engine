@@ -348,7 +348,7 @@ void Editor::Impl::register_asset_commands() {
           const Node* t = sc.get(top);
           xf::Trs trs = node_trs(*t);
           trs.position = {a["position"][0].as_num(), a["position"][1].as_num(), a["position"][2].as_num()};
-          Json tr = t->components["transform"];
+          Json tr = node_transform(*t);
           set_trs(tr, trs);
           sc.set_component(top, "transform", std::move(tr));
         }

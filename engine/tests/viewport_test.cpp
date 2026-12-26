@@ -1080,7 +1080,7 @@ TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 �
   CHECK(f.ed.history().size() == history0);
   // 상자는 떨어졌다
   for (int i = 0; i < 90; ++i) f.frame();
-  CHECK(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num() < 1.0);
+  CHECK(prism::editor::node_transform(*f.ed.scene().get(drop))["position"][1].as_num() < 1.0);
   // 멈추면 한 프레임씩
   f.run("play.pause", R"({"on":true})");
   const auto frames = f.ed.play().frames;
@@ -1105,7 +1105,7 @@ TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 �
   f.vp->finish_play_stop("ids");
   f.frame();
   CHECK(!f.ed.playing());
-  CHECK(near(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num(), 6.0, 1e-9));
+  CHECK(near(prism::editor::node_transform(*f.ed.scene().get(drop))["position"][1].as_num(), 6.0, 1e-9));
   // 카메라는 플레이 전으로
   CHECK(near(f.camera.yaw, before.yaw));
   CHECK(near(f.camera.distance, before.distance));
@@ -1116,7 +1116,7 @@ TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 �
   for (int i = 0; i < 120; ++i) f.frame();
   f.key(ImGuiKey_Escape);
   CHECK(!f.ed.playing());
-  CHECK(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num() < 1.0);
+  CHECK(prism::editor::node_transform(*f.ed.scene().get(drop))["position"][1].as_num() < 1.0);
   CHECK(f.ed.scene().get(wall) != nullptr);
   // 막대: 플레이 전·중 모두 그려진다
   f.run("settings.set", R"({"play_keep":"none"})");

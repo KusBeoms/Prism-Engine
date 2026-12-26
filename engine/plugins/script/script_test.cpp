@@ -7,6 +7,7 @@
 
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
+#include "prism/editor/colliders.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "runner.hpp"
@@ -48,7 +49,7 @@ struct Fixture {
     for (int i = 0; i < n; ++i) ed.play_tick(dt);
   }
   Json comp(NodeId id, const char* name) { return ed.scene().get(id)->components[name]; }
-  double pos(NodeId id, int k) { return comp(id, "transform")["position"][size_t(k)].as_num(); }
+  double pos(NodeId id, int k) { return prism::xf::get(prism::editor::node_trs(*ed.scene().get(id)).position, k); }
   std::string errors() {
     const Json r = run("script.status");
     std::string s;
@@ -502,4 +503,63 @@ TEST_CASE("script: 뼈대 캐릭터 100명의 CPU 시간") {
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 120;
   std::printf("  뼈대 100명 × 관절 60개: 플레이 전체 %.2f ms/프레임\n", ms);
   CHECK_EQ(f.errors(), std::string());
+}
+
+TEST_CASE("script: 힘과 모양 질의, 충돌 층, 얇은 트리거를 지나는 빠른 공") {
+  Fixture f;
+  f.run("physics.layer.add", R"({"name":"유령"})");
+  f.run("physics.layer.add", R"({"name":"적"})");
+  f.run("physics.layer.pair", R"({"a":"유령","b":"기본","collide":false})");
+  f.file("q.ts", R"(export default class extends Script {
+  start() {
+    ui.set('near', physics.overlapSphere([10, 1, 0], 3).map((n) => n.name).sort().join());
+    ui.set('foe', physics.overlapBox([10, 1, 0], 6, {layers: '적'}).map((n) => n.name).join());
+    const h = physics.sweepSphere([10, 8, 0], 0.5, [0, -20, 0]);
+    ui.set('sweep', h.node.name); ui.set('far', h.distance);
+    ui.set('all', physics.raycastAll([10, 8, 0], [0, -1, 0], 20).map((x) => x.node?.name ?? '땅').join());
+    ui.set('trigger', physics.overlapSphere([0, 1, -20], 1, {triggers: true}).map((n) => n.name).join());
+    ui.set('masked', physics.raycast([10, 8, 0], [0, -1, 0], 20, {layers: ['유령']}) === null);
+    try { physics.overlapSphere([0, 0, 0], 1, {layers: 'x'}); } catch (e) { ui.set('bad', e.message); }
+    this.ball = scene.find('Ball');
+    this.ball.velocity = [0, 0, -150];
+    scene.find('Off').impulse([0, 0, 4], [1, 5, 20]);
+  }
+  fixedUpdate() { scene.find('Push').addForce([20, 0, 0]); scene.find('Spin').addTorque([0, 0.25, 0]); }
+})");
+  f.file("goal.ts", "export default class extends Script { onContact(o, c) { if (c.trigger) ui.set('goal', o.name); } }");
+  auto body = [&](const char* name, const char* shape, const char* at, const char* extra = "") {
+    return f.make((std::string(R"({"shape":")") + shape + R"(","name":")" + name + R"(","components":{"transform":{"position":)" + at + R"(},"collider":{)" + extra + R"(},"body":{"gravity":0}}})").c_str());
+  };
+  f.make(R"({"shape":"empty","name":"Main","components":{"script":{"file":"q.ts"}}})");
+  f.make(R"({"shape":"box","name":"Goal","components":{"transform":{"position":[0,1,-20],"scale":[4,2,0.05]},"collider":{"trigger":true},"script":{"file":"goal.ts"}}})");
+  body("Ball", "sphere", "[0,1,0]");
+  body("A", "box", "[10,1,0]");
+  body("B", "box", "[11.5,1,0]", R"("layer":"적")");
+  const NodeId push = body("Push", "box", "[0,5,20]"), spin = body("Spin", "box", "[0,5,30]"), off = body("Off", "box", "[0,5,20.0]", R"("layer":"유령")");
+  f.play();
+  f.frames(1);
+  CHECK_EQ(f.errors(), std::string());
+  CHECK_EQ(f.state("near").as_str(), std::string("A,B"));
+  CHECK_EQ(f.state("foe").as_str(), std::string("B"));
+  CHECK_EQ(f.state("sweep").as_str(), std::string("A"));
+  CHECK(near(f.state("far").as_num(), 6, 1e-3));
+  CHECK_EQ(f.state("all").as_str(), std::string("A,땅"));
+  CHECK_EQ(f.state("trigger").as_str(), std::string("Goal"));
+  CHECK(f.state("masked").as_bool());
+  CHECK(f.state("bad").as_str().find("없는 충돌 층") != std::string::npos);
+  f.frames(59);
+  CHECK_EQ(f.state("goal").as_str(), std::string("Ball"));  // 150 m/s로 5 cm 트리거를 지났다
+  CHECK(near(f.pos(push, 0), 10, 0.6));  // 20 N, 1 kg, 1초
+  CHECK(near(prism::xf::get(prism::editor::node_trs(*f.ed.scene().get(push)).rotation, 1), 0, 1e-6));  // 겹친 유령과 부딪히지 않는다
+  CHECK(std::abs(prism::editor::node_trs(*f.ed.scene().get(spin)).rotation.y) > 30);
+  CHECK(std::abs(prism::editor::node_trs(*f.ed.scene().get(off)).rotation.y) > 30);  // 옆을 치면 돈다
+  f.run("play.stop", R"({"keep":"none"})");
+  // 저장, 되돌리기, 명령으로 찾기
+  const auto back = prism::editor::Scene::from_json(f.ed.scene().to_json());
+  CHECK_EQ(prism::editor::layer_index(back, "적"), 2);
+  CHECK_EQ(f.run("physics.query", R"({"shape":"sphere","at":[10,1,0],"radius":3,"layers":["적"]})")["count"].as_num(), 1.0);
+  f.run("physics.layer.remove", R"({"name":"유령"})");
+  CHECK_EQ(f.run("physics.layer.list")["off"].size(), size_t(0));
+  f.run("edit.undo");
+  CHECK_EQ(f.run("physics.layer.list")["off"].size(), size_t(1));
 }

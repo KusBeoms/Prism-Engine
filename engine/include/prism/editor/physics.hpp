@@ -49,6 +49,7 @@ struct Collider {
 
 struct Body {
   uint64_t id = 0;
+  uint8_t layer = 0;  // 0~31. 부딪힐지는 World::masks가 정한다
   bool dynamic = true;
   bool kinematic = false;  // dynamic이 아니면서 vel·ang으로 스스로 움직인다 (무게는 무한)
   DVec3 pos{0, 0, 0};
@@ -59,7 +60,9 @@ struct Body {
   Collider col;
   bool sleeping = false;
   int still = 0;  // 거의 멈춘 단계 수
+  DVec3 force{0, 0, 0}, torque{0, 0, 0};  // 다음 단계 한 번에 주고 비운다 (N, N·m, 월드)
   // 풀이가 채운다
+  DVec3 from{0, 0, 0};  // 지난 단계를 시작한 자리
   double inv_mass = 0;
   DVec3 inv_inertia_local{0, 0, 0};  // 대각 (몸체 축)
 };
@@ -73,8 +76,44 @@ struct Contact {
   double impulse = 0, approach = 0, slip = 0, roll = 0;
 };
 
+// 몸체 상자의 나무: 가까운 짝, 광선, 겹침을 몸체 수만큼 훑지 않고 찾는다. 상자는 조금 부풀려 두어 조금 움직인 것은 고치지 않는다.
+class BodyTree {
+public:
+  void build(std::span<const xf::Box> boxes);
+  void move(uint32_t item, const xf::Box& box);
+  size_t size() const { return leaf_.size(); }
+  // 상자에 걸치는 번호들을 out에 더한다 (부풀린 상자 기준이라 조금 넉넉하다)
+  void query(const xf::Box& box, std::vector<uint32_t>& out) const;
+  // 선분에 걸치는 번호들
+  void query(DVec3 from, DVec3 dir, double max, std::vector<uint32_t>& out) const;
+
+private:
+  struct Item {
+    xf::Box box;
+    int up = -1, a = -1, b = -1;  // 잎이면 a = -1, item이 번호
+    uint32_t item = 0;
+  };
+  int split(std::vector<uint32_t>& ids, size_t lo, size_t hi, std::span<const xf::Box> boxes, int up);
+  void insert(int leaf);
+  void take(int leaf);
+  std::vector<Item> nodes_;
+  std::vector<int> leaf_, free_;
+  int root_ = -1;
+  mutable std::vector<int> stack_;
+};
+
 struct World {
   std::vector<Body> bodies;
+  // 층마다 부딪히는 층 (비트). 두 쪽이 모두 허락해야 부딪힌다
+  std::array<uint32_t, 32> masks = [] {
+    std::array<uint32_t, 32> m;
+    m.fill(~0u);
+    return m;
+  }();
+  bool meets(const Body& a, const Body& b) const { return (masks[a.layer & 31] >> (b.layer & 31) & 1) && (masks[b.layer & 31] >> (a.layer & 31) & 1); }
+  std::vector<xf::Box> boxes;  // 몸체마다 (prepare와 step이 채운다)
+  BodyTree tree;
+  void touch(size_t i);  // 단계 밖에서 몸체를 옮긴 뒤
   // 땅 높이 (NaN이면 땅 없음). 비면 y = 0 평면
   std::function<double(double x, double z)> ground;
   bool has_ground = true;
@@ -99,6 +138,22 @@ bool raycast(const Body& b, DVec3 from, DVec3 dir, double max, RayHit* hit);
 bool raycast_ground(const World& w, DVec3 from, DVec3 dir, double max, RayHit* hit);
 // a와 b의 접촉 (법선은 b에서 a). a가 구면 b는 아무 모양이나 된다. 메시끼리는 보지 않는다
 void contacts_between(const Body& a, const Body& b, std::vector<Contact>& out);
+
+// ---- 모양 질의. 모양은 점 여덟까지의 볼록 껍질을 r만큼 부풀린 것: 구(점 하나), 캡슐(둘), 상자(여덟)
+struct Probe {
+  std::array<DVec3, 8> points{};
+  int count = 1;
+  double r = 0;
+  static Probe sphere(DVec3 center, double r);
+  static Probe capsule(DVec3 a, DVec3 b, double r);
+  static Probe box(DVec3 center, DVec3 half, const xf::M3& rot);
+};
+// 몸체와 겹치는가
+bool overlaps(const Probe& p, const Body& b);
+// p를 motion만큼 옮길 때 처음 닿는 때(t는 간 거리, m). 처음부터 겹쳤으면 t = 0. slack만큼 파고든 자리를 닿은 것으로 본다
+bool sweep(const Probe& p, DVec3 motion, const Body& b, RayHit* hit, double slack = 0);
+// 땅에
+bool sweep_ground(const World& w, const Probe& p, DVec3 motion, RayHit* hit);
 
 // 충돌체의 월드 상자
 xf::Box world_bounds(const Body& b);

@@ -80,6 +80,27 @@ typedef struct PrismGameAnimEvent {
   int32_t layer;
 } PrismGameAnimEvent;
 
+typedef enum PrismGamePush {
+  PRISM_GAME_FORCE = 0,        /* N. 다음 고정 단계 동안만 (fixedUpdate마다 부르면 이어진다) */
+  PRISM_GAME_TORQUE = 1,       /* N·m */
+  PRISM_GAME_IMPULSE = 2,      /* N·s, 바로 */
+  PRISM_GAME_ANGULAR_IMPULSE = 3 /* N·m·s, 바로 */
+} PrismGamePush;
+/* 모양 질의. motion이 0이면 겹친 것, 아니면 그만큼 쓸면서 닿는 것 */
+typedef enum PrismGameShape { PRISM_GAME_RAY = 0, PRISM_GAME_SPHERE = 1, PRISM_GAME_BOX = 2, PRISM_GAME_CAPSULE = 3 } PrismGameShape;
+typedef struct PrismGameQuery {
+  int32_t shape;
+  uint32_t layers;     /* 볼 층 (비트) */
+  int32_t triggers;    /* 0이 아니면 트리거도 */
+  int32_t all;         /* 0이면 처음 닿는 것 하나 */
+  uint64_t ignore;     /* 이 노드와 그 아래는 지나간다 */
+  double at[3];        /* 시작점, 가운데, 캡슐의 한 끝 */
+  double size[3];      /* 상자는 반 크기, 캡슐은 다른 끝 */
+  double rotation[3];  /* 상자의 돌림 (도) */
+  double radius;       /* 구와 캡슐 */
+  double motion[3];
+} PrismGameQuery;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -122,6 +143,9 @@ typedef struct PrismGameHostV1 {
   int32_t (*anim_stop)(void* host, uint64_t node, int32_t layer, double fade);
   int32_t (*anim_set)(void* host, uint64_t node, int32_t layer, PrismGameAnimWhat what, double value);
   int32_t (*anim_state)(void* host, uint64_t node, int32_t layer, PrismGameAnimState* out);
+  int32_t (*push)(void* host, uint64_t id, PrismGamePush what, const double v[3], const double* at); /* at은 월드 점, NULL이면 가운데 */
+  int32_t (*layer)(void* host, const char* name); /* 충돌 층 번호 0~31, 없으면 -1 */
+  uint32_t (*query)(void* host, const PrismGameQuery* q, PrismGameHit* out, uint32_t cap); /* 가까운 차례. 땅과 건물은 node 0 */
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

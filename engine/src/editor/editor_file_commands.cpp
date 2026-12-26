@@ -44,6 +44,7 @@ Json head(const char* format, const Json& scene) {
   if (scene["render"].is_obj()) j.set("render", scene["render"]);
   if (scene["environment"].is_obj()) j.set("environment", scene["environment"]);
   if (scene["audio"].is_obj()) j.set("audio", scene["audio"]);
+  if (scene["physics"].is_obj()) j.set("physics", scene["physics"]);
   return j;
 }
 
@@ -133,6 +134,7 @@ bool scene_from_file(const Json& j, Json* scene, int* from, std::string* error) 
   if (j["render"].is_obj()) s.set("render", j["render"]);
   if (j["environment"].is_obj()) s.set("environment", j["environment"]);
   if (j["audio"].is_obj()) s.set("audio", j["audio"]);
+  if (j["physics"].is_obj()) s.set("physics", j["physics"]);
   if (*from < 4) upgrade_precip(&s);
   *scene = std::move(s);
   return true;
@@ -566,6 +568,7 @@ void Editor::Impl::register_file_commands() {
           if (m["render"].is_obj()) scene.set("render", m["render"]);
           if (m["environment"].is_obj()) scene.set("environment", m["environment"]);
           if (m["audio"].is_obj()) scene.set("audio", m["audio"]);
+          if (m["physics"].is_obj()) scene.set("physics", m["physics"]);
           if (from < 4) upgrade_precip(&scene);
         } else {
           if (!read_text(path, &text)) return err("파일을 읽을 수 없음: " + path);

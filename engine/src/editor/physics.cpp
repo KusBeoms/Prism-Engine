@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <map>
 #include <set>
 
@@ -445,6 +446,26 @@ M3 inv_inertia_world(const Body& b) {
   return b.rot * d * b.rot.transposed();
 }
 
+DVec3 core_center(const Body& b) {
+  const Collider& c = b.col;
+  if (c.shape == Shape::Sphere || !c.hull || c.hull->points.empty()) return c.center;
+  DVec3 m{0, 0, 0};
+  for (const DVec3& q : c.hull->points) m = m + q;
+  return m * (1.0 / double(c.hull->points.size()));
+}
+// 몸체 안에 드는 가장 큰 공 (빠른 몸체의 길을 볼 때)
+double core_radius(const Body& b) {
+  const Collider& c = b.col;
+  if (c.shape == Shape::Sphere) return c.radius;
+  if (c.hull && !c.hull->offsets.empty()) {
+    const DVec3 m = core_center(b);
+    double r = 1e300;
+    for (size_t f = 0; f < c.hull->normals.size(); ++f) r = std::min(r, c.hull->offsets[f] - dot(c.hull->normals[f], m));
+    return std::max(1e-3, r);
+  }
+  return std::max(1e-3, std::min({c.half.x, c.half.y, c.half.z}));
+}
+
 void orthonormalize(M3& r) {
   DVec3 x = normalize(r.col(0));
   DVec3 y = r.col(1);
@@ -558,7 +579,15 @@ Hull convex_hull(std::span<const DVec3> input, int max_points) {
   return out;
 }
 
+void World::touch(size_t i) {
+  boxes[i] = world_bounds(bodies[i]);
+  tree.move(uint32_t(i), boxes[i]);
+}
+
 void World::prepare() {
+  boxes.clear();
+  for (const Body& b : bodies) boxes.push_back(world_bounds(b));
+  tree.build(boxes);
   for (Body& b : bodies) {
     if (!b.dynamic) {
       b.inv_mass = 0;
@@ -592,26 +621,50 @@ void World::prepare() {
 void World::step(double dt) {
   if (dt <= 0) return;
   const size_t n = bodies.size();
-  // 1. 중력
-  for (Body& b : bodies)
-    if (b.dynamic && !b.sleeping) b.vel = b.vel + gravity * (b.gravity * dt);
+  if (boxes.size() != n) prepare();
+  // 1. 중력과 준 힘
+  for (Body& b : bodies) {
+    if (!b.dynamic) continue;
+    if (b.force != DVec3{} || b.torque != DVec3{}) {
+      b.sleeping = false;
+      b.still = 0;
+      b.vel = b.vel + b.force * (b.inv_mass * dt);
+      b.ang = b.ang + inv_inertia_world(b) * b.torque * dt;
+      b.force = b.torque = {0, 0, 0};
+    }
+    if (!b.sleeping) b.vel = b.vel + gravity * (b.gravity * dt);
+  }
   // 2. 접촉
-  std::vector<Posed> posed;
-  posed.reserve(n);
-  for (const Body& b : bodies) posed.push_back(pose(b));
+  static thread_local std::vector<int> slot;
+  static thread_local std::vector<uint32_t> near;
+  std::deque<Posed> posed;  // 가까운 짝이 있는 몸체만 월드로 옮긴다
+  slot.assign(n, -1);
+  auto at = [&](size_t i) -> const Posed& {
+    if (slot[i] < 0) {
+      slot[i] = int(posed.size());
+      posed.push_back(pose(bodies[i]));
+    }
+    return posed[size_t(slot[i])];
+  };
   contacts.clear();
   for (size_t i = 0; i < n; ++i) {
     const Body& bi = bodies[i];
     if (!bi.dynamic) continue;
-    if (!bi.sleeping) ground_contacts(*this, posed[i], int(i), contacts);
-    for (size_t j = 0; j < n; ++j) {
+    if (!bi.sleeping) ground_contacts(*this, at(i), int(i), contacts);
+    near.clear();
+    xf::Box around = boxes[i];
+    around.lo = around.lo - DVec3{0.02, 0.02, 0.02};
+    around.hi = around.hi + DVec3{0.02, 0.02, 0.02};
+    tree.query(around, near);
+    std::sort(near.begin(), near.end());  // 푸는 차례는 늘 같게
+    for (const size_t j : near) {
       if (j == i) continue;
       const Body& bj = bodies[j];
       if (bj.dynamic && j < i) continue;  // 둘 다 움직이면 한 번만
       if (bi.sleeping && (!bj.dynamic || bj.sleeping) && !bj.kinematic) continue;
-      if (!overlap(posed[i].box, posed[j].box, 0.02)) continue;
+      if (!overlap(boxes[i], boxes[j], 0.02) || !meets(bi, bj)) continue;
       Out out{contacts, int(i), int(j)};
-      collide(posed[i], posed[j], out);
+      collide(at(i), at(j), out);
     }
   }
   // 잠든 몸체를 깨운다 (깨어 움직이는 몸체가 닿으면)
@@ -641,8 +694,11 @@ void World::step(double dt) {
     double vn0 = 0;
   };
   std::vector<Row> rows(contacts.size());
-  std::vector<M3> invI(n);
-  for (size_t k = 0; k < n; ++k) invI[k] = inv_inertia_world(bodies[k]);
+  static thread_local std::vector<M3> invI;
+  invI.resize(n);
+  for (size_t k = 0; k < n; ++k)
+    if (bodies[k].dynamic && !bodies[k].sleeping) invI[k] = inv_inertia_world(bodies[k]);
+    else invI[k] = M3{{{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}};
   static const Body kGround = [] {
     Body g;
     g.dynamic = false;
@@ -734,8 +790,41 @@ void World::step(double dt) {
     const DVec3 wt = w - r.n * dot(w, r.n);  // 법선 둘레 돌기는 구르기가 아니다
     c.roll = length(wt) * length(r.ra);
   }
-  // 4. 적분·잠들기
-  for (Body& b : bodies) {
+  // 4. 빠른 몸체는 길에서 처음 닿는 자리까지만 간다 (다음 단계가 거기서 부딪힘을 푼다)
+  static thread_local std::vector<double> part;  // 몸체마다 갈 몫
+  part.assign(n, 1.0);
+  static thread_local std::vector<uint32_t> fast;
+  fast.clear();
+  for (size_t i = 0; i < n; ++i)
+    if (bodies[i].dynamic && !bodies[i].sleeping && length(bodies[i].vel) * dt > core_radius(bodies[i]) * 0.5) fast.push_back(uint32_t(i));
+  for (const size_t i : fast) {
+    const Body& b = bodies[i];
+    const double core = core_radius(b);
+    const DVec3 c = b.pos + b.rot * core_center(b);
+    const Probe ball = Probe::sphere(c, core);
+    xf::Box path;
+    for (const DVec3& q : {c, c + b.vel * dt}) {
+      path.add(q - DVec3{core, core, core});
+      path.add(q + DVec3{core, core, core});
+    }
+    near.clear();
+    tree.query(path, near);
+    for (const uint32_t j : fast) near.push_back(j);  // 마주 오는 빠른 것은 지금 상자가 길 밖에 있을 수 있다
+    std::sort(near.begin(), near.end());
+    near.erase(std::unique(near.begin(), near.end()), near.end());
+    for (const size_t j : near) {
+      const Body& o = bodies[j];
+      if (j == i || !meets(b, o)) continue;
+      const DVec3 go = (o.dynamic || o.kinematic) && !o.sleeping ? (b.vel - o.vel) * dt : b.vel * dt;
+      RayHit h;
+      const double slack = std::min(0.004, core * 0.2);
+      if (sweep(ball, go, o, &h, slack) && h.t > 0) part[i] = std::min(part[i], h.t / length(go));
+    }
+  }
+  // 5. 적분·잠들기
+  for (size_t index = 0; index < n; ++index) {
+    Body& b = bodies[index];
+    b.from = b.pos;
     if (b.kinematic && !b.dynamic) {
       b.pos = b.pos + b.vel * dt;
       const DVec3 w = b.ang;
@@ -744,18 +833,20 @@ void World::step(double dt) {
       for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) b.rot.m[i][j] += dr.m[i][j] * dt;
       orthonormalize(b.rot);
+      touch(index);
       continue;
     }
     if (!b.dynamic || b.sleeping) continue;
     b.vel = b.vel * (1.0 / (1.0 + dt * 0.05));
     b.ang = b.ang * (1.0 / (1.0 + dt * 0.3));
-    b.pos = b.pos + b.vel * dt;
+    b.pos = b.pos + b.vel * (dt * part[index]);
     const DVec3 w = b.ang;
     const M3 skew{{{0, -w.z, w.y}, {w.z, 0, -w.x}, {-w.y, w.x, 0}}};
     const M3 dr = skew * b.rot;
     for (int i = 0; i < 3; ++i)
       for (int j = 0; j < 3; ++j) b.rot.m[i][j] += dr.m[i][j] * dt;
     orthonormalize(b.rot);
+    touch(index);
     if (length(b.vel) < sleep_speed && length(b.ang) < sleep_speed * 2) {
       if (++b.still >= sleep_frames) {
         b.sleeping = true;

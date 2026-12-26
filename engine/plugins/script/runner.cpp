@@ -35,7 +35,7 @@ bool command_allowed(const std::string& name, const std::string& args, std::stri
       "scene.set",      "scene.create",       "scene.node",       "scene.tree",  "scene.find",   "component.add", "component.remove",
       "audio.play",     "audio.stop",         "audio.info",       "ui.state.get", "ui.state.set", "ui.screen.show", "ui.screen.list",
       "particles.burst", "particles.restart", "fx.explode",       "fx.decal",    "fire.ignite",  "fire.extinguish", "water.splash",
-      "water.height",   "physics.info",       "physics.raycast",  "play.state",
+      "water.height",   "physics.info",       "physics.raycast",  "physics.query", "play.state",
   };
   if (!kAllowed.count(name)) {
     *why = "스크립트에서 부를 수 없는 명령: " + name;
@@ -346,6 +346,41 @@ struct Runner::Impl {
     d->b[3] = s.playing;
     return JS_NewInt32(c, s.clip);
   }
+  static bool has_query(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, query) + sizeof(h->query); }
+  // b: 힘 셋, 점 셋. 인자: 노드, 종류, 점이 있는가
+  FN(f_push) {
+    HOST;
+    return JS_NewInt32(c, has_query(h) ? h->push(h->host, id(c, v[0]), PrismGamePush(int(number(c, v[1]))), d->b, number(c, v[2]) != 0 ? d->b + 3 : nullptr) : 0);
+  }
+  FN(f_layer) {
+    HOST;
+    return JS_NewInt32(c, has_query(h) ? h->layer(h->host, text(c, v[0]).c_str()) : -1);
+  }
+  // b: at, size, rotation, motion, radius. 인자: 모양, 층 비트, 트리거, 모두, 무시할 노드. 결과는 contact 배열에 여덟 칸씩
+  FN(f_query) {
+    HOST;
+    if (!has_query(h)) return JS_NewInt32(c, 0);
+    PrismGameQuery q{};
+    q.shape = int32_t(number(c, v[0]));
+    q.layers = uint32_t(int64_t(number(c, v[1])));
+    q.triggers = int32_t(number(c, v[2]));
+    q.all = int32_t(number(c, v[3]));
+    q.ignore = id(c, v[4]);
+    std::memcpy(q.at, d->b, sizeof q.at);
+    std::memcpy(q.size, d->b + 3, sizeof q.size);
+    std::memcpy(q.rotation, d->b + 6, sizeof q.rotation);
+    std::memcpy(q.motion, d->b + 9, sizeof q.motion);
+    q.radius = d->b[12];
+    PrismGameHit hits[64];
+    static_assert(64 * 8 <= kContacts * kContactSize);
+    const uint32_t n = h->query(h->host, &q, hits, 64);
+    for (uint32_t i = 0; i < n; ++i) {
+      const PrismGameHit& k = hits[i];
+      const double row[8] = {double(k.node), k.point[0], k.point[1], k.point[2], k.normal[0], k.normal[1], k.normal[2], k.distance};
+      std::memcpy(d->contact + i * 8, row, sizeof row);
+    }
+    return JS_NewInt32(c, int32_t(n));
+  }
   FN(f_command) {
     HOST;
     const std::string name = text(c, v[0]), args = text(c, v[1]);
@@ -530,7 +565,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"command", Impl::f_command, 2}, {"restart", Impl::f_restart, 1}, {"log", Impl::f_log, 3}, {"error", Impl::f_error, 2},
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
                       {"animPlay", Impl::f_anim_play, 7}, {"animStop", Impl::f_anim_stop, 3}, {"animSet", Impl::f_anim_set, 4},
-                      {"animState", Impl::f_anim_state, 2},
+                      {"animState", Impl::f_anim_state, 2}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
                       {"jobs", Impl::f_jobs, 0}, {"load", Impl::f_load, 1}};
   JSContext* c = d.ctx;
   JSValue n = JS_NewObject(c);

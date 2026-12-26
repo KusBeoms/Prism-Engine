@@ -195,7 +195,7 @@ void Editor::Impl::register_paint_commands() {
               id = E.scene().import_subtree(tree_json, layer);
               if (!id) continue;
               Json t2 = tr;
-              if (const Json& old = E.scene().get(id)->components["transform"]; old.is_obj() && old["scale"].is_arr()) {
+              if (const Json& old = node_transform(*E.scene().get(id)); old.is_obj() && old["scale"].is_arr()) {
                 const auto& os = old["scale"].arr();
                 if (os.size() == 3) t2.set("scale", vec3(r3(os[0].as_num() * s), r3(os[1].as_num() * s), r3(os[2].as_num() * s)));
               }

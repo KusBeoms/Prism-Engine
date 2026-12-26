@@ -19,6 +19,21 @@ test('타임라인·셀 지도·성능 그래프', async () => {
   await expect(stats).toContainText('셀');
   await shot(page, 'editor-stage3-cell-map.png');
 
+  // 충돌 층: 층을 더하고 표의 칸을 끄면 두 층이 지나간다
+  await page.evaluate(() => (globalThis as any).prismEditor.dock.api.addPanel(
+    {id: 'f-physics', component: 'f-physics', title: '물리', floating: {width: 460, height: 480}}));
+  await page.getByPlaceholder('층 이름').fill('유령');
+  await page.getByRole('button', {name: '층 더하기', exact: true}).click();
+  const pair = page.locator('.pr-layer-table input[title="유령 · 기본"]');
+  await expect(pair).toBeChecked();
+  await pair.uncheck();
+  const layers = async () => await call(page, 'physics.layer.list') as {layers: string[]; off: string[][]};
+  await expect.poll(async () => (await layers()).off).toEqual([['유령', '기본']]);
+  await shot(page, 'editor-physics-layers.png');
+  await call(page, 'edit.undo');
+  await expect(pair).toBeChecked();
+  await page.evaluate(() => (globalThis as any).prismEditor.dock.api.getPanel('f-physics').api.close());
+
   // 타임라인: 상자를 애니메이터로 만들고, 눈금을 누르면 재생 헤드가 그 시각으로
   await page.locator('.pr-workspaces button', {hasText: '애니메이션'}).click();
   await page.locator('.dv-tab', {hasText: '타임라인'}).first().click();

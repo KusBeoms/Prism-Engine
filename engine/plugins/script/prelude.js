@@ -31,6 +31,11 @@
     else if (Array.isArray(v)) { b[0] = v[0]; b[1] = v[1]; b[2] = v[2]; }
     else { const x = v.x, vy = v.y, vz = v.z; b[0] = x; b[1] = vy; b[2] = vz; }
   };
+  const shove = (id, what, v, at) => {
+    if (at !== undefined) { put(at); b[3] = b[0]; b[4] = b[1]; b[5] = b[2]; }
+    put(v);
+    return n.push(id, what, at !== undefined ? 1 : 0) === 1;
+  };
   const gone = (id) => { throw new Error(`없어진 노드 (id ${id})`); };  // n.get과 n.set은 스스로 오류를 던진다
 
   // 노드의 값을 바로 읽고 쓰는 Vec3: node.position.x += 1
@@ -76,7 +81,15 @@
       }
       return null;
     }
-    impulse(x, y, z) { put(x, y, z); return n.impulse(this.id) === 1; }
+    // 둘째 값이 벡터면 그 점(월드)에 준다
+    impulse(x, y, z) {
+      if (y !== undefined && typeof x !== 'number') return shove(this.id, 2, x, y);
+      put(x, y, z);
+      return n.impulse(this.id) === 1;
+    }
+    addForce(v, at) { return shove(this.id, 0, v, at); }
+    addTorque(v) { return shove(this.id, 1, v); }
+    addSpin(v) { return shove(this.id, 3, v); }
     clone(at) {
       if (at !== undefined) put(at);
       const id = n.spawn(this.id, at !== undefined ? 1 : 0);
@@ -278,8 +291,41 @@
     },
   });
 
+  // 모양 질의. o: {layers: ['적'], ignore: 노드, triggers: true}
+  const layerBits = (names) => {
+    let bits = 0;
+    for (const name of Array.isArray(names) ? names : [names]) {
+      const i = n.layer(String(name));
+      if (i < 0) throw new Error(`없는 충돌 층: ${name}`);
+      bits |= 1 << i;
+    }
+    return bits >>> 0;
+  };
+  const three = (at, v) => { const p = Vec3.from(v); b[at] = p.x; b[at + 1] = p.y; b[at + 2] = p.z; };
+  const query = (shape, at, size, radius, motion, o, all) => {
+    const bits = o.layers === undefined ? 0xffffffff : layerBits(o.layers);
+    three(0, at); three(3, size ?? [0, 0, 0]); three(6, o.rotation ?? [0, 0, 0]); three(9, motion ?? [0, 0, 0]); b[12] = radius;
+    const count = n.query(shape, bits, o.triggers ? 1 : 0, all ? 1 : 0, o.ignore ? idOf(o.ignore) : 0), hits = [];
+    for (let i = 0; i < count; ++i) {
+      const r = contacts.subarray(i * 8, i * 8 + 8);
+      hits.push({point: new Vec3(r[1], r[2], r[3]), normal: new Vec3(r[4], r[5], r[6]), distance: r[7], id: r[0]});
+    }
+    return hits.map(({id, ...h}) => ({...h, node: wrap(id)}));
+  };
+  const nodesOf = (hits) => hits.filter((h) => h.node).map((h) => h.node);
+  const half = (size) => (typeof size === 'number' ? new Vec3(size, size, size) : Vec3.from(size)).scale(0.5);
+  const RAY = 0, SPHERE = 1, BOX = 2, CAPSULE = 3;
+
   const physics = Object.freeze({
+    raycastAll: (from, dir, distance = 1000, o = {}) => query(RAY, from, null, 0, Vec3.from(dir).normalize().scale(distance), o, true),
+    overlapSphere: (center, radius, o = {}) => nodesOf(query(SPHERE, center, null, radius, null, o, true)),
+    overlapBox: (center, size, o = {}) => nodesOf(query(BOX, center, half(size), 0, null, o, true)),
+    overlapCapsule: (a, z, radius, o = {}) => nodesOf(query(CAPSULE, a, z, radius, null, o, true)),
+    sweepSphere: (center, radius, motion, o = {}) => query(SPHERE, center, null, radius, motion, o, false)[0] ?? null,
+    sweepBox: (center, size, motion, o = {}) => query(BOX, center, half(size), 0, motion, o, false)[0] ?? null,
+    sweepCapsule: (a, z, radius, motion, o = {}) => query(CAPSULE, a, z, radius, motion, o, false)[0] ?? null,
     raycast(from, dir, distance = 1000, ignore = null) {
+      if (ignore && !(ignore instanceof Node)) return query(RAY, from, null, 0, Vec3.from(dir).normalize().scale(distance), ignore, false)[0] ?? null;
       put(from);
       const x = b[0], y = b[1], z = b[2];
       put(dir);

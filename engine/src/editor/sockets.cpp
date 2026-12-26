@@ -247,7 +247,7 @@ int update_attached(Scene& sc, NodeId only) {
     const xf::Trs now = node_trs(*n);
     local.scale = now.scale;
     if (xf::length(local.position - now.position) < 1e-9 && xf::length(local.rotation - now.rotation) < 1e-7) continue;
-    Json tr = n->components["transform"];
+    Json tr = node_transform(*n);
     set_trs(tr, local);
     sc.set_component(id, "transform", std::move(tr));
     ++changed;
