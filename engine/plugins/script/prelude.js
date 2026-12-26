@@ -113,6 +113,15 @@
     // 볼 수 있는가: 거리, 앞쪽 각도(도, 기본 360), 가리는 것
     sees(target, o = {}) { return sees(this, target, o); }
     get vehicle() { return n.vehicleState(this.id, -1) < 0 ? null : new Vehicle(this.id); }
+    // 쓰러뜨린다: 애니메이터의 뼈가 몸체가 된다. {velocity: 처음 속도}. 이미 쓰러져 있으면 그대로
+    ragdoll(o = {}) {
+      const r = n.ragdoll(this.id);
+      if (typeof r === 'string') throw new Error('쓰러뜨리지 못함: ' + r);
+      const doll = new RagdollBody(this.id);
+      if (o.velocity) doll.push(o.velocity);
+      return doll;
+    }
+    get isRagdoll() { return n.ragdollState(this.id, false) !== null; }
     get joint() { return n.jointState(this.id) < 0 ? null : new Joint(this.id); }
     script(cls) {
       for (const s of byNode.get(this.id) ?? []) if (!cls || (typeof cls === 'string' ? s.file === cls : s.self instanceof cls)) return s.self;
@@ -972,6 +981,19 @@
       }
       return out;
     }
+  }
+  class RagdollBody {
+    constructor(id) { this.id = id; }
+    get node() { return wrap(this.id); }
+    get active() { return n.ragdollState(this.id, false) !== null; }
+    get bones() { return (n.ragdollState(this.id, true) ?? []).map(wrap); }
+    get position() { return this.active ? new Vec3(b[0], b[1], b[2]) : this.node.worldPosition; }
+    get velocity() { return this.active ? new Vec3(b[3], b[4], b[5]) : new Vec3(); }
+    get still() { return this.active && b[6] === 1; }
+    // 온몸의 속도를 v만큼 바꾼다 (m/s). 한 뼈만 밀려면 그 뼈 노드의 addImpulse
+    push(v) { const d = Vec3.from(v); for (const bone of this.bones) { const w = bone.velocity; bone.velocity = [w.x + d.x, w.y + d.y, w.z + d.z]; } }
+    // 애니메이션으로 돌아간다. 캐릭터는 쓰러진 자리로 옮겨진다
+    stop(o = {}) { return n.ragdollStop(this.id, num(o.fade, 0.4)); }
   }
   class Joint {
     constructor(id) { this.id = id; }

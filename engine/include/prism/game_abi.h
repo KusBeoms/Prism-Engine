@@ -136,6 +136,11 @@ typedef struct PrismGameWheel {
   double load, slip, rate; /* 누르는 힘 (N), 미끄러지는 빠르기 (m/s), 도는 빠르기 (도/s) */
 } PrismGameWheel;
 
+typedef struct PrismGameRagdollState {
+  double position[3], velocity[3];  /* 온몸의 가운데 */
+  int32_t sleeping;
+} PrismGameRagdollState;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -211,6 +216,10 @@ typedef struct PrismGameHostV1 {
   /* 탈것. 바퀴 수를 돌려준다. 탈것이 아니면 -1. drive는 바꿀 때까지 이어진다 */
   int32_t (*vehicle_drive)(void* host, uint64_t id, const PrismGameDrive* d);
   int32_t (*vehicle_state)(void* host, uint64_t id, double* speed, PrismGameWheel* out, uint32_t cap); /* speed는 앞으로 (m/s) */
+  /* 래그돌. id는 애니메이터 노드나 그 위. 몸체가 된 뼈 수, 못 하면 -1과 까닭 */
+  int32_t (*ragdoll_start)(void* host, uint64_t id, const char** error);
+  int32_t (*ragdoll_stop)(void* host, uint64_t id, double fade);
+  int32_t (*ragdoll_state)(void* host, uint64_t id, PrismGameRagdollState* out, uint64_t* nodes, uint32_t cap); /* 쓰러져 있지 않으면 -1 */
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

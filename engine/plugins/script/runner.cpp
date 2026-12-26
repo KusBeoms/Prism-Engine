@@ -280,7 +280,7 @@ struct Runner::Impl {
   // 3단계에 더한 것 (엔진이 앞 판이면 함수가 없다)
   static bool has_frame(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, save_slot) + sizeof(h->save_slot); }
   // 4단계에 더한 것
-  static bool has_joint(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, vehicle_state) + sizeof(h->vehicle_state); }
+  static bool has_joint(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, ragdoll_state) + sizeof(h->ragdoll_state); }
   static bool has_nav(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, nav_point) + sizeof(h->nav_point); }
   // b: speed, accel, turn, reach, radius, height (NaN이면 컴포넌트의 값)
   FN(f_agent) {
@@ -533,6 +533,32 @@ struct Runner::Impl {
     }
     return JS_NewInt32(c, std::min(n, 32));
   }
+  // 시작: 뼈 수나 까닭
+  FN(f_ragdoll) {
+    HOST;
+    const char* why = "이 엔진에는 래그돌이 없음";
+    const int32_t n = has_joint(h) ? h->ragdoll_start(h->host, id(c, v[0]), &why) : -1;
+    return n < 0 ? JS_NewString(c, why) : JS_NewInt32(c, n);
+  }
+  FN(f_ragdoll_stop) {
+    HOST;
+    return JS_NewBool(c, has_joint(h) && h->ragdoll_stop(h->host, id(c, v[0]), number(c, v[1])));
+  }
+  // b: 가운데, 속도, 멈춤. 쓰러져 있지 않으면 null, 둘째 인자가 참이면 뼈 노드의 번호들, 아니면 뼈 수
+  FN(f_ragdoll_state) {
+    HOST;
+    PrismGameRagdollState s{};
+    uint64_t nodes[256];
+    const int32_t n = has_joint(h) ? h->ragdoll_state(h->host, id(c, v[0]), &s, nodes, 256) : -1;
+    if (n < 0) return JS_NULL;
+    std::copy(s.position, s.position + 3, d->b);
+    std::copy(s.velocity, s.velocity + 3, d->b + 3);
+    d->b[6] = s.sleeping;
+    if (!JS_ToBool(c, v[1])) return JS_NewInt32(c, n);
+    JSValue out = JS_NewArray(c);
+    for (int32_t i = 0; i < std::min(n, 256); ++i) JS_SetPropertyUint32(c, out, uint32_t(i), JS_NewInt64(c, int64_t(nodes[i])));
+    return out;
+  }
   FN(f_push) {
     HOST;
     return JS_NewInt32(c, has_query(h) ? h->push(h->host, id(c, v[0]), PrismGamePush(int(number(c, v[1]))), d->b, number(c, v[2]) != 0 ? d->b + 3 : nullptr) : 0);
@@ -753,6 +779,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"animState", Impl::f_anim_state, 2}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
                       {"joint", Impl::f_joint, 2}, {"jointSet", Impl::f_joint_set, 4}, {"jointState", Impl::f_joint_state, 1},
                       {"vehicleDrive", Impl::f_vehicle_drive, 1}, {"vehicleState", Impl::f_vehicle_state, 2},
+                      {"ragdoll", Impl::f_ragdoll, 1}, {"ragdollStop", Impl::f_ragdoll_stop, 2}, {"ragdollState", Impl::f_ragdoll_state, 2},
                       {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
                       {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
                       {"inputOf", Impl::f_input_of, 2}, {"pads", Impl::f_pads, 0}, {"keyboard", Impl::f_keyboard, 1}, {"bind", Impl::f_bind, 2},

@@ -63,6 +63,9 @@ struct Body {
   int still = 0;  // 거의 멈춘 단계 수
   DVec3 force{0, 0, 0}, torque{0, 0, 0};  // 다음 단계 한 번에 주고 비운다 (N, N·m, 월드)
   bool jointed = false;  // 관절에 매였다 (prepare가 채운다)
+  DVec3 rest_pos{0, 0, 0};  // 매인 것이 멈췄는지는 빠르기가 아니라 이 자리에서 벗어난 만큼으로 본다 (제자리 떨림은 멈춘 것)
+  xf::M3 rest_rot;
+  double settle = 1;        // 매인 것을 멈춘 것으로 보는 너그러움 (래그돌이 오래 누워 있으면 키운다)
   // 풀이가 채운다
   DVec3 from{0, 0, 0};  // 지난 단계를 시작한 자리
   double inv_mass = 0;
@@ -155,11 +158,19 @@ struct World {
   void step(double dt);
   std::vector<Contact> contacts;  // 마지막 단계의 접촉 (보기용)
   std::vector<Joint> joints;      // 넣거나 빼거나 상대를 바꾼 뒤에는 prepare
+  std::vector<std::pair<int, int>> apart;  // 서로 부딪히지 않는 짝 (둘 다 관절에 매인 것만. 바꾼 뒤 prepare)
   int joint_iterations = 24;
   void wake(size_t i);            // 관절로 이어진 것까지 깨운다
 
 private:
   bool recut_ = false;
+  struct Touch {  // 지난 단계의 접촉 (관절에 매인 것만)
+    uint64_t key;
+    DVec3 point, normal;
+    double jn, jt1, jt2;
+    bool used = false;
+  };
+  std::vector<Touch> was_;
   std::vector<uint64_t> apart_;   // 서로 부딪히지 않는 짝 (작은 번호 << 32 | 큰 번호, 차례대로)
   std::vector<int> island_;       // 몸체 → 관절로 이어진 무리의 대표 (매이지 않았으면 자기)
 };
