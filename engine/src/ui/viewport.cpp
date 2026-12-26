@@ -488,7 +488,7 @@ void Viewport::register_commands() {
         r.set("mode", gizmo_mode_ == GizmoMode::Move ? "move" : gizmo_mode_ == GizmoMode::Rotate ? "rotate" : "scale");
         return r;
       });
-  add("view.state", "3D 뷰 도구 상태 한 번에: 기즈모, 도구(고르기·재기·피벗), 평면도, 고른 것만 보기, 요소 편집, 도시 도구, 카메라 자리(월드·셀), 오른쪽 클릭 메뉴를 연 횟수(menu)",
+  add("view.state", "3D 뷰 도구 상태 한 번에: 기즈모, 도구(고르기·재기·피벗), 평면도, 고른 것만 보기, 요소 편집, 도시 도구, 카메라 자리(월드·셀), 오른쪽 클릭 메뉴를 연 횟수(menu), 마지막으로 쓴 스크롤 장치(pointer: unknown·mouse·trackpad, 값으로 짐작한 것)",
       R"J({"type":"object","title":"3D 뷰 상태","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
       [this](const Json&, std::string*) {
         Json r = Json::object();
@@ -504,6 +504,8 @@ void Viewport::register_commands() {
         r.set("cell", cell_key(c.cx, c.cz));
         r.set("world", vec_json(w));
         r.set("menu", double(menu_seq_));
+        const PointerKind pk = scroll_kind_.kind();
+        r.set("pointer", pk == PointerKind::Mouse ? "mouse" : pk == PointerKind::Trackpad ? "trackpad" : "unknown");
         return r;
       });
   ed_.set_default_keys("view.elements", {"Tab"});
@@ -1268,6 +1270,49 @@ bool Viewport::key_filter(const std::string& key) {
 
 // ---------------- 입력 ----------------
 
+void Viewport::scroll(const ScrollEvent& e) {
+  const std::string want = ed_.settings().str("view_pointer", "auto");
+  const PointerKind seen = scroll_kind_.feed(e);
+  // 마우스로 정해 두어도 작은 Ctrl 휠(벌리기)은 부드럽게 당긴다
+  const bool pinch = e.ctrl && seen == PointerKind::Trackpad;
+  const bool pad = pinch || want == "trackpad" || (want == "auto" && seen == PointerKind::Trackpad);
+  if (!pad || !hovered_view_ || look_active_) {
+    ImGui::GetIO().AddMouseWheelEvent(float(-e.dx / 100.0), float(-e.dy / 100.0));
+    return;
+  }
+  const double k = ed_.settings().num("trackpad_speed", 1.0);
+  if (e.ctrl) {
+    // 벌린 배율 그대로: 거리 × exp(dy/100). 카메라의 한 눈금은 0.88배
+    pad_.zoom += e.dy / 100.0 / std::log(0.88) * k;
+  } else if (e.shift) {  // 오른쪽 끌기와 같다
+    pad_.look_x -= e.dx * k;
+    pad_.look_y -= e.dy * k;
+  } else {  // 가운데 끌기와 같다: 장면이 손가락을 따라온다
+    pad_.pan_x -= e.dx * k;
+    pad_.pan_y -= e.dy * k;
+  }
+}
+
+// 마우스 쪽으로 당긴다: 목표점을 마우스 아래 표면 쪽으로 조금 옮긴다
+void Viewport::zoom_at_mouse(double steps) {
+  const ImGuiIO& io = ImGui::GetIO();
+  const double before = camera_.distance;
+  camera_.zoom(steps);
+  if (!camera_.ortho && steps > 0) {
+    const SurfacePoint sp = surface_at(io.MousePos.x, io.MousePos.y, {});
+    const double k = 1.0 - camera_.distance / before;
+    camera_.target = camera_.target + (sp.point - camera_.target) * (k * 0.5);
+  }
+}
+
+void Viewport::look_by(double dx, double dy) {
+  const DVec3 eye = camera_.eye();
+  camera_.yaw = std::fmod(camera_.yaw - dx * 0.2 + 360.0, 360.0);
+  if (camera_.ortho) return;
+  camera_.pitch = std::clamp(camera_.pitch + dy * 0.2, -89.0, 89.0);
+  camera_.target = eye + camera_.forward() * camera_.distance;
+}
+
 void Viewport::camera_input(bool hovered) {
   ImGuiIO& io = ImGui::GetIO();
   const ImVec2 d = io.MouseDelta;
@@ -1280,11 +1325,9 @@ void Viewport::camera_input(bool hovered) {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
       look_active_ = false;
     } else {
-      if ((d.x != 0 || d.y != 0) && io.MouseDragMaxDistanceSqr[1] > kDragPx * kDragPx) {
-        const DVec3 eye = camera_.eye();
-        camera_.yaw = std::fmod(camera_.yaw - d.x * 0.2 + 360.0, 360.0);
-        if (!camera_.ortho) camera_.pitch = std::clamp(camera_.pitch + d.y * 0.2, -89.0, 89.0);
-        if (!camera_.ortho) camera_.target = eye + camera_.forward() * camera_.distance;
+      const bool dragged = (d.x != 0 || d.y != 0) && io.MouseDragMaxDistanceSqr[1] > kDragPx * kDragPx;
+      if (dragged || look_x_ != 0 || look_y_ != 0) {
+        look_by((dragged ? d.x : 0.0) + look_x_, (dragged ? d.y : 0.0) + look_y_);
         rmb_used_ = true;
       }
       DVec3 mv{0, 0, 0};
@@ -1324,18 +1367,15 @@ void Viewport::camera_input(bool hovered) {
   if ((drag_ == Drag::Orbit || drag_ == Drag::Pan || drag_ == Drag::Zoom) && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
     drag_ = Drag::None;
 
-  // 휠: 당기기 (트랙패드 가로 밀기는 돌기)
+  // 트랙패드 (scroll이 모아 둔 것): 두 손가락 옮겨 보기, Shift 둘러보기, 벌리기 당기기
+  if (pad_.look_x != 0 || pad_.look_y != 0) look_by(pad_.look_x, pad_.look_y);
+  if (pad_.pan_x != 0 || pad_.pan_y != 0) camera_.pan(pad_.pan_x, pad_.pan_y, view_);
+  if (pad_.zoom != 0) zoom_at_mouse(pad_.zoom);
+  pad_ = {};
+
+  // 휠: 당기기 (가로 휠은 돌기)
   if (hovered && !look_active_) {
-    if (io.MouseWheel != 0) {
-      // 마우스 쪽으로 당긴다: 목표점을 마우스 아래 표면 쪽으로 조금 옮긴다
-      const double before = camera_.distance;
-      camera_.zoom(io.MouseWheel);
-      if (!camera_.ortho && io.MouseWheel > 0) {
-        const SurfacePoint sp = surface_at(io.MousePos.x, io.MousePos.y, {});
-        const double k = 1.0 - camera_.distance / before;
-        camera_.target = camera_.target + (sp.point - camera_.target) * (k * 0.5);
-      }
-    }
+    if (io.MouseWheel != 0) zoom_at_mouse(io.MouseWheel);
     if (io.MouseWheelH != 0) camera_.orbit(-io.MouseWheelH * 10.0, 0);
   }
 }
@@ -1696,6 +1736,8 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
     game_scene_ = ed_.scene().name();
     look_through_camera_node();
   }
+  pad_ = {};  // 비행 기록처럼 카메라를 쓰지 않는 동안 온 것은 버린다
+  look_x_ = look_y_ = 0;
   ed_.view_eye = camera_.eye();
   ed_.view_right = camera_.right();
   ed_.view_forward = camera_.forward();

@@ -95,6 +95,13 @@ void Viewport::play_frame(bool hovered) {
     camera_.yaw = std::fmod(camera_.yaw - double(d.x * kLook) + 360.0, 360.0);
     camera_.pitch = std::clamp(camera_.pitch + double(d.y * kLook), -89.0, 89.0);
   }
+  // 트랙패드 두 손가락으로도 둘러본다
+  // (Shift는 달리기라 누르든 말든 같다). 잡아 둔 마우스의 움직임도 여기서 더한다
+  const double px = pad_.look_x + pad_.pan_x + look_x_, py = pad_.look_y + pad_.pan_y + look_y_;
+  if (px != 0 || py != 0) {
+    camera_.yaw = std::fmod(camera_.yaw - px * double(kLook) + 360.0, 360.0);
+    camera_.pitch = std::clamp(camera_.pitch + py * double(kLook), -89.0, 89.0);
+  }
   editor::PlayInput in;
   DVec3 fwd = camera_.forward();
   if (pi.mode == "walk") fwd.y = 0;

@@ -8172,6 +8172,8 @@ export interface PrismCommands {
         terrain_width?: number;
         /** 화면 밝기 테마 (어둡게, 밝게, 고전) — 기본 "dark" */
         theme?: "dark" | "light" | "classic";
+        /** 3D 뷰 트랙패드 빠르기 — 0.1~5, 기본 1 */
+        trackpad_speed?: number;
         /** 화면 크기 배율 — 0.5~3, 기본 1 */
         ui_scale?: number;
         /** 길이 단위 — 기본 "m" */
@@ -8180,6 +8182,8 @@ export interface PrismCommands {
         view_bookmarks?: Record<string, Record<string, unknown>>;
         /** 보기 방식 — 기본 "lit" */
         view_mode?: "lit" | "unlit" | "wireframe" | "normals" | "lod";
+        /** 3D 뷰 스크롤 장치 (자동으로 가리기, 트랙패드, 마우스 휠) — 기본 "auto" */
+        view_pointer?: "auto" | "trackpad" | "mouse";
         /** 셀 하나의 메모리 예산(MB) — 1~100000, 기본 256 */
         world_budget_mb?: number;
         /** 셀 하나의 폴리곤 예산 — 1000~100000000, 기본 2000000 */
@@ -8328,6 +8332,8 @@ export interface PrismCommands {
       terrain_width?: number;
       /** 화면 밝기 테마 (어둡게, 밝게, 고전) */
       theme?: "dark" | "light" | "classic";
+      /** 3D 뷰 트랙패드 빠르기 — 0.1~5 */
+      trackpad_speed?: number;
       /** 화면 크기 배율 — 0.5~3 */
       ui_scale?: number;
       /** 길이 단위 */
@@ -8336,6 +8342,8 @@ export interface PrismCommands {
       view_bookmarks?: Record<string, Record<string, unknown>>;
       /** 보기 방식 */
       view_mode?: "lit" | "unlit" | "wireframe" | "normals" | "lod";
+      /** 3D 뷰 스크롤 장치 (자동으로 가리기, 트랙패드, 마우스 휠) */
+      view_pointer?: "auto" | "trackpad" | "mouse";
       /** 셀 하나의 메모리 예산(MB) — 1~100000 */
       world_budget_mb?: number;
       /** 셀 하나의 폴리곤 예산 — 1000~100000000 */

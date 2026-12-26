@@ -3,7 +3,7 @@
 // 상태는 view.state와 settings.get으로 읽는다. 단축키(G·R·S, T, M 등)로 바뀐 것은 뷰에서 손을 뗄 때 다시 읽는다.
 import {buildForm, h, icon, subscribe, type ObjectSchema, type PanelContext} from '@prism/editor';
 
-interface ViewState {gizmo: string; tool: string; ortho: boolean; isolated: boolean; elements: string; city: string; cell?: string; world?: number[]}
+interface ViewState {gizmo: string; tool: string; ortho: boolean; isolated: boolean; elements: string; city: string; cell?: string; world?: number[]; pointer?: string}
 type Settings = Record<string, unknown>;
 
 const PICK = [['all', '모두 고르기'], ['mesh', '메시만'], ['light', '광원만'], ['camera', '카메라만'], ['collider', '충돌체만'], ['sound', '소리만'], ['empty', '빈 노드만']];
@@ -120,17 +120,28 @@ export function viewToolbar(ctx: PanelContext, canvas: HTMLCanvasElement, onCame
   elems.onclick = () => call('view.elements');
   const city = select(CITY, '도시 편집 도구');
   city.onchange = () => {canvas.focus(); call('view.city', {tool: city.value});};
-  const more = ibtn('more', '더 보기: 고른 것 보기, 좌표로 가기, 화면 저장');
+  const more = ibtn('more', '더 보기: 고른 것 보기, 좌표로 가기, 화면 저장, 트랙패드');
   more.onclick = () => {
     const item = (label: string, fn: () => void) => {
       const b = h('button', {class: 'pr-menu-item', textContent: label});
       b.onclick = () => {document.querySelectorAll('.pr-pop').forEach((p) => p.remove()); fn();};
       return b;
     };
+    // 스크롤 장치: 자동이면 엔진이 사건 값으로 가린 것을 괄호에 보인다
+    const s = ctx.engine()?.tryCall('view.state');
+    const seen = s?.ok ? (s.result as ViewState).pointer : undefined;
+    const device = select([['auto', seen === 'trackpad' ? '자동 (트랙패드)' : seen === 'mouse' ? '자동 (마우스)' : '자동'],
+      ['trackpad', '트랙패드'], ['mouse', '마우스 휠']], '3D 뷰 스크롤 장치');
+    device.value = String(st.view_pointer ?? 'auto');
+    device.onchange = () => set('view_pointer', device.value);
+    const speed = h('input', {class: 'pr-input pr-num', type: 'number', value: String(st.trackpad_speed ?? 1), step: '0.1', min: '0.1', max: '5'});
+    speed.onchange = () => {const v = Number(speed.value); if (v >= 0.1 && v <= 5) set('trackpad_speed', v);};
+    speed.onkeydown = (e) => e.stopPropagation();
     popover(more,
       item('고른 것 보기 (F)', () => call('view.frame')),
       item('좌표·셀로 가기…', () => commandPopover('view.goto', '가기')),
-      item('화면 저장…', () => commandPopover('view.screenshot', '저장')));
+      item('화면 저장…', () => commandPopover('view.screenshot', '저장')),
+      h('label', {class: 'pr-pop-row'}, '스크롤 장치', device), h('label', {class: 'pr-pop-row'}, '트랙패드 빠르기', speed));
   };
   // 인자가 있는 명령: 그 스키마로 칸을 만든다 (MCP 도구 입력과 같은 스키마)
   const commandPopover = (name: string, runLabel: string) => {

@@ -373,7 +373,14 @@ void mouse_pos(const EmscriptenMouseEvent* e) {
   ImGui::GetIO().AddMousePosEvent(float(e->clientX - canvas_left()), float(e->clientY - canvas_top()));
 }
 
+// 에디터가 둘러보는 동안 마우스를 캔버스에 잡아 두었는지 (editor-app의 view-pointer.ts)
+EM_JS(int, pointer_held, (), { return document.pointerLockElement === document.querySelector('#canvas') ? 1 : 0; })
+
 EM_BOOL on_mouse_move(int, const EmscriptenMouseEvent* e, void*) {
+  if (pointer_held()) {
+    if (g_app && g_app->view) g_app->view->viewport().look_motion(e->movementX, e->movementY);
+    return EM_FALSE;
+  }
   mouse_pos(e);
   return EM_FALSE;
 }
@@ -387,12 +394,20 @@ EM_BOOL on_mouse_button(int type, const EmscriptenMouseEvent* e, void*) {
   return EM_TRUE;
 }
 
+// Emscripten 휠 사건에는 wheelDelta가 없어 지금 처리 중인 DOM 사건에서 읽는다 (마우스 눈금을 가릴 때 쓴다)
+EM_JS(double, wheel_ticks, (int horizontal), {
+  const e = globalThis.event;
+  return (e && (horizontal ? e.wheelDeltaX : e.wheelDeltaY)) || 0;
+})
+
 EM_BOOL on_wheel(int, const EmscriptenWheelEvent* e, void*) {
-  // 픽셀 단위면 100픽셀을 한 눈금으로 친다. 아래로 굴리면 멀어진다.
-  const double steps = e->deltaMode == DOM_DELTA_PIXEL ? e->deltaY / 100.0 : e->deltaY;
-  const double side = e->deltaMode == DOM_DELTA_PIXEL ? e->deltaX / 100.0 : e->deltaX;
+  // 100픽셀을 한 눈금으로 친다 (줄·쪽 단위는 하나가 한 눈금). 아래로 굴리면 멀어진다.
+  const bool lines = e->deltaMode != DOM_DELTA_PIXEL;
+  const double k = lines ? 100.0 : 1.0;
   mods_of(e->mouse.ctrlKey, e->mouse.shiftKey, e->mouse.altKey, e->mouse.metaKey);
-  ImGui::GetIO().AddMouseWheelEvent(float(-side), float(-steps));
+  if (g_app && g_app->view)
+    g_app->view->viewport().scroll({e->deltaX * k, e->deltaY * k, wheel_ticks(1), wheel_ticks(0), lines,
+                                    e->mouse.ctrlKey || e->mouse.metaKey, bool(e->mouse.shiftKey), emscripten_get_now()});
   return EM_TRUE;
 }
 

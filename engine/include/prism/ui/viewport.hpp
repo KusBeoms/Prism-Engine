@@ -23,6 +23,7 @@
 #include "prism/editor/editor.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/mesh.hpp"
+#include "prism/ui/scroll_input.hpp"
 #include "prism/ui/view_camera.hpp"
 
 namespace prism::ui {
@@ -48,6 +49,14 @@ public:
   bool html_chrome = false;
   // 내보낸 게임: 고르기·손잡이·오버레이·편집 카메라 없이 플레이만 돈다 (EditorUi::game_mode와 같이)
   bool game_mode = false;
+  // 휠·트랙패드 사건 (웹 캔버스와 네이티브 호스트가 부른다). 트랙패드면 다음 update에서 카메라를 움직이고,
+  // 마우스 휠이거나 뷰 밖(ImGui 창 위)이면 ImGui 휠로 넘긴다.
+  void scroll(const ScrollEvent& e);
+  // 둘러보는 동안 마우스를 제자리에 잡아 둔 앱이 마우스 자리 대신 움직인 양(픽셀)을 넣는다
+  void look_motion(double dx, double dy) {
+    look_x_ += dx;
+    look_y_ += dy;
+  }
   // EditorUi가 단축키를 명령으로 보내기 전에 묻는다. 참이면 뷰가 그 키를 썼다(G/R/S 중 X·숫자, 날기 WASD, 책갈피 1~9).
   bool key_filter(const std::string& key);
   // 오른쪽 클릭 메뉴를 막을 때 (G/R/S 취소, 날기, 3D 커서 놓기)
@@ -194,6 +203,8 @@ private:
   void modal_finish(bool cancel);
   std::optional<DVec3> snap_point_near(ImVec2 mouse, const std::set<NodeId>& skip, ImVec2* screen = nullptr) const;
   void camera_input(bool hovered);
+  void zoom_at_mouse(double steps);
+  void look_by(double dx_px, double dy_px);  // 눈은 제자리에 두고 시점만 돌린다
   void handle_mouse(bool hovered);
   void draw_overlays();
   void draw_toolbar();
@@ -359,6 +370,13 @@ private:
   ViewRect view_;
   float display_w_ = 1, display_h_ = 1;
   bool hovered_view_ = false;
+  // 트랙패드: 다음 프레임까지 모은 손가락 움직임 (픽셀)과 당기기 (휠 눈금)
+  struct PadMotion {
+    double look_x = 0, look_y = 0, pan_x = 0, pan_y = 0, zoom = 0;
+  };
+  PadMotion pad_;
+  double look_x_ = 0, look_y_ = 0;  // 잡아 둔 마우스가 움직인 양 (다음 프레임까지)
+  ScrollClassifier scroll_kind_;
 
   NodeId hovered_ = 0;
   uint32_t menu_seq_ = 0;  // 오른쪽 클릭 메뉴를 연 횟수

@@ -1482,3 +1482,111 @@ TEST_CASE("도로: 점을 찍고 움직이는 동안, 점을 끄는 동안 도�
   CHECK(f.ed.history_pos() == undo + 2);
   CHECK(std::abs(f.run("city.get")["city"]["roads"][0]["pts"][1][1].as_num() - 30) < 1);
 }
+
+TEST_CASE("스크롤 장치 가리기: 눈금·줄은 마우스, 잔 픽셀은 트랙패드, 이어지는 동안은 같은 장치") {
+  using prism::ui::PointerKind;
+  using prism::ui::ScrollClassifier;
+  using prism::ui::ScrollEvent;
+  auto first = [](ScrollEvent e) { return ScrollClassifier{}.feed(e); };
+  CHECK(first({0, 100, 0, -120}) == PointerKind::Mouse);               // 윈도·리눅스 휠
+  CHECK(first({0, 80, 0, -240}) == PointerKind::Mouse);                // 두 눈금
+  CHECK(first({0, 4.000244140625, 0, -12}) == PointerKind::Mouse);     // 맥 휠
+  CHECK(first({0, 28.001708984375, 0, -84}) == PointerKind::Mouse);    // 맥 휠, 가속
+  CHECK(first({0, 99, 0, 0, true}) == PointerKind::Mouse);             // 줄 단위
+  CHECK(first({0, 4, 0, -12}) == PointerKind::Trackpad);
+  CHECK(first({-2, 7, 6, -21}) == PointerKind::Trackpad);
+  CHECK(first({0, -1.7, 0, 120, false, true}) == PointerKind::Trackpad);  // 벌리기는 눈금이 ±120으로 온다
+  CHECK(first({0, 100, 0, -120, false, true}) == PointerKind::Mouse);     // Ctrl+휠
+
+  ScrollClassifier c;
+  c.feed({0, 7, 0, -21, false, false, false, 1000});
+  CHECK(c.feed({0, 40, 0, -120, false, false, false, 1016}) == PointerKind::Trackpad);  // 관성 중 우연히 120
+  CHECK(c.feed({0, 100, 0, -120, false, false, false, 2000}) == PointerKind::Mouse);    // 쉬었다가 휠
+  CHECK(c.feed({0, 3, 0, -9, false, false, false, 2010}) == PointerKind::Trackpad);
+}
+
+TEST_CASE("3D 뷰 트랙패드: 스크롤은 옮기고, Shift는 제자리에서 돌리고, 벌리면 다가가고, 마우스 휠은 그대로다") {
+  Fixture f;
+  const auto v = f.vp->view();
+  f.move(v.x + v.w * 0.5f, v.y + v.h * 0.5f);
+  f.frame();
+  double t = 1000;
+  auto scroll = [&](prism::ui::ScrollEvent e) {
+    e.time_ms = t += 500;
+    f.vp->scroll(e);
+    f.frame();
+    f.frame();
+  };
+  auto same = [](DVec3 a, DVec3 b) { return prism::xf::length(a - b) < 1e-6; };
+  // 스크롤: 가운데 끌기와 같은 이동
+  ViewCamera want = f.camera;
+  want.pan(20, 10, v);
+  scroll({-20, -10, 60, 30});
+  CHECK(same(f.camera.target, want.target));
+  CHECK(near(f.camera.yaw, want.yaw));
+  CHECK(near(f.camera.distance, want.distance));
+  CHECK(f.run("view.state").str("pointer") == "trackpad");
+
+  // Shift+스크롤: 오른쪽 끌기와 같다. 눈은 제자리
+  ViewCamera c0 = f.camera;
+  scroll({-20, -10, 60, 30, false, false, true});
+  CHECK(near(f.camera.yaw, std::fmod(c0.yaw - 20 * 0.2 + 360, 360)));
+  CHECK(near(f.camera.pitch, c0.pitch + 10 * 0.2));
+  CHECK(same(f.camera.eye(), c0.eye()));
+
+  c0 = f.camera;
+  scroll({0, -10, 0, 120, false, true});  // 벌리기
+  CHECK(near(f.camera.distance, c0.distance * std::exp(-0.1), 1e-6));
+  CHECK(near(f.camera.yaw, c0.yaw));
+
+  c0 = f.camera;
+  scroll({0, 100, 0, -120});  // 마우스 휠 한 눈금
+  CHECK(near(f.camera.distance, c0.distance / 0.88, 1e-4));
+  CHECK(same(f.camera.target, c0.target));
+  CHECK(f.run("view.state").str("pointer") == "mouse");
+
+  // 설정이 짐작을 이긴다
+  f.run("settings.set", R"({"view_pointer":"mouse"})");
+  c0 = f.camera;
+  scroll({0, 7, 0, -21});
+  CHECK(same(f.camera.target, c0.target));
+  CHECK(f.camera.distance > c0.distance);
+  f.run("settings.set", R"({"view_pointer":"trackpad","trackpad_speed":2})");
+  want = f.camera;
+  want.pan(0, 200, v);
+  scroll({0, -100, 0, 120});
+  CHECK(near(f.camera.distance, want.distance));
+  CHECK(same(f.camera.target, want.target));
+
+  // 뷰 밖에서 온 것은 카메라를 움직이지 않는다
+  f.move(2, 2);
+  f.frame();
+  c0 = f.camera;
+  scroll({-20, -10, 60, 30});
+  CHECK(same(f.camera.target, c0.target));
+}
+
+TEST_CASE("3D 뷰 오른쪽 끌기: 마우스를 잡아 두고 움직인 양만 넣어도 제자리에서 둘러본다") {
+  Fixture f;
+  const auto v = f.vp->view();
+  const float x = v.x + v.w * 0.5f, y = v.y + v.h * 0.5f;
+  f.move(x, y);
+  f.button(1, true);
+  f.move(x + 6, y);  // 여기서 앱이 마우스를 잡는다
+  const ViewCamera c0 = f.camera;
+  f.vp->look_motion(50, 20);
+  f.frame();
+  CHECK(near(f.camera.yaw, std::fmod(c0.yaw - 50 * 0.2 + 360, 360)));
+  CHECK(near(f.camera.pitch, c0.pitch + 20 * 0.2));
+  CHECK(prism::xf::length(f.camera.eye() - c0.eye()) < 1e-6);
+  const ViewCamera c1 = f.camera;
+  f.frame();  // 한 번 넣은 것은 한 번만
+  CHECK(near(f.camera.yaw, c1.yaw));
+  f.button(1, false);
+  f.frame();
+  f.vp->look_motion(50, 0);  // 떼고 난 뒤 늦게 온 것은 버린다
+  f.frame();
+  f.frame();
+  CHECK(near(f.camera.yaw, c1.yaw));
+  CHECK(f.run("view.state").num("menu", -1) == 0);  // 끌었으면 메뉴가 뜨지 않는다
+}

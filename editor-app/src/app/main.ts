@@ -11,6 +11,7 @@ import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
 import {detectPlatform, type MenuAction} from './platform.js';
 import {engineLabel, keyString, menuBar, nativeMenuBar, shortcutFor, statusBar, titleBar, toolbar, workspaceTabs, type Menu, type MenuItem} from './shell.js';
+import {holdPointerWhileLooking} from './view-pointer.js';
 import {connectMcp, type McpStatus} from './mcp.js';
 import {GamePlay} from './play.js';
 import {openPalette} from './palette.js';
@@ -30,6 +31,7 @@ async function boot() {
   const reg = collect(features);
 
   const canvas = h('canvas', {id: 'canvas', tabIndex: 0});
+  holdPointerWhileLooking(canvas, () => !game?.running);
   const viewMessage = h('div', {class: 'pr-view-message', textContent: '엔진을 읽는 중…'});
   const gameLayer = h('div', {class: 'pr-game-layer'});
   const status = statusBar();

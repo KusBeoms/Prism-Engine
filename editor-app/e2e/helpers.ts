@@ -45,8 +45,8 @@ export interface Session {
 }
 
 let server: WebServer | null = null;
-// 브라우저 판 WebGPU: 소프트웨어(SwiftShader) Vulkan으로 돈다(engine/tests/web/run_viewer_check.mjs와 같은 깃발)
-const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
+// 브라우저 판 WebGPU: 소프트웨어(SwiftShader) Vulkan으로 돈다(engine/tests/web/run_viewer_check.mjs와 같은 깃발). 맥에는 Vulkan이 없어 Metal로 돈다
+const WEBGPU_ARGS = process.platform === 'darwin' ? ['--enable-unsafe-webgpu'] : ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
   '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--disable-vulkan-surface'];
 
 // 소프트웨어 GPU에서는 3D 뷰를 절반 해상도로 그린다. 제 해상도로는 느린 CI에서 한 장에 6초가 걸려 클릭·끌기가 시간을 넘긴다.
