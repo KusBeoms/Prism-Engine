@@ -57,6 +57,22 @@ test('프로젝트 폴더의 셸이 오른쪽에서 돌고, 화면이 바뀌어�
   await app.close();
 });
 
+test('셸이 도는 채로 꺼도 앱이 죽지 않는다', async () => {
+  test.skip(isBrowser, '브라우저 판에는 셸이 없다');
+  for (let i = 0; i < 3; ++i) {
+    const {app, page} = await launch(newUserData());
+    await page.getByRole('button', {name: '터미널', exact: true}).click();
+    await type(page, sum(40, 2));
+    await expect(screen(page)).toContainText('=42=');
+    await page.getByRole('button', {name: '새 셸', exact: true}).click();
+    await type(page, sum(50, 5));
+    await expect(screen(page)).toContainText('=55=');
+    const proc = app.electron!.process(), end = new Promise((r) => proc.once('exit', (code: number | null, signal: string | null) => r({code, signal})));
+    await app.electron!.evaluate(({app: a}) => a.quit()).catch(() => { /* 답보다 먼저 꺼짐 */ });
+    expect(await end).toEqual({code: 0, signal: null});
+  }
+});
+
 test('도움말이 이 컴퓨터의 MCP 서버 경로를 보인다', async () => {
   const {app, page} = await launch(newUserData());
   await clickMenu(app, page, '도움말', '에디터 도움말');

@@ -11,7 +11,7 @@ function fake() {
   const ptys: any[] = [];
   const spawn = vi.fn((file: string, args: string[], opts: any) => {
     const p: any = {file, args, opts, write: vi.fn(), resize: vi.fn(), pause: vi.fn(), resume: vi.fn(), kill: vi.fn(),
-      onData: (fn: any) => {p.data = fn;}, onExit: (fn: any) => {p.exit = fn;}};
+      onData: (fn: any) => {p.data = fn;}, onExit: (fn: any) => {const before = p.exit; p.exit = (e: any) => {before?.(e); fn(e);};}};
     ptys.push(p);
     return p;
   });
@@ -73,6 +73,29 @@ describe('터미널', () => {
     ptys[1].exit({exitCode: 0});
     expect(onExit).toHaveBeenCalledWith(b, 0);
     expect(t.list()).toEqual([]);
+  });
+});
+
+describe('앱 끄기', () => {
+  it('닫은 셸이 정말 끝날 때까지 기다리고, 버티면 강제로 끝낸다', async () => {
+    const {t, ptys} = fake();
+    t.close(t.open(80, 24).id);  // 탭을 막 닫은 셸도 아직 살아 있다
+    t.open(80, 24);
+    expect(t.busy).toBe(true);
+    let done = false;
+    const end = t.finish(1000).then(() => {done = true;});
+    ptys[0].exit({exitCode: 0});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(done).toBe(false);
+    ptys[1].exit({exitCode: 0});
+    await end;
+    expect(t.busy).toBe(false);
+
+    t.open(80, 24);
+    ptys[2].kill = vi.fn((signal?: string) => {if (signal || process.platform === 'win32' && ptys[2].kill.mock.calls.length > 1) ptys[2].exit({exitCode: 9});});
+    await t.finish(20);
+    expect(ptys[2].kill).toHaveBeenCalledTimes(2);
+    expect(t.busy).toBe(false);
   });
 });
 

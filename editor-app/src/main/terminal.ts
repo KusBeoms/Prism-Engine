@@ -66,6 +66,8 @@ interface Shell {pty: IPty; title: string; cwd: string; backlog: string; waiting
 export class Terminals {
   private shells = new Map<number, Shell>();
   private seq = 0;
+  /** 아직 끝나지 않은 셸 전부(닫으라고 한 것도). 끝났다는 알림이 앱이 정리되는 중에 오면 node-pty가 앱을 죽인다 */
+  private alive = new Map<IPty, Promise<void>>();
   constructor(private o: TerminalOptions) {}
 
   open(cols: unknown, rows: unknown, title: unknown = '셸'): {id: number; cwd: string} {
@@ -73,6 +75,10 @@ export class Terminals {
     const pty = this.o.load().spawn(file, args, {name: 'xterm-256color', cols: clampSize(cols, 80), rows: clampSize(rows, 24), cwd, env: shellEnv(env)});
     const id = ++this.seq, s: Shell = {pty, title: String(title), cwd, backlog: '', waiting: 0, paused: false};
     this.shells.set(id, s);
+    this.alive.set(pty, new Promise((done) => pty.onExit(() => {
+      this.alive.delete(pty);
+      done();
+    })));
     pty.onData((text) => {
       s.backlog = (s.backlog + text).slice(-BACKLOG);
       s.waiting += text.length;
@@ -123,6 +129,21 @@ export class Terminals {
 
   closeAll() {
     for (const id of [...this.shells.keys()]) this.close(id);
+  }
+
+  /** 끝나지 않은 셸이 있는가 */
+  get busy() {return this.alive.size > 0;}
+
+  /** 앱을 끄기 전에: 모두 닫고 정말 끝날 때까지 기다린다. 버티는 셸은 ms 뒤에 강제로 끝낸다 */
+  async finish(ms = 1500): Promise<void> {
+    this.closeAll();
+    for (const force of [true, false]) {
+      if (!this.busy) return;
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.all(this.alive.values()), new Promise((r) => {timer = setTimeout(r, ms);})]);
+      clearTimeout(timer);
+      if (force) for (const pty of this.alive.keys()) try {pty.kill(process.platform === 'win32' ? undefined : 'SIGKILL');} catch { /* 이미 끝남 */ }
+    }
   }
 
   private resume(s: Shell) {

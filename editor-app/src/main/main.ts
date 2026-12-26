@@ -105,12 +105,20 @@ const engine = new EngineSession({
   },
 });
 // 호스트가 저장 안 한 작업을 복구 파일에 다 적은 뒤에 끝낸다
-let closing = false;
+// 터미널의 셸도 다 끝난 뒤에 끝낸다: 정리하는 중에 셸이 끝나면 node-pty가 앱을 죽인다
+let closing = false, closed = false;
+let terminals = null as Terminals | null;
+/** 엔진 호스트와 셸이 남지 않아 이번에 정말 끝난다 */
+const leaving = () => !engine.host && (closed || !terminals?.busy);
 app.on('will-quit', (e) => {
-  if (closing || !engine.host) return;
-  closing = true;
+  if (closed || leaving()) return;
   e.preventDefault();
-  void engine.close().finally(() => app.quit());
+  if (closing) return;
+  closing = true;
+  void Promise.allSettled([engine.host ? engine.close() : null, terminals?.finish()]).then(() => {
+    closed = true;
+    app.quit();
+  });
 });
 /** 이번 실행에서 사용자가 대화 상자로 고른 씬 파일들. 여기 있는 곳에만 쓴다. */
 const chosen = new Set<string>();
@@ -347,7 +355,7 @@ function registerAiTools(win: BrowserWindow, server: string) {
 /** 터미널 창. 셸을 다루는 말은 에디터 페이지에서 온 것만 듣는다(미리보기 iframe은 안 됨) */
 function registerTerminal(win: BrowserWindow, folder: () => string) {
   const send = (...a: [string, ...unknown[]]) => {if (!win.isDestroyed()) win.webContents.send(...a);};
-  const shells = new Terminals({
+  const shells = terminals = new Terminals({
     load: () => loadPty(app.isPackaged ? path.join(process.resourcesPath, 'node-pty') : path.join(appRoot, 'node_modules', 'node-pty')),
     folder, onData: (id, text) => send('terminal:data', id, text), onExit: (id, code) => send('terminal:exit', id, code),
   });
@@ -362,7 +370,6 @@ function registerTerminal(win: BrowserWindow, folder: () => string) {
   ipcMain.on('terminal:ack', (e, id: unknown, n: unknown) => {if (ours(e)) shells.ack(id, n);});
   ipcMain.on('terminal:close', (e, id: unknown) => {if (ours(e)) shells.close(id);});
   win.on('closed', () => shells.closeAll());
-  app.on('will-quit', () => shells.closeAll());
 }
 
 /** 자동 업데이트: 켜고 조금 뒤, 그다음 6시간마다 본다. 소스에서 켠 앱에는 없다 */
@@ -391,7 +398,7 @@ function startUpdates(win: BrowserWindow) {
   const tick = () => {if (updater.state.auto) void updater.check(true);};
   setTimeout(tick, 5000);
   setInterval(tick, 6 * 3600_000);
-  app.on('will-quit', () => {if (!engine.host) updater.onQuit();});  // 엔진 호스트가 끝난 뒤에 (윈도우는 켜진 실행 파일을 못 바꾼다)
+  app.on('will-quit', () => {if (leaving()) updater.onQuit();});  // 엔진 호스트가 끝난 뒤에 (윈도우는 켜진 실행 파일을 못 바꾼다)
 }
 
 /** 시험용: 창과 독 아이콘을 보이지 않고 초점도 뺏지 않는다. 창이 안 보여도 그리기는 그대로 돈다 */
