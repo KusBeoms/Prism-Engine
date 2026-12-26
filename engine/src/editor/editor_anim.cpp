@@ -55,7 +55,7 @@ void Editor::Impl::anim_auto_key() {
       const Node* n = sc->get(id);
       if (!n || !before.is_obj()) continue;  // 새로 만든 노드는 키를 찍지 않는다
       const Json& bt = before["components"]["transform"];
-      if (bt == node_transform(*n)) continue;
+      if (bt == n->components["transform"]) continue;
       const NodeId root = anim::animator_of(*sc, id);
       if (!root) continue;
       auto it = anims.find(root);
@@ -728,7 +728,7 @@ void Editor::Impl::register_anim_commands() {
         size_t keyed = 0;
         for (auto& [id, t] : changes) {
           const xf::Trs before = node_trs(*sc.get(id));
-          Json tr = node_transform(*sc.get(id));
+          Json tr = sc.get(id)->components["transform"];
           set_trs(tr, t);
           sc.set_component(id, "transform", std::move(tr));
           if (!key) continue;
