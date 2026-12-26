@@ -50,8 +50,10 @@ for (const f of readdirSync(engineDir))
 // 라이선스: 엔진이 쓰는 것과, 페이지 묶음에 실제로 들어간 npm 패키지
 cpSync('../LICENSE', path.join(stage, 'licenses/prism-engine.txt'));
 cpSync('../engine/third_party_notices', path.join(stage, 'licenses'), {recursive: true});
+// 터미널의 셸(node-pty)은 네이티브 모듈이라 묶지 않고 폴더째 넣는다
 const packages = new Set(JSON.parse(readFileSync('dist/inputs.json', 'utf8'))
   .map((f) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f)?.[0]).filter(Boolean));
+packages.add('node_modules/node-pty/');
 // monaco-editor는 쓰는 패키지를 자기 안에 베껴 넣어 위 목록에 안 잡힌다. 그 라이선스와 아이콘 글꼴의 출처도 싣는다
 const monaco = [...packages].find((d) => d.endsWith('/monaco-editor/'));
 if (monaco) {
@@ -66,6 +68,24 @@ for (const dir of packages) {
   writeFileSync(path.join(stage, 'licenses', `${p.name.replace('/', '-')}.txt`),
     `${p.name} ${p.version}\n라이선스: ${p.license}\n${who}\n${p.homepage ?? ''}\n\n${[file, ...readdirSync(dir).filter((f) => /^third.?party.?notices/i.test(f))]
       .filter(Boolean).map((f) => readFileSync(path.join(dir, f), 'utf8')).join('\n\n')}`);  // 그 패키지 안에 든 남의 코드 고지까지
+}
+
+cpSync('node_modules/node-pty/deps/winpty/LICENSE', path.join(stage, 'licenses/winpty.txt'));  // node-pty가 옛 윈도우에서 쓴다
+// AI CLI가 띄울 MCP 서버. 도움말이 이 자리(resources/mcp/server.mjs)를 알려 준다
+cpSync('../mcp/server.mjs', path.join(stage, 'mcp/server.mjs'));
+/** node-pty에서 이 운영체제·아키텍처에 쓰는 것만. 리눅스는 미리 빌드한 것이 없어 npm ci가 빌드한 것을 쓴다 */
+function stagePty(arch) {
+  const from = 'node_modules/node-pty', to = path.join(stage, 'node-pty'), prebuilt = `prebuilds/${process.platform}-${arch}`;
+  rmSync(to, {recursive: true, force: true});
+  cpSync(`${from}/package.json`, `${to}/package.json`);
+  cpSync(`${from}/lib`, `${to}/lib`, {recursive: true, filter: (f) => !/\.(map|test\.js)$/.test(f)});
+  if (existsSync(`${from}/${prebuilt}`)) cpSync(`${from}/${prebuilt}`, `${to}/${prebuilt}`, {recursive: true, filter: (f) => !/\.pdb$|[\\/]conpty$/.test(f)});  // conpty 폴더는 쓰지 않는다(운영체제 것을 쓴다)
+  else {
+    if (arch !== process.arch || !existsSync(`${from}/build/Release/pty.node`)) throw new Error(`node-pty가 ${process.platform}-${arch}용으로 빌드되어 있지 않음 (npm ci를 다시)`);
+    cpSync(`${from}/build/Release/pty.node`, `${to}/build/Release/pty.node`);
+  }
+  if (process.platform === 'darwin') chmodSync(`${to}/${prebuilt}/spawn-helper`, 0o755);  // 받아 온 것에 실행 권한이 빠져 있다
+  return to;
 }
 
 // 설치 파일 모양. 앱은 위에서 이미 묶었으므로 electron-builder는 설치 파일만 만든다
@@ -107,7 +127,7 @@ const installer = {
 };
 
 for (const arch of arches) {
-  const extraResource = [path.join(stage, 'engine'), path.join(stage, 'players'), path.join(stage, 'licenses')];
+  const extraResource = [path.join(stage, 'engine'), path.join(stage, 'players'), path.join(stage, 'licenses'), path.join(stage, 'mcp'), stagePty(arch)];
   if (hostRoot) {
     // 네이티브 엔진은 앱 안 resources/host에. 라이선스는 다른 것과 한 폴더에 모은다
     const host = path.join(stage, 'host');

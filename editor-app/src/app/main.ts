@@ -6,7 +6,7 @@ import './theme/app.css';
 import features from 'virtual:features';
 import {h} from '../api/dom.js';
 import type {EditorApp, MenuEntry, PanelSpec} from '../api/feature.js';
-import {createDock} from './dock.js';
+import {createDock, dockRight} from './dock.js';
 import {Documents} from './documents.js';
 import {loadWasmEngine, type Engine} from './engine.js';
 import {detectPlatform, type MenuAction} from './platform.js';
@@ -76,7 +76,7 @@ async function boot() {
     const r = engine?.tryCall('selection.get');
     return !!r?.ok && ((r.result as {ids?: number[]}).ids?.length ?? 0) > 0;
   };
-  const panels: PanelSpec[] = [...reg.panels];  // 엔진이 뜬 뒤 플러그인의 저절로 만든 창이 더해진다
+  const panels: PanelSpec[] = [];  // 이 판에 있는 창. 엔진이 뜬 뒤 플러그인의 저절로 만든 창이 더해진다
   const editor: EditorApp = {
     engine: () => engine, topics, notify,
     run: (command, args = {}) => cmd(command, args)(),
@@ -84,6 +84,7 @@ async function boot() {
       const open = dock.api.getPanel(id);
       const spec = panels.find((p) => p.id === id);
       if (open) open.api.setActive();
+      else if (spec?.dock === 'right') dockRight(dock.api, spec);
       else if (spec) dock.api.addPanel({id, component: id, title: spec.title, floating: {width: 420, height: 360}});
     },
     showWorkspace(id, panel) {
@@ -94,9 +95,13 @@ async function boot() {
     saveProject: () => docs?.saveProject() ?? Promise.resolve(null),
     exporter: platform.exporter,
     updates: platform.updates,
+    terminal: platform.terminal,
+    aiTools: platform.aiTools,
+    mcpAdd: platform.mcpAdd,
     openLogs: platform.openLogs,
     view: {canvas, message: viewMessage, game: gameLayer},
   };
+  panels.push(...reg.panels.filter((p) => p.when?.(editor) ?? true));
   // 기능이 선언한 메뉴 칸 → 메뉴 항목
   const item = (e: MenuEntry): MenuItem => ({
     label: e.label, keys: e.keys,
@@ -143,7 +148,7 @@ async function boot() {
     if (r && !r.ok) notify('warn', r.error);
     mcp?.refreshTools();
     syncMcp();
-  }, act('ui.palette'));
+  }, act('ui.palette'), () => editor.showPanel(platform.aiTools ? 'ai-connect' : 'help'));
   const dockRoot = h('div', {class: 'pr-dock'});
   const workspaces = workspaceTabs(reg.workspaces, () => dock?.workspace() ?? 'edit', (id) => dock.switchWorkspace(id));
   const windowMenuItems = (): MenuItem[] => [
@@ -210,7 +215,7 @@ async function boot() {
     dockRoot,
     status.el,
   );
-  const dock = await createDock(dockRoot, reg.panels, reg.workspaces, editor, platform);
+  const dock = await createDock(dockRoot, [...panels], reg.workspaces, editor, platform);
   workspaces.mark();
   dock.onWorkspace(workspaces.mark);
   platform.onMenu((a) => void run(a));
@@ -320,7 +325,7 @@ async function boot() {
       for (const t of changedTopics(last, stamp)) topics.emit(t, stamp);
       if (!last || last.dirty !== stamp.dirty || last.active !== stamp.active) {
         platform.setTitle(docs!.title(stamp.dirty));
-        platform.setDocument?.(docs!.target());
+        docs!.tell();
       }
       // 명령 찾기 등 파일 메뉴 밖에서 file.save를 불러도 사람이 고른 운영체제 파일에 쓴다
       if (last && last.dirty && !stamp.dirty) void docs!.syncSaved();

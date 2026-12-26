@@ -28,8 +28,16 @@ export function defaultSizes(width: number, height: number) {
   };
 }
 
+/** 창을 오른쪽 묶음(인스펙터 옆)의 탭으로 연다. 그 묶음이 없으면 오른쪽 끝에 새 칸으로 */
+export function dockRight(api: DockviewApi, {id, title}: Pick<PanelSpec, 'id' | 'title'>, inactive = false): void {
+  const beside = api.getPanel('inspector');
+  api.addPanel({id, component: id, title, inactive, ...(beside
+    ? {position: {referencePanel: beside, direction: 'within' as const}}
+    : {position: {direction: 'right' as const}, initialWidth: defaultSizes(api.width, api.height).right})});
+}
+
 export function applyDefaultLayout(api: DockviewApi, width: number, height: number, ws?: WorkspaceDef,
-  titles: Map<string, string> = new Map()): void {
+  titles: Map<string, string> = new Map(), right: Pick<PanelSpec, 'id' | 'title'>[] = []): void {
   api.clear();
   api.layout(width, height, true);
   const s = defaultSizes(width, height);
@@ -53,6 +61,7 @@ export function applyDefaultLayout(api: DockviewApi, width: number, height: numb
   });
   add(ws?.right, 'inspector');
   add(ws?.bottom, 'project');
+  for (const p of right) dockRight(api, p, true);
   for (const id of ws?.hide ?? []) {
     const p = api.getPanel(id);
     if (p) api.removePanel(p);
@@ -107,6 +116,7 @@ export async function createDock(root: HTMLElement, panels: PanelSpec[], workspa
   api.layout(size().w, size().h, true);
 
   const titles = new Map(panels.map((p) => [p.id, p.title]));
+  const right = panels.filter((p) => p.dock === 'right');
   const saved = (await platform.loadLayout()) as SavedLayout | null;
   const store: Record<string, unknown> = saved?.version === LAYOUT_VERSION && saved.workspaces ? {...saved.workspaces} : {};
   let active = saved?.version === LAYOUT_VERSION && workspaces.some((w) => w.id === saved.active) ? saved.active : workspaces[0].id;
@@ -123,7 +133,7 @@ export async function createDock(root: HTMLElement, panels: PanelSpec[], workspa
         console.warn('저장된 배치를 읽지 못해 기본 배치로 엶', e);
       }
     }
-    if (!restored) applyDefaultLayout(api, size().w, size().h, wsOf(id), titles);
+    if (!restored) applyDefaultLayout(api, size().w, size().h, wsOf(id), titles, right);
   };
   open(active);
 
@@ -141,7 +151,7 @@ export async function createDock(root: HTMLElement, panels: PanelSpec[], workspa
 
   return {
     api,
-    resetLayout() {applyDefaultLayout(api, size().w, size().h, wsOf(active), titles);},
+    resetLayout() {applyDefaultLayout(api, size().w, size().h, wsOf(active), titles, right);},
     workspace: () => active,
     switchWorkspace(id) {
       if (id === active) return;

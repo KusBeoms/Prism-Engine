@@ -400,6 +400,9 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-help-panel section { margin: 0 0 12px; }
 .pr-help-panel h3 { margin: 0 0 4px; font-size: var(--pr-fs-sm, 12px); font-weight: 600; color: var(--pr-fg); }
 .pr-help-panel ul { margin: 0; padding-left: 16px; }
+.pr-help-cmd { margin: 4px 0 8px; }
+.pr-help-cmd > div { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+.pr-help-cmd code { display: block; padding: 6px 8px; border-radius: var(--pr-r-sm); background: var(--pr-field-bg); font: var(--pr-fs-xs)/1.5 var(--pr-font-code); overflow-wrap: anywhere; }
 .pr-help-panel li { margin: 2px 0; line-height: 1.5; color: var(--pr-fg-2); }
 
 /* 한 글자 탭("물")에서도 가운데를 누르면 닫기 단추가 아니라 이름이 눌리게 */

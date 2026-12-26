@@ -28,6 +28,7 @@ export default defineFeature({
 | 칸 | 내용 |
 |---|---|
 | `panels` | 창. `commandPanel(...)`이거나 직접 그린 `{id, title, create(app)}`. `places`로 작업 공간의 자리(`right`·`bottom`·`center`)를 정한다 |
+| `panels`의 `dock: 'right'`, `when(app)` | 모든 작업 공간의 오른쪽 묶음 맨 뒤 탭으로 두기, 이 판에 창이 있는지(예: 터미널은 Electron에만) |
 | `workspaces` | 위 띠의 작업 공간 탭 |
 | `menus` | 메뉴 한 칸. `command`(엔진 명령), `panel`(창 열기), `action` 가운데 하나. `order`의 백의 자리가 같으면 한 묶음이다 |
 | `titlebar(app)` | 위 띠 오른쪽의 상태 표시나 단추 |

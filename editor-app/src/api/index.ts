@@ -14,5 +14,5 @@ export {icon} from './icons.js';
 export {buildForm} from '../../../editor/forms.js';
 export type {ObjectSchema} from '../../../kernel/schema.js';
 export type {Engine} from '../app/engine.js';
-export type {ExportApi, UpdateApi, UpdateState} from '../app/platform.js';
+export type {AiTool, AiToolsApi, ExportApi, McpAdd, TerminalApi, TerminalSession, UpdateApi, UpdateState} from '../app/platform.js';
 export type {ChangeStamp, EditorTopics} from '../app/topics.js';

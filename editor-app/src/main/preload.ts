@@ -4,6 +4,7 @@ import {contextBridge, ipcRenderer} from 'electron';
 // main이 창을 만들 때 넘긴 MCP 포트·토큰(--prism-mcp=<포트>:<토큰>)
 const mcpArg = process.argv.find((a) => a.startsWith('--prism-mcp='))?.slice('--prism-mcp='.length) ?? '';
 const [mcpPort, ...mcpToken] = mcpArg.split(':');
+const mcpAdd = process.argv.find((a) => a.startsWith('--prism-mcp-add='))?.slice('--prism-mcp-add='.length);
 
 // 멈춤 기록: main의 물음에 답하고(화면이 막히면 답이 늦는다), 500 ms 넘게 막은 일을 알린다
 ipcRenderer.on('freeze:ask', () => ipcRenderer.send('freeze:answer'));
@@ -28,7 +29,7 @@ contextBridge.exposeInMainWorld('prismHost', {
   setTitle: (title: string) => ipcRenderer.send('window:title', title),
   quit: () => ipcRenderer.send('app:quit'),
   toggleDevTools: () => ipcRenderer.send('window:devtools'),
-  mcp: {port: Number(mcpPort) || 7357, token: mcpToken.join(':')},
+  mcp: {port: Number(mcpPort) || 7357, token: mcpToken.join(':'), add: mcpAdd ? JSON.parse(decodeURIComponent(mcpAdd)) : []},
   mcpReachable: () => ipcRenderer.invoke('mcp:reachable'),
   // 멈춤 기록: 엔진 명령의 시작(ms < 0)과 끝. 이름만 넘긴다
   markCommand: (name: string, ms: number) => ipcRenderer.send('freeze:mark', name, ms),
@@ -43,7 +44,7 @@ contextBridge.exposeInMainWorld('prismHost', {
   takeCarried: () => ipcRenderer.invoke('engine:take-carried'),
   carriedOpened: (ok: boolean) => ipcRenderer.invoke('engine:carried-opened', ok),
   onEngineLost: (fn: (why: string) => void) => ipcRenderer.on('engine:lost', (_e, why: string) => fn(why)),
-  setDocument: (target: string | null) => ipcRenderer.send('engine:document', target),
+  setDocument: (target: string | null, file: string | null) => ipcRenderer.send('engine:document', target, file),
   // 자동 업데이트: 설치한 앱에서만 main이 --prism-updates를 넘긴다
   updates: process.argv.includes('--prism-updates') ? {
     get: () => ipcRenderer.invoke('update:get'),
@@ -57,6 +58,21 @@ contextBridge.exposeInMainWorld('prismHost', {
       return () => {ipcRenderer.off('update:state', on);};
     },
   } : undefined,
+  terminal: {
+    open: (cols: number, rows: number, title?: string) => ipcRenderer.invoke('terminal:open', cols, rows, title),
+    list: () => ipcRenderer.invoke('terminal:list'),
+    write: (id: number, text: string) => ipcRenderer.send('terminal:write', id, text),
+    resize: (id: number, cols: number, rows: number) => ipcRenderer.send('terminal:resize', id, cols, rows),
+    ack: (id: number, n: number) => ipcRenderer.send('terminal:ack', id, n),
+    close: (id: number) => ipcRenderer.send('terminal:close', id),
+    onData: (fn: (id: number, text: string) => void) => ipcRenderer.on('terminal:data', (_e, id: number, text: string) => fn(id, text)),
+    onExit: (fn: (id: number, code: number) => void) => ipcRenderer.on('terminal:exit', (_e, id: number, code: number) => fn(id, code)),
+    onFolder: (fn: (folder: string) => void) => ipcRenderer.on('terminal:folder', (_e, folder: string) => fn(folder)),
+  },
+  aiTools: {
+    list: () => ipcRenderer.invoke('ai:list'),
+    set: (id: string, on: boolean) => ipcRenderer.invoke('ai:set', id, on),
+  },
   exporter: {
     targets: () => ipcRenderer.invoke('export:targets'),
     check: (project: string) => ipcRenderer.invoke('export:check', project),
