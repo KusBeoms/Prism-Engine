@@ -113,6 +113,34 @@ typedef struct PrismGameAgentState {
 } PrismGameAgentState;
 typedef enum PrismGameNavPoint { PRISM_GAME_NAV_NEAREST = 0, PRISM_GAME_NAV_RANDOM = 1, PRISM_GAME_NAV_CLEAR = 2 } PrismGameNavPoint;
 
+/* 관절. 각은 도, 길이는 m */
+typedef enum PrismGameJointWhat {
+  PRISM_GAME_JOINT_MOTOR = 0,  /* a 빠르기, b 가장 센 힘 (0이면 끔) */
+  PRISM_GAME_JOINT_LIMIT = 1,  /* a부터 b까지. a가 b보다 크면 푼다 */
+  PRISM_GAME_JOINT_SPRING = 2, /* a 세기, b 출렁임 줄이기 */
+  PRISM_GAME_JOINT_REST = 3,   /* a 스프링 길이 */
+  PRISM_GAME_JOINT_BREAK = 4   /* 끊는다 */
+} PrismGameJointWhat;
+typedef struct PrismGameJointState {
+  double value, speed, force; /* 경첩 각·미끄럼 거리·스프링 길이·공이 벌어진 각, 그 빠르기, 붙드는 데 든 힘 (N) */
+  int32_t broken;
+} PrismGameJointState;
+
+/* 탈것. steer는 -1(왼쪽)~1(오른쪽), throttle은 -1~1, 나머지는 0~1 */
+typedef struct PrismGameDrive {
+  double throttle, steer, brake, handbrake;
+} PrismGameDrive;
+typedef struct PrismGameWheel {
+  uint64_t node, ground;   /* ground는 밟은 노드 (땅이면 0) */
+  int32_t on_ground;
+  double load, slip, rate; /* 누르는 힘 (N), 미끄러지는 빠르기 (m/s), 도는 빠르기 (도/s) */
+} PrismGameWheel;
+
+typedef struct PrismGameRagdollState {
+  double position[3], velocity[3];  /* 온몸의 가운데 */
+  int32_t sleeping;
+} PrismGameRagdollState;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -181,6 +209,17 @@ typedef struct PrismGameHostV1 {
   int32_t (*nav_ask)(void* host, const double from[3], const double to[3], int32_t avoid_road, int32_t partial); /* 번호, 0이면 못 함 */
   int32_t (*nav_answer)(void* host, int32_t ask, double* out, uint32_t cap, uint32_t* count); /* 0 아직, 1 길, 2 가까운 데까지, -1 없음. count가 cap보다 크면 다시 부른다 */
   int32_t (*nav_point)(void* host, PrismGameNavPoint what, const double at[3], const double to[3], double radius, double out[3]);
+  /* 관절. id는 joint 컴포넌트가 있는 노드. joint_make는 컴포넌트를 붙인다 (joint_json이 NULL이면 뗀다) */
+  int32_t (*joint_make)(void* host, uint64_t id, const char* joint_json, const char** error);
+  int32_t (*joint_set)(void* host, uint64_t id, PrismGameJointWhat what, double a, double b);
+  int32_t (*joint_state)(void* host, uint64_t id, PrismGameJointState* out);
+  /* 탈것. 바퀴 수를 돌려준다. 탈것이 아니면 -1. drive는 바꿀 때까지 이어진다 */
+  int32_t (*vehicle_drive)(void* host, uint64_t id, const PrismGameDrive* d);
+  int32_t (*vehicle_state)(void* host, uint64_t id, double* speed, PrismGameWheel* out, uint32_t cap); /* speed는 앞으로 (m/s) */
+  /* 래그돌. id는 애니메이터 노드나 그 위. 몸체가 된 뼈 수, 못 하면 -1과 까닭 */
+  int32_t (*ragdoll_start)(void* host, uint64_t id, const char** error);
+  int32_t (*ragdoll_stop)(void* host, uint64_t id, double fade);
+  int32_t (*ragdoll_state)(void* host, uint64_t id, PrismGameRagdollState* out, uint64_t* nodes, uint32_t cap); /* 쓰러져 있지 않으면 -1 */
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

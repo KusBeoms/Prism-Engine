@@ -1590,3 +1590,38 @@ TEST_CASE("3D 뷰 오른쪽 끌기: 마우스를 잡아 두고 움직인 양만 
   CHECK(near(f.camera.yaw, c1.yaw));
   CHECK(f.run("view.state").num("menu", -1) == 0);  // 끌었으면 메뉴가 뜨지 않는다
 }
+
+TEST_CASE("3D 뷰 관절·바퀴·래그돌: 고르면 선이 더 그려지고, 안 고르면 충돌체 보기를 켤 때만") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0), b = f.box(2, 0.5, 0);
+  const auto lines = [&] {
+    f.frame();
+    f.frame();
+    int n = 0;
+    for (const ImDrawList* dl : ImGui::GetDrawData()->CmdLists) n += dl->VtxBuffer.Size;
+    return n;
+  };
+  const std::string id = std::to_string(a), other = std::to_string(b);
+  const auto set = [&](const char* comp, const std::string& value) {
+    f.ed.scene().set_component(a, comp, prism::editor::Json::parse(value));
+  };
+  f.select(b);
+  const int far = lines();
+  f.select(a);
+  const int base = lines();
+  for (const char* type : {"hinge", "ball", "slider", "spring", "fixed"}) {
+    set("joint", std::string(R"({"type":")") + type + R"(","to":"","limited":true,"min":-0.5,"max":0.8})");
+    CHECK(lines() > base);
+  }
+  f.select(b);
+  CHECK_EQ(lines(), far);
+  f.run("settings.set", R"({"show_colliders":true})");
+  const int with = lines();
+  f.ed.scene().remove_component(a, "joint");
+  CHECK(lines() < with);
+  f.run("settings.set", R"({"show_colliders":false})");
+  f.select(a);
+  set("wheel", R"({"radius":0.4})");
+  CHECK(lines() > base);
+  f.ed.scene().remove_component(a, "wheel");
+}

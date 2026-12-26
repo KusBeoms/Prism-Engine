@@ -7,6 +7,8 @@
 
 #include "editor_impl.hpp"
 #include "prism/editor/colliders.hpp"
+#include "prism/editor/geometry.hpp"
+#include "prism/editor/joints.hpp"
 
 namespace prism::editor {
 namespace {
@@ -102,6 +104,61 @@ void Editor::Impl::register_physics_commands() {
         Json r = Json::object();
         r.set("fitted", double(fitted));
         r.set("colliders", std::move(list));
+        return ok(std::move(r));
+      });
+
+  def("physics.joint.connect",
+      "고른 두 몸체 사이에 관절을 놓는다. 첫 노드 아래에 빈 노드 '관절'을 만들고 joint 컴포넌트를 붙인다. 하나만 고르면 월드에 맨다. "
+      "자리는 at(월드), 없으면 둘의 가운데(하나면 그 노드의 자리). 자세한 값은 joint 컴포넌트에서 고친다",
+      R"J({"type":"object","title":"관절로 잇기","x-context":["node"],"x-when":{"has":["body"]},"additionalProperties":false,
+          "properties":{"ids":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"integer","minimum":1},"title":"이을 노드 (하나나 둘)"},
+                        "type":{"type":"string","enum":["hinge","ball","fixed","slider","spring"],"default":"hinge","title":"종류 (경첩·공·고정·미끄럼·스프링)"},
+                        "axis":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"default":[0,1,0],"title":"축 (월드)"},
+                        "at":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"자리 (월드, m)","x-unit":"length"}},
+          "x-result":{"type":"object","properties":{"id":{"type":"integer","title":"만든 관절 노드"},"a":{"type":"integer","title":"매인 몸체"},"b":{"type":"integer","title":"상대 몸체 (0이면 월드)"}}}})J",
+      [this, &E](const Json& a) -> Out {
+        Scene& sc = E.scene();
+        const auto ids = ids_or_selection(a);
+        if (ids.empty() || ids.size() > 2) return err("이을 노드를 하나나 둘 고른다");
+        const auto body = [&](NodeId id) { return node_body(sc, id); };
+        const auto first = body(ids[0]), second = ids.size() > 1 ? body(ids[1]) : std::nullopt;
+        if (!first || (ids.size() > 1 && !second)) return err("몸체가 아닌 노드가 있음 (물리 몸체나 메시가 있어야 한다)");
+        if (first->kind != BodyKind::Dynamic && (!second || second->kind != BodyKind::Dynamic)) return err("둘 가운데 하나는 움직이는 몸체여야 함");
+        const bool spring = a.str("type", "hinge") == "spring";
+        DVec3 at = second && !spring ? (first->body.pos + second->body.pos) * 0.5 : node_world(sc, ids[0]).t;
+        if (a["at"].is_arr()) at = {a["at"][0].as_num(), a["at"][1].as_num(), a["at"][2].as_num()};
+        const xf::Affine to_local = xf::inverse(node_world(sc, ids[0]));
+        const DVec3 axis = a["axis"].is_arr() ? DVec3{a["axis"][0].as_num(), a["axis"][1].as_num(), a["axis"][2].as_num()} : DVec3{0, 1, 0};
+        if (xf::length(axis) < 1e-9) return err("축의 길이가 0임");
+        const Node* other = second ? sc.get(ids[1]) : nullptr;
+        if (other && find_near(sc, ids[0], other->name) != ids[1]) return err("이름이 같은 노드가 더 가까이 있음: '" + other->name + "'의 이름을 다르게 바꾼 뒤 잇는다");
+        const auto num3 = [](DVec3 v) {
+          const double x[3] = {v.x, v.y, v.z};
+          return Json::numbers(std::begin(x), std::end(x));
+        };
+        Json joint = Json::object();
+        joint.set("type", a.str("type", "hinge"));
+        joint.set("to", other ? other->name : std::string());
+        joint.set("axis", num3(xf::normalize(to_local.vector(xf::normalize(axis)))));
+        if (spring && !other) joint.set("to_anchor", num3({0, 1, 0}));
+        Json trs = Json::object();
+        trs.set("position", num3(to_local.point(at)));
+        Json comps = Json::object();
+        comps.set("transform", std::move(trs));
+        comps.set("joint", std::move(joint));
+        Json make = Json::object();
+        make.set("name", "관절");
+        make.set("shape", "empty");
+        make.set("parent", double(ids[0]));
+        make.set("components", std::move(comps));
+        std::string error;
+        const Json made = E.run("scene.create", make, "", &error);
+        if (!error.empty()) return err(error);
+        E.set_label("관절로 이음: " + sc.get(ids[0])->name + (other ? " · " + other->name : " · 월드"));
+        Json r = Json::object();
+        r.set("id", made.num("id", 0));
+        r.set("a", double(ids[0]));
+        r.set("b", double(other ? ids[1] : 0));
         return ok(std::move(r));
       });
 
@@ -236,6 +293,31 @@ void Editor::Impl::register_physics_commands() {
         }
         r.set("show_colliders", E.settings().flag("show_colliders", false));
         r.set("bodies", std::move(list));
+        Json joints = Json::array();
+        for (const auto& [id, n] : sc.nodes()) {
+          if (!n.components["joint"].is_obj() || joints.size() >= 200) continue;
+          const JointEnds e = joint_ends(sc, id);
+          if (!want(id) && !want(e.a) && !want(e.b)) continue;
+          Json j = Json::object();
+          j.set("id", double(id));
+          j.set("name", n.name);
+          j.set("type", n.components["joint"].str("type", "hinge"));
+          j.set("a", double(e.a));
+          j.set("b", double(e.b));
+          j.set("ok", e.a && !e.missing);
+          if (playing) {
+            const auto it = E.play_data_->joints.find(id);
+            if (it != E.play_data_->joints.end() && it->second.index >= 0) {
+              const phys::Joint& k = E.play_data_->world.joints[size_t(it->second.index)];
+              const double unit = k.type == phys::JointType::Hinge || k.type == phys::JointType::Ball ? 1 / xf::kDeg : 1;
+              j.set("value", r3(k.value * unit));
+              j.set("force", r3(k.force));
+              j.set("broken", k.broken);
+            }
+          }
+          joints.push(std::move(j));
+        }
+        r.set("joints", std::move(joints));
         return ok(std::move(r));
       });
 }

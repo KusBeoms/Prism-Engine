@@ -280,6 +280,7 @@ struct Runner::Impl {
   // 3단계에 더한 것 (엔진이 앞 판이면 함수가 없다)
   static bool has_frame(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, save_slot) + sizeof(h->save_slot); }
   // 4단계에 더한 것
+  static bool has_joint(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, ragdoll_state) + sizeof(h->ragdoll_state); }
   static bool has_nav(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, nav_point) + sizeof(h->nav_point); }
   // b: speed, accel, turn, reach, radius, height (NaN이면 컴포넌트의 값)
   FN(f_agent) {
@@ -491,6 +492,73 @@ struct Runner::Impl {
   }
   static bool has_query(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, query) + sizeof(h->query); }
   // b: 힘 셋, 점 셋. 인자: 노드, 종류, 점이 있는가
+  // 붙였으면 true, 아니면 까닭
+  FN(f_joint) {
+    HOST;
+    if (!has_joint(h)) return JS_FALSE;
+    const char* why = "";
+    if (JS_IsNull(v[1])) return JS_NewBool(c, h->joint_make(h->host, id(c, v[0]), nullptr, &why));
+    if (h->joint_make(h->host, id(c, v[0]), text(c, v[1]).c_str(), &why)) return JS_TRUE;
+    return JS_NewString(c, why);
+  }
+  FN(f_joint_set) {
+    HOST;
+    return JS_NewBool(c, has_joint(h) && h->joint_set(h->host, id(c, v[0]), PrismGameJointWhat(int(number(c, v[1]))), number(c, v[2]), number(c, v[3])));
+  }
+  // b: 값, 빠르기, 힘. 없으면 -1, 이어져 있으면 0, 끊어졌으면 1
+  FN(f_joint_state) {
+    HOST;
+    PrismGameJointState s{};
+    if (!has_joint(h) || !h->joint_state(h->host, id(c, v[0]), &s)) return JS_NewInt32(c, -1);
+    d->b[0] = s.value, d->b[1] = s.speed, d->b[2] = s.force;
+    return JS_NewInt32(c, s.broken != 0);
+  }
+  // b: throttle, steer, brake, handbrake
+  FN(f_vehicle_drive) {
+    HOST;
+    const PrismGameDrive in{d->b[0], d->b[1], d->b[2], d->b[3]};
+    return JS_NewInt32(c, has_joint(h) ? h->vehicle_drive(h->host, id(c, v[0]), &in) : -1);
+  }
+  // 바퀴 수 (아니면 -1). b[0]은 빠르기. 둘째 인자를 주면 그 바퀴: b[1]부터 노드, 밟은 노드, 닿음, 힘, 미끄러짐, 도는 빠르기
+  FN(f_vehicle_state) {
+    HOST;
+    PrismGameWheel w[32];
+    double speed = 0;
+    const int32_t n = has_joint(h) ? h->vehicle_state(h->host, id(c, v[0]), &speed, w, 32) : -1;
+    d->b[0] = speed;
+    const int k = int(number(c, v[1]));
+    if (k >= 0 && k < std::min(n, 32)) {
+      const double row[] = {double(w[k].node), double(w[k].ground), double(w[k].on_ground), w[k].load, w[k].slip, w[k].rate};
+      std::copy(std::begin(row), std::end(row), d->b + 1);
+    }
+    return JS_NewInt32(c, std::min(n, 32));
+  }
+  // 시작: 뼈 수나 까닭
+  FN(f_ragdoll) {
+    HOST;
+    const char* why = "이 엔진에는 래그돌이 없음";
+    const int32_t n = has_joint(h) ? h->ragdoll_start(h->host, id(c, v[0]), &why) : -1;
+    return n < 0 ? JS_NewString(c, why) : JS_NewInt32(c, n);
+  }
+  FN(f_ragdoll_stop) {
+    HOST;
+    return JS_NewBool(c, has_joint(h) && h->ragdoll_stop(h->host, id(c, v[0]), number(c, v[1])));
+  }
+  // b: 가운데, 속도, 멈춤. 쓰러져 있지 않으면 null, 둘째 인자가 참이면 뼈 노드의 번호들, 아니면 뼈 수
+  FN(f_ragdoll_state) {
+    HOST;
+    PrismGameRagdollState s{};
+    uint64_t nodes[256];
+    const int32_t n = has_joint(h) ? h->ragdoll_state(h->host, id(c, v[0]), &s, nodes, 256) : -1;
+    if (n < 0) return JS_NULL;
+    std::copy(s.position, s.position + 3, d->b);
+    std::copy(s.velocity, s.velocity + 3, d->b + 3);
+    d->b[6] = s.sleeping;
+    if (!JS_ToBool(c, v[1])) return JS_NewInt32(c, n);
+    JSValue out = JS_NewArray(c);
+    for (int32_t i = 0; i < std::min(n, 256); ++i) JS_SetPropertyUint32(c, out, uint32_t(i), JS_NewInt64(c, int64_t(nodes[i])));
+    return out;
+  }
   FN(f_push) {
     HOST;
     return JS_NewInt32(c, has_query(h) ? h->push(h->host, id(c, v[0]), PrismGamePush(int(number(c, v[1]))), d->b, number(c, v[2]) != 0 ? d->b + 3 : nullptr) : 0);
@@ -709,6 +777,9 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
                       {"animPlay", Impl::f_anim_play, 7}, {"animStop", Impl::f_anim_stop, 3}, {"animSet", Impl::f_anim_set, 4},
                       {"animState", Impl::f_anim_state, 2}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
+                      {"joint", Impl::f_joint, 2}, {"jointSet", Impl::f_joint_set, 4}, {"jointState", Impl::f_joint_state, 1},
+                      {"vehicleDrive", Impl::f_vehicle_drive, 1}, {"vehicleState", Impl::f_vehicle_state, 2},
+                      {"ragdoll", Impl::f_ragdoll, 1}, {"ragdollStop", Impl::f_ragdoll_stop, 2}, {"ragdollState", Impl::f_ragdoll_state, 2},
                       {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
                       {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
                       {"inputOf", Impl::f_input_of, 2}, {"pads", Impl::f_pads, 0}, {"keyboard", Impl::f_keyboard, 1}, {"bind", Impl::f_bind, 2},

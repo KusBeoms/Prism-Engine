@@ -77,7 +77,7 @@ void Editor::play_anim_pose() {
   play_flush_nodes();
   const bool synced = pd.world_built && pd.world_rev == sc->revision(), same_live = pd.live_rev == sc->revision();
   for (auto& [root, g] : pd.anims) {
-    if (g->player.idle() || !sc->has(root)) continue;
+    if (g->player.idle() || !sc->has(root) || pd.limp(root)) continue;
     g->player.evaluate(&g->pose, &g->touched);
     const bool own = pd.characters.count(root) || (pd.body_of.count(root) && body_kind(*sc->get(root)) == BodyKind::Dynamic);
     bool any = false;
@@ -91,6 +91,7 @@ void Editor::play_anim_pose() {
     g->was = g->touched;
     if (any && synced) play_pose_nodes(root);
   }
+  play_ragdolls_pose();
   if (synced && pd.world_built) pd.world_rev = pd.obstacles_rev = sc->revision();
   if (same_live) pd.live_rev = sc->revision();
 }
@@ -100,6 +101,12 @@ void Editor::play_anim_clear() {
   if (Scene* sc = scene(play_info_.scene))
     for (const auto& [root, g] : pd.anims)
       for (NodeId id : g->nodes) sc->clear_pose(id);
+  for (const auto& [root, d] : pd.dolls)
+    for (const RagdollPart& p : d.rag.parts) {
+      if (Scene* sc = scene(play_info_.scene)) sc->clear_pose(p.body.id);
+      pd.sim_nodes.erase(p.body.id);
+    }
+  pd.dolls.clear();
   pd.anims.clear();
 }
 

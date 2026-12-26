@@ -5,6 +5,7 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <numbers>
 #include <set>
 
 namespace prism::editor::phys {
@@ -594,7 +595,52 @@ void World::touch(size_t i) {
   else tree.move(uint32_t(i), boxes[i]);
 }
 
+void attach(Joint& j, const Body* a, const Body* b, DVec3 point, const M3& frame) {
+  const auto side = [&](const Body* o, DVec3& at, M3& f) {
+    at = o ? o->rot.transposed() * (point - o->pos) : point;
+    f = o ? o->rot.transposed() * frame : frame;
+  };
+  side(a, j.at_a, j.frame_a);
+  side(b, j.at_b, j.frame_b);
+  j.warm = {};
+}
+
+void World::wake(size_t i) {
+  if (i >= bodies.size()) return;
+  const auto up = [](Body& b) {
+    b.sleeping = false;
+    b.still = 0;
+  };
+  up(bodies[i]);
+  if (!bodies[i].jointed || island_.size() != bodies.size()) return;
+  for (size_t k = 0; k < bodies.size(); ++k)
+    if (island_[k] == island_[i]) up(bodies[k]);
+}
+
 void World::prepare() {
+  // 관절로 이어진 무리: 함께 잠들고 함께 깬다 (멈춘 몸체는 무리를 잇지 않는다)
+  island_.resize(bodies.size());
+  for (size_t i = 0; i < bodies.size(); ++i) {
+    island_[i] = int(i);
+    bodies[i].jointed = false;
+  }
+  apart_.clear();
+  was_.clear();
+  const auto top = [&](int i) {
+    while (island_[size_t(i)] != i) i = island_[size_t(i)] = island_[size_t(island_[size_t(i)])];
+    return i;
+  };
+  for (const Joint& j : joints) {
+    if (j.broken) continue;
+    for (const int i : {j.a, j.b})
+      if (i >= 0) bodies[size_t(i)].jointed = true;
+    if (j.a < 0 || j.b < 0) continue;
+    if (!j.collide) apart_.push_back(uint64_t(std::min(j.a, j.b)) << 32 | uint64_t(std::max(j.a, j.b)));
+    if (bodies[size_t(j.a)].dynamic && bodies[size_t(j.b)].dynamic) island_[size_t(top(j.a))] = top(j.b);
+  }
+  for (size_t i = 0; i < bodies.size(); ++i) island_[i] = top(int(i));
+  for (const auto& [a, b] : apart) apart_.push_back(uint64_t(std::min(a, b)) << 32 | uint64_t(std::max(a, b)));
+  std::sort(apart_.begin(), apart_.end());
   boxes.clear();
   for (size_t i = 0; i < bodies.size(); ++i) boxes.push_back(tree_box(bodies[i]));
   tree.build(boxes);
@@ -633,7 +679,8 @@ void World::prepare() {
 void World::step(double dt) {
   if (dt <= 0) return;
   const size_t n = bodies.size();
-  if (boxes.size() != n) prepare();
+  if (boxes.size() != n || recut_) prepare();  // 끊어진 관절은 다음 단계부터 서로 부딪힌다
+  recut_ = false;
   // 1. 중력과 준 힘
   for (Body& b : bodies) {
     if (!b.dynamic || b.off) continue;
@@ -675,6 +722,7 @@ void World::step(double dt) {
       if (bj.dynamic && j < i) continue;  // 둘 다 움직이면 한 번만
       if (bi.sleeping && (!bj.dynamic || bj.sleeping) && !bj.kinematic) continue;
       if (!overlap(boxes[i], boxes[j], 0.02) || !meets(bi, bj)) continue;
+      if (bi.jointed && bj.jointed && std::binary_search(apart_.begin(), apart_.end(), uint64_t(std::min(i, j)) << 32 | uint64_t(std::max(i, j)))) continue;
       Out out{contacts, int(i), int(j)};
       collide(at(i), at(j), out);
     }
@@ -698,10 +746,30 @@ void World::step(double dt) {
       }
     }
   }
+  if (!joints.empty()) {  // 이어진 무리에 깨어 움직이는 것이 있으면 모두 깬다
+    static thread_local std::vector<uint8_t> up;
+    up.assign(n, 0);
+    for (size_t i = 0; i < n; ++i)
+      if (bodies[i].jointed && bodies[i].dynamic && !bodies[i].sleeping && !bodies[i].off) up[size_t(island_[i])] = 1;
+    for (const Joint& j : joints) {
+      if (j.broken || j.a < 0) continue;
+      const Body* o = j.b < 0 ? nullptr : &bodies[size_t(j.b)];
+      const bool pushed = (j.motor_max > 0 && std::abs(j.motor) > 1e-9) || (o && o->kinematic && (length(o->vel) > 1e-6 || length(o->ang) > 1e-6)) ||
+                          (bodies[size_t(j.a)].kinematic && (length(bodies[size_t(j.a)].vel) > 1e-6 || length(bodies[size_t(j.a)].ang) > 1e-6));
+      if (!pushed) continue;
+      for (const int i : {j.a, j.b})
+        if (i >= 0 && bodies[size_t(i)].dynamic) up[size_t(island_[size_t(i)])] = 1;
+    }
+    for (size_t i = 0; i < n; ++i)
+      if (bodies[i].jointed && bodies[i].sleeping && up[size_t(island_[i])]) {
+        bodies[i].sleeping = false;
+        bodies[i].still = 0;
+      }
+  }
   // 3. 속도 풀기
   struct Row {
     DVec3 ra, rb, n, t1, t2;
-    double mn, mt1, mt2, bias, mu;
+    double mn, mt1, mt2, bias, bounce, mu;
     double jn = 0, jt1 = 0, jt2 = 0;
     double vn0 = 0;
   };
@@ -733,6 +801,7 @@ void World::step(double dt) {
     k += dot(cross(inv(ib) * cross(rb, d), rb), d);
     return k > 1e-12 ? 1.0 / k : 0.0;
   };
+  const auto pair_key = [](const Contact& c) { return uint64_t(uint32_t(c.a + 1)) << 32 | uint32_t(c.b + 1); };
   constexpr double kSlop = 0.005, kBeta = 0.2, kBiasMax = 2.0;
   for (size_t k = 0; k < contacts.size(); ++k) {
     const Contact& c = contacts[k];
@@ -753,6 +822,7 @@ void World::step(double dt) {
     r.vn0 = vn;
     const double e = std::max(A.restitution, B.restitution);
     const double bounce = vn < -1.0 ? -e * vn : 0.0;
+    r.bounce = bounce;
     r.bias = std::max(bounce, std::min(kBiasMax, kBeta / dt * std::max(0.0, c.depth - kSlop)));
   }
   auto apply = [&](int i, DVec3 r, DVec3 j) {
@@ -762,32 +832,232 @@ void World::step(double dt) {
     b.vel = b.vel + j * b.inv_mass;
     b.ang = b.ang + invI[size_t(i)] * cross(r, j);
   };
-  for (int it = 0; it < iterations; ++it) {
+  // 관절마다 줄 여러 개: 한 방향의 빠르기를 bias로 맞춘다. soft는 스프링 (충격량에 비례해 물러선다)
+  struct Hold {
+    DVec3 ra, rb, d;
+    bool turn = false;  // 도는 줄 (d는 축)
+    bool real = false;  // bias가 자리를 고치는 값이 아니라 진짜 빠르기·힘이다 (모터, 스프링)
+    int joint = 0, slot = 0;
+    double m = 0, bias = 0, soft = 0, lo = -1e300, hi = 1e300, j = 0;
+  };
+  static thread_local std::vector<Hold> holds;
+  holds.clear();
+  for (size_t k = 0; k < joints.size(); ++k) {
+    Joint& J = joints[k];
+    J.force = 0;
+    if (J.broken || J.a < 0 || bodies[size_t(J.a)].off || (J.b >= 0 && bodies[size_t(J.b)].off)) continue;
+    const Body& A = body(J.a);
+    const Body& B = body(J.b);
+    if ((!A.dynamic || A.sleeping) && (!B.dynamic || B.sleeping)) continue;
+    const DVec3 pa = A.pos + A.rot * J.at_a, pb = J.b < 0 ? J.at_b : B.pos + B.rot * J.at_b;
+    const M3 fa = A.rot * J.frame_a, fb = J.b < 0 ? J.frame_b : B.rot * J.frame_b;
+    const DVec3 gap = pa - pb;
+    const DVec3 rb0 = J.b < 0 ? DVec3{0, 0, 0} : pb - B.pos;
+    constexpr double kPull = 0.2,  kPullMax = 8;
+    int row = 0;
+    const auto add = [&](DVec3 d, bool turn, double error, DVec3 ra, DVec3 rb, double lo, double hi) -> Hold& {
+      Hold h;
+      h.d = d, h.turn = turn, h.ra = ra, h.rb = rb, h.lo = lo, h.hi = hi;
+      h.joint = int(k), h.slot = row;
+      double w = 0;
+      if (turn) w = dot(inv(J.a) * d, d) + dot(inv(J.b) * d, d);
+      else {
+        const double e = eff(J.a, J.b, ra, rb, d);
+        w = e > 0 ? 1 / e : 0;
+      }
+      h.m = w > 1e-12 ? 1 / w : 0;
+      h.bias = std::clamp(-kPull / dt * error, -kPullMax, kPullMax);
+      h.j = std::clamp(J.warm[size_t(row)], lo * dt, hi * dt);
+      holds.push_back(h);
+      return holds.back();
+    };
+    // soft: k·c의 스프링을 음해법으로. error는 지금 늘어난 만큼
+    const auto spring = [&](Hold& h, double error, double kk, double cc) {
+      const double g = dt * (cc + dt * kk);
+      h.real = true;
+      h.soft = g > 1e-12 ? 1 / g : 0;
+      h.bias = -error * dt * kk * h.soft;
+      const double w = (h.m > 0 ? 1 / h.m : 0) + h.soft;
+      h.m = g > 1e-12 && w > 1e-12 ? 1 / w : 0;
+    };
+    const double inf = 1e300;
+    const DVec3 ax = fa.col(0), bx = fb.col(0);
+    const DVec3 axis_error = cross(bx, ax);  // 작은 각에서 a가 b보다 더 돈 만큼 (축이 어긋난 것만)
+    const auto lock_point = [&] {
+      for (int i = 0; i < 3; ++i, ++row) {
+        const DVec3 d{i == 0 ? 1.0 : 0.0, i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0};
+        add(d, false, xf::get(gap, i), pa - A.pos, rb0, -inf, inf);
+      }
+    };
+    const auto lock_turn = [&] {
+      // b에서 a로 돈 만큼 (월드 벡터)
+      DVec3 e = (cross(fb.col(0), fa.col(0)) + cross(fb.col(1), fa.col(1)) + cross(fb.col(2), fa.col(2))) * 0.5;
+      for (int i = 0; i < 3; ++i, ++row) {
+        const DVec3 d{i == 0 ? 1.0 : 0.0, i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0};
+        add(d, true, xf::get(e, i), {}, {}, -inf, inf);
+      }
+    };
+    const auto twist_angle = [&] {  // 축 둘레로 돈 각
+      const DVec3 y = fa.col(1) - bx * dot(fa.col(1), bx);
+      return std::atan2(dot(y, fb.col(2)), dot(y, fb.col(1)));
+    };
+    // 한 축의 한계·모터·되돌리는 스프링
+    const auto along = [&](DVec3 d, bool turn, double value, double limit, DVec3 ra, DVec3 rb) {
+      if (J.motor_max > 0) {
+        Hold& h = add(d, turn, 0, ra, rb, -J.motor_max, J.motor_max);
+        h.bias = J.motor;
+        h.real = true;
+      }
+      ++row;
+      if (J.limited) {
+        if (value < J.lo + limit) add(d, turn, 0, ra, rb, 0, inf).bias = std::min(kPullMax, (J.lo - value) * (value < J.lo ? kPull : 1.0) / dt);
+        ++row;
+        if (value > J.hi - limit) add(d, turn, 0, ra, rb, -inf, 0).bias = std::max(-kPullMax, (J.hi - value) * (value > J.hi ? kPull : 1.0) / dt);
+        ++row;
+      } else {
+        row += 2;
+      }
+    };
+    const DVec3 va = vel_at(J.a, pa - A.pos), vb = vel_at(J.b, rb0);
+    const DVec3 spin = A.ang - (J.b < 0 ? DVec3{0, 0, 0} : B.ang);
+    switch (J.type) {
+      case JointType::Fixed:
+        lock_point();
+        lock_turn();
+        break;
+      case JointType::Hinge: {
+        lock_point();
+        for (const DVec3& d : {fb.col(1), fb.col(2)}) add(d, true, dot(axis_error, d), {}, {}, -inf, inf), ++row;
+        // 한 바퀴를 넘겨도 이어지게 지난 값에서 가까운 각으로
+        J.value += std::remainder(twist_angle() - J.value, 2 * std::numbers::pi);
+        J.speed = dot(spin, bx);
+        if (J.pose > 0 && !(J.motor_max > 0)) {
+          spring(add(bx, true, 0, {}, {}, -inf, inf), J.value, J.pose, J.pose_damping);
+        }
+        along(bx, true, J.value, 0.1, {}, {});
+        break;
+      }
+      case JointType::Ball: {
+        lock_point();
+        const double open = std::atan2(length(axis_error), dot(ax, bx));
+        J.speed = length(spin);
+        J.value = open;
+        if (J.limited && open > J.hi - 0.1 && length(axis_error) > 1e-9)
+          add(normalize(axis_error), true, 0, {}, {}, -inf, 0).bias = std::max(-kPullMax, (J.hi - open) * (open > J.hi ? kPull : 1.0) / dt);
+        ++row;
+        if (J.twist >= 0) {
+          // 벌어진 만큼을 가장 짧게 되돌린 뒤 축 둘레로 돈 각. 그 빠르기는 두 축의 가운데 둘레로 잰다
+          const double c = std::max(0.05, 1 + dot(ax, bx));
+          const DVec3 v = cross(ax, bx), y = fa.col(1), y1 = y + cross(v, y) + cross(v, cross(v, y)) * (1 / c), mid = (ax + bx) * (1 / c);
+          const double t = std::atan2(dot(y1, fb.col(2)), dot(y1, fb.col(1)));
+          if (t > J.twist - 0.1) add(mid, true, 0, {}, {}, -inf, 0).bias = std::max(-kPullMax, (J.twist - t) * (t > J.twist ? kPull : 1.0) / dt);
+          ++row;
+          if (t < -J.twist + 0.1) add(mid, true, 0, {}, {}, 0, inf).bias = std::min(kPullMax, (-J.twist - t) * (t < -J.twist ? kPull : 1.0) / dt);
+          ++row;
+        } else {
+          row += 2;
+        }
+        if (J.pose > 0 || J.pose_damping > 0) {
+          const DVec3 e = (cross(fb.col(0), fa.col(0)) + cross(fb.col(1), fa.col(1)) + cross(fb.col(2), fa.col(2))) * 0.5;
+          for (int i = 0; i < 3; ++i, ++row) spring(add({i == 0 ? 1.0 : 0.0, i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0}, true, 0, {}, {}, -inf, inf), xf::get(e, i), J.pose, J.pose_damping);
+        }
+        break;
+      }
+      case JointType::Slider: {
+        const DVec3 arm = pa - (J.b < 0 ? pb : B.pos);  // 상대 쪽 팔은 a의 자리까지 (밀린 채로 돌아도 맞게)
+        const DVec3 rb = J.b < 0 ? DVec3{0, 0, 0} : arm;
+        for (const DVec3& d : {fb.col(1), fb.col(2)}) add(d, false, dot(gap, d), pa - A.pos, rb, -inf, inf), ++row;
+        lock_turn();
+        J.value = dot(gap, bx);
+        J.speed = dot(va - vb, bx);
+        along(bx, false, J.value, 0.05, pa - A.pos, rb);
+        break;
+      }
+      case JointType::Spring: {
+        const double l = length(gap);
+        J.value = l;
+        if (l < 1e-9) break;
+        const DVec3 d = gap * (1 / l);
+        J.speed = dot(va - vb, d);
+        spring(add(d, false, 0, pa - A.pos, rb0, -inf, inf), l - J.rest, J.stiffness, J.damping);
+        ++row;
+        if (J.limited) {
+          if (l > J.hi - 0.05) add(d, false, 0, pa - A.pos, rb0, -inf, 0).bias = std::max(-kPullMax, (J.hi - l) * (l > J.hi ? kPull : 1.0) / dt);
+          ++row;
+          if (l < J.lo + 0.05) add(d, false, 0, pa - A.pos, rb0, 0, inf).bias = std::min(kPullMax, (J.lo - l) * (l < J.lo ? kPull : 1.0) / dt);
+        }
+        break;
+      }
+    }
+  }
+  const auto give = [&](const Hold& h, double j) {
+    const Joint& J = joints[size_t(h.joint)];
+    if (h.turn) {
+      if (body(J.a).dynamic) bodies[size_t(J.a)].ang = bodies[size_t(J.a)].ang + inv(J.a) * h.d * j;
+      if (body(J.b).dynamic) bodies[size_t(J.b)].ang = bodies[size_t(J.b)].ang - inv(J.b) * h.d * j;
+    } else {
+      apply(J.a, h.ra, h.d * j);
+      apply(J.b, h.rb, h.d * -j);
+    }
+  };
+  const auto hold = [&](Hold& h) {
+    const Joint& J = joints[size_t(h.joint)];
+    const double v = h.turn ? dot(body(J.a).ang - body(J.b).ang, h.d) : dot(vel_at(J.a, h.ra) - vel_at(J.b, h.rb), h.d);
+    const double old = h.j;
+    h.j = std::clamp(old + (h.bias - v - h.soft * old) * h.m, h.lo > -1e299 ? h.lo * dt : h.lo, h.hi < 1e299 ? h.hi * dt : h.hi);
+    give(h, h.j - old);
+  };
+  // 관절에 매인 것의 접촉은 지난 단계의 충격량에서 시작한다. 쌓인 뼈대는 한 단계의 되풀이로 다 풀리지 않는다
+  if (!holds.empty()) {
     for (size_t k = 0; k < contacts.size(); ++k) {
       const Contact& c = contacts[k];
+      if (!body(c.a).jointed && !body(c.b).jointed) continue;
+      const uint64_t key = pair_key(c);
+      const auto first = std::lower_bound(was_.begin(), was_.end(), key, [](const Touch& t, uint64_t v) { return t.key < v; });
+      Touch* best = nullptr;
+      double near_by = 0.03;
+      for (auto t = first; t != was_.end() && t->key == key; ++t)
+        if (const double l = t->used ? 1.0 : length(t->point - c.point); l < near_by && dot(t->normal, c.normal) > 0.95) near_by = l, best = &*t;
+      if (!best) continue;
+      best->used = true;
       Row& r = rows[k];
-      // 마찰 (지금 법선 충격량 안에서)
-      for (int t = 0; t < 2; ++t) {
-        const DVec3 td = t == 0 ? r.t1 : r.t2;
-        double& acc = t == 0 ? r.jt1 : r.jt2;
-        const double mt = t == 0 ? r.mt1 : r.mt2;
-        const double vt = dot(vel_at(c.a, r.ra) - vel_at(c.b, r.rb), td);
-        double dj = -vt * mt;
-        const double lim = r.mu * r.jn;
-        const double old = acc;
-        acc = std::clamp(old + dj, -lim, lim);
-        dj = acc - old;
-        apply(c.a, r.ra, td * dj);
-        apply(c.b, r.rb, td * -dj);
-      }
-      const double vn = dot(vel_at(c.a, r.ra) - vel_at(c.b, r.rb), r.n);
-      double dj = (r.bias - vn) * r.mn;
-      const double old = r.jn;
-      r.jn = std::max(0.0, old + dj);
-      dj = r.jn - old;
-      apply(c.a, r.ra, r.n * dj);
-      apply(c.b, r.rb, r.n * -dj);
+      r.jn = best->jn, r.jt1 = best->jt1, r.jt2 = best->jt2;
+      const DVec3 j = r.n * r.jn + r.t1 * r.jt1 + r.t2 * r.jt2;
+      apply(c.a, r.ra, j);
+      apply(c.b, r.rb, j * -1);
     }
+  }
+  const auto touch_row = [&](size_t k) {
+    const Contact& c = contacts[k];
+    Row& r = rows[k];
+    // 마찰 (지금 법선 충격량 안에서)
+    for (int t = 0; t < 2; ++t) {
+      const DVec3 td = t == 0 ? r.t1 : r.t2;
+      double& acc = t == 0 ? r.jt1 : r.jt2;
+      const double mt = t == 0 ? r.mt1 : r.mt2;
+      const double vt = dot(vel_at(c.a, r.ra) - vel_at(c.b, r.rb), td);
+      double dj = -vt * mt;
+      const double lim = r.mu * r.jn;
+      const double old = acc;
+      acc = std::clamp(old + dj, -lim, lim);
+      dj = acc - old;
+      apply(c.a, r.ra, td * dj);
+      apply(c.b, r.rb, td * -dj);
+    }
+    const double vn = dot(vel_at(c.a, r.ra) - vel_at(c.b, r.rb), r.n);
+    double dj = (r.bias - vn) * r.mn;
+    const double old = r.jn;
+    r.jn = std::max(0.0, old + dj);
+    dj = r.jn - old;
+    apply(c.a, r.ra, r.n * dj);
+    apply(c.b, r.rb, r.n * -dj);
+  };
+  for (const Hold& h : holds) give(h, h.j);
+  const int rounds = holds.empty() ? iterations : std::max(iterations, joint_iterations);
+  for (int it = 0; it < rounds; ++it) {
+    for (Hold& h : holds) hold(h);
+    if (it < rounds - iterations) continue;  // 접촉은 마지막 몇 번만 (늘 같은 횟수)
+    for (size_t k = 0; k < contacts.size(); ++k) touch_row(k);
   }
   // 소리·보기용 접촉 값
   for (size_t k = 0; k < contacts.size(); ++k) {
@@ -860,7 +1130,18 @@ void World::step(double dt) {
       for (int j = 0; j < 3; ++j) b.rot.m[i][j] += dr.m[i][j] * dt;
     orthonormalize(b.rot);
     touch(index);
-    if (length(b.vel) < sleep_speed && length(b.ang) < sleep_speed * 2) {
+    if (b.jointed) {  // 매달린 것은 흔들림의 끝에서 느려지고, 쌓인 뼈대는 제자리에서 떤다: 벗어난 만큼으로 잰다
+      const double far = sleep_speed * 0.2 * dt * sleep_frames * b.settle;
+      double turned = 0;
+      for (int i = 0; i < 3; ++i) turned = std::max(turned, length(b.rot.col(i) - b.rest_rot.col(i)));
+      if (b.still > 0 && length(b.pos - b.rest_pos) < far && turned < far * 4) {
+        ++b.still;
+      } else {
+        b.still = 1;
+        b.rest_pos = b.pos;
+        b.rest_rot = b.rot;
+      }
+    } else if (length(b.vel) < sleep_speed && length(b.ang) < sleep_speed * 2) {
       if (++b.still >= sleep_frames) {
         b.sleeping = true;
         b.vel = b.ang = {0, 0, 0};
@@ -868,6 +1149,100 @@ void World::step(double dt) {
     } else {
       b.still = 0;
     }
+  }
+  if (joints.empty()) return;
+  // 5. 자리를 고치느라 준 빠르기는 자리를 옮겼으니 걷어낸다. 남겨 두면 포개진 뼈대가 스스로 기어 다닌다
+  if (!holds.empty()) {
+    for (Hold& h : holds)
+      if (!h.real) h.bias = h.lo == 0 ? std::min(h.bias, 0.0) : h.hi == 0 ? std::max(h.bias, 0.0) : 0.0;
+    for (int it = 0; it < 6; ++it) {
+      for (Hold& h : holds) hold(h);
+      for (size_t k = 0; k < contacts.size(); ++k) {
+        const Contact& c = contacts[k];
+        if (!body(c.a).jointed && !body(c.b).jointed) continue;
+        rows[k].bias = rows[k].bounce;
+        touch_row(k);
+      }
+    }
+  }
+  if (!holds.empty()) {
+    for (Joint& J : joints) J.warm = {};
+    static thread_local std::vector<DVec3> pull;
+    pull.assign(joints.size(), {});
+    for (const Hold& h : holds) {
+      joints[size_t(h.joint)].warm[size_t(h.slot)] = h.j;
+      if (!h.turn) pull[size_t(h.joint)] = pull[size_t(h.joint)] + h.d * h.j;
+    }
+    bool cut = false;
+    for (size_t k = 0; k < joints.size(); ++k) {
+      Joint& J = joints[k];
+      J.force = length(pull[k]) / dt;
+      if (J.break_force > 0 && !J.broken && J.force > J.break_force) J.broken = cut = true;
+    }
+    if (cut) recut_ = true;
+  }
+  was_.clear();
+  if (!holds.empty()) {
+    for (size_t k = 0; k < contacts.size(); ++k)
+      if (const Contact& c = contacts[k]; body(c.a).jointed || body(c.b).jointed) was_.push_back({pair_key(c), c.point, c.normal, rows[k].jn, rows[k].jt1, rows[k].jt2});
+    std::stable_sort(was_.begin(), was_.end(), [](const Touch& a, const Touch& b) { return a.key < b.key; });
+  }
+  // 6. 이음매가 많이 벌어지면 넘친 만큼 자리를 바로 당긴다 (빠르기는 건드리지 않아 힘이 생기지 않는다).
+  // 조금 벌어진 것은 위의 풀이에 맡긴다: 접촉을 모르고 당기면 바닥에 쌓인 뼈대가 기어 다닌다
+  static thread_local std::vector<uint8_t> shifted;
+  shifted.assign(n, 0);
+  const auto push = [&](int i, DVec3 r, DVec3 p) {
+    if (i < 0 || !bodies[size_t(i)].dynamic || bodies[size_t(i)].sleeping) return;
+    Body& b = bodies[size_t(i)];
+    b.pos = b.pos + p * b.inv_mass;
+    const DVec3 w = inv_inertia_world(b) * cross(r, p);
+    const M3 skew{{{0, -w.z, w.y}, {w.z, 0, -w.x}, {-w.y, w.x, 0}}};
+    const M3 dr = skew * b.rot;
+    for (int k = 0; k < 3; ++k)
+      for (int c = 0; c < 3; ++c) b.rot.m[k][c] += dr.m[k][c];
+    orthonormalize(b.rot);
+    shifted[size_t(i)] = 1;
+  };
+  for (int it = 0; it < 12 && !holds.empty(); ++it) {
+    double worst = 0;
+    for (const Joint& J : joints) {
+      if (J.broken || J.a < 0 || J.type == JointType::Spring || bodies[size_t(J.a)].off || (J.b >= 0 && bodies[size_t(J.b)].off)) continue;
+      const Body& A = body(J.a);
+      const Body& B = body(J.b);
+      const DVec3 ra = A.rot * J.at_a, pa = A.pos + ra, pb = J.b < 0 ? J.at_b : B.pos + B.rot * J.at_b;
+      DVec3 e = pa - pb;
+      if (J.type == JointType::Slider) {
+        const DVec3 x = (J.b < 0 ? J.frame_b : B.rot * J.frame_b).col(0);
+        e = e - x * dot(e, x);
+      }
+      const double l = length(e), over = l - kSlop;
+      if (over < 1e-4) continue;
+      worst = std::max(worst, over);
+      const DVec3 d = e * (1 / l), rb = J.b < 0 ? DVec3{0, 0, 0} : pa - e - B.pos;
+      const auto light = [&](int i, DVec3 r) {
+        if (i < 0 || !bodies[size_t(i)].dynamic || bodies[size_t(i)].sleeping) return 0.0;
+        const Body& o = bodies[size_t(i)];
+        return o.inv_mass + dot(cross(inv_inertia_world(o) * cross(r, d), r), d);
+      };
+      const double w = light(J.a, ra) + light(J.b, rb);
+      if (w < 1e-12) continue;
+      const DVec3 p = d * (-std::min(over, 0.2) / w);
+      push(J.a, ra, p);
+      push(J.b, rb, p * -1);
+    }
+    if (worst < 5e-4) break;
+  }
+  for (size_t i = 0; i < n; ++i)
+    if (shifted[i]) touch(i);
+  static thread_local std::vector<uint8_t> busy;  // 이어진 무리는 모두 멈춘 뒤에 함께 잔다
+  busy.assign(n, 0);
+  for (size_t i = 0; i < n; ++i)
+    if (bodies[i].jointed && bodies[i].dynamic && !bodies[i].off && !bodies[i].sleeping && bodies[i].still < sleep_frames) busy[size_t(island_[i])] = 1;
+  for (size_t i = 0; i < n; ++i) {
+    Body& b = bodies[i];
+    if (!b.jointed || !b.dynamic || b.sleeping || busy[size_t(island_[i])]) continue;
+    b.sleeping = true;
+    b.vel = b.ang = {0, 0, 0};
   }
 }
 

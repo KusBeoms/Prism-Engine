@@ -20,6 +20,8 @@
 #include "prism/city/city_model.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/xform.hpp"
+#include "prism/editor/ragdoll.hpp"
+#include "prism/editor/vehicle.hpp"
 
 namespace prism::editor {
 
@@ -211,6 +213,33 @@ struct Editor::PlayData {
   std::vector<NodeBody> world_nodes;  // world.bodies와 같은 순서 (건물은 id 0)
   bool world_built = false;
   uint64_t world_rev = ~0ull, world_buildings_rev = ~0ull;
+  // 관절 (joint 컴포넌트): 월드를 다시 만들어도 처음 잡은 자리와 스크립트가 바꾼 값을 이어 간다
+  struct Joined {
+    Json comp;
+    NodeId a = 0, b = 0;
+    phys::Joint joint;  // 월드를 다시 만드는 동안만 여기로 옮겨 둔다
+    int index = -1;     // world.joints 안의 자리
+  };
+  std::map<NodeId, Joined> joints;
+  struct Car {
+    Vehicle v;
+    std::vector<xf::Affine> rest;  // 바퀴마다 처음 모습 (몸체 가운데 기준)
+  };
+  std::map<NodeId, Car> cars;  // editor_game_vehicle.cpp
+  // 래그돌 (editor_game_ragdoll.cpp). 멈춘 것도 다시 쓰려고 남긴다
+  struct Doll {
+    Ragdoll rag;
+    NodeId top = 0;         // 이 뼈대를 옮기는 노드 (캐릭터, 없으면 애니메이터)
+    bool active = false;
+    int first = -1;         // world.bodies에서 첫 몸체 (없으면 -1)
+    std::vector<std::pair<NodeId, xf::Trs>> from;  // 애니메이션으로 돌아가는 중: 놓을 때의 모습
+    double start = 0, fade = 0;  // 쓰러지거나 놓은 시각, 스며드는 시간
+  };
+  std::map<NodeId, Doll> dolls;  // 애니메이터 노드 → 래그돌
+  bool limp(NodeId root) const {
+    const auto it = dolls.find(root);
+    return it != dolls.end() && it->second.active;
+  }
   // 접촉 소리 (소리 개편 2단계): 몸체마다 소리 재질·모드·녹음 (world.bodies와 같은 순서, 다시 만들 때 같이)
   struct BodySound {
     acoustics::Acoustic values;
@@ -242,6 +271,7 @@ struct Editor::PlayData {
     DVec3 feet{0, 0, 0}, vel{0, 0, 0}, wish{0, 0, 0};
     double jump = 0;  // 다음 단계에 뛸 빠르기 (0이면 안 뜀)
     bool ground = false;
+    bool limp = false;          // 래그돌이 되어 쉬는 중
     std::optional<double> yaw;  // 에이전트가 보는 쪽 (도)
   };
   std::map<NodeId, Character> characters;

@@ -8,6 +8,8 @@
 #include <span>
 
 #include "editor_impl.hpp"
+#include "prism/editor/joints.hpp"
+#include "prism/editor/schema.hpp"
 #include "prism/editor/colliders.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
@@ -139,7 +141,7 @@ void Editor::play_characters(double dt) {
       continue;
     }
     ++it;
-    if (!pd.off.empty() && effective_flags(*sc, c.id).off) continue;
+    if (c.limp || (!pd.off.empty() && effective_flags(*sc, c.id).off)) continue;
     phys::Body ball;
     ball.layer = uint8_t(std::max(0, layer_index(*sc, sc->get(c.id)->components["collider"].str("layer"))));
     auto own = [&](size_t i) { return pd.body_owner[i] == c.id || !w.meets(ball, w.bodies[i]); };
@@ -586,6 +588,9 @@ struct GameHost {
     if (!n) return 0;
     if (n->off == (on == 0)) return 1;
     Editor::PlayData& pd = data(h);
+    if (!on)
+      for (const auto& [root, d] : pd.dolls)
+        if (d.active && sc(h).is_ancestor(id, root)) ed(h).play_ragdoll_stop(root, 0);
     quiet(h, [&] { sc(h).set_off(id, on == 0); });
     pd.off.insert(id);  // 빼지 않는다: 되풀이해 꺼내고 넣어도 메모리를 잡지 않는다
     if (pd.world_built && !is_off(h, n->parent)) enable_bodies(h, id, on == 0);
@@ -781,7 +786,10 @@ struct GameHost {
     k.gravity = std::clamp(c->gravity, -10.0, 10.0);
     if (fresh) {
       const DVec3 o = node_world(sc(h), id).t;
-      const xf::Box b = node_world_bounds(sc(h), id);
+      xf::Box b;  // 보이는 메시만 (빈 노드의 고르기용 상자는 몸이 아니다)
+      for (NodeId m : sc(h).subtree(id))
+        if (const Node* mn = sc(h).get(m); mn->components["mesh"].is_obj())
+          for (const DVec3& q : node_local_bounds(*mn).corners()) b.add(node_world(sc(h), m).point(q));
       k.origin = b.empty() ? 0 : o.y - b.lo.y;
       k.feet = o - DVec3{0, k.origin, 0};
       pd.world_built = false;  // 이 노드의 몸체를 캐릭터 것으로
@@ -1110,13 +1118,130 @@ struct GameHost {
     return 0;
   }
 
+  // ---- 관절
+  static phys::Joint* joint_at(void* h, uint64_t id) {
+    if (!ed(h).play_sync_world()) return nullptr;
+    Editor::PlayData& pd = data(h);
+    const auto it = pd.joints.find(id);
+    return it == pd.joints.end() || it->second.index < 0 ? nullptr : &pd.world.joints[size_t(it->second.index)];
+  }
+  static int32_t joint_make(void* h, uint64_t id, const char* text, const char** error) {
+    static thread_local std::string why;
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    if (!text) {
+      structural(h);
+      sc(h).set_component(id, "joint", Json());
+      return 1;
+    }
+    const Json comp = Json::parse(text);
+    why = issues_text(check_schema(ed(h).component_types().at("joint").schema, comp));
+    if (error) *error = why.c_str();
+    if (!why.empty()) return 0;
+    structural(h);
+    ed(h).play_flush_nodes();
+    sc(h).set_component(id, "joint", comp);
+    data(h).joints.erase(id);  // 지금 모습에서 새로 잡는다
+    data(h).world_built = false;
+    return joint_at(h, id) != nullptr;
+  }
+  static int32_t joint_set(void* h, uint64_t id, PrismGameJointWhat what, double a, double b) {
+    phys::Joint* j = joint_at(h, id);
+    if (!j || !std::isfinite(a) || !std::isfinite(b)) return 0;
+    const double unit = j->type == phys::JointType::Hinge || j->type == phys::JointType::Ball ? xf::kDeg : 1;
+    phys::World& w = data(h).world;
+    switch (what) {
+      case PRISM_GAME_JOINT_MOTOR: j->motor = a * unit, j->motor_max = std::max(0.0, b); break;
+      case PRISM_GAME_JOINT_LIMIT: j->limited = a <= b, j->lo = a * unit, j->hi = b * unit; break;
+      case PRISM_GAME_JOINT_SPRING:
+        if (j->type == phys::JointType::Spring) j->stiffness = std::max(0.0, a), j->damping = std::max(0.0, b);
+        else j->pose = std::max(0.0, a), j->pose_damping = std::max(0.0, b);
+        break;
+      case PRISM_GAME_JOINT_REST: j->rest = std::max(0.0, a); break;
+      case PRISM_GAME_JOINT_BREAK: j->broken = true; break;
+    }
+    w.wake(size_t(j->a));
+    if (j->b >= 0) w.wake(size_t(j->b));
+    if (what == PRISM_GAME_JOINT_BREAK) w.prepare();
+    return 1;
+  }
+  static int32_t joint_state(void* h, uint64_t id, PrismGameJointState* out) {
+    const phys::Joint* j = joint_at(h, id);
+    if (!j) return 0;
+    const double unit = j->type == phys::JointType::Hinge || j->type == phys::JointType::Ball ? 1 / xf::kDeg : 1;
+    *out = {j->value * unit, j->speed * unit, j->force, j->broken};
+    return 1;
+  }
+
+  // ---- 탈것
+  static Vehicle* car(void* h, uint64_t id) {
+    if (!ed(h).play_sync_world()) return nullptr;
+    const auto it = data(h).cars.find(id);
+    return it == data(h).cars.end() ? nullptr : &it->second.v;
+  }
+  static int32_t vehicle_drive(void* h, uint64_t id, const PrismGameDrive* d) {
+    Vehicle* v = car(h, id);
+    if (!v) return -1;
+    const auto in = [](double x, double lo) { return std::isfinite(x) ? std::clamp(x, lo, 1.0) : 0.0; };
+    v->in_throttle = in(d->throttle, -1), v->in_steer = in(d->steer, -1), v->in_brake = in(d->brake, 0), v->in_hand = in(d->handbrake, 0);
+    return int32_t(v->wheels.size());
+  }
+  static int32_t vehicle_state(void* h, uint64_t id, double* speed, PrismGameWheel* out, uint32_t cap) {
+    const Vehicle* v = car(h, id);
+    if (!v) return -1;
+    *speed = v->speed;
+    for (size_t i = 0; i < v->wheels.size() && i < cap; ++i) {
+      const Wheel& k = v->wheels[i];
+      out[i] = {k.node, k.ground >= 0 ? data(h).world_nodes[size_t(k.ground)].id : 0, k.ground > -2, k.load, k.slip, k.rate / xf::kDeg};
+    }
+    return int32_t(v->wheels.size());
+  }
+
+  // ---- 래그돌
+  static int32_t ragdoll_start(void* h, uint64_t id, const char** error) {
+    static thread_local std::string why;
+    why.clear();
+    const int n = ed(h).play_ragdoll(id, &why);
+    *error = why.c_str();
+    return n;
+  }
+  static Editor::PlayData::Doll* doll(void* h, uint64_t id) {
+    const GameAnim* g = ed(h).play_animator(id);
+    const auto it = g ? data(h).dolls.find(g->root) : data(h).dolls.end();
+    return it == data(h).dolls.end() || !it->second.active ? nullptr : &it->second;
+  }
+  static int32_t ragdoll_stop(void* h, uint64_t id, double fade) {
+    if (!doll(h, id)) return 0;
+    ed(h).play_ragdoll_stop(ed(h).play_animator(id)->root, std::isfinite(fade) ? std::clamp(fade, 0.0, 10.0) : 0);
+    return 1;
+  }
+  static int32_t ragdoll_state(void* h, uint64_t id, PrismGameRagdollState* out, uint64_t* nodes, uint32_t cap) {
+    if (!ed(h).play_sync_world()) return -1;
+    const auto* d = doll(h, id);
+    if (!d || d->first < 0) return -1;
+    double mass = 0;
+    DVec3 pos{0, 0, 0}, vel{0, 0, 0};
+    for (size_t i = 0; i < d->rag.parts.size(); ++i) {
+      const phys::Body& b = data(h).world.bodies[size_t(d->first) + i];
+      pos = pos + b.pos * b.mass;
+      vel = vel + b.vel * b.mass;
+      mass += b.mass;
+      if (i < cap) nodes[i] = d->rag.parts[i].body.id;
+      if (i == 0) out->sleeping = b.sleeping;
+    }
+    put(out->position, pos * (1 / mass));
+    put(out->velocity, vel * (1 / mass));
+    return int32_t(d->rag.parts.size());
+  }
+
   static const PrismGameHostV1* table(Editor* e) {
     static PrismGameHostV1 t;
     t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
          character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
          mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query,
          input_player, input_pads, input_keyboard, input_bind, input_keys, input_last, tagged, tag, enable, save_read, save_write, save_slot, agent, agent_go,
-         agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point};
+         agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state,
+         vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state};
     return &t;
   }
 };
