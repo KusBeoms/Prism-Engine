@@ -174,7 +174,7 @@ void Editor::nav_inputs(const nav::Settings& s, nav::Inputs* out, phys::World* s
     solids->bodies.push_back(std::move(nb.body));
   }
   solids->prepare();
-  in.tops = [solids](double x, double z, std::vector<nav::Inputs::Top>& out) {
+  in.tops = [solids](double x, double z, std::vector<nav::Inputs::Top>& found) {
     static thread_local std::vector<uint32_t> near;
     near.clear();
     solids->tree.query({x, 1e5, z}, {0, -1, 0}, 2e5, near);
@@ -185,7 +185,7 @@ void Editor::nav_inputs(const nav::Settings& s, nav::Inputs* out, phys::World* s
       for (int k = 0; k < 16; ++k) {  // 메시 하나에 여러 층이 있을 수 있다
         phys::RayHit hit;
         if (!phys::raycast(solids->bodies[i], {x, y, z}, {0, -1, 0}, y - b.lo.y + 0.1, &hit)) break;
-        out.push_back({hit.point.y, hit.normal.y});
+        found.push_back({hit.point.y, hit.normal.y});
         if (solids->bodies[i].col.shape != phys::Shape::Mesh) break;
         y = hit.point.y - 0.02;
       }
