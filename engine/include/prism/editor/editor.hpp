@@ -159,7 +159,10 @@ public:
   const std::string& active_scene() const { return active_; }
 
   const std::vector<NodeId>& selection() const { return selection_; }
-  void set_selection(std::vector<NodeId> ids);
+  void set_selection(std::vector<NodeId> ids);  // 도시 고르기도 푼다
+  // 도시를 통째로 골랐는가 (city.select). 노드와 같이 고르지 않는다
+  bool city_selected();
+  void select_city(bool on);
 
   // --- 기록 ---
   const std::vector<HistoryEntry>& history() const { return history_; }
@@ -407,10 +410,12 @@ public:
   double environment_transition_seconds = 0;
 
   // --- 도시 (editor_city_commands.cpp) ---
-  // 씬의 도시 원본에서 만든 모델. 씬에 도시가 없으면 예시 도시로 만든다 (보이는 것을 고친다).
+  // 씬의 도시 원본에서 만든 모델. 씬에 도시가 없으면 빈 모델 (model.empty()).
   // 원본이 바뀌었을 때만 다시 만든다. scene이 비면 지금 씬.
   city::CityModel& city_model(std::string_view scene = {});
   static const Json& city_sample();
+  // 평평한 빈 땅 (한 변 size m). 도시 없는 씬에 도로·지형을 처음 만들 때 여기서 시작한다
+  static Json city_blank(double size = 400);
 
   // --- 월드 셀 (world.hpp): 셀마다 올라와 있는지·LOD·통계, 원점. 앱이 매 프레임 world().update를 부른다 ---
   World& world() { return world_; }
@@ -533,6 +538,7 @@ private:
   std::vector<std::string> scene_order_;
   std::string active_;
   std::vector<NodeId> selection_;
+  bool city_selected_ = false;
 
   std::vector<HistoryEntry> history_;
   size_t pos_ = 0;

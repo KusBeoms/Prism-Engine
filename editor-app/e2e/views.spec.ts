@@ -4,6 +4,7 @@ import {call, launch, newUserData, shot} from './helpers.js';
 
 test('타임라인·셀 지도·성능 그래프', async () => {
   const {app, page} = await launch(newUserData());
+  await call(page, 'city.new', {from: 'sample'});  // 셀 지도에 보일 것
   // 성능 그래프: 숫자 판 다섯 개와 프레임 막대
   await page.locator('.pr-workspaces button', {hasText: '성능'}).click();
   await expect(page.locator('.dv-tab', {hasText: '성능 그래프'}).first()).toBeVisible();

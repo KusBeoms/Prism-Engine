@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 342개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 344개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (28) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -957,6 +957,14 @@ MCP 도구 `city_put` · 기록 안 남김
 | `city` | any | 예 |  |
 | `scene` | string | 예 |  |
 
+### `city.remove` — 도시 지우기
+
+MCP 도구 `city_remove`
+
+씬의 도시를 통째로 지운다: 땅·도로·구역·건물·소품 모두 (되돌리기 가능). 노드는 그대로 남는다
+
+인자 없음.
+
 ### `city.road.add` — 도로 그리기
 
 MCP 도구 `city_road_add`
@@ -1048,6 +1056,16 @@ MCP 도구 `city_road_set`
 | `road` | string | 예 | 도로 |
 | `shoulder` | number |  | 갓길 폭(m), 0~6 |
 | `sidewalk` | number |  | 보도 폭(m), 0~15 |
+
+### `city.select` — 도시 고르기
+
+MCP 도구 `city_select` · 기록 안 남김
+
+도시를 통째로 고르거나(on이 참) 푼다. 고르면 노드 고르기는 풀리고, 인자 없는 scene.delete(Delete 키)가 도시를 지운다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `on` | boolean |  | 고르기, 기본 true |
 
 ### `city.snap` — 도로에 붙이기
 
@@ -3219,7 +3237,7 @@ MCP 도구 `scene_create`
 
 MCP 도구 `scene_delete`
 
-노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것
+노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것 (도시를 골랐으면 도시를 통째로)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -3376,7 +3394,7 @@ MCP 도구 `scene_set`
 
 MCP 도구 `scene_tree` · 읽기만
 
-씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식
+씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식. city는 씬에 도시가 있는지
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -3386,6 +3404,7 @@ MCP 도구 `scene_tree` · 읽기만
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
+| `city` | boolean | 도시가 있음 |
 | `nodes` | object[] | 노드 |
 | `scene` | string | 씬 |
 
@@ -3644,12 +3663,13 @@ MCP 도구 `selection_clear` · 기록 안 남김
 
 MCP 도구 `selection_get` · 읽기만
 
-고른 노드 id와 이름
+고른 노드 id와 이름. city가 참이면 도시를 통째로 골랐다
 
 인자 없음.
 
 | 결과 | 형식 | 설명 |
 |---|---|---|
+| `city` | boolean | 도시를 고름 |
 | `ids` | number[] | 고른 번호 |
 | `nodes` | object[] | 고른 노드 |
 
@@ -4283,7 +4303,7 @@ MCP 도구 `transform_set`
 
 MCP 도구 `context_commands` · 읽기만
 
-오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다
+오른쪽 클릭 메뉴: 그 자리(고른 노드, 고른 도시 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|

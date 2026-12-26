@@ -192,7 +192,7 @@ void EditorView::sync_city() {
   city_model_ = &m;
   city_rev_ = m.revision() + m.live_revision();
   world_rev_ = world.revision();
-  if (!m.ok()) return;  // 원본이 틀렸으면 앞의 그림을 둔다 (도시 패널이 오류를 보여 준다)
+  if (!m.ok() && !m.empty()) return;  // 원본이 틀렸으면 앞의 그림을 둔다 (도시 패널이 오류를 보여 준다)
   const double cs = m.cell_size();
   const auto t0 = std::chrono::steady_clock::now();
   const size_t n = city_->sync(*device_, m.cells(), [&](const city::CellKey& k) { return world.city_cell_loaded(k.first, k.second, cs); });

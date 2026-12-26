@@ -148,13 +148,14 @@ void Viewport::register_commands() {
   add("view.frame", "고른 것(없으면 씬 전체)이 화면에 꽉 차게 카메라를 옮긴다",
       R"J({"type":"object","title":"고른 것 보기","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
       [this](const Json&, std::string*) {
-        xf::Box box = selection_bounds();
+        xf::Box box = ed_.city_selected() ? city_bounds() : selection_bounds();
         if (box.empty())
           for (auto& [id, n] : ed_.scene().nodes())
             if (auto b = node_world_bounds(ed_.scene(), id); !b.empty()) {
               box.add(b.lo);
               box.add(b.hi);
             }
+        if (box.empty()) box = city_bounds();  // 노드가 없으면 도시
         if (box.empty()) return Json(nullptr);
         camera_.frame(box, view_);
         Json r = Json::object();
@@ -1553,7 +1554,9 @@ void Viewport::handle_mouse(bool hovered) {
         }
       }
       if (!press_node_ && !press_shift_ && !press_ctrl_) entered_ = 0;  // 빈 곳을 누르면 그룹 밖으로
-      click_select(press_node_, press_shift_, press_ctrl_);
+      // 노드가 없는 자리에서 도시를 누르면 도시를 통째로 고른다
+      if (!press_node_ && !press_shift_ && !press_ctrl_ && city_hit(press_)) ed_.run("city.select", Json::object());
+      else click_select(press_node_, press_shift_, press_ctrl_);
       drag_ = Drag::None;
     } else if (dist2(m, press_) > kDragPx * kDragPx) {
       if (press_node_) {
@@ -1880,6 +1883,14 @@ void Viewport::draw_overlays() {
     for (NodeId x : sc.subtree(hovered_)) outline(x, kHover, 1.5f);
   for (NodeId id : sel)
     for (NodeId x : sc.subtree(id)) outline(x, id == sel.back() ? kActive : kSelected, id == sel.back() ? 2.5f : 2.0f);
+
+  if (ed_.city_selected() && city_visible()) {
+    if (const xf::Box b = city_bounds(); !b.empty()) {
+      const auto c = b.corners();
+      static const int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+      for (auto& e : kEdges) draw_line(dl, c[size_t(e[0])], c[size_t(e[1])], kActive, 2.5f);
+    }
+  }
 
   // 치수: 고른 것 전체의 가로(x)·깊이(z)·높이(y)
   if (st.flag("show_dimensions", true) && !sel.empty()) {

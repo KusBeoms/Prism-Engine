@@ -204,7 +204,7 @@ void Editor::Impl::register_terrain_commands() {
 
   auto current = [&E]() -> Json {
     const Json& c = E.scene().city();
-    return c.is_obj() ? c : Editor::city_sample();
+    return c.is_obj() ? c : Editor::city_blank();
   };
   auto commit = [&E, current](Json next, const std::string& label, Json result = Json::object()) -> Out {
     if (E.previewing()) {  // 끄는 동안: 씬과 기록은 그대로, 화면만
@@ -498,6 +498,11 @@ void Editor::Impl::register_terrain_commands() {
       [&E](const Json& a) {
         const auto& m = E.city_model();
         const auto* res = m.result();
+        if (!res && m.empty()) {  // 도시(땅)가 없는 씬
+          Json r = Json::object();
+          r.set("inside", false);
+          return ok(std::move(r));
+        }
         if (!res) return err(m.ok() ? "지형이 없다" : m.error());
         const auto& t = res->base.debug.terrainFinal;
         const double x = a.num("x", 0), z = a.num("z", 0);

@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 342개.
+// 엔진 API 3, 명령 344개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -1725,6 +1725,19 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 도시 지우기
+   *
+   * 씬의 도시를 통째로 지운다: 땅·도로·구역·건물·소품 모두 (되돌리기 가능). 노드는 그대로 남는다
+   *
+   * MCP 도구 `city_remove` · 묶음 city
+   */
+  "city.remove": {
+    args: Record<string, never>;
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
    * 도로 그리기
    *
    * 점을 찍어 도로를 그린다. 단면(2차선·4차선·일방통행·골목 등)에 따라 차선과 인도가 저절로 생기고, 다른 도로와 만나면 교차로가 저절로 생긴다
@@ -1878,6 +1891,22 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 도시 고르기
+   *
+   * 도시를 통째로 고르거나(on이 참) 푼다. 고르면 노드 고르기는 풀리고, 인자 없는 scene.delete(Delete 키)가 도시를 지운다
+   *
+   * MCP 도구 `city_select` · 묶음 city
+   */
+  "city.select": {
+    args: {
+      /** 고르기 — 기본 true */
+      on?: boolean;
+    };
+    result: unknown;
+    argsRequired: false;
     readonly: false;
   };
   /**
@@ -2106,7 +2135,7 @@ export interface PrismCommands {
   /**
    * 오른쪽 클릭 메뉴
    *
-   * 오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다
+   * 오른쪽 클릭 메뉴: 그 자리(고른 노드, 고른 도시 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다
    *
    * MCP 도구 `context_commands` · 묶음 ui · 읽기만
    */
@@ -7291,7 +7320,7 @@ export interface PrismCommands {
   /**
    * 지우기
    *
-   * 노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것
+   * 노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것 (도시를 골랐으면 도시를 통째로)
    *
    * MCP 도구 `scene_delete` · 묶음 scene
    */
@@ -7565,7 +7594,7 @@ export interface PrismCommands {
   /**
    * 노드 나무
    *
-   * 씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식
+   * 씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식. city는 씬에 도시가 있는지
    *
    * MCP 도구 `scene_tree` · 묶음 scene · 읽기만
    */
@@ -7579,6 +7608,8 @@ export interface PrismCommands {
       scene?: string;
     };
     result: {
+      /** 도시가 있음 */
+      city?: boolean;
       /** 노드 */
       nodes?: {
         /** 자식 */
@@ -7974,13 +8005,15 @@ export interface PrismCommands {
   /**
    * 선택 보기
    *
-   * 고른 노드 id와 이름
+   * 고른 노드 id와 이름. city가 참이면 도시를 통째로 골랐다
    *
    * MCP 도구 `selection_get` · 묶음 selection · 읽기만
    */
   "selection.get": {
     args: Record<string, never>;
     result: {
+      /** 도시를 고름 */
+      city?: boolean;
       /** 고른 번호 */
       ids?: number[];
       /** 고른 노드 */

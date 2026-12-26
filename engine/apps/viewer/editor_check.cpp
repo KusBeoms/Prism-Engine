@@ -64,6 +64,37 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
+    // 도시 없는 빈 씬: 땅도 건물도 없이 하늘만. 래스터와 레이트레이싱 모두 검증 오류 없이 돌아야 한다
+    {
+      scene::RenderTargets empty;
+      if (!empty.ensure(*device, kW, kH)) return 1;
+      auto frames = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+          view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
+          view.draw_scene(empty);
+        }
+        return ed.view().extra_triangles;
+      };
+      auto tris = [&](const char* mode) {
+        ed.run("render.mode", editor::Json::parse(std::string("{\"mode\":\"") + mode + "\"}"));
+        return frames(3);
+      };
+      uint64_t left = 0;
+      for (const char* mode : {"raytracing", "path_tracing", "raster"}) left += tris(mode);
+      ed.run("city.new", editor::Json::parse(R"({"from":"sample"})"));
+      const uint64_t city_tris = frames(3);
+      ed.run("scene.delete", editor::Json::object());  // 고른 것이 없으면 그대로
+      ed.run("city.select", editor::Json::object());
+      ed.run("scene.delete", editor::Json::object());
+      const uint64_t after = frames(3);
+      std::printf("도시 삼각형: 빈 씬 %llu, 예시 도시 %llu, 지운 뒤 %llu\n", static_cast<unsigned long long>(left),
+                  static_cast<unsigned long long>(city_tris), static_cast<unsigned long long>(after));
+      if (left != 0 || city_tris == 0 || after != 0) {
+        std::fprintf(stderr, "빈 씬에 도시가 보이거나, 지운 도시가 남음\n");
+        return 1;
+      }
+    }
+    ed.run("city.new", editor::Json::parse(R"({"from":"sample"})"));
     // 노드 몇 개, 경고 하나, 확인을 기다리는 AI 요청 하나
     ed.run("scene.create", editor::Json::parse(R"({"name":"상자","shape":"box"})"));
     ed.run("scene.create", editor::Json::parse(R"({"name":"광원","shape":"light"})"));

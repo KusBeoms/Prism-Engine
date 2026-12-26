@@ -1590,3 +1590,33 @@ TEST_CASE("3D 뷰 오른쪽 끌기: 마우스를 잡아 두고 움직인 양만 
   CHECK(near(f.camera.yaw, c1.yaw));
   CHECK(f.run("view.state").num("menu", -1) == 0);  // 끌었으면 메뉴가 뜨지 않는다
 }
+
+TEST_CASE("도시: 3D 뷰에서 도시를 눌러 통째로 고르고 Delete로 지운다") {
+  Fixture f;
+  f.run("city.new", R"({"from":"empty","size":200})");
+  const NodeId box = NodeId(f.run("scene.create", R"({"name":"상자","shape":"box","position":[0,0.5,0]})")["id"].as_num());
+  f.run("selection.clear");
+  f.camera.pitch = 60;
+  f.frame();
+  const ImVec2 ground = f.screen({4, 0, 0}), on_box = f.screen({0, 0.5, 0});
+  f.click(on_box.x, on_box.y);  // 노드가 먼저다
+  f.idle();
+  CHECK(f.ed.selection() == std::vector<NodeId>{box});
+  CHECK(!f.ed.city_selected());
+  f.click(ground.x, ground.y);
+  f.idle();
+  CHECK(f.ed.selection().empty());
+  CHECK(f.ed.city_selected());
+  f.key(ImGuiKey_Delete);
+  CHECK(f.ed.scene().city().is_null());
+  CHECK(f.ed.scene().get(box) != nullptr);
+  f.key(ImGuiKey_Delete);  // 더 지울 것이 없다
+  CHECK(f.ed.scene().get(box) != nullptr);
+  f.run("edit.undo");
+  CHECK(f.ed.scene().city().is_obj());
+  // 도시 밖 하늘·바닥을 누르면 고르기가 풀린다
+  f.run("city.select");
+  f.run("city.remove");
+  f.click(ground.x, ground.y);
+  CHECK(!f.ed.city_selected());
+}

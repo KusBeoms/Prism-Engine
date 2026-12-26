@@ -89,7 +89,7 @@ void EditorUi::draw_city() {
 
   // ---- 요약
   if (!info.flag("own", false))
-    ImGui::TextColored(kDim, "%s", tr("예시 도시를 보여 주는 중 (고치면 이 씬의 도시가 된다)"));
+    ImGui::TextColored(kDim, "%s", tr("이 씬에는 도시가 없음 (도로나 지형을 그으면 빈 땅에서 시작)"));
   if (!info.flag("ok", true)) ImGui::TextColored(kRed, "%s", info.str("error").c_str());
   ImGui::Text("도로 %d · 구역 %d · 필지 %d · 건물 %d · 소품 %d · 교차로 %d", int(info.num("roads", 0)), int(info.num("zones", 0)),
               int(info.num("parcels", 0)), int(info.num("buildings", 0)), int(info.num("props", 0)),
@@ -106,6 +106,10 @@ void EditorUi::draw_city() {
     Json a = Json::object();
     a.set("from", "sample");
     invoke("city.new", a);
+  }
+  if (info.flag("own", false)) {
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("도시 지우기"))) invoke("city.remove", Json::object());
   }
 
   // ---- 도구

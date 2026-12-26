@@ -164,7 +164,7 @@ void Editor::Impl::replace_scene(const std::string& name, const Json& j) {
         scenes.emplace(s->name(), std::move(s));
       }
       ed.active_ = order.front();
-      ed.selection_.clear();
+      ed.set_selection({});
     }
     return;
   }
@@ -450,7 +450,7 @@ void Editor::Impl::register_commands() {
         const std::string name = a.str("name");
         if (!create_scene(name)) return err("이미 있는 씬: " + name);
         E.active_ = name;
-        E.selection_.clear();
+        E.set_selection({});
         E.set_label("새 씬: " + name);
         Json r = Json::object();
         r.set("name", name);
@@ -477,14 +477,14 @@ void Editor::Impl::register_commands() {
         if (!E.scene(name)) return err("없는 씬: " + name);
         if (E.active_ != name) {
           E.active_ = name;
-          E.selection_.clear();
+          E.set_selection({});
         }
         Json r = Json::object();
         r.set("active", name);
         return ok(std::move(r));
       });
 
-  def("scene.tree", "씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식",
+  def("scene.tree", "씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식. city는 씬에 도시가 있는지",
       R"J({"type":"object","title":"노드 나무","x-readonly":true,"additionalProperties":false,
           "properties":{"scene":{"type":"string","title":"씬 이름(없으면 지금 씬)"},
                         "depth":{"type":"integer","minimum":1,"maximum":64,"default":64,"title":"깊이"},
@@ -521,6 +521,7 @@ void Editor::Impl::register_commands() {
         Json r = Json::object();
         r.set("scene", sc->name());
         r.set("nodes", std::move(roots));
+        r.set("city", sc->city().is_obj());
         return ok(std::move(r));
       });
 
@@ -620,11 +621,21 @@ void Editor::Impl::register_commands() {
         return ok(std::move(r));
       });
 
-  def("scene.delete", "노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것",
+  def("scene.delete", "노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것 (도시를 골랐으면 도시를 통째로)",
       R"J({"type":"object","title":"지우기","x-context":["node"],"additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1},"title":"노드 id"}}})J",
       [this, &E](const Json& a) {
         auto ids = E.scene().top_level(ids_or_selection(a));
+        if (ids.empty() && !a.has("ids") && E.city_selected()) {
+          std::string error;
+          E.run("city.remove", Json::object(), "editor", &error);  // 같은 되돌리기 칸에 들어간다
+          if (!error.empty()) return err(error);
+          E.set_label("도시 지우기");
+          Json r = Json::object();
+          r.set("removed", 0.0);
+          r.set("city", true);
+          return ok(std::move(r));
+        }
         if (ids.empty()) return err("지울 노드가 없음 (고른 것도 없음)");
         for (NodeId id : ids)
           if (auto name = first_locked(E.scene(), E.scene().subtree(id)); !name.empty())
@@ -1007,7 +1018,7 @@ void Editor::Impl::register_commands() {
       });
 
   // ---------------- 선택 ----------------
-  def("selection.get", "고른 노드 id와 이름",
+  def("selection.get", "고른 노드 id와 이름. city가 참이면 도시를 통째로 골랐다",
       R"J({"type":"object","title":"선택 보기","x-readonly":true,"additionalProperties":false,"properties":{}})J",
       [&E](const Json&) {
         Json list = Json::array();
@@ -1020,6 +1031,7 @@ void Editor::Impl::register_commands() {
         Json r = Json::object();
         r.set("ids", ids_json(E.selection_));
         r.set("nodes", std::move(list));
+        r.set("city", E.city_selected());
         return ok(std::move(r));
       });
 
@@ -1050,7 +1062,7 @@ void Editor::Impl::register_commands() {
   def("selection.clear", "선택을 비운다",
       R"J({"type":"object","title":"선택 비우기","x-history":false,"additionalProperties":false,"properties":{}})J",
       [&E](const Json&) {
-        E.selection_.clear();
+        E.set_selection({});
         return ok();
       });
 
@@ -1263,16 +1275,19 @@ void Editor::Impl::register_commands() {
         return ok();
       });
 
-  def("context.commands", "오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다",
+  def("context.commands", "오른쪽 클릭 메뉴: 그 자리(고른 노드, 고른 도시 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다",
       R"J({"type":"object","title":"오른쪽 클릭 메뉴","x-readonly":true,"x-group":"ui","additionalProperties":false,
           "properties":{"ids":{"type":"array","items":{"type":"integer","minimum":1}}}})J",
       [this, &E](const Json& a) {
         const std::vector<NodeId> ids = ids_or_selection(a);
         const bool on_node = !ids.empty();
+        const char* where = on_node ? "node" : !a.has("ids") && E.city_selected() ? "city" : "scene";
         ContextNodes nodes(E.scene(), ids);
         Json list = Json::array();
         for (auto& m : E.commands()) {
-          const bool want = std::find(m.context.begin(), m.context.end(), on_node ? "node" : "scene") != m.context.end();
+          const auto in = [&m](std::string_view c) { return std::find(m.context.begin(), m.context.end(), c) != m.context.end(); };
+          // 도시를 골랐으면 도시 명령에 빈 곳 명령(붙여넣기 등)도 같이
+          const bool want = in(where) || (std::string_view(where) == "city" && in("scene"));
           if (!want || (on_node && !nodes.fits(m.schema["x-when"]))) continue;
           Json j = Json::object();
           j.set("name", m.name);
@@ -1284,7 +1299,7 @@ void Editor::Impl::register_commands() {
           list.push(std::move(j));
         }
         Json r = Json::object();
-        r.set("on", on_node ? "node" : "scene");
+        r.set("on", where);
         r.set("commands", std::move(list));
         return ok(std::move(r));
       });
