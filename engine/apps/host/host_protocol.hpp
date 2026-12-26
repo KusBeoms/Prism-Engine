@@ -15,7 +15,8 @@
 // 맥·리눅스 에디터는 파일 대신 소켓(--frames fd:N)으로 받는다: 답 한 줄(그림답 관) 뒤에 같은 머리와 픽셀이 소켓으로 온다.
 // 파일은 프레임마다 덮어쓰는 것도 디스크로 나가, 밀리면 쓰기가 100 ms 넘게 막힌다.
 //
-// 입력 사건(3D 뷰 캔버스에서 받은 것): {"t":"move","x","y"}, {"t":"button","b":0|1|2,"down"}, {"t":"wheel","dx","dy"},
+// 입력 사건(3D 뷰 캔버스에서 받은 것): {"t":"move","x","y"}, {"t":"look","dx","dy"} (둘러보며 마우스를 잡아 둔 동안), {"t":"button","b":0|1|2,"down"},
+//   {"t":"wheel","dx","dy","wx","wy","lines","ctrl","shift","meta","time"} (픽셀, wx·wy는 DOM wheelDelta: 장치를 가릴 때 쓴다),
 //   {"t":"key","code":"KeyW","down","ctrl","shift","alt","meta"}, {"t":"text","s":"가"}, {"t":"focus","on"}
 #pragma once
 

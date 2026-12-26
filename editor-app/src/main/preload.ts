@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('prismHost', {
   setNativeMenu: (menus: unknown) => ipcRenderer.send('menu:set', menus),
   onNativeMenu: (fn: (id: string, byKey: boolean) => void) => ipcRenderer.on('menu:pick', (_e, id: string, byKey: boolean) => fn(id, byKey)),
   setTitle: (title: string) => ipcRenderer.send('window:title', title),
+  quit: () => ipcRenderer.send('app:quit'),
+  toggleDevTools: () => ipcRenderer.send('window:devtools'),
   mcp: {port: Number(mcpPort) || 7357, token: mcpToken.join(':')},
   mcpReachable: () => ipcRenderer.invoke('mcp:reachable'),
   // 멈춤 기록: 엔진 명령의 시작(ms < 0)과 끝. 이름만 넘긴다

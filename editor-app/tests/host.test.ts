@@ -190,7 +190,9 @@ describe('캔버스 입력 → 호스트 입력 사건', () => {
     expect(inputOf({type: 'pointermove', clientX: 15, clientY: 25} as unknown as Event, canvas)).toEqual({t: 'move', x: 5, y: 5});
     expect(inputOf({type: 'pointerdown', button: 2, clientX: 10, clientY: 20} as unknown as Event, canvas))
       .toEqual({t: 'button', b: 2, down: true, x: 0, y: 0});
-    expect(inputOf({type: 'wheel', deltaMode: 1, deltaX: 0, deltaY: 3} as unknown as Event, canvas)).toEqual({t: 'wheel', dx: 0, dy: 99});
+    expect(inputOf({type: 'wheel', deltaMode: 1, deltaX: 0, deltaY: 3} as unknown as Event, canvas)).toMatchObject({t: 'wheel', dx: 0, dy: 99, lines: true});
+    expect(inputOf({type: 'wheel', deltaMode: 0, deltaX: 0, deltaY: -3, wheelDeltaX: 0, wheelDeltaY: 120, ctrlKey: true, shiftKey: false, metaKey: false, timeStamp: 5} as unknown as Event, canvas))
+      .toEqual({t: 'wheel', dx: 0, dy: -3, wx: 0, wy: 120, lines: false, ctrl: true, shift: false, meta: false, time: 5});
     expect(inputOf({type: 'keydown', code: 'KeyW', ctrlKey: false, shiftKey: true, altKey: false, metaKey: false} as unknown as Event, canvas))
       .toEqual({t: 'key', code: 'KeyW', down: true, ctrl: false, shift: true, alt: false, meta: false});
     // 글자 키는 글자도 같이 보낸다 (Ctrl·Cmd와 함께면 단축키라 뺀다)

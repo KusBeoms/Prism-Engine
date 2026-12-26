@@ -30,6 +30,9 @@ export class GamePlay {
   constructor(private engine: Engine, private canvas: HTMLCanvasElement, private overlay: HTMLElement, private showView: () => void,
     private onError: (e: GameError) => void) {}
 
+  /** 게임이 도는가 (마우스와 키는 게임 것이다) */
+  get running(): boolean {return !!this.handle;}
+
   /** 플레이 단추. mode auto는 스크립트가 붙은 노드가 있으면 게임, 없으면 걷기 */
   async start(mode: string): Promise<void> {
     const r = mode === 'game' ? this.engine.tryCall('script.list') : null;

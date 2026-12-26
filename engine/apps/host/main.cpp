@@ -117,11 +117,23 @@ struct ViewRenderer final : prism::host::Renderer {
     for (const Json& e : pending) {
       const std::string t = e.str("t");
       if (t == "move") io.AddMousePosEvent(float(e.num("x", 0)), float(e.num("y", 0)));
+      else if (t == "look") view.viewport().look_motion(e.num("dx", 0), e.num("dy", 0));
       else if (t == "button") {
         const int b = int(e.num("b", 0));
         const int ib = b == 0 ? 0 : b == 2 ? 1 : b == 1 ? 2 : -1;  // 브라우저 0 왼 1 가운데 2 오른 → ImGui 0 왼 1 오른 2 가운데
         if (ib >= 0) io.AddMouseButtonEvent(ib, e.flag("down", false));
-      } else if (t == "wheel") io.AddMouseWheelEvent(float(-e.num("dx", 0) / 100.0), float(-e.num("dy", 0) / 100.0));
+      } else if (t == "wheel") {
+        prism::ui::ScrollEvent s;
+        s.dx = e.num("dx", 0);
+        s.dy = e.num("dy", 0);
+        s.tick_x = e.num("wx", 0);
+        s.tick_y = e.num("wy", 0);
+        s.lines = e.flag("lines", false);
+        s.ctrl = e.flag("ctrl", false) || e.flag("meta", false);
+        s.shift = e.flag("shift", false);
+        s.time_ms = e.num("time", 0);
+        view.viewport().scroll(s);
+      }
       else if (t == "key") {
         io.AddKeyEvent(ImGuiMod_Ctrl, e.flag("ctrl", false) || e.flag("meta", false));
         io.AddKeyEvent(ImGuiMod_Shift, e.flag("shift", false));

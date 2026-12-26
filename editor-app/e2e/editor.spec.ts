@@ -25,7 +25,11 @@ test('창 틀, 엔진 캔버스, 열기·저장·되돌리기, 배치 남기기'
     await call(page, 'scene.create', {name: '메뉴 상자', shape: 'box'});
     await expect.poll(dup).toBe(true);
     await call(page, 'edit.undo');
-  } else await expect(page.locator('.pr-menubar')).toContainText('파일');
+  } else {
+    await expect(page.locator('.pr-menubar')).toContainText('파일');
+    // 윈도·리눅스: 창 기본 메뉴 줄은 없다 (메뉴가 두 줄로 겹치지 않게)
+    if (app.electron) expect(await app.electron.evaluate(({Menu}) => Menu.getApplicationMenu())).toBeNull();
+  }
   const box = await page.locator('#canvas').boundingBox();
   expect(box && box.width > 300 && box.height > 200).toBeTruthy();
   // 기본 배치 비율(왼쪽 23%, 오른쪽 28%, 아래 26%)에 가까운가

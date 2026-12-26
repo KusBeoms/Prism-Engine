@@ -55,4 +55,10 @@ describe('macOS 시스템 메뉴바', () => {
     expect(electronPlatform(host('linux')).nativeMenu).toBeUndefined();
     expect(electronPlatform(host('win32')).nativeMenu).toBeUndefined();
   });
+  it('끝내기·개발자 도구는 macOS가 아닐 때만 창 위 띠의 메뉴에 둔다', () => {
+    const host = (platform: string) => ({platform, quit() {}, toggleDevTools() {}}) as unknown as PrismHost;
+    expect(electronPlatform(host('win32')).appMenu).toBeDefined();
+    expect(electronPlatform(host('linux')).appMenu).toBeDefined();
+    expect(electronPlatform(host('darwin')).appMenu).toBeUndefined();
+  });
 });

@@ -104,6 +104,9 @@ export interface PrismHost {
   /** macOS 시스템 메뉴바를 이 메뉴로 바꾼다. 고르면 onNativeMenu로 "메뉴.항목" 번호가 온다 (다른 운영체제는 아무 일도 안 함) */
   setNativeMenu?(menus: MenuSpec[]): void;
   onNativeMenu?(fn: (id: string, byKey: boolean) => void): void;
+  /** 앱 끝내기와 개발자 도구: 창 위 띠의 메뉴가 부른다 (macOS는 시스템 메뉴바에 있다) */
+  quit?(): void;
+  toggleDevTools?(): void;
   /** MCP 서버(mcp/server.mjs)에 붙을 포트와 토큰. 토큰 파일은 main이 읽는다 */
   mcp: {port: number; token: string};
   /** 그 포트에 서버가 떠 있는가(없을 때 웹소켓 연결 실패가 콘솔을 채우지 않게 main이 먼저 본다) */
@@ -153,6 +156,8 @@ export interface Platform {
   setTitle(title: string): void;
   /** 메뉴를 시스템 메뉴바에 두는 판(macOS Electron)에만 있다. 없으면 창 위 띠에 HTML 메뉴를 그린다 */
   nativeMenu?: {set(menus: MenuSpec[]): void; onPick(fn: (id: string, byKey: boolean) => void): void};
+  /** 창 위 띠의 메뉴에 둘 앱 일 (윈도·리눅스 Electron만) */
+  appMenu?: {quit(): void; toggleDevTools(): void};
   /** MCP 서버에 붙을 곳. 없으면 연결하지 않는다 */
   mcp: {port: number; token: string} | null;
   /** 서버가 떠 있는지 미리 볼 수 있으면 본다(Electron). 브라우저 판은 늘 true */
@@ -199,6 +204,8 @@ export function electronPlatform(host: PrismHost): Platform {
     setTitle: (t) => host.setTitle(t),
     nativeMenu: host.platform === 'darwin' && host.setNativeMenu && host.onNativeMenu
       ? {set: (m) => host.setNativeMenu!(m), onPick: (fn) => host.onNativeMenu!(fn)} : undefined,
+    appMenu: host.platform !== 'darwin' && host.quit && host.toggleDevTools
+      ? {quit: () => host.quit!(), toggleDevTools: () => host.toggleDevTools!()} : undefined,
     mcp: host.mcp,
     mcpReachable: () => host.mcpReachable(),
     async startEngine() {

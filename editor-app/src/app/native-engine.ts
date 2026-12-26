@@ -16,6 +16,8 @@ export function inputOf(e: Event, canvas: {getBoundingClientRect(): {left: numbe
   const r = canvas.getBoundingClientRect();
   if (e.type === 'pointermove') {
     const p = e as PointerEvent;
+    // 둘러보는 동안 잡아 둔 마우스(view-pointer.ts): 자리는 그대로이고 움직인 양만 온다
+    if (globalThis.document?.pointerLockElement === canvas) return {t: 'look', dx: p.movementX, dy: p.movementY};
     return {t: 'move', x: p.clientX - r.left, y: p.clientY - r.top};
   }
   if (e.type === 'pointerdown' || e.type === 'pointerup') {
@@ -25,7 +27,10 @@ export function inputOf(e: Event, canvas: {getBoundingClientRect(): {left: numbe
   if (e.type === 'wheel') {
     const w = e as WheelEvent;
     const k = w.deltaMode === 1 ? 33 : w.deltaMode === 2 ? 400 : 1;  // 줄·쪽 단위를 픽셀로
-    return {t: 'wheel', dx: w.deltaX * k, dy: w.deltaY * k};
+    // wheelDelta는 표준 형에 없지만 Chromium이 준다. 마우스 휠인지 트랙패드인지는 엔진(scroll_input.hpp)이 가린다
+    const ticks = w as WheelEvent & {wheelDeltaX?: number; wheelDeltaY?: number};
+    return {t: 'wheel', dx: w.deltaX * k, dy: w.deltaY * k, wx: ticks.wheelDeltaX ?? 0, wy: ticks.wheelDeltaY ?? 0,
+      lines: w.deltaMode !== 0, ctrl: w.ctrlKey, shift: w.shiftKey, meta: w.metaKey, time: w.timeStamp};
   }
   if (e.type === 'keydown' || e.type === 'keyup') {
     const k = e as KeyboardEvent;

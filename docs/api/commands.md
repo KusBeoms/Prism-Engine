@@ -3762,10 +3762,12 @@ MCP 도구 `settings_set` · 기록 안 남김
 | `terrain_strength` | number |  | 지형 붓 세기 (올리기·내리기는 누르고 있는 1초에 m), 0~50 |
 | `terrain_width` | number |  | 지형 길 폭(m), 0.5~200 |
 | `theme` | `"dark"` \\| `"light"` \\| `"classic"` |  | 화면 밝기 테마 (어둡게, 밝게, 고전) |
+| `trackpad_speed` | number |  | 3D 뷰 트랙패드 빠르기, 0.1~5 |
 | `ui_scale` | number |  | 화면 크기 배율, 0.5~3 |
 | `units` | `"m"` \\| `"cm"` \\| `"ft"` |  | 길이 단위 |
 | `view_bookmarks` | object |  | 카메라 책갈피 (1~9, Ctrl+숫자로 남김) |
 | `view_mode` | `"lit"` \\| `"unlit"` \\| `"wireframe"` \\| `"normals"` \\| `"lod"` |  | 보기 방식 |
+| `view_pointer` | `"auto"` \\| `"trackpad"` \\| `"mouse"` |  | 3D 뷰 스크롤 장치 (자동으로 가리기, 트랙패드, 마우스 휠) |
 | `world_budget_mb` | number |  | 셀 하나의 메모리 예산(MB), 1~100000 |
 | `world_budget_triangles` | number |  | 셀 하나의 폴리곤 예산, 1000~100000000 |
 | `world_hlod` | boolean |  | 멀리 있는 셀을 합친 메시로 그리기 |
