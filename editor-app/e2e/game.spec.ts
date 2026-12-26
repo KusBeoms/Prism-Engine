@@ -193,6 +193,27 @@ test('쫓아오는 적: 적이 벽을 돌아 찾아와 때린다', async () => {
   await app.close();
 });
 
+test('도시 운전: 앞으로 몰면 첫 관문을 지나고, 치인 허수아비는 쓰러진다', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 도시 운전');
+  // 허수아비 하나를 첫 관문 앞에 둔다
+  await call(page, 'scene.set', {ids: [(await nodes(page, 'Dummy'))[0].id], component: 'transform', value: {position: [20, 120, 22]}});
+  await play(page).click();
+  await expect.poll(async () => (await state(page)).total, {timeout: 60_000}).toBe(9);
+  await call(page, 'input.send', {events: [['key', 'KeyW', 1]]});
+  for (let i = 0; i < 400 && !((await state(page)).passed > 0); ++i) {
+    if (isSoft) await call(page, 'play.step', {frames: 30});
+    else await page.waitForTimeout(50);
+    if ((await state(page)).hits > 0 && i % 10 === 0) await shot(page, 'drive.png');
+  }
+  expect(await state(page)).toMatchObject({passed: 1, hits: 1});
+  await call(page, 'input.send', {events: [['release']]});
+  expect((await call(page, 'script.status') as {errors: unknown[]}).errors).toEqual([]);
+  await app.close();
+});
+
 test('스크립트 창, 인스펙터 공개 값, 오류, .prism의 막힘과 켜기', async () => {
   test.setTimeout(600_000);
   const {app, page} = await launch(newUserData());

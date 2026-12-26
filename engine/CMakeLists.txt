@@ -246,7 +246,7 @@ add_library(prism_ui STATIC
   src/ui/viewport_elements.cpp
   src/ui/viewport_lights.cpp
   src/ui/viewport_volumes.cpp
-  src/ui/viewport_physics.cpp
+  src/ui/viewport_physics.cpp src/ui/viewport_joints.cpp
   src/ui/viewport_anim.cpp src/ui/viewport_audio.cpp src/ui/viewport_curve.cpp src/ui/viewport_nav.cpp src/ui/editor_ui_nav.cpp
   src/ui/viewport_fly.cpp
   src/ui/viewport_play.cpp
