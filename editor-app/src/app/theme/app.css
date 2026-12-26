@@ -441,3 +441,8 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-ask p { margin: 0 0 16px; line-height: 1.5; }
 .pr-ask-row { display: flex; justify-content: flex-end; gap: 8px; }
 .pr-ask::backdrop { background: #0008; }
+
+/* 충돌 층 표 */
+.pr-layer-table {border-collapse: collapse; margin: 4px 8px;}
+.pr-layer-table th {font-weight: 500; text-align: left; padding: 2px 8px;}
+.pr-layer-table td {text-align: center; padding: 2px 8px;}

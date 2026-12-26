@@ -12294,6 +12294,37 @@
       "tool": "physics_collider_fit"
     },
     {
+      "description": "지금 씬의 물리 설정 원본 (되돌리기용 날것). 없으면 physics는 null",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.get",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "물리 설정 원본 읽기",
+        "type": "object",
+        "x-group": "physics",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "physics": {
+              "title": "물리 설정 원본"
+            },
+            "scene": {
+              "title": "씬",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "물리 설정 원본 읽기",
+      "tool": "physics_get"
+    },
+    {
       "description": "물리 몸체 상태 (315·319): ids를 주면 그 노드, 없으면 고른 것(없으면 모두, 200개까지). 몸체마다 종류(dynamic·kinematic·static), 실제 모양과 월드 가운데·반 크기·반지름·껍질 점 수, 무게·마찰·튀기, 플레이 중이면 속도·잠. 씬 전체 몸체 수, 플레이 중이면 접촉 수",
       "group": "physics",
       "history": true,
@@ -12455,6 +12486,421 @@
       },
       "title": "물리 상태",
       "tool": "physics_info"
+    },
+    {
+      "description": "충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.add",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "충돌 층 더하기",
+        "type": "object",
+        "x-group": "physics",
+        "x-panel": "충돌 층",
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "physics.get",
+          "write": "physics.put"
+        }
+      },
+      "title": "충돌 층 더하기",
+      "tool": "physics_layer_add"
+    },
+    {
+      "description": "충돌 층의 이름과 서로 부딪히지 않는 짝",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.list",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "충돌 층 목록",
+        "type": "object",
+        "x-group": "physics",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "충돌 층 목록",
+      "tool": "physics_layer_list"
+    },
+    {
+      "description": "두 충돌 층이 서로 부딪힐지 정한다 (같은 층끼리도 된다). 광선과 모양 질의는 층을 직접 고르므로 바뀌지 않는다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.pair",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "default": "기본",
+            "title": "층",
+            "type": "string"
+          },
+          "b": {
+            "default": "기본",
+            "title": "다른 층",
+            "type": "string"
+          },
+          "collide": {
+            "default": true,
+            "title": "부딪힘",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "collide"
+        ],
+        "title": "충돌 층 짝",
+        "type": "object",
+        "x-group": "physics",
+        "x-panel": "충돌 층",
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "physics.get",
+          "write": "physics.put"
+        }
+      },
+      "title": "충돌 층 짝",
+      "tool": "physics_layer_pair"
+    },
+    {
+      "description": "충돌 층을 없앤다. 그 층이던 노드는 기본 층으로 다룬다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.remove",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "충돌 층 없애기",
+        "type": "object",
+        "x-group": "physics",
+        "x-panel": "충돌 층",
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "physics.get",
+          "write": "physics.put"
+        }
+      },
+      "title": "충돌 층 없애기",
+      "tool": "physics_layer_remove"
+    },
+    {
+      "description": "씬의 물리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). physics가 null이면 기본값으로",
+      "group": "physics",
+      "history": false,
+      "human_only": false,
+      "name": "physics.put",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "physics": {},
+          "scene": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "physics"
+        ],
+        "title": "물리 설정 원본 쓰기",
+        "type": "object",
+        "x-group": "physics",
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
+      },
+      "title": "물리 설정 원본 쓰기",
+      "tool": "physics_put"
+    },
+    {
+      "description": "모양이 겹치거나 쓸면서 닿는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). motion이 없으면 겹친 것, 있으면 그만큼 옮기며 닿는 것을 가까운 차례로. node가 0이면 땅이나 건물. 스크립트는 physics.overlapSphere, sweepSphere 같은 것을 쓴다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.query",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "default": true,
+            "title": "모두 (끄면 처음 것만)",
+            "type": "boolean"
+          },
+          "at": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "가운데 (캡슐은 한 끝, 광선은 시작점)",
+            "type": "array"
+          },
+          "ignore": {
+            "default": 0,
+            "minimum": 0,
+            "title": "지나갈 노드",
+            "type": "integer"
+          },
+          "layers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "볼 충돌 층 (없으면 모두)",
+            "type": "array"
+          },
+          "motion": {
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "옮기는 거리 (m)",
+            "type": "array"
+          },
+          "radius": {
+            "default": 0.5,
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "title": "반지름 (m)",
+            "type": "number"
+          },
+          "rotation": {
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "상자 돌림 (도)",
+            "type": "array"
+          },
+          "shape": {
+            "default": "sphere",
+            "enum": [
+              "sphere",
+              "box",
+              "capsule",
+              "ray"
+            ],
+            "title": "모양 (구, 상자, 캡슐, 광선)",
+            "type": "string"
+          },
+          "size": {
+            "default": [
+              1,
+              1,
+              1
+            ],
+            "items": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "상자 크기 (m)",
+            "type": "array"
+          },
+          "to": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "캡슐의 다른 끝",
+            "type": "array"
+          },
+          "triggers": {
+            "default": false,
+            "title": "트리거도",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shape",
+          "at"
+        ],
+        "title": "모양으로 찾기",
+        "type": "object",
+        "x-group": "physics",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "count": {
+              "title": "찾은 수",
+              "type": "integer"
+            },
+            "hits": {
+              "items": {
+                "properties": {
+                  "distance": {
+                    "title": "간 거리 (m)",
+                    "type": "number"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "node": {
+                    "title": "노드",
+                    "type": "integer"
+                  },
+                  "normal": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "title": "면 방향",
+                    "type": "array"
+                  },
+                  "point": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "title": "닿은 자리",
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "가까운 차례",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "모양으로 찾기",
+      "tool": "physics_query"
     },
     {
       "description": "광선을 쏴 처음 맞는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). node가 0이면 땅이나 건물. ignore 노드와 그 아래는 지나간다",

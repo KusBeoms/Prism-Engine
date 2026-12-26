@@ -240,7 +240,7 @@ void Editor::Impl::register_mesh_commands() {
             const std::string asset_name = ma.name;
             const std::string asset = add_asset(std::move(ma));
             const Node* cur = sc.get(id);
-            Json tr = cur->components["transform"];
+            Json tr = node_transform(*cur);
             set_trs(tr, xf::decompose(local * translate(c)));
             if (i == 0) {
               sc.set_component(id, "transform", std::move(tr));
@@ -307,7 +307,7 @@ void Editor::Impl::register_mesh_commands() {
         ma.data = std::move(piece);
         const Node* cur = sc.get(id);
         Json comps = cur->components;
-        Json tr = cur->components["transform"];
+        Json tr = node_transform(*cur);
         set_trs(tr, xf::decompose(local * translate(c)));
         comps.set("transform", std::move(tr));
         comps.set("mesh", mesh_component(cur, add_asset(std::move(ma))));

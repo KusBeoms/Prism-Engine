@@ -530,7 +530,7 @@ size_t apply(Scene& sc, NodeId root, const Pose& pose) {
     xf::Trs t = trs_of(jp);
     // 회전이 같으면 오일러 꼴을 그대로 둔다 (패널의 숫자가 뛰지 않게)
     if (angle_deg(cj.r, jp.r) < 1e-6) t.rotation = cur.rotation;
-    Json tr = node->components["transform"];
+    Json tr = node_transform(*node);
     set_trs(tr, t);
     sc.set_component(*id, "transform", std::move(tr));
     ++n;

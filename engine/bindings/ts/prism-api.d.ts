@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 343개.
+// 엔진 API 3, 명령 350개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -5574,6 +5574,25 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 물리 설정 원본 읽기
+   *
+   * 지금 씬의 물리 설정 원본 (되돌리기용 날것). 없으면 physics는 null
+   *
+   * MCP 도구 `physics_get` · 묶음 physics · 읽기만
+   */
+  "physics.get": {
+    args: Record<string, never>;
+    result: {
+      /** 물리 설정 원본 */
+      physics?: unknown;
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
    * 물리 상태
    *
    * 물리 몸체 상태 (315·319): ids를 주면 그 노드, 없으면 고른 것(없으면 모두, 200개까지). 몸체마다 종류(dynamic·kinematic·static), 실제 모양과 월드 가운데·반 크기·반지름·껍질 점 수, 무게·마찰·튀기, 플레이 중이면 속도·잠. 씬 전체 몸체 수, 플레이 중이면 접촉 수
@@ -5646,6 +5665,165 @@ export interface PrismCommands {
       [key: string]: unknown;
     };
     argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 충돌 층 더하기
+   *
+   * 충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다
+   *
+   * MCP 도구 `physics_layer_add` · 묶음 physics
+   */
+  "physics.layer.add": {
+    args: {
+      /** 이름 */
+      name: string;
+    };
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 충돌 층 목록
+   *
+   * 충돌 층의 이름과 서로 부딪히지 않는 짝
+   *
+   * MCP 도구 `physics_layer_list` · 묶음 physics · 읽기만
+   */
+  "physics.layer.list": {
+    args: Record<string, never>;
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 충돌 층 짝
+   *
+   * 두 충돌 층이 서로 부딪힐지 정한다 (같은 층끼리도 된다). 광선과 모양 질의는 층을 직접 고르므로 바뀌지 않는다
+   *
+   * MCP 도구 `physics_layer_pair` · 묶음 physics
+   */
+  "physics.layer.pair": {
+    args: {
+      /** 층 — 기본 "기본" */
+      a: string;
+      /** 다른 층 — 기본 "기본" */
+      b: string;
+      /** 부딪힘 — 기본 true */
+      collide: boolean;
+    };
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 충돌 층 없애기
+   *
+   * 충돌 층을 없앤다. 그 층이던 노드는 기본 층으로 다룬다
+   *
+   * MCP 도구 `physics_layer_remove` · 묶음 physics
+   */
+  "physics.layer.remove": {
+    args: {
+      /** 이름 */
+      name: string;
+    };
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 물리 설정 원본 쓰기
+   *
+   * 씬의 물리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). physics가 null이면 기본값으로
+   *
+   * MCP 도구 `physics_put` · 묶음 physics
+   */
+  "physics.put": {
+    args: {
+      physics: unknown;
+      scene: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 모양으로 찾기
+   *
+   * 모양이 겹치거나 쓸면서 닿는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). motion이 없으면 겹친 것, 있으면 그만큼 옮기며 닿는 것을 가까운 차례로. node가 0이면 땅이나 건물. 스크립트는 physics.overlapSphere, sweepSphere 같은 것을 쓴다
+   *
+   * MCP 도구 `physics_query` · 묶음 physics · 읽기만
+   */
+  "physics.query": {
+    args: {
+      /** 모두 (끄면 처음 것만) — 기본 true */
+      all?: boolean;
+      /** 가운데 (캡슐은 한 끝, 광선은 시작점) — 3개 */
+      at: [number, number, number];
+      /** 지나갈 노드 — 0~, 기본 0 */
+      ignore?: number;
+      /** 볼 충돌 층 (없으면 모두) */
+      layers?: string[];
+      /** 옮기는 거리 (m) — 3개, 기본 [0,0,0] */
+      motion?: [number, number, number];
+      /** 반지름 (m) — ~10000, 기본 0.5 */
+      radius?: number;
+      /** 상자 돌림 (도) — 3개, 기본 [0,0,0] */
+      rotation?: [number, number, number];
+      /** 모양 (구, 상자, 캡슐, 광선) — 기본 "sphere" */
+      shape: "sphere" | "box" | "capsule" | "ray";
+      /** 상자 크기 (m) — 3개, 기본 [1,1,1] */
+      size?: [number, number, number];
+      /** 캡슐의 다른 끝 — 3개 */
+      to?: [number, number, number];
+      /** 트리거도 — 기본 false */
+      triggers?: boolean;
+    };
+    result: {
+      /** 찾은 수 */
+      count?: number;
+      /** 가까운 차례 */
+      hits?: {
+        /** 간 거리 (m) */
+        distance?: number;
+        /** 이름 */
+        name?: string;
+        /** 노드 */
+        node?: number;
+        /** 면 방향 */
+        normal?: number[];
+        /** 닿은 자리 */
+        point?: number[];
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
     readonly: true;
   };
   /**

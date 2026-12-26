@@ -105,6 +105,97 @@ void Editor::Impl::register_physics_commands() {
         return ok(std::move(r));
       });
 
+  def("physics.get", "지금 씬의 물리 설정 원본 (되돌리기용 날것). 없으면 physics는 null",
+      R"J({"type":"object","title":"물리 설정 원본 읽기","x-readonly":true,"x-group":"physics","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) -> Out {
+        Json r = Json::object();
+        r.set("scene", E.active_scene());
+        r.set("physics", E.scene().physics());
+        return ok(std::move(r));
+      });
+  def("physics.put", "씬의 물리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). physics가 null이면 기본값으로",
+      R"J({"type":"object","title":"물리 설정 원본 쓰기","x-ui":"none","x-ui-why":"되돌리기 기록이 쓰는 날것 명령","x-history":false,"x-group":"physics","additionalProperties":false,
+          "required":["scene","physics"],"properties":{"scene":{"type":"string"},"physics":{}}})J",
+      [&E](const Json& a) -> Out {
+        Scene* sc = E.scene(a.str("scene"));
+        if (!sc) return err("없는 씬: " + a.str("scene"));
+        sc->raw_set_physics(a["physics"].is_obj() ? a["physics"] : Json());
+        return ok();
+      });
+  // 층 표를 고쳐 쓴다
+  auto layers_result = [&E] {
+    const Scene& sc = E.scene();
+    Json names = Json::array();
+    names.push(kDefaultLayer);
+    if (sc.physics()["layers"].is_arr())
+      for (const Json& n : sc.physics()["layers"].arr()) names.push(n);
+    Json r = Json::object();
+    r.set("layers", std::move(names));
+    r.set("off", sc.physics()["off"].is_arr() ? sc.physics()["off"] : Json::array());
+    return r;
+  };
+#define LAYER_RESULT R"J("x-result":{"type":"object","properties":{"layers":{"type":"array","items":{"type":"string"},"title":"층 이름 (맨 앞은 늘 있는 기본)"},"off":{"type":"array","title":"부딪히지 않는 짝","items":{"type":"array","items":{"type":"string"}}}}})J"
+#define LAYER_UNDO R"J("x-group":"physics","x-panel":"충돌 층","x-undo":{"read":"physics.get","write":"physics.put"},"additionalProperties":false,)J"
+  def("physics.layer.list", "충돌 층의 이름과 서로 부딪히지 않는 짝",
+      R"J({"type":"object","title":"충돌 층 목록","x-readonly":true,"x-group":"physics","additionalProperties":false,"properties":{},)J" LAYER_RESULT "}",
+      [layers_result](const Json&) -> Out { return ok(layers_result()); });
+  def("physics.layer.add", "충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다",
+      R"J({"type":"object","title":"충돌 층 더하기",)J" LAYER_UNDO R"J("required":["name"],"properties":{"name":{"type":"string","minLength":1,"maxLength":40,"title":"이름"}},)J" LAYER_RESULT "}",
+      [&E, layers_result](const Json& a) -> Out {
+        const std::string name = a.str("name");
+        if (layer_index(E.scene(), name) >= 0) return err("이미 있는 층: " + name);
+        Json p = E.scene().physics().is_obj() ? E.scene().physics() : Json::object();
+        Json l = p["layers"].is_arr() ? p["layers"] : Json::array();
+        if (l.size() >= 31) return err("층은 31개까지");
+        l.push(name);
+        p.set("layers", std::move(l));
+        E.scene().raw_set_physics(std::move(p));
+        E.set_label("충돌 층 더함: " + name);
+        return ok(layers_result());
+      });
+  def("physics.layer.remove", "충돌 층을 없앤다. 그 층이던 노드는 기본 층으로 다룬다",
+      R"J({"type":"object","title":"충돌 층 없애기",)J" LAYER_UNDO R"J("required":["name"],"properties":{"name":{"type":"string","title":"이름"}},)J" LAYER_RESULT "}",
+      [&E, layers_result](const Json& a) -> Out {
+        const std::string name = a.str("name");
+        if (layer_index(E.scene(), name) <= 0) return err("없앨 수 없는 층: " + name);
+        Json p = E.scene().physics();
+        Json l = Json::array(), off = Json::array();
+        for (const Json& n : p["layers"].arr())
+          if (n.as_str() != name) l.push(n);
+        if (p["off"].is_arr())
+          for (const Json& k : p["off"].arr())
+            if (k[0].as_str() != name && k[1].as_str() != name) off.push(k);
+        p.set("layers", std::move(l));
+        p.set("off", std::move(off));
+        E.scene().raw_set_physics(std::move(p));
+        E.set_label("충돌 층 없앰: " + name);
+        return ok(layers_result());
+      });
+  def("physics.layer.pair", "두 충돌 층이 서로 부딪힐지 정한다 (같은 층끼리도 된다). 광선과 모양 질의는 층을 직접 고르므로 바뀌지 않는다",
+      R"J({"type":"object","title":"충돌 층 짝",)J" LAYER_UNDO R"J("required":["a","b","collide"],"properties":{"a":{"type":"string","default":"기본","title":"층"},"b":{"type":"string","default":"기본","title":"다른 층"},"collide":{"type":"boolean","default":true,"title":"부딪힘"}},)J" LAYER_RESULT "}",
+      [&E, layers_result](const Json& a) -> Out {
+        const std::string x = a.str("a"), y = a.str("b");
+        for (const std::string& n : {x, y})
+          if (layer_index(E.scene(), n) < 0) return err("없는 충돌 층: " + n);
+        Json p = E.scene().physics().is_obj() ? E.scene().physics() : Json::object();
+        Json off = Json::array();
+        if (p["off"].is_arr())
+          for (const Json& k : p["off"].arr())
+            if (!((k[0].as_str() == x && k[1].as_str() == y) || (k[0].as_str() == y && k[1].as_str() == x))) off.push(k);
+        if (!a.flag("collide", true)) {
+          Json k = Json::array();
+          k.push(x);
+          k.push(y);
+          off.push(std::move(k));
+        }
+        p.set("off", std::move(off));
+        E.scene().raw_set_physics(std::move(p));
+        E.set_label("충돌 층 짝: " + x + " · " + y);
+        return ok(layers_result());
+      });
+#undef LAYER_RESULT
+#undef LAYER_UNDO
+
   def("physics.info",
       "물리 몸체 상태 (315·319): ids를 주면 그 노드, 없으면 고른 것(없으면 모두, 200개까지). 몸체마다 종류(dynamic·kinematic·static), "
       "실제 모양과 월드 가운데·반 크기·반지름·껍질 점 수, 무게·마찰·튀기, 플레이 중이면 속도·잠. 씬 전체 몸체 수, 플레이 중이면 접촉 수",

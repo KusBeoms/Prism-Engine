@@ -242,7 +242,6 @@ struct Editor::PlayData {
   };
   std::map<NodeId, Character> characters;
   std::vector<NodeId> body_owner;          // world.bodies와 같은 순서: 이 몸체가 든 캐릭터 (없으면 0)
-  std::vector<xf::Box> body_box;           // world.bodies와 같은 순서
   std::vector<NodeBody> triggers;          // 막지 않는 충돌체
   std::unordered_map<NodeId, std::pair<bool, size_t>> body_of;  // 노드 → (triggers인가, 번호)
   struct Live {

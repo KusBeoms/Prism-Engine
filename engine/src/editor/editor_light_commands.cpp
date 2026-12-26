@@ -120,7 +120,7 @@ void Editor::Impl::register_light_commands() {
           const DVec3 dir = a["direction"].is_arr() ? vec_of(a["direction"]) : vec_of(a["target"]) - node_world(sc, id).t;
           xf::Trs t = node_trs(*sc.get(id));
           t.rotation = light_aim_rotation(sc, id, dir);
-          Json tr = sc.get(id)->components["transform"].is_obj() ? sc.get(id)->components["transform"] : Json::object();
+          Json tr = node_transform(*sc.get(id)).is_obj() ? node_transform(*sc.get(id)) : Json::object();
           set_trs(tr, t);
           sc.set_component(id, "transform", std::move(tr));
         }

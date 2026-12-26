@@ -57,7 +57,7 @@ uint32_t spread(uint32_t v) {
 }
 
 size_t parent_hash(const Node& n) {
-  const std::string s = n.components["transform"].stringify() + n.components["state"].stringify() + std::to_string(n.parent);
+  const std::string s = editor::node_transform(n).stringify() + n.components["state"].stringify() + std::to_string(n.parent);
   return std::hash<std::string>{}(s);
 }
 

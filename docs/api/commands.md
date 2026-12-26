@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 343개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 350개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (10) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2726,6 +2726,19 @@ MCP 도구 `physics_collider_fit`
 | `ids` | integer[] |  |  |
 | `shape` | `"box"` \\| `"sphere"` \\| `"convex"` \\| `"mesh"` |  | 모양, 기본 "box" |
 
+### `physics.get` — 물리 설정 원본 읽기
+
+MCP 도구 `physics_get` · 읽기만
+
+지금 씬의 물리 설정 원본 (되돌리기용 날것). 없으면 physics는 null
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `physics` | any | 물리 설정 원본 |
+| `scene` | string | 씬 |
+
 ### `physics.info` — 물리 상태
 
 MCP 도구 `physics_info` · 읽기만
@@ -2747,6 +2760,102 @@ MCP 도구 `physics_info` · 읽기만
 | `show_colliders` | boolean | 충돌체 보이기 |
 | `sleeping` | integer | 잠듦 |
 | `static` | integer | 멈춘 몸체 |
+
+### `physics.layer.add` — 충돌 층 더하기
+
+MCP 도구 `physics_layer_add`
+
+충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.layer.list` — 충돌 층 목록
+
+MCP 도구 `physics_layer_list` · 읽기만
+
+충돌 층의 이름과 서로 부딪히지 않는 짝
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.layer.pair` — 충돌 층 짝
+
+MCP 도구 `physics_layer_pair`
+
+두 충돌 층이 서로 부딪힐지 정한다 (같은 층끼리도 된다). 광선과 모양 질의는 층을 직접 고르므로 바뀌지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `a` | string | 예 | 층, 기본 "기본" |
+| `b` | string | 예 | 다른 층, 기본 "기본" |
+| `collide` | boolean | 예 | 부딪힘, 기본 true |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.layer.remove` — 충돌 층 없애기
+
+MCP 도구 `physics_layer_remove`
+
+충돌 층을 없앤다. 그 층이던 노드는 기본 층으로 다룬다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.put` — 물리 설정 원본 쓰기
+
+MCP 도구 `physics_put` · 기록 안 남김
+
+씬의 물리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). physics가 null이면 기본값으로
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `physics` | any | 예 |  |
+| `scene` | string | 예 |  |
+
+### `physics.query` — 모양으로 찾기
+
+MCP 도구 `physics_query` · 읽기만
+
+모양이 겹치거나 쓸면서 닿는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). motion이 없으면 겹친 것, 있으면 그만큼 옮기며 닿는 것을 가까운 차례로. node가 0이면 땅이나 건물. 스크립트는 physics.overlapSphere, sweepSphere 같은 것을 쓴다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `all` | boolean |  | 모두 (끄면 처음 것만), 기본 true |
+| `at` | number[] | 예 | 가운데 (캡슐은 한 끝, 광선은 시작점), 3개 |
+| `ignore` | integer |  | 지나갈 노드, 0~, 기본 0 |
+| `layers` | string[] |  | 볼 충돌 층 (없으면 모두) |
+| `motion` | number[] |  | 옮기는 거리 (m), 3개, 기본 [0,0,0] |
+| `radius` | number |  | 반지름 (m), ~10000, 기본 0.5 |
+| `rotation` | number[] |  | 상자 돌림 (도), 3개, 기본 [0,0,0] |
+| `shape` | `"sphere"` \\| `"box"` \\| `"capsule"` \\| `"ray"` | 예 | 모양 (구, 상자, 캡슐, 광선), 기본 "sphere" |
+| `size` | number[] |  | 상자 크기 (m), 3개, 기본 [1,1,1] |
+| `to` | number[] |  | 캡슐의 다른 끝, 3개 |
+| `triggers` | boolean |  | 트리거도, 기본 false |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `count` | integer | 찾은 수 |
+| `hits` | object[] | 가까운 차례 |
 
 ### `physics.raycast` — 광선 쏘기
 

@@ -146,7 +146,7 @@ void Editor::Impl::sync_instance(Scene& sc, NodeId inst, const Json& old_tree, c
   auto target = [&](const std::string& path, const Json& node_new, const Node& cur) {
     Json comps = node_new["components"].is_obj() ? node_new["components"] : Json::object();
     if (path.empty()) {
-      if (cur.components["transform"].is_obj()) comps.set("transform", cur.components["transform"]);
+      if (node_transform(cur).is_obj()) comps.set("transform", node_transform(cur));
       comps.set("prefab", cur.components["prefab"]);
     }
     for (const Ov& v : ovs) {
@@ -584,7 +584,7 @@ void Editor::Impl::register_library_commands() {
           const xf::Affine pw = parent ? node_world(sc, parent) : xf::Affine{};
           xf::Trs t = node_trs(*sc.get(made));
           t.position = xf::inverse(pw).point(at) - foot;
-          Json tr = sc.get(made)->components["transform"].is_obj() ? sc.get(made)->components["transform"] : Json::object();
+          Json tr = node_transform(*sc.get(made)).is_obj() ? node_transform(*sc.get(made)) : Json::object();
           set_trs(tr, t);
           sc.set_component(made, "transform", std::move(tr));
         }
