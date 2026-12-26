@@ -7,8 +7,22 @@ C++ 판 화면 없는 MCP 서버(`prism_mcp`)는 [빌드하고 실행하기](bui
 2. 게임을 `?editor=1&mcpToken=<토큰>`으로 연다. 에디터가 `ws://127.0.0.1:7357`로 붙는다.
 3. 에이전트 설정 예(Claude Code): `claude mcp add prism -- node /경로/mcp/server.mjs --token <고정 토큰>`
 
-새 에디터(Electron, `editor-app/`)에 붙이기: 에이전트 설정을 `claude mcp add prism -- node /경로/mcp/server.mjs --token-file ~/.prism/mcp-token`으로 하고 에디터를 켜면,
-에디터가 같은 토큰 파일을 읽어 붙는다(툴바에 "MCP 연결됨"). 도구는 C++ 엔진 명령 그대로이고 사람과 같은 되돌리기 기록에 쌓인다. 툴바의 "읽기만"을 누르면 바꾸는 도구가 막힌다.
+새 에디터(Electron, `editor-app/`)에 붙이기: 설치한 앱에는 서버가 함께 들어 있다. 에디터 툴바의 AI 표시(또는 도움말 > AI 도구 연결)를 누르고 쓰는 도구의 **추가**를 누르면 끝난다(Node.js 필요). 설정 파일을 쓰는 도구는 `prism` 칸만 바꾸고 원본을 `<파일>.before-prism`으로 남긴다. Claude Code와 Codex는 터미널 탭에서 그 도구의 명령을 돌린다. 직접 넣으려면 도움말 > 에디터 도움말의 명령을 복사한다. 기본 설치 경로는 이렇다.
+
+| 설치 | `server.mjs` 자리 |
+|---|---|
+| 맥 | `/Applications/Prism Engine.app/Contents/Resources/mcp/server.mjs` |
+| 윈도우 | `%LOCALAPPDATA%\Programs\Prism Engine\resources\mcp\server.mjs` |
+| 리눅스 deb | `/opt/Prism Engine/resources/mcp/server.mjs` |
+| 리눅스 AppImage | `~/.prism/mcp/server.mjs` (켤 때 앱이 복사해 둔다) |
+| 소스 | `<저장소>/mcp/server.mjs` |
+
+```sh
+claude mcp add --scope user prism -- node "/Applications/Prism Engine.app/Contents/Resources/mcp/server.mjs" --token-file ~/.prism/mcp-token
+```
+
+이렇게 하고 에디터를 켜면(AI CLI는 오른쪽 터미널 탭에서 띄울 수 있다. 한 번에 하나만 이어진다),
+에디터가 같은 토큰 파일을 읽어 붙는다(툴바에 "AI 연결됨"). 도구는 C++ 엔진 명령 그대로이고 사람과 같은 되돌리기 기록에 쌓인다. 툴바의 "읽기만"을 누르면 바꾸는 도구가 막힌다.
 브라우저 판 에디터(`npm run serve:web` 또는 `dist/web`을 올린 곳)는 주소 끝에 `?mcpToken=<토큰>&mcpPort=7357`을 붙여 연다. 서버는 localhost 주소의 페이지만 받는다.
 
 서버는 127.0.0.1에서만 열고, 토큰과 Origin(localhost, 새 에디터의 `prism://app`)을 확인한다. 도구는 엔진 명령 그대로이고, 상태를 바꾼 도구는 `history_undo`로 되돌린다.

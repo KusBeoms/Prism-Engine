@@ -9,6 +9,7 @@ import {connect} from 'node:net';
 import {replaceFile, saveJson} from './atomic-json.js';
 import {isInside, openableArgs, resolveAppUrl, sceneWriteTargets} from './paths.js';
 import {defaultTokenFile, readOrCreateToken} from './mcp-token.js';
+import {mcpAddCommands, mcpServerFile, placeMcpServer} from './mcp-install.js';
 import {macMenuTemplate} from './mac-menu.js';
 import type {MenuSpec, WorkToCarry} from '../app/platform.js';
 import {findHostExe, type HostProcess} from './host.js';
@@ -16,6 +17,8 @@ import {EngineSession} from './engine-session.js';
 import {registerExport} from './export.js';
 import {FreezeLog, SLOW_MS} from './freeze-log.js';
 import {findTarget, RELEASES_PAGE, Updater} from './updater.js';
+import {AiTools} from './ai-tools.js';
+import {loadPty, projectFolder, Terminals} from './terminal.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
 const pageDir = path.join(appRoot, 'dist', 'app');
@@ -288,7 +291,15 @@ function registerIpc(win: BrowserWindow) {
   ipcMain.handle('engine:import-web-data', (_e, files: {rel: string; bytes: Uint8Array}[]) => engine.importWebData(files));
   ipcMain.handle('engine:take-carried', () => engine.takeCarried());
   ipcMain.handle('engine:carried-opened', (_e, ok: unknown) => engine.carriedOpened(ok === true));
-  ipcMain.on('engine:document', (_e, target: unknown) => {engine.document = typeof target === 'string' ? target : null;});
+  let shown: string | null = null;  // 지금 보는 씬의 파일
+  const folder = () => projectFolder(shown);
+  ipcMain.on('engine:document', (_e, target: unknown, file: unknown) => {
+    const before = folder();
+    engine.document = typeof target === 'string' ? target : null;
+    shown = typeof file === 'string' ? file : null;
+    if (folder() !== before) win.webContents.send('terminal:folder', folder());
+  });
+  registerTerminal(win, folder);
   // 네이티브 호스트에 막고 묻기: 명령·목록·변경 묶음, 그리고 엔진 파일 자리 안 파일 읽기·쓰기
   ipcMain.on('host:sync', (e, op: string, ...args: unknown[]) => {
     try {
@@ -320,6 +331,38 @@ function registerIpc(win: BrowserWindow) {
   });
   ipcMain.handle('host:frame', (_e, w: number, h: number, ratio: number, dt: number, input: unknown[]) =>
     engine.host ? hostFrame(engine.host, w, h, ratio, dt, input) : {error: '네이티브 엔진이 켜져 있지 않음'});
+}
+
+/** AI 연결 창: 사람이 고른 도구의 설정에 MCP 서버를 더한다. 자리와 내용은 main이 정하고 페이지는 도구 이름만 준다 */
+function registerAiTools(win: BrowserWindow, server: string) {
+  const tokenFile = defaultTokenFile();
+  const home = process.env.PRISM_AI_HOME;  // 검사용: 쓰는 사람의 설정을 건드리지 않는다
+  const tools = new AiTools({home: home ?? app.getPath('home'), appData: home ? path.join(home, 'appData') : app.getPath('appData'), platform: process.platform}, {server, tokenFile});
+  const snippet = JSON.stringify({mcpServers: {prism: {command: 'node', args: [server, '--token-file', tokenFile]}}}, null, 2);
+  const ours = (e: Electron.IpcMainInvokeEvent) => {if (e.senderFrame !== win.webContents.mainFrame) throw new Error('에디터 페이지에서만 쓸 수 있음');};
+  ipcMain.handle('ai:list', (e) => {ours(e); return {tools: tools.list(), snippet};});
+  ipcMain.handle('ai:set', (e, id: unknown, on: unknown) => {ours(e); tools.set(id, on === true);});
+}
+
+/** 터미널 창. 셸을 다루는 말은 에디터 페이지에서 온 것만 듣는다(미리보기 iframe은 안 됨) */
+function registerTerminal(win: BrowserWindow, folder: () => string) {
+  const send = (...a: [string, ...unknown[]]) => {if (!win.isDestroyed()) win.webContents.send(...a);};
+  const shells = new Terminals({
+    load: () => loadPty(app.isPackaged ? path.join(process.resourcesPath, 'node-pty') : path.join(appRoot, 'node_modules', 'node-pty')),
+    folder, onData: (id, text) => send('terminal:data', id, text), onExit: (id, code) => send('terminal:exit', id, code),
+  });
+  const ours = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => e.senderFrame === win.webContents.mainFrame;
+  ipcMain.handle('terminal:open', (e, cols: unknown, rows: unknown, title: unknown) => {
+    if (!ours(e)) throw new Error('에디터 페이지에서만 열 수 있음');
+    return shells.open(cols, rows, title);
+  });
+  ipcMain.handle('terminal:list', (e) => ours(e) ? {folder: folder(), sessions: shells.list()} : {folder: '', sessions: []});
+  ipcMain.on('terminal:write', (e, id: unknown, text: unknown) => {if (ours(e)) shells.write(id, text);});
+  ipcMain.on('terminal:resize', (e, id: unknown, cols: unknown, rows: unknown) => {if (ours(e)) shells.resize(id, cols, rows);});
+  ipcMain.on('terminal:ack', (e, id: unknown, n: unknown) => {if (ours(e)) shells.ack(id, n);});
+  ipcMain.on('terminal:close', (e, id: unknown) => {if (ours(e)) shells.close(id);});
+  win.on('closed', () => shells.closeAll());
+  app.on('will-quit', () => shells.closeAll());
 }
 
 /** 자동 업데이트: 켜고 조금 뒤, 그다음 6시간마다 본다. 소스에서 켠 앱에는 없다 */
@@ -361,12 +404,15 @@ async function createWindow() {
     if (!file || !existsSync(file)) return new Response('없음', {status: 404});
     return net.fetch(pathToFileURL(file).toString());
   });
+  const place = {packaged: app.isPackaged, resources: process.resourcesPath, appRoot, home: app.getPath('home'), appImage: process.env.APPIMAGE};
+  try {placeMcpServer(place);} catch (e) {console.warn('MCP 서버를 홈 폴더에 두지 못함', e);}
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 600, title: 'Prism Editor', backgroundColor: '#191919', show: !hidden,
     icon: process.platform === 'linux' ? appIcon : undefined,  // 맥·윈도우는 실행 파일의 아이콘을 쓴다
     webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: !hidden,
       // MCP 다리: AI 클라이언트가 띄운 mcp/server.mjs --token-file <같은 파일>에 127.0.0.1로 붙는다
       additionalArguments: [`--prism-mcp=${Number(process.env.PRISM_MCP_PORT) || 7357}:${readOrCreateToken(defaultTokenFile())}`,
+        `--prism-mcp-add=${encodeURIComponent(JSON.stringify(mcpAddCommands(mcpServerFile(place), defaultTokenFile())))}`,
         ...(app.isPackaged ? ['--prism-updates'] : [])]},
   });
   // 페이지 밖으로 나가는 이동과 새 창은 막는다
@@ -381,6 +427,7 @@ async function createWindow() {
     win.webContents.toggleDevTools();
   });
   registerIpc(win);
+  registerAiTools(win, mcpServerFile(place));
   registerExport(win, {players: app.isPackaged ? path.join(process.resourcesPath, 'players') : path.join(appRoot, 'players'), engine: engineDir, icon: appIcon,
     page: path.join(appRoot, 'dist', 'player'), licenses: path.join(appRoot, 'dist', 'player', 'licenses')}, chosen);
   watchFreezes(win);

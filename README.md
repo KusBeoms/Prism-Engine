@@ -37,9 +37,12 @@
 에디터의 명령이 그대로 MCP 도구입니다. AI가 고친 것도 Ctrl+Z로 되돌립니다.
 
 ```sh
-claude mcp add prism -- node /경로/mcp/server.mjs --token-file ~/.prism/mcp-token
+# 맥 기본 설치 경로
+claude mcp add --scope user prism -- node "/Applications/Prism Engine.app/Contents/Resources/mcp/server.mjs" --token-file ~/.prism/mcp-token
 ```
 
+- 명령 대신 툴바의 **AI** 표시를 눌러 단추로 추가: Claude Code, Codex, Claude 데스크톱, Cursor, VS Code, Gemini 등
+- 오른쪽 **터미널** 탭에서 AI CLI를 프로젝트 폴더에 바로 띄우기
 - 내 컴퓨터(localhost)에서만 연결
 - 툴바의 **읽기만**을 누르면 AI는 보기만 가능
 

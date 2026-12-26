@@ -95,7 +95,7 @@ function iconButton(name: string, title: string, cls = 'pr-ibtn'): HTMLButtonEle
   return b;
 }
 
-export function toolbar(call: (name: string, args?: Record<string, unknown>) => void, toggleReadOnly: () => void, onPalette: () => void): Toolbar {
+export function toolbar(call: (name: string, args?: Record<string, unknown>) => void, toggleReadOnly: () => void, onPalette: () => void, onMcp: () => void): Toolbar {
   const play = iconButton('play', '플레이 (Ctrl+P)');
   const pause = iconButton('pause', '멈춤');
   const step = iconButton('step', '한 프레임');
@@ -107,7 +107,7 @@ export function toolbar(call: (name: string, args?: Record<string, unknown>) => 
   const center = h('div', {class: 'pr-titlebar-center'}, h('div', {class: 'pr-seg pr-play'}, play, pause, step), playMode);
   const dot = h('span', {class: 'pr-dot'});
   const mcpText = h('span', {}, MCP_TEXT.off);
-  const mcp = h('span', {class: 'pr-pill', title: 'AI(MCP) 연결 상태. mcp/server.mjs --token-file ~/.prism/mcp-token 이 켜져 있으면 붙는다'}, dot, mcpText);
+  const mcp = h('button', {class: 'pr-pill', title: 'AI(MCP) 연결 상태. 누르면 AI 도구 연결', onclick: onMcp}, dot, mcpText);
   const ro = iconButton('lock', 'AI가 읽기만 하게 (바꾸는 도구를 막음)');
   ro.addEventListener('click', toggleReadOnly);
   const search = h('button', {class: 'pr-searchbtn', title: '명령 찾기 (Ctrl+K)'}, icon('search'), h('span', {}, '명령 찾기'), h('kbd', {}, 'Ctrl K'));
