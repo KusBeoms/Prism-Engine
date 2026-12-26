@@ -7,6 +7,8 @@
 3. 해 보기: `play_start {mode: "game"}`, `input_send {events: [["key", "KeyW", 1]]}`, `play_state`, `script_status`(오류), `view_screenshot`, `play_stop {keep: "none"}`
 4. 애니메이션: `anim_event_set {id, clip, time, name}`으로 사건을 두고 `anim_set {id, autoplay: "idle"}`로 처음 재생할 클립을 고른다. 스크립트는 `node.animator`를 쓴다
 5. 입력 표: `input_get`, `input_set {actions: {boost: ["KeyB"]}}`
+6. 패드 여러 개: `input_send {events: [["plug", 1, 1], ["pad", 0, 1, 1]]}`는 2번 패드(0부터 세어 1)를 꽂고 그 첫 단추를 누른다
+7. 게임 저장: `game_save_list`, `game_save_get {slot: "main"}`, `game_save_put {slot, data}`. `put`은 플레이 중에는 거절되고 되돌리기에 들어가지 않는다
 
 에디터가 켜져 있으면 `.ts`를 저절로 JS로 바꾼다. 에디터 없이 도는 `prism_mcp`에는 변환기가 없어서 타입 표기가 없는 글만 바로 돈다.
 받은 파일의 스크립트를 켜는 `script.allow`는 사람 전용이라 도구로 나오지 않는다. 파일을 지우는 도구는 없다(`script_remove`는 프로젝트에서 뺄 뿐이다).

@@ -261,6 +261,18 @@ void Editor::Impl::prune_projects() {
     if (now - dirs[i].first > day) fs::remove_all(dirs[i].second, ec);
 }
 
+// 앱 id가 있으면 그것, 없으면 프로젝트 id. 내보낸 앱(editor-app/src/export/project.ts)이 정하는 id와 같다
+std::string Editor::Impl::saves_dir() {
+  if (data_dir.empty()) return {};
+  std::string id = plugin_call("game.settings.get").str("id");
+  if (id.empty()) {
+    const auto f = files.find(ed.playing() ? ed.play().scene : ed.scene().name());
+    const auto p = f == files.end() ? projects.end() : projects.find(f->second.path);
+    id = p == projects.end() ? "unsaved" : "prism.game.g" + p->second.id.substr(0, 16);
+  }
+  return (fs::path(data_dir) / "saves" / id).string();
+}
+
 Json Editor::Impl::plugin_call(const std::string& name, const Json& args) {
   const CommandResult r = ed.kernel().commands().call(name, args.stringify());
   return r.ok && Json::valid(r.json) ? Json::parse(r.json) : Json(nullptr);

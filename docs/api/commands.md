@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 350개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 353개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (10) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (10) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -1659,6 +1659,51 @@ MCP 도구 `game_export_status` · 읽기만
 | `state` | `"none"` \\| `"asked"` \\| `"running"` \\| `"done"` \\| `"failed"` \\| `"cancelled"` | 상태 |
 | `targets` | `"mac-arm64"` \\| `"mac-x64"` \\| `"win-x64"` \\| `"linux-x64"` \\| `"web"`[] | 대상 |
 
+### `game.save.get` — 게임 저장 읽기
+
+MCP 도구 `game_save_get` · 읽기만
+
+저장 칸 하나의 값
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `slot` | string | 예 | 칸 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `data` | object | 값 |
+| `slot` | string | 칸 |
+| `version` | number | 저장 판 |
+
+### `game.save.list` — 게임 저장 칸
+
+MCP 도구 `game_save_list` · 읽기만
+
+이 게임(프로젝트)의 저장 칸. 스크립트의 save.*가 쓴 것이고, 자리는 엔진이 정한다
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `slots` | object[] | 칸 |
+
+### `game.save.put` — 게임 저장 고치기
+
+MCP 도구 `game_save_put` · 기록 안 남김
+
+저장 칸을 쓴다 (시험할 때: 끝판 직전 저장 만들기, 처음부터 해 보기). data가 없으면 칸을 비운다. 되돌리기에는 안 들어가고, 비운 칸의 마지막 저장은 저장 폴더에 .gone 파일로 남는다. 게임이 도는 동안에는 못 쓴다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `data` | object |  | 값 (비우면 칸도 비운다) |
+| `slot` | string | 예 | 칸 (소문자·숫자·-), 기본 "main" |
+| `version` | number |  | 저장 판, 0~, 기본 1 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `size` | integer | 크기(바이트) |
+| `slot` | string | 칸 |
+
 ### `game.settings.get` — 게임 설정
 
 MCP 도구 `game_settings_get` · 읽기만
@@ -2885,7 +2930,7 @@ MCP 도구 `physics_raycast` · 읽기만
 
 MCP 도구 `input_send` · 기록 안 남김
 
-게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1], ["axis", 번호, -1~1], ["release"] (모두 떼기). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|

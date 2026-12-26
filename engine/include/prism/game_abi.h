@@ -146,6 +146,20 @@ typedef struct PrismGameHostV1 {
   int32_t (*push)(void* host, uint64_t id, PrismGamePush what, const double v[3], const double* at); /* at은 월드 점, NULL이면 가운데 */
   int32_t (*layer)(void* host, const char* name); /* 충돌 층 번호 0~31, 없으면 -1 */
   uint32_t (*query)(void* host, const PrismGameQuery* q, PrismGameHit* out, uint32_t cap); /* 가까운 차례. 땅과 건물은 node 0 */
+  /* 플레이어별 입력. player 1~4, 0은 모두. 키보드·마우스는 한 플레이어의 것(기본 1, 0이면 player 0에만) */
+  void (*input_player)(void* host, int32_t player, int32_t action, double* value, int32_t* pressed, int32_t* released);
+  uint32_t (*input_pads)(void* host);                             /* 꽂힌 패드 (비트 0~3) */
+  void (*input_keyboard)(void* host, int32_t player);
+  int32_t (*input_bind)(void* host, int32_t action, const char* keys_json); /* 이 플레이 동안만. 0이면 맞지 않는 키 */
+  const char* (*input_keys)(void* host, int32_t action);          /* 키 이름 배열 JSON. 없는 동작이면 NULL */
+  const char* (*input_last)(void* host);                          /* 이번 프레임에 처음 눌린 키 이름, 없으면 "" */
+  uint32_t (*tagged)(void* host, const char* tag, uint64_t* out, uint32_t cap); /* find처럼. 치워 둔 노드는 빠진다 */
+  int32_t (*tag)(void* host, uint64_t id, const char* tag, int32_t on); /* on이 -1이면 읽기만. 태그가 있는가 */
+  int32_t (*enable)(void* host, uint64_t id, int32_t on);         /* 0이면 아래까지 숨기고 몸체를 뺀다. 씬을 다시 만들지 않는다 */
+  /* 저장 칸: 글은 JSON 객체. 자리는 엔진이 정한다 */
+  const char* (*save_read)(void* host, const char* slot);         /* 없으면 NULL */
+  int32_t (*save_write)(void* host, const char* slot, const char* text); /* 빈 글이면 칸을 비운다. 0이면 못 씀 */
+  uint32_t (*save_slot)(void* host, uint32_t index, const char** name);  /* index째 칸 이름. 모두 몇 칸인지 돌려준다 */
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

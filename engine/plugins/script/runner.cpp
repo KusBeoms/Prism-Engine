@@ -277,6 +277,76 @@ struct Runner::Impl {
     d->b[2] = r;
     return JS_UNDEFINED;
   }
+  // 3단계에 더한 것 (엔진이 앞 판이면 함수가 없다)
+  static bool has_frame(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, save_slot) + sizeof(h->save_slot); }
+  FN(f_input_of) {
+    HOST;
+    int32_t p = 0, r = 0;
+    d->b[0] = 0;
+    if (has_frame(h)) h->input_player(h->host, int32_t(number(c, v[0])), int32_t(number(c, v[1])), &d->b[0], &p, &r);
+    d->b[1] = p;
+    d->b[2] = r;
+    return JS_UNDEFINED;
+  }
+  FN(f_pads) {
+    HOST;
+    return JS_NewInt32(c, has_frame(h) ? int32_t(h->input_pads(h->host)) : 0);
+  }
+  FN(f_keyboard) {
+    HOST;
+    if (has_frame(h)) h->input_keyboard(h->host, int32_t(number(c, v[0])));
+    return JS_UNDEFINED;
+  }
+  FN(f_bind) {
+    HOST;
+    return JS_NewBool(c, has_frame(h) && h->input_bind(h->host, int32_t(number(c, v[0])), text(c, v[1]).c_str()));
+  }
+  FN(f_keys) {
+    HOST;
+    const char* t = has_frame(h) ? h->input_keys(h->host, int32_t(number(c, v[0]))) : nullptr;
+    return t ? JS_NewString(c, t) : JS_NULL;
+  }
+  FN(f_last_key) {
+    HOST;
+    return JS_NewString(c, has_frame(h) ? h->input_last(h->host) : "");
+  }
+  FN(f_tagged) {
+    HOST;
+    if (!has_frame(h)) return JS_NewArray(c);
+    const std::string name = text(c, v[0]);
+    std::vector<uint64_t> list(64);
+    uint32_t n = h->tagged(h->host, name.c_str(), list.data(), uint32_t(list.size()));
+    if (n > list.size()) {
+      list.resize(n);
+      n = h->tagged(h->host, name.c_str(), list.data(), n);
+    }
+    list.resize(std::min<size_t>(n, list.size()));
+    return ids(c, list);
+  }
+  FN(f_tag) {
+    HOST;
+    return JS_NewBool(c, has_frame(h) && h->tag(h->host, id(c, v[0]), text(c, v[1]).c_str(), int32_t(number(c, v[2]))));
+  }
+  FN(f_enable) {
+    HOST;
+    return JS_NewBool(c, has_frame(h) && h->enable(h->host, id(c, v[0]), int32_t(number(c, v[1]))));
+  }
+  FN(f_save_read) {
+    HOST;
+    const char* t = has_frame(h) ? h->save_read(h->host, text(c, v[0]).c_str()) : nullptr;
+    return t ? JS_NewString(c, t) : JS_NULL;
+  }
+  FN(f_save_write) {
+    HOST;
+    return JS_NewBool(c, has_frame(h) && h->save_write(h->host, text(c, v[0]).c_str(), text(c, v[1]).c_str()));
+  }
+  FN(f_save_slots) {
+    HOST;
+    JSValue a = JS_NewArray(c);
+    const char* name = "";
+    for (uint32_t i = 0; has_frame(h) && i < h->save_slot(h->host, i, &name); ++i) JS_SetPropertyUint32(c, a, i, JS_NewString(c, name));
+    return a;
+  }
   FN(f_mouse) {
     HOST;
     h->input_mouse(h->host, d->b);
@@ -566,6 +636,9 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
                       {"animPlay", Impl::f_anim_play, 7}, {"animStop", Impl::f_anim_stop, 3}, {"animSet", Impl::f_anim_set, 4},
                       {"animState", Impl::f_anim_state, 2}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
+                      {"inputOf", Impl::f_input_of, 2}, {"pads", Impl::f_pads, 0}, {"keyboard", Impl::f_keyboard, 1}, {"bind", Impl::f_bind, 2},
+                      {"keys", Impl::f_keys, 1}, {"lastKey", Impl::f_last_key, 0}, {"tagged", Impl::f_tagged, 1}, {"tag", Impl::f_tag, 3},
+                      {"enable", Impl::f_enable, 2}, {"saveRead", Impl::f_save_read, 1}, {"saveWrite", Impl::f_save_write, 2}, {"saveSlots", Impl::f_save_slots, 0},
                       {"jobs", Impl::f_jobs, 0}, {"load", Impl::f_load, 1}};
   JSContext* c = d.ctx;
   JSValue n = JS_NewObject(c);

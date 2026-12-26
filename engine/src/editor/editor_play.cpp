@@ -265,6 +265,7 @@ void Editor::play_bodies(double dt) {
     const NodeBody& nb = pd.world_nodes[i];
     if (!nb.id || (nb.kind != BodyKind::Dynamic && nb.kind != BodyKind::Kinematic)) continue;
     const phys::Body& b = w.bodies[i];
+    if (b.off) continue;
     if (b.sleeping && pd.sim_nodes.count(nb.id)) continue;  // 쉬는 중: 씬을 건드리지 않는다
     const Node* n = sc->get(nb.id);
     if (!n) continue;
@@ -379,6 +380,8 @@ Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) 
   game_input_.reset();
   audio_->stop_all();
   play_anim_clear();
+  if (Scene* s = scene(play_info_.scene))
+    for (NodeId id : pd.off) s->set_off(id, false);
   const std::vector<PlayChange> changes = play_changes();
   Json result = Json::object();
   Json list = Json::array();

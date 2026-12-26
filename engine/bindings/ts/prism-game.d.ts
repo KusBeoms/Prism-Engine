@@ -57,6 +57,11 @@ declare global {
     /** 아래와 스크립트까지 복사한다. 숨겨 둔 본보기를 복사하면 보인다 */
     clone(worldPosition?: VecLike): GameNode;
     destroy(): void;
+    hasTag(tag: string): boolean;
+    addTag(tag: string): void;
+    removeTag(tag: string): void;
+    /** 풀에서 꺼낸 노드면 풀에 돌려놓고, 아니면 없앤다 */
+    release(): void;
     /** 이 노드를 걷는 캡슐 캐릭터로 만든다 */
     character(options?: {radius?: number; height?: number; step?: number; gravity?: number}): Character;
     /** 이 노드나 그 아래의 애니메이터 (뼈대·동작이 든 모델). 없으면 null */
@@ -112,7 +117,7 @@ declare global {
     teleport(feet: VecLike): void;
     teleport(x: number, y: number, z: number): void;
     /** 입력 표의 forward·back·left·right·run·jump로 카메라 기준으로 걷는다. 가는 방향(도), 멈췄으면 null */
-    walk(options?: {speed?: number; run?: number; jump?: number; yaw?: number}): number | null;
+    walk(options?: {speed?: number; run?: number; jump?: number; yaw?: number; /** 이 플레이어의 입력만 */ player?: 1 | 2 | 3 | 4}): number | null;
   }
 
   interface Contact {
@@ -140,6 +145,10 @@ declare global {
     onContactEnd?(other: GameNode | null, contact: Contact): void;
     /** 클립 사건(발소리, 타격). 한 번 하는 동작이 끝나면 name이 'end' */
     onAnimation?(name: string, info: {clip: string; layer: number}): void;
+    /** 풀에서 꺼내졌다 (start는 만들 때 한 번뿐이다) */
+    onTake?(): void;
+    /** 풀로 돌아간다. 걸어 둔 after·every·tween은 저절로 멈춘다 */
+    onGive?(): void;
     /** 노드가 없어지거나 게임이 끝날 때 */
     stop?(): void;
   }
@@ -147,10 +156,34 @@ declare global {
   const scene: {
     find(name: string): GameNode | null;
     findAll(name: string): GameNode[];
+    /** 태그가 붙은 노드 (id 차례). 노드가 많아도 느려지지 않는다. 풀에 든 것은 빠진다 */
+    withTag(tag: string): GameNode[];
+    /** 총알처럼 자주 나고 없어지는 것: template(보통 숨겨 둔 노드)의 복사본을 size개 만들어 두고 되풀이해 쓴다 */
+    pool(template: GameNode, options?: {size?: number; max?: number}): Pool;
     node(id: number): GameNode | null;
     readonly roots: GameNode[];
     create(options?: {name?: string; shape?: 'empty' | 'box' | 'sphere' | 'plane' | 'cylinder' | 'cone'; position?: VecLike; components?: Record<string, unknown>}): GameNode;
   };
+
+  interface Pool {
+    /** 만든 수, 나와 있는 수 */
+    readonly size: number;
+    readonly active: number;
+    /** 하나 꺼낸다 (월드 자리, 돌림). max개가 모두 나와 있으면 null */
+    take(at?: VecLike, rotation?: VecLike): GameNode | null;
+    /** 돌려놓는다: 숨고, 몸체가 빠지고, 스크립트가 쉰다 */
+    give(node: GameNode): boolean;
+    giveAll(): void;
+  }
+
+  interface PlayerInput {
+    value(action: string): number;
+    down(action: string): boolean;
+    pressed(action: string): boolean;
+    released(action: string): boolean;
+    /** 이 자리에 패드가 꽂혀 있다 */
+    readonly connected: boolean;
+  }
 
   /** 이름은 입력 표의 동작 (forward, back, left, right, jump, run, use, fire, look-* 와 새로 넣은 것) */
   const input: {
@@ -159,10 +192,27 @@ declare global {
     down(action: string): boolean;
     pressed(action: string): boolean;
     released(action: string): boolean;
+    /** 플레이어 한 사람의 입력. 1~4번 패드이고, 키보드·마우스는 1번의 것이다 (input.keyboard로 바꾼다) */
+    player(index: 1 | 2 | 3 | 4): PlayerInput;
+    /** 패드가 꽂힌 플레이어 */
+    readonly pads: number[];
+    /** 패드가 꽂히거나 빠졌다 */
+    onPad(fn: (player: number, connected: boolean) => void): void;
+    /** 키보드·마우스를 쓰는 플레이어. 0이면 아무도 아님 (input.value 같은 합친 값에는 늘 들어간다) */
+    keyboard(player: 0 | 1 | 2 | 3 | 4): void;
+    /** 동작의 지금 키 이름 */
+    keys(action: string): string[];
+    /** 게임 중에 키를 바꾼다. 설정에 저장되어 다음에도 남는다. null이면 처음 키로 */
+    bind(action: string, keys: string[] | null): void;
+    /** 다음에 누르는 키의 이름. Esc면 null */
+    capture(): Promise<string | null>;
+    /** 다음에 누르는 키로 바꾼다. 패드 단추를 누르면 패드 쪽만 바뀐다 */
+    rebind(action: string): Promise<string | null>;
     mouse: {readonly x: number; readonly y: number; readonly wheel: number; readonly locked: boolean; lock(): void; unlock(): void};
   };
 
-  interface LookOptions {sensitivity?: number; padSpeed?: number; minPitch?: number; maxPitch?: number; height?: number}
+  interface LookOptions {sensitivity?: number; padSpeed?: number; minPitch?: number; maxPitch?: number; height?: number; /** 이 플레이어의 스틱만 */ player?: 1 | 2 | 3 | 4; /** false면 마우스로는 안 돈다 */ mouse?: boolean}
+  interface WallOptions {/** 벽에 막히면 당긴다 (기본 true) */ wall?: boolean; wallRadius?: number; /** 벽으로 볼 충돌 층 */ layers?: string | string[]}
   const camera: {
     get position(): Vec3; set position(v: VecLike);
     /** 0은 -z를 본다. 왼쪽으로 돌면 + (도) */
@@ -174,7 +224,21 @@ declare global {
     lookAt(point: VecLike): void;
     /** update에서 프레임마다 부른다 */
     firstPerson(target: GameNode | Character, options?: LookOptions): void;
-    thirdPerson(target: GameNode | Character, options?: LookOptions & {distance?: number}): void;
+    thirdPerson(target: GameNode | Character, options?: LookOptions & WallOptions & {distance?: number; /** 뒤따르는 시간 (초, 기본 0) */ smooth?: number}): void;
+    /** 한 번 부르면 알아서 따라간다. 여럿을 주면 모두 보이게 물러난다. null이면 그만둔다. 카메라를 직접 두어도 풀린다 */
+    follow(target: GameNode | Character | (GameNode | Character)[] | null, options?: WallOptions & {
+      /** 대상에서 카메라까지 (기본 [0, 6, 9]) */ offset?: VecLike;
+      /** 볼 높이 (m, 기본 1) */ height?: number;
+      /** 뒤따르는 시간 (초, 기본 0.15) */ smooth?: number;
+      /** 대상이 보는 쪽 뒤에서 (하나일 때만) */ turn?: boolean;
+      /** 빠르기만큼 앞을 본다 (초) */ lead?: number;
+      /** 여럿일 때 벌어진 만큼 물러나는 배율 (기본 1.2) */ zoom?: number;
+      fov?: number;
+    }): void;
+    /** 지금 보이는 데서 앞으로 정할 시점으로 부드럽게 넘어간다. 부른 뒤 새 시점을 정한다 */
+    blend(seconds?: number, ease?: Ease): void;
+    /** 흔들림: 세기(m), 시간(초), 빠르기 */
+    shake(amount?: number, seconds?: number, speed?: number): void;
   };
 
   interface PhysicsHit {node: GameNode | null; point: Vec3; normal: Vec3; distance: number}
@@ -209,6 +273,52 @@ declare global {
     get(key: string): any;
     show(screen: string, visible?: boolean): void;
     on(name: string, fn: (data: any) => void): void;
+  };
+
+  /** 저장. 값은 JSON이 되는 것만. 쓴 값은 0.5초 안에, 그리고 게임이 끝날 때 파일로 간다 */
+  const save: {
+    get<T = any>(key: string, fallback?: T): T;
+    /** undefined면 지운다 */
+    set(key: string, value: unknown): void;
+    /** 지금 고른 칸 (기본 'main') */
+    readonly slot: string;
+    /** 칸을 고른다 (소문자·숫자·-). 저장된 것이 있으면 true */
+    open(slot: string): boolean;
+    slots(): {slot: string; version: number; time: number}[];
+    clear(slot?: string): boolean;
+    /** 바로 파일로. 못 썼으면 false */
+    flush(): boolean;
+    /** 저장 꼴의 판. 옛 판의 저장을 읽으면 upgrade가 고친다. 저장을 읽기 전에 부른다 */
+    version(version: number, upgrade?: (data: any, from: number) => any): void;
+    /** 칸과 상관없는 설정 (소리 크기, 바꾼 키) */
+    settings: {get<T = any>(key: string, fallback?: T): T; set(key: string, value: unknown): void};
+  };
+
+  type EaseName = 'sine' | 'quad' | 'cubic' | 'expo' | 'back' | 'elastic' | 'bounce';
+  /** 완급. 이름만 쓰면 in-out과 같다 */
+  type Ease = 'linear' | EaseName | `${EaseName}-${'in' | 'out' | 'in-out'}` | ((t: number) => number);
+  interface TweenOptions {
+    /** 기본 quad-out */
+    ease?: Ease;
+    delay?: number;
+    /** 더 되풀이할 수. true면 끝없이 */
+    repeat?: number | true;
+    /** 되풀이할 때마다 거꾸로 */
+    yoyo?: boolean;
+  }
+  interface Tween {
+    /** 다 갔으면 true, 그만두었거나 다른 tween이 대신했으면 false */
+    readonly done: Promise<boolean>;
+    readonly playing: boolean;
+    stop(): void;
+  }
+  type TweenValue = number | Vec3 | readonly number[] | string;
+  /** 값을 시간에 걸쳐 옮긴다: tween(node, {position: [0, 2, 0]}, 0.5). 수, Vec3, 배열, '#rrggbb' */
+  const tween: {
+    <T extends object>(target: T, to: {[K in keyof T]?: T[K] extends Vec3 ? VecLike : T[K]}, seconds: number, options?: TweenOptions): Tween;
+    /** 바뀌는 값을 함수로 받는다 */
+    value<T extends TweenValue>(from: T, to: T, seconds: number, fn: (value: T) => void, options?: TweenOptions): Tween;
+    readonly eases: readonly string[];
   };
 
   const game: {

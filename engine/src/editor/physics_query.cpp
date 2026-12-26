@@ -296,8 +296,20 @@ void BodyTree::insert(int leaf) {
   for (int k = up; k >= 0; k = nodes_[size_t(k)].up) nodes_[size_t(k)].box = both(nodes_[size_t(k)].box, box);
 }
 
+void BodyTree::remove(uint32_t item) {
+  const int leaf = leaf_[item];
+  if (nodes_[size_t(leaf)].up == kOut) return;
+  take(leaf);
+  nodes_[size_t(leaf)].up = kOut;
+}
+
 void BodyTree::move(uint32_t item, const xf::Box& box) {
   const int leaf = leaf_[item];
+  if (nodes_[size_t(leaf)].up == kOut) {
+    nodes_[size_t(leaf)].box = fat(box);
+    insert(leaf);
+    return;
+  }
   const xf::Box& have = nodes_[size_t(leaf)].box;
   const xf::Box want = fat(box);
   const bool in = have.lo.x <= box.lo.x && have.lo.y <= box.lo.y && have.lo.z <= box.lo.z && have.hi.x >= box.hi.x && have.hi.y >= box.hi.y && have.hi.z >= box.hi.z;

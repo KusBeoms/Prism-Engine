@@ -177,6 +177,7 @@ struct Editor::Impl {
   std::map<std::string, HashCache, std::less<>> hash_cache;
   uint64_t scene_hash(const std::string& name);
   void on_exit();
+  std::string saves_dir();  // 지금 게임의 저장 폴더 (작업 폴더가 없으면 빈 글)
 
   // 월드 자리를 그대로 두고 부모를 바꾼다 (그룹 만들기·풀기, 아웃라이너 끌어 놓기)
   bool reparent_keep_world(Scene& sc, NodeId id, NodeId parent, int index = -1);
@@ -251,6 +252,7 @@ struct Editor::PlayData {
   std::unordered_map<NodeId, Live> live;   // 스크립트가 만지는 노드의 변형 (JSON을 거치지 않게)
   uint64_t live_rev = ~0ull;
   bool live_dirty = false;
+  std::vector<NodeId> live_moved;          // dirty인 것 (live를 다 훑지 않게)
   const PrismGameRunnerV1* runner = nullptr;
   bool runner_tried = false;
   bool restart = false;
@@ -271,6 +273,17 @@ struct Editor::PlayData {
   std::vector<TouchEvent> touch_events;    // 이번 단계에 새로 닿거나 떨어진 쌍
   std::vector<phys::Contact> char_contacts;  // 이번 단계 캐릭터가 닿은 것 (a = 캐릭터 노드 id, b = 몸체 번호)
   std::vector<NodeId> char_contact_nodes;  // char_contacts와 같은 순서
+  // 이름·태그 → 노드. 이름표가 바뀐 때(Scene::label_revision)만, 바뀐 노드만 고친다
+  struct Labels {
+    struct Entry {
+      std::string name;
+      std::vector<std::string> tags;
+    };
+    std::unordered_map<NodeId, Entry> of;
+    std::unordered_map<std::string, std::set<NodeId>> name, tag;
+    uint64_t revision = ~0ull, change = 0;
+  } labels;
+  std::set<NodeId> off;                    // 스크립트가 치워 둔 노드 (끝날 때 푼다)
   bool camera_set = false;                 // 스크립트가 카메라를 정했다
   NodeId camera_node = 0;                  // 아니면 씬의 첫 카메라
   std::map<NodeId, std::unique_ptr<GameAnim>> anims;  // 재생한 애니메이터 (editor_game_anim.cpp)
