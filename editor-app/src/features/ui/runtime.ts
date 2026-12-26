@@ -92,11 +92,20 @@ function previewRuntime(): void {
   let forward = false;
   const own = (e: Event) => e.target instanceof Element && !!e.target.closest('button, a, input, select, textarea, summary, [contenteditable], [data-input]');
   const send = (event: unknown[]) => post({prism: 'input', event});
+  // 키는 내보낸 앱(ui_bridge.cpp)과 같게: 글자를 넣는 중이 아니면 게임 몫이고, 단추는 누른 뒤 포커스를 놓아 스페이스·엔터가 다시 누르지 않는다
+  const typing = () => {
+    const el = document.activeElement;
+    return el instanceof HTMLElement && (el.isContentEditable || !!el.closest('input, textarea, select, [data-input]'));
+  };
+  const letGo = () => {if (document.activeElement instanceof HTMLElement) document.activeElement.blur();};
   for (const type of ['keydown', 'keyup'] as const)
     window.addEventListener(type, (e) => {
-      if (!forward || e.repeat || (own(e) && type === 'keydown' && !e.code.startsWith('Esc'))) return;
-      send(['key', e.code, type === 'keydown' ? 1 : 0]);
+      if (!forward || e.metaKey || (typing() && type === 'keydown' && e.code !== 'Escape')) return;
+      if (!e.repeat) send(['key', e.code, type === 'keydown' ? 1 : 0]);
+      if (!typing()) e.preventDefault();
     });
+  window.addEventListener('click', () => {if (forward && !typing()) letGo();});
+  window.addEventListener('change', (e) => {if (forward && e.target instanceof Element && e.target.matches('select, [type=checkbox], [type=radio]')) letGo();});
   for (const type of ['pointerdown', 'pointerup'] as const)
     window.addEventListener(type, (e) => {if (forward && (type === 'pointerup' || !own(e))) send(['button', e.button, type === 'pointerdown' ? 1 : 0]);});
   window.addEventListener('pointermove', (e) => {if (forward) send(['move', e.movementX, e.movementY]);});

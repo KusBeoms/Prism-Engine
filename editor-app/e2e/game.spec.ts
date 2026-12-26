@@ -46,7 +46,7 @@ test('예제 게임을 키로 끝까지 한다', async () => {
   test.setTimeout(2_400_000);  // CI의 소프트웨어 렌더에서는 15분쯤 걸린다
   const {app, page} = await launch(newUserData());
   await noLock(page);
-  await clickMenu(app, page, '만들기', '예제 게임');
+  await clickMenu(app, page, '만들기', '예제 게임: 하늘섬 별 모으기');
   await expect.poll(async () => (await nodes(page, 'Star')).length).toBe(6);
   await expect.poll(async () => (await call(page, 'script.list') as {files: {compiled: boolean}[]}).files.map((f) => f.compiled)).toEqual([true, true, true]);
   await play(page).click();
@@ -85,6 +85,76 @@ test('예제 게임을 키로 끝까지 한다', async () => {
   await expect(page.locator('iframe.pr-game-ui')).toHaveCount(0);
   const at = await place(page, (await nodes(page, 'Player'))[0].id);
   expect(at.map((v) => Math.round(v * 1000) / 1000)).toEqual([0, 120.875, 4]);
+  await app.close();
+});
+
+test('2인 미니 축구: 두 사람의 키, 골, 키 바꾸기와 저장', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 2인 미니 축구');
+  await expect.poll(async () => (await call(page, 'script.list') as {files: {compiled: boolean}[]}).files.map((f) => f.compiled)).toEqual([true, true]);
+  await play(page).click();
+  const hud = page.frameLocator('iframe.pr-game-ui');
+  await expect.poll(async () => (await state(page)).keys, {timeout: 60_000}).toEqual({'kick': 'Space', 'p2-kick': 'Enter'});
+  await expect(hud.locator('#a')).toHaveText('0');
+  const errors = async () => (await call(page, 'script.status') as {errors: unknown[]}).errors;
+  const keys = pad(page);
+  const one = (await nodes(page, 'Player 1'))[0].id, two = (await nodes(page, 'Player 2'))[0].id, ball = (await nodes(page, 'Ball'))[0].id;
+  const moved = async (want: string[], ok: () => Promise<boolean>) => {
+    await keys(want);
+    await expect.poll(ok, {timeout: 120_000}).toBe(true);
+    await keys([]);
+  };
+  // 화살표는 2번만, WASD는 1번만 움직인다
+  const [x1] = await place(page, one);
+  await moved(['ArrowDown'], async () => (await place(page, two))[2] > 4);  // 공이 갈 길을 비킨다
+  expect((await place(page, one))[0]).toBeCloseTo(x1, 3);
+
+  // 설정에서 1번의 차기 키를 바꾸고 한 골 내기로
+  await page.keyboard.press('KeyM', {delay: 200});
+  await expect(hud.locator('#menu')).toBeVisible();
+  await hud.locator('button[data-key="kick"]').click();
+  await expect(hud.locator('button[data-key="kick"]')).toContainText('바꿀 키를 누르세요');
+  await page.keyboard.press('KeyF', {delay: 200});
+  await expect(hud.locator('button[data-key="kick"]')).toContainText('KeyF');
+  await hud.locator('#limit').selectOption('1');
+  await shot(page, 'soccer-menu.png');
+  await hud.locator('#close').click();
+  await expect(hud.locator('#menu')).toBeHidden();
+
+  // 1번이 공을 몰고 오른쪽 골대로
+  for (const end = Date.now() + (isSoft ? 600_000 : 60_000); (await state(page)).score?.[0] !== 1;) {
+    if (Date.now() > end) throw new Error(`골을 못 넣음: 선수 ${await place(page, one)}, 공 ${await place(page, ball)}`);
+    const [x, , z] = await place(page, one), [bx, , bz] = await place(page, ball);
+    const want: string[] = [], behind = x < bx - 0.5;
+    if (behind && Math.abs(bz - z) < 0.15) want.push('KeyD');
+    else {  // 공 뒤로 돌아간다
+      if (x > bx - 1.2) want.push('KeyA');
+      const dz = bz - z + (behind ? 0 : z < bz ? -1 : 1);
+      if (Math.abs(dz) > 0.1) want.push(dz < 0 ? 'KeyW' : 'KeyS');
+    }
+    await keys(want);
+    if (isSoft) {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await call(page, 'play.step', {frames: 4});
+    } else await page.waitForTimeout(30);
+  }
+  await keys([]);
+  if (isSoft) await call(page, 'play.pause', {on: false});
+  await shot(page, 'soccer-goal.png');
+  await expect(hud.locator('#end')).toBeVisible({timeout: 120_000});
+  await expect(hud.locator('#wins')).toContainText('1번 1승');
+  expect(await errors()).toEqual([]);
+  await play(page).click();
+  await expect(page.locator('iframe.pr-game-ui')).toHaveCount(0);
+
+  // 저장은 남고 편집하던 씬은 그대로다
+  expect((await call(page, 'game.save.get', {slot: 'main'}) as {data: {wins: number[]}}).data.wins).toEqual([1, 0]);
+  expect((await call(page, 'input.get') as {actions: Record<string, string[]>}).actions.kick).toEqual(['Space', 'Pad0']);
+  await play(page).click();
+  await expect.poll(async () => (await state(page)).keys, {timeout: 60_000}).toEqual({'kick': 'KeyF', 'p2-kick': 'Enter'});
+  expect((await state(page)).limit).toBe(1);
   await app.close();
 });
 

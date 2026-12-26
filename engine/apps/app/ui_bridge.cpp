@@ -153,6 +153,7 @@ const char* UiBridge::bootstrap_js() {
   addEventListener('keydown', key(true));
   addEventListener('keyup', key(false));
   addEventListener('click', () => { if (!typing() && document.activeElement) document.activeElement.blur(); });
+  addEventListener('change', (e) => { if (e.target.matches && e.target.matches('select, [type=checkbox], [type=radio]')) e.target.blur(); });
   let timer = 0;
   const report = () => {
     timer = 0;

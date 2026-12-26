@@ -273,8 +273,12 @@ std::vector<NodeBody> scene_bodies(const Scene& sc) {
   std::vector<NodeBody> out;
   for (const auto& [id, n] : sc.nodes()) {
     if (body_kind(n) == BodyKind::None) continue;
-    if (effective_flags(sc, id).hidden) continue;
-    if (auto nb = node_body(sc, id)) out.push_back(std::move(*nb));
+    const NodeFlags f = effective_flags(sc, id);
+    if (f.hidden && !f.off_only) continue;
+    if (auto nb = node_body(sc, id)) {
+      nb->body.off = f.off;
+      out.push_back(std::move(*nb));
+    }
   }
   return out;
 }

@@ -37,18 +37,11 @@ bool GameInput::set_actions(const Json& table, std::string* error) {
       *error = "동작 이름은 소문자·숫자·- 1~40자: " + name;
       return false;
     }
-    if (!keys.is_arr() || keys.size() > 16) {
-      *error = "키는 16개까지의 배열: " + name;
-      return false;
-    }
     Bound b;
     b.name = name;
-    for (const Json& k : keys.arr()) {
-      if (!k.is_str() || k.as_str().empty() || k.as_str().size() > 32) {
-        *error = "키 이름이 맞지 않음: " + name;
-        return false;
-      }
-      b.keys.push_back(k.as_str());
+    if (!read_keys(keys, &b.keys)) {
+      *error = "키는 이름 16개까지의 배열: " + name;
+      return false;
     }
     next.push_back(std::move(b));
   }
@@ -57,26 +50,67 @@ bool GameInput::set_actions(const Json& table, std::string* error) {
   return true;
 }
 
-void GameInput::set_value(const std::string& code, double v) {
-  double& old = down_[code];
-  if (old == v) return;
-  old = v;
-  for (Bound& b : bound_) {
-    if (std::find(b.keys.begin(), b.keys.end(), code) == b.keys.end()) continue;
-    double now = 0;
-    for (const std::string& k : b.keys)
-      if (auto it = down_.find(k); it != down_.end()) now = std::max(now, it->second);
-    if (now >= kPress && b.value < kPress) b.pressed = true;
-    if (now < kPress && b.value >= kPress) b.released = true;
-    b.value = now;
+bool GameInput::read_keys(const Json& keys, std::vector<std::string>* out) {
+  if (!keys.is_arr() || keys.size() > 16) return false;
+  for (const Json& k : keys.arr()) {
+    if (!k.is_str() || k.as_str().empty() || k.as_str().size() > 32) return false;
+    out->push_back(k.as_str());
   }
+  return true;
+}
+bool GameInput::bind(int id, const Json& keys, std::string* error) {
+  std::vector<std::string> next;
+  if (id < 0 || size_t(id) >= bound_.size() || !read_keys(keys, &next)) {
+    *error = "키는 이름 16개까지의 배열";
+    return false;
+  }
+  Bound& b = bound_[size_t(id)];
+  b.keys = std::move(next);
+  refresh(b, false);  // 누르고 있던 키로 바꿔도 새로 누른 것은 아니다
+  return true;
+}
+const std::vector<std::string>* GameInput::keys(int id) const { return id < 0 || size_t(id) >= bound_.size() ? nullptr : &bound_[size_t(id)].keys; }
+
+void GameInput::refresh(Bound& b, bool edges) {
+  std::array<double, kPads + 1> v{};
+  for (size_t source = 0; source < down_.size(); ++source) {
+    double top = 0;
+    for (const std::string& k : b.keys)
+      if (auto it = down_[source].find(k); it != down_[source].end()) top = std::max(top, it->second);
+    v[0] = std::max(v[0], top);
+    const size_t player = source ? source : size_t(keyboard_);
+    if (player) v[player] = std::max(v[player], top);
+  }
+  for (size_t p = 0; p < v.size(); ++p) {
+    Action& a = b.now[p];
+    if (edges && v[p] >= kPress && a.value < kPress) a.pressed = true;
+    if (edges && v[p] < kPress && a.value >= kPress) a.released = true;
+    a.value = v[p];
+  }
+}
+void GameInput::set_keyboard_player(int player) {
+  keyboard_ = std::clamp(player, 0, kPads);
+  for (Bound& b : bound_) refresh(b, false);
+}
+
+void GameInput::set_value(int source, const std::string& code, double v) {
+  double& old = down_[size_t(source)][code];
+  if (old == v) return;
+  if (v >= kPress && old < kPress && last_.empty()) last_ = code;
+  old = v;
+  for (Bound& b : bound_)
+    if (std::find(b.keys.begin(), b.keys.end(), code) != b.keys.end()) refresh(b, true);
+}
+void GameInput::release(int source) {
+  for (auto& [k, v] : down_[size_t(source)])
+    if (v > 0) set_value(source, k, 0);
 }
 
 void GameInput::key(std::string_view code, bool down) {
-  if (!code.empty() && code.size() <= 32) set_value(std::string(code), down ? 1 : 0);
+  if (!code.empty() && code.size() <= 32) set_value(0, std::string(code), down ? 1 : 0);
 }
 void GameInput::mouse_button(int button, bool down) {
-  if (button >= 0 && button < 8) set_value("Mouse" + std::to_string(button), down ? 1 : 0);
+  if (button >= 0 && button < 8) set_value(0, "Mouse" + std::to_string(button), down ? 1 : 0);
 }
 void GameInput::mouse_move(double dx, double dy) {
   if (!std::isfinite(dx) || !std::isfinite(dy)) return;
@@ -86,22 +120,27 @@ void GameInput::mouse_move(double dx, double dy) {
 void GameInput::wheel(double dy) {
   if (std::isfinite(dy)) wheel_ += dy;
 }
-void GameInput::pad_button(int button, double value) {
-  if (button >= 0 && button < 32 && std::isfinite(value)) set_value("Pad" + std::to_string(button), std::clamp(value, 0.0, 1.0));
+void GameInput::pad_connected(int pad, bool on) {
+  if (pad < 0 || pad >= kPads) return;
+  if (!on) release(pad + 1);
+  pads_ = on ? pads_ | 1u << pad : pads_ & ~(1u << pad);
 }
-void GameInput::pad_axis(int axis, double value) {
-  if (axis < 0 || axis >= 8 || !std::isfinite(value)) return;
+void GameInput::pad_button(int button, double value, int pad) {
+  if (button < 0 || button >= 32 || pad < 0 || pad >= kPads || !std::isfinite(value)) return;
+  pads_ |= 1u << pad;
+  set_value(pad + 1, "Pad" + std::to_string(button), std::clamp(value, 0.0, 1.0));
+}
+void GameInput::pad_axis(int axis, double value, int pad) {
+  if (axis < 0 || axis >= 8 || pad < 0 || pad >= kPads || !std::isfinite(value)) return;
+  pads_ |= 1u << pad;
   const double m = std::clamp((std::abs(value) - kDead) / (1 - kDead), 0.0, 1.0);
   const std::string n = "PadAxis" + std::to_string(axis);
-  set_value(n + "-", value < 0 ? m : 0);
-  set_value(n + "+", value > 0 ? m : 0);
+  set_value(pad + 1, n + "-", value < 0 ? m : 0);
+  set_value(pad + 1, n + "+", value > 0 ? m : 0);
 }
 
 void GameInput::release_all() {
-  std::vector<std::string> held;
-  for (const auto& [k, v] : down_)
-    if (v > 0) held.push_back(k);
-  for (const std::string& k : held) set_value(k, 0);
+  for (int i = 0; i <= kPads; ++i) release(i);
 }
 
 int GameInput::action_id(std::string_view name) const {
@@ -109,21 +148,23 @@ int GameInput::action_id(std::string_view name) const {
     if (bound_[i].name == name) return int(i);
   return -1;
 }
-GameInput::Action GameInput::action(int id) const {
-  if (id < 0 || size_t(id) >= bound_.size()) return {};
-  const Bound& b = bound_[size_t(id)];
-  return {b.value, b.pressed, b.released};
+GameInput::Action GameInput::action(int id, int player) const {
+  if (id < 0 || size_t(id) >= bound_.size() || player < 0 || player > kPads) return {};
+  return bound_[size_t(id)].now[size_t(player)];
 }
 
 void GameInput::end_frame() {
-  for (Bound& b : bound_) b.pressed = b.released = false;
+  for (Bound& b : bound_)
+    for (Action& a : b.now) a.pressed = a.released = false;
   dx_ = dy_ = wheel_ = 0;
+  last_.clear();
 }
-void GameInput::reset() {
-  down_.clear();
-  for (Bound& b : bound_) b.value = 0;
+void GameInput::reset() {  // 꽂힌 패드는 그대로다
+  for (Down& d : down_) d.clear();
+  for (Bound& b : bound_) b.now = {};
   end_frame();
   want_lock_ = false;
+  keyboard_ = 1;
 }
 
 }  // namespace prism::editor

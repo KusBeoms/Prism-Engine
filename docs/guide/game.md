@@ -3,6 +3,7 @@
 노드에 스크립트(TypeScript)를 붙이고 플레이를 누르면 그 자리에서 게임이 된다. 처음이라면 에디터에서 `만들기 > 예제 게임: 하늘섬 별 모으기`를 고르고 플레이를 누른다.
 
 - `WASD` 걷기, `Shift` 뛰기, `Space` 점프, 마우스 둘러보기, `R` 다시 하기. 게임패드도 된다
+- `예제 게임: 2인 미니 축구`는 한 화면에서 둘이 한다. 1번은 `WASD`와 `Space`, 2번은 화살표와 `Enter`, 패드 둘도 된다. `M`에서 키와 골 수를 바꾸고, 이긴 수는 저장된다
 - 마우스가 갇히면 `Esc`로 풀고, 한 번 더 누르면 게임이 끝난다. 플레이 단추를 다시 눌러도 된다. 플레이 중 바뀐 것은 모두 버리고 편집하던 씬으로 돌아온다
 
 ## 순서
@@ -31,10 +32,10 @@ export default class extends Script {
 }
 ```
 
-쓸 수 있는 전역: `scene`, `input`, `camera`, `physics`, `audio`, `ui`, `game`, `Vec3`, `wait`·`after`·`every`. 전체 타입은 [prism-game.d.ts](../../engine/bindings/ts/prism-game.d.ts)에 있고 코드 칸에서 자동완성된다. 길이는 m, 각도는 도, 시간은 초다. `import {x} from './lib/a'`로 다른 스크립트의 코드를 쓴다.
+쓸 수 있는 전역: `scene`, `input`, `camera`, `physics`, `audio`, `ui`, `game`, `save`, `tween`, `Vec3`, `wait`·`after`·`every`. 전체 타입은 [prism-game.d.ts](../../engine/bindings/ts/prism-game.d.ts)에 있고 코드 칸에서 자동완성된다. 길이는 m, 각도는 도, 시간은 초다. `import {x} from './lib/a'`로 다른 스크립트의 코드를 쓴다.
 
 - 캐릭터: `const body = this.node.character({height, radius})` 뒤 `body.walk({speed, run, jump})`. 계단을 오르고 벽에 막힌다. 직접 움직이려면 `body.move(vx, vz)`, `body.jump()`
-- 카메라: `update`에서 `camera.thirdPerson(body)`나 `camera.firstPerson(body)`. 직접 두려면 `camera.position`, `camera.lookAt()`
+- 카메라: 아래 [카메라](#카메라)
 - 광선과 모양: 아래 [물리](#물리)
 
 `node.position` 같은 값은 배열 하나로 엔진과 주고받아 명령을 거치지 않는다. `node.get`·`node.set`·`game.call`은 명령을 부르므로 프레임마다 쓰지 않는다.
@@ -97,6 +98,75 @@ export default class extends Script {
 기본 동작: `forward` `back` `left` `right` `jump` `run` `use` `fire` `look-left` `look-right` `look-up` `look-down`.
 키 이름은 `KeyW`·`Space`·`ShiftLeft`(KeyboardEvent.code), `Mouse0`~`Mouse2`, 패드 단추 `Pad0`~`Pad16`, 스틱 `PadAxis0-`·`PadAxis0+`.
 
+패드는 넷까지 플레이어마다 따로 읽는다. 키보드와 마우스는 1번의 것이고 `input.keyboard(2)`로 넘긴다. `input.value('forward')`처럼 플레이어를 적지 않으면 모두 합친 값이다.
+
+```ts
+update() {
+  const me = input.player(this.values.player);
+  this.body.move((me.value('right') - me.value('left')) * 5, (me.value('back') - me.value('forward')) * 5);
+  if (me.pressed('fire')) this.shoot();
+}
+```
+
+- 꽂힘과 빠짐: `input.onPad((player, connected) => …)`, `input.pads`. 빠진 자리는 다시 꽂은 패드가 채운다
+- 게임 중 키 바꾸기: `await input.rebind('jump')`가 다음에 누르는 키로 바꾸고 설정에 저장한다. `Esc`면 그만둔다. 지금 키는 `input.keys('jump')`, 처음 키로는 `input.bind('jump', null)`. 프로젝트의 입력 표는 바뀌지 않는다
+
+## 카메라
+
+`update`에서 `camera.thirdPerson(body)`나 `camera.firstPerson(body)`를 부르거나, 한 번 `camera.follow(…)`를 불러 두면 알아서 따라간다. 직접 두려면 `camera.position`, `camera.lookAt()`.
+
+```ts
+start() {
+  camera.follow([this.red, this.blue], {offset: [0, 10, 10], smooth: 0.25});  // 여럿이면 모두 보이게 물러난다
+  camera.blend(1.5);                                                         // 지금 시점에서 부드럽게 넘어간다
+}
+onContact() { camera.shake(0.3, 0.4); }                                      // 세기(m), 시간(초)
+```
+
+벽에 막히면 당겨진다(`wall: false`로 끈다). 사람끼리 부딪혀 당겨지는 일을 막으려면 `layers`에 벽으로 볼 충돌 층을 적는다.
+
+## 세이브
+
+```ts
+start() {
+  save.version(2, (data, from) => ({...data, coins: data.coins ?? 0}));  // 옛 저장을 고친다. 읽기 전에 부른다
+  this.coins = save.get('coins', 0);
+}
+collect() { save.set('coins', ++this.coins); }
+```
+
+- 칸: `save.open('slot-2')`, `save.slots()`, `save.clear()`. 소리 크기 같은 설정은 칸과 상관없는 `save.settings`에 둔다
+- 쓴 값은 0.5초 안에, 그리고 게임이 끝날 때 파일로 간다. 바로 쓰려면 `save.flush()`. 새 파일을 다 쓴 뒤에 바꿔 끼우고 앞 저장을 `.bak`으로 남겨, 쓰다 꺼져도 앞 저장이 남는다
+- 자리는 엔진이 정한다: 앱 데이터 폴더의 `saves/<게임 id>/save-<칸>.json`. 웹은 브라우저 저장소(IndexedDB)다. 한 칸에 4 MB, 100칸까지
+- 에디터에서 플레이해도 저장은 남는다. `패널 > 게임 저장`에서 보고 고친다
+
+## 태그와 풀
+
+`scene.withTag('enemy')`는 `tag` 컴포넌트가 붙은 노드를 찾는다. 장면이 커져도 느려지지 않는다. 붙이고 떼기는 `node.addTag`, `node.removeTag`.
+총알처럼 자주 나고 없어지는 것은 풀에서 꺼내 쓴다.
+
+```ts
+start() { this.shots = scene.pool(scene.find('Bullet')!, {size: 100}); }  // 숨겨 둔 노드를 복사해 둔다
+fire() {
+  const b = this.shots.take(this.node.worldPosition);
+  if (!b) return;                       // max를 정했고 모두 나와 있다
+  b.velocity = this.node.forward.scale(40);
+  after(2, () => this.shots.give(b));   // 또는 총알 스크립트에서 this.node.release()
+}
+```
+
+복사본의 `start`는 만들 때 한 번만 불리므로, 꺼낼 때마다 할 일은 `onTake()`에 쓴다. 돌려놓은 노드는 보이지 않고, 부딪히지 않고, 찾기에도 나오지 않는다.
+
+## 값 움직이기
+
+```ts
+await tween(this.node, {position: [0, 3, 0]}, 0.6, {ease: 'back-out'}).done;
+tween(this.node, {rotation: [0, 180, 0]}, 1, {repeat: true, yoyo: true});
+tween.value('#ff0000', '#00ff00', 1, (c) => ui.set('bar', c));
+```
+
+노드의 자리·돌림·크기는 많이 움직여도 된다. `tween.value` 안에서 `node.set`으로 재질 색을 바꾸는 것은 프레임마다 명령을 부르므로 몇 개에만 쓴다.
+
 ## 2D 화면
 
 `2D 화면` 작업 공간에서 만든 화면이 게임 위에 겹친다. 스크립트가 `ui.set('score', 3)`을 하면 화면은 `prism.on('state', (v) => …)`로 받는다. 화면의 단추는 `prism.call('script.event', {name: 'restart'})`로 알리고 스크립트는 `ui.on('restart', …)`로 받는다. 게임을 시작하면 값은 모두 빈다.
@@ -123,4 +193,4 @@ export default class extends Script {
 
 ## 아직 없는 것
 
-게임 저장 데이터(세이브), 여럿이 하는 게임, 스크립트 디버거(중단점), 화면 터치 조작. 전체 목록과 고치는 순서는 [게임 기능 표준 목록](game-features.md)에 있다.
+인터넷으로 여럿이 하는 게임, 스크립트 디버거(중단점), 화면 터치 조작. 전체 목록과 고치는 순서는 [게임 기능 표준 목록](game-features.md)에 있다.

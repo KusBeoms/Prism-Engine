@@ -38,14 +38,14 @@ export function parseError(e: {node?: number; message: string}): GameError {
   return {message: m ? m[3] : e.message, ...(m ? {file: m[1], line: Number(m[2])} : {}), ...(e.node ? {node: e.node} : {})};
 }
 
-/** 표준 배치 패드에서 지난번과 달라진 것 */
-export function padEvents(pad: Pick<Gamepad, 'buttons' | 'axes'> | null, last: Map<string, number>): unknown[][] {
+/** 표준 배치 패드에서 지난번과 달라진 것. slot은 플레이어 자리 0~3 */
+export function padEvents(pad: Pick<Gamepad, 'buttons' | 'axes'> | null, last: Map<string, number>, slot = 0): unknown[][] {
   const out: unknown[][] = [];
   const put = (kind: string, i: number, v: number) => {
     const key = kind + i;
     if ((last.get(key) ?? 0) === v) return;
     last.set(key, v);
-    out.push([kind, i, v]);
+    out.push([kind, i, v, slot]);
   };
   for (let i = 0; i < 17; ++i) put('pad', i, Math.round((pad?.buttons[i]?.value ?? 0) * 100) / 100);
   for (let i = 0; i < 4; ++i) {
@@ -53,6 +53,33 @@ export function padEvents(pad: Pick<Gamepad, 'buttons' | 'axes'> | null, last: M
     put('axis', i, Math.abs(v) < 0.12 ? 0 : Math.round(v * 100) / 100);
   }
   return out;
+}
+
+/** 패드를 플레이어 자리 넷에 앉힌다. 뽑히면 자리가 비고, 다시 꽂으면 첫 빈자리(보통 같은 자리)로 돌아온다 */
+export class PadSeats {
+  private readonly seats: ({index: number; last: Map<string, number>} | null)[] = [null, null, null, null];
+
+  /** 이번 프레임에 보낼 입력 사건 */
+  poll(pads: readonly (Pick<Gamepad, 'buttons' | 'axes' | 'index' | 'connected' | 'mapping'> | null)[]): unknown[][] {
+    const out: unknown[][] = [];
+    const live = pads.filter((p) => p?.connected && p.mapping === 'standard');
+    this.seats.forEach((s, i) => {
+      if (!s || live.some((p) => p!.index === s.index)) return;
+      this.seats[i] = null;
+      out.push(['plug', i, 0]);
+    });
+    for (const p of live) {
+      let i = this.seats.findIndex((s) => s?.index === p!.index);
+      if (i < 0) {
+        i = this.seats.indexOf(null);
+        if (i < 0) continue;  // 다섯째부터는 자리가 없다
+        this.seats[i] = {index: p!.index, last: new Map()};
+        out.push(['plug', i, 1]);
+      }
+      out.push(...padEvents(p, this.seats[i]!.last, i));
+    }
+    return out;
+  }
 }
 
 /** 씬이 열린 엔진에서 게임을 돌린다. 이미 play.start mode game으로 돌고 있으면 그 게임에 붙는다. */
@@ -67,7 +94,7 @@ export function startGame(opts: GameOptions): GameHandle {
 
   const off = new AbortController();
   const {signal} = off;
-  let queue: unknown[][] = [['release']];
+  let queue: unknown[][] = [['release'], ...[0, 1, 2, 3].map((i) => ['plug', i, 0])];  // 지난 게임 때 꽂혀 있던 패드는 모른다
   let wantLock = false;
   const locked = () => document.pointerLockElement === canvas;
   const lock = () => void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});  // 누르기 전에는 거절된다: 캔버스를 누르면 다시 한다
@@ -157,12 +184,11 @@ export function startGame(opts: GameOptions): GameHandle {
     return true;
   };
   let handle = 0;
-  const pads = new Map<string, number>();
+  const seats = new PadSeats();
   const tick = () => {
     handle = requestAnimationFrame(tick);
     const now = performance.now();
-    const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard') ?? null;
-    if (pad || pads.size) queue.push(...padEvents(pad, pads));
+    queue.push(...seats.poll(navigator.getGamepads?.() ?? []));
     if (queue.length || due('input', now, 100)) {
       const r = engine.tryCall('input.send', {events: queue.slice(0, 1000)});
       queue = [];

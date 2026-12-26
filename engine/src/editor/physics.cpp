@@ -579,15 +579,27 @@ Hull convex_hull(std::span<const DVec3> input, int max_points) {
   return out;
 }
 
+namespace {
+// 꺼 둔 몸체는 나무에서 빼고 상자는 아무것도 닿지 않는 먼 곳에 둔다: 가까운 짝, 광선, 질의가 모두 여기서 시작한다
+xf::Box tree_box(const Body& b) {
+  if (!b.off) return world_bounds(b);
+  const DVec3 p{1e12, 1e12, 1e12};
+  return {p, p};
+}
+}  // namespace
+
 void World::touch(size_t i) {
-  boxes[i] = world_bounds(bodies[i]);
-  tree.move(uint32_t(i), boxes[i]);
+  boxes[i] = tree_box(bodies[i]);
+  if (bodies[i].off) tree.remove(uint32_t(i));
+  else tree.move(uint32_t(i), boxes[i]);
 }
 
 void World::prepare() {
   boxes.clear();
-  for (const Body& b : bodies) boxes.push_back(world_bounds(b));
+  for (size_t i = 0; i < bodies.size(); ++i) boxes.push_back(tree_box(bodies[i]));
   tree.build(boxes);
+  for (size_t i = 0; i < bodies.size(); ++i)
+    if (bodies[i].off) tree.remove(uint32_t(i));
   for (Body& b : bodies) {
     if (!b.dynamic) {
       b.inv_mass = 0;
@@ -624,7 +636,7 @@ void World::step(double dt) {
   if (boxes.size() != n) prepare();
   // 1. 중력과 준 힘
   for (Body& b : bodies) {
-    if (!b.dynamic) continue;
+    if (!b.dynamic || b.off) continue;
     if (b.force != DVec3{} || b.torque != DVec3{}) {
       b.sleeping = false;
       b.still = 0;
@@ -649,7 +661,7 @@ void World::step(double dt) {
   contacts.clear();
   for (size_t i = 0; i < n; ++i) {
     const Body& bi = bodies[i];
-    if (!bi.dynamic) continue;
+    if (!bi.dynamic || bi.off) continue;
     if (!bi.sleeping) ground_contacts(*this, at(i), int(i), contacts);
     near.clear();
     xf::Box around = boxes[i];
@@ -796,7 +808,7 @@ void World::step(double dt) {
   static thread_local std::vector<uint32_t> fast;
   fast.clear();
   for (size_t i = 0; i < n; ++i)
-    if (bodies[i].dynamic && !bodies[i].sleeping && length(bodies[i].vel) * dt > core_radius(bodies[i]) * 0.5) fast.push_back(uint32_t(i));
+    if (bodies[i].dynamic && !bodies[i].off && !bodies[i].sleeping && length(bodies[i].vel) * dt > core_radius(bodies[i]) * 0.5) fast.push_back(uint32_t(i));
   for (const size_t i : fast) {
     const Body& b = bodies[i];
     const double core = core_radius(b);
@@ -825,6 +837,7 @@ void World::step(double dt) {
   for (size_t index = 0; index < n; ++index) {
     Body& b = bodies[index];
     b.from = b.pos;
+    if (b.off) continue;
     if (b.kinematic && !b.dynamic) {
       b.pos = b.pos + b.vel * dt;
       const DVec3 w = b.ang;

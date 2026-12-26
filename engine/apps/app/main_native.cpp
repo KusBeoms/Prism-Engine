@@ -17,6 +17,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "editor_view.hpp"
@@ -188,29 +190,30 @@ public:
       case SDL_EVENT_MOUSE_WHEEL: in_.wheel(-double(e.wheel.y)); break;
       case SDL_EVENT_WINDOW_FOCUS_LOST: in_.release_all(); break;
       case SDL_EVENT_GAMEPAD_ADDED:
-        if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) pads_.push_back(p);
+        for (int i = 0; i < int(pads_.size()); ++i)  // 뽑혔던 패드는 빈 첫 자리로 돌아온다
+          if (!pads_[size_t(i)] && slot(e.gdevice.which) < 0 && (pads_[size_t(i)] = SDL_OpenGamepad(e.gdevice.which))) in_.pad_connected(i, true);
         break;
       case SDL_EVENT_GAMEPAD_REMOVED:
-        std::erase_if(pads_, [&](SDL_Gamepad* p) {
-          if (SDL_GetGamepadID(p) != e.gdevice.which) return false;
-          SDL_CloseGamepad(p);
-          return true;
-        });
-        in_.release_all();
+        if (const int i = slot(e.gdevice.which); i >= 0) {
+          SDL_CloseGamepad(pads_[size_t(i)]);
+          pads_[size_t(i)] = nullptr;
+          in_.pad_connected(i, false);
+        }
         break;
       case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
       case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (const int b = web_button(SDL_GamepadButton(e.gbutton.button)); b >= 0) in_.pad_button(b, e.gbutton.down ? 1.0 : 0.0);
+        if (const int b = web_button(SDL_GamepadButton(e.gbutton.button)); b >= 0) in_.pad_button(b, e.gbutton.down ? 1.0 : 0.0, slot(e.gbutton.which));
         break;
       case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         const double v = std::clamp(double(e.gaxis.value) / 32767.0, -1.0, 1.0);
+        const int pad = slot(e.gaxis.which);  // 다섯째 패드부터는 -1이라 버려진다
         switch (e.gaxis.axis) {
-          case SDL_GAMEPAD_AXIS_LEFTX: in_.pad_axis(0, v); break;
-          case SDL_GAMEPAD_AXIS_LEFTY: in_.pad_axis(1, v); break;
-          case SDL_GAMEPAD_AXIS_RIGHTX: in_.pad_axis(2, v); break;
-          case SDL_GAMEPAD_AXIS_RIGHTY: in_.pad_axis(3, v); break;
-          case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: in_.pad_button(6, v); break;
-          case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: in_.pad_button(7, v); break;
+          case SDL_GAMEPAD_AXIS_LEFTX: in_.pad_axis(0, v, pad); break;
+          case SDL_GAMEPAD_AXIS_LEFTY: in_.pad_axis(1, v, pad); break;
+          case SDL_GAMEPAD_AXIS_RIGHTX: in_.pad_axis(2, v, pad); break;
+          case SDL_GAMEPAD_AXIS_RIGHTY: in_.pad_axis(3, v, pad); break;
+          case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: in_.pad_button(6, v, pad); break;
+          case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: in_.pad_button(7, v, pad); break;
           default: break;
         }
         break;
@@ -225,11 +228,16 @@ public:
     return want;
   }
   void close() {
-    for (SDL_Gamepad* p : pads_) SDL_CloseGamepad(p);
-    pads_.clear();
+    for (SDL_Gamepad*& p : pads_)
+      if (p) SDL_CloseGamepad(std::exchange(p, nullptr));
   }
 
 private:
+  int slot(SDL_JoystickID id) const {
+    for (size_t i = 0; i < pads_.size(); ++i)
+      if (pads_[i] && SDL_GetGamepadID(pads_[i]) == id) return int(i);
+    return -1;
+  }
   // 웹 표준 배치 번호
   static int web_button(SDL_GamepadButton b) {
     switch (b) {
@@ -253,7 +261,7 @@ private:
   }
   prism::editor::GameInput& in_;
   SDL_Window* window_;
-  std::vector<SDL_Gamepad*> pads_;
+  std::array<SDL_Gamepad*, prism::editor::GameInput::kPads> pads_{};  // 자리 = 플레이어
 };
 
 // 웹뷰가 넘긴 키를 3D 화면이 받은 것처럼 SDL 사건으로 다시 넣는다
