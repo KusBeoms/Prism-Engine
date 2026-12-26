@@ -1167,13 +1167,38 @@ struct GameHost {
     return 1;
   }
 
+  // ---- 탈것
+  static Vehicle* car(void* h, uint64_t id) {
+    if (!ed(h).play_sync_world()) return nullptr;
+    const auto it = data(h).cars.find(id);
+    return it == data(h).cars.end() ? nullptr : &it->second.v;
+  }
+  static int32_t vehicle_drive(void* h, uint64_t id, const PrismGameDrive* d) {
+    Vehicle* v = car(h, id);
+    if (!v) return -1;
+    const auto in = [](double x, double lo) { return std::isfinite(x) ? std::clamp(x, lo, 1.0) : 0.0; };
+    v->in_throttle = in(d->throttle, -1), v->in_steer = in(d->steer, -1), v->in_brake = in(d->brake, 0), v->in_hand = in(d->handbrake, 0);
+    return int32_t(v->wheels.size());
+  }
+  static int32_t vehicle_state(void* h, uint64_t id, double* speed, PrismGameWheel* out, uint32_t cap) {
+    const Vehicle* v = car(h, id);
+    if (!v) return -1;
+    *speed = v->speed;
+    for (size_t i = 0; i < v->wheels.size() && i < cap; ++i) {
+      const Wheel& k = v->wheels[i];
+      out[i] = {k.node, k.ground >= 0 ? data(h).world_nodes[size_t(k.ground)].id : 0, k.ground > -2, k.load, k.slip, k.rate / xf::kDeg};
+    }
+    return int32_t(v->wheels.size());
+  }
+
   static const PrismGameHostV1* table(Editor* e) {
     static PrismGameHostV1 t;
     t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
          character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
          mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query,
          input_player, input_pads, input_keyboard, input_bind, input_keys, input_last, tagged, tag, enable, save_read, save_write, save_slot, agent, agent_go,
-         agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state};
+         agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state,
+         vehicle_drive, vehicle_state};
     return &t;
   }
 };

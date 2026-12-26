@@ -126,6 +126,16 @@ typedef struct PrismGameJointState {
   int32_t broken;
 } PrismGameJointState;
 
+/* 탈것. steer는 -1(왼쪽)~1(오른쪽), throttle은 -1~1, 나머지는 0~1 */
+typedef struct PrismGameDrive {
+  double throttle, steer, brake, handbrake;
+} PrismGameDrive;
+typedef struct PrismGameWheel {
+  uint64_t node, ground;   /* ground는 밟은 노드 (땅이면 0) */
+  int32_t on_ground;
+  double load, slip, rate; /* 누르는 힘 (N), 미끄러지는 빠르기 (m/s), 도는 빠르기 (도/s) */
+} PrismGameWheel;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -198,6 +208,9 @@ typedef struct PrismGameHostV1 {
   int32_t (*joint_make)(void* host, uint64_t id, const char* joint_json, const char** error);
   int32_t (*joint_set)(void* host, uint64_t id, PrismGameJointWhat what, double a, double b);
   int32_t (*joint_state)(void* host, uint64_t id, PrismGameJointState* out);
+  /* 탈것. 바퀴 수를 돌려준다. 탈것이 아니면 -1. drive는 바꿀 때까지 이어진다 */
+  int32_t (*vehicle_drive)(void* host, uint64_t id, const PrismGameDrive* d);
+  int32_t (*vehicle_state)(void* host, uint64_t id, double* speed, PrismGameWheel* out, uint32_t cap); /* speed는 앞으로 (m/s) */
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

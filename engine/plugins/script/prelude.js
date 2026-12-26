@@ -112,6 +112,7 @@
     agent(options) { return new Agent(this.id, options ?? {}); }
     // 볼 수 있는가: 거리, 앞쪽 각도(도, 기본 360), 가리는 것
     sees(target, o = {}) { return sees(this, target, o); }
+    get vehicle() { return n.vehicleState(this.id, -1) < 0 ? null : new Vehicle(this.id); }
     get joint() { return n.jointState(this.id) < 0 ? null : new Joint(this.id); }
     script(cls) {
       for (const s of byNode.get(this.id) ?? []) if (!cls || (typeof cls === 'string' ? s.file === cls : s.self instanceof cls)) return s.self;
@@ -948,6 +949,30 @@
   const half = (size) => (typeof size === 'number' ? new Vec3(size, size, size) : Vec3.from(size)).scale(0.5);
   const RAY = 0, SPHERE = 1, BOX = 2, CAPSULE = 3;
 
+  class Vehicle {
+    constructor(id) { this.id = id; }
+    get node() { return wrap(this.id); }
+    // {throttle: -1~1, steer: -1(왼쪽)~1(오른쪽), brake, handbrake: 0~1}. 다시 부를 때까지 이어진다
+    drive(o = {}) {
+      b[0] = num(o.throttle, 0); b[1] = num(o.steer, 0); b[2] = num(o.brake, 0); b[3] = num(o.handbrake, 0);
+      n.vehicleDrive(this.id);
+    }
+    // 동작 표의 forward·back·left·right와 jump(손 브레이크)로 몬다
+    control(o = {}) {
+      const p = num(o.player, 0);
+      this.drive({throttle: soft('forward', p) - soft('back', p), steer: soft('right', p) - soft('left', p), handbrake: soft('jump', p)});
+    }
+    get speed() { n.vehicleState(this.id, -1); return b[0]; }
+    get grounded() { return this.wheels.some((w) => w.grounded); }
+    get wheels() {
+      const out = [], count = n.vehicleState(this.id, -1);
+      for (let i = 0; i < count; ++i) {
+        n.vehicleState(this.id, i);
+        out.push({node: wrap(b[1]), ground: b[2] ? wrap(b[2]) : null, grounded: b[3] === 1, load: b[4], slip: b[5], rate: b[6]});
+      }
+      return out;
+    }
+  }
   class Joint {
     constructor(id) { this.id = id; }
     get node() { return wrap(this.id); }

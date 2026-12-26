@@ -532,6 +532,9 @@ private:
   void play_step_once(const PlayInput* input);
   void play_walk(const PlayInput* input, double dt);
   void play_join();
+  void play_vehicles_bind();
+  void play_vehicles(double dt);
+  void play_vehicles_pose();
   void play_bodies(double dt);
   bool play_sync_world();  // 물리 월드를 씬에 맞춘다 (바뀐 것이 있을 때만 다시 만든다)
   // editor_game.cpp: 게임 방식 (캐릭터 이동, 접촉 알림, 프레임 묶음)

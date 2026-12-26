@@ -20,6 +20,7 @@
 #include "prism/city/city_model.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/xform.hpp"
+#include "prism/editor/vehicle.hpp"
 
 namespace prism::editor {
 
@@ -219,6 +220,11 @@ struct Editor::PlayData {
     int index = -1;     // world.joints 안의 자리
   };
   std::map<NodeId, Joined> joints;
+  struct Car {
+    Vehicle v;
+    std::vector<xf::Affine> rest;  // 바퀴마다 처음 모습 (몸체 가운데 기준)
+  };
+  std::map<NodeId, Car> cars;  // editor_game_vehicle.cpp
   // 접촉 소리 (소리 개편 2단계): 몸체마다 소리 재질·모드·녹음 (world.bodies와 같은 순서, 다시 만들 때 같이)
   struct BodySound {
     acoustics::Acoustic values;

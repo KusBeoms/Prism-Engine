@@ -246,6 +246,7 @@ bool Editor::play_sync_world() {
     w.masks = layer_masks(*sc);
     pd.body_owner.resize(w.bodies.size(), 0);
     play_join();
+    play_vehicles_bind();
     w.prepare();
     pd.world_built = true;
     pd.nav_dirty = true;
@@ -303,6 +304,7 @@ void Editor::play_bodies(double dt) {
   for (const NodeBody& nb : pd.world_nodes)
     if (nb.kind == BodyKind::Dynamic || nb.kind == BodyKind::Kinematic) ++moving;
   play_info_.bodies = moving;
+  if (!pd.cars.empty()) play_vehicles(dt);
   w.step(dt);
   play_contact_sounds();
   for (size_t i = 0; i < pd.world_nodes.size(); ++i) {
@@ -320,6 +322,8 @@ void Editor::play_bodies(double dt) {
     sc->set_pose(nb.id, {next.position.x, next.position.y, next.position.z, next.rotation.x, next.rotation.y, next.rotation.z, next.scale.x, next.scale.y, next.scale.z});
     pd.sim_nodes.insert(nb.id);
   }
+  pd.world_rev = sc->revision();
+  play_vehicles_pose();
   // 시뮬레이션이 옮긴 것은 다시 만들 일이 아니다 (dynamic은 장애물이 아님)
   pd.obstacles_rev = sc->revision();
   pd.world_rev = sc->revision();
@@ -694,6 +698,12 @@ void Editor::Impl::register_play_commands() {
                          "kinematic은 처음 속도로 스스로 움직이며 밀리지 않는다, static은 움직이지 않는 바닥·벽. "
                          "모양은 collider 컴포넌트 (없으면 메시를 감싸는 상자)",
                          Json::parse(body_schema()), "prism.editor"});
+  ed.add_component_type({"vehicle", "탈것",
+                         "움직이는 물리 몸체를 차로 만든다. 앞은 -Z. 아래의 wheel 노드가 바퀴가 되고, 스크립트가 node.vehicle.drive로 몬다. "
+                         "바퀴 노드는 짐을 싣고 서 있을 때의 자리에 둔다",
+                         Json::parse(vehicle_schema()), "prism.editor"});
+  ed.add_component_type({"wheel", "바퀴", "탈것(vehicle) 아래 노드에 붙이는 바퀴. 땅에 닿는 자리와 서스펜션은 저절로 계산하고 노드는 구르고 꺾인다. 충돌체는 만들지 않는다",
+                         Json::parse(wheel_schema()), "prism.editor"});
   ed.add_component_type({"joint", "관절",
                          "두 몸체를 잇는다: 경첩·공·고정·미끄럼·스프링. 이 노드의 자리가 관절 자리다. 매이는 쪽은 이 노드이거나 가장 가까운 위쪽 몸체라, "
                          "몸체 아래에 빈 노드를 두고 붙이면 한 몸체에 관절을 여럿 달 수 있다. 플레이를 시작할 때의 모습이 0이다. physics.joint.connect가 고른 둘 사이에 만들어 준다",
