@@ -156,6 +156,7 @@ async function boot() {
       {label: engine?.kind === 'native' ? '엔진: 웹(WASM)으로 바꾸기' : '엔진: 네이티브로 바꾸기',
         action: act(engine?.kind === 'native' ? 'engine.wasm' : 'engine.native')},
     ] : []),
+    ...(platform.appMenu ? [{sep: true, label: ''}, {label: '개발자 도구', action: platform.appMenu.toggleDevTools, keys: 'Ctrl+Shift+I'}] : []),
   ];
   const windowMenu: Menu = {title: '창', items: windowMenuItems()};
   const menus: Menu[] = [
@@ -192,6 +193,8 @@ async function boot() {
     if (!known) menus.splice(-1, 0, {title, items: from(title)});
     else if (title === '파일' || title === '편집') known.items.push({sep: true, label: ''}, ...from(title));
   }
+  // 끝내기는 기능이 파일 메뉴에 더한 칸보다 아래, 맨 끝에
+  if (platform.appMenu) menus[0].items.push({sep: true, label: ''}, {label: '끝내기', action: platform.appMenu.quit, keys: 'Alt+F4'});
   // macOS는 시스템 메뉴바, 다른 운영체제와 브라우저 판은 창 위 띠
   const syncMenu = platform.nativeMenu ? nativeMenuBar(menus, platform.nativeMenu) : null;
   for (const f of [...reg.features].reverse()) {
@@ -214,8 +217,8 @@ async function boot() {
   if (syncMenu) for (const t of ['engine', 'selection', 'nodes', 'history'] as const) topics.on(t, syncMenu);
   window.addEventListener('keydown', (e) => {
     const a = shortcutFor(e);
-    // 3D 뷰에 포커스가 있으면 엔진의 단축키가 받는다. 명령 찾기만은 HTML 창이라 여기서 연다
-    if (e.target === canvas && a !== 'ui.palette') return;
+    // 3D 뷰에 포커스가 있으면 엔진의 단축키가 받는다. 명령 찾기(HTML 창)와 새 씬(엔진 키맵에 없음)만 여기서 한다
+    if (e.target === canvas && a !== 'ui.palette' && (a !== 'file.new' || game?.running)) return;
     if (!a) {
       // 그 밖의 Ctrl 조합은 엔진 키맵(keymap.list)대로 명령을 부른다(3D 뷰 밖에서도 Ctrl+D 복제 등)
       // Ctrl 없는 키는 3D 뷰 보기 명령(F 맞추기, T 평면도, Shift+H 고립)만: 패널의 글자 입력·목록 키와 겹치지 않게

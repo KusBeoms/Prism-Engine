@@ -138,17 +138,20 @@ function send(win: BrowserWindow | null, action: string) {
   win?.webContents.send('menu', action);
 }
 
+/** macOS: 페이지가 뜨기 전까지 쓰는 시스템 메뉴 (뜨면 menu:set이 바꾼다). 윈도·리눅스는 창 기본 메뉴 줄을 없앤다:
+ *  메뉴는 페이지 위 띠 한 줄(파일·편집·…·작업 공간)에만 있다 */
 function buildMenu(win: BrowserWindow) {
+  if (process.platform !== 'darwin') return Menu.setApplicationMenu(null);
   const item = (label: string, action: string, accelerator?: string): MenuItemConstructorOptions =>
     ({label, accelerator, click: () => send(win, action)});
   const template: MenuItemConstructorOptions[] = [
-    ...(process.platform === 'darwin' ? [{role: 'appMenu' as const}] : []),
+    {role: 'appMenu'},
     {label: '파일', submenu: [
       item('새 씬', 'file.new', 'CmdOrCtrl+N'), item('열기…', 'file.open', 'CmdOrCtrl+O'), {type: 'separator'},
       item('저장', 'file.save', 'CmdOrCtrl+S'), item('다른 이름으로 저장…', 'file.saveAs', 'CmdOrCtrl+Shift+S'),
       item('이 씬만 저장 (.pscene)…', 'file.saveScene'),
       {type: 'separator'}, item('모델 가져오기…', 'file.import'), item('모델 내보내기…', 'file.export'),
-      {type: 'separator'}, process.platform === 'darwin' ? {role: 'close'} : {role: 'quit', label: '끝내기'},
+      {type: 'separator'}, {role: 'close'},
     ]},
     // 되돌리기는 엔진 기록 하나를 쓴다. 글 입력 칸의 잘라내기·붙이기는 운영체제 역할 그대로.
     {label: '편집', submenu: [
@@ -158,7 +161,7 @@ function buildMenu(win: BrowserWindow) {
     {label: '창', submenu: [item('배치 되돌리기', 'layout.reset'), {type: 'separator'},
       {label: '엔진', submenu: [
         {label: '웹 (WASM·WebGPU)', type: 'radio', checked: engine.wanted() === 'wasm', click: () => send(win, 'engine.wasm')},
-        {label: `네이티브 (${process.platform === 'darwin' ? 'Metal' : 'Vulkan'})`, type: 'radio', checked: engine.wanted() === 'native', click: () => send(win, 'engine.native')},
+        {label: '네이티브 (Metal)', type: 'radio', checked: engine.wanted() === 'native', click: () => send(win, 'engine.native')},
       ]}, {type: 'separator'},
       {role: 'toggleDevTools', label: '개발자 도구'}, {role: 'minimize', label: '최소화'}]},
   ];
@@ -277,6 +280,8 @@ function registerIpc(win: BrowserWindow) {
     }));
   });
   ipcMain.on('window:title', (_e, title: string) => win.setTitle(String(title)));
+  ipcMain.on('app:quit', () => app.quit());
+  ipcMain.on('window:devtools', () => win.webContents.toggleDevTools());
   ipcMain.handle('engine:start', () => engine.start());
   ipcMain.handle('engine:switch', (_e, kind: string, work: WorkToCarry | null) => engine.switchTo(kind === 'native' ? 'native' : 'wasm', work));
   ipcMain.handle('engine:needs-web-data', () => engine.needsWebData());
@@ -369,6 +374,12 @@ async function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   mainWindow = win;
   buildMenu(win);
+  // 메뉴가 없으면 개발자 도구 단축키도 없어진다
+  if (process.platform !== 'darwin') win.webContents.on('before-input-event', (e, k) => {
+    if (k.type !== 'keyDown' || !k.control || !k.shift || k.alt || k.code !== 'KeyI') return;
+    e.preventDefault();
+    win.webContents.toggleDevTools();
+  });
   registerIpc(win);
   registerExport(win, {players: app.isPackaged ? path.join(process.resourcesPath, 'players') : path.join(appRoot, 'players'), engine: engineDir, icon: appIcon,
     page: path.join(appRoot, 'dist', 'player'), licenses: path.join(appRoot, 'dist', 'player', 'licenses')}, chosen);
