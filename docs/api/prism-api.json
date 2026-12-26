@@ -384,6 +384,51 @@
       "tool": "anim_clip_unplace"
     },
     {
+      "description": "클립의 한 시각에 사건을 둔다(발소리, 타격). 게임에서 그 시각을 지나면 스크립트의 onAnimation(name)이 받는다. 같은 시각·이름이면 그대로 두고, remove면 그 시각(0.01초 안)의 사건을 지운다 (name을 주면 그 이름만)",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "anim.event.set",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "clip": {
+            "minimum": 0,
+            "title": "클립 (없으면 고른 클립)",
+            "type": "integer"
+          },
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "title": "이름",
+            "type": "string"
+          },
+          "remove": {
+            "default": false,
+            "title": "지우기",
+            "type": "boolean"
+          },
+          "time": {
+            "maximum": 3600,
+            "minimum": 0,
+            "title": "시각(초, 없으면 재생 헤드)",
+            "type": "number"
+          }
+        },
+        "title": "클립 사건",
+        "type": "object",
+        "x-group": "anim"
+      },
+      "title": "클립 사건",
+      "tool": "anim_event_set"
+    },
+    {
       "description": "애니메이터 노드와 아래(메시·뼈대 메시 포함)를 클립과 함께 glTF(.gltf/.glb)로 내보낸다 (487). ease 키가 있는 채널은 1/30초마다 구워 같은 움직임을 남긴다",
       "group": "anim",
       "history": false,
@@ -478,12 +523,33 @@
               "title": "저절로 키 찍기",
               "type": "boolean"
             },
+            "autoplay": {
+              "title": "게임이 시작될 때 재생할 클립",
+              "type": "string"
+            },
             "clips": {
               "items": {
                 "properties": {
                   "channels": {
                     "title": "채널 수",
                     "type": "integer"
+                  },
+                  "events": {
+                    "items": {
+                      "properties": {
+                        "name": {
+                          "title": "이름",
+                          "type": "string"
+                        },
+                        "time": {
+                          "title": "시각(초)",
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "title": "사건",
+                    "type": "array"
                   },
                   "index": {
                     "title": "차례",
@@ -961,7 +1027,7 @@
       "tool": "anim_rest_set"
     },
     {
-      "description": "애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치",
+      "description": "애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치, 게임이 시작될 때 재생할 클립(autoplay)",
       "group": "anim",
       "history": true,
       "human_only": false,
@@ -979,6 +1045,11 @@
           "auto_key": {
             "title": "자동 키",
             "type": "boolean"
+          },
+          "autoplay": {
+            "maxLength": 80,
+            "title": "게임이 시작될 때 재생할 클립 이름 (비우면 없음)",
+            "type": "string"
           },
           "id": {
             "minimum": 1,

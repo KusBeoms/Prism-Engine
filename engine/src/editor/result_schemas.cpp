@@ -111,9 +111,9 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
   static const std::string lanes = std::string("count:i=차로 수,automatic:i=저절로 만든 것,off:i=끈 것,added:i=손으로 더한 것,edges:[") + kLaneEdge + "]=차로";
   static const std::map<std::string, const char*, std::less<>> m = {
       {"anim.info",
-       "id:i=애니메이터 노드,clips:[index:i=차례,name:s,length:n=길이(초),channels:i=채널 수,keys:i=키 수,key_times:N=키 시각(초)]=클립,"
+       "id:i=애니메이터 노드,clips:[index:i=차례,name:s,length:n=길이(초),channels:i=채널 수,keys:i=키 수,key_times:N=키 시각(초),events:[time:n=시각(초),name:s]=사건]=클립,"
        "tracks:[mode:s=섞는 방식,items:[clip:i=클립,name:s,start:n=시작(초),end:n=끝(초)]=놓인 클립]=트랙,time:n=지금 시각(초),view:s=보기,active:i=고른 클립,length:n=길이(초),"
-       "range:N=재생 구간(초),loop:b=되풀이,auto_key:b=저절로 키 찍기,ik:b=IK,joints:i=관절 수,key_target:{clip:i=클립,time:n}=키가 들어갈 곳,"
+       "range:N=재생 구간(초),loop:b=되풀이,auto_key:b=저절로 키 찍기,ik:b=IK,autoplay:s=게임이 시작될 때 재생할 클립,joints:i=관절 수,key_target:{clip:i=클립,time:n}=키가 들어갈 곳,"
        "pose:[path:s=관절,position:N,rotation:N,scale:N,used:b=기본자세와 다름]=지금 포즈,path:s=관절,keys:[prop:s=속성,t:n=시각(초),v:N=값,interp:s=보간]=키"},
       {"asset.list",
        "root:s=에셋 폴더,items:[id:s=에셋 id,kind:s,name:s,folder:s,path:s=파일,color:N,roughness:n=거칠기,metallic:n=금속도,version:i=형식 버전,nodes:i=노드 수,"

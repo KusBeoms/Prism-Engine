@@ -233,6 +233,15 @@ Json json_of(DVec3 v) {
 
 Primitive mesh_primitive(const MeshData& m) { return build_mesh_primitive(m); }
 
+std::vector<uint32_t> mesh_primitive_vertices(const MeshData& m) {
+  std::vector<uint32_t> out;
+  out.reserve(m.indices.size());
+  for (const MeshData::Sub& s : m.subs)  // build_mesh_primitive와 같은 차례
+    for (uint32_t i = 0; i + 2 < s.count; i += 3)
+      for (uint32_t k = 0; k < 3; ++k) out.push_back(m.indices[s.first + i + k]);
+  return out;
+}
+
 uint32_t Primitive::slot_of(size_t vertex) const {
   for (const Slot& s : slots)
     if (vertex >= s.first && vertex < size_t(s.first) + s.count) return s.material;
@@ -277,6 +286,10 @@ const Primitive& primitive(std::string_view shape) {
 }
 
 xf::Trs node_trs(const Node& node) {
+  if (node.posed) {
+    const auto& p = node.pose;
+    return {{p[0], p[1], p[2]}, {p[3], p[4], p[5]}, {p[6], p[7], p[8]}};
+  }
   const Json& t = node.components["transform"];
   xf::Trs r;
   if (!t.is_obj()) return r;

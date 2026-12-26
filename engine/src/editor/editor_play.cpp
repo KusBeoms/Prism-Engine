@@ -386,6 +386,7 @@ Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) 
   pd.runner = nullptr;
   game_input_.reset();
   audio_->stop_all();
+  play_anim_clear();
   const std::vector<PlayChange> changes = play_changes();
   Json result = Json::object();
   Json list = Json::array();

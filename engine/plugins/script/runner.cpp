@@ -286,6 +286,66 @@ struct Runner::Impl {
     HOST;
     return JS_NewInt32(c, h->mouse_lock(h->host, int32_t(number(c, v[0]))));
   }
+  // 애니메이션 (엔진이 앞 판이면 함수가 없다)
+  static bool has_anim(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, anim_state) + sizeof(h->anim_state); }
+  FN(f_anim_clip) {
+    HOST;
+    return JS_NewInt32(c, has_anim(h) ? h->anim_clip(h->host, id(c, v[0]), text(c, v[1]).c_str()) : -2);
+  }
+  FN(f_anim_clips) {
+    HOST;
+    JSValue a = JS_NewArray(c);
+    const uint64_t i = id(c, v[0]);
+    if (has_anim(h))
+      for (int32_t k = 0;; ++k) {
+        const char* name = h->anim_clip_name(h->host, i, k);
+        if (!name) break;
+        JS_SetPropertyUint32(c, a, uint32_t(k), JS_NewString(c, name));
+      }
+    return a;
+  }
+  FN(f_anim_joint) {
+    HOST;
+    return JS_NewInt32(c, has_anim(h) ? h->anim_joint(h->host, id(c, v[0]), text(c, v[1]).c_str()) : -1);
+  }
+  // b: speed, fade, start, 그다음 (클립, 자리)마다 둘. 인자: 노드, 개수, 층, loop, then, mask, restart
+  FN(f_anim_play) {
+    HOST;
+    if (!has_anim(h)) return JS_NewInt32(c, 0);
+    PrismGameAnimPlay p{};
+    p.count = std::clamp(int32_t(number(c, v[1])), 1, 6);
+    for (int32_t i = 0; i < p.count; ++i) {
+      p.clips[i] = int32_t(d->b[3 + i * 2]);
+      p.at[i] = d->b[4 + i * 2];
+    }
+    p.speed = d->b[0];
+    p.fade = d->b[1];
+    p.start = d->b[2];
+    p.layer = int32_t(number(c, v[2]));
+    p.loop = int32_t(number(c, v[3]));
+    p.then = int32_t(number(c, v[4]));
+    p.mask = int32_t(number(c, v[5]));
+    p.restart = int32_t(number(c, v[6]));
+    return JS_NewInt32(c, h->anim_play(h->host, id(c, v[0]), &p));
+  }
+  FN(f_anim_stop) {
+    HOST;
+    return JS_NewInt32(c, has_anim(h) ? h->anim_stop(h->host, id(c, v[0]), int32_t(number(c, v[1])), number(c, v[2])) : 0);
+  }
+  FN(f_anim_set) {
+    HOST;
+    return JS_NewInt32(c, has_anim(h) ? h->anim_set(h->host, id(c, v[0]), int32_t(number(c, v[1])), PrismGameAnimWhat(int(number(c, v[2]))), number(c, v[3])) : 0);
+  }
+  FN(f_anim_state) {
+    HOST;
+    PrismGameAnimState s{-1, 0, 0, 0, 0};
+    if (has_anim(h)) h->anim_state(h->host, id(c, v[0]), int32_t(number(c, v[1])), &s);
+    d->b[0] = s.time;
+    d->b[1] = s.length;
+    d->b[2] = s.weight;
+    d->b[3] = s.playing;
+    return JS_NewInt32(c, s.clip);
+  }
   FN(f_command) {
     HOST;
     const std::string name = text(c, v[0]), args = text(c, v[1]);
@@ -468,6 +528,9 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"cameraSet", Impl::f_camera_set, 0}, {"cameraGet", Impl::f_camera_get, 0}, {"action", Impl::f_action, 1},
                       {"input", Impl::f_input, 1}, {"mouse", Impl::f_mouse, 0}, {"mouseLock", Impl::f_mouse_lock, 1},
                       {"command", Impl::f_command, 2}, {"restart", Impl::f_restart, 1}, {"log", Impl::f_log, 3}, {"error", Impl::f_error, 2},
+                      {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
+                      {"animPlay", Impl::f_anim_play, 7}, {"animStop", Impl::f_anim_stop, 3}, {"animSet", Impl::f_anim_set, 4},
+                      {"animState", Impl::f_anim_state, 2},
                       {"jobs", Impl::f_jobs, 0}, {"load", Impl::f_load, 1}};
   JSContext* c = d.ctx;
   JSValue n = JS_NewObject(c);
@@ -531,6 +594,15 @@ void Runner::contacts(const PrismGameContact* list, uint32_t count) {
       std::memcpy(d.contact + i * kContactSize, row, sizeof row);
     }
     d.enter_number("contacts", n, kStepLimit);
+  }
+}
+void Runner::anim_events(const PrismGameAnimEvent* list, uint32_t count) {
+  Impl& d = *d_;
+  for (uint32_t i = 0; i < count && !d.dead && d.ctx; ++i) {
+    JSValue a[4] = {JS_NewFloat64(d.ctx, double(list[i].node)), JS_NewString(d.ctx, list[i].name), JS_NewString(d.ctx, list[i].clip),
+                    JS_NewInt32(d.ctx, list[i].layer)};
+    JS_FreeValue(d.ctx, d.enter("animation", 4, a, kStepLimit));
+    for (JSValue& v : a) JS_FreeValue(d.ctx, v);
   }
 }
 void Runner::update(double dt) {

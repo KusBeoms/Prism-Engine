@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 342개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 343개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -116,6 +116,20 @@ MCP 도구 `anim_clip_unplace`
 | `index` | integer | 예 | 트랙 안 번호, 0~ |
 | `track` | integer | 예 | 트랙, 0~ |
 
+### `anim.event.set` — 클립 사건
+
+MCP 도구 `anim_event_set`
+
+클립의 한 시각에 사건을 둔다(발소리, 타격). 게임에서 그 시각을 지나면 스크립트의 onAnimation(name)이 받는다. 같은 시각·이름이면 그대로 두고, remove면 그 시각(0.01초 안)의 사건을 지운다 (name을 주면 그 이름만)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `clip` | integer |  | 클립 (없으면 고른 클립), 0~ |
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+| `name` | string |  | 이름 |
+| `remove` | boolean |  | 지우기, 기본 false |
+| `time` | number |  | 시각(초, 없으면 재생 헤드), 0~3600 |
+
 ### `anim.export` — 동작 내보내기
 
 MCP 도구 `anim_export` · 기록 안 남김
@@ -146,6 +160,7 @@ MCP 도구 `anim_info` · 읽기만
 |---|---|---|
 | `active` | integer | 고른 클립 |
 | `auto_key` | boolean | 저절로 키 찍기 |
+| `autoplay` | string | 게임이 시작될 때 재생할 클립 |
 | `clips` | object[] | 클립 |
 | `id` | integer | 애니메이터 노드 |
 | `ik` | boolean | IK |
@@ -230,12 +245,13 @@ MCP 도구 `anim_rest_set`
 
 MCP 도구 `anim_set`
 
-애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치
+애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치, 게임이 시작될 때 재생할 클립(autoplay)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `active` | integer |  | 키를 찍는 클립, 0~ |
 | `auto_key` | boolean |  | 자동 키 |
+| `autoplay` | string |  | 게임이 시작될 때 재생할 클립 이름 (비우면 없음) |
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `ik` | boolean |  | 손발 끝 끌면 IK |
 | `loop` | boolean |  | 되풀이 |

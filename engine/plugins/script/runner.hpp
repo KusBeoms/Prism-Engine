@@ -32,6 +32,7 @@ public:
   int start();  // 붙은 스크립트 수
   void fixed_update(double dt);
   void contacts(const PrismGameContact* list, uint32_t count);
+  void anim_events(const PrismGameAnimEvent* list, uint32_t count);
   void update(double dt);
   void event(const std::string& name, const std::string& data_json);  // 다음 update에서 전한다
   void stop();

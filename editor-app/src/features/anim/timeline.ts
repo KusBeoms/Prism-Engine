@@ -3,9 +3,9 @@ import {fit, h, icon, subscribe, token, viewFrame, type PanelContext, type Panel
 
 interface AnimInfo {
   id: number;
-  clips: {index: number; name: string; length: number; key_times: number[]}[];
+  clips: {index: number; name: string; length: number; key_times: number[]; events: {time: number; name: string}[]}[];
   tracks: {mode: string; items: {clip: number; name: string; start: number; end: number}[]}[];
-  time: number; length: number; active: number; loop: boolean;
+  time: number; length: number; active: number; loop: boolean; autoplay: string;
 }
 
 export function timelinePanel(ctx: PanelContext): PanelView {
@@ -15,7 +15,11 @@ export function timelinePanel(ctx: PanelContext): PanelView {
   toStart.style.transform = 'scaleX(-1)';
   const setup = h('button', {textContent: '애니메이터 만들기', title: '고른 노드를 애니메이터로 (anim.setup)'});
   const key = h('button', {textContent: '키 찍기', title: '고른 관절의 지금 값으로 키 (anim.key.set)'});
-  const {root, canvas, tip} = viewFrame([toStart, key, setup, h('span', {class: 'pr-vt-spacer'}), label]);
+  const eventName = h('input', {type: 'text', placeholder: '사건 이름', title: '게임 스크립트의 onAnimation이 받을 이름 (발소리, 타격)', maxLength: 80});
+  eventName.style.width = '96px';
+  const event = h('button', {textContent: '사건 두기', title: '재생 헤드에 사건을 둔다. 이미 있으면 지운다 (anim.event.set)'});
+  const auto = h('select', {title: '게임이 시작될 때 재생할 클립 (anim.set autoplay)'});
+  const {root, canvas, tip} = viewFrame([toStart, key, eventName, event, auto, setup, h('span', {class: 'pr-vt-spacer'}), label]);
   let info: AnimInfo | null = null;
   // 그림 배치
   const RULER = 24, ROW = 26, LEFT = 72, PAD = 12;
@@ -30,6 +34,13 @@ export function timelinePanel(ctx: PanelContext): PanelView {
   };
   toStart.onclick = () => info && call('anim.time.set', {id: info.id, time: 0});
   key.onclick = () => info && call('anim.key.set', {id: info.id});
+  event.onclick = () => {
+    if (!info) return;
+    const clip = info.clips.find((c) => c.index === info!.active);
+    const here = clip?.events.find((e) => Math.abs(e.time - info!.time) <= 0.01 && (!eventName.value || e.name === eventName.value));
+    call('anim.event.set', {id: info.id, ...(here ? {name: here.name, remove: true} : {name: eventName.value.trim()})});
+  };
+  auto.onchange = () => info && call('anim.set', {id: info.id, autoplay: auto.value});
   setup.onclick = () => {
     const sel = ctx.engine()?.tryCall('selection.get');
     const id = sel?.ok ? (sel.result as {ids?: number[]}).ids?.[0] : undefined;
@@ -41,6 +52,9 @@ export function timelinePanel(ctx: PanelContext): PanelView {
     setup.hidden = !!info;
     key.disabled = !info;
     toStart.disabled = !info;
+    for (const el of [eventName, event, auto]) el.hidden = !info;
+    auto.replaceChildren(...['', ...(info?.clips.map((c) => c.name) ?? [])].map((name) => h('option', {value: name, textContent: name ? `시작할 때: ${name}` : '시작할 때 재생 안 함'})));
+    auto.value = info?.autoplay ?? '';
     label.textContent = info ? `${info.time.toFixed(2)}초 / ${info.length.toFixed(2)}초 · 클립 ${info.clips.length} · 트랙 ${info.tracks.length}` : '';
     draw();
   };
@@ -94,6 +108,16 @@ export function timelinePanel(ctx: PanelContext): PanelView {
       for (const kt of active.key_times) {
         const x = t2x(kt), y = keyRow + ROW / 2 - 2;
         g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath(); g.fill();
+      }
+    }
+    // 사건
+    if (active?.events.length) {
+      const y = keyRow + ROW;
+      g.fillStyle = fg2; g.fillText('사건', 8, y + ROW / 2 - 2);
+      for (const ev of active.events) {
+        const x = t2x(ev.time);
+        g.fillStyle = accent; g.fillRect(Math.round(x), y + 3, 2, ROW - 10);
+        g.fillStyle = fg2; g.fillText(ev.name, x + 5, y + ROW / 2 - 2);
       }
     }
     // 재생 헤드

@@ -85,6 +85,11 @@
       return wrap(id);
     }
     destroy() { remove(this.id); }
+    get animator() {  // 이 노드나 그 아래의 애니메이터. 없으면 null
+      let a = animators.get(this.id);
+      if (!a && n.animClip(this.id, '') !== -2) animators.set(this.id, a = new Animator(this.id));
+      return a ?? null;
+    }
     character(options) { return new Character(this.id, options ?? {}); }
     script(cls) {
       for (const s of byNode.get(this.id) ?? []) if (!cls || (typeof cls === 'string' ? s.file === cls : s.self instanceof cls)) return s.self;
@@ -105,6 +110,49 @@
     },
     set(v) { put(v); n.set(this.id, what); },
   }));
+
+  // 게임 중 애니메이션
+  const animators = new Map();
+  class Animator {
+    constructor(id) { this.id = id; this.known = new Map(); Object.freeze(this); }
+    clip(name) {
+      let i = this.known.get(name);
+      if (i === undefined) {
+        i = n.animClip(this.id, String(name));
+        if (i < 0) throw new Error(`없는 클립: ${name} (있는 것: ${this.clips.join(', ') || '없음'})`);
+        this.known.set(name, i);
+      }
+      return i;
+    }
+    get clips() { return n.animClips(this.id); }
+    has(name) { return n.animClip(this.id, String(name)) >= 0; }
+    // what: 클립 이름, 또는 섞을 줄 [[0, 'idle'], [3, 'walk'], [6, 'run']] (value로 고른다, 여섯까지)
+    play(what, o = {}) {
+      const row = Array.isArray(what) ? what.slice().sort((x, y) => x[0] - y[0]) : [[0, what]];
+      if (!row.length || row.length > 6) throw new Error('섞을 클립은 1~6개');
+      const ids = row.map((r) => this.clip(r[1]));
+      const layer = num(o.layer, 0), loop = o.loop ?? true;
+      const then = o.then === undefined ? -1 : this.clip(o.then);
+      let mask = -1;
+      if (o.mask !== undefined) {
+        mask = n.animJoint(this.id, String(o.mask));
+        if (mask < 0) throw new Error(`없는 관절: ${o.mask}`);
+      }
+      b[0] = num(o.speed, 1); b[1] = num(o.fade, 0.2); b[2] = num(o.start, 0);
+      for (let i = 0; i < ids.length; ++i) { b[3 + i * 2] = ids[i]; b[4 + i * 2] = num(row[i][0], 0); }
+      // 되풀이하지 않는 동작은 다시 부르면 처음부터
+      if (!n.animPlay(this.id, ids.length, layer, loop ? 1 : 0, then, mask, (o.restart ?? !loop) ? 1 : 0)) throw new Error(`재생할 수 없음 (layer는 0~3): ${layer}`);
+      if (o.value !== undefined) this.value(o.value, layer);
+    }
+    stop(o = {}) { n.animStop(this.id, num(o.layer, 0), num(o.fade, 0.2)); }
+    value(v, layer = 0) { n.animSet(this.id, layer, 0, v); }
+    speed(v, layer = 0) { n.animSet(this.id, layer, 1, v); }
+    weight(v, layer = 0) { n.animSet(this.id, layer, 2, v); }
+    state(layer = 0) {
+      const i = n.animState(this.id, layer);
+      return i < 0 ? null : {clip: this.clips[i], time: b[0], length: b[1], weight: b[2], playing: b[3] === 1};
+    }
+  }
 
   // 캡슐 캐릭터
   class Character {
@@ -352,7 +400,7 @@
     walk(id);
     for (const i of ids) for (const s of byNode.get(i) ?? []) drop(s);
     n.destroy(id);
-    for (const i of ids) { byNode.delete(i); nodes.delete(i); lives.delete(i); }
+    for (const i of ids) { byNode.delete(i); nodes.delete(i); lives.delete(i); animators.delete(i); }
   };
 
   const timer = (seconds, fn, every) => {
@@ -398,6 +446,12 @@
         if (a) touched(a, wrap(z), {point, normal, speed, trigger}, begin);
         if (z) touched(z, wrap(a), {point, normal: normal.scale(-1), speed, trigger}, begin);
       }
+      sweep();
+    },
+    // 클립 사건: 애니메이터 노드와 그 위 노드에 붙은 스크립트의 onAnimation이 받는다
+    animation(id, name, clip, layer) {
+      for (let i = id; i; i = n.parent(i))
+        for (const s of byNode.get(i) ?? []) if (!s.dead && typeof s.self.onAnimation === 'function') run(s, s.self.onAnimation, name, {clip, layer});
       sweep();
     },
     update(dt) {

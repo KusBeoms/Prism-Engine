@@ -157,6 +157,14 @@ void Editor::Impl::register_anim_commands() {
           }
           cj.set("keys", double(keys));
           cj.set("key_times", Json::numbers(times.begin(), times.end()));
+          Json ev = Json::array();
+          for (const anim::ClipEvent& e : c.events) {
+            Json o = Json::object();
+            o.set("time", r4(e.t));
+            o.set("name", e.name);
+            ev.push(std::move(o));
+          }
+          cj.set("events", std::move(ev));
           clips.push(std::move(cj));
         }
         r.set("clips", std::move(clips));
@@ -186,6 +194,7 @@ void Editor::Impl::register_anim_commands() {
         r.set("loop", an.loop);
         r.set("auto_key", an.auto_key);
         r.set("ik", an.ik);
+        r.set("autoplay", an.autoplay);
         r.set("joints", double(an.rest.size()));
         const anim::KeyTarget kt = anim::key_target(an);
         Json kj = Json::object();
@@ -248,7 +257,7 @@ void Editor::Impl::register_anim_commands() {
       },
       kPlugin);
 
-  def("anim.set", "애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치",
+  def("anim.set", "애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치, 게임이 시작될 때 재생할 클립(autoplay)",
       schema("애니메이터 설정",
              R"J("view":{"type":"string","enum":["clip","timeline"],"title":"보기"},
                 "active":{"type":"integer","minimum":0,"title":"키를 찍는 클립"},
@@ -256,6 +265,7 @@ void Editor::Impl::register_anim_commands() {
                 "ik":{"type":"boolean","title":"손발 끝 끌면 IK"},
                 "loop":{"type":"boolean","title":"되풀이"},
                 "range":{"type":"array","items":{"type":"number","minimum":0},"minItems":2,"maxItems":2,"title":"재생 범위(초)"},
+                "autoplay":{"type":"string","maxLength":80,"title":"게임이 시작될 때 재생할 클립 이름 (비우면 없음)"},
                 "tolerance_deg":{"type":"number","minimum":0,"maximum":45,"title":"기본자세 허용 각(도)"},
                 "tolerance_m":{"type":"number","minimum":0,"maximum":1,"title":"기본자세 허용 거리(m)"})J")
           .c_str(),
@@ -272,6 +282,11 @@ void Editor::Impl::register_anim_commands() {
         if (a.has("auto_key")) an.auto_key = a.flag("auto_key", false);
         if (a.has("ik")) an.ik = a.flag("ik", false);
         if (a.has("loop")) an.loop = a.flag("loop", true);
+        if (a.has("autoplay")) {
+          const std::string name = a.str("autoplay");
+          if (!name.empty() && std::none_of(an.clips.begin(), an.clips.end(), [&](const anim::Clip& c) { return c.name == name; })) return err("없는 클립: " + name);
+          an.autoplay = name;
+        }
         if (a["range"].is_arr()) {
           an.range_a = a["range"][0].as_num();
           an.range_b = a["range"][1].as_num();
@@ -348,11 +363,55 @@ void Editor::Impl::register_anim_commands() {
         anim::Animator an = load(root);
         const int ci = int(a.num("clip", 0));
         if (!clip_ok(an, ci)) return err("없는 클립: " + std::to_string(ci));
-        if (a.has("name")) an.clips[size_t(ci)].name = a.str("name");
+        if (a.has("name")) {
+          if (an.autoplay == an.clips[size_t(ci)].name) an.autoplay = a.str("name");
+          an.clips[size_t(ci)].name = a.str("name");
+        }
         if (a.has("length")) an.clips[size_t(ci)].length = a.num("length", 1);
         store(root, an);
         E.set_label("클립 고침: " + an.clips[size_t(ci)].name);
         return ok();
+      },
+      kPlugin);
+
+  def("anim.event.set",
+      "클립의 한 시각에 사건을 둔다(발소리, 타격). 게임에서 그 시각을 지나면 스크립트의 onAnimation(name)이 받는다. "
+      "같은 시각·이름이면 그대로 두고, remove면 그 시각(0.01초 안)의 사건을 지운다 (name을 주면 그 이름만)",
+      schema("클립 사건",
+             R"J("clip":{"type":"integer","minimum":0,"title":"클립 (없으면 고른 클립)"},
+                "time":{"type":"number","minimum":0,"maximum":3600,"title":"시각(초, 없으면 재생 헤드)"},
+                "name":{"type":"string","maxLength":80,"title":"이름"},
+                "remove":{"type":"boolean","default":false,"title":"지우기"})J")
+          .c_str(),
+      [&E, target, load, store, clip_ok](const Json& a) -> Out {
+        std::string why;
+        const NodeId root = target(a, &why);
+        if (!root) return err(why);
+        anim::Animator an = load(root);
+        const anim::KeyTarget kt = anim::key_target(an);
+        const int ci = a.has("clip") ? int(a.num("clip", 0)) : kt.clip;
+        if (!clip_ok(an, ci)) return err("없는 클립: " + std::to_string(ci));
+        const double t = a.has("time") ? a.num("time", 0) : kt.t;
+        const std::string name = a.str("name");
+        anim::Clip& c = an.clips[size_t(ci)];
+        if (a.flag("remove", false)) {
+          if (!std::erase_if(c.events, [&](const anim::ClipEvent& e) { return std::abs(e.t - t) <= 0.01 && (name.empty() || e.name == name); }))
+            return err("그 시각에 사건이 없음");
+        } else {
+          if (name.empty()) return err("사건 이름(name)이 있어야 함");
+          if (name == "end") return err("end는 동작이 끝났을 때 엔진이 쓰는 이름임");
+          if (t > c.length) return err("클립 길이를 넘는 시각");
+          if (std::none_of(c.events.begin(), c.events.end(), [&](const anim::ClipEvent& e) { return e.name == name && std::abs(e.t - t) < 1e-4; }))
+            c.events.push_back({t, name});
+          std::stable_sort(c.events.begin(), c.events.end(), [](const anim::ClipEvent& x, const anim::ClipEvent& y) { return x.t < y.t; });
+        }
+        const double count = double(c.events.size());
+        store(root, an);
+        E.set_label((a.flag("remove", false) ? "클립 사건 지움" : "클립 사건 둠: ") + name);
+        Json r = Json::object();
+        r.set("clip", double(ci));
+        r.set("events", count);
+        return ok(std::move(r));
       },
       kPlugin);
 

@@ -127,6 +127,8 @@ struct PendingCall {
   double time = 0;
 };
 
+struct GameAnim;
+
 class Editor {
 public:
   explicit Editor(Kernel& kernel);
@@ -516,6 +518,12 @@ private:
   void play_pose_nodes(NodeId id);  // 노드를 옮긴 뒤 그 아래 몸체 자리를 맞춘다
   void play_default_camera();
   void play_game_frame(int steps, double dt);  // 고정 단계 steps번과 update 한 번
+  // 게임 중 애니메이션 (editor_game_anim.cpp)
+  GameAnim* play_animator(NodeId id);  // 이 노드나 그 아래의 애니메이터. 없으면 nullptr
+  void play_autoplay(NodeId under);    // autoplay 클립을 튼다 (0이면 씬 전체)
+  void play_anim_step(double dt);
+  void play_anim_pose();
+  void play_anim_clear();
   void play_flush_nodes();                     // 스크립트가 옮긴 노드를 씬과 물리 월드에 쓴다
   friend struct GameHost;
   void play_contact_sounds();  // editor_audio.cpp: 물리 접촉 → 부딪힘·긁힘·굴림 소리 사건

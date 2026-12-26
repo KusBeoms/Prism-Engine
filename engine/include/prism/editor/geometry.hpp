@@ -37,6 +37,8 @@ const Primitive& primitive(std::string_view shape);
 // 메시 데이터를 삼각형 목록으로 (재질 색을 정점색으로). 뼈대 메시를 포즈대로 굽은 뒤 그릴 때 쓴다
 struct MeshData;
 Primitive mesh_primitive(const MeshData& m);
+// mesh_primitive의 꼭짓점마다 메시의 몇 번째 정점인가 (GPU 스키닝이 뼈 번호·무게를 맞춰 붙인다)
+std::vector<uint32_t> mesh_primitive_vertices(const MeshData& m);
 
 xf::Trs node_trs(const Node& node);
 void set_trs(Json& transform, const xf::Trs& t);
