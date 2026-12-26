@@ -70,22 +70,84 @@ void push_led(std::vector<uint8_t>& b, double d) {
 
 }  // namespace
 
-TEST_CASE("도시: 도시가 없으면 예시 도시를 보이고, 고치면 씬의 도시가 된다") {
+TEST_CASE("도시: 새 씬은 비어 있고, 도로를 그으면 빈 땅에서 도시가 생긴다") {
   Fx f;
   Json info = f.run("city.info");
   CHECK(!info.flag("own", true));
-  CHECK(info.flag("ok", false));
-  CHECK(info.num("buildings", 0) > 10);
-  CHECK(info.num("junctions", 0) >= 1);
+  CHECK(info.flag("ok", false));  // 도시가 없는 것은 오류가 아니다
+  CHECK(!info.has("error"));
+  CHECK(info.num("buildings", 0) == 0);
+  CHECK(f.ed.city_model().empty());
+  CHECK(f.ed.city_model().cells().empty());
+  CHECK(f.run("city.validate")["items"].size() == 0);
+  CHECK(!f.run("city.edits.list").is_null());
+  CHECK(!f.run("terrain.edits").is_null());
+  CHECK(!f.run("terrain.height", R"({"x":0,"z":0})").flag("inside", true));
+  CHECK(!f.run("scene.tree").flag("city", true));
+  // 그어 보는 동안은 화면에만 있고, 그만두면 다시 빈다
+  const Json road = Json::parse(R"({"pts":[[-50,0],[50,0]]})");
+  CHECK(f.ed.preview("city.road.add", road));
+  CHECK(!f.ed.city_model().cells().empty());
   CHECK(f.ed.scene().city().is_null());
-  CHECK(!f.run("city.props.along", R"({"kind":"lamp","roadClass":"local","spacing":20})").is_null());
-  CHECK(f.ed.scene().city().is_obj());
-  CHECK(f.run("city.info").flag("own", false));
+  f.ed.preview_end();
+  CHECK(f.ed.city_model().cells().empty());
+  CHECK(!f.ed.city_model().ok());
+  // 그어 보던 그대로 확정
+  CHECK(f.ed.preview("city.road.add", road));
+  CHECK(!f.run("city.road.add", R"({"pts":[[-50,0],[50,0]]})").is_null());
+  f.ed.preview_end();
+  CHECK(f.run("city.info").num("roads", 0) == 1);
+  CHECK(f.ed.city_model().ok());
   // 되돌리면 다시 도시가 없다
   CHECK(f.ed.undo());
   CHECK(f.ed.scene().city().is_null());
+  CHECK(f.ed.city_model().cells().empty());
   CHECK(f.ed.redo());
-  CHECK(f.ed.scene().city()["props"].size() == 1);
+  CHECK(f.ed.scene().city()["roads"].size() == 1);
+}
+
+TEST_CASE("도시: 통째로 고르고 지우고 되돌린다") {
+  Fx f;
+  CHECK(f.fails("city.remove", "{}"));  // 없는 도시
+  CHECK(f.fails("city.select", "{}"));
+  f.run("city.new", R"({"from":"sample"})");
+  const double id = f.run("scene.create", R"({"name":"상자","shape":"box"})").num("id", 0);
+  const std::string ids = "{\"ids\":[" + std::to_string(int(id)) + "]}";
+  CHECK(f.run("scene.tree").flag("city", false));
+  // 고르기: 노드와 도시는 같이 고르지 않는다
+  CHECK(f.run("city.select").flag("city", false));
+  CHECK(f.ed.selection().empty());
+  CHECK(f.run("selection.get").flag("city", false));
+  CHECK(f.run("context.commands").str("on") == "city");
+  bool offered = false;
+  for (const auto& c : f.run("context.commands")["commands"].arr()) offered = offered || c.str("name") == "city.remove";
+  CHECK(offered);
+  f.run("selection.set", ids.c_str());
+  CHECK(!f.ed.city_selected());
+  f.run("selection.clear");
+  CHECK(!f.ed.city_selected());
+  // 고르지 않았으면 Delete는 도시를 건드리지 않는다. 빈 ids를 줘도 그렇다
+  CHECK(f.fails("scene.delete", "{}"));
+  f.run("city.select");
+  CHECK(f.fails("scene.delete", R"({"ids":[]})"));
+  CHECK(f.ed.scene().city().is_obj());
+  // Delete: 되돌리기 한 칸, 노드는 남는다
+  const size_t before = f.ed.history_pos();
+  CHECK(f.run("scene.delete").flag("city", false));
+  CHECK(f.ed.history_pos() == before + 1);
+  CHECK(f.ed.scene().city().is_null());
+  CHECK(!f.ed.city_selected());
+  CHECK(f.ed.scene().size() == 1);
+  CHECK(f.ed.undo());
+  CHECK(f.run("city.info").num("buildings", 0) > 10);
+  CHECK(!f.ed.city_selected());
+  CHECK(f.run("city.remove").num("buildings", 0) > 10);
+  CHECK(f.ed.city_model().cells().empty());
+  CHECK(f.ed.undo());
+  // 새 씬에는 도시가 따라오지 않는다
+  f.run("scene.new", R"({"name":"둘째"})");
+  CHECK(f.ed.scene().city().is_null());
+  CHECK(f.run("city.info").num("buildings", -1) <= 0);
 }
 
 TEST_CASE("도시: 점을 찍어 도로, 만나면 교차로, 단면 바꾸기") {
@@ -160,6 +222,7 @@ TEST_CASE("도시: 붙이기는 차선 가운데·도로 가장자리·인도 �
 
 TEST_CASE("도시: 구역 규칙(층수·쓰임)과 칠하기로 건물 성격이 바뀐다") {
   Fx f;
+  f.run("city.new", R"({"from":"sample"})");
   auto styles_of = [&](const char* prefix) {
     std::multiset<std::string> s;
     for (const auto& b : f.ed.city_model().result()->base.compiled["buildings"].arr())
@@ -192,6 +255,7 @@ TEST_CASE("도시: 구역 규칙(층수·쓰임)과 칠하기로 건물 성격�
 
 TEST_CASE("도시: 블록을 필지로 나누고, 소품을 도로 따라 늘어놓으면 바뀐 칸만 다시") {
   Fx f;
+  f.run("city.new", R"({"from":"sample"})");
   Json r = f.run("city.block.parcels", R"({"at":[-50,-100],"width":20})");
   CHECK(r["parcels"].size() >= 2);
   CHECK(r.str("zone") == "z1");
@@ -218,6 +282,7 @@ TEST_CASE("도시: 블록을 필지로 나누고, 소품을 도로 따라 늘어
 
 TEST_CASE("도시: 검증 오류·거른 것·경고를 자리와 함께") {
   Fx f;
+  f.run("city.new", R"({"from":"sample"})");
   Json v = f.run("city.validate");
   CHECK(v.num("errors", -1) == 0);
   CHECK(v.num("rejects", 0) > 0);
@@ -247,6 +312,7 @@ TEST_CASE("도시: 검증 오류·거른 것·경고를 자리와 함께") {
 
 TEST_CASE("도시: 손으로 고친 건물은 다시 생성해도 지킨다") {
   Fx f;
+  f.run("city.new", R"({"from":"sample"})");
   // 자동으로 생긴 건물 하나를 고른다
   std::string id;
   double bx = 0, bz = 0;

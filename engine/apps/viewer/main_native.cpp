@@ -108,8 +108,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "도시 준비 실패: %s\n", error.c_str());
     return 1;
   }
-  std::printf("도시: 삼각형 %zu개, 건물 %d, 소품 %d, 나무 %d\n", city.mesh().triangles.size() / 3,
-              city.mesh().buildings, city.mesh().props, city.mesh().trees);
 
   // 카메라는 명령으로도 움직인다: TS 에디터와 MCP가 prism_command_call로 viewer.camera.* 를 부른다.
   Kernel kernel;
@@ -162,6 +160,7 @@ int main(int argc, char** argv) {
     state.view = &view;
     std::printf("UI 글꼴: %s\n", view.font().empty() ? "(기본 글꼴)" : view.font().c_str());
     // 편집은 새 에디터(editor-app)가 한다: 창으로 띄우면 런타임 디버그 화면만. 검사(--frames)는 패널까지 본다
+    if (args.frames > 0) editor.call("city.new", R"({"from":"sample"})");  // 검사는 도시가 그려지는지 본다
     view.ui().debug_only = !args.edit_panels && args.frames == 0;
     // "찾기" 단추: 운영체제 파일 창 (답은 나중에 올 수 있다)
     ui::set_file_dialog([window](bool save, const std::string& current, std::function<void(std::string)> done) {

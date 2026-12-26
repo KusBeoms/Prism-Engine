@@ -1,10 +1,11 @@
 // 아웃라이너: 노드 나무를 가상 목록으로 그린다(보이는 줄만 DOM). 찾기(t: tag: mat: layer:), 펼치기·접기,
 // 눈(숨기기)·자물쇠(잠그기), 끌어 놓아 부모 바꾸기, F2 이름 바꾸기, Delete 지우기, 화살표 이동.
+// 씬에 도시가 있으면 맨 위에 도시 줄 하나를 두고, 노드처럼 고르고(city.select) 지운다(city.remove).
 // 모든 바꾸기는 명령(selection.set, node.hide, node.lock, scene.reparent, scene.rename, scene.delete)이다.
 import {h, openContextMenu, panelFrame, subscribe, type PanelContext, type PanelView} from '@prism/editor';
-import {flatten, parentMap, rangeIds, visibleRange, withAncestors, type Row, type TreeNode} from './model.js';
+import {CITY_ROW, flatten, parentMap, rangeIds, visibleRange, withAncestors, withCity, type Row, type TreeNode} from './model.js';
 
-const KIND_MARK: Record<string, string> = {light: '☀', camera: '◉', sound: '♪', decal: '▣', mesh: '■', node: '◇', folder: '▤'};
+const KIND_MARK: Record<string, string> = {light: '☀', camera: '◉', sound: '♪', decal: '▣', mesh: '■', city: '▦', node: '◇', folder: '▤'};
 
 export function outlinerPanel(ctx: PanelContext): PanelView {
   const search = h('input', {type: 'search', placeholder: '찾기 (이름, t:light, tag:, mat:, layer:, comp:script)', className: 'pr-search'});
@@ -16,6 +17,7 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
   body.append(spacer);
 
   let nodes: TreeNode[] = [];
+  let hasCity = false;
   let parents = new Map<number, number>();
   const expanded = new Set<number>();
   let filter: Set<number> | null = null;
@@ -74,14 +76,17 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
       eye.classList.toggle('on', r.hidden);
       lock.textContent = r.locked ? '🔒︎' : '·';
       lock.classList.toggle('on', r.locked);
+      eye.hidden = lock.hidden = r.id === CITY_ROW;
+      el.draggable = r.id !== CITY_ROW;
     }
     for (; used < pool.length; ++used) pool[used].style.display = 'none';
   };
-  const relayout = () => {rows = flatten(nodes, expanded, filter); draw();};
+  const relayout = () => {rows = withCity(flatten(nodes, expanded, filter), hasCity, search.value.trim()); draw();};
 
   const readSelection = () => {
     const r = ctx.engine()?.tryCall('selection.get');
-    selected = new Set(r?.ok ? ((r.result as {ids?: number[]}).ids ?? []) : []);
+    const sel = r?.ok ? r.result as {ids?: number[]; city?: boolean} : {};
+    selected = new Set(sel.city ? [CITY_ROW] : sel.ids ?? []);
   };
   const reload = () => {
     const engine = ctx.engine();
@@ -89,8 +94,9 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
     const t0 = performance.now();
     const r = engine.tryCall('scene.tree', {depth: 64, flags: true});
     if (!r.ok) return;
-    const tree = r.result as {scene: string; nodes: TreeNode[]};
+    const tree = r.result as {scene: string; nodes: TreeNode[]; city?: boolean};
     nodes = tree.nodes;
+    hasCity = !!tree.city;
     parents = parentMap(nodes);
     sceneName.textContent = tree.scene;
     if (firstLoad) {firstLoad = false; nodes.forEach((n) => expanded.add(n.id));}
@@ -124,7 +130,8 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
   });
 
   const select = (id: number, e: MouseEvent | KeyboardEvent) => {
-    if (e.shiftKey && anchor) call('selection.set', {ids: rangeIds(rows, anchor, id), mode: 'replace'});
+    if (id === CITY_ROW) {call('city.select', {}); anchor = id;}
+    else if (e.shiftKey && anchor) call('selection.set', {ids: rangeIds(rows, anchor, id), mode: 'replace'});
     else if (e.ctrlKey || e.metaKey) {call('selection.set', {ids: [id], mode: 'toggle'}); anchor = id;}
     else {call('selection.set', {ids: [id], mode: 'replace'}); anchor = id;}
   };
@@ -138,7 +145,8 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
     const el = rowOf(e.target);
     if (el) {
       const r = rows[Number(el.dataset.index)];
-      if (!selected.has(r.id)) {call('selection.set', {ids: [r.id], mode: 'replace'}); anchor = r.id;}
+      if (r.id === CITY_ROW) select(r.id, e);
+      else if (!selected.has(r.id)) {call('selection.set', {ids: [r.id], mode: 'replace'}); anchor = r.id;}
     } else call('selection.clear', {});
     openContextMenu(engine, e.clientX, e.clientY);
   });
@@ -161,6 +169,7 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
   });
 
   const rename = (r: Row) => {
+    if (r.id === CITY_ROW) return;
     const el = pool.find((p) => p.dataset.id === String(r.id) && p.style.display !== 'none');
     if (!el) return;
     const name = el.querySelector('.pr-name') as HTMLElement;
@@ -190,7 +199,8 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
     const cur = rows.findIndex((r) => r.id === anchor);
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (selected.size) call('scene.delete', {ids: [...selected]});
+      if (selected.has(CITY_ROW)) call('city.remove', {});
+      else if (selected.size) call('scene.delete', {ids: [...selected]});
     } else if (e.key === 'F2' && cur >= 0) rename(rows[cur]);
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length) {
       const next = rows[Math.max(0, Math.min(rows.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)))];
@@ -206,7 +216,7 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
         else if (r.parent) {call('selection.set', {ids: [r.parent], mode: 'replace'}); anchor = r.parent;}
       }
       relayout();
-    } else if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && selected.size) {
+    } else if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && selected.size && !selected.has(CITY_ROW)) {
       call('node.hide', {ids: [...selected]});
     } else return;
     e.preventDefault();
@@ -215,7 +225,7 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
   // 끌어 놓기: 다른 줄 위에 놓으면 그 아래로, 빈 곳에 놓으면 맨 위로
   body.addEventListener('dragstart', (e) => {
     const el = rowOf(e.target);
-    if (!el || !e.dataTransfer) return;
+    if (!el || !e.dataTransfer || Number(el.dataset.id) === CITY_ROW) return;
     const id = Number(el.dataset.id);
     const ids = selected.has(id) ? [...selected] : [id];
     e.dataTransfer.setData('application/x-prism-nodes', JSON.stringify(ids));
@@ -236,7 +246,7 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
       e.preventDefault();
       body.querySelectorAll('.drop').forEach((d) => d.classList.remove('drop'));
       const t = rowOf(e.target);
-      const id = t ? Number(t.dataset.id) : 0;
+      const id = t ? Math.max(0, Number(t.dataset.id)) : 0;
       if (e.dataTransfer?.getData('application/x-prism-asset-kind') === 'material') {
         if (id) call('material.assign', {ids: [id], material: asset});
       } else call('asset.place', {id: asset, ...(id ? {parent: id} : {})});
@@ -248,7 +258,7 @@ export function outlinerPanel(ctx: PanelContext): PanelView {
     e.preventDefault();
     const ids = JSON.parse(data) as number[];
     const target = rowOf(e.target);
-    const parent = target ? Number(target.dataset.id) : 0;
+    const parent = target ? Math.max(0, Number(target.dataset.id)) : 0;
     if (ids.includes(parent)) return;
     call('scene.reparent', {ids, parent, keep_world: true});
     if (parent) expanded.add(parent);

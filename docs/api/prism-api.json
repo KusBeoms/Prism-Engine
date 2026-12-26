@@ -3827,6 +3827,31 @@
       "tool": "city_put"
     },
     {
+      "description": "씬의 도시를 통째로 지운다: 땅·도로·구역·건물·소품 모두 (되돌리기 가능). 노드는 그대로 남는다",
+      "group": "city",
+      "history": true,
+      "human_only": false,
+      "name": "city.remove",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "도시 지우기",
+        "type": "object",
+        "x-context": [
+          "city"
+        ],
+        "x-group": "city",
+        "x-undo": {
+          "read": "city.get",
+          "write": "city.put"
+        }
+      },
+      "title": "도시 지우기",
+      "tool": "city_remove"
+    },
+    {
       "description": "점을 찍어 도로를 그린다. 단면(2차선·4차선·일방통행·골목 등)에 따라 차선과 인도가 저절로 생기고, 다른 도로와 만나면 교차로가 저절로 생긴다",
       "group": "city",
       "history": true,
@@ -4217,6 +4242,31 @@
       },
       "title": "도로 차선",
       "tool": "city_road_set"
+    },
+    {
+      "description": "도시를 통째로 고르거나(on이 참) 푼다. 고르면 노드 고르기는 풀리고, 인자 없는 scene.delete(Delete 키)가 도시를 지운다",
+      "group": "city",
+      "history": false,
+      "human_only": false,
+      "name": "city.select",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "default": true,
+            "title": "고르기",
+            "type": "boolean"
+          }
+        },
+        "title": "도시 고르기",
+        "type": "object",
+        "x-group": "city",
+        "x-history": false
+      },
+      "title": "도시 고르기",
+      "tool": "city_select"
     },
     {
       "description": "도로 가장자리(edge)·차선 가운데(lane)·인도 위(walk)·가운데 선(center)·가장 가까운 곳(any)에 붙일 자리",
@@ -4733,7 +4783,7 @@
       "tool": "component_remove"
     },
     {
-      "description": "오른쪽 클릭 메뉴: 그 자리(고른 노드 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다",
+      "description": "오른쪽 클릭 메뉴: 그 자리(고른 노드, 고른 도시 또는 빈 곳)에서 쓸 수 있는 명령. 고른 노드에 맞지 않는 명령(광원이 아닌데 광원 단위 등)은 뺀다",
       "group": "ui",
       "history": true,
       "human_only": false,
@@ -16526,7 +16576,7 @@
       "tool": "scene_create"
     },
     {
-      "description": "노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것",
+      "description": "노드를 아래 노드까지 지운다(되돌리기 가능). ids가 없으면 고른 것 (도시를 골랐으면 도시를 통째로)",
       "group": "scene",
       "history": true,
       "human_only": false,
@@ -17061,7 +17111,7 @@
       "tool": "scene_set"
     },
     {
-      "description": "씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식",
+      "description": "씬의 노드 나무: id, 이름, 컴포넌트 이름, 자식. city는 씬에 도시가 있는지",
       "group": "scene",
       "history": true,
       "human_only": false,
@@ -17093,6 +17143,10 @@
         "x-readonly": true,
         "x-result": {
           "properties": {
+            "city": {
+              "title": "도시가 있음",
+              "type": "boolean"
+            },
             "nodes": {
               "items": {
                 "properties": {
@@ -17867,7 +17921,7 @@
       "tool": "selection_clear"
     },
     {
-      "description": "고른 노드 id와 이름",
+      "description": "고른 노드 id와 이름. city가 참이면 도시를 통째로 골랐다",
       "group": "selection",
       "history": true,
       "human_only": false,
@@ -17882,6 +17936,10 @@
         "x-readonly": true,
         "x-result": {
           "properties": {
+            "city": {
+              "title": "도시를 고름",
+              "type": "boolean"
+            },
             "ids": {
               "items": {
                 "type": "number"

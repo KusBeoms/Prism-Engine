@@ -521,7 +521,7 @@ void Editor::Impl::register_file_commands() {
         for (auto& [name, f] : files)
           if (same_file(f.path, path) && E.scene(name)) {
             E.active_ = name;
-            E.selection_.clear();
+            E.set_selection({});
             Json r = Json::object();
             r.set("scene", name);
             r.set("already_open", true);
@@ -577,7 +577,7 @@ void Editor::Impl::register_file_commands() {
         create_scene(name);
         replace_scene(name, scene);
         E.active_ = name;
-        E.selection_.clear();
+        E.set_selection({});
         SceneFile& f = files[name];
         f.path = path;
         f.cells = std::move(cell_hashes);
@@ -621,7 +621,7 @@ void Editor::Impl::register_file_commands() {
         create_scene(name);
         replace_scene(name, j);
         E.active_ = name;
-        E.selection_.clear();
+        E.set_selection({});
         E.set_label("씬 복제: " + source + " → " + name);
         Json r = Json::object();
         r.set("name", name);
@@ -736,7 +736,7 @@ void Editor::Impl::register_file_commands() {
         }
         if (!first.empty()) {
           E.active_ = first;
-          E.selection_.clear();
+          E.set_selection({});
         }
         recovery = false;
         std::error_code ec;

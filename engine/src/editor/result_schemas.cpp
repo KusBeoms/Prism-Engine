@@ -106,7 +106,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       "loaded_bytes:i=올린 메모리(바이트),cells:[key:s=셀 번호,cell:N,state:s,lod:i=LOD 단계,distance:n,city_triangles:i=도시 삼각형,node_triangles:i=노드 삼각형,triangles:i,"
       "nodes:i,bytes:i,over_budget:b=예산 넘음,user_unloaded:b=사람이 내림,focus:b=따라가는 셀,job:s=하는 일]=셀";
   static const char* const kTree = "id:i,name:s,components:S,hidden:b,locked:b,visible:b,layer:s";
-  static const std::string tree = std::string("scene:s,nodes:[") + kTree + ",children:[" + kTree + ",children:*]]";
+  static const std::string tree = std::string("scene:s,nodes:[") + kTree + ",children:[" + kTree + ",children:*]],city:b=도시가 있음";
   static const char* const kLaneEdge = "key:s=차로 키,a:N=시작점,b:N=끝점,one_way:b=한쪽 길,on:b=켜짐,added:b=손으로 더함";
   static const std::string lanes = std::string("count:i=차로 수,automatic:i=저절로 만든 것,off:i=끈 것,added:i=손으로 더한 것,edges:[") + kLaneEdge + "]=차로";
   static const std::map<std::string, const char*, std::less<>> m = {
@@ -220,7 +220,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"scene.list", "scenes:[name:s,nodes:i=노드 수,active:b=지금 연 씬],active:s=지금 연 씬"},
       {"scene.node", "id:i,name:s,parent:i,children:N,components:*"},
       {"scene.tree", tree.c_str()},
-      {"selection.get", "ids:N=고른 번호,nodes:[id:i,name:s]=고른 노드"},
+      {"selection.get", "ids:N=고른 번호,nodes:[id:i,name:s]=고른 노드,city:b=도시를 고름"},
       {"settings.get", "settings:@settings=설정,schema:*"},
       {"shader.list",
        "shaders:[name:s,status:s,file:b=고친 파일 씀,path:s=파일,error:s,line:i=오류 줄,column:i=오류 칸,revision:i]=셰이더,dir:s=고칠 폴더,compiler:s=컴파일러"},

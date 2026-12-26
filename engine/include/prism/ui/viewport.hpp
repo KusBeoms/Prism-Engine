@@ -310,6 +310,8 @@ private:
   void city_finish_road();
   void city_finish_path();  // 지형 길 모드: 찍은 점으로 terrain.path
   bool city_run(const char* command, Json args);
+  bool city_hit(ImVec2 m) const;   // 마우스 아래에 도시(땅·건물)가 있는가
+  xf::Box city_bounds() const;     // 도시 전체 상자 (없으면 빈 상자)
   // 끄는 동안의 미리보기: 명령을 기록 없이 화면에만 (같은 인자면 다시 하지 않는다)
   void city_show(const char* command, Json args);
   void city_hide();

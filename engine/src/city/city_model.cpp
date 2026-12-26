@@ -161,6 +161,14 @@ void CityModel::rebuild(const Json& city) {
   built_->base.compiled.erase("ribbons");
 }
 
+void CityModel::drop_all() {
+  partial_.reset();
+  built_.reset();
+  source_.reset();
+  mesh_ = PreviewMesh{};
+  cells_.clear();
+}
+
 bool CityModel::update(const Json& city, double cell) {
   if (have_ && cell == cell_ && city == source_json_) return false;
   if (live_) end_live();
@@ -172,7 +180,9 @@ bool CityModel::update(const Json& city, double cell) {
   source_json_ = city;
   error_.clear();
   verrors_.clear();
-  if (!city.is_obj()) {
+  if (city.is_null()) {
+    // 도시 없음
+  } else if (!city.is_obj()) {
     error_ = "도시 원본이 없음";
   } else {
     // 웹 빌드는 예외를 잡지 못하므로 검증을 먼저 한다
@@ -186,13 +196,7 @@ bool CityModel::update(const Json& city, double cell) {
       build_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
   }
-  if (!error_.empty()) {
-    partial_.reset();
-    built_.reset();
-    source_.reset();
-    mesh_ = PreviewMesh{};
-    cells_.clear();
-  }
+  if (!error_.empty() || city.is_null()) drop_all();
   // 앞 판과 해시가 다른 칸
   diff_ = {};
   std::map<CellKey, uint64_t> now;
@@ -208,6 +212,14 @@ bool CityModel::update(const Json& city, double cell) {
 }
 
 bool CityModel::live(const Json& next) {
+  if (empty()) {  // 도시 없는 씬에 첫 도로·붓을 그어 보는 중: 그 판을 그대로 만들고, 끝나면 다시 비운다
+    if (!validate_city_source(next).ok) return false;
+    if (built_ && source_ && source_->json == next) return true;
+    rebuild(next);
+    exact_live_ = true;
+    ++live_revision_;
+    return true;
+  }
   if (!built_ || !source_) return false;
   // 도로가 그대로면(붓·칠하기) 바로 다시 만든다: 보이는 것이 확정한 결과와 같다
   if (!live_ && !exact_off_ && partial_ && next["roads"] == source_json_["roads"] && partial_->can_continue(next)) {
@@ -236,7 +248,8 @@ bool CityModel::live(const Json& next) {
 void CityModel::end_live() {
   if (exact_live_) {
     exact_live_ = false;
-    rebuild(source_json_);
+    if (empty()) drop_all();
+    else rebuild(source_json_);
     ++live_revision_;
   }
   if (!live_) return;

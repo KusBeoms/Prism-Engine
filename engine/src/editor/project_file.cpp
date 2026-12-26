@@ -938,7 +938,7 @@ std::string Editor::Impl::open_project(const std::string& path, Json* result) {
     nodes += double(ed.scene(name)->size());
   }
   ed.active_ = start;
-  ed.selection_.clear();
+  ed.set_selection({});
   if (outside) ed.notify("warn", "프로젝트 밖을 가리키는 파일 " + std::to_string(outside) + "곳은 읽지 않음", "file.open");
   if (kept) ed.notify("warn", "이미 연 씬이 쓰는 재질·프리팹 " + std::to_string(kept) + "개는 프로젝트 것과 달라 지금 것을 그대로 둠", "file.open");
   Json r = Json::object();

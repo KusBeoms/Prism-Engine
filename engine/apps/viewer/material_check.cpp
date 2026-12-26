@@ -150,6 +150,7 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::string err;
+    ed.run("city.new", editor::Json::parse(R"({"from":"sample"})"), "editor", &err);
     ed.run("scene.create", editor::Json::parse(R"({"name":"상자","shape":"box"})"), "editor", &err);
     editor::Json ma = editor::Json::parse(R"({"name":"바둑판","base_color":[1,1,1],"roughness":1,"metallic":0})");
     ma.set("base_map", tex);

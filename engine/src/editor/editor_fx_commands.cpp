@@ -140,7 +140,7 @@ int ignite_surface(FxRuntime::Surface& s, DVec3 at, double radius) {
   return n;
 }
 
-// 이 씬이 가진 도시의 건물 상자 (예시 도시는 타지 않는다)
+// 이 씬이 가진 도시의 건물 상자
 std::vector<city::BuildingBox> burnable_buildings(Editor& E, FxRuntime& fx) {
   if (!E.scene().city().is_obj()) return {};
   const city::CityModel& m = E.city_model();

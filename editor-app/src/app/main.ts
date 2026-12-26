@@ -76,6 +76,11 @@ async function boot() {
     const r = engine?.tryCall('selection.get');
     return !!r?.ok && ((r.result as {ids?: number[]}).ids?.length ?? 0) > 0;
   };
+  /** 지울 것: 노드 또는 통째로 고른 도시 */
+  const canDelete = () => {
+    const r = engine?.tryCall('selection.get');
+    return hasSelection() || (!!r?.ok && !!(r.result as {city?: boolean}).city);
+  };
   const panels: PanelSpec[] = [...reg.panels];  // 엔진이 뜬 뒤 플러그인의 저절로 만든 창이 더해진다
   const editor: EditorApp = {
     engine: () => engine, topics, notify,
@@ -175,7 +180,7 @@ async function boot() {
       {label: '다시 하기', action: act('edit.redo'), keys: 'Ctrl+Shift+Z', enabled: ready},
       {sep: true, label: ''},
       {label: '복제', action: cmd('scene.duplicate'), keys: 'Ctrl+D', enabled: hasSelection},
-      {label: '지우기', action: cmd('scene.delete'), keys: 'Delete', enabled: hasSelection},
+      {label: '지우기', action: cmd('scene.delete'), keys: 'Delete', enabled: canDelete},
       {label: '묶기', action: cmd('scene.group'), keys: 'Ctrl+G', enabled: hasSelection},
       {label: '모두 고르기', action: cmd('selection.all'), keys: 'Ctrl+A', enabled: ready},
       {label: '고르기 풀기', action: cmd('selection.clear'), enabled: ready},

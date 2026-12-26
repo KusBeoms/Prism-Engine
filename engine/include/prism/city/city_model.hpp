@@ -74,11 +74,13 @@ class CityModel {
   CityModel(const CityModel&) = delete;
   CityModel& operator=(const CityModel&) = delete;
 
-  // 원본이 바뀌었으면 다시 검증·생성한다. 다시 만들었으면 참.
+  // 원본이 바뀌었으면 다시 검증·생성한다. 다시 만들었으면 참. null이면 도시 없음(empty): 오류가 아니라 빈 모델이다.
   bool update(const Json& city, double cell = 64);
   // 원본을 읽지 못했거나 검증에 걸렸으면 거짓 (issues에 이유가 있다)
   bool ok() const { return built_ != nullptr; }
   const std::string& error() const { return error_; }
+  // 도시가 없는 씬 (원본이 null). 미리보기(live) 중에는 ok()도 참일 수 있다
+  bool empty() const { return source_json_.is_null(); }
   const Json& source_json() const { return source_json_; }
   const CitySource* source() const { return source_.get(); }
   // 생성 결과. compiled의 ribbons(도로 띠)는 메시로 만든 뒤 지운다
@@ -125,6 +127,7 @@ class CityModel {
  private:
   void locate(CityIssue& is) const;
   void rebuild(const Json& city);
+  void drop_all();
 
   Json source_json_;
   std::unique_ptr<CitySource> source_;
