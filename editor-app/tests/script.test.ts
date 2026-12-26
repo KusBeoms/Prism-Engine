@@ -3,6 +3,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {tsToJs, type Engine} from '@prism/editor';
 import {errorPlace, freeName} from '../src/features/script/bench.js';
 import {EXAMPLE_SCREEN, EXAMPLE_SCRIPTS} from '../src/features/script/example.js';
+import {HUNT_SCREEN, HUNT_SCRIPTS, TEAM_SCREEN, TEAM_SCRIPTS} from '../src/features/script/example-ai.js';
 import {SOCCER_SCREEN, SOCCER_SCRIPTS} from '../src/features/script/example-soccer.js';
 import {ScriptService} from '../src/features/script/service.js';
 import {PadSeats, padEvents, parseError} from '../src/player/runtime.js';
@@ -90,6 +91,6 @@ describe('게임 스크립트', () => {
   });
 
   it('예제 게임의 TS가 모두 바뀐다', () => {
-    for (const [p, t] of [...Object.entries(EXAMPLE_SCRIPTS), ...Object.entries(SOCCER_SCRIPTS), ['app.ts', EXAMPLE_SCREEN['app.ts']], ['hud.ts', SOCCER_SCREEN['app.ts']]]) expect(tsToJs(t, p)).not.toMatch(/: (GameNode|Vec3|number|string)\b/);
+    for (const [p, t] of [...Object.entries(EXAMPLE_SCRIPTS), ...Object.entries(SOCCER_SCRIPTS), ...Object.entries(TEAM_SCRIPTS), ...Object.entries(HUNT_SCRIPTS), ['team.ts', TEAM_SCREEN['app.ts']], ['hunt.ts', HUNT_SCREEN['app.ts']], ['app.ts', EXAMPLE_SCREEN['app.ts']], ['hud.ts', SOCCER_SCREEN['app.ts']]]) expect(tsToJs(t, p)).not.toMatch(/: (GameNode|Vec3|number|string)\b/);
   });
 });

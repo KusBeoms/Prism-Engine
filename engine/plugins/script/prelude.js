@@ -109,6 +109,9 @@
       return a ?? null;
     }
     character(options) { return new Character(this.id, options ?? {}); }
+    agent(options) { return new Agent(this.id, options ?? {}); }
+    // 볼 수 있는가: 거리, 앞쪽 각도(도, 기본 360), 가리는 것
+    sees(target, o = {}) { return sees(this, target, o); }
     script(cls) {
       for (const s of byNode.get(this.id) ?? []) if (!cls || (typeof cls === 'string' ? s.file === cls : s.self instanceof cls)) return s.self;
       return null;
@@ -201,6 +204,214 @@
       return l > 0.05 ? Math.atan2(-vx, -vz) / RAD : null;
     }
   }
+
+  // 길을 찾아 걷는 캐릭터. 갈 곳만 정하면 엔진이 벽을 돌고 서로 비킨다
+  const agents = new Map();  // id → Agent (기다리는 것이 있는 동안)
+  const STATES = ['idle', 'searching', 'moving', 'arrived', 'failed'];
+  class Agent extends Character {
+    constructor(id, o) {
+      super(id, {radius: agentValue(id, 'radius', o.radius), height: agentValue(id, 'height', o.height), step: o.step, gravity: o.gravity});
+      this.waits = [];
+      this.set(o);
+    }
+    // {speed, accel, turn, reach, avoid}
+    set(o) {
+      b[0] = num(o.speed, NaN); b[1] = num(o.accel, NaN); b[2] = num(o.turn, NaN); b[3] = num(o.reach, NaN);
+      b[4] = num(o.radius, NaN); b[5] = num(o.height, NaN);
+      if (!n.agent(this.id, o.avoid === undefined ? -1 : o.avoid ? 1 : 0)) gone(this.id);
+    }
+    // 점이나 노드로 간다. 닿으면 true, 못 가거나 다른 곳으로 보내면 false
+    goTo(target, o = {}) {
+      const ticket = this.send(target, o, false);
+      return new Promise((done) => {
+        if (!ticket) return done(false);
+        this.waits.push({ticket, done, owner: cur});
+        agents.set(this.id, this);
+      });
+    }
+    // 멈추라고 할 때까지 따라간다
+    follow(node, o = {}) { return this.send(node, o, true) !== 0; }
+    send(target, o, keep) {
+      const id = target instanceof Node || target instanceof Character ? target.id : 0;
+      if (!id) { put(target); if (!isFinite(b[0]) || !isFinite(b[1]) || !isFinite(b[2])) throw new Error('갈 곳은 자리 [x, y, z]나 노드'); }
+      return n.agentGo(this.id, id, num(o.reach, NaN), keep ? 1 : 0);
+    }
+    stop() { n.agentStop(this.id); }
+    get state() { return STATES[n.agentState(this.id)] ?? 'idle'; }
+    get moving() { const s = n.agentState(this.id); return s === 1 || s === 2; }
+    get goal() { return n.agentState(this.id) > 0 ? new Vec3(b[1], b[2], b[3]) : null; }
+    get remaining() { return n.agentState(this.id) > 0 ? b[4] : 0; }
+    get path() { return points(n.agentPath(this.id)); }
+  }
+  const agentValue = (id, key, v) => num(v, num(call('scene.node', {id}).components.agent?.[key], undefined));
+  const points = (a) => { const out = []; for (let i = 0; i < a.length; i += 3) out.push(new Vec3(a[i], a[i + 1], a[i + 2])); return out; };
+  const settle = (owner, done, v) => {
+    if (owner?.dead) return;
+    done(v);
+    cur = owner;
+    n.jobs();
+    cur = null;
+  };
+  let asks = [];  // 길을 기다리는 nav.path
+  const navTick = () => {
+    for (const [id, a] of agents) {
+      const s = n.agentState(id), ticket = b[0], waits = a.waits;
+      a.waits = waits.filter((w) => s > 0 && s < 3 && w.ticket === ticket);
+      if (!a.waits.length) agents.delete(id);
+      for (const w of waits) if (!a.waits.includes(w)) settle(w.owner, w.done, s === 3 && w.ticket === ticket);
+    }
+    if (!asks.length) return;
+    const list = asks;
+    asks = [];
+    for (const q of list) {
+      const r = n.navAnswer(q.id);
+      if (r === undefined) asks.push(q);
+      else settle(q.owner, q.done, r && points(r));
+    }
+  };
+  const nav = Object.freeze({
+    // 걷는 길 (꺾이는 점). 길이 없으면 null. partial이면 갈 수 있는 데까지
+    path(from, to, o = {}) {
+      put(to); b[3] = b[0]; b[4] = b[1]; b[5] = b[2]; put(from);
+      const id = n.navAsk(o.avoidRoad === false ? 0 : 1, o.partial ? 1 : 0);
+      return new Promise((done) => { if (id) asks.push({id, done, owner: cur}); else done(null); });
+    },
+    nearest(at, radius = 3) { put(at); return n.navPoint(0, radius) ? new Vec3(b[0], b[1], b[2]) : null; },
+    random(at, radius = 10) { put(at); return n.navPoint(1, radius) ? new Vec3(b[0], b[1], b[2]) : null; },
+    clear(from, to) { put(to); b[3] = b[0]; b[4] = b[1]; b[5] = b[2]; put(from); return n.navPoint(2, 0); },
+  });
+
+  const sees = (self, target, o) => {
+    const eye = self.worldPosition.clone(), at = target instanceof Character ? target.feet.add(new Vec3(0, target.height * 0.6, 0)) : target instanceof Node ? target.worldPosition.clone() : Vec3.from(target);
+    eye.y += num(o.height, 0.5);
+    const d = at.sub(eye), far = d.length();
+    if (far > num(o.range, 30)) return false;
+    const angle = num(o.angle, 360);
+    if (angle < 360 && Math.hypot(d.x, d.z) > 1e-6) {
+      const f = self.forward, dot = (f.x * d.x + f.z * d.z) / Math.max(1e-9, Math.hypot(f.x, f.z) * Math.hypot(d.x, d.z));
+      if (Math.acos(Math.max(-1, Math.min(1, dot))) / RAD > angle / 2) return false;
+    }
+    if (far < 1e-6) return true;
+    const id = target.id ?? 0;
+    for (const h of query(RAY, eye, null, 0, d, {ignore: self, layers: o.layers}, true)) {
+      let i = h.node?.id ?? 0;
+      while (i && i !== id) i = n.parent(i);
+      return i !== 0 && i === id;  // 처음 맞은 것이 대상이면 보인다
+    }
+    return true;
+  };
+
+  // 상태 기계: {이름: {enter(지난 상태), update(dt), exit(다음 상태)}} 또는 {이름: update}. 다른 이름을 돌려주면 그리로 간다
+  let machines = [];
+  class Machine {
+    constructor(states, first, owner) {
+      this.states = states; this.owner = owner; this.state = null; this.time = 0; this.on = true;
+      if (first !== undefined) this.go(first);
+    }
+    call(name, x) {
+      const s = this.states[this.state], fn = typeof s === 'function' ? (name === 'update' ? s : undefined) : s?.[name];
+      return typeof fn === 'function' ? fn.call(this.owner?.self ?? undefined, x) : undefined;
+    }
+    go(name) {
+      if (!Object.hasOwn(this.states, name)) throw new Error(`없는 상태: ${name} (있는 것: ${Object.keys(this.states).join(', ')})`);
+      const before = this.state;
+      if (before !== null) this.call('exit', name);
+      this.state = name;
+      this.time = 0;
+      this.call('enter', before);
+    }
+    step(dt) {
+      this.time += dt;
+      const now = this.state, next = now === null ? undefined : this.call('update', dt);
+      if (typeof next === 'string' && this.state === now && next !== now) this.go(next);
+    }
+    stop() { if (this.on && this.state !== null) this.call('exit', null); this.on = false; this.state = null; }
+  }
+  const machine = (states, first) => { const m = new Machine(states, first, cur); machines.push(m); return m; };
+  const stepMachine = function (m, dt) { m.step(dt); };
+
+  // 행동 트리. 마디는 (dt) → true(됐다) | false(안 됐다) | 'running', 또는 async 함수
+  const leaf = (t) => {
+    if (t && typeof t.tick === 'function') return t;
+    if (typeof t !== 'function') throw new Error('행동 트리의 마디는 함수이거나 bt.…가 만든 것');
+    let wait = null;
+    return {
+      tick(self, dt) {
+        if (!wait) {
+          const r = t.call(self, dt);
+          if (r === null || typeof r !== 'object' || typeof r.then !== 'function') return r === 'running' ? r : r !== false;
+          const w = wait = {end: undefined};
+          r.then((v) => { w.end = v !== false; }, (e) => { w.end = false; w.error = e; });
+          return 'running';
+        }
+        if (wait.end === undefined) return 'running';
+        const w = wait;
+        wait = null;
+        if (w.error) throw w.error;
+        return w.end;
+      },
+      reset() { wait = null; },
+    };
+  };
+  const row = (list, stop) => {  // stop을 만나면 그 답으로 끝
+    const kids = list.map(leaf);
+    let at = 0;
+    return {
+      tick(self, dt) {
+        while (at < kids.length) {
+          const r = kids[at].tick(self, dt);
+          if (r === 'running') return r;
+          if (r === stop) { at = 0; return r; }
+          ++at;
+        }
+        at = 0;
+        return !stop;
+      },
+      reset() { at = 0; for (const k of kids) k.reset(); },
+    };
+  };
+  const bt = Object.freeze({
+    all: (...list) => row(list, false),   // 차례로, 하나라도 안 되면 그만
+    any: (...list) => row(list, true),    // 차례로, 하나라도 되면 그만
+    // 프레임마다 앞에서부터 다시 본다: 앞의 것이 되기 시작하면 하던 뒤의 것을 그만둔다
+    first(...list) {
+      const kids = list.map(leaf);
+      let on = -1;
+      return {
+        tick(self, dt) {
+          for (let i = 0; i < kids.length; ++i) {
+            const r = kids[i].tick(self, dt);
+            if (r === false) continue;
+            if (on !== i && on >= 0) kids[on].reset();
+            on = r === 'running' ? i : -1;
+            return r;
+          }
+          on = -1;
+          return false;
+        },
+        reset() { on = -1; for (const k of kids) k.reset(); },
+      };
+    },
+    // 조건이 맞는 동안만
+    when(test, then) {
+      const k = leaf(then);
+      return {tick(self, dt) { if (test.call(self)) return k.tick(self, dt); k.reset(); return false; }, reset() { k.reset(); }};
+    },
+    not(t) { const k = leaf(t); return {tick(self, dt) { const r = k.tick(self, dt); return r === 'running' ? r : !r; }, reset() { k.reset(); }}; },
+    wait(seconds) { let end = null; return {tick() { end ??= time + seconds; if (time < end) return 'running'; end = null; return true; }, reset() { end = null; }}; },
+    // 끝난 뒤 그만큼은 다시 하지 않는다
+    cooldown(seconds, t) {
+      const k = leaf(t);
+      let next = -Infinity;
+      return {tick(self, dt) { if (time < next) return false; const r = k.tick(self, dt); if (r === true) next = time + seconds; return r; }, reset() { k.reset(); }};
+    },
+    // 프레임마다 저절로 돈다
+    run(t) {
+      const k = leaf(t), m = {owner: cur, on: true, step(dt) { k.tick(m.owner?.self, dt); }, stop() { m.on = false; k.reset(); }};
+      machines.push(m);
+      return m;
+    },
+  });
 
   const scene = Object.freeze({
     find: (name) => wrap(n.find(String(name))[0] ?? 0),
@@ -879,7 +1090,7 @@
     return () => { t.fn = null; };
   };
   const G = {
-    Script, Vec3, scene, input, camera, physics, audio, ui, game, save, tween,
+    Script, Vec3, scene, input, camera, physics, audio, ui, game, save, tween, nav, bt, machine,
     wait: (seconds) => new Promise((done) => timer(seconds, done, 0)),
     after: (seconds, fn) => timer(seconds, fn, 0),
     every: (seconds, fn) => timer(seconds, fn, Math.max(1 / 60, num(seconds, 1))),
@@ -950,6 +1161,11 @@
         timers = timers.filter((t) => t.fn);
       }
       tweenTick(dt);
+      navTick();
+      if (machines.length) {
+        for (const m of machines.slice()) if (m.on && !m.owner?.dead && !m.owner?.paused) run(m.owner, stepMachine, m, dt);
+        if (machines.some((m) => !m.on || m.owner?.dead)) machines = machines.filter((m) => m.on && !m.owner?.dead);
+      }
       for (let i = 0, l = list; i < l.length; ++i) if (!l[i].dead && !l[i].paused && typeof l[i].self.update === 'function') run(l[i], l[i].self.update, dt);
       camOut(dt);
       saveTick();

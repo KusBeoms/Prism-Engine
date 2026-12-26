@@ -10397,6 +10397,64 @@
       "tool": "mesh_unmerge"
     },
     {
+      "description": "게임(플레이)에서 길을 따라 걷는 에이전트: 상태(idle·searching·moving·arrived·failed), 자리, 목표, 남은 길",
+      "group": "nav",
+      "history": true,
+      "human_only": false,
+      "name": "nav.agents",
+      "plugin": "prism.nav",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "에이전트 보기",
+        "type": "object",
+        "x-group": "nav",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "agents": {
+              "items": {
+                "properties": {
+                  "feet": {
+                    "title": "자리"
+                  },
+                  "goal": {
+                    "title": "목표"
+                  },
+                  "id": {
+                    "title": "노드",
+                    "type": "number"
+                  },
+                  "path": {
+                    "title": "남은 길"
+                  },
+                  "speed": {
+                    "title": "빠르기(m/s)",
+                    "type": "number"
+                  },
+                  "state": {
+                    "title": "상태",
+                    "type": "string"
+                  },
+                  "target?": {
+                    "title": "따라가는 노드",
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "에이전트",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "에이전트 보기",
+      "tool": "nav_agents"
+    },
+    {
       "description": "한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이",
       "group": "nav",
       "history": true,

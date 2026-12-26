@@ -5,13 +5,16 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "editor_impl.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/colliders.hpp"
 #include "prism/editor/nav.hpp"
+#include "prism/editor/physics.hpp"
 
 namespace prism::editor {
 namespace {
@@ -76,32 +79,15 @@ NodeId Editor::nav_node() {
   return 0;
 }
 
-const nav::BuildStats& Editor::nav_refresh(bool force) {
-  nav::Runtime& rt = *nav_;
-  const Scene& sc = scene();
-  if (rt.scene != active_) {
-    rt.mesh.clear();
-    rt.crowd.stop();
-    rt.lanes = {};
-    rt.ped = {};
-    rt.built = false;
-    rt.scene = active_;
-    rt.city_rev = ~0ULL;
-  }
-  const NodeId nn = nav_node();
-  static const Json kNone = Json::object();
-  const Json& comp = nn ? scene().get(nn)->components[kComp] : kNone;
-  nav::Settings s = nav::settings_of(comp);
-  if (!nn) s.center_x = cursor.x, s.center_z = cursor.z;
+void Editor::nav_inputs(const nav::Settings& s, nav::Inputs* out, phys::World* solids, bool city_same) {
+  nav::Inputs& in = *out;
+  std::vector<nav::Obstacle> city_obstacles = std::move(in.obstacles);
+  in = {};
+  if (city_same) in.obstacles = std::move(city_obstacles);  // 플레이 중에는 도시의 것만 들어 있다
+  const bool game = play_data_ != nullptr && play_info_.mode == "game";
+  const Scene& sc = game ? *scene(play_info_.scene) : scene();
   city::CityModel* city = s.use_city ? &city_model() : nullptr;
-  const uint64_t city_rev = city ? city->revision() : 0;
-  uint64_t key = mix(mix(sc.revision(), city_rev), nav::settings_hash(s));
-  key = mix(mix(key, std::bit_cast<uint64_t>(s.center_x)), std::bit_cast<uint64_t>(s.center_z));
-  key = mix(key, s.use_city ? 1 : 2);
-  if (!force && rt.built && key == rt.input_key) return rt.mesh.unchanged();
-
   // 도시가 바뀐 칸만 다시 (한 번에 한 판씩 늘었을 때만 바뀐 칸을 안다)
-  nav::Inputs in;
   double x0 = s.center_x - s.size / 2, x1 = s.center_x + s.size / 2, z0 = s.center_z - s.size / 2, z1 = s.center_z + s.size / 2;
   if (city && city->ok()) {
     in.ground = [city](double x, double z) { return city->ground(x, z); };
@@ -130,10 +116,11 @@ const nav::BuildStats& Editor::nav_refresh(bool force) {
     }
     const auto& m = city->mesh();
     if (m.max_x > m.min_x && m.max_z > m.min_z) {
-      x0 = std::max(x0, m.min_x), x1 = std::min(x1, m.max_x), z0 = std::max(z0, m.min_z), z1 = std::min(z1, m.max_z);
+      // 도시 밖에는 땅이 없다. 플레이 중에는 도시 밖의 물체 위도 걸으므로 줄이지 않는다
+      if (!game) x0 = std::max(x0, m.min_x), x1 = std::min(x1, m.max_x), z0 = std::max(z0, m.min_z), z1 = std::min(z1, m.max_z);
     }
     const Json& cols = city->result()->base.compiled["colliders"];
-    if (cols.is_arr()) {
+    if (cols.is_arr() && !city_same) {
       for (const Json& c : cols.arr()) {
         const Json& sh = c["shape"];
         nav::Obstacle o;
@@ -160,9 +147,64 @@ const nav::BuildStats& Editor::nav_refresh(bool force) {
   }
   if (x1 <= x0 || z1 <= z0) x0 = s.center_x - 1, x1 = s.center_x + 1, z0 = s.center_z - 1, z1 = s.center_z + 1;
   in.x0 = x0, in.x1 = x1, in.z0 = z0, in.z1 = z1;
-  // 씬의 메시·충돌체 노드 (월드 상자)
+  // 씬의 충돌체는 물리 모양 그대로 (편집할 때는 땅으로 쓸 도시 범위 밖의 물체 위는 보지 않는다)
+  solids->bodies.clear();
+  std::set<NodeId> shaped;
+  for (NodeBody& nb : scene_bodies(sc)) {
+    shaped.insert(nb.id);
+    if (nb.spec.trigger || nb.body.dynamic || nb.body.off || nb.body.kinematic) continue;
+    bool walks = false;  // 캐릭터의 몸
+    for (const Node* n = sc.get(nb.id); n && !walks; n = n->parent ? sc.get(n->parent) : nullptr)
+      walks = n->components["agent"].is_obj() || (game && play_data_->characters.count(n->id));
+    if (walks) continue;
+    const xf::Box b = phys::world_bounds(nb.body);
+    if (b.empty()) continue;
+    nav::Inputs::Solid o;
+    o.x0 = b.lo.x, o.x1 = b.hi.x, o.z0 = b.lo.z, o.z1 = b.hi.z;
+    uint64_t h = mix(0x501DULL, nb.id);
+    const auto add = [&h](DVec3 v) {
+      for (double k : {v.x, v.y, v.z}) h = mix(h, std::bit_cast<uint64_t>(std::round(k * 1000.0) / 1000.0 + 0.0));
+    };
+    add(b.lo), add(b.hi), add(nb.body.rot.col(0)), add(nb.body.rot.col(1));
+    h = mix(h, uint64_t(nb.body.col.shape));
+    if (nb.body.col.hull) for (const DVec3& p : nb.body.col.hull->points) add(p);
+    if (nb.body.col.mesh) for (const DVec3& p : nb.body.col.mesh->v) add(p);
+    o.key = h;
+    in.solids.push_back(o);
+    solids->bodies.push_back(std::move(nb.body));
+  }
+  solids->prepare();
+  in.tops = [solids](double x, double z, std::vector<nav::Inputs::Top>& out) {
+    static thread_local std::vector<uint32_t> near;
+    near.clear();
+    solids->tree.query({x, 1e5, z}, {0, -1, 0}, 2e5, near);
+    for (const uint32_t i : near) {
+      const xf::Box& b = solids->boxes[i];
+      if (x < b.lo.x || x > b.hi.x || z < b.lo.z || z > b.hi.z) continue;
+      double y = b.hi.y + 0.1;
+      for (int k = 0; k < 16; ++k) {  // 메시 하나에 여러 층이 있을 수 있다
+        phys::RayHit hit;
+        if (!phys::raycast(solids->bodies[i], {x, y, z}, {0, -1, 0}, y - b.lo.y + 0.1, &hit)) break;
+        out.push_back({hit.point.y, hit.normal.y});
+        if (solids->bodies[i].col.shape != phys::Shape::Mesh) break;
+        y = hit.point.y - 0.02;
+      }
+    }
+  };
+  in.stands = [solids, r = std::max(0.05, s.agent_radius), h = s.agent_height, step = s.max_step](double x, double y, double z) {
+    static thread_local std::vector<uint32_t> near;
+    const double low = y + step + r, high = std::max(low, y + h - r);
+    const phys::Probe p = phys::Probe::capsule({x, low, z}, {x, high, z}, r);
+    near.clear();
+    solids->tree.query({{x - r, low - r, z - r}, {x + r, high + r, z + r}}, near);
+    for (const uint32_t i : near)
+      if (phys::overlaps(p, solids->bodies[i])) return false;
+    return true;
+  };
+  if (game) return;
+  // 충돌체가 없는 메시는 월드 상자로 막는다 (편집 중에만: 플레이에서는 지나갈 수 있다)
   for (const auto& [id, n] : sc.nodes()) {
-    if (!n.components["mesh"].is_obj() && !n.components["collider"].is_obj()) continue;
+    if (!n.components["mesh"].is_obj() || shaped.count(id) || n.components["agent"].is_obj()) continue;
     const xf::Box b = node_world_bounds(sc, id);
     if (b.empty()) continue;
     nav::Obstacle o;
@@ -174,6 +216,36 @@ const nav::BuildStats& Editor::nav_refresh(bool force) {
     o.finish();
     in.obstacles.push_back(o);
   }
+}
+
+const nav::BuildStats& Editor::nav_refresh(bool force) {
+  nav::Runtime& rt = *nav_;
+  const Scene& sc = scene();
+  if (rt.scene != active_) {
+    rt.mesh.clear();
+    rt.crowd.stop();
+    rt.lanes = {};
+    rt.ped = {};
+    rt.built = false;
+    rt.scene = active_;
+    rt.city_rev = ~0ULL;
+  }
+  const NodeId nn = nav_node();
+  static const Json kNone = Json::object();
+  const Json& comp = nn ? scene().get(nn)->components[kComp] : kNone;
+  nav::Settings s = nav::settings_of(comp);
+  if (!nn) s.center_x = cursor.x, s.center_z = cursor.z;
+  city::CityModel* city = s.use_city ? &city_model() : nullptr;
+  const uint64_t city_rev = city ? city->revision() : 0;
+  uint64_t key = mix(mix(sc.revision(), city_rev), nav::settings_hash(s));
+  key = mix(mix(key, std::bit_cast<uint64_t>(s.center_x)), std::bit_cast<uint64_t>(s.center_z));
+  key = mix(key, s.use_city ? 1 : 2);
+  if (!force && rt.built && key == rt.input_key) return rt.mesh.unchanged();
+
+  nav::Inputs in;
+  phys::World solids;
+  nav_inputs(s, &in, &solids);
+  const double x0 = in.x0, x1 = in.x1, z0 = in.z0, z1 = in.z1;
   const nav::BuildStats& st0 = rt.mesh.build(in, s, force);
   if (st0.rebuilt || st0.removed) ++rt.serial;
   rt.x0 = x0, rt.x1 = x1, rt.z0 = z0, rt.z1 = z1;
@@ -349,6 +421,29 @@ void Editor::Impl::register_nav_commands() {
       kPlugin);
 
   // --- 차로 (302) ---
+  def("nav.agents", "게임(플레이)에서 길을 따라 걷는 에이전트: 상태(idle·searching·moving·arrived·failed), 자리, 목표, 남은 길",
+      schema("에이전트 보기", "", R"J("x-readonly":true,)J").c_str(),
+      [&E](const Json&) -> Out {
+        Json list = Json::array();
+        for (const AgentInfo& a : E.nav_agents()) {
+          Json j = Json::object();
+          j.set("id", double(a.id));
+          j.set("state", a.state);
+          j.set("feet", vec(a.feet));
+          j.set("goal", vec(a.goal));
+          if (a.target) j.set("target", double(a.target));
+          j.set("speed", r3(a.speed));
+          Json path = Json::array();
+          for (const DVec3& p : a.path) path.push(vec(p));
+          j.set("path", std::move(path));
+          list.push(std::move(j));
+        }
+        Json r = Json::object();
+        r.set("agents", std::move(list));
+        return ok(std::move(r));
+      },
+      kPlugin);
+
   def("nav.lanes",
       "차로 연결 목록 (302): 도시 도로에서 저절로 만든 방향 차로와 손으로 더한 것. key로 끄고 켜고 지운다. "
       "near {x, z, radius}로 가까운 것만, limit개까지",

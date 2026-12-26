@@ -243,6 +243,7 @@ bool Editor::play_sync_world() {
     pd.body_owner.resize(w.bodies.size(), 0);
     w.prepare();
     pd.world_built = true;
+    pd.nav_dirty = true;
     pd.sounds_rev = ~0ull;  // 소리 재질도 다시
     pd.world_buildings_rev = pd.buildings_rev;
     pd.world_rev = sc->revision();
@@ -284,7 +285,10 @@ void Editor::play_bodies(double dt) {
 void Editor::play_step_once(const PlayInput* input) {
   play_refresh_obstacles();
   if (play_info_.mode != "none" && play_info_.mode != "game") play_walk(input, kPlayStep);
-  if (play_info_.mode == "game" && play_sync_world()) play_characters(kPlayStep);
+  if (play_info_.mode == "game" && play_sync_world()) {
+    play_agents(kPlayStep);
+    play_characters(kPlayStep);
+  }
   play_bodies(kPlayStep);
   if (play_info_.mode == "game") play_contacts();
   play_info_.time += kPlayStep;

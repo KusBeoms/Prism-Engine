@@ -375,6 +375,17 @@ void Editor::Impl::register_builtin_components() {
       "autoplay":{"type":"boolean","default":false,"title":"플레이할 때 저절로 재생"},
       "enabled":{"type":"boolean","default":true,"title":"켬"}
     }})J");
+  add("agent", "에이전트", "게임에서 길을 찾아 걷는 캐릭터의 값. 스크립트의 node.agent()가 읽는다. 어디로 갈지는 스크립트가 agent.goTo로 정한다", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "speed":{"type":"number","minimum":0,"maximum":100,"default":3.5,"title":"빠르기(m/s)"},
+      "accel":{"type":"number","minimum":0.1,"maximum":1000,"default":20,"title":"빨라지는 정도(m/s²)"},
+      "turn":{"type":"number","minimum":0,"maximum":100000,"default":540,"title":"도는 빠르기(도/s, 0이면 안 돌린다)"},
+      "reach":{"type":"number","minimum":0.01,"maximum":1000,"default":0.3,"title":"닿은 것으로 볼 거리(m)","x-unit":"length"},
+      "radius":{"type":"number","minimum":0.05,"maximum":10,"default":0.35,"title":"몸 반지름(m)","x-unit":"length"},
+      "height":{"type":"number","minimum":0.1,"maximum":50,"default":1.75,"title":"키(m)","x-unit":"length"},
+      "avoid":{"type":"boolean","default":true,"title":"서로 피하기"}
+    }})J");
   add("navigation", "길 찾기", "걸을 수 있는 곳(300·301)·차로(302)·군중(303) 설정. nav.set·nav.lanes.*로 고친다. "
       "칸 크기·에이전트 반지름·높이·오를 수 있는 기울기·계단 높이, 만들 범위(가운데·한 변), 끈 차로와 더한 차로", R"J({
     "type":"object","additionalProperties":false,
