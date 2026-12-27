@@ -26,9 +26,10 @@ public:
 
   /** sdl_window: SDL_Window*. root_dir: 화면 폴더(절대 경로). 페이지는 이 폴더 안 파일만 읽을 수 있다.
       Vulkan 표면을 만든 뒤에 부른다(웹뷰가 3D 화면 위에 놓여야 한다). bridge는 오버레이보다 오래 산다.
-      만든 뒤에는 숨어 있다: navigate와 set_visible(true)로 화면을 띄운다 */
+      만든 뒤에는 숨어 있다: navigate와 set_visible(true)로 화면을 띄운다.
+      unseen: 그림 없이 일만 하는 페이지(온라인 연결). 리눅스에서는 화면 밖에 두어 합성기가 없어도 된다 */
   static std::unique_ptr<WebviewOverlay> create(void* sdl_window, const std::string& root_dir, UiBridge& bridge,
-                                                std::string* why);
+                                                std::string* why, bool unseen = false);
 };
 
 }  // namespace prism::app
