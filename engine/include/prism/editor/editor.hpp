@@ -551,6 +551,8 @@ private:
   bool play_sync_world();  // 물리 월드를 씬에 맞춘다 (바뀐 것이 있을 때만 다시 만든다)
   // editor_game.cpp: 게임 방식 (캐릭터 이동, 접촉 알림, 프레임 묶음)
   void play_characters(double dt);
+  bool play_character_step(NodeId id, double dt, bool replay);
+  void play_place_character(NodeId id);
   void play_contacts();
   void play_pose_nodes(NodeId id);  // 노드를 옮긴 뒤 그 아래 몸체 자리를 맞춘다
   void play_default_camera();

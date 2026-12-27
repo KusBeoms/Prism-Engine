@@ -20,7 +20,7 @@ void Editor::play_vehicles_bind() {
     const auto body = pd.body_of.find(id);
     const bool fresh = !old.count(id);
     if (body == pd.body_of.end() || body->second.first || !pd.world.bodies[body->second.second].dynamic) {
-      if (fresh) notify("warn", "탈것에는 움직이는 물리 몸체가 필요함: " + n.name, "play", id);
+      if (fresh && !pd.puppets.count(id)) notify("warn", "탈것에는 움직이는 물리 몸체가 필요함: " + n.name, "play", id);
       continue;
     }
     PlayData::Car car = fresh ? PlayData::Car{} : std::move(old.at(id));

@@ -94,6 +94,7 @@
       if (at !== undefined) put(at);
       const id = n.spawn(this.id, at !== undefined ? 1 : 0);
       if (!id) gone(this.id);
+      made.add(id);
       adopt(id);
       return wrap(id);
     }
@@ -264,6 +265,7 @@
       this.step = num(o.step, 0.35);
       this.gravity = num(o.gravity, 1);
       if (!n.character(id, this.radius, this.height, this.step, this.gravity)) gone(id);
+      chars.add(id);
     }
     get feet() { n.characterState(this.id); return new Vec3(b[0], b[1], b[2]); }
     get velocity() { n.characterState(this.id); return new Vec3(b[3], b[4], b[5]); }
@@ -500,7 +502,11 @@
     pool: (template, options) => new Pool(template, options ?? {}),
     node: (id) => wrap(id),
     get roots() { return n.children(0).map(wrap); },
-    create: (options = {}) => wrap(call('scene.create', {select: false, ...options, ...(options.position ? {position: Vec3.from(options.position).toArray()} : {})}).id),
+    create(options = {}) {
+      const id = call('scene.create', {select: false, ...options, ...(options.position ? {position: Vec3.from(options.position).toArray()} : {})}).id;
+      made.add(id);
+      return wrap(id);
+    },
   });
 
   // 되풀이해 쓰는 노드: 없애지 않고 숨겨 두었다가 다시 꺼낸다
@@ -1276,7 +1282,420 @@
     walk(id);
     for (const i of ids) for (const s of byNode.get(i) ?? []) drop(s);
     n.destroy(id);
-    for (const i of ids) { pooled.get(i)?.forget(i); pooled.delete(i); byNode.delete(i); nodes.delete(i); lives.delete(i); animators.delete(i); faces.delete(i); }
+    for (const i of ids) { unlink(i); chars.delete(i); pooled.get(i)?.forget(i); pooled.delete(i); byNode.delete(i); nodes.delete(i); lives.delete(i); animators.delete(i); faces.delete(i); }
+  };
+
+  // ---- 온라인 (여럿이 하는 게임)
+  // 방장의 컴퓨터가 게임을 정한다. 방장은 나누는 노드의 자리와 값을 초마다 20번 보내고(바뀐 것만), 손님은 조금 늦춰 부드럽게 잇는다.
+  // 내 캐릭터는 net.control로 바로 움직이고, 방장이 같은 입력으로 낸 결과와 다르면 그 자리로 돌아가 뒤의 입력을 다시 밟는다.
+  // 손님이 보낸 것은 믿지 않는다: 자기 노드의 입력만 받고, 모양과 양을 맞춘다.
+  const EVERY = 3, BATCH = 1000, HOST = 2, GUEST = 3;
+  const NOWHERE = ['off', 'opening', 'host', 'guest'];
+  const made = new Set();       // 게임 중에 만든 노드: 다른 컴퓨터에는 같은 번호가 없다
+  const synced = new Map();     // 열쇠(씬 노드는 노드 번호, 만든 것은 음수) → NetNode
+  const netOf = new Map();      // 노드 번호 → NetNode
+  const controls = new Map();   // 열쇠 → 조종
+  const removed = new Set();    // 없앤 씬 노드의 열쇠. 나중에 온 손님도 없앤다
+  const netHandlers = new Map(), hears = {join: [], leave: [], end: []};
+  let role = 0, me = 0, room = '', crew = [0], pending = null, nextKey = -1, tick = 0, replaying = false;
+  let leads = [], low = 0, late = 0.1, shownAt = -Infinity, newest = 0;  // 손님: 도착이 늦은 정도, 늦춰 보는 시간, 지금 보이는 방장의 시각
+
+  class NetNode {
+    constructor(key, node, player, values, template) {
+      Object.defineProperties(this, {key: {value: key}, template: {value: template}, wire: {value: {last: null, text: '{}', buf: [], idle: true}}});
+      this.node = node;
+      this.player = player;
+      this.values = values;
+      this.velocity = new Vec3();
+      Object.freeze(this);
+    }
+    get mine() { return this.player === me; }
+  }
+  const link = (key, id, player, values, template) => {
+    const v = new NetNode(key, wrap(id), player, values, template);
+    synced.set(key, v);
+    netOf.set(id, v);
+    if (role === GUEST) n.puppet(id, 1);
+    return v;
+  };
+  const unlink = (id) => {
+    const v = netOf.get(id);
+    made.delete(id);
+    if (!v) return;
+    netOf.delete(id);
+    synced.delete(v.key);
+    controls.delete(v.key);
+    if (v.key > 0) removed.add(v.key);
+    if (role === HOST) tell(-1, ['-', v.key]);
+  };
+  const tell = (to, m) => { if (role === HOST || role === GUEST) n.netSend(to, JSON.stringify(m)); };
+  const plain = (v) => JSON.parse(JSON.stringify(v ?? {}));
+  const fill = (to, from) => {
+    for (const k of Object.keys(to)) if (!Object.hasOwn(from, k)) delete to[k];
+    for (const k of Object.keys(from)) if (k !== '__proto__') to[k] = from[k];
+  };
+  const hear = (what, v) => { for (const h of hears[what].slice()) if (!h.owner?.dead) run(h.owner, h.fn, v); };
+  const ask = (owner, fn, x, y, z) => {
+    const before = cur;
+    cur = owner;
+    try { return fn.call(owner?.self, x, y, z); } catch (e) { failed(owner, e); } finally { cur = before; }
+  };
+  const enter = (code, count) => new Promise((done, fail) => {
+    const why = n.netOpen(code, count);
+    if (why !== null) return fail(new Error(why));
+    pending = {done, fail, owner: cur};
+    role = 1;
+  });
+  const net = Object.freeze({
+    get state() { return NOWHERE[role]; },
+    get online() { return role >= HOST; },
+    // 게임을 정하는 쪽인가. 혼자 할 때도 참이라 같은 스크립트로 혼자와 여럿을 같이 만든다
+    get isHost() { return role !== GUEST; },
+    get me() { return me; },
+    get room() { return room; },
+    get players() { return crew.slice(); },
+    get delay() { return role === GUEST ? late : 0; },
+    get replaying() { return replaying; },
+    host: (o = {}) => enter(null, num(o.players, 8)),
+    join: (code) => enter(String(code).trim().toUpperCase(), 0),
+    leave() { if (role) { n.netClose(); netEnd('나감'); } },
+    onJoin: (fn) => { hears.join.push({owner: cur, fn}); },
+    onLeave: (fn) => { hears.leave.push({owner: cur, fn}); },
+    onEnd: (fn) => { hears.end.push({owner: cur, fn}); },
+    on(name, fn) {
+      if (!netHandlers.has(name)) netHandlers.set(name, []);
+      netHandlers.get(name).push({owner: cur, fn});
+    },
+    // 방장은 to(기본은 모두)에게, 손님은 방장에게
+    send(name, data = null, o = {}) {
+      if (role < HOST) return;
+      const m = JSON.stringify(['e', String(name), data]);
+      if (m.length > 60000) throw new Error('한 번에 보내기에는 너무 크다 (6만 글자까지): ' + name);
+      n.netSend(role === GUEST ? 0 : num(o.to, -1), m);
+    },
+    of: (node) => netOf.get(node.id) ?? null,
+    // 씬에 있던 노드를 나눈다. 모든 컴퓨터의 스크립트가 start에서 부른다
+    sync(node, values = {}) {
+      const had = netOf.get(node.id);
+      if (had) return had;
+      for (let i = node.id; i; i = n.parent(i)) if (made.has(i)) throw new Error('게임 중에 만든 노드는 net.spawn으로 만들어야 나눌 수 있다: ' + node.name);
+      return link(node.id, node.id, null, plain(values), 0);
+    },
+    // 방장만: 씬에 있는 노드를 본떠 모든 컴퓨터에 만든다
+    spawn(template, o = {}) {
+      if (role === GUEST) throw new Error('net.spawn은 방장만 부른다 (if (net.isHost))');
+      for (let i = template.id; i; i = n.parent(i)) if (made.has(i)) throw new Error('본은 씬에 처음부터 있던 노드여야 한다: ' + template.name);
+      const v = born(nextKey--, template.id, num(o.player, null), plain(o.values), o.at, o.rotation);
+      return v;
+    },
+    // 입력으로 움직이는 노드: 주인의 컴퓨터는 바로 움직이고 방장은 받은 입력으로 움직인다. 모든 컴퓨터에서 부른다
+    control(node, o) {
+      const v = netOf.get(node.id);
+      if (!v) throw new Error('먼저 net.spawn이나 net.sync로 나눈다: ' + node.name);
+      if (typeof o?.input !== 'function' || typeof o.step !== 'function') throw new Error('net.control에는 input()과 step(input, dt, state)가 있어야 한다');
+      controls.set(v.key, {net: v, id: node.id, owner: cur, input: o.input, step: o.step, state: plain(o.state), shape: undefined,
+        seq: 0, past: [], out: [], queue: [], want: 2, wait: true, dry: 0, calm: 0, credit: 30, done: 0, told: 0, fixes: 0});
+      n.puppet(node.id, 1);
+    },
+    // 손님: 방장과 어긋나 되돌린 수 (검사와 디버그)
+    corrections: (node) => controls.get(netOf.get(node.id)?.key)?.fixes ?? 0,
+  });
+  const born = (key, template, player, values, at, rotation) => {
+    if (at !== undefined && at !== null) put(at);
+    const id = n.spawn(template, at !== undefined && at !== null ? 1 : 0);
+    if (!id) gone(template);
+    made.add(id);
+    const v = link(key, id, player, values, template);
+    if (rotation) v.node.rotation = rotation;
+    if (role === HOST) { tell(-1, ['+', key, template, player, values, pose(id)]); v.wire.text = JSON.stringify(values); }
+    adopt(id);
+    return v;
+  };
+
+  // 자리는 mm, 각도는 0.01도까지 (부모 기준)
+  const pose = (id) => {
+    n.get(id, POSITION);
+    const x = Math.round(b[0] * 1000), y = Math.round(b[1] * 1000), z = Math.round(b[2] * 1000);
+    n.get(id, ROTATION);
+    return [x, y, z, Math.round(b[0] * 100), Math.round(b[1] * 100), Math.round(b[2] * 100)];
+  };
+  const place = (id, p) => {
+    b[0] = p[0] / 1000; b[1] = p[1] / 1000; b[2] = p[2] / 1000;
+    n.set(id, POSITION);
+    b[0] = p[3] / 100; b[1] = p[4] / 100; b[2] = p[5] / 100;
+    n.set(id, ROTATION);
+  };
+  const sendRows = (to, rows, vals) => {
+    for (let i = 0; i === 0 || i < rows.length; i += BATCH * 7) tell(to, ['s', tick, rows.slice(i, i + BATCH * 7), i === 0 ? vals : []]);
+  };
+  const snapshot = () => {
+    const rows = [], vals = [];
+    for (const v of synced.values()) {
+      const w = v.wire, p = pose(v.node.id), l = w.last;
+      if (!l || p[0] !== l[0] || p[1] !== l[1] || p[2] !== l[2] || p[3] !== l[3] || p[4] !== l[4] || p[5] !== l[5]) {
+        w.last = p;
+        rows.push(v.key, p[0], p[1], p[2], p[3], p[4], p[5]);
+      }
+      const t = JSON.stringify(v.values);
+      if (t !== w.text) { w.text = t; vals.push([v.key, v.values]); }
+    }
+    sendRows(-1, rows, vals);
+    for (const c of controls.values())
+      if (c.net.player && c.done !== c.told) { c.told = c.done; tell(c.net.player, ['c', c.net.key, c.done, stateOf(c)]); }
+  };
+  // 새로 온 손님에게: 없앤 것, 만든 것, 마지막으로 보낸 자리와 값
+  const welcome = (to) => {
+    tell(to, ['f', [...removed]]);
+    const rows = [], vals = [];
+    for (const v of synced.values()) {
+      const l = v.wire.last ?? (v.key < 0 ? pose(v.node.id) : null);
+      if (v.key < 0) tell(to, ['+', v.key, v.template, v.player, JSON.parse(v.wire.text), l]);
+      else if (v.wire.text !== '{}') vals.push([v.key, JSON.parse(v.wire.text)]);
+      if (l) rows.push(v.key, ...l);
+    }
+    sendRows(to, rows, vals);
+    tell(to, ['ok']);
+  };
+
+  // ---- 조종과 예측
+  const chars = new Set();  // 캐릭터를 만든 노드
+  const stateOf = (c) => {
+    const s = [];
+    if (chars.has(c.id)) { s.push(n.characterState(c.id)); for (let i = 0; i < 6; ++i) s.push(b[i]); }
+    else { n.get(c.id, POSITION); s.push(b[0], b[1], b[2]); }
+    n.get(c.id, ROTATION);
+    s.push(b[0], b[1], b[2]);
+    return [s, plain(c.state)];
+  };
+  const restore = (c, [s, state]) => {
+    let i = 0;
+    if (chars.has(c.id)) { for (; i < 6; ++i) b[i] = s[i + 1]; n.characterRestore(c.id, s[0]); i = 7; }
+    else { for (; i < 3; ++i) b[i] = s[i]; n.set(c.id, POSITION); }
+    b[0] = s[i]; b[1] = s[i + 1]; b[2] = s[i + 2];
+    n.set(c.id, ROTATION);
+    fill(c.state, state);
+  };
+  const close = (x, y) => {
+    if (typeof x === 'number' && typeof y === 'number') return Math.abs(x - y) < 2e-3;
+    if (x && y && typeof x === 'object' && typeof y === 'object') {
+      const k = Object.keys(x);
+      return k.length === Object.keys(y).length && k.every((i) => close(x[i], y[i]));
+    }
+    return x === y;
+  };
+  // 받은 입력을 내 입력과 같은 모양으로: 모르는 것은 버리고 빠진 것은 0
+  const fit = (want, got) => {
+    if (typeof want === 'number') return num(got, 0);
+    if (typeof want === 'boolean') return got === true;
+    if (typeof want === 'string') return typeof got === 'string' ? got.slice(0, 64) : '';
+    if (Array.isArray(want)) return want.map((w, i) => fit(w, Array.isArray(got) ? got[i] : undefined));
+    if (want && typeof want === 'object') {
+      const o = {};
+      for (const k of Object.keys(want)) o[k] = fit(want[k], got && typeof got === 'object' && Object.hasOwn(got, k) ? got[k] : undefined);
+      return o;
+    }
+    return null;
+  };
+  const advance = (c, i, dt, again) => {
+    const isChar = chars.has(c.id);
+    if (isChar) n.characterMove(c.id, 0, 0);  // 지난 입력이 남지 않게: 결과는 상태와 입력만으로 정해진다
+    ask(c.owner, c.step, i, dt, c.state);
+    if (isChar) n.characterStep(c.id, dt, again ? 1 : 0);
+  };
+  const netFixed = (dt) => {
+    ++tick;
+    for (const c of [...controls.values()]) {
+      if (c.owner?.dead || c.owner?.paused || !controls.has(c.net.key)) continue;
+      if (n.node(c.id) === null) { unlink(c.id); continue; }  // 명령이나 부모가 없앴다
+      if (c.net.player === me || c.net.player === null && role !== GUEST) {
+        const raw = ask(c.owner, c.input) ?? {}, i = fit(raw, raw);
+        advance(c, i, dt, false);
+        if (role !== GUEST || !controls.has(c.net.key)) continue;
+        c.out.push(i);
+        c.past.push({seq: ++c.seq, i, state: stateOf(c)});
+        if (c.past.length > 180) c.past.shift();
+        if (c.out.length >= 2) { tell(0, ['i', c.net.key, c.seq - c.out.length + 1, c.out]); c.out = []; }
+      } else if (role === HOST) {
+        c.credit = Math.min(30, c.credit + 1);
+        // 도착이 들쭉날쭉한 만큼 모았다가 쓴다. 비면 조금 더 모으고, 한참 괜찮으면 줄인다
+        if (!c.queue.length) { ++c.dry; c.wait = true; continue; }
+        if (c.dry) { if (c.done) c.want = Math.min(24, c.want + c.dry); c.dry = c.calm = 0; }
+        if (c.wait && c.queue.length < c.want) continue;
+        c.wait = false;
+        if (++c.calm > 600) { c.calm = 480; c.want = Math.max(2, c.want - 1); }
+        const extra = c.queue.length - c.want;  // 밀렸으면 조금 빨리 따라잡는다
+        for (let k = extra > 20 || extra > 2 && tick % 5 === 0 ? 2 : 1; k > 0 && c.queue.length && c.credit > 0; --k) {
+          const q = c.queue.shift();
+          --c.credit;
+          advance(c, q.i, dt, false);
+          c.done = q.seq;
+        }
+      }
+    }
+    if (role === HOST && tick % EVERY === 0 && crew.length > 1) snapshot();
+  };
+  // 방장이 seq까지 밟은 결과. 그때 내 것과 다르면 거기로 돌아가 뒤의 입력을 다시 밟는다
+  const reconcile = (c, seq, state) => {
+    const at = c.past.findIndex((p) => p.seq === seq);
+    const same = at >= 0 && close(c.past[at].state, state);
+    c.past = c.past.filter((p) => p.seq > seq);
+    if (same) return;
+    ++c.fixes;
+    restore(c, state);
+    replaying = true;
+    for (const p of c.past) { advance(c, p.i, 1 / 60, true); p.state = stateOf(c); }
+    replaying = false;
+  };
+
+  // ---- 받기
+  const fromGuest = (from, m) => {
+    if (m[0] === 'e') return heard(m, from);
+    if (m[0] !== 'i') return;
+    const c = controls.get(m[1]);
+    if (!c || c.net.player !== from || !Array.isArray(m[3]) || !Number.isInteger(m[2])) return;
+    if (c.shape === undefined) c.shape = ask(c.owner, c.input) ?? {};
+    let seq = m[2];
+    for (const i of m[3].slice(0, 8)) {
+      const last = c.queue.length ? c.queue[c.queue.length - 1].seq : c.done;
+      if (seq > last && c.queue.length < 120) c.queue.push({seq, i: fit(c.shape, i)});
+      ++seq;
+    }
+  };
+  const heard = (m, from) => {
+    for (const h of netHandlers.get(m[1]) ?? []) if (!h.owner?.dead) run(h.owner, h.fn, m[2], from);
+  };
+  const sample = (v, t, p) => {
+    const buf = v.wire.buf, last = buf[buf.length - 1];
+    if (last && last.t < t - EVERY / 60 * 1.5) buf.push({t: t - EVERY / 60, p: last.p});  // 그동안은 가만히 있었다
+    buf.push({t, p});
+    v.wire.idle = false;
+  };
+  const fromHost = (m) => {
+    switch (m[0]) {
+      case 'e': return heard(m, 0);
+      case 's': {
+        const t = m[1] / 60, rows = m[2];
+        newest = Math.max(newest, t);
+        leads.push(time - t);
+        if (leads.length > 200) leads.shift();  // 10초
+        low = Math.min(...leads);
+        late = Math.min(0.5, Math.max(0.1, Math.max(...leads) - low + EVERY / 60 + 0.02));
+        for (let i = 0; i + 6 < rows.length; i += 7) {
+          const v = synced.get(rows[i]);
+          if (v && !(controls.has(v.key) && v.mine)) sample(v, t, rows.slice(i + 1, i + 7));
+        }
+        for (const [key, values] of m[3]) { const v = synced.get(key); if (v) fill(v.values, values); }
+        return;
+      }
+      case '+': {
+        if (synced.has(m[1])) return;
+        const v = born(m[1], m[2], m[3], m[4], [0, -1e4, 0]);
+        if (v.node.exists) place(v.node.id, m[5]);
+        v.wire.buf.push({t: newest, p: m[5]});
+        return;
+      }
+      case '-': { const v = synced.get(m[1]); if (v) remove(v.node.id); return; }
+      case 'f': for (const key of m[1]) { const v = synced.get(key); if (v) remove(v.node.id); } return;
+      case 'c': { const c = controls.get(m[1]); if (c && c.net.mine) reconcile(c, m[2], m[3]); return; }
+      case 'ok': { const p = pending; pending = null; if (p) settle(p.owner, p.done); return; }
+    }
+  };
+  const netEnd = (why) => {
+    const was = role, p = pending;
+    role = 0; room = ''; pending = null; me = 0; crew = [0];
+    if (was === GUEST) {
+      for (const v of [...synced.values()]) {
+        if (v.key < 0) remove(v.node.id);
+        else { v.wire.buf = []; v.wire.idle = true; if (!controls.has(v.key)) n.puppet(v.node.id, 0); }
+      }
+    }
+    for (const c of controls.values()) { c.past = []; c.out = []; c.queue = []; }
+    if (p) { if (!p.owner?.dead) p.fail(new Error(why)); }
+    else if (was >= HOST) hear('end', why);
+  };
+  const netTick = (dt) => {
+    if (!role) return;
+    for (let m; role && (m = n.netReceive(time));) {
+      const [event, from, text] = m;
+      if (event === 1) {
+        room = text;
+        me = from;
+        crew = [me];
+        role = me === 0 ? HOST : GUEST;
+        if (role === HOST) {
+          for (const v of synced.values()) { v.wire.last = null; v.wire.text = v.key < 0 ? JSON.stringify(v.values) : '{}'; }
+          const p = pending;
+          pending = null;
+          if (p) settle(p.owner, () => p.done(room));
+        } else {
+          leads = []; late = 0.1; shownAt = -Infinity; newest = 0;
+          for (const v of [...synced.values()]) if (v.key < 0) remove(v.node.id); else { v.wire.buf = []; n.puppet(v.node.id, 1); }
+        }
+      } else if (event === 2) {
+        crew = [...crew, from].sort((x, y) => x - y);
+        if (role === HOST) welcome(from);
+        hear('join', from);
+      } else if (event === 3) {
+        crew = crew.filter((p) => p !== from);
+        hear('leave', from);
+      } else if (event === 5) {
+        netEnd(text);
+      } else {
+        let data;
+        try { data = JSON.parse(text); } catch { continue; }
+        if (!Array.isArray(data)) continue;
+        if (role === HOST) fromGuest(from, data); else if (from === 0) fromHost(data);
+      }
+    }
+    if (role === GUEST && leads.length) glide(dt);
+  };
+
+  // ---- 손님: 두 자리 사이를 잇기
+  const glide = (dt) => {
+    const want = time - low - late, off = want - shownAt;
+    // 시계는 튀지 않게 조금씩 맞춘다. 온 것보다 앞서지 않는다
+    shownAt = Math.abs(off) > 1 ? want : shownAt + dt + Math.min(dt * 0.15, Math.max(-dt * 0.15, off - dt));
+    if (shownAt > newest) shownAt = newest;
+    for (const v of synced.values()) {
+      const w = v.wire, buf = w.buf;
+      if (w.idle || !buf.length) continue;
+      while (buf.length > 1 && buf[1].t <= shownAt) buf.shift();
+      const from = buf[0], to = buf[1];
+      if (!to) {
+        place(v.node.id, from.p);
+        Vec3.prototype.set.call(v.velocity, 0, 0, 0);
+        w.idle = true;
+        continue;
+      }
+      const span = to.t - from.t, dx = to.p[0] - from.p[0], dy = to.p[1] - from.p[1], dz = to.p[2] - from.p[2];
+      const jump = dx * dx + dy * dy + dz * dz > 1e8;  // 한 번에 10 m 넘게는 순간 이동이다
+      const f = jump || span <= 0 ? 0 : Math.min(1, Math.max(0, (shownAt - from.t) / span));
+      const k = jump || span <= 0 ? 0 : 0.001 / span;
+      Vec3.prototype.set.call(v.velocity, dx * k, dy * k, dz * k);
+      place(v.node.id, [from.p[0] + dx * f, from.p[1] + dy * f, from.p[2] + dz * f, ...turn(from.p, to.p, f)]);
+    }
+  };
+  // 두 회전 사이 (0.01도 정수 셋씩). 좌우로만 돌면 그 각도만, 아니면 쿼터니언으로
+  const turn = (p, q, f) => {
+    if (p[3] === q[3] && p[5] === q[5]) {
+      let d = (q[4] - p[4]) % 36000;
+      if (d > 18000) d -= 36000; else if (d < -18000) d += 36000;
+      return [p[3], p[4] + d * f, p[5]];
+    }
+    const u = quat(p), v = quat(q);
+    let dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2] + u[3] * v[3];
+    const flip = dot < 0 ? -1 : 1;
+    dot = Math.min(1, Math.abs(dot));
+    const angle = Math.acos(dot), s = Math.sin(angle);
+    const g = s < 1e-5 ? 1 - f : Math.sin((1 - f) * angle) / s, h = (s < 1e-5 ? f : Math.sin(f * angle) / s) * flip;
+    const x = u[0] * g + v[0] * h, y = u[1] * g + v[1] * h, z = u[2] * g + v[2] * h, w = u[3] * g + v[3] * h;
+    const down = 2 * (x * z - w * y);  // R의 셋째 줄 첫 칸
+    return [Math.atan2(2 * (y * z + w * x), 1 - 2 * (x * x + y * y)) / RAD * 100, Math.asin(Math.min(1, Math.max(-1, -down))) / RAD * 100,
+      Math.atan2(2 * (x * y + w * z), 1 - 2 * (y * y + z * z)) / RAD * 100];
+  };
+  const quat = (p) => {  // R = Rz·Ry·Rx
+    const h = RAD / 200, cx = Math.cos(p[3] * h), sx = Math.sin(p[3] * h), cy = Math.cos(p[4] * h), sy = Math.sin(p[4] * h), cz = Math.cos(p[5] * h), sz = Math.sin(p[5] * h);
+    return [sx * cy * cz - cx * sy * sz, cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz, cx * cy * cz + sx * sy * sz];
   };
 
   const timer = (seconds, fn, every) => {
@@ -1285,7 +1704,7 @@
     return () => { t.fn = null; };
   };
   const G = {
-    Script, Vec3, scene, input, camera, physics, audio, ui, game, save, tween, nav, bt, machine,
+    Script, Vec3, scene, input, camera, physics, audio, ui, game, save, tween, nav, bt, machine, net,
     wait: (seconds) => new Promise((done) => timer(seconds, done, 0)),
     after: (seconds, fn) => timer(seconds, fn, 0),
     every: (seconds, fn) => timer(seconds, fn, Math.max(1 / 60, num(seconds, 1))),
@@ -1319,6 +1738,7 @@
     },
     fixed(dt) {
       for (let i = 0, l = list; i < l.length; ++i) if (!l[i].dead && !l[i].paused && typeof l[i].self.fixedUpdate === 'function') run(l[i], l[i].self.fixedUpdate, dt);
+      netFixed(dt);
       sweep();
     },
     contacts(count) {
@@ -1343,6 +1763,7 @@
       frameDt = dt;
       padWatch();
       listen();
+      netTick(dt);
       if (timers.length) {
         for (const t of timers.slice()) {
           if (!t.fn || t.at > time || t.owner?.dead) continue;
@@ -1371,6 +1792,7 @@
     },
     stop() {
       for (const s of list) drop(s);
+      if (role) n.netClose();
       slot.flush();
       settings.flush();
     },

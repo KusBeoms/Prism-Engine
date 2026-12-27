@@ -69,6 +69,7 @@ bool command_allowed(const std::string& name, const std::string& args, std::stri
 
 struct Runner::Impl {
   const PrismGameHostV1* host = nullptr;
+  const PrismNetV1* net = nullptr;  // 연결 플러그인이 없으면 nullptr
   Source source;
   JSRuntime* rt = nullptr;
   JSContext* ctx = nullptr;
@@ -654,6 +655,55 @@ struct Runner::Impl {
     HOST;
     return JS_NewBool(c, has_soft(h) && h->soft_push(h->host, id(c, v[0]), d->b));
   }
+  static bool has_puppet(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, character_restore) + sizeof(h->character_restore); }
+  FN(f_puppet) {
+    HOST;
+    return JS_NewBool(c, has_puppet(h) && h->puppet(h->host, id(c, v[0]), JS_ToBool(c, v[1])));
+  }
+  FN(f_character_step) {
+    HOST;
+    return JS_NewBool(c, has_puppet(h) && h->character_step(h->host, id(c, v[0]), number(c, v[1]), JS_ToBool(c, v[2])));
+  }
+  // b: 발, 빠르기
+  FN(f_character_restore) {
+    HOST;
+    PrismGameCharacterState s{};
+    std::memcpy(s.feet, d->b, sizeof s.feet);
+    std::memcpy(s.velocity, d->b + 3, sizeof s.velocity);
+    s.on_ground = JS_ToBool(c, v[1]);
+    return JS_NewBool(c, has_puppet(h) && h->character_restore(h->host, id(c, v[0]), &s));
+  }
+  // ---- 연결 (prism/net_abi.h). 못 하면 까닭, 되면 null
+  FN(f_net_open) {
+    const PrismNetV1* net = of(c)->net;
+    const bool join = JS_IsString(v[0]);
+    const char* why = net ? net->open(net->user, join ? text(c, v[0]).c_str() : nullptr, int32_t(number(c, v[1]))) : "이 엔진에는 연결(net) 플러그인이 없음";
+    return why ? JS_NewString(c, why) : JS_NULL;
+  }
+  FN(f_net_close) {
+    if (const PrismNetV1* net = of(c)->net) net->close(net->user);
+    return JS_UNDEFINED;
+  }
+  FN(f_net_send) {
+    size_t n = 0;
+    const PrismNetV1* net = of(c)->net;
+    const char* s = JS_ToCStringLen(c, &n, v[1]);
+    if (s && net) net->send(net->user, int32_t(number(c, v[0])), s, uint32_t(n));
+    if (s) JS_FreeCString(c, s);
+    return JS_UNDEFINED;
+  }
+  // [사건, 누구, 글] 또는 null
+  FN(f_net_receive) {
+    const PrismNetV1* net = of(c)->net;
+    PrismNetMessage m{};
+    if (net) net->receive(net->user, number(c, v[0]), &m);
+    if (m.event == PRISM_NET_NONE) return JS_NULL;
+    JSValue a = JS_NewArray(c);
+    JS_SetPropertyUint32(c, a, 0, JS_NewInt32(c, m.event));
+    JS_SetPropertyUint32(c, a, 1, JS_NewInt32(c, m.from));
+    JS_SetPropertyUint32(c, a, 2, JS_NewStringLen(c, m.text, m.size));
+    return a;
+  }
   // 시작: 뼈 수나 까닭
   FN(f_ragdoll) {
     HOST;
@@ -876,9 +926,10 @@ struct Runner::Impl {
   }
 };
 
-Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& input_table, const Breakpoints* points) : d_(std::make_unique<Impl>()) {
+Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& input_table, const Breakpoints* points, const PrismNetV1* net) : d_(std::make_unique<Impl>()) {
   Impl& d = *d_;
   d.host = host;
+  d.net = net;
   d.source = std::move(source);
   if (!host->input_actions(host->host, input_table.c_str())) d.fail(0, "입력 표가 맞지 않아 기본 표를 쓴다 (input.set)");
   d.rt = JS_NewRuntime();
@@ -915,6 +966,8 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"joint", Impl::f_joint, 2}, {"jointSet", Impl::f_joint_set, 4}, {"jointState", Impl::f_joint_state, 1},
                       {"vehicleDrive", Impl::f_vehicle_drive, 1}, {"vehicleState", Impl::f_vehicle_state, 2},
                       {"soft", Impl::f_soft, 1}, {"softPoint", Impl::f_soft_point, 2}, {"softPin", Impl::f_soft_pin, 4}, {"softFree", Impl::f_soft_free, 2}, {"softPush", Impl::f_soft_push, 1},
+                      {"puppet", Impl::f_puppet, 2}, {"characterStep", Impl::f_character_step, 3}, {"characterRestore", Impl::f_character_restore, 2},
+                      {"netOpen", Impl::f_net_open, 2}, {"netClose", Impl::f_net_close, 0}, {"netSend", Impl::f_net_send, 2}, {"netReceive", Impl::f_net_receive, 1},
                       {"ragdoll", Impl::f_ragdoll, 1}, {"ragdollStop", Impl::f_ragdoll_stop, 2}, {"ragdollState", Impl::f_ragdoll_state, 2},
                       {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
                       {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
