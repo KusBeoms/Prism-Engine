@@ -1,4 +1,5 @@
 #include "runner.hpp"
+#include "prism_quickjs_debug.h"
 
 #include <algorithm>
 #include <chrono>
@@ -71,6 +72,7 @@ struct Runner::Impl {
   Source source;
   JSRuntime* rt = nullptr;
   JSContext* ctx = nullptr;
+  std::unique_ptr<Debugger> debug;
   JSValue api = JS_UNDEFINED;  // prelude가 돌려준 함수들
   JSValue taken = JS_UNDEFINED;
   double b[16] = {};
@@ -804,13 +806,23 @@ struct Runner::Impl {
       JS_ThrowReferenceError(c, "없는 스크립트 파일: %s", name);
       return nullptr;
     }
+    auto& debug = static_cast<Impl*>(opaque)->debug;
+    if (debug) JS_SetDebugLines(static_cast<Impl*>(opaque)->rt, true);
     JSValue f = JS_Eval(c, src->c_str(), src->size(), name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (debug) {
+      JS_SetDebugLines(static_cast<Impl*>(opaque)->rt, false);
+      debug->changed();
+    }
     if (JS_IsException(f)) return nullptr;
     auto* m = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(f));
     JS_FreeValue(c, f);
     return m;
   }
-  static int interrupt(JSContext*, void* opaque) { return Clock::now() > static_cast<Impl*>(opaque)->deadline; }
+  static int interrupt(JSContext*, void* opaque) {
+    const Impl* d = static_cast<Impl*>(opaque);
+    const auto lost = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(d->debug ? d->debug->spent : 0));
+    return Clock::now() > d->deadline + lost;  // 디버거가 적는 데 쓴 시간은 스크립트의 몫이 아니다
+  }
 
   // ---- 부르기
   bool jobs() {
@@ -845,6 +857,7 @@ struct Runner::Impl {
     // 엔진 명령이 다시 스크립트를 부르는 길은 없지만, 있어도 바깥 한도를 늘리지 않는다
     if (depth == 0) {
       JS_UpdateStackTop(rt);
+      if (debug) debug->spent = 0;
       deadline = t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(limit));
     }
     ++depth;
@@ -863,7 +876,7 @@ struct Runner::Impl {
   }
 };
 
-Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& input_table) : d_(std::make_unique<Impl>()) {
+Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& input_table, const Breakpoints* points) : d_(std::make_unique<Impl>()) {
   Impl& d = *d_;
   d.host = host;
   d.source = std::move(source);
@@ -872,6 +885,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
   if (!d.rt) return;
   JS_SetMemoryLimit(d.rt, kMemory);
   JS_SetMaxStackSize(d.rt, kStack);
+  if (points && !points->empty()) d.debug = std::make_unique<Debugger>(d.rt, *points);
   d.ctx = JS_NewContext(d.rt);
   if (!d.ctx) return;
   JS_SetContextOpaque(d.ctx, &d);
@@ -1003,6 +1017,7 @@ void Runner::stop() {
   if (d_->ctx) JS_FreeValue(d_->ctx, d_->enter("stop", 0, nullptr, kStepLimit));
 }
 const std::vector<Failure>& Runner::failures() const { return d_->failures; }
+Debugger* Runner::debugger() { return d_->debug.get(); }
 int Runner::scripts() const { return d_->count; }
 double Runner::frame_ms() const { return d_->last_ms; }
 size_t Runner::memory() const {

@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 361개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 365개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -3759,6 +3759,72 @@ MCP 도구 `script_allow` · 사람만 (MCP 불가) · 기록 안 남김
 | 결과 | 형식 | 설명 |
 |---|---|---|
 | `blocked` | boolean | 막힘 |
+
+### `script.debug.break` — 중단점
+
+MCP 도구 `script_debug_break` · 기록 안 남김
+
+중단점을 건다(on이 false면 뺀다). 게임이 그 줄에 오면 그 프레임이 끝날 때 멈추고, 그 줄부터 지나간 줄과 변수를 script.debug.state로 본다. 문장이 없는 줄이면 그 아래 첫 문장에 걸린다. 중단점 없이 시작한 게임에는 다시 시작해야 걸린다(armed가 false). 프로젝트에는 저장하지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `line` | integer | 예 | 줄, 1~1000000 |
+| `on` | boolean |  | 걸기, 기본 true |
+| `path` | string | 예 | 파일 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
+
+### `script.debug.clear` — 중단점 모두 빼기
+
+MCP 도구 `script_debug_clear` · 기록 안 남김
+
+중단점을 모두 뺀다
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
+
+### `script.debug.state` — 디버거 상태
+
+MCP 도구 `script_debug_state` · 읽기만
+
+디버거의 모습: 중단점과 멈춘 자리(파일, 줄, 부른 차례, 변수). step/steps는 적어 둔 줄 가운데 몇 번째인지. 값은 그 줄을 돌리기 바로 전의 것이다
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
+
+### `script.debug.step` — 한 줄씩
+
+MCP 도구 `script_debug_step` · 기록 안 남김
+
+멈춘 자리에서 옮긴다. over 다음 줄, into 부르는 함수 안으로, out 함수 밖으로, back 앞 줄로, continue 다음 중단점까지. 적어 둔 프레임이 끝나면 게임을 다음 문장이 나올 때까지(2초까지) 넘기고, continue는 게임을 다시 돌린다. 이미 지나간 프레임을 되짚는 것이라 변수는 바꿀 수 없다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `kind` | `"over"` \\| `"into"` \\| `"out"` \\| `"back"` \\| `"continue"` |  | 옮기기, 기본 "over" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
 
 ### `script.event` — 스크립트에 알리기
 

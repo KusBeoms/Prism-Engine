@@ -2,6 +2,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {tsToJs, type Engine} from '@prism/editor';
 import {errorPlace, freeName} from '../src/features/script/bench.js';
+import {debugView, stepOf, whereText, type DebugState} from '../src/features/script/debug.js';
 import {EXAMPLE_SCREEN, EXAMPLE_SCRIPTS} from '../src/features/script/example.js';
 import {HUNT_SCREEN, HUNT_SCRIPTS, TEAM_SCREEN, TEAM_SCRIPTS} from '../src/features/script/example-ai.js';
 import {DRIVE_SCREEN, DRIVE_SCRIPTS} from '../src/features/script/example-drive.js';
@@ -93,5 +94,40 @@ describe('게임 스크립트', () => {
 
   it('예제 게임의 TS가 모두 바뀐다', () => {
     for (const [p, t] of [...Object.entries(EXAMPLE_SCRIPTS), ...Object.entries(SOCCER_SCRIPTS), ...Object.entries(TEAM_SCRIPTS), ...Object.entries(HUNT_SCRIPTS), ...Object.entries(DRIVE_SCRIPTS), ['drive.ts', DRIVE_SCREEN['app.ts']], ['team.ts', TEAM_SCREEN['app.ts']], ['hunt.ts', HUNT_SCREEN['app.ts']], ['app.ts', EXAMPLE_SCREEN['app.ts']], ['hud.ts', SOCCER_SCREEN['app.ts']]]) expect(tsToJs(t, p)).not.toMatch(/: (GameNode|Vec3|number|string)\b/);
+  });
+});
+
+describe('디버거 칸', () => {
+  const stopped = {file: 'a.ts', line: 7, hit: true, step: 1, steps: 9, cut: false,
+    stack: [{name: 'update', file: 'a.ts', line: 7}], vars: [{name: 'speed', kind: 'local' as const, value: '10'}]};
+
+  it('누른 줄에 중단점을 걸고 빼고, 멈추면 그 줄을 열고, 키로 옮긴다', () => {
+    const state: DebugState = {breakpoints: [], running: true, armed: true, stopped: null};
+    const calls: [string, unknown][] = [];
+    const go = vi.fn();
+    const view = debugView((name, args) => {
+      calls.push([name, args]);
+      const a = args as {path: string; line: number; on: boolean};
+      if (name === 'script.debug.break') state.breakpoints = a.on ? [{path: a.path, line: a.line, at: a.line + 1}] : [];
+      return structuredClone(state);
+    }, go, () => {});
+    view.toggle('a.ts', 6);
+    expect(view.points('a.ts')).toEqual([7]);
+    expect(view.points('b.ts')).toEqual([]);
+    expect(view.element.hidden).toBe(false);
+    expect(view.element.querySelector<HTMLButtonElement>('[data-step=over]')!.disabled).toBe(true);
+    state.stopped = stopped;
+    view.update();
+    view.update();
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith('a.ts', 7);
+    expect(view.element.querySelector('.pr-debug-vars')!.textContent).toBe('speed10');
+    view.element.querySelector<HTMLButtonElement>('[data-step=into]')!.click();
+    expect(calls.at(-1)).toEqual(['script.debug.step', {kind: 'into'}]);
+    view.toggle('a.ts', 7);  // 옮겨 걸린 줄을 눌러도 빠진다
+    expect(calls.at(-1)).toEqual(['script.debug.break', {path: 'a.ts', line: 6, on: false}]);
+    expect(stepOf({key: 'F11', shiftKey: true})).toBe('out');
+    expect(stepOf({key: 'F10', shiftKey: false, ctrlKey: true})).toBeNull();
+    expect(whereText({...state, breakpoints: [{path: 'a.ts', line: 1, at: 0}], armed: false, stopped: null})).toContain('다시 시작');
   });
 });

@@ -62,8 +62,15 @@ function create(host: HTMLElement): CodeEditor {
   const inputs: (() => void)[] = [];
   const blurs: (() => void)[] = [];
   const saves: (() => void)[] = [];
+  const picks: ((line: number) => void)[] = [];
+  let marks: monaco.editor.IEditorDecorationsCollection | null = null;
   ed.onDidBlurEditorText(() => blurs.forEach((f) => f()));
   ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saves.forEach((f) => f()));
+  const {MouseTargetType} = monaco.editor;
+  ed.onMouseDown((e) => {
+    const line = e.target.position?.lineNumber;
+    if (line && (e.target.type === MouseTargetType.GUTTER_GLYPH_MARGIN || e.target.type === MouseTargetType.GUTTER_LINE_NUMBERS)) picks.forEach((f) => f(line));
+  });
   return {
     open(path, text, readOnly) {
       const uri = uriOf(path);
@@ -96,6 +103,22 @@ function create(host: HTMLElement): CodeEditor {
       ed.setPosition({lineNumber: line, column: 1});
       ed.revealLineInCenter(line);
       ed.focus();
+    },
+    marks(points, stopped) {
+      marks ??= ed.createDecorationsCollection();
+      const row = (line: number, options: monaco.editor.IModelDecorationOptions) => ({range: new monaco.Range(line, 1, line, 1), options});
+      marks.set([...points.map((l) => row(l, {glyphMarginClassName: 'pr-code-point', glyphMarginHoverMessage: {value: '중단점'}})),
+        ...(stopped ? [row(stopped, {isWholeLine: true, className: 'pr-code-stopped', linesDecorationsClassName: 'pr-code-here'})] : [])]);
+    },
+    onMark(f) {
+      if (!picks.length) {  // 디버거를 쓰는 창에만 칸과 키를 단다
+        ed.updateOptions({glyphMargin: true});
+        ed.addCommand(monaco.KeyCode.F9, () => {
+          const line = ed.getPosition()?.lineNumber;
+          if (line) picks.forEach((k) => k(line));
+        });
+      }
+      picks.push(f);
     },
     dispose() {libs.forEach((l) => l.dispose()); ed.dispose(); model?.dispose();},
   };

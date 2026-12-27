@@ -19,6 +19,7 @@ function plain(host: HTMLElement): CodeEditor {
   const t = h('textarea', {class: 'pr-ui-code', spellcheck: false, ariaLabel: '코드'});
   host.replaceChildren(t);
   const saves: (() => void)[] = [];
+  const picks: ((line: number) => void)[] = [];
   t.addEventListener('keydown', (e) => {
     if (e.key === 'Tab' && !t.readOnly) {
       e.preventDefault();
@@ -26,6 +27,12 @@ function plain(host: HTMLElement): CodeEditor {
       t.dispatchEvent(new Event('input'));
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {e.preventDefault(); saves.forEach((f) => f());}
+  });
+  t.addEventListener('keydown', (e) => {
+    if (e.key !== 'F9' || !picks.length) return;
+    e.preventDefault();
+    const line = t.value.slice(0, t.selectionStart).split('\n').length;
+    picks.forEach((f) => f(line));
   });
   return {
     open(_path, text, readOnly) {t.value = text; t.readOnly = readOnly;},
@@ -41,6 +48,8 @@ function plain(host: HTMLElement): CodeEditor {
       t.focus();
       t.setSelectionRange(at, at);
     },
+    marks() {},  // 글 상자에는 그릴 자리가 없다. 창의 중단점 목록으로 본다
+    onMark: (f) => void picks.push(f),
     dispose() {t.remove();},
   };
 }
@@ -54,6 +63,7 @@ export function codeBox(load: () => Promise<MonacoModule> = loadMonaco): CodeBox
   let file: [string, boolean] | null = null;
   let files: Record<string, string> = {};
   let closed = false;
+  let marked: [number[], number | null] | null = null;
   const hooks: ((c: CodeEditor) => void)[] = [];
   const hook = (f: (c: CodeEditor) => void) => {hooks.push(f); f(now);};
   let ready: MonacoModule | null = null;
@@ -68,6 +78,7 @@ export function codeBox(load: () => Promise<MonacoModule> = loadMonaco): CodeBox
     now.project(files);
     if (file) now.open(file[0], text, file[1]);
     hooks.forEach((f) => f(now));
+    if (marked) now.marks(...marked);
   };
   now.onBlur(() => setTimeout(swap));
   load().then((m) => {ready = m; swap();}, (e) => console.warn('코드 편집기 대신 글 상자를 씀:', e));
@@ -82,6 +93,8 @@ export function codeBox(load: () => Promise<MonacoModule> = loadMonaco): CodeBox
     onInput: (f) => hook((c) => c.onInput(f)),
     onBlur: (f) => hook((c) => c.onBlur(f)),
     onSave: (f) => hook((c) => c.onSave(f)),
+    marks(points, stopped) {marked = [points, stopped]; now.marks(points, stopped);},
+    onMark: (f) => hook((c) => c.onMark(f)),
     dispose() {closed = true; now.dispose();},
   };
 }

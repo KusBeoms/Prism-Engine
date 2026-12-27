@@ -23,13 +23,18 @@ if(NOT PRISM_QUICKJS_DIR)
   set(PRISM_QUICKJS_DIR ${prism_quickjs_src_SOURCE_DIR})
 endif()
 
+# 스크립트 디버거의 걸쇠 (engine/plugins/script/debugger.cpp): 디버그로 읽은 코드만 문장마다 줄 번호를 알린다.
+# 고친 사본을 빌드 폴더에 두고, 받은 소스는 그대로 둔다. 자리를 못 찾으면 멈춘다 (버전을 올리면 여기를 본다)
+set(prism_quickjs_patched ${CMAKE_BINARY_DIR}/prism_quickjs)
+include(${CMAKE_CURRENT_LIST_DIR}/PrismQuickJSDebug.cmake)
+
 enable_language(C)
 add_library(prism_quickjs STATIC
-  ${PRISM_QUICKJS_DIR}/quickjs.c
+  ${prism_quickjs_patched}/quickjs.c
   ${PRISM_QUICKJS_DIR}/dtoa.c
   ${PRISM_QUICKJS_DIR}/libregexp.c
   ${PRISM_QUICKJS_DIR}/libunicode.c)
-target_include_directories(prism_quickjs SYSTEM PUBLIC ${PRISM_QUICKJS_DIR})
+target_include_directories(prism_quickjs SYSTEM PUBLIC ${prism_quickjs_patched} ${PRISM_QUICKJS_DIR})
 target_compile_definitions(prism_quickjs PRIVATE _GNU_SOURCE QUICKJS_NG_BUILD)
 set_target_properties(prism_quickjs PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 if(MSVC)

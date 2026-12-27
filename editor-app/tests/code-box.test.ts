@@ -7,7 +7,7 @@ function fake() {
   const ed: CodeEditor & {opened: unknown[]; type(t: string): void} = {
     opened: [], value: '',
     open(path, text, readOnly) {this.opened.push([path, text, readOnly]); this.value = text;},
-    focused: () => false, onInput: (f) => void inputs.push(f), onBlur() {}, onSave() {}, project() {}, reveal() {}, dispose() {},
+    focused: () => false, onInput: (f) => void inputs.push(f), onBlur() {}, onSave() {}, project() {}, reveal() {}, marks() {}, onMark() {}, dispose() {},
     type(t) {this.value = t; inputs.forEach((f) => f());},
   };
   return ed;
