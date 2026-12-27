@@ -283,14 +283,20 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
   cssFileSel.onchange = drawStyle;
 
   // ---- 단추
+  // 알림은 다음 프레임에야 오므로 목록을 바로 다시 읽는다
+  const openNew = (name: string) => {
+    screens = readScreens(engine()!);
+    openScreen(name);
+  };
   newBtn.onclick = () => {
     const taken = new Set(screens.map((s) => s.name));
     let name = 'hud';
     for (let i = 2; taken.has(name); ++i) name = `screen-${i}`;
-    if (call('ui.screen.add', {name})) openScreen(name);
+    if (call('ui.screen.add', {name})) openNew(name);
   };
   touchBtn.onclick = () => {
-    if (screens.some((s) => s.name === 'touch') || call('ui.screen.add', {name: 'touch', kind: 'touch'})) openScreen('touch');
+    if (screens.some((s) => s.name === 'touch')) openScreen('touch');
+    else if (call('ui.screen.add', {name: 'touch', kind: 'touch'})) openNew('touch');
   };
   newFileBtn.onclick = () => {
     if (!screen) return;
