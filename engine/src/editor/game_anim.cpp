@@ -1,5 +1,7 @@
 #include "prism/editor/game_anim.hpp"
 
+#include "prism/editor/anim_graph.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -24,7 +26,7 @@ void sample_track(const AnimSet::Track& tr, double t, JointPose* out) {
     if (!tr.linear[i]) u = anim::ease(u);
   }
   if (tr.prop == anim::Prop::Rotation) out->r = u > 0 ? anim::slerp(tr.q[i], tr.q[j], u) : tr.q[i];
-  else (tr.prop == anim::Prop::Position ? out->p : out->s) = tr.v[i] + (tr.v[j] - tr.v[i]) * u;
+  else (tr.prop == anim::Prop::Scale ? out->s : out->p) = tr.v[i] + (tr.v[j] - tr.v[i]) * u;
 }
 
 }  // namespace
@@ -55,7 +57,7 @@ std::shared_ptr<const AnimSet> compile_anim(const anim::Animator& a) {
     for (const anim::Channel& ch : c.channels) {
       if (ch.keys.empty()) continue;
       AnimSet::Track t;
-      t.joint = joint(ch.path);
+      t.joint = joint(ch.prop == anim::Prop::Morph ? ch.path + '\x01' + ch.morph : ch.path);
       t.prop = ch.prop;
       for (const anim::Key& key : ch.keys) {
         t.t.push_back(key.t);
@@ -66,6 +68,28 @@ std::shared_ptr<const AnimSet> compile_anim(const anim::Animator& a) {
       k.tracks.push_back(std::move(t));
     }
     s->clips.push_back(std::move(k));
+  }
+  // 루트 모션: 위치를 움직이는 가장 위 관절(골반)의 가로 이동을 뽑는다. 관절은 클립마다가 아니라 애니메이터에 하나다
+  auto depth = [&](int j) {
+    const std::string& q = s->paths[size_t(j)];
+    return q.empty() ? 0 : 1 + int(std::count(q.begin(), q.end(), '/'));
+  };
+  for (size_t i = 0; i < s->clips.size(); ++i)
+    if (a.clips[i].root)
+      for (const AnimSet::Track& t : s->clips[i].tracks)
+        if (t.prop == anim::Prop::Position && (s->root_joint < 0 || depth(t.joint) < depth(s->root_joint))) s->root_joint = t.joint;
+  if (s->root_joint >= 0) {
+    const std::string& path = s->paths[size_t(s->root_joint)];
+    for (size_t at = path.find('/'); at != std::string::npos; at = path.find('/', at + 1))
+      if (auto r = a.rest.find(path.substr(0, at)); r != a.rest.end()) s->root_to = s->root_to * r->second.affine().l;
+    s->root_from = xf::inverse(s->root_to);
+    for (size_t i = 0; i < s->clips.size(); ++i) {
+      if (!a.clips[i].root) continue;
+      AnimSet::Clip& c = s->clips[i];
+      for (size_t k = 0; k < c.tracks.size(); ++k)
+        if (c.tracks[k].joint == s->root_joint && c.tracks[k].prop == anim::Prop::Position) c.root = int(k);
+      if (c.root >= 0) sample_track(c.tracks[size_t(c.root)], 0, &c.from);
+    }
   }
   for (AnimSet::Clip& c : s->clips) {
     c.used.assign(s->paths.size(), 0);
@@ -158,6 +182,21 @@ void GameAnimator::pick(const Voice& v, int* a, int* b, double* u) const {
   *b = v.p.clips[size_t(j)];
   *u = span > 1e-12 ? std::clamp((v.param - v.p.at[size_t(i)]) / span, 0.0, 1.0) : 0.0;
 }
+// 클립이 그 자리까지 옮긴 가로 거리
+DVec3 GameAnimator::root_at(int clip, double phase) const {
+  const AnimSet::Clip& c = set_->clips[size_t(clip)];
+  if (c.root < 0) return {};
+  JointPose now;
+  sample_track(c.tracks[size_t(c.root)], phase * c.length, &now);
+  const DVec3 d = set_->root_to * (now.p - c.from.p);
+  return {d.x, 0, d.z};
+}
+DVec3 GameAnimator::take_root() {
+  const DVec3 r = root_;
+  root_ = {0, 0, 0};
+  return r;
+}
+
 double GameAnimator::length(const Voice& v) const {
   int a = 0, b = 0;
   double u = 0;
@@ -193,12 +232,17 @@ void GameAnimator::advance(double dt, std::vector<AnimEvent>* events) {
     Layer& l = layers_[size_t(li)];
     int then = -1;
     double then_fade = 0;
+    DVec3 went{0, 0, 0};  // 루트 모션: 포즈와 같은 무게로 섞는다
     for (size_t vi = 0; vi < l.voices.size(); ++vi) {
       Voice& v = l.voices[vi];
       const bool top = vi + 1 == l.voices.size();
       if (v.in < 1) v.in = std::min(1.0, v.in + dt / std::max(1e-6, v.fade));
       if (v.out > 0) v.out_w = std::max(0.0, v.out_w - dt / v.out);
-      if (v.done || v.p.speed == 0) continue;
+      const double w = v.in * v.out_w * l.weight;
+      if (v.done || v.p.speed == 0) {
+        went = went * (1 - w);
+        continue;
+      }
       int a = 0, b = 0;
       double u = 0;
       pick(v, &a, &b, &u);
@@ -224,6 +268,14 @@ void GameAnimator::advance(double dt, std::vector<AnimEvent>* events) {
           }
       }
       v.phase = v.p.loop ? to - std::floor(to) : to;
+      if (li == 0 && set_->root_joint >= 0) {
+        auto moved = [&](int c) {
+          return root_at(c, v.phase) - root_at(c, from) + root_at(c, 1) * (v.p.loop ? std::floor(to) : 0.0);
+        };
+        DVec3 d = moved(a);
+        if (u > 0 && b != a) d = d * (1 - u) + moved(b) * u;
+        went = went * (1 - w) + d * w;
+      }
       if (end) {
         v.done = true;
         if (top && v.out <= 0) {
@@ -237,6 +289,7 @@ void GameAnimator::advance(double dt, std::vector<AnimEvent>* events) {
         }
       }
     }
+    if (li == 0) root_ = root_ + went;
     // 다 스며든 것 아래는 버리고, 다 나간 것도 버린다
     for (size_t vi = l.voices.size(); vi-- > 1;)
       if (l.voices[vi].in >= 1 && l.voices[vi].out <= 0) {
@@ -264,10 +317,19 @@ void GameAnimator::sample(const Voice& v, std::vector<JointPose>* out, std::vect
   out->assign(set_->rest.begin(), set_->rest.end());
   used->assign(ca.used.begin(), ca.used.end());
   for (const AnimSet::Track& t : ca.tracks) sample_track(t, v.phase * ca.length, &(*out)[size_t(t.joint)]);
+  // 이동량은 노드가 옮겨지므로 자세에서는 뺀다
+  auto in_place = [&](const AnimSet::Clip& c, std::vector<JointPose>& pose) {
+    if (c.root < 0) return;
+    DVec3& at = pose[size_t(set_->root_joint)].p;
+    const DVec3 d = set_->root_to * (at - c.from.p);
+    at = at - set_->root_from * DVec3{d.x, 0, d.z};
+  };
+  if (v.p.layer == 0) in_place(ca, *out);
   if (u <= 0 || a == b) return;
   const AnimSet::Clip& cb = set_->clips[size_t(b)];
   b_.assign(set_->rest.begin(), set_->rest.end());
   for (const AnimSet::Track& t : cb.tracks) sample_track(t, v.phase * cb.length, &b_[size_t(t.joint)]);
+  if (v.p.layer == 0) in_place(cb, b_);
   for (size_t j = 0; j < out->size(); ++j) {
     if (!(*used)[j] && !cb.used[j]) continue;
     (*out)[j] = lerp((*out)[j], b_[j], u);
@@ -296,5 +358,8 @@ void GameAnimator::evaluate(std::vector<JointPose>* pose, std::vector<uint8_t>* 
     }
   }
 }
+
+GameAnim::GameAnim(NodeId id, std::shared_ptr<const AnimSet> set) : root(id), player(std::move(set)) {}
+GameAnim::~GameAnim() = default;
 
 }  // namespace prism::editor

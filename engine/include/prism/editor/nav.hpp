@@ -1,8 +1,10 @@
 // 길 찾기·차로·군중 (C5-1 300–303).
 //
 //  - 걸을 수 있는 곳 (300): 땅을 칸(기본 0.5 m)으로 나눠 걸을 수 있음·차도·너무 가파름·막힘으로 가른다.
-//    막는 것은 도시 건물·소품·나무 충돌 상자와 씬의 메시·충돌체 노드 (에이전트 반지름만큼 넓혀서). 땅 위 계단 높이보다
-//    낮은 판은 밟고 지난다 (물체 위로 올라가지는 않는다).
+//    막는 것은 도시 건물·소품·나무 충돌 상자와 충돌체 없는 씬의 메시 (에이전트 반지름만큼 넓혀서). 땅 위 계단 높이보다
+//    낮은 판은 밟고 지난다.
+//    씬의 충돌체(움직이지 않는 것)는 물리 모양 그대로 본다: 몸이 들어가는지 재고, 윗면도 걸을 수 있는 칸이 된다.
+//    그래서 한 자리에 여러 겹이 있을 수 있다 (경기장 바닥, 다리 위와 아래). 턱보다 높은 단으로는 이어지지 않는다.
 //  - 고친 곳만 다시 (301): 32 m 타일마다 입력(설정, 그 타일에 걸친 막는 것, 그 타일 땅·도로 원본의 지문)의 해시를 남기고,
 //    다시 만들 때 해시가 바뀐 타일만 다시 잰다.
 //  - 차로 그래프 (302): 도시 생성기가 도로에서 만든 방향 차로·회전 연결을 읽고, 씬에 남긴 손질(끈 연결, 더한 연결)을 덧씌운다.
@@ -58,6 +60,17 @@ struct Inputs {
   // 범위 안 땅·도로 원본의 지문 (타일 해시에 넣는다: 같으면 땅이 그대로다). 없으면 땅이 늘 같다고 본다
   std::function<uint64_t(double, double, double, double)> fingerprint;
   std::vector<Obstacle> obstacles;
+  // 물리 모양 그대로 보는 것 (윗면을 걸을 수 있다). 상자는 어느 칸을 재야 하는지 고르는 데만 쓴다
+  struct Solid {
+    double x0 = 0, z0 = 0, x1 = 0, z1 = 0;
+    uint64_t key = 0;  // 모양과 자리가 같으면 같다
+  };
+  struct Top {
+    double y = 0, up = 1;  // 높이, 법선 y
+  };
+  std::vector<Solid> solids;
+  std::function<void(double x, double z, std::vector<Top>& out)> tops;  // 이 자리의 윗면 모두
+  std::function<bool(double x, double y, double z)> stands;             // 발을 여기 두면 몸이 들어가는가
   double x0 = -50, z0 = -50, x1 = 50, z1 = 50;                  // 만들 범위
 };
 
@@ -67,18 +80,24 @@ struct Tile {
   double x0 = 0, z0 = 0;     // 왼쪽 아래 모서리
   std::vector<uint8_t> area; // n*n (z줄 먼저 아님: i = iz*n + ix)
   std::vector<float> y;      // 칸 가운데 땅 높이
+  struct Upper {
+    uint32_t cell = 0;  // 칸 번호 i
+    float y = 0;
+  };
+  std::vector<Upper> upper;  // 물체 위의 걸을 수 있는 자리 (칸, 높이 차례)
   uint64_t hash = 0;
 };
 
 struct BuildStats {
   int tiles = 0, rebuilt = 0, kept = 0, removed = 0;
+  int waiting = 0;  // max_tiles 때문에 미룬 타일
   double ms = 0, walk_m2 = 0, road_m2 = 0, steep_m2 = 0, blocked_m2 = 0;
 };
 
 class NavMesh {
  public:
-  // 해시가 바뀐 타일만 다시 잰다. force면 모두
-  BuildStats build(const Inputs& in, const Settings& s, bool force = false);
+  // 해시가 바뀐 타일만 다시 잰다. force면 모두. max_tiles가 0보다 크면 한 번에 그만큼만 (남은 수는 waiting)
+  BuildStats build(const Inputs& in, const Settings& s, bool force = false, int max_tiles = 0);
   // 도시가 이 범위에서 바뀌었다 (다음 build에서 걸친 타일을 다시 잰다). all이면 모두
   void mark_dirty(double x0, double z0, double x1, double z1);
   void mark_all_dirty() { ++epoch_; }
@@ -96,22 +115,95 @@ class NavMesh {
   const std::map<TileKey, Tile>& tiles() const { return tiles_; }
   const BuildStats& last() const { return last_; }
   Area area_at(double x, double z) const;
-  std::optional<double> height_at(double x, double z) const;
+  std::optional<double> height_at(double x, double z) const;  // 땅
   // 가까운 걸을 수 있는 칸 가운데 (반경 안)
   std::optional<DVec3> nearest(double x, double z, double radius, bool allow_road = true) const;
   // 길 찾기 (8방향 A*, 차도는 비싸게, 곧게 펴기). 못 가면 비어 있고 까닭을 남긴다
   std::vector<DVec3> path(DVec3 from, DVec3 to, std::string* error, bool avoid_road = true, size_t max_expand = 400000) const;
-  bool clear_line(double ax, double az, double bx, double bz, bool allow_road) const;
+  bool clear_line(double ax, double az, double bx, double bz, bool allow_road) const;  // 땅에서
+
+  // --- 여러 겹 ---
+  struct Ref {  // 칸 하나. layer 0은 땅, 1부터는 물체 위 (낮은 차례)
+    int64_t ix = 0, iz = 0;
+    int layer = 0;
+    bool operator==(const Ref&) const = default;
+  };
+  struct Spot {
+    Ref ref;
+    DVec3 p;
+  };
+  // p에 가장 가까운 걸을 수 있는 자리. 바로 그 칸이면 그 칸에서 높이가 가까운 겹, 아니면 반경 안에서 찾는다
+  std::optional<Spot> spot(DVec3 p, double radius) const;
+  // a의 칸에서 b까지 곧게 걸을 수 있는가. end에는 닿은 겹
+  bool walk_line(const Ref& from, DVec3 a, DVec3 b, bool allow_road, Ref* end = nullptr) const;
+  double climb() const;  // 이웃한 칸 사이에 넘을 수 있는 높이
 
  private:
-  TileKey tile_of(double x, double z) const;
+  friend class PathSearch;
   bool cell_ok(int64_t ix, int64_t iz, bool allow_road) const;
   Area cell_area(int64_t ix, int64_t iz) const;
+  const Tile* tile_at(int64_t ix, int64_t iz, size_t* cell) const;
+  double height(const Ref& r) const;
+  // y에서 옆 칸으로 넘어갈 겹. 없으면 -1
+  int step_to(int64_t ix, int64_t iz, double y, bool from_ground, bool allow_road, double* ny, bool* road) const;
   Settings s_;
+  int n_ = 1;                             // 타일 한 변의 칸 수
+  mutable TileKey seen_key_{};            // 마지막으로 찾은 타일 (길 찾기는 한 타일 안을 오래 본다)
+  mutable const Tile* seen_ = nullptr;
   std::map<TileKey, Tile> tiles_;
   std::map<TileKey, uint64_t> stamp_;  // 도시가 바뀌면 는다
   uint64_t epoch_ = 1;
   BuildStats last_;
+};
+
+// 나눠서 도는 길 찾기 (8방향 A*). 메모리는 다시 쓴다. 도는 동안 칸이 바뀌면 처음부터 다시 begin한다
+class PathSearch {
+ public:
+  enum class State { Idle, Running, Found, Partial, Failed };
+  struct Options {
+    bool avoid_road = true;
+    bool partial = false;        // 이어진 길이 없으면 갈 수 있는 가장 가까운 곳까지
+    size_t max_expand = 400000;
+  };
+  State begin(const NavMesh& mesh, DVec3 from, DVec3 to, const Options& o);
+  // 칸을 budget만큼까지 본다 (본 만큼 뺀다)
+  State run(const NavMesh& mesh, size_t& budget);
+  State state() const { return state_; }
+  const std::vector<DVec3>& points() const { return points_; }  // 꺾이는 점 (Found, Partial)
+  const char* error() const { return error_; }
+  size_t expanded() const { return expanded_; }
+
+ private:
+  struct Cell {
+    uint64_t key = 0;
+    uint32_t stamp = 0;
+    uint32_t parent = 0;
+    float g = 0, y = 0;
+    bool closed = false;
+  };
+  struct Open {
+    float f;
+    uint32_t cell;
+  };
+  uint32_t slot(uint64_t key, bool* fresh);
+  void grow();
+  float guess(int64_t ix, int64_t iz) const;
+  State finish(const NavMesh& mesh, uint32_t last, State s);
+  State fail(const char* why);
+  std::vector<Cell> cells_;     // 칸들 (찾은 차례)
+  std::vector<uint32_t> table_; // 열린 주소 해시: cells_ 번호 + 1
+  std::vector<Open> open_;
+  uint32_t used_ = 0;
+  Options o_;
+  DVec3 from_, to_;
+  NavMesh::Ref goal_;
+  uint32_t best_ = 0;
+  float best_h_ = 0;
+  State state_ = State::Idle;
+  const char* error_ = "";
+  size_t expanded_ = 0;
+  std::vector<DVec3> points_, raw_;
+  std::vector<NavMesh::Ref> refs_;
 };
 
 // --- 차로 그래프 (302) ---

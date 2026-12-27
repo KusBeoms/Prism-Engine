@@ -343,3 +343,143 @@ TEST_CASE("anim: 클립에 사건을 두고 지우고, 처음 재생할 클립�
   CHECK_EQ(a.autoplay, std::string("달리기"));
   CHECK_EQ(a.clips[0].events.size(), size_t(2));
 }
+
+namespace {
+
+// 삼각형 하나와 표정 둘: '웃음'은 sparse로 v2만 위로 1, '눈감기'는 v1을 옆으로 1. 처음 무게 0.25·0, 1초에 1·0.5
+std::string face_gltf() {
+  std::string bin;
+  auto put = [&](const void* p, size_t n) { bin.append(static_cast<const char*>(p), n); };
+  const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 2, 0};
+  const uint16_t at[2] = {2, 0};
+  const float up[3] = {0, 1, 0};
+  const float side[9] = {0, 0, 0, 1, 0, 0, 0, 0, 0};
+  const float times[2] = {0, 1};
+  const float amount[4] = {0, 0, 1, 0.5f};
+  put(pos, sizeof pos);        // 0..36
+  put(at, sizeof at);          // 36..40
+  put(up, sizeof up);          // 40..52
+  put(side, sizeof side);      // 52..88
+  put(times, sizeof times);    // 88..96
+  put(amount, sizeof amount);  // 96..112
+  return R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+    "nodes":[{"name":"사람","children":[1]},{"name":"얼굴","mesh":0}],
+    "meshes":[{"weights":[0.25,0],"extras":{"targetNames":["웃음","눈감기"]},
+               "primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1},{"POSITION":2}]}]}],
+    "animations":[{"name":"말하기","samplers":[{"input":3,"output":4}],"channels":[{"sampler":0,"target":{"node":1,"path":"weights"}}]}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,2,0]},
+                 {"componentType":5126,"count":3,"type":"VEC3","sparse":{"count":1,"indices":{"bufferView":1,"componentType":5123},"values":{"bufferView":2}}},
+                 {"bufferView":3,"componentType":5126,"count":3,"type":"VEC3"},
+                 {"bufferView":4,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},
+                 {"bufferView":5,"componentType":5126,"count":4,"type":"SCALAR"}],
+    "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":4},{"buffer":0,"byteOffset":40,"byteLength":12},
+                   {"buffer":0,"byteOffset":52,"byteLength":36},{"buffer":0,"byteOffset":88,"byteLength":8},{"buffer":0,"byteOffset":96,"byteLength":16}],
+    "buffers":[{"byteLength":112,"uri":"data:application/octet-stream;base64,)" + prism::editor::base64_encode(bin) + "\"}]}";
+}
+
+}  // namespace
+
+TEST_CASE("표정: glTF에서 가져와 섞고, 키로 찍고, 되돌리고, 내보낸 뒤 다시 읽는다") {
+  Fx f;
+  const fs::path dir = temp_dir("face");
+  {
+    std::ofstream o(dir / "face.gltf", std::ios::binary);
+    o << face_gltf();
+  }
+  Json r = f.run("file.import", "{\"path\":\"" + (dir / "face.gltf").generic_string() + "\"}");
+  CHECK(r["clips"].as_num() == 1);
+  const NodeId top = NodeId(r["id"].as_num()), face = NodeId(r["nodes"][1].as_num());
+  const std::string id = "\"id\":" + Fx::idj(top);
+  auto value = [&](NodeId of, size_t i) { return f.run("morph.info", "{\"id\":" + Fx::idj(of) + "}")["morphs"][i].num("value", -1); };
+  auto time = [&](NodeId of, double t) { f.run("anim.time.set", "{\"id\":" + Fx::idj(of) + ",\"time\":" + std::to_string(t) + "}"); };
+  prism::editor::MeshData m;
+  auto shape = [&](NodeId of) {
+    m = {};
+    return anim::skinned_mesh(f.ed.scene(), of, &m) && m.positions.size() == 3;
+  };
+  const Json info = f.run("morph.info", "{" + id + "}");
+  CHECK_EQ(info["morphs"].size(), size_t(2));
+  CHECK(info["morphs"][0].str("name") == "웃음" && info["morphs"][1].str("name") == "눈감기");
+  CHECK(info["morphs"][0].num("vertices", 0) == 1 && info["morphs"][1].num("vertices", 0) == 1);
+  CHECK(near(value(top, 0), 0.25, 1e-6) && near(value(top, 1), 0, 1e-6));
+  CHECK(shape(face));
+  CHECK(near(m.positions[2][1], 2.25, 1e-5) && near(m.positions[1][0], 1, 1e-5));
+
+  // 정하기와 되돌리기, 틀린 이름
+  f.run("morph.set", "{" + id + R"(,"weights":{"눈감기":1}})");
+  CHECK(shape(face));
+  CHECK(near(m.positions[2][1], 2.25, 1e-5) && near(m.positions[1][0], 2, 1e-5));
+  f.run("morph.set", "{" + id + R"(,"weights":{"눈감기":0.5},"reset":true})");
+  CHECK(near(value(top, 0), 0, 1e-6) && near(value(top, 1), 0.5, 1e-6));
+  f.run("edit.undo");
+  f.run("edit.undo");
+  CHECK(near(value(top, 0), 0.25, 1e-6) && near(value(top, 1), 0, 1e-6));
+  CHECK(f.fails("morph.set", "{" + id + R"(,"weights":{"찡그림":1}})"));
+  CHECK(f.fails("morph.info", "{\"id\":" + Fx::idj(f.body) + "}"));
+
+  // 클립의 무게가 타임라인을 따라간다
+  time(top, 0.5);
+  CHECK(near(value(top, 0), 0.5, 1e-4) && near(value(top, 1), 0.25, 1e-4));
+  CHECK(shape(face));
+  CHECK(near(m.positions[2][1], 2.5, 1e-4) && near(m.positions[1][0], 1.25, 1e-4));
+
+  // 2초에 키를 하나 더
+  time(top, 2);
+  f.run("morph.set", "{" + id + R"(,"weights":{"웃음":-1,"눈감기":0}})");
+  CHECK_EQ(f.run("morph.key", "{" + id + R"(,"interp":"linear"})").num("keys", 0), 2.0);
+  time(top, 1);
+  CHECK(near(value(top, 0), 1, 1e-4));
+  time(top, 1.5);
+  CHECK(near(value(top, 0), 0, 1e-3) && near(value(top, 1), 0.25, 1e-3));
+
+  // 씬 JSON과 메시 에셋 파일을 거쳐도 그대로
+  const auto back = prism::editor::Scene::from_json(f.ed.scene().to_json());
+  CHECK_EQ(back.get(top)->components["animator"].stringify(), f.ed.scene().get(top)->components["animator"].stringify());
+  const prism::editor::MeshAsset* asset = prism::editor::mesh_store().resolve(f.ed.scene().get(face)->components["mesh"].str("asset"));
+  prism::editor::MeshAsset copy;
+  std::string why;
+  CHECK(asset && prism::editor::decode_pmesh(prism::editor::encode_pmesh(*asset), &copy, &why));
+  CHECK_EQ(copy.data.morphs.size(), size_t(2));
+  if (asset && copy.data.morphs.size() == 2)
+    for (size_t i = 0; i < 2; ++i) {
+      CHECK(copy.data.morphs[i].name == asset->data.morphs[i].name && copy.data.morphs[i].verts == asset->data.morphs[i].verts);
+      CHECK(copy.data.morphs[i].delta == asset->data.morphs[i].delta);
+    }
+
+  // 내보내고 다시 읽기
+  f.run("anim.export", "{" + id + ",\"path\":\"" + (dir / "out.glb").generic_string() + "\"}");
+  Json again = f.run("file.import", "{\"path\":\"" + (dir / "out.glb").generic_string() + "\"}");
+  const NodeId top2 = NodeId(again["id"].as_num());
+  CHECK_EQ(f.run("morph.info", "{\"id\":" + Fx::idj(top2) + "}")["morphs"].size(), size_t(2));
+  for (double t : {0.0, 0.5, 1.0, 1.5, 2.0}) {
+    time(top, t);
+    time(top2, t);
+    for (size_t i = 0; i < 2; ++i) {
+      const double a = value(top, i), b = value(top2, i);
+      if (!near(a, b, 1e-2)) std::printf("  %g초 표정 %zu: %g, 다시 읽은 것 %g\n", t, i, a, b);
+      CHECK(near(a, b, 1e-2));
+    }
+  }
+  fs::remove_all(dir);
+}
+
+TEST_CASE("표정: 잘못된 sparse 자리는 까닭을 알리고 읽지 않는다") {
+  Fx f;
+  const fs::path dir = temp_dir("badface");
+  auto broken = [&](const char* from, const char* to) {
+    std::string t = face_gltf();
+    const size_t i = t.find(from);
+    CHECK(i != std::string::npos);
+    t.replace(i, std::strlen(from), to);
+    {
+      std::ofstream o(dir / "bad.gltf", std::ios::binary);
+      o << t;
+    }
+    return f.fails("file.import", "{\"path\":\"" + (dir / "bad.gltf").generic_string() + "\"}");
+  };
+  CHECK(broken(R"("sparse":{"count":1)", R"("sparse":{"count":9)"));
+  CHECK(broken(R"("indices":{"bufferView":1)", R"("indices":{"bufferView":77)"));
+  CHECK(broken(R"("indices":{"bufferView":1,"componentType":5123)", R"("indices":{"bufferView":2,"byteOffset":4,"componentType":5125)"));  // 1.0f = 자리 1065353216
+  CHECK(broken(R"("targets":[{"POSITION":1})", R"("targets":[{"POSITION":3})"));
+  fs::remove_all(dir);
+}

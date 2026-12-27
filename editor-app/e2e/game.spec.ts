@@ -46,7 +46,7 @@ test('예제 게임을 키로 끝까지 한다', async () => {
   test.setTimeout(2_400_000);  // CI의 소프트웨어 렌더에서는 15분쯤 걸린다
   const {app, page} = await launch(newUserData());
   await noLock(page);
-  await clickMenu(app, page, '만들기', '예제 게임');
+  await clickMenu(app, page, '만들기', '예제 게임: 하늘섬 별 모으기');
   await expect.poll(async () => (await nodes(page, 'Star')).length).toBe(6);
   await expect.poll(async () => (await call(page, 'script.list') as {files: {compiled: boolean}[]}).files.map((f) => f.compiled)).toEqual([true, true, true]);
   await play(page).click();
@@ -85,6 +85,132 @@ test('예제 게임을 키로 끝까지 한다', async () => {
   await expect(page.locator('iframe.pr-game-ui')).toHaveCount(0);
   const at = await place(page, (await nodes(page, 'Player'))[0].id);
   expect(at.map((v) => Math.round(v * 1000) / 1000)).toEqual([0, 120.875, 4]);
+  await app.close();
+});
+
+test('2인 미니 축구: 두 사람의 키, 골, 키 바꾸기와 저장', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 2인 미니 축구');
+  await expect.poll(async () => (await call(page, 'script.list') as {files: {compiled: boolean}[]}).files.map((f) => f.compiled)).toEqual([true, true]);
+  await play(page).click();
+  const hud = page.frameLocator('iframe.pr-game-ui');
+  await expect.poll(async () => (await state(page)).keys, {timeout: 60_000}).toEqual({'kick': 'Space', 'p2-kick': 'Enter'});
+  await expect(hud.locator('#a')).toHaveText('0');
+  const errors = async () => (await call(page, 'script.status') as {errors: unknown[]}).errors;
+  const keys = pad(page);
+  const one = (await nodes(page, 'Player 1'))[0].id, two = (await nodes(page, 'Player 2'))[0].id, ball = (await nodes(page, 'Ball'))[0].id;
+  const moved = async (want: string[], ok: () => Promise<boolean>) => {
+    await keys(want);
+    await expect.poll(ok, {timeout: 120_000}).toBe(true);
+    await keys([]);
+  };
+  // 화살표는 2번만, WASD는 1번만 움직인다
+  const [x1] = await place(page, one);
+  await moved(['ArrowDown'], async () => (await place(page, two))[2] > 4);  // 공이 갈 길을 비킨다
+  expect((await place(page, one))[0]).toBeCloseTo(x1, 3);
+
+  // 설정에서 1번의 차기 키를 바꾸고 한 골 내기로
+  await page.keyboard.press('KeyM', {delay: 200});
+  await expect(hud.locator('#menu')).toBeVisible();
+  await hud.locator('button[data-key="kick"]').click();
+  await expect(hud.locator('button[data-key="kick"]')).toContainText('바꿀 키를 누르세요');
+  await page.keyboard.press('KeyF', {delay: 200});
+  await expect(hud.locator('button[data-key="kick"]')).toContainText('KeyF');
+  await hud.locator('#limit').selectOption('1');
+  await shot(page, 'soccer-menu.png');
+  await hud.locator('#close').click();
+  await expect(hud.locator('#menu')).toBeHidden();
+
+  // 1번이 공을 몰고 오른쪽 골대로
+  for (const end = Date.now() + (isSoft ? 600_000 : 60_000); (await state(page)).score?.[0] !== 1;) {
+    if (Date.now() > end) throw new Error(`골을 못 넣음: 선수 ${await place(page, one)}, 공 ${await place(page, ball)}`);
+    const [x, , z] = await place(page, one), [bx, , bz] = await place(page, ball);
+    const want: string[] = [], behind = x < bx - 0.5;
+    if (behind && Math.abs(bz - z) < 0.15) want.push('KeyD');
+    else {  // 공 뒤로 돌아간다
+      if (x > bx - 1.2) want.push('KeyA');
+      const dz = bz - z + (behind ? 0 : z < bz ? -1 : 1);
+      if (Math.abs(dz) > 0.1) want.push(dz < 0 ? 'KeyW' : 'KeyS');
+    }
+    await keys(want);
+    if (isSoft) {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await call(page, 'play.step', {frames: want[0] === 'KeyD' ? 15 : 4});  // 곧게 몰 때는 성큼성큼 (그림 한 장이 몇 초인 CI)
+    } else await page.waitForTimeout(30);
+  }
+  await keys([]);
+  if (isSoft) await call(page, 'play.pause', {on: false});
+  await shot(page, 'soccer-goal.png');
+  await expect(hud.locator('#end')).toBeVisible({timeout: 120_000});
+  await expect(hud.locator('#wins')).toContainText('1번 1승');
+  expect(await errors()).toEqual([]);
+  await play(page).click();
+  await expect(page.locator('iframe.pr-game-ui')).toHaveCount(0);
+
+  // 저장은 남고 편집하던 씬은 그대로다
+  expect((await call(page, 'game.save.get', {slot: 'main'}) as {data: {wins: number[]}}).data.wins).toEqual([1, 0]);
+  expect((await call(page, 'input.get') as {actions: Record<string, string[]>}).actions.kick).toEqual(['Space', 'Pad0']);
+  await play(page).click();
+  await expect.poll(async () => (await state(page)).keys, {timeout: 60_000}).toEqual({'kick': 'KeyF', 'p2-kick': 'Enter'});
+  expect((await state(page)).limit).toBe(1);
+  await app.close();
+});
+
+test('5대5 축구: 열 명이 부딪히지 않고 자리를 지키며 공을 쫓는다', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 5대5 축구');
+  await play(page).click();
+  type Agents = {agents: {id: number; state: string; feet: V3}[]};
+  await expect.poll(async () => (await call(page, 'nav.agents') as Agents).agents.length, {timeout: 60_000}).toBe(9);
+  const ball = (await nodes(page, 'Ball'))[0].id, [x0, , z0] = await place(page, ball);
+  if (isSoft) await call(page, 'play.step', {frames: 300});
+  else await page.waitForTimeout(5000);
+  const {agents} = await call(page, 'nav.agents') as Agents;
+  const [x, , z] = await place(page, ball);
+  expect(Math.hypot(x - x0, z - z0) + ((await state(page)).score as number[]).reduce((a, b) => a + b, 0)).toBeGreaterThan(0.5);
+  for (const [i, a] of agents.entries()) for (const b of agents.slice(i + 1)) expect(Math.hypot(a.feet[0] - b.feet[0], a.feet[2] - b.feet[2])).toBeGreaterThan(0.5);
+  for (const a of agents) expect(a.feet[1]).toBeGreaterThan(119.9);
+  await shot(page, 'team.png');
+  expect((await call(page, 'script.status') as {errors: unknown[]}).errors).toEqual([]);
+  await app.close();
+});
+
+test('쫓아오는 적: 적이 벽을 돌아 찾아와 때린다', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 쫓아오는 적');
+  await play(page).click();
+  await expect.poll(async () => (await state(page)).hp, {timeout: 60_000}).toBe(5);
+  if (isSoft) for (let i = 0; i < 4; ++i) await call(page, 'play.step', {frames: 300});
+  await expect.poll(async () => (await state(page)).hp, {timeout: 60_000}).toBeLessThan(5);
+  await shot(page, 'hunt.png');
+  expect((await call(page, 'script.status') as {errors: unknown[]}).errors).toEqual([]);
+  await app.close();
+});
+
+test('도시 운전: 앞으로 몰면 첫 관문을 지나고, 치인 허수아비는 쓰러진다', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 도시 운전');
+  // 허수아비 하나를 첫 관문 앞에 둔다
+  await call(page, 'scene.set', {ids: [(await nodes(page, 'Dummy'))[0].id], component: 'transform', value: {position: [20, 120, 22]}});
+  await play(page).click();
+  await expect.poll(async () => (await state(page)).total, {timeout: 60_000}).toBe(9);
+  await call(page, 'input.send', {events: [['key', 'KeyW', 1]]});
+  for (let i = 0; i < 400 && !((await state(page)).passed > 0); ++i) {
+    if (isSoft) await call(page, 'play.step', {frames: 30});
+    else await page.waitForTimeout(50);
+    if ((await state(page)).hits > 0 && i % 10 === 0) await shot(page, 'drive.png');
+  }
+  expect(await state(page)).toMatchObject({passed: 1, hits: 1});
+  await call(page, 'input.send', {events: [['release']]});
+  expect((await call(page, 'script.status') as {errors: unknown[]}).errors).toEqual([]);
   await app.close();
 });
 
@@ -161,4 +287,41 @@ test('스크립트 창, 인스펙터 공개 값, 오류, .prism의 막힘과 켜
   await expect.poll(async () => (await state(got.page)).speed).toBe(5);
   await expect(trust.locator('.pr-ui-trust')).toBeHidden();
   await got.app.close();
+});
+
+test('디버거: 줄 번호 옆을 눌러 멈추고, 한 줄씩 가고, 이어 간다', async () => {
+  test.setTimeout(600_000);
+  const {app, page} = await launch(newUserData());
+  await page.locator('.pr-workspaces button', {hasText: '게임'}).click();
+  await call(page, 'script.file.set', {path: 'a.ts', text: `export default class extends Script {
+  hp: number = 5;
+  update(dt: number) {
+    const twice: number = this.hp * 2;
+    ui.set('twice', twice);
+    this.hp += 1;
+  }
+}
+`});
+  await call(page, 'scene.create', {name: 'Bug', shape: 'empty', components: {script: {file: 'a.ts'}}});
+  const bench = page.locator('.pr-script-bench');
+  await expect(bench.locator('.pr-ui-row[data-file="a.ts"]')).toBeVisible();
+  await expect(bench.locator('.monaco-editor .view-line').nth(5)).toBeVisible({timeout: 60_000});
+  await bench.locator('.monaco-editor .line-numbers', {hasText: /^4$/}).click();
+  const debug = bench.locator('.pr-debug');
+  await expect(debug).toBeVisible();
+  await expect(bench.locator('.pr-code-point')).toHaveCount(1);
+  await play(page).click();
+  await expect(debug.locator('[role=status]')).toContainText('a.ts:4에서 멈춤', {timeout: 60_000});
+  await expect(bench.locator('.pr-code-stopped')).toHaveCount(1);
+  await expect(debug.locator('.pr-debug-vars')).toContainText('hp: 5');
+  await debug.locator('[data-step=over]').click();
+  await expect(debug.locator('[role=status]')).toContainText('a.ts:5에서 멈춤');
+  await expect(debug.locator('.pr-debug-vars')).toContainText('twice10');
+  await shot(page, 'game-debug.png');
+  await bench.locator('.monaco-editor .line-numbers', {hasText: /^4$/}).click();  // 빼고 이어 간다
+  await expect(bench.locator('.pr-code-point')).toHaveCount(0);
+  await debug.locator('[data-step=continue]').click();
+  await expect.poll(async () => (await state(page)).twice, {timeout: 60_000}).toBeGreaterThan(14);
+  await play(page).click();
+  await app.close();
 });

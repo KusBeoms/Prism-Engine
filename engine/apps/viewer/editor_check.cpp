@@ -30,6 +30,120 @@ int percent(std::span<const uint8_t> rgba, int x0, int y0, int x1, int y1, F pre
   return total ? hit * 100 / total : 0;
 }
 
+// 화면 나누기: 네 카메라가 서로 멀리 떨어진 색 상자를 본다. 칸마다 제 상자가 보여야 한다 (컬링도 화면마다)
+bool split_check(prism::editor::Editor& ed, prism::viewer::EditorView& view, prism::gpu::Device& device, prism::scene::RenderTargets& targets, const char* png) {
+  using namespace prism;
+  ed.run("mcp.set", editor::Json::parse(R"({"approval":false})"));
+  ed.run("render.settings", editor::Json::parse(R"({"clouds":false,"fog":false,"rain":0,"rainbow":0,"aurora":0,"lens_flare":0,"lens_dirt":0,"chromatic_aberration":0})"));
+  const char* colors[4] = {"[1,0,0]", "[0,1,0]", "[0,0,1]", "[1,1,0]"};
+  for (int i = 0; i < 4; ++i)
+    ed.run("scene.create", editor::Json::parse("{\"shape\":\"box\",\"position\":[" + std::to_string(i * 400) + ",500,0],\"components\":{\"mesh\":{\"size\":[6,6,1],\"color\":" +
+                                               colors[i] + "}}}"));
+  editor::Json file = editor::Json::object();
+  file.set("path", "split.js");
+  file.set("text", "export default class extends Script { start() { camera.split(4); for (let i = 1; i <= 4; ++i) camera.view(i).position = [(i - 1) * 400, 500, 5]; } }");
+  std::string error;
+  ed.run("script.file.set", file, "editor", &error);
+  if (error.empty()) ed.run("scene.create", editor::Json::parse(R"({"shape":"empty","components":{"script":{"file":"split.js"}}})"), "editor", &error);
+  if (error.empty()) ed.run("play.start", editor::Json::parse(R"({"mode":"game"})"), "editor", &error);
+  if (!error.empty()) {
+    std::fprintf(stderr, "나눈 화면 준비: %s\n", error.c_str());
+    return false;
+  }
+  for (int i = 0; i < 6; ++i) {
+    view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
+    view.draw_scene(targets);
+    if (i < 5 && !view.render(targets.color)) return false;  // 마지막은 UI를 덮기 전에 본다
+  }
+  const auto r = view.ui().view();
+  bool good = false;
+  device.read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+    if (!ok) return;
+    if (png) image::write_png(std::string(png) + ".split.png", rgba, kW, kH);
+    good = true;
+    for (int i = 0; i < 4; ++i) {
+      const int cx = int(r.x + r.w * (i % 2 ? 0.75f : 0.25f)), cy = int(r.y + r.h * (i / 2 ? 0.75f : 0.25f));
+      const int hit = percent(rgba, cx - 20, cy - 10, cx + 20, cy + 10, [&](uint8_t a, uint8_t b, uint8_t c) {
+        const int m = std::max({a, b, c}) * 2 / 3;
+        return (a > m) == (i == 0 || i == 3) && (b > m) == (i == 1 || i == 3) && (c > m) == (i == 2);
+      });
+      std::printf("나눈 화면 %d: 제 상자 %d%%\n", i + 1, hit);
+      good = good && hit > 90;
+    }
+  });
+  view.render(targets.color);
+  // 걸리는 시간 (보기만): 30장을 그리고 GPU가 끝날 때까지
+  const auto time = [&] {
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 30; ++i) {
+      view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
+      view.draw_scene(targets);
+      view.render(targets.color);
+    }
+    device.read_texture(targets.color, [](bool, std::span<const uint8_t>) {});
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 30;
+  };
+  const double four = time();
+  ed.run("play.stop", editor::Json::parse(R"({"keep":"none"})"));
+  std::printf("한 장: 네 화면 %.1f ms, 한 화면 %.1f ms (%.0f×%.0f)\n", four, time(), double(r.w), double(r.h));
+  view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);  // 다시 한 화면
+  view.draw_scene(targets);
+  view.render(targets.color);
+  if (!good) std::fprintf(stderr, "나눈 화면이 틀림\n");
+  return good;
+}
+
+// 천과 밧줄: 재생하면 바뀐 모습으로 그려진다. 빨간 천이 공 위로 떨어지고, 파란 밧줄이 두 상자 사이에 처진다
+bool soft_check(prism::editor::Editor& ed, prism::viewer::EditorView& view, prism::gpu::Device& device, prism::scene::RenderTargets& targets, const char* png) {
+  using namespace prism;
+  auto run = [&](const char* name, const char* args) { ed.run(name, editor::Json::parse(args)); };
+  run("wind.set", R"({"speed":0,"gust":0})");
+  run("scene.create", R"({"shape":"cloth","components":{"transform":{"position":[2000,102.2,-1],"rotation":[-90,0,0]},"material":{"color":[1,0,0]},"mesh":{"color":[1,0,0]},"cloth":{"pins":"none","columns":24,"rows":24}}})");
+  run("scene.create", R"({"shape":"sphere","components":{"transform":{"position":[2000,100,0],"scale":[1.2,1.2,1.2]},"body":{"type":"static"},"collider":{"shape":"sphere"}}})");
+  run("scene.create", R"({"name":"Far end","shape":"empty","position":[2001.5,101.5,0]})");
+  run("scene.create", R"({"shape":"rope","position":[1998.5,101.5,0],"components":{"mesh":{"color":[0,0,1]},"rope":{"length":5,"radius":0.08,"to":"Far end"}}})");
+  editor::Json file = editor::Json::object();
+  file.set("path", "soft.js");
+  file.set("text", "export default class extends Script { start() { camera.position = [2000, 100.6, 6]; } }");
+  ed.run("script.file.set", file);
+  run("scene.create", R"({"shape":"empty","components":{"script":{"file":"soft.js"}}})");
+  run("play.start", R"({"mode":"game"})");
+  bool good = true;
+  auto shot = [&](const char* name, auto&& look) {
+    view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
+    view.draw_scene(targets);
+    device.read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+      if (ok && png) image::write_png(std::string(png) + name, rgba, kW, kH);
+      good = good && ok && look(rgba);
+    });
+    view.render(targets.color);
+  };
+  const auto count = [&](std::span<const uint8_t> rgba, int channel, int* low, int* high) {
+    int n = 0;
+    *low = 0, *high = int(kH);
+    for (int y = 0; y < int(kH); ++y)
+      for (int x = 0; x < int(kW); ++x) {
+        const uint8_t* q = &rgba[size_t(y * int(kW) + x) * 4];
+        const int a = q[channel], b = std::max(q[(channel + 1) % 3], q[(channel + 2) % 3]);
+        if (a < 60 || b * 2 > a) continue;
+        ++n, *low = std::max(*low, y), *high = std::min(*high, y);
+      }
+    return n;
+  };
+  for (int i = 0; i < 4; ++i) shot(".soft0.png", [](std::span<const uint8_t>) { return true; });  // 카메라가 온 뒤부터 풀린다
+  for (int i = 0; i < 150; ++i) ed.play_tick(1.0 / 60);
+  shot(".soft.png", [&](std::span<const uint8_t> rgba) {
+    int low = 0, high = 0, blow = 0, bhigh = 0;
+    const int red = count(rgba, 0, &low, &high), blue = count(rgba, 2, &blow, &bhigh);
+    std::printf("천 %d점 (세로 %d~%d), 밧줄 %d점 (세로 %d~%d)\n", red, high, low, blue, bhigh, blow);
+    return red > 2000 && low - high > 60 && blue > 300 && blow - bhigh > 80;
+  });
+  run("play.stop", R"({"keep":"none"})");
+  shot(".soft1.png", [](std::span<const uint8_t>) { return true; });
+  if (!good) std::fprintf(stderr, "천·밧줄 그림이 틀림\n");
+  return good;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -212,6 +326,8 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "AI 요청이 확인을 기다리지 않음\n");
       code = 1;
     }
+    if (!soft_check(ed, view, *device, targets, argc > 1 ? argv[1] : nullptr)) code = 1;
+    if (!split_check(ed, view, *device, targets, argc > 1 ? argv[1] : nullptr)) code = 1;
   }
   device.reset();
   if (validation_errors > 0) {

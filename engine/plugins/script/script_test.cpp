@@ -3,70 +3,17 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "check.hpp"
+#include "fixture.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/colliders.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "runner.hpp"
 #include "values.hpp"
-
-using prism::Kernel;
-using prism::editor::Editor;
-using prism::editor::Json;
-using prism::editor::NodeId;
-
-namespace {
-
-struct Fixture {
-  Kernel kernel;
-  Editor ed{kernel};
-  Fixture() {
-    kernel.log().set_sink([](const prism::LogRecord&) {});
-    std::string error;
-    kernel.plugins().add_builtin(&error);
-    kernel.plugins().start(&error);
-  }
-  Json run(const char* name, const Json& args, const char* origin = "editor", std::string* error = nullptr) {
-    std::string e;
-    Json r = ed.run(name, args, origin, &e);
-    if (error) *error = e;
-    else if (!e.empty()) std::printf("  %s: %s\n", name, e.c_str());
-    return r;
-  }
-  Json run(const char* name, const char* args = "{}", const char* origin = "editor", std::string* error = nullptr) { return run(name, Json::parse(args), origin, error); }
-  void file(const char* path, const char* text) {
-    Json a = Json::object();
-    a.set("path", path);
-    a.set("text", text);
-    run("script.file.set", a);
-  }
-  NodeId make(const char* args) { return NodeId(run("scene.create", args).num("id", 0)); }
-  void play() { run("play.start", R"({"mode":"game"})"); }
-  void frames(int n, double dt = 1.0 / 60) {
-    for (int i = 0; i < n; ++i) ed.play_tick(dt);
-  }
-  Json comp(NodeId id, const char* name) { return ed.scene().get(id)->components[name]; }
-  double pos(NodeId id, int k) { return prism::xf::get(prism::editor::node_trs(*ed.scene().get(id)).position, k); }
-  std::string errors() {
-    const Json r = run("script.status");
-    std::string s;
-    for (const Json& e : r["errors"].arr()) s += e.str("message") + "\n";
-    return s;
-  }
-  std::string text(const char* key) { return state(key).as_str(); }  // 임시 값을 가리키지 않게 복사
-  Json state(const char* key) {
-    Json a = Json::object();
-    a.set("key", key);
-    return run("ui.state.get", a)["value"];
-  }
-};
-
-bool near(double a, double b, double e) { return std::abs(a - b) < e; }
-
-}  // namespace
 
 TEST_CASE("script: 노드를 움직이고, 멈추면 처음으로 돌아온다") {
   Fixture f;
@@ -244,6 +191,39 @@ TEST_CASE("script: 다시 시작, 화면의 일, 입력 표") {
   f.run("edit.undo");  // 노드 만들기
   f.run("edit.undo");  // 입력 표
   CHECK(!f.run("input.get")["actions"].has("boost"));
+}
+
+TEST_CASE("script: 게임 서버 주소도 프로젝트에 남는다") {
+  const auto dir = std::filesystem::temp_directory_path() / "prism-script-server-test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  Json at = Json::object();
+  at.set("path", dir.generic_string());
+  at.set("load", false);
+  const auto url = [](Fixture& f) { return f.run("net.server.get").str("url"); };
+  {
+    Fixture f;
+    f.run("script.root.set", at);
+    f.run("net.server.set", R"({"url":"wss://a.example.com"})");
+    f.run("net.server.set", R"({"url":"wss://b.example.com"})");
+    f.run("edit.undo");
+    CHECK(url(f) == "wss://a.example.com");
+    f.kernel.frame();  // 바뀜은 토픽으로 와서 다음 프레임에 저장된다
+  }
+  at.set("load", true);
+  {
+    Fixture f;
+    f.run("script.root.set", at);
+    CHECK(url(f) == "wss://a.example.com");
+  }
+  // 받은 파일의 이상한 주소는 쓰지 않는다. 주소가 없던 예전 파일도 읽힌다
+  for (const char* index : {R"({"files":[],"input":{},"net":{"server":"ws://evil.example.com"}})", R"({"files":[],"input":{}})"}) {
+    std::ofstream(dir / "scripts.json", std::ios::trunc) << index;
+    Fixture f;
+    f.run("script.root.set", at);
+    CHECK(url(f).empty());
+  }
+  std::filesystem::remove_all(dir, ec);
 }
 
 TEST_CASE("script: 폴더에서 읽은 스크립트는 사람이 켜야 돈다") {

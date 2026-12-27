@@ -8,6 +8,7 @@
 #include <set>
 
 #include "editor_impl.hpp"
+#include "prism/editor/joints.hpp"
 #include "prism/editor/geometry.hpp"
 #include "prism/editor/state.hpp"
 
@@ -192,6 +193,13 @@ bool Editor::play_sync_world() {
     std::map<NodeId, phys::Body> old;
     for (size_t i = 0; i < w.bodies.size() && i < pd.world_nodes.size(); ++i)
       if (pd.world_nodes[i].id) old[pd.world_nodes[i].id] = w.bodies[i];
+    for (auto& [id, k] : pd.joints)
+      if (k.index >= 0) k.joint = w.joints[size_t(k.index)], k.index = -1;
+    w.joints.clear();
+    w.apart.clear();
+    for (auto& [id, d] : pd.dolls)  // 래그돌의 뼈는 씬 몸체가 아니라 자리까지 이어 받는다
+      if (d.first >= 0 && d.active)
+        for (size_t i = 0; i < d.rag.parts.size(); ++i) d.rag.parts[i].body.body = w.bodies[size_t(d.first) + i];
     w.bodies.clear();
     pd.world_nodes.clear();
     pd.triggers.clear();
@@ -210,6 +218,14 @@ bool Editor::play_sync_world() {
         nb.kind = BodyKind::Static;
         nb.body.dynamic = nb.body.kinematic = false;
       }
+      if (!pd.puppets.empty() && nb.body.dynamic)
+        for (NodeId i = nb.id; i; i = sc->get(i)->parent)
+          if (pd.puppets.count(i)) {
+            nb.kind = BodyKind::Kinematic;
+            nb.body.dynamic = false;
+            nb.body.kinematic = true;
+            break;
+          }
       pd.body_of[nb.id] = {false, pd.world_nodes.size()};
       pd.body_owner.push_back(owner);
       if (auto it = old.find(nb.id); it != old.end() && it->second.dynamic == nb.body.dynamic) {
@@ -241,13 +257,56 @@ bool Editor::play_sync_world() {
     w.has_ground = true;
     w.masks = layer_masks(*sc);
     pd.body_owner.resize(w.bodies.size(), 0);
+    play_join();
+    play_vehicles_bind();
+    play_ragdolls_bind();
+    play_softs_bind();
     w.prepare();
     pd.world_built = true;
+    pd.nav_dirty = true;
     pd.sounds_rev = ~0ull;  // 소리 재질도 다시
     pd.world_buildings_rev = pd.buildings_rev;
     pd.world_rev = sc->revision();
   }
   return true;
+}
+
+// 씬의 joint 컴포넌트를 월드의 관절로
+void Editor::play_join() {
+  PlayData& pd = *play_data_;
+  const Scene& sc = *scene(play_info_.scene);
+  phys::World& w = pd.world;
+  for (auto it = pd.joints.begin(); it != pd.joints.end();) it = sc.has(it->first) && sc.get(it->first)->components["joint"].is_obj() ? std::next(it) : pd.joints.erase(it);
+  const auto body = [&](NodeId id) {
+    const auto it = pd.body_of.find(id);
+    return it == pd.body_of.end() || it->second.first ? -1 : int(it->second.second);
+  };
+  for (const auto& [id, n] : sc.nodes()) {
+    const Json& c = n.components["joint"];
+    if (!c.is_obj() || !c.flag("enabled", true)) continue;
+    const JointEnds e = joint_ends(sc, id);
+    const int a = e.a ? body(e.a) : -1, b = e.b ? body(e.b) : -1;
+    auto [it, fresh] = pd.joints.try_emplace(id);
+    PlayData::Joined& k = it->second;
+    if (a < 0 || e.missing || (e.b && b < 0) || (!w.bodies[size_t(a)].dynamic && (b < 0 || !w.bodies[size_t(b)].dynamic))) {
+      if (fresh) notify("warn", "관절이 이을 몸체가 없음: " + n.name + (e.missing ? " (잇는 노드 이름 '" + c.str("to") + "'을 못 찾음)" : " (움직이는 몸체에 붙인다)"), "play", id);
+      k.index = -1;
+      k.a = k.b = 0;
+      continue;
+    }
+    if (k.a != e.a || k.b != e.b) {
+      k.joint = make_joint(sc, id, e, &w.bodies[size_t(a)], b < 0 ? nullptr : &w.bodies[size_t(b)]);
+      k.a = e.a;
+      k.b = e.b;
+    } else if (!(k.comp == c)) {
+      joint_values(c, &k.joint);  // 값만 고쳤다: 처음 잡은 자리는 그대로
+    }
+    k.comp = c;
+    k.joint.a = a;
+    k.joint.b = b;
+    k.index = int(w.joints.size());
+    w.joints.push_back(k.joint);
+  }
 }
 
 void Editor::play_bodies(double dt) {
@@ -259,12 +318,15 @@ void Editor::play_bodies(double dt) {
   for (const NodeBody& nb : pd.world_nodes)
     if (nb.kind == BodyKind::Dynamic || nb.kind == BodyKind::Kinematic) ++moving;
   play_info_.bodies = moving;
+  if (!pd.cars.empty()) play_vehicles(dt);
+  if (!pd.dolls.empty()) play_ragdolls_settle();
   w.step(dt);
   play_contact_sounds();
   for (size_t i = 0; i < pd.world_nodes.size(); ++i) {
     const NodeBody& nb = pd.world_nodes[i];
     if (!nb.id || (nb.kind != BodyKind::Dynamic && nb.kind != BodyKind::Kinematic)) continue;
     const phys::Body& b = w.bodies[i];
+    if (b.off) continue;
     if (b.sleeping && pd.sim_nodes.count(nb.id)) continue;  // 쉬는 중: 씬을 건드리지 않는다
     const Node* n = sc->get(nb.id);
     if (!n) continue;
@@ -275,6 +337,10 @@ void Editor::play_bodies(double dt) {
     sc->set_pose(nb.id, {next.position.x, next.position.y, next.position.z, next.rotation.x, next.rotation.y, next.rotation.z, next.scale.x, next.scale.y, next.scale.z});
     pd.sim_nodes.insert(nb.id);
   }
+  pd.world_rev = sc->revision();
+  play_softs(dt);
+  play_softs_pose();
+  play_vehicles_pose();
   // 시뮬레이션이 옮긴 것은 다시 만들 일이 아니다 (dynamic은 장애물이 아님)
   pd.obstacles_rev = sc->revision();
   pd.world_rev = sc->revision();
@@ -283,7 +349,10 @@ void Editor::play_bodies(double dt) {
 void Editor::play_step_once(const PlayInput* input) {
   play_refresh_obstacles();
   if (play_info_.mode != "none" && play_info_.mode != "game") play_walk(input, kPlayStep);
-  if (play_info_.mode == "game" && play_sync_world()) play_characters(kPlayStep);
+  if (play_info_.mode == "game" && play_sync_world()) {
+    play_agents(kPlayStep);
+    play_characters(kPlayStep);
+  }
   play_bodies(kPlayStep);
   if (play_info_.mode == "game") play_contacts();
   play_info_.time += kPlayStep;
@@ -379,6 +448,8 @@ Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) 
   game_input_.reset();
   audio_->stop_all();
   play_anim_clear();
+  if (Scene* s = scene(play_info_.scene))
+    for (NodeId id : pd.off) s->set_off(id, false);
   const std::vector<PlayChange> changes = play_changes();
   Json result = Json::object();
   Json list = Json::array();
@@ -459,6 +530,7 @@ Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) 
   result.set("frames", double(play_info_.frames));
   play_info_ = PlayInfo{};
   play_data_.reset();
+  soft_poses_.clear();
   return result;
 }
 
@@ -644,6 +716,25 @@ void Editor::Impl::register_play_commands() {
                          "kinematic은 처음 속도로 스스로 움직이며 밀리지 않는다, static은 움직이지 않는 바닥·벽. "
                          "모양은 collider 컴포넌트 (없으면 메시를 감싸는 상자)",
                          Json::parse(body_schema()), "prism.editor"});
+  ed.add_component_type({"vehicle", "탈것",
+                         "움직이는 물리 몸체를 차로 만든다. 앞은 -Z. 아래의 wheel 노드가 바퀴가 되고, 스크립트가 node.vehicle.drive로 몬다. "
+                         "바퀴 노드는 짐을 싣고 서 있을 때의 자리에 둔다",
+                         Json::parse(vehicle_schema()), "prism.editor"});
+  ed.add_component_type({"ragdoll", "래그돌",
+                         "애니메이터 노드에 붙이는 래그돌 설정 (없어도 기본값으로 된다). 스크립트의 node.ragdoll()이 뼈마다 몸체를 만들고 관절로 이어 쓰러뜨린다",
+                         Json::parse(ragdoll_schema()), "prism.editor"});
+  ed.add_component_type({"wheel", "바퀴", "탈것(vehicle) 아래 노드에 붙이는 바퀴. 땅에 닿는 자리와 서스펜션은 저절로 계산하고 노드는 구르고 꺾인다. 충돌체는 만들지 않는다",
+                         Json::parse(wheel_schema()), "prism.editor"});
+  ed.add_component_type({"cloth", "천",
+                         "격자 천. 노드 자리가 위쪽 가운데이고 아래(-Y)로 늘어진다. 플레이하면 바람에 날리고 몸체·캐릭터·땅에 걸린다 (몸체를 밀지는 않는다). 색과 재질은 mesh 컴포넌트",
+                         Json::parse(cloth_schema()), "prism.editor"});
+  ed.add_component_type({"rope", "밧줄",
+                         "노드 자리에서 시작하는 밧줄. to에 노드 이름을 적으면 다른 끝을 거기에 맨다. 몸체·캐릭터·땅에 걸리지만 몸체를 당기지는 않는다 (당기려면 joint). 색과 재질은 mesh 컴포넌트",
+                         Json::parse(rope_schema()), "prism.editor"});
+  ed.add_component_type({"joint", "관절",
+                         "두 몸체를 잇는다: 경첩·공·고정·미끄럼·스프링. 이 노드의 자리가 관절 자리다. 매이는 쪽은 이 노드이거나 가장 가까운 위쪽 몸체라, "
+                         "몸체 아래에 빈 노드를 두고 붙이면 한 몸체에 관절을 여럿 달 수 있다. 플레이를 시작할 때의 모습이 0이다. physics.joint.connect가 고른 둘 사이에 만들어 준다",
+                         Json::parse(joint_schema()), "prism.editor"});
   ed.set_default_keys("play.start", {"Alt+P"});
   ed.set_default_keys("play.pause", {"Alt+Shift+P"});
 }

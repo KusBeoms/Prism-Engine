@@ -87,6 +87,7 @@ C++ Dear ImGui 화면(`engine/src/ui/`, `prism_viewer`)은 성능·알림 같은
 | `shaders/` | 공용 WGSL 셰이더. 네이티브 빌드가 SPIR-V로 바꾼다. 네이티브 전용 패스(광선 질의, 메시 셰이더)만 GLSL 4.60을 쓴다 |
 | `cmake/` | `prism_add_plugin`, `prism_add_shaders` 같은 빌드 함수 |
 | `editor-app/` | 에디터(Electron, HTML·CSS·TS). Unity식 화면 구조, WASM 엔진이나 네이티브 엔진 호스트를 3D 뷰에 띄움. 브라우저 판(`dist/web`)도 같은 코드 |
+| `net/` | 온라인 게임의 중계 서버 `relay.mjs`. 의존성 없는 파일 하나라 그대로 서버에 올린다 |
 | `docs/guide/` | 기술 문서(빌드, 에디터 쓰는 법, MCP, 렌더링, TS 판). 상위 README는 여기로 잇는다 |
 | `docs/media/` | README 그림·움직이는 그림(GIF·SVG). 파일 하나 수 MB 안 |
 | `docs/api/` | 게임 코드용 공개 API 문서. `README.md`는 손으로 쓰고, `commands.md`·`prism-api.json`은 `tools/gen-api.mjs`가 명령 정의에서 만든다 |

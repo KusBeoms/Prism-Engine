@@ -119,7 +119,7 @@ const Socket* find(const std::vector<Socket>& list, const std::string& name) {
 bool posed_mesh(const Scene& sc, NodeId id, MeshData* out) {
   const Node* n = sc.get(id);
   if (!n) return false;
-  if (n->components["skin"].is_obj() && anim::skinned_mesh(sc, id, out)) return true;
+  if (anim::deforms(*n) && anim::skinned_mesh(sc, id, out)) return true;
   return node_edit_mesh(*n, out);
 }
 

@@ -12,9 +12,11 @@ on:
       - 'tools/ci/**'
       - 'tools/export-game.mjs'
       - 'tools/sample-game/**'
+      - 'net/**'
       - 'engine/apps/app/**'
       - 'editor-app/src/export/**'
       - 'editor-app/src/player/**'
+      - 'editor-app/e2e/exported.mjs'
 permissions:
   contents: read
 env:

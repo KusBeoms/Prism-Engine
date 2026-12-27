@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
-#include <queue>
 #include <unordered_map>
 
 namespace prism::editor::nav {
@@ -21,12 +20,13 @@ uint64_t mixd(uint64_t h, double v) { return mix(h, std::bit_cast<uint64_t>(std:
 
 int64_t floor_div(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
-uint64_t pack(int64_t ix, int64_t iz) {
-  return (uint64_t(uint32_t(int32_t(ix))) << 32) | uint64_t(uint32_t(int32_t(iz)));
+// 칸 번호 28비트씩, 겹 8비트
+uint64_t pack(const NavMesh::Ref& r) {
+  return (uint64_t(r.ix) & 0xfffffff) << 36 | (uint64_t(r.iz) & 0xfffffff) << 8 | uint64_t(r.layer & 0xff);
 }
-void unpack(uint64_t k, int64_t* ix, int64_t* iz) {
-  *ix = int32_t(uint32_t(k >> 32));
-  *iz = int32_t(uint32_t(k & 0xffffffffu));
+NavMesh::Ref unpack(uint64_t k) {
+  auto wide = [](uint64_t v) { return int64_t(v << 36) >> 36; };
+  return {wide(k >> 36), wide(k >> 8 & 0xfffffff), int(k & 0xff)};
 }
 
 const Json::Array& items(const Json& j) {
@@ -89,6 +89,7 @@ bool Obstacle::covers(double x, double z, double grow) const {
 // --- 걸을 수 있는 칸 ---
 
 void NavMesh::clear() {
+  seen_ = nullptr;
   tiles_.clear();
   stamp_.clear();
   ++epoch_;
@@ -101,7 +102,7 @@ void NavMesh::mark_dirty(double x0, double z0, double x1, double z1) {
     for (int64_t tz = int64_t(std::floor(z0 / ts)) - 1; tz <= int64_t(std::floor(z1 / ts)) + 1; ++tz) ++stamp_[{int(tx), int(tz)}];
 }
 
-BuildStats NavMesh::build(const Inputs& in, const Settings& s_in, bool force) {
+BuildStats NavMesh::build(const Inputs& in, const Settings& s_in, bool force, int max_tiles) {
   const auto t0 = std::chrono::steady_clock::now();
   Settings s = s_in;
   const int n = std::max(1, int(std::lround(s.tile / s.cell)));
@@ -111,6 +112,8 @@ BuildStats NavMesh::build(const Inputs& in, const Settings& s_in, bool force) {
     stamp_.clear();
   }
   s_ = s;
+  n_ = n;
+  seen_ = nullptr;
   const double ts = s.tile, grow = s.agent_radius;
   const int tx0 = int(std::floor(in.x0 / ts)), tx1 = int(std::floor((in.x1 - 1e-9) / ts));
   const int tz0 = int(std::floor(in.z0 / ts)), tz1 = int(std::floor((in.z1 - 1e-9) / ts));
@@ -122,6 +125,16 @@ BuildStats NavMesh::build(const Inputs& in, const Settings& s_in, bool force) {
     for (int tx = ax; tx <= bx; ++tx)
       for (int tz = az; tz <= bz; ++tz) bucket[{tx, tz}].push_back(&o);
   }
+  std::map<TileKey, std::vector<const Inputs::Solid*>> solid_bucket;
+  for (const Inputs::Solid& o : in.solids) {
+    const int ax = std::max(tx0, int(std::floor((o.x0 - grow) / ts))), bx = std::min(tx1, int(std::floor((o.x1 + grow) / ts)));
+    const int az = std::max(tz0, int(std::floor((o.z0 - grow) / ts))), bz = std::min(tz1, int(std::floor((o.z1 + grow) / ts)));
+    for (int tx = ax; tx <= bx; ++tx)
+      for (int tz = az; tz <= bz; ++tz) solid_bucket[{tx, tz}].push_back(&o);
+  }
+  const double flat = 1 / std::sqrt(1 + s.max_slope * s.max_slope);  // 걸을 수 있는 윗면의 법선 y
+  std::vector<Inputs::Top> tops;
+  std::vector<uint8_t> near;
   BuildStats st;
   const uint64_t sh = settings_hash(s);
   std::set<TileKey> live;
@@ -139,9 +152,16 @@ BuildStats NavMesh::build(const Inputs& in, const Settings& s_in, bool force) {
         h = mix(h, o->key);
         for (double v : {o->cx, o->cz, o->hw, o->hd, o->rot_deg, o->r, o->y0, o->y1}) h = mixd(h, v);
       }
+      const auto sit = solid_bucket.find(key);
+      if (sit != solid_bucket.end())
+        for (const Inputs::Solid* o : sit->second) h = mix(h, o->key);
       auto it = tiles_.find(key);
       if (!force && it != tiles_.end() && it->second.hash == h) {
         ++st.kept;
+        continue;
+      }
+      if (max_tiles > 0 && st.rebuilt >= max_tiles) {
+        ++st.waiting;
         continue;
       }
       ++st.rebuilt;
@@ -177,6 +197,37 @@ BuildStats NavMesh::build(const Inputs& in, const Settings& s_in, bool force) {
           Area a = blocked ? kBlocked : rise / s.cell > s.max_slope ? kSteep : (in.road && in.road(x, z)) ? kRoad : kWalk;
           t.area[ci] = a;
         }
+      if (sit != solid_bucket.end() && in.tops && in.stands) {
+        near.assign(size_t(n) * size_t(n), 0);
+        for (const Inputs::Solid* o : sit->second) {
+          const int i0 = std::max(0, int(std::floor((o->x0 - grow - t.x0) / s.cell))), i1 = std::min(n - 1, int(std::floor((o->x1 + grow - t.x0) / s.cell)));
+          const int j0 = std::max(0, int(std::floor((o->z0 - grow - t.z0) / s.cell))), j1 = std::min(n - 1, int(std::floor((o->z1 + grow - t.z0) / s.cell)));
+          for (int j = j0; j <= j1; ++j)
+            for (int i = i0; i <= i1; ++i) near[size_t(j) * size_t(n) + size_t(i)] = 1;
+        }
+        for (uint32_t ci = 0; ci < near.size(); ++ci) {
+          if (!near[ci]) continue;
+          const double x = t.x0 + (int(ci) % n + 0.5) * s.cell, z = t.z0 + (int(ci) / n + 0.5) * s.cell;
+          const bool ground = t.area[ci] != kBlocked;
+          tops.clear();
+          in.tops(x, z, tops);
+          std::sort(tops.begin(), tops.end(), [](const auto& a, const auto& b) { return a.y < b.y; });
+          if (ground) {  // 땅 위의 낮은 판은 땅과 한 겹이다
+            double y = double(t.y[ci]);
+            for (const Inputs::Top& p : tops)
+              if (p.y > y && p.y <= y + s.max_step && p.up >= flat) y = p.y;
+            t.y[ci] = float(y);
+            if (!in.stands(x, y, z)) t.area[ci] = kBlocked;
+          }
+          size_t first = t.upper.size();
+          for (size_t k = 0; k < tops.size() && t.upper.size() - first < 200; ++k) {
+            const Inputs::Top& p = tops[k];
+            if (p.up < flat || (ground && p.y <= double(t.y[ci]) + 1e-6 && p.y >= double(t.y[ci]) - s.max_step)) continue;
+            if (k + 1 < tops.size() && tops[k + 1].y <= p.y + s.max_step && tops[k + 1].up >= flat) continue;  // 바로 위의 판을 밟는다
+            if (in.stands(x, p.y, z)) t.upper.push_back({ci, float(p.y)});
+          }
+        }
+      }
       tiles_[key] = std::move(t);
     }
   for (auto it = tiles_.begin(); it != tiles_.end();) {
@@ -195,13 +246,10 @@ BuildStats NavMesh::build(const Inputs& in, const Settings& s_in, bool force) {
       else if (v == kSteep) st.steep_m2 += a;
       else st.blocked_m2 += a;
     }
+  for (const auto& [k, t] : tiles_) st.walk_m2 += a * double(t.upper.size());
   st.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   last_ = st;
   return st;
-}
-
-TileKey NavMesh::tile_of(double x, double z) const {
-  return {int(std::floor(x / s_.tile)), int(std::floor(z / s_.tile))};
 }
 
 Area NavMesh::cell_area(int64_t ix, int64_t iz) const {
@@ -267,91 +315,293 @@ bool NavMesh::clear_line(double ax, double az, double bx, double bz, bool allow_
 }
 
 std::vector<DVec3> NavMesh::path(DVec3 from, DVec3 to, std::string* error, bool avoid_road, size_t max_expand) const {
-  auto fail = [&](const char* why) {
-    if (error) *error = why;
-    return std::vector<DVec3>{};
-  };
-  if (tiles_.empty()) return fail("걸을 수 있는 곳을 아직 만들지 않았다 (nav.build)");
-  const double c = s_.cell;
-  auto a = cell_ok(int64_t(std::floor(from.x / c)), int64_t(std::floor(from.z / c)), true) ? std::optional<DVec3>(from)
-                                                                                           : nearest(from.x, from.z, 3.0);
-  auto b = cell_ok(int64_t(std::floor(to.x / c)), int64_t(std::floor(to.z / c)), true) ? std::optional<DVec3>(to)
-                                                                                     : nearest(to.x, to.z, 3.0);
-  if (!a) return fail("출발점 3 m 안에 걸을 수 있는 곳이 없다");
-  if (!b) return fail("도착점 3 m 안에 걸을 수 있는 곳이 없다");
-  const int64_t sx = int64_t(std::floor(a->x / c)), sz = int64_t(std::floor(a->z / c));
-  const int64_t gx = int64_t(std::floor(b->x / c)), gz = int64_t(std::floor(b->z / c));
-  const uint64_t goal = pack(gx, gz);
-  auto hcost = [&](int64_t x, int64_t z) {
-    const double dx = double(std::abs(x - gx)), dz = double(std::abs(z - gz));
-    return (dx + dz) + (std::numbers::sqrt2 - 2) * std::min(dx, dz);
-  };
-  struct Open {
-    double f;
-    uint64_t k;
-    bool operator>(const Open& o) const { return f > o.f; }
-  };
-  std::priority_queue<Open, std::vector<Open>, std::greater<Open>> open;
-  std::unordered_map<uint64_t, double> g;
-  std::unordered_map<uint64_t, uint64_t> parent;
-  const uint64_t start = pack(sx, sz);
-  g[start] = 0;
-  open.push({hcost(sx, sz), start});
-  size_t expanded = 0;
-  bool found = start == goal;
-  while (!open.empty() && !found) {
-    const Open cur = open.top();
-    open.pop();
-    int64_t x, z;
-    unpack(cur.k, &x, &z);
-    const double gc = g[cur.k];
-    if (cur.f > gc + hcost(x, z) + 1e-9) continue;
-    if (++expanded > max_expand) return fail("길 찾기가 너무 오래 걸려 멈췄다 (너무 멀거나 막혀 있다)");
-    for (int dz = -1; dz <= 1; ++dz)
-      for (int dx = -1; dx <= 1; ++dx) {
-        if (!dx && !dz) continue;
-        const int64_t nx = x + dx, nz = z + dz;
-        if (!cell_ok(nx, nz, true)) continue;
-        if (dx && dz && (!cell_ok(x + dx, z, true) || !cell_ok(x, z + dz, true))) continue;  // 모서리를 깎지 않는다
-        double step = (dx && dz) ? std::numbers::sqrt2 : 1.0;
-        if (avoid_road && cell_area(nx, nz) == kRoad) step *= 3.0;
-        const uint64_t nk = pack(nx, nz);
-        const double ng = gc + step;
-        auto it = g.find(nk);
-        if (it != g.end() && it->second <= ng) continue;
-        g[nk] = ng;
-        parent[nk] = cur.k;
-        if (nk == goal) {
-          found = true;
-          break;
-        }
-        open.push({ng + hcost(nx, nz), nk});
+  PathSearch p;
+  size_t budget = max_expand + 1;
+  p.begin(*this, from, to, {avoid_road, false, max_expand});
+  if (p.state() == PathSearch::State::Running) p.run(*this, budget);
+  if (p.state() == PathSearch::State::Found) return p.points();
+  if (error) *error = p.error();
+  return {};
+}
+
+// --- 여러 겹 ---
+
+const Tile* NavMesh::tile_at(int64_t ix, int64_t iz, size_t* cell) const {
+  const int64_t tx = floor_div(ix, n_), tz = floor_div(iz, n_);
+  const TileKey key{int(tx), int(tz)};
+  if (!seen_ || seen_key_ != key) {
+    const auto it = tiles_.find(key);
+    if (it == tiles_.end()) return nullptr;
+    seen_ = &it->second;
+    seen_key_ = key;
+  }
+  *cell = size_t(iz - tz * n_) * size_t(n_) + size_t(ix - tx * n_);
+  return seen_;
+}
+
+namespace {
+std::pair<size_t, size_t> uppers(const Tile& t, size_t cell) {
+  if (t.upper.empty()) return {0, 0};
+  const auto a = std::lower_bound(t.upper.begin(), t.upper.end(), uint32_t(cell), [](const Tile::Upper& u, uint32_t c) { return u.cell < c; });
+  auto b = a;
+  while (b != t.upper.end() && b->cell == cell) ++b;
+  return {size_t(a - t.upper.begin()), size_t(b - t.upper.begin())};
+}
+}  // namespace
+
+double NavMesh::climb() const { return std::max(s_.max_step, s_.max_slope * s_.cell * std::numbers::sqrt2) + 1e-3; }
+
+double NavMesh::height(const Ref& r) const {
+  size_t c = 0;
+  const Tile* t = tile_at(r.ix, r.iz, &c);
+  if (!t) return 0;
+  if (r.layer == 0) return double(t->y[c]);
+  const auto [a, b] = uppers(*t, c);
+  return a + size_t(r.layer) <= b ? double(t->upper[a + size_t(r.layer) - 1].y) : 0;
+}
+
+int NavMesh::step_to(int64_t ix, int64_t iz, double y, bool from_ground, bool allow_road, double* ny, bool* road) const {
+  size_t c = 0;
+  const Tile* t = tile_at(ix, iz, &c);
+  if (!t) return -1;
+  int found = -1;
+  double best = climb();
+  *road = false;
+  if (const uint8_t a = t->area[c]; a == kWalk || (allow_road && a == kRoad)) {
+    const double d = std::abs(double(t->y[c]) - y);
+    if (from_ground || d <= best) {  // 땅끼리는 가파름을 칸이 이미 갈랐다
+      found = 0;
+      best = d;
+      *ny = double(t->y[c]);
+      *road = a == kRoad;
+    }
+  }
+  const auto [a, b] = uppers(*t, c);
+  for (size_t k = a; k < b; ++k) {
+    const double d = std::abs(double(t->upper[k].y) - y);
+    if (d > climb() || (found >= 0 && d >= best)) continue;
+    found = int(k - a) + 1;
+    best = d;
+    *ny = double(t->upper[k].y);
+    *road = false;
+  }
+  return found;
+}
+
+std::optional<NavMesh::Spot> NavMesh::spot(DVec3 p, double radius) const {
+  const int64_t cx = int64_t(std::floor(p.x / s_.cell)), cz = int64_t(std::floor(p.z / s_.cell));
+  const int64_t rmax = int64_t(std::ceil(radius / s_.cell));
+  std::optional<Spot> out;
+  double best = 1e300;
+  for (int64_t r = 0; r <= rmax; ++r) {
+    // 둘레가 지금 답보다 멀면 그만 본다
+    if (out && double(r - 1) * s_.cell > best) break;
+    for (int64_t dz = -r; dz <= r; ++dz)
+      for (int64_t dx = -r; dx <= r; dx += (std::abs(dz) == r || dx == r) ? 1 : 2 * r) {
+        size_t c = 0;
+        const Tile* t = tile_at(cx + dx, cz + dz, &c);
+        if (!t) continue;
+        const double px = r ? (double(cx + dx) + 0.5) * s_.cell : p.x, pz = r ? (double(cz + dz) + 0.5) * s_.cell : p.z;
+        const double flat = std::hypot(px - p.x, pz - p.z);
+        if (flat > radius + s_.cell) continue;
+        auto offer = [&](int layer, double y) {
+          const double d = flat + std::max(0.0, std::abs(y - p.y) - climb());
+          if (d >= best) return;
+          best = d;
+          out = Spot{{cx + dx, cz + dz, layer}, {px, y, pz}};
+        };
+        if (t->area[c] == kWalk || t->area[c] == kRoad) offer(0, double(t->y[c]));
+        const auto [a, b] = uppers(*t, c);
+        for (size_t k = a; k < b; ++k) offer(int(k - a) + 1, double(t->upper[k].y));
       }
   }
-  if (!found) return fail("이어진 길이 없다 (막혀 있거나 다른 섬이다)");
-  std::vector<DVec3> cells;
-  for (uint64_t k = goal;;) {
-    int64_t x, z;
-    unpack(k, &x, &z);
-    const double px = (double(x) + 0.5) * c, pz = (double(z) + 0.5) * c;
-    cells.push_back({px, height_at(px, pz).value_or(0), pz});
-    if (k == start) break;
-    k = parent[k];
-  }
-  std::reverse(cells.begin(), cells.end());
-  cells.front() = {a->x, height_at(a->x, a->z).value_or(a->y), a->z};
-  cells.back() = {b->x, height_at(b->x, b->z).value_or(b->y), b->z};
-  // 곧게 펴기: 보이는 가장 먼 점으로 건너뛴다
-  std::vector<DVec3> out{cells.front()};
-  size_t i = 0;
-  while (i + 1 < cells.size()) {
-    size_t j = cells.size() - 1;
-    while (j > i + 1 && !clear_line(cells[i].x, cells[i].z, cells[j].x, cells[j].z, !avoid_road || cell_area(int64_t(std::floor(cells[i].x / c)), int64_t(std::floor(cells[i].z / c))) == kRoad))
-      --j;
-    out.push_back(cells[j]);
-    i = j;
-  }
   return out;
+}
+
+bool NavMesh::walk_line(const Ref& from, DVec3 a, DVec3 b, bool allow_road, Ref* end) const {
+  const double len = std::hypot(b.x - a.x, b.z - a.z);
+  const int steps = std::max(1, int(std::ceil(len / (s_.cell * 0.4))));
+  Ref at = from;
+  double y = height(from);
+  for (int i = 0; i <= steps; ++i) {
+    const double t = double(i) / steps;
+    const int64_t ix = int64_t(std::floor((a.x + (b.x - a.x) * t) / s_.cell)), iz = int64_t(std::floor((a.z + (b.z - a.z) * t) / s_.cell));
+    if (ix == at.ix && iz == at.iz && i) continue;
+    bool road = false;
+    const int l = step_to(ix, iz, y, at.layer == 0, allow_road, &y, &road);
+    if (l < 0) return false;
+    at = {ix, iz, l};
+  }
+  if (end) *end = at;
+  return true;
+}
+
+// --- 나눠서 도는 길 찾기 ---
+
+PathSearch::State PathSearch::fail(const char* why) {
+  error_ = why;
+  return state_ = State::Failed;
+}
+
+void PathSearch::grow() {
+  const size_t want = std::max<size_t>(1024, table_.size() * 2);
+  table_.assign(want, 0);
+  for (uint32_t i = 0; i < used_; ++i) {
+    size_t k = size_t(cells_[i].key * 0x9e3779b97f4a7c15ULL >> 20) & (want - 1);
+    while (table_[k]) k = (k + 1) & (want - 1);
+    table_[k] = i + 1;
+  }
+}
+
+uint32_t PathSearch::slot(uint64_t key, bool* fresh) {
+  if (size_t(used_ + 1) * 2 > table_.size()) grow();
+  const size_t mask = table_.size() - 1;
+  size_t k = size_t(key * 0x9e3779b97f4a7c15ULL >> 20) & mask;
+  while (table_[k]) {
+    if (cells_[table_[k] - 1].key == key) {
+      *fresh = false;
+      return table_[k] - 1;
+    }
+    k = (k + 1) & mask;
+  }
+  *fresh = true;
+  if (used_ == cells_.size()) cells_.emplace_back();
+  cells_[used_] = {};
+  cells_[used_].key = key;
+  table_[k] = used_ + 1;
+  return used_++;
+}
+
+float PathSearch::guess(int64_t ix, int64_t iz) const {
+  const float dx = float(std::abs(ix - goal_.ix)), dz = float(std::abs(iz - goal_.iz));
+  return dx + dz + (std::numbers::sqrt2_v<float> - 2) * std::min(dx, dz);
+}
+
+PathSearch::State PathSearch::begin(const NavMesh& mesh, DVec3 from, DVec3 to, const Options& o) {
+  o_ = o;
+  points_.clear();
+  open_.clear();
+  std::fill(table_.begin(), table_.end(), 0);
+  used_ = 0;
+  expanded_ = 0;
+  error_ = "";
+  if (mesh.empty()) return fail("걸을 수 있는 곳을 아직 만들지 않았다 (nav.build)");
+  const auto a = mesh.spot(from, 3), b = mesh.spot(to, 3);
+  if (!a) return fail("출발점 3 m 안에 걸을 수 있는 곳이 없다");
+  if (!b && !o.partial) return fail("도착점 3 m 안에 걸을 수 있는 곳이 없다");
+  from_ = a->p;
+  to_ = b ? b->p : to;
+  const double c = mesh.settings().cell;
+  goal_ = b ? b->ref : NavMesh::Ref{int64_t(std::floor(to.x / c)), int64_t(std::floor(to.z / c)), 0xff};
+  bool fresh = false;
+  const uint32_t s = slot(pack(a->ref), &fresh);
+  cells_[s].y = float(a->p.y);
+  cells_[s].parent = s;
+  best_ = s;
+  best_h_ = guess(a->ref.ix, a->ref.iz);
+  open_.push_back({best_h_, s});
+  return state_ = State::Running;
+}
+
+PathSearch::State PathSearch::run(const NavMesh& mesh, size_t& budget) {
+  if (state_ != State::Running) return state_;
+  const auto later = [](const Open& a, const Open& b) { return a.f > b.f; };
+  const uint64_t goal = pack(goal_);
+  while (!open_.empty()) {
+    if (!budget) return state_;
+    std::pop_heap(open_.begin(), open_.end(), later);
+    const uint32_t cur = open_.back().cell;
+    open_.pop_back();
+    if (cells_[cur].closed) continue;
+    cells_[cur].closed = true;
+    if (cells_[cur].key == goal) return finish(mesh, cur, State::Found);
+    --budget;
+    if (++expanded_ > o_.max_expand) {
+      if (o_.partial) return finish(mesh, best_, State::Partial);
+      return fail("길 찾기가 너무 오래 걸려 멈췄다 (너무 멀거나 막혀 있다)");
+    }
+    const NavMesh::Ref r = unpack(cells_[cur].key);
+    const double y = double(cells_[cur].y);
+    const float g = cells_[cur].g;
+    // 곧은 넷을 먼저 보고, 양옆이 열린 모서리만 (모서리를 깎지 않는다)
+    static constexpr int kDir[8][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
+    bool side[4] = {};
+    for (int d = 0; d < 8; ++d) {
+      if (d >= 4 && !(side[d - 4] && side[(d - 3) & 3])) continue;
+      const int64_t nx = r.ix + kDir[d][0], nz = r.iz + kDir[d][1];
+      double ny = 0;
+      bool road = false;
+      const int l = mesh.step_to(nx, nz, y, r.layer == 0, true, &ny, &road);
+      if (l < 0) continue;
+      if (d < 4) side[d] = true;
+      const float ng = g + (d >= 4 ? std::numbers::sqrt2_v<float> : 1.0f) * (road && o_.avoid_road ? 3.0f : 1.0f);
+      bool fresh = false;
+      const uint32_t k = slot(pack({nx, nz, l}), &fresh);
+      Cell& cell = cells_[k];
+      if (!fresh && (cell.closed || cell.g <= ng)) continue;
+      cell.g = ng;
+      cell.y = float(ny);
+      cell.parent = cur;
+      const float h = guess(nx, nz);
+      if (h < best_h_) best_h_ = h, best_ = k;
+      open_.push_back({ng + h, k});
+      std::push_heap(open_.begin(), open_.end(), later);
+    }
+  }
+  if (o_.partial) return finish(mesh, best_, State::Partial);
+  return fail("이어진 길이 없다 (막혀 있거나 다른 섬이다)");
+}
+
+PathSearch::State PathSearch::finish(const NavMesh& mesh, uint32_t last, State s) {
+  const double c = mesh.settings().cell;
+  raw_.clear();
+  refs_.clear();
+  for (uint32_t k = last;; k = cells_[k].parent) {
+    const NavMesh::Ref r = unpack(cells_[k].key);
+    refs_.push_back(r);
+    raw_.push_back({(double(r.ix) + 0.5) * c, double(cells_[k].y), (double(r.iz) + 0.5) * c});
+    if (cells_[k].parent == k) break;
+  }
+  std::reverse(raw_.begin(), raw_.end());
+  std::reverse(refs_.begin(), refs_.end());
+  raw_.front() = from_;
+  if (s == State::Found) {
+    if (raw_.size() == 1) raw_.push_back(to_), refs_.push_back(refs_.front());
+    else raw_.back() = to_;
+  }
+  // 곧게 펴기: 곧게 걸어 같은 겹에 닿는 먼 점으로 건너뛴다 (두 배씩 늘려 보고 사이를 좁힌다)
+  const auto sees = [&](size_t i, size_t j) {
+    size_t cell = 0;
+    const Tile* t = mesh.tile_at(refs_[i].ix, refs_[i].iz, &cell);
+    const bool on_road = t && refs_[i].layer == 0 && t->area[cell] == kRoad;
+    NavMesh::Ref end;
+    return mesh.walk_line(refs_[i], raw_[i], raw_[j], !o_.avoid_road || on_road, &end) && end == refs_[j];
+  };
+  points_.assign(1, raw_.front());
+  size_t i = 0;
+  while (i + 1 < raw_.size()) {
+    size_t good = i + 1, step = 2, bad = raw_.size();
+    if (sees(i, raw_.size() - 1)) good = raw_.size() - 1;
+    else
+      while (i + step < raw_.size()) {
+        if (!sees(i, i + step)) {
+          bad = i + step;
+          break;
+        }
+        good = i + step;
+        step *= 2;
+      }
+    while (good + 1 < bad && good + 1 < raw_.size()) {
+      const size_t mid = good + (std::min(bad, raw_.size()) - good) / 2;
+      if (mid == good) break;
+      if (sees(i, mid)) good = mid;
+      else bad = mid;
+    }
+    // 곧은 길 위에서 높이가 꺾이는 곳은 건너뛰어도 된다: 발은 캐릭터가 땅에 붙인다
+    points_.push_back(raw_[good]);
+    i = good;
+  }
+  return state_ = s;
 }
 
 // --- 차로 그래프 ---

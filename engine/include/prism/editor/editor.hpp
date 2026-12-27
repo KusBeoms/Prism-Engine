@@ -33,6 +33,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "prism/editor/audio.hpp"
@@ -42,6 +43,7 @@
 #include "prism/editor/fx.hpp"
 #include "prism/editor/nav.hpp"
 #include "prism/editor/game_input.hpp"
+#include "prism/editor/game_save.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
 #include "prism/gfx/environment.hpp"
@@ -49,6 +51,7 @@
 #include "prism/math.hpp"
 #include "prism/editor/schema.hpp"
 #include "prism/editor/shader_live.hpp"
+#include "prism/editor/soft.hpp"
 #include "prism/editor/world.hpp"
 #include "prism/kernel/kernel.hpp"
 
@@ -128,6 +131,19 @@ struct PendingCall {
 };
 
 struct GameAnim;
+
+// 플레이 중 길을 따라 걷는 노드 하나 (보기용)
+struct AgentInfo {
+  NodeId id = 0;
+  const char* state = "";
+  DVec3 feet, goal;
+  NodeId target = 0;
+  double speed = 0;
+  std::vector<DVec3> path;  // 남은 길
+};
+struct GameNav;
+namespace phys { struct World; }
+struct GameAgent;
 
 class Editor {
 public:
@@ -428,7 +444,11 @@ public:
   // --- 플레이 (410·411·412, editor_play.cpp). 명령: play.start·stop·pause·step·state·changes ---
   const PlayInfo& play() const { return play_info_; }
   // 게임 입력: 창이 키·마우스·패드를 넣고 게임 스크립트가 읽는다
+  // 플레이 중인 천·밧줄의 지금 모습 (그리개가 읽는다. 없으면 처음 모습)
+  const std::map<NodeId, SoftPose>& soft_poses() const { return soft_poses_; }
   GameInput& game_input() { return game_input_; }
+  // 게임이 저장했다: 웹은 이때 IndexedDB에 옮겨 적는다. 물으면 지워진다
+  bool take_storage_dirty() { return std::exchange(storage_dirty_, false); }
   bool playing() const { return play_info_.active; }
   // 앱이 매 프레임 부른다: 멈춘 동안은 시간이 가지 않는다. input이 없으면 플레이어는 서 있다.
   void play_tick(double dt, const PlayInput* input = nullptr);
@@ -465,6 +485,10 @@ public:
   const nav::Runtime& nav() const { return *nav_; }
   // 씬·도시가 바뀌었으면 고친 타일만 다시 만들고(표시를 켰거나 돌려 보는 중일 때) 군중을 dt만큼 움직인다
   void nav_tick(double dt);
+  // 3D 뷰에 보일 칸: 게임이 길을 찾고 있으면 그 칸, 아니면 편집용
+  const nav::NavMesh& shown_nav() const;
+  // 플레이 중 길을 따라 걷는 노드
+  std::vector<AgentInfo> nav_agents() const;
   // 지금 씬의 길 찾기 설정 노드 (없으면 0)
   NodeId nav_node();
 
@@ -510,10 +534,25 @@ private:
   // 플레이 (editor_play.cpp)
   void play_step_once(const PlayInput* input);
   void play_walk(const PlayInput* input, double dt);
+  void play_join();
+  void play_vehicles_bind();
+  void play_softs_bind();
+  void play_softs(double dt);
+  void play_softs_pose();
+  std::map<NodeId, SoftPose> soft_poses_;
+  void play_vehicles(double dt);
+  void play_vehicles_pose();
+  int play_ragdoll(NodeId id, std::string* error);  // 몸체가 된 뼈의 수. 못 하면 -1 (editor_game_ragdoll.cpp)
+  void play_ragdoll_stop(NodeId id, double fade);
+  void play_ragdolls_bind();
+  void play_ragdolls_pose();
+  void play_ragdolls_settle();
   void play_bodies(double dt);
   bool play_sync_world();  // 물리 월드를 씬에 맞춘다 (바뀐 것이 있을 때만 다시 만든다)
   // editor_game.cpp: 게임 방식 (캐릭터 이동, 접촉 알림, 프레임 묶음)
   void play_characters(double dt);
+  bool play_character_step(NodeId id, double dt, bool replay);
+  void play_place_character(NodeId id);
   void play_contacts();
   void play_pose_nodes(NodeId id);  // 노드를 옮긴 뒤 그 아래 몸체 자리를 맞춘다
   void play_default_camera();
@@ -522,8 +561,16 @@ private:
   GameAnim* play_animator(NodeId id);  // 이 노드나 그 아래의 애니메이터. 없으면 nullptr
   void play_autoplay(NodeId under);    // autoplay 클립을 튼다 (0이면 씬 전체)
   void play_anim_step(double dt);
-  void play_anim_pose();
+  void play_anim_pose(double dt);
   void play_anim_clear();
+  std::vector<float>* play_face(NodeId id);
+  void play_root_motion(GameAnim& g, DVec3 went);
+  void play_move_node(NodeId id, DVec3 by);  // 부모 좌표로 by만큼
+  // 실행 중 IK (editor_game_ik.cpp): 포즈를 쓴 뒤에 발·머리·손을 맞춘다. 움직인 노드가 있으면 참
+  bool play_ik(GameAnim& g, double dt);
+  bool play_ground_under(DVec3 from, double reach, NodeId own, DVec3* point, DVec3* normal);
+  void play_ik_setup(GameAnim& g, const Json& j);
+  NodeId play_part(GameAnim& g, const std::string& name);  // 뼈대 안의 노드 (이름이나 경로). 없으면 0
   void play_flush_nodes();                     // 스크립트가 옮긴 노드를 씬과 물리 월드에 쓴다
   friend struct GameHost;
   void play_contact_sounds();  // editor_audio.cpp: 물리 접촉 → 부딪힘·긁힘·굴림 소리 사건
@@ -531,9 +578,21 @@ private:
   double play_support(DVec3 p, double radius, double below, NodeId skip) const;
   Json play_stop(const std::string& keep, const std::vector<NodeId>& ids);
   struct PlayData;
+  // 길 찾기와 에이전트 (editor_game_nav.cpp). city_same이면 도시에서 온 것은 그대로 둔다
+  void nav_inputs(const nav::Settings& s, nav::Inputs* out, phys::World* solids, bool city_same = false);
+  GameNav* play_nav(DVec3 near);
+  void play_nav_update();
+  void play_nav_search();
+  uint32_t play_nav_ask(NodeId agent, DVec3 from, DVec3 to, bool avoid_road, bool partial);
+  int play_agent_go(NodeId id, const DVec3* to, NodeId target, double reach, bool keep);
+  bool play_agent_target(GameAgent& a);
+  void play_agent_route(GameAgent& a, DVec3 feet);
+  void play_agents(double dt);
   std::unique_ptr<PlayData> play_data_;
   PlayInfo play_info_;
   GameInput game_input_;
+  GameSaves game_saves_;
+  bool storage_dirty_ = false;
 
   Kernel& kernel_;
   std::unique_ptr<Impl> impl_;

@@ -2,10 +2,10 @@
 // - .ts가 바뀌면(사람이든 AI든) 같은 이름 .js로 바꿔 ui.file.compiled로 넣는다 (앱 웹뷰는 JS만 읽는다)
 // - 화면 파일이 바뀌면 연 씬 파일과 같이 디스크에 쓴다 (씬 옆 <씬>.assets/ui)
 // - ui.preview.capture 요청을 받아 숨긴 미리보기에서 그려 ui.preview.put으로 돌려준다 (AI가 화면을 본다)
-import {tsToJs, type Engine} from '@prism/editor';
+import {tsToJs, type Engine, TOUCH} from '@prism/editor';
 import {composeDocument, type ScreenFiles} from './compose.js';
 import {PreviewFrame, renderPng} from './frame.js';
-import {RUNTIME} from './runtime.js';
+import {runtimeWith} from './runtime.js';
 
 export interface UiScreen {name: string; entry: string; visible: boolean; files: ScreenFiles}
 
@@ -143,7 +143,7 @@ export async function capture(engine: Engine, screen: UiScreen, width: number, h
   try {
     const st = engine.tryCall('ui.state.get');
     if (st.ok) frame.setState((st.result as {values?: Record<string, unknown>}).values ?? {});
-    await frame.load(composeDocument(screen.files, screen.entry, RUNTIME, !engine.scriptsBlocked).html);
+    await frame.load(composeDocument(screen.files, screen.entry, runtimeWith(TOUCH), !engine.scriptsBlocked).html);
     await new Promise((r) => setTimeout(r, 120));  // 상태 값을 받은 뒤 한 번 그리게
     return await renderPng(await frame.snapshot(), width, height, backdrop);
   } finally {

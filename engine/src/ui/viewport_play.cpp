@@ -59,6 +59,30 @@ void Viewport::finish_play_stop(const std::string& keep) {
   if (!error.empty()) ed_.notify("error", error, "play");
 }
 
+int Viewport::split_views() const {
+  const editor::PlayInfo& p = ed_.play();
+  return p.active && p.mode == "game" && !p.paused && p.camera.on ? p.views : 1;
+}
+
+ViewRect Viewport::split_rect(int i) const {
+  const editor::PlayRect& r = ed_.play().rects[size_t(i)];
+  // 이웃한 화면의 끝이 같은 화소에 떨어지게 양 끝을 반올림한다
+  const float x0 = std::round(view_.x + float(r.x) * view_.w), y0 = std::round(view_.y + float(r.y) * view_.h);
+  return {x0, y0, std::max(1.0f, std::round(view_.x + float(r.x + r.w) * view_.w) - x0), std::max(1.0f, std::round(view_.y + float(r.y + r.h) * view_.h) - y0)};
+}
+
+Camera Viewport::split_camera(int i) const {
+  ViewCamera c = camera_;
+  if (i > 0) {
+    const editor::PlayCamera& p = ed_.play().more[size_t(i - 1)];
+    c.yaw = p.yaw;
+    c.pitch = p.pitch;
+    c.fov_deg = float(p.fov);
+    c.target = p.eye + c.forward() * c.distance;
+  }
+  return c.camera(world_origin, split_rect(i), display_w_, display_h_);
+}
+
 void Viewport::play_frame(bool hovered) {
   ImGuiIO& io = ImGui::GetIO();
   const editor::PlayInfo& pi = ed_.play();

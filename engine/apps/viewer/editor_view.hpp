@@ -99,6 +99,8 @@ private:
   std::unique_ptr<ui::Viewport> viewport_;
   NodeRenderer nodes_;
   scene::FrameRenderer frame_;       // 3D 뷰 한 프레임 (HDR → 후처리)
+  std::array<std::unique_ptr<scene::FrameRenderer>, editor::kPlayViews - 1> split_;  // 나눈 화면의 둘째부터. 나누는 동안만 있다
+  scene::FrameRenderer* split_frame(int i);
   scene::FrameRenderer shot_frame_;  // 화면 저장용 (TAA·노출 기록을 3D 뷰와 나누지 않는다)
   std::map<std::string, uint64_t> shader_revs_;  // 그리개가 쓰는 셰이더 판 (mesh·pbr·sky·post)
   float dt_ = 1.0f / 60.0f;

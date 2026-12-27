@@ -7,6 +7,8 @@ import {fileSource} from './archive.js';
 export interface GameSettings {
   name: string; id: string; version: string; scene: string;
   width: number; height: number; fullscreen: boolean;
+  /** 온라인 게임이 닿는 서버 (길을 뺀 wss://이름:포트). 없으면 온라인을 쓰지 않는다 */
+  server?: string;
 }
 export interface ProjectInfo {
   settings: GameSettings;
@@ -75,6 +77,11 @@ async function inspect(zip: Zip, base: string, home: string): Promise<ProjectInf
     name: cleanName(g.name || base), id: g.id || `prism.game.g${(pj.id ?? '').slice(0, 16)}`, version: g.version || '1.0.0',
     scene: g.scene || pj.start || pj.scenes[0].name, width: g.width || 1280, height: g.height || 720, fullscreen: !!g.fullscreen,
   };
+  const scripts = await zip.read('scripts/scripts.json');
+  const url = scripts && (JSON.parse(text.decode(scripts)) as {net?: {server?: unknown}}).net?.server;
+  // 페이지의 콘텐츠 규칙에 그대로 들어가므로 모양을 다시 본다 (주소 규칙은 엔진의 net.server.set)
+  const server = typeof url === 'string' ? /^wss?:\/\/(\[::1\]|[A-Za-z0-9.-]+)(:\d{1,5})?(?=\/|$)/.exec(url)?.[0] : undefined;
+  if (server) settings.server = server;
   const problems: string[] = [], missing = new Set<string>(), leaks: string[] = [];
   // 값은 엔진이 저장할 때 보지만, 손으로 고친 파일도 여기로 온다: 앱 id는 폴더 이름이 되므로 다시 본다
   if (!/^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z][A-Za-z0-9-]*)+$/.test(settings.id)) problems.push(`앱 id가 맞지 않음: ${settings.id}`);

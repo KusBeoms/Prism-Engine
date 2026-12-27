@@ -3,9 +3,9 @@
 //   (dist/player: 내보낸 게임의 브라우저 판 페이지, dist/main/export-game.cjs: 명령줄 내보내기)
 //   node build.mjs --web [엔진]  브라우저 판 올릴 폴더 dist/web(페이지 + engine/에 WASM 엔진)
 import * as esbuild from 'esbuild';
-import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import * as path from 'node:path';
-import {editorApi, featuresPlugin} from './features.mjs';
+import {editorApi, featuresPlugin, textPlugin} from './features.mjs';
 
 mkdirSync('dist/app', {recursive: true});
 cpSync('src/app/index.html', 'dist/app/index.html');
@@ -13,14 +13,12 @@ cpSync('icons/logo.svg', 'dist/app/logo.svg');
 cpSync('src/app/ui-preview.html', 'dist/app/ui-preview.html');
 const common = {bundle: true, metafile: true, sourcemap: true, logLevel: 'warning', target: 'es2022'};
 const page = await esbuild.build({...common, entryPoints: {app: 'src/app/main.ts'}, outdir: 'dist/app', platform: 'browser', format: 'iife',
-  loader: {'.svg': 'dataurl'}, alias: {'@prism/editor': editorApi}, nodePaths: [path.resolve('node_modules')], plugins: [featuresPlugin]});
+  loader: {'.svg': 'dataurl'}, alias: {'@prism/editor': editorApi}, nodePaths: [path.resolve('node_modules')], plugins: [featuresPlugin, textPlugin]});
 // 코드 편집기(monaco)와 언어 워커: dist/app/code/. 코드 칸을 처음 열 때만 읽는다. CSP(script-src 'self') 안에서 도는 보통 스크립트로 묶는다
 const LANGS = ['css', 'html', 'javascript', 'json', 'markdown', 'typescript', 'xml'];
 const monacoParts = {
   name: 'monaco-parts',
   setup(b) {
-    b.onResolve({filter: /^virtual:text\//}, (a) => ({path: path.resolve('..', a.path.slice('virtual:text/'.length)), namespace: 'text'}));
-    b.onLoad({filter: /.*/, namespace: 'text'}, (a) => ({contents: readFileSync(a.path, 'utf8'), loader: 'text', watchFiles: [a.path]}));
     // 쓰지 않는 언어 80여 개와 외부 언어 서버(LSP) 연결은 뺀다
     b.onLoad({filter: /monaco-editor[\\/]esm[\\/]vs[\\/]languages[\\/]definitions[\\/][^\\/]+[\\/]register\.js$/}, (a) =>
       LANGS.includes(path.basename(path.dirname(a.path))) ? null : {contents: ''});
@@ -28,14 +26,14 @@ const monacoParts = {
   },
 };
 const code = await esbuild.build({...common, sourcemap: false, minify: true, outdir: 'dist/app/code', platform: 'browser', format: 'iife',
-  loader: {'.ttf': 'file'}, plugins: [monacoParts], entryPoints: {
+  loader: {'.ttf': 'file'}, plugins: [monacoParts, textPlugin], entryPoints: {
     monaco: 'src/code/monaco.ts', 'editor.worker': 'monaco-editor/editor/editor.worker.js',
     ...Object.fromEntries([['ts', 'typescript'], ['css', 'css'], ['html', 'html'], ['json', 'json']]
       .map(([w, l]) => [`${w}.worker`, `monaco-editor/language/${l}/${w}.worker.js`]))}});
 const main = await esbuild.build({...common, entryPoints: {main: 'src/main/main.ts', preload: 'src/main/preload.ts', 'serve-web': 'src/main/serve-web.ts', 'export-game': 'src/export/cli.ts'},
-  outdir: 'dist/main', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']});
+  outdir: 'dist/main', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron'], plugins: [textPlugin]});
 // 내보낸 게임의 브라우저 판 (src/export가 WASM 엔진·프로젝트와 함께 새 폴더에 담는다)
-await esbuild.build({...common, sourcemap: false, minify: true, entryPoints: {player: 'src/player/main.ts'}, outdir: 'dist/player', platform: 'browser', format: 'iife'});
+await esbuild.build({...common, sourcemap: false, minify: true, entryPoints: {player: 'src/player/main.ts'}, outdir: 'dist/player', platform: 'browser', format: 'iife', plugins: [textPlugin]});
 cpSync('src/player/static', 'dist/player', {recursive: true});
 cpSync('src/app/ui-preview.html', 'dist/player/ui-preview.html');
 cpSync('../LICENSE', 'dist/player/licenses/Prism Engine.txt');
