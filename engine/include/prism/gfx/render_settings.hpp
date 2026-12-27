@@ -136,6 +136,9 @@ struct RenderSettings {
   double snow_cover = 0;              // 눈 덮임 0..1 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)
   double snow_depth = 0.12;           // 눈 덮임 1일 때 쌓인 깊이 (m, 0이면 깊이와 자국을 끈다)
   bool vegetation_wind = true;        // 메시의 wind_sway만큼 바람에 흔들린다
+  // 해·달 원반: 진짜 지름(약 0.53도)의 몇 배로 그리나. 화면은 눈보다 넓게 보아 진짜 크기(1)로는 점처럼 작다
+  double sun_size = 4;                // 0.5..10
+  double moon_size = 5;               // 0.5..10
   // 밤하늘·무지개·오로라 (자연현상 8단계)
   bool planets = true;                // 맨눈 행성 여섯 (시간대가 켜져 있을 때)
   bool stars = true;                  // 별·은하수·달 위상을 그린다
@@ -151,6 +154,8 @@ struct RenderSettings {
   double moon_elevation = 0, moon_azimuth = 0, moon_phase = 0.5;
   // 렌즈·열 아지랑이·흔들림 (자연현상 9단계)
   double lens_flare = 0.6;            // 해 렌즈 플레어 (0..2)
+  double lens_starburst = 0.8;        // 해에서 뻗는 빛 갈래 (조리개 회절, 0..2)
+  int lens_blades = 6;                // 조리개 날 수 5..9 (짝수면 갈래가 그만큼, 홀수면 두 배)
   double lens_dirt = 0.3;             // 렌즈 먼지 (밝은 빛에 뜬다, 0..2)
   double chromatic_aberration = 0;    // 색수차 (화면 가장자리 색 번짐, 0..1)
   bool lens_rain = true;              // 비가 오면 렌즈에 빗방울

@@ -6,8 +6,11 @@
 #include <span>
 #include <vector>
 
+#include "moon_near_png.hpp"
+#include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/environment.hpp"
 #include "prism/gfx/stars.hpp"
+#include "prism/image/image.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
 namespace prism::scene {
@@ -22,7 +25,7 @@ static_assert(sizeof(NightBlock) <= gpu::kUniformAlign);
 // shaders/stars.wgsl의 Stars와 같은 배치
 struct StarBlock {
   Mat4 view_proj;
-  Vec4 rot0, rot1, rot2, look;
+  Vec4 rot0, rot1, rot2, look, moon;
 };
 static_assert(sizeof(StarBlock) <= gpu::kUniformAlign);
 
@@ -40,7 +43,33 @@ double smooth(double a, double b, double x) {
   return t * t * (3 - 2 * t);
 }
 
-constexpr double kMoonRadiusCos = 0.99998971;  // cos(0.26°)
+constexpr double kMoonRadius = 0.00452;  // 평균 0.259도 (rad)
+
+// 달 앞면 그림을 풀어 밉까지 올린다. 작은 달에서 분화구가 반짝이지 않게 단계마다 네 화소를 평균낸다
+gpu::TextureHandle load_moon(gpu::Device& device, std::string* error) {
+  image::Image img;
+  if (!image::decode_png(kMoonNearPng, &img, error)) return {};
+  std::vector<std::vector<uint8_t>> levels{std::move(img.rgba8)};
+  for (uint32_t w = img.width / 2; w >= 4; w /= 2) {
+    const std::vector<uint8_t>& big = levels.back();
+    std::vector<uint8_t> half(size_t(w) * w * 4);
+    for (size_t y = 0; y < w; ++y)
+      for (size_t x = 0; x < w; ++x)
+        for (size_t c = 0; c < 4; ++c) {
+          const size_t a = (y * 2 * w * 2 + x * 2) * 4 + c, b = a + size_t(w) * 8;
+          half[(y * w + x) * 4 + c] = uint8_t((big[a] + big[a + 4] + big[b] + big[b + 4] + 2) / 4);
+        }
+    levels.push_back(std::move(half));
+  }
+  gpu::TextureDesc td{img.width, img.height, gpu::Format::RGBA8Unorm};
+  td.mips = uint32_t(levels.size());
+  const gpu::TextureHandle t = device.create_texture(td);
+  const std::vector<std::span<const uint8_t>> spans(levels.begin(), levels.end());
+  if (t.id && device.upload_texture(t, spans)) return t;
+  if (error) *error = "달 그림: " + device.last_error();
+  if (t.id) device.destroy_texture(t);
+  return {};
+}
 
 }  // namespace
 
@@ -50,6 +79,8 @@ bool NightSkyRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "밤하늘 유니폼: " + device.last_error();
     return false;
   }
+  moon_ = load_moon(device, error);
+  if (!moon_.id) return false;
   const auto catalog = gfx::star_catalog();
   std::vector<StarVertex> v(catalog.size() * 6);
   for (size_t i = 0; i < catalog.size(); ++i) {
@@ -71,6 +102,8 @@ void NightSkyRenderer::shutdown(gpu::Device& device) {
     if (b->id) device.destroy_buffer(*b);
     *b = {};
   }
+  if (moon_.id) device.destroy_texture(moon_);
+  moon_ = {};
 }
 
 bool NightSkyRenderer::set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error) {
@@ -78,6 +111,7 @@ bool NightSkyRenderer::set_shader(gpu::Device& device, const std::string& name, 
   pd.shader = &shader;
   pd.color_format = gpu::Format::RGBA16Float;
   const bool stars = name == "stars";
+  pd.texture = !stars;
   pd.uniform_size = stars ? sizeof(StarBlock) : sizeof(NightBlock);
   if (stars) {
     pd.vertex.stride = sizeof(StarVertex);
@@ -105,7 +139,8 @@ NightSkyStats NightSkyRenderer::draw(gpu::Device& device, gpu::TextureHandle col
   const double dark = smooth(-4, -14, s.sun_elevation);  // 해가 지고 하늘이 어두워진 만큼 별이 보인다
   const double limit = gfx::star_limiting_magnitude(s.sun_elevation, s.light_pollution, moon_el, moon_illum);
   const double star_k = dark * s.star_brightness * f.clear_sky;
-  const bool moon_up = moon_el > -1;
+  const double moon_radius = kMoonRadius * s.moon_size;
+  const bool moon_up = moon_el * 3.14159265358979 / 180 > -moon_radius;
   const bool any_aurora = s.aurora > 0.001 && dark > 0;
   if (star_k <= 0 && !moon_up && s.rainbow <= 0.001 && !any_aurora) return st;
   NightBlock b{};
@@ -124,16 +159,21 @@ NightSkyStats NightSkyRenderer::draw(gpu::Device& device, gpu::TextureHandle col
   b.rot2 = {float(r[6]), float(r[7]), float(r[8]), 0};
   b.stars = {float(std::max(0.0, star_k) * 0.6), float(limit), float(std::fmod(f.time, 3600.0)),
              float(s.milky_way * std::pow(1 - std::clamp(s.light_pollution, 0.0, 1.0), 2.0))};
+  double moon_slope = 0;
   if (moon_up) {
     // 달빛이 구름에 가리면 원반도 흐려진다
     const double k = f.clear_sky;
-    b.moon_dir = {float(f.moon_dir[0]), float(f.moon_dir[1]), float(f.moon_dir[2]), float(kMoonRadiusCos)};
-    b.moon_col = {float(f.moon_color[0] * k), float(f.moon_color[1] * k), float(f.moon_color[2] * k), 0.012f};
+    const gfx::SkyDisc disc = gfx::sky_disc(moon_el * 3.14159265358979 / 180, moon_radius, {s.atmo_rayleigh, s.atmo_mie, 0.2});
+    b.moon_dir = {float(f.moon_dir[0]), float(f.moon_dir[1]), float(f.moon_dir[2]), float(moon_radius)};
+    // 지구 반사광은 달이 가늘수록 밝다 (달에서 본 지구가 보름에 가깝다)
+    b.moon_col = {float(f.moon_color[0] * k * disc.transmittance[0]), float(f.moon_color[1] * k * disc.transmittance[1]),
+                  float(f.moon_color[2] * k * disc.transmittance[2]), float(0.012 * (1 - moon_illum))};
+    moon_slope = disc.slope;
   }
   b.sun_dir = {float(f.sun_dir[0]), float(f.sun_dir[1]), float(f.sun_dir[2]), float(std::clamp(s.rainbow, 0.0, 1.0))};
   b.sky_ref = {float(f.rainbow_light[0]), float(f.rainbow_light[1]), float(f.rainbow_light[2]),
                float(any_aurora ? s.aurora * dark : 0.0)};
-  b.aurora = {float(std::fmod(f.time, 3600.0)), 0, 0, 0};
+  b.aurora = {float(std::fmod(f.time, 3600.0)), float(moon_slope), 0, 0};
   device.write_buffer(uniforms_, 0, gpu::as_bytes(b));
   std::array<gpu::Draw, 3> draws;
   size_t draw_count = 0;
@@ -142,6 +182,7 @@ NightSkyStats NightSkyRenderer::draw(gpu::Device& device, gpu::TextureHandle col
   d.count = 3;
   d.uniforms = uniforms_;
   d.uniform_offset = 0;
+  d.texture = moon_;
   draws[draw_count++] = d;
   if (star_k > 0 && star_pipeline_.id) {
     StarBlock sb;
@@ -150,8 +191,10 @@ NightSkyStats NightSkyRenderer::draw(gpu::Device& device, gpu::TextureHandle col
     sb.rot1 = {float(r[1]), float(r[4]), float(r[7]), 0};
     sb.rot2 = {float(r[2]), float(r[5]), float(r[8]), 0};
     sb.look = {float(star_k * 0.6), float(limit), float(std::fmod(f.time, 3600.0)), f.pixel};
+    sb.moon = b.moon_dir;
     device.write_buffer(uniforms_, gpu::kUniformAlign, gpu::as_bytes(sb));
     d.pipeline = star_pipeline_;
+    d.texture = {};
     d.uniform_offset = gpu::kUniformAlign;
     // 목록은 밝은 것부터라 한계 등급까지만 그린다 (도시 하늘에서는 수백 개)
     st.stars = gfx::stars_brighter_than(limit);

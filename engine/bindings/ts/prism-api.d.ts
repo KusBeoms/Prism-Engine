@@ -7031,12 +7031,16 @@ export interface PrismCommands {
         grade_tint?: [number, number, number];
         /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
         heat_haze?: number;
+        /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+        lens_blades?: number;
         /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
         lens_dirt?: number;
         /** 렌즈 플레어 (해) — 0~2 */
         lens_flare?: number;
         /** 렌즈에 빗방울 (비가 올 때) */
         lens_rain?: boolean;
+        /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+        lens_starburst?: number;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
         /** 번개 줄기 */
@@ -7047,6 +7051,8 @@ export interface PrismCommands {
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
         mode?: "raster" | "raytracing" | "path_tracing";
+        /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+        moon_size?: number;
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
         /** 입자가 건물·지형에 부딪히기 */
@@ -7153,6 +7159,8 @@ export interface PrismCommands {
         sun_intensity?: number;
         /** 해 그림자 */
         sun_shadows?: boolean;
+        /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+        sun_size?: number;
         /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
         surface_wetness?: number;
         /** TAA 시간 계단 줄이기 (원근만) */
@@ -7419,12 +7427,16 @@ export interface PrismCommands {
         grade_tint?: [number, number, number];
         /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
         heat_haze?: number;
+        /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+        lens_blades?: number;
         /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
         lens_dirt?: number;
         /** 렌즈 플레어 (해) — 0~2 */
         lens_flare?: number;
         /** 렌즈에 빗방울 (비가 올 때) */
         lens_rain?: boolean;
+        /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+        lens_starburst?: number;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
         /** 번개 줄기 */
@@ -7435,6 +7447,8 @@ export interface PrismCommands {
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
         mode?: "raster" | "raytracing" | "path_tracing";
+        /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+        moon_size?: number;
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
         /** 입자가 건물·지형에 부딪히기 */
@@ -7541,6 +7555,8 @@ export interface PrismCommands {
         sun_intensity?: number;
         /** 해 그림자 */
         sun_shadows?: boolean;
+        /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+        sun_size?: number;
         /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
         surface_wetness?: number;
         /** TAA 시간 계단 줄이기 (원근만) */
@@ -7804,12 +7820,16 @@ export interface PrismCommands {
       grade_tint?: [number, number, number];
       /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
       heat_haze?: number;
+      /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+      lens_blades?: number;
       /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
       lens_dirt?: number;
       /** 렌즈 플레어 (해) — 0~2 */
       lens_flare?: number;
       /** 렌즈에 빗방울 (비가 올 때) */
       lens_rain?: boolean;
+      /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+      lens_starburst?: number;
       /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
       light_pollution?: number;
       /** 번개 줄기 */
@@ -7820,6 +7840,8 @@ export interface PrismCommands {
       milky_way?: number;
       /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
       mode?: "raster" | "raytracing" | "path_tracing";
+      /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+      moon_size?: number;
       /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
       night_key?: number;
       /** 입자가 건물·지형에 부딪히기 */
@@ -7928,6 +7950,8 @@ export interface PrismCommands {
       sun_intensity?: number;
       /** 해 그림자 */
       sun_shadows?: boolean;
+      /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+      sun_size?: number;
       /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
       surface_wetness?: number;
       /** TAA 시간 계단 줄이기 (원근만) */

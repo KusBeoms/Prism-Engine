@@ -3476,14 +3476,17 @@ MCP 도구 `render_settings`
 | `grade_temperature` | number |  | 색온도 (-1 차갑게, 1 따뜻하게), -1~1 |
 | `grade_tint` | number[] |  | 색 곱하기, 3개 |
 | `heat_haze` | number |  | 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로), 0~1 |
+| `lens_blades` | integer |  | 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배), 5~9 |
 | `lens_dirt` | number |  | 렌즈 먼지 (밝은 빛에 뜬다), 0~2 |
 | `lens_flare` | number |  | 렌즈 플레어 (해), 0~2 |
 | `lens_rain` | boolean |  | 렌즈에 빗방울 (비가 올 때) |
+| `lens_starburst` | number |  | 스타버스트 (해에서 뻗는 빛 갈래), 0~2 |
 | `light_pollution` | number |  | 빛 공해 (도시 불빛에 흐린 별부터 사라진다), 0~1 |
 | `lightning_bolts` | boolean |  | 번개 줄기 |
 | `local_shadows` | integer |  | 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔), 0~8 |
 | `milky_way` | number |  | 은하수 세기, 0~2 |
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
+| `moon_size` | number |  | 달 크기 (1이 진짜 크기), 0.5~10 |
 | `night_key` | number |  | 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다), 0.05~1 |
 | `particle_collision` | boolean |  | 입자가 건물·지형에 부딪히기 |
 | `path` | `"classic"` \\| `"pbr"` |  | 그리기 경로 (예전 모습, PBR) |
@@ -3538,6 +3541,7 @@ MCP 도구 `render_settings`
 | `sun_elevation` | number |  | 해 높이(도, 0 아래는 밤: 달이 뜬다), -90~90 |
 | `sun_intensity` | number |  | 해 세기, 0~100 |
 | `sun_shadows` | boolean |  | 해 그림자 |
+| `sun_size` | number |  | 해 크기 (1이 진짜 크기), 0.5~10 |
 | `surface_wetness` | number |  | 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값), 0~1 |
 | `taa` | boolean |  | TAA 시간 계단 줄이기 (원근만) |
 | `taa_feedback` | number |  | TAA 이전 프레임 비율, 0~0.98 |

@@ -169,9 +169,11 @@ TEST_CASE("렌즈·열 아지랑이·흔들림: 그리기 설정 칸이 바뀌�
   Fx f;
   CHECK(f.ed.render_settings().lens_flare == 0.6);
   CHECK(f.ed.render_settings().camera_shake);
-  f.run("render.settings", R"({"lens_flare":1.5,"chromatic_aberration":0.4,"heat_haze":0.7,"lens_rain":false,"camera_shake":false})");
+  f.run("render.settings", R"({"lens_flare":1.5,"lens_starburst":1.2,"lens_blades":7,"chromatic_aberration":0.4,"heat_haze":0.7,"lens_rain":false,"camera_shake":false})");
   const gfx::RenderSettings& s = f.ed.render_settings();
   CHECK(s.lens_flare == 1.5);
+  CHECK(s.lens_starburst == 1.2);
+  CHECK(s.lens_blades == 7);
   CHECK(s.chromatic_aberration == 0.4);
   CHECK(s.heat_haze == 0.7);
   CHECK(!s.lens_rain);

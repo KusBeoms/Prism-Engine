@@ -112,7 +112,7 @@ export function environmentPanel(ctx: PanelContext): CustomPanel {
       look('rain_streaks'), look('rain_cover'), look('rain_splashes'), look('puddle_size', {max: 20}), look('lens_rain'), look('particle_collision'), look('smoke_shadows'),
       weather('precip_kind', {show: weatherOn, label: '연출용으로 못 박기'}), look('precip_kind', {show: weatherOff, label: '연출용으로 못 박기'}))),
     section('밤하늘', false, rows(
-      look('stars'), look('planets'), look('star_brightness'), look('milky_way'), look('light_pollution'), look('aurora'), look('rainbow'), look('night_key'))));
+      look('moon_size'), look('stars'), look('planets'), look('star_brightness'), look('milky_way'), look('light_pollution'), look('aurora'), look('rainbow'), look('night_key'))));
 
   let state: Env | null = null;
   const refresh = () => {

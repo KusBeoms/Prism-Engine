@@ -3,7 +3,7 @@ import type {AddressInfo} from 'node:net';
 import {test, expect, type Page} from '@playwright/test';
 // @ts-ignore 타입이 없는 서버 파일
 import {startRelay} from '../../net/relay.mjs';
-import {call, clickMenu, isSoft, launch, newUserData, shot} from './helpers.js';
+import {call, clickMenu, drawSmall, isSoft, launch, newUserData, shot} from './helpers.js';
 
 type V3 = [number, number, number];
 const LONG = process.env.CI ? 180_000 : 20_000;
@@ -23,10 +23,7 @@ test('온라인 공놀이: 둘이 한 방에서 서로 움직이는 것을 본�
   const [a, b] = all.map((x) => x.page);
   try {
     // 둘을 한꺼번에 소프트웨어로 그리면 한 장에 십수 초가 걸린다. 여기서는 연결을 보므로 3D 뷰를 작고 거칠게 그린다
-    if (isSoft) for (const p of [a, b]) {
-      await call(p, 'render.quality', {profile: 'low'});
-      await p.evaluate(() => Object.defineProperty(window, 'devicePixelRatio', {value: 0.1, configurable: true}));
-    }
+    for (const p of [a, b]) await drawSmall(p);
     for (const {app, page} of all) {
       await clickMenu(app, page, '만들기', '예제 게임: 온라인 공놀이');
       await expect.poll(async () => (await call(page, 'script.list') as {files: {compiled: boolean}[]}).files.map((f) => f.compiled)).toEqual([true, true]);

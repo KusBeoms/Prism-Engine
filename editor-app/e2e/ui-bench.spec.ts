@@ -1,13 +1,14 @@
 // 8단계 2D 화면 작업대: 새 화면 → 게임 화면 위 미리보기, 게임 상태 값이 미리보기에 보임, 요소를 골라 스타일 칸으로 CSS 고치기,
 // 코드 칸에서 TS를 고치면 JS가 저절로 생김, 되돌리기, MCP로 화면을 만들고 미리보기 그림을 받기.
 import {test, expect} from '@playwright/test';
-import {call, launch, newUserData, shot} from './helpers.js';
+import {call, drawSmall, launch, newUserData, shot} from './helpers.js';
 
 const mcp = (page: import('@playwright/test').Page, name: string, args: unknown) =>
   page.evaluate(([n, a]) => (globalThis as any).prismEditor.engine.callAs(n, a, 'mcp'), [name, args] as const);
 
 test('2D 화면 작업대와 MCP 미리보기 그림', async () => {
   const {app, page} = await launch(newUserData());
+  await drawSmall(page);
   await page.locator('.pr-workspaces button', {hasText: '2D 화면'}).click();
   const bench = page.locator('.pr-ui-bench');
   await expect(bench).toBeVisible();
