@@ -14406,6 +14406,12 @@
                   "title": "먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)",
                   "type": "number"
                 },
+                "lens_blades": {
+                  "maximum": 9,
+                  "minimum": 5,
+                  "title": "조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)",
+                  "type": "integer"
+                },
                 "lens_dirt": {
                   "maximum": 2,
                   "minimum": 0,
@@ -14421,6 +14427,12 @@
                 "lens_rain": {
                   "title": "렌즈에 빗방울 (비가 올 때)",
                   "type": "boolean"
+                },
+                "lens_starburst": {
+                  "maximum": 2,
+                  "minimum": 0,
+                  "title": "스타버스트 (해에서 뻗는 빛 갈래)",
+                  "type": "number"
                 },
                 "light_pollution": {
                   "maximum": 1,
@@ -15432,6 +15444,12 @@
                   "title": "먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)",
                   "type": "number"
                 },
+                "lens_blades": {
+                  "maximum": 9,
+                  "minimum": 5,
+                  "title": "조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)",
+                  "type": "integer"
+                },
                 "lens_dirt": {
                   "maximum": 2,
                   "minimum": 0,
@@ -15447,6 +15465,12 @@
                 "lens_rain": {
                   "title": "렌즈에 빗방울 (비가 올 때)",
                   "type": "boolean"
+                },
+                "lens_starburst": {
+                  "maximum": 2,
+                  "minimum": 0,
+                  "title": "스타버스트 (해에서 뻗는 빛 갈래)",
+                  "type": "number"
                 },
                 "light_pollution": {
                   "maximum": 1,
@@ -16466,6 +16490,12 @@
             "title": "먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)",
             "type": "number"
           },
+          "lens_blades": {
+            "maximum": 9,
+            "minimum": 5,
+            "title": "조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)",
+            "type": "integer"
+          },
           "lens_dirt": {
             "maximum": 2,
             "minimum": 0,
@@ -16481,6 +16511,12 @@
           "lens_rain": {
             "title": "렌즈에 빗방울 (비가 올 때)",
             "type": "boolean"
+          },
+          "lens_starburst": {
+            "maximum": 2,
+            "minimum": 0,
+            "title": "스타버스트 (해에서 뻗는 빛 갈래)",
+            "type": "number"
           },
           "light_pollution": {
             "maximum": 1,

@@ -154,6 +154,8 @@ struct RenderSettings {
   double moon_elevation = 0, moon_azimuth = 0, moon_phase = 0.5;
   // 렌즈·열 아지랑이·흔들림 (자연현상 9단계)
   double lens_flare = 0.6;            // 해 렌즈 플레어 (0..2)
+  double lens_starburst = 0.8;        // 해에서 뻗는 빛 갈래 (조리개 회절, 0..2)
+  int lens_blades = 6;                // 조리개 날 수 5..9 (짝수면 갈래가 그만큼, 홀수면 두 배)
   double lens_dirt = 0.3;             // 렌즈 먼지 (밝은 빛에 뜬다, 0..2)
   double chromatic_aberration = 0;    // 색수차 (화면 가장자리 색 번짐, 0..1)
   bool lens_rain = true;              // 비가 오면 렌즈에 빗방울

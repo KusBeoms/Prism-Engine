@@ -132,6 +132,8 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rainbow", s.rainbow);
   j.set("aurora", s.aurora);
   j.set("lens_flare", s.lens_flare);
+  j.set("lens_starburst", s.lens_starburst);
+  j.set("lens_blades", double(s.lens_blades));
   j.set("lens_dirt", s.lens_dirt);
   j.set("chromatic_aberration", s.chromatic_aberration);
   j.set("lens_rain", s.lens_rain);
@@ -270,6 +272,8 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rainbow = std::clamp(j.num("rainbow", s.rainbow), 0.0, 1.0);
   s.aurora = std::clamp(j.num("aurora", s.aurora), 0.0, 1.0);
   s.lens_flare = std::clamp(j.num("lens_flare", s.lens_flare), 0.0, 2.0);
+  s.lens_starburst = std::clamp(j.num("lens_starburst", s.lens_starburst), 0.0, 2.0);
+  s.lens_blades = std::clamp(int(j.num("lens_blades", s.lens_blades)), 5, 9);
   s.lens_dirt = std::clamp(j.num("lens_dirt", s.lens_dirt), 0.0, 2.0);
   s.chromatic_aberration = std::clamp(j.num("chromatic_aberration", s.chromatic_aberration), 0.0, 1.0);
   s.lens_rain = j.flag("lens_rain", s.lens_rain);
@@ -431,6 +435,8 @@ constexpr const char* kSettingsProps = R"J(
   "rainbow":{"type":"number","minimum":0,"maximum":1,"title":"무지개 (날씨가 더 크면 날씨 값)"},
   "aurora":{"type":"number","minimum":0,"maximum":1,"title":"오로라"},
   "lens_flare":{"type":"number","minimum":0,"maximum":2,"title":"렌즈 플레어 (해)"},
+  "lens_starburst":{"type":"number","minimum":0,"maximum":2,"title":"스타버스트 (해에서 뻗는 빛 갈래)"},
+  "lens_blades":{"type":"integer","minimum":5,"maximum":9,"title":"조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)"},
   "lens_dirt":{"type":"number","minimum":0,"maximum":2,"title":"렌즈 먼지 (밝은 빛에 뜬다)"},
   "chromatic_aberration":{"type":"number","minimum":0,"maximum":1,"title":"색수차 (가장자리 색 번짐)"},
   "lens_rain":{"type":"boolean","title":"렌즈에 빗방울 (비가 올 때)"},

@@ -1008,7 +1008,7 @@ int main(int argc, char** argv) {
             vp.camera().target = {0, 500, 0};
             vp.camera().yaw = 0;  // 방위 180도를 본다
             vp.camera().pitch = -30;
-            ed.run("render.settings", editor::Json::parse(R"({"lens_flare":0,"bloom":0,"stars":true})"), "editor", &err);
+            ed.run("render.settings", editor::Json::parse(R"({"lens_flare":0,"lens_starburst":0,"bloom":0,"stars":true})"), "editor", &err);
             const auto disc = [&](const char* mode, bool moon, double size) {
               editor::Json a = editor::Json::object();
               a.set("sky_mode", std::string(mode));
@@ -1042,12 +1042,24 @@ int main(int argc, char** argv) {
                 if (small < 20) fail("원반이 보이지 않음");
                 if (big < small * 8 || big > small * 32) fail("원반이 크기 설정만큼 커지지 않음");
               }
+            // 스타버스트·플레어: 해가 보이면 하얗게 찬 화소가 늘고, 끄면 돌아온다
+            {
+              const int off = disc("simple", false, 4);
+              ed.run("render.settings", editor::Json::parse(R"({"lens_starburst":2})"), "editor", &err);
+              const int burst = disc("simple", false, 4);
+              ed.run("render.settings", editor::Json::parse(R"({"lens_starburst":0})"), "editor", &err);
+              const int again = disc("simple", false, 4);
+              std::printf("스타버스트: 하얀 화소 %d → %d, 끄면 %d\n", off, burst, again);
+              if (burst < off * 5 / 4) fail("스타버스트가 해에서 뻗지 않음");
+              if (std::abs(again - off) > off / 20 + 2) fail("스타버스트를 꺼도 남음");
+            }
             const gfx::RenderSettings base;
             editor::Json back = editor::Json::object();
             back.set("sky_mode", std::string("physical"));
             back.set("sun_size", base.sun_size);
             back.set("moon_size", base.moon_size);
             back.set("lens_flare", base.lens_flare);
+            back.set("lens_starburst", base.lens_starburst);
             back.set("bloom", base.bloom);
             back.set("sun_azimuth", base.sun_azimuth);
             ed.run("render.settings", back, "editor", &err);

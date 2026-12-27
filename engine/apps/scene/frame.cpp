@@ -1567,12 +1567,15 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       for (int r = 0; r < 4; ++r)
         clip[r] = view_proj.at(r, 0) * dx + view_proj.at(r, 1) * dy + view_proj.at(r, 2) * dz;
       const double sun_lum = 0.2126 * direct_[0] + 0.7152 * direct_[1] + 0.0722 * direct_[2];
-      if (lens && !light_is_moon_ && clip[3] > 1e-4 && sun_lum > 1e-6 && s.lens_flare > 0) {
+      if (lens && !light_is_moon_ && clip[3] > 1e-4 && sun_lum > 1e-6 && (s.lens_flare > 0 || s.lens_starburst > 0)) {
         const float sx = clip[0] / clip[3], sy = clip[1] / clip[3];
         pu.inv_view_proj.m[0] = sx * 0.5f + 0.5f;
         pu.inv_view_proj.m[1] = 0.5f - sy * 0.5f;
         pu.inv_view_proj.m[2] = (std::abs(sx) < 1.3f && std::abs(sy) < 1.3f) ? 1.0f : 0.0f;
         pu.inv_view_proj.m[3] = float(std::clamp(s.lens_flare, 0.0, 2.0) * cloud_dim_);
+        pu.inv_view_proj.m[12] = float(std::clamp(s.lens_starburst, 0.0, 2.0) * cloud_dim_);
+        pu.inv_view_proj.m[13] = float(std::clamp(s.lens_blades, 5, 9));
+        pu.inv_view_proj.m[14] = float(kSunRadius * s.sun_size / (2 * std::tan(double(in.camera.fov_y) * 0.5)));
       }
       for (int c = 0; c < 3; ++c) pu.inv_view_proj.m[4 + c] = sun_lum > 1e-6 ? float(direct_[size_t(c)] / sun_lum) : 1.0f;
       pu.inv_view_proj.m[7] = lens ? float(std::clamp(s.lens_dirt, 0.0, 2.0)) : 0.0f;

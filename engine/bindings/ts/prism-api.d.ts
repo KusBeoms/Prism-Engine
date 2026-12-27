@@ -6500,12 +6500,16 @@ export interface PrismCommands {
         grade_tint?: [number, number, number];
         /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
         heat_haze?: number;
+        /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+        lens_blades?: number;
         /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
         lens_dirt?: number;
         /** 렌즈 플레어 (해) — 0~2 */
         lens_flare?: number;
         /** 렌즈에 빗방울 (비가 올 때) */
         lens_rain?: boolean;
+        /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+        lens_starburst?: number;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
         /** 번개 줄기 */
@@ -6892,12 +6896,16 @@ export interface PrismCommands {
         grade_tint?: [number, number, number];
         /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
         heat_haze?: number;
+        /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+        lens_blades?: number;
         /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
         lens_dirt?: number;
         /** 렌즈 플레어 (해) — 0~2 */
         lens_flare?: number;
         /** 렌즈에 빗방울 (비가 올 때) */
         lens_rain?: boolean;
+        /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+        lens_starburst?: number;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
         /** 번개 줄기 */
@@ -7281,12 +7289,16 @@ export interface PrismCommands {
       grade_tint?: [number, number, number];
       /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
       heat_haze?: number;
+      /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+      lens_blades?: number;
       /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
       lens_dirt?: number;
       /** 렌즈 플레어 (해) — 0~2 */
       lens_flare?: number;
       /** 렌즈에 빗방울 (비가 올 때) */
       lens_rain?: boolean;
+      /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+      lens_starburst?: number;
       /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
       light_pollution?: number;
       /** 번개 줄기 */

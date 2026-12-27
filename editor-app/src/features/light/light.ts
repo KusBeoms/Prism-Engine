@@ -64,7 +64,7 @@ export function renderPanel(ctx: PanelContext): CustomPanel {
     section('도시 가로등', false, rows(row('street_lights'), row('street_light_lm', {max: 40000}), row('street_light_kelvin', {max: 10000}))),
     section('반사', false, rows(row('ssr'), row('ssr_roughness'), row('ssr_steps'), row('planar_reflections'), row('planar_resolution'))),
     section('프로브 GI', false, h('div', {class: 'pr-env-head'}, probes), h('div', {class: 'pr-fx-actions'}, make, bake), rows(row('rt_gi'))),
-    section('렌즈', false, rows(row('lens_flare'), row('lens_dirt'), row('chromatic_aberration'), row('lens_rain'), row('heat_haze'), row('camera_shake'))),
+    section('렌즈', false, rows(row('lens_flare'), row('lens_starburst'), row('lens_blades'), row('lens_dirt'), row('chromatic_aberration'), row('lens_rain'), row('heat_haze'), row('camera_shake'))),
     section('보기와 하늘', false, rows(row('view'), row('path'), row('sky_mode'),
       row('atmo_rayleigh', {show: (s) => s.settings.sky_mode === 'physical'}), row('atmo_mie', {show: (s) => s.settings.sky_mode === 'physical'}),
       row('atmo_aerial', {show: (s) => s.settings.sky_mode === 'physical'}),
