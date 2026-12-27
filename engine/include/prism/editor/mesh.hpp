@@ -31,6 +31,16 @@ struct MeshData {
   // 뼈대 메시(스키닝): 정점마다 뼈 번호 넷과 무게 넷. 둘 다 비거나 둘 다 정점 수만큼. 뼈 번호는 노드 skin 컴포넌트의 joints 순서
   std::vector<std::array<uint16_t, 4>> joints;
   std::vector<std::array<float, 4>> weights;
+  // 표정(모프): 이름마다 움직이는 정점과 그 정점의 위치·법선 차이. 무게는 노드 morph 컴포넌트에 있다
+  struct Morph {
+    std::string name;
+    std::vector<uint32_t> verts;
+    std::vector<std::array<float, 6>> delta;  // 위치 셋, 법선 셋
+  };
+  std::vector<Morph> morphs;
+  int morph(std::string_view name) const;  // 없으면 -1
+  // 무게만큼 위치와 법선을 옮긴다. 옮긴 것이 있으면 참
+  bool apply_morphs(const std::vector<float>& amount, std::vector<std::array<float, 3>>* p, std::vector<std::array<float, 3>>* n) const;
   bool skinned() const { return !joints.empty() && joints.size() == positions.size() && weights.size() == positions.size(); }
   struct Sub {
     uint32_t first = 0, count = 0;  // indices 안 범위

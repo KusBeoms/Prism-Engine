@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -71,7 +72,8 @@ public:
   // 매 프레임: 카메라 위치(편집 좌표)로 셀 상태·LOD를 고친다. 상태가 바뀌었으면 참.
   // settings: world_streaming, world_load_radius, world_lod1, world_lod2, world_loads_per_frame,
   //           world_budget_triangles, world_budget_mb
-  bool update(const Scene& scene, const city::CityModel* city, DVec3 camera_local, const Json& settings);
+  // more: 화면을 나눴을 때 다른 카메라들. 셀은 가장 가까운 카메라로 본다 (원점은 camera_local)
+  bool update(const Scene& scene, const city::CityModel* city, DVec3 camera_local, const Json& settings, std::span<const DVec3> more = {});
   bool active() const { return active_; }
 
   // 지금 그리고 고를 수 있는 셀인가 (update를 부르기 전에는 늘 참)

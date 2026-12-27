@@ -7,8 +7,10 @@
 // collider가 없으면 메시를 감싸는 상자(구 도형은 구). 값은 모두 노드 안 좌표(크기를 곱하기 전)다.
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "prism/editor/physics.hpp"
@@ -48,6 +50,11 @@ bool pose_body(const Scene& scene, NodeBody& nb);
 std::optional<NodeBody> node_body(const Scene& scene, NodeId id);
 // 씬의 몸체 (숨긴 노드는 뺀다), id 순
 std::vector<NodeBody> scene_bodies(const Scene& scene);
+
+// 충돌 층: 0은 늘 있는 "기본", 나머지는 씬의 물리 설정에 든 차례. 없는 이름이면 -1
+inline constexpr const char* kDefaultLayer = "기본";
+int layer_index(const Scene& scene, std::string_view name);
+std::array<uint32_t, 32> layer_masks(const Scene& scene);  // phys::World::masks
 // 몸체의 자리·돌림을 노드 변형(부모 기준)으로. 크기는 그대로
 xf::Trs body_trs(const Scene& scene, const NodeBody& nb, const phys::Body& now);
 

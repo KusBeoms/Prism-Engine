@@ -1,10 +1,11 @@
 // 밤하늘·무지개·오로라 (자연현상 8단계): 하늘 패스 바로 뒤에 하늘 위에 더한다 (더하기 섞기, 장면은 그 뒤에 덮는다).
 //   별·행성은 뒤이어 점으로 그린다 (shaders/stars.wgsl)
 //   은하수: 은하 적도 둘레 띠, 은하 중심 쪽이 밝고 먼지 줄무늬가 있다
-//   달: 진짜 자리에 위상(해 쪽이 밝은 반구)과 지구 반사광, 바다(어두운 무늬)
+//   달: 진짜 자리에 위상과 지구 반사광. 바다·분화구는 NASA LRO 자료의 앞면 그림 (tools/moon/build_moon_map.py)
 //   무지개: 해 반대쪽 40.6~42.4도(1차, 바깥이 빨강), 50.4~53.5도(2차, 거꾸로·옅게)
 //   오로라: 북쪽 하늘 100~300 km 높이의 물결치는 커튼 둘을 몇 겹 걷는다 (아래 초록, 위 자주, 세로 빛살)
 // 입력: binding(0) 유니폼 Night (아래, 256바이트 이하). 정점 버퍼 없이 정점 3개(화면을 덮는 삼각형).
+//   binding(1) 달 앞면 512×512 (r 반사율 sRGB, g·b 동·북 기울기, a 빨강/파랑 비), binding(2) 선형 샘플러.
 // 출력: location 0 더할 선형 HDR 색, 알파 0 (장면 알파 = 거리를 그대로 둔다). 깊이 없음.
 
 struct Night {
@@ -14,16 +15,20 @@ struct Night {
   rot1: vec4<f32>,
   rot2: vec4<f32>,
   stars: vec4<f32>,            // x 별 밝기(어둠 × 배율 × 맑음), y 한계 등급, z 시각(초), w 은하수 세기
-  moon_dir: vec4<f32>,         // xyz 달 쪽, w 원반 반지름 cos (0이면 달 없음)
-  moon_col: vec4<f32>,         // rgb 달 원반 휘도, w 지구 반사광 몫
+  moon_dir: vec4<f32>,         // xyz 달 쪽, w 원반 반지름(rad, 0이면 달 없음)
+  moon_col: vec4<f32>,         // rgb 달 원반 휘도 (보름, 가장 밝은 땅), w 지구 반사광 몫
   sun_dir: vec4<f32>,          // xyz 진짜 해 쪽 (달 위상·무지개), w 무지개 세기
   sky_ref: vec4<f32>,          // rgb 무지개가 받는 빛 (해빛 × 빗방울 반사), w 오로라 세기
-  aurora: vec4<f32>,           // x 시각(초), y 0, z 0, w 0
+  aurora: vec4<f32>,           // x 시각(초), y 달 원반 안에서 고도에 따라 붉어지는 정도, z 0, w 0
 }
 
 @group(0) @binding(0) var<uniform> n: Night;
+@group(0) @binding(1) var moon: texture_2d<f32>;
+@group(0) @binding(2) var lin: sampler;
 
 const PI: f32 = 3.14159265359;
+const MOON_SIZE: f32 = 512.0;
+const MOON_SLOPE: f32 = 0.5;  // build_moon_map.py의 SLOPE
 
 struct VsOut {
   @builtin(position) position: vec4<f32>,
@@ -85,7 +90,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let uv = (in.position.xy - n.rect.xy) / n.rect.zw;
   let d = view_dir(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
   var col = vec3<f32>(0.0);
-  let above = smoothstep(-0.01, 0.03, d.y);
+  let px = max(length(fwidth(d)) * 0.7, 1e-6);  // 화소 하나의 각 (rad)
   // ── 은하수 ──
   if (n.stars.x > 0.0) {
     let e = normalize(vec3<f32>(dot(n.rot0.xyz, d), dot(n.rot1.xyz, d), dot(n.rot2.xyz, d)));
@@ -104,20 +109,46 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
       col = col + vec3<f32>(0.82, 0.86, 1.0) * mw * 0.004 * n.stars.w * n.stars.x * air;
     }
   }
-  // ── 달: 위상(해 쪽 반구가 밝다)과 지구 반사광 ──
-  if (n.moon_dir.w > 0.0) {
+  // ── 달: NASA LRO의 반사율·높이 그림을 진짜 해 쪽에서 비춘다 ──
+  let radius = n.moon_dir.w;
+  let toward = dot(d, n.moon_dir.xyz);
+  if (radius > 0.0 && toward > 0.0) {
     let m = n.moon_dir.xyz;
-    let c = dot(d, m);
-    if (c > n.moon_dir.w - 0.00002) {
-      let sr = sqrt(max(1.0 - n.moon_dir.w * n.moon_dir.w, 1e-12));  // 원반 반지름 sin
-      let o = d - m * c;
-      let r = min(length(o) / sr, 1.0);
-      let nrm = normalize(-m * sqrt(max(1.0 - r * r, 0.0)) + o / sr);
-      let lit = smoothstep(-0.04, 0.06, dot(nrm, n.sun_dir.xyz));
-      let maria = 0.72 + 0.28 * smoothstep(0.35, 0.65, fbm3(nrm * 3.2 + vec3<f32>(5.0)));
-      let limb = 1.0 - 0.25 * r * r;
-      let edge = 1.0 - smoothstep(0.92, 1.0, r);
-      col = col + n.moon_col.rgb * maria * limb * edge * (lit + n.moon_col.w * (1.0 - lit)) * above;
+    var o = d - m * toward;
+    // 대기 굴절로 지평선의 달은 위아래로 눌린다 (sky.wgsl의 해와 같다)
+    let up = normalize(vec3<f32>(0.0, 1.0, 0.0) - m * m.y + vec3<f32>(1e-6, 0.0, 0.0));
+    let high = dot(o, up);
+    o = o + up * high * (1.0 / mix(0.83, 1.0, smoothstep(0.0, 0.14, m.y)) - 1.0);
+    let w = clamp(px / radius, 0.004, 1.0);
+    let r = length(o) / radius;
+    if (r < 1.0 + w) {
+      let cover = 1.0 - smoothstep(1.0 - w, 1.0 + w, r);
+      // 달 북쪽은 천구 북극 쪽 (자전축 기울기와 칭동은 셈하지 않는다)
+      let pole = n.rot2.xyz;
+      let north = normalize(pole - m * dot(pole, m) + vec3<f32>(0.0, 1e-6, 0.0));
+      let east = cross(m, north);
+      var q = vec2<f32>(dot(o, east), dot(o, north)) / radius;
+      q = q * min(1.0, 0.999 / max(r, 1e-6));
+      let z = sqrt(max(1.0 - dot(q, q), 0.0));
+      let lod = log2(max(MOON_SIZE * 0.5 * w, 1.0));
+      let t = textureSampleLevel(moon, lin, vec2<f32>(0.5 + 0.5 * q.x, 0.5 - 0.5 * q.y), lod);
+      let smooth_n = east * q.x + north * q.y - m * z;
+      let te = normalize(cross(north, smooth_n));
+      let tn = cross(smooth_n, te);
+      let slope = (t.yz - 128.0 / 255.0) * 2.0 * MOON_SLOPE;
+      let nrm = normalize(smooth_n - te * slope.x - tn * slope.y);
+      // 달 흙은 램버트가 아니다: 보름에는 가장자리까지 고르게 밝고, 이지러질수록 램버트에 가까워진다 (McEwen 1991)
+      let l = n.sun_dir.xyz;
+      let mu0 = max(dot(nrm, l), 0.0) * smoothstep(-0.02, 0.03, dot(smooth_n, l));
+      let mu = max(dot(nrm, -d), 0.05);
+      let g = acos(clamp(dot(-m, l), -1.0, 1.0)) * 180.0 / PI;
+      let flat_part = clamp(1.0 + g * (-0.019 + g * (0.000242 - 0.00000146 * g)), 0.0, 1.0);
+      let shade = mix(mu0, 2.0 * mu0 / (mu0 + mu), flat_part);
+      let albedo = select(pow((t.x + 0.055) / 1.055, 2.4), t.x / 12.92, t.x < 0.04045);
+      let tint = sqrt(max(t.w * 2.0, 0.1));
+      let redden = exp(vec3<f32>(0.18, 0.41, 1.0) * n.aurora.y * high);
+      let lit = n.moon_col.rgb * vec3<f32>(tint, 1.0, 1.0 / tint) * albedo * redden * (shade + n.moon_col.w);
+      col = mix(col, lit, cover * smoothstep(-px, px, d.y));  // 달이 은하수를 가린다
     }
   }
   // ── 무지개: 해 반대쪽 ──

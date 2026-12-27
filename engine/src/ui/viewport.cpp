@@ -1693,7 +1693,10 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   // 월드 셀: 카메라 둘레만 올리고 LOD·원점을 고친다 (C3c)
   editor::World& world = ed_.world();
   world.set_offset(world_origin);
-  world.update(ed_.scene(), &ed_.city_model(), camera_.target, ed_.settings());
+  std::array<DVec3, editor::kPlayViews> eyes{};  // 나눈 화면의 카메라 둘레도 올린다
+  const int views = split_views();
+  for (int i = 1; i < views; ++i) eyes[size_t(i - 1)] = ed_.play().more[size_t(i - 1)].eye;
+  world.update(ed_.scene(), &ed_.city_model(), camera_.target, ed_.settings(), std::span(eyes).first(size_t(views - 1)));
   ed_.view().cell_x = int(world.origin().first);
   ed_.view().cell_z = int(world.origin().second);
   if (world.origin_moves() != origin_moves_seen_) {
@@ -1972,6 +1975,7 @@ void Viewport::draw_overlays() {
     light_draw(dl);
     volume_draw(dl);
     collider_draw(dl);
+    joint_draw(dl);
     sound_draw(dl);
     curve_draw(dl);
     nav_draw(dl);

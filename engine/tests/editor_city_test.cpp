@@ -120,7 +120,8 @@ TEST_CASE("도시: 통째로 고르고 지우고 되돌린다") {
   CHECK(f.run("selection.get").flag("city", false));
   CHECK(f.run("context.commands").str("on") == "city");
   bool offered = false;
-  for (const auto& c : f.run("context.commands")["commands"].arr()) offered = offered || c.str("name") == "city.remove";
+  const Json menu = f.run("context.commands");
+  for (const Json& c : menu["commands"].arr()) offered = offered || c.str("name") == "city.remove";
   CHECK(offered);
   f.run("selection.set", ids.c_str());
   CHECK(!f.ed.city_selected());

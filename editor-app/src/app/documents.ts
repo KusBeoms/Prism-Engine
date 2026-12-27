@@ -35,6 +35,12 @@ export class Documents {
     const names = scenes.filter((s) => s.path === doc.enginePath).map((s) => s.name);
     for (const [name, d] of this.docs) if (scenes.length && !scenes.some((s) => s.name === name && s.path === d.enginePath)) this.docs.delete(name);
     for (const name of names.length ? names : [this.active()]) this.docs.set(name, doc);
+    this.tell();
+  }
+
+  /** main에 지금 연 파일을 알린다: 엔진이 죽어도 이어 저장할 프로젝트와, 터미널이 열릴 폴더를 정할 파일 */
+  tell(): void {
+    this.platform.setDocument?.(this.target(), (this.current() ?? [...this.docs.values()].at(-1))?.target ?? null);
   }
 
   /** 새 빈 씬: 이름은 "새 씬", 이미 있으면 "새 씬 2", "새 씬 3"… */

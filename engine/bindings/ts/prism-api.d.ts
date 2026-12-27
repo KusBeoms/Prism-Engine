@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 344개.
+// 엔진 API 3, 명령 372개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -139,7 +139,7 @@ export interface PrismCommands {
   /**
    * 클립 고치기
    *
-   * 클립 이름·길이를 바꾼다
+   * 클립 이름·길이를 바꾼다. root를 켜면 게임에서 그 클립의 가로 이동량으로 캐릭터를 옮긴다 (루트 모션: 벽에 막히고, 자세는 제자리에 남는다)
    *
    * MCP 도구 `anim_clip_set` · 묶음 anim
    */
@@ -153,6 +153,8 @@ export interface PrismCommands {
       length?: number;
       /** 이름 */
       name?: string;
+      /** 루트 모션 (이동량으로 캐릭터 옮기기) */
+      root?: boolean;
     };
     result: unknown;
     argsRequired: true;
@@ -179,6 +181,30 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 클립 사건
+   *
+   * 클립의 한 시각에 사건을 둔다(발소리, 타격). 게임에서 그 시각을 지나면 스크립트의 onAnimation(name)이 받는다. 같은 시각·이름이면 그대로 두고, remove면 그 시각(0.01초 안)의 사건을 지운다 (name을 주면 그 이름만)
+   *
+   * MCP 도구 `anim_event_set` · 묶음 anim
+   */
+  "anim.event.set": {
+    args: {
+      /** 클립 (없으면 고른 클립) — 0~ */
+      clip?: number;
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 이름 */
+      name?: string;
+      /** 지우기 — 기본 false */
+      remove?: boolean;
+      /** 시각(초, 없으면 재생 헤드) — 0~3600 */
+      time?: number;
+    };
+    result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
    * 동작 내보내기
    *
    * 애니메이터 노드와 아래(메시·뼈대 메시 포함)를 클립과 함께 glTF(.gltf/.glb)로 내보낸다 (487). ease 키가 있는 채널은 1/30초마다 구워 같은 움직임을 남긴다
@@ -198,6 +224,151 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 상태 기계 값 넣어 보기
+   *
+   * 게임이 도는 중에 상태 기계의 값 하나를 넣어 본다 (켜기와 방아쇠는 0이나 1). 스크립트 없이 전환을 시험할 때 쓴다. 게임을 멈추면 사라지고 되돌리기 기록에 남지 않는다
+   *
+   * MCP 도구 `anim_graph_drive` · 묶음 anim
+   */
+  "anim.graph.drive": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 값 이름 */
+      name: string;
+      /** 값 */
+      value: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 상태 기계 보기
+   *
+   * 상태 기계를 읽는다: 원본(graph), 쓸 수 없으면 까닭(error), 고를 수 있는 클립. 게임이 도는 중이면 층마다 지금 상태(now)와 값(live)도 준다
+   *
+   * MCP 도구 `anim_graph_info` · 묶음 anim · 읽기만
+   */
+  "anim.graph.info": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+    };
+    result: {
+      /** 고를 수 있는 클립 */
+      clips?: string[];
+      /** 쓸 수 없는 까닭 */
+      error?: string;
+      /** 상태 기계 원본 (없으면 null) */
+      graph?: unknown;
+      /** 애니메이터 노드 */
+      id?: number;
+      /** 클립이 움직이는 관절 */
+      joints?: string[];
+      /** 값의 지금 값 (게임 중) */
+      live?: unknown;
+      /** 층마다 지금 상태 (게임 중) */
+      now?: string[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 상태 기계 바꾸기
+   *
+   * 애니메이터의 상태 기계를 통째로 바꾼다 (없으면 만든다). 먼저 anim.graph.info로 읽어 고친 것을 넣는다. 클립·값·상태 이름이 맞는지 검사하고, 틀리면 아무것도 바꾸지 않는다. graph 없이 copy에 다른 애니메이터 노드를 주면 그 상태 기계를 복사한다. 둘 다 없으면 지금 클립으로 처음 것을 만든다
+   *
+   * MCP 도구 `anim_graph_set` · 묶음 anim
+   */
+  "anim.graph.set": {
+    args: {
+      /** 복사해 올 애니메이터 노드 — 1~ */
+      copy?: number;
+      /** 상태 기계 */
+      graph?: {
+        /** 층 (0번이 온몸, 그 위는 덮는 동작) */
+        layers: Array<{
+          /** 이 관절 아래만 움직인다 (위층) */
+          mask?: string;
+          /** 이름 */
+          name?: string;
+          /** 시작 상태 (없으면 첫 상태) */
+          start?: string;
+          /** 상태 */
+          states: {
+            /** 값으로 섞을 클립 줄 */
+            blend?: {
+              /** 값 */
+              at: number;
+              /** 클립 */
+              clip: string;
+            }[];
+            /** 줄의 자리를 정하는 값 */
+            by?: string;
+            /** 클립 (위층에서 비우면 아래층이 보인다) */
+            clip?: string;
+            /** 되풀이 — 기본 true */
+            loop?: boolean;
+            /** 이름 */
+            name: string;
+            /** 빠르기 — -100~100, 기본 1 */
+            speed?: number;
+            /** 빠르기에 곱할 값 */
+            speed_by?: string;
+            /** 그림에서 가로 자리 */
+            x?: number;
+            /** 그림에서 세로 자리 */
+            y?: number;
+          }[];
+          /** 전환 (앞에 있는 것이 먼저) */
+          transitions?: Array<{
+            /** 클립의 이만큼이 지난 뒤에 (1이면 끝난 뒤) — 0~1 */
+            exit?: number;
+            /** 스며드는 시간 (초) — 0~10, 기본 0.2 */
+            fade?: number;
+            /** 떠나는 상태 (*이면 어디서나) — 기본 "*" */
+            from?: string;
+            /** 가는 상태 */
+            to: string;
+            /** 조건 (모두 맞아야 한다) */
+            when?: Array<{
+              /** 켜져 있는가 (켜기) — 기본 true */
+              is?: boolean;
+              /** 견주기 (숫자) — 기본 ">" */
+              op?: ">" | "<" | ">=" | "<=" | "==" | "!=";
+              /** 값 */
+              param: string;
+              /** 견줄 수 — 기본 0 */
+              value?: number;
+            }>;
+          }>;
+        }>;
+        /** 값 */
+        params?: Array<{
+          /** 이름 */
+          name: string;
+          /** 종류 (숫자, 켜기, 방아쇠) — 기본 "number" */
+          type?: "number" | "flag" | "trigger";
+          /** 처음 값 */
+          value?: number | boolean;
+        }>;
+      };
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 상태 기계를 뗀다 — 기본 false */
+      remove?: boolean;
+    };
+    result: {
+      /** 애니메이터 노드 */
+      id?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
     readonly: false;
   };
   /**
@@ -223,10 +394,20 @@ export interface PrismCommands {
       active?: number;
       /** 저절로 키 찍기 */
       auto_key?: boolean;
+      /** 게임이 시작될 때 재생할 클립 */
+      autoplay?: string;
       /** 클립 */
       clips?: {
         /** 채널 수 */
         channels?: number;
+        /** 사건 */
+        events?: {
+          /** 이름 */
+          name?: string;
+          /** 시각(초) */
+          time?: number;
+          [key: string]: unknown;
+        }[];
         /** 차례 */
         index?: number;
         /** 키 시각(초) */
@@ -237,6 +418,8 @@ export interface PrismCommands {
         length?: number;
         /** 이름 */
         name?: string;
+        /** 루트 모션 */
+        root?: boolean;
         [key: string]: unknown;
       }[];
       /** 애니메이터 노드 */
@@ -441,7 +624,7 @@ export interface PrismCommands {
   /**
    * 애니메이터 설정
    *
-   * 애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치
+   * 애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치, 게임이 시작될 때 재생할 클립(autoplay)
    *
    * MCP 도구 `anim_set` · 묶음 anim
    */
@@ -451,6 +634,8 @@ export interface PrismCommands {
       active?: number;
       /** 자동 키 */
       auto_key?: boolean;
+      /** 게임이 시작될 때 재생할 클립 이름 (비우면 없음) */
+      autoplay?: string;
       /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
       id?: number;
       /** 손발 끝 끌면 IK */
@@ -2977,6 +3162,83 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 게임 저장 읽기
+   *
+   * 저장 칸 하나의 값
+   *
+   * MCP 도구 `game_save_get` · 묶음 game · 읽기만
+   */
+  "game.save.get": {
+    args: {
+      /** 칸 */
+      slot: string;
+    };
+    result: {
+      /** 값 */
+      data?: Record<string, unknown>;
+      /** 칸 */
+      slot?: string;
+      /** 저장 판 */
+      version?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 게임 저장 칸
+   *
+   * 이 게임(프로젝트)의 저장 칸. 스크립트의 save.*가 쓴 것이고, 자리는 엔진이 정한다
+   *
+   * MCP 도구 `game_save_list` · 묶음 game · 읽기만
+   */
+  "game.save.list": {
+    args: Record<string, never>;
+    result: {
+      /** 칸 */
+      slots?: {
+        /** 크기(바이트) */
+        size?: number;
+        /** 칸 */
+        slot?: string;
+        /** 저장한 때 (1970년부터 초) */
+        time?: number;
+        /** 저장 판 */
+        version?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 저장 고치기
+   *
+   * 저장 칸을 쓴다 (시험할 때: 끝판 직전 저장 만들기, 처음부터 해 보기). data가 없으면 칸을 비운다. 되돌리기에는 안 들어가고, 비운 칸의 마지막 저장은 저장 폴더에 .gone 파일로 남는다. 게임이 도는 동안에는 못 쓴다
+   *
+   * MCP 도구 `game_save_put` · 묶음 game
+   */
+  "game.save.put": {
+    args: {
+      /** 값 (비우면 칸도 비운다) */
+      data?: Record<string, unknown>;
+      /** 칸 (소문자·숫자·-) — 기본 "main" */
+      slot: string;
+      /** 저장 판 — 0~, 기본 1 */
+      version?: number;
+    };
+    result: {
+      /** 크기(바이트) */
+      size?: number;
+      /** 칸 */
+      slot?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
    * 게임 설정
    *
    * 앱으로 내보낼 때 쓰는 게임 설정: 이름, 앱 id, 버전, 첫 씬, 창 크기, 전체 화면, 아이콘
@@ -3182,7 +3444,7 @@ export interface PrismCommands {
   /**
    * 게임 입력 넣기
    *
-   * 게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1], ["axis", 번호, -1~1], ["release"] (모두 떼기). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+   * 게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["action", "jump", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]
    *
    * MCP 도구 `input_send` · 묶음 play
    */
@@ -3196,6 +3458,8 @@ export interface PrismCommands {
       active?: boolean;
       /** 마우스 가두기 */
       mouse_lock?: boolean;
+      /** 패드 진동 [패드, 센 쪽, 여린 쪽, 초] */
+      rumble?: number[][];
       [key: string]: unknown;
     };
     argsRequired: true;
@@ -4531,6 +4795,119 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 표정 보기
+   *
+   * 메시에 든 표정의 이름과 지금 무게 (게임 중이면 게임이 정한 값)
+   *
+   * MCP 도구 `morph_info` · 묶음 anim · 읽기만
+   */
+  "morph.info": {
+    args: {
+      /** 표정이 있는 메시 노드나 그 위 (없으면 고른 노드) — 1~ */
+      id?: number;
+    };
+    result: {
+      /** 키가 들어갈 애니메이터 (없으면 0) */
+      animator?: number;
+      /** 메시 노드 */
+      id?: number;
+      /** 표정 */
+      morphs?: {
+        /** 이름 */
+        name?: string;
+        /** 무게 */
+        value?: number;
+        /** 움직이는 정점 */
+        vertices?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 표정 키 찍기
+   *
+   * 지금 표정을 키로 찍는다. 키를 찍는 클립의 재생 헤드 자리에 들어간다. names가 없으면 지금 0이 아니거나 클립에 이미 있는 표정 모두
+   *
+   * MCP 도구 `morph_key` · 묶음 anim
+   */
+  "morph.key": {
+    args: {
+      /** 표정이 있는 메시 노드나 그 위 (없으면 고른 노드) — 1~ */
+      id?: number;
+      /** 이 키에서 다음 키까지 — 기본 "ease" */
+      interp?: "ease" | "linear";
+      /** 표정 이름 */
+      names?: string[];
+    };
+    result: {
+      /** 클립 */
+      clip?: number;
+      /** 찍은 표정 */
+      keys?: number;
+      /** 시각(초) */
+      time?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 표정 정하기
+   *
+   * 표정의 무게를 정한다. 0이면 그대로, 1이면 다 바뀐 모양. weights로 여럿을 한 번에 바꾼다. reset을 켜면 적지 않은 것은 0이 된다
+   *
+   * MCP 도구 `morph_set` · 묶음 anim
+   */
+  "morph.set": {
+    args: {
+      /** 표정이 있는 메시 노드나 그 위 (없으면 고른 노드) — 1~ */
+      id?: number;
+      /** 나머지는 0으로 — 기본 false */
+      reset?: boolean;
+      /** 이름마다 무게 */
+      weights: Record<string, number>;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 에이전트 보기
+   *
+   * 게임(플레이)에서 길을 따라 걷는 에이전트: 상태(idle·searching·moving·arrived·failed), 자리, 목표, 남은 길
+   *
+   * MCP 도구 `nav_agents` · 묶음 nav · 읽기만
+   */
+  "nav.agents": {
+    args: Record<string, never>;
+    result: {
+      /** 에이전트 */
+      agents?: {
+        /** 자리 */
+        feet?: unknown;
+        /** 목표 */
+        goal?: unknown;
+        /** 노드 */
+        id?: number;
+        /** 남은 길 */
+        path?: unknown;
+        /** 빠르기(m/s) */
+        speed?: number;
+        /** 상태 */
+        state?: string;
+        /** 따라가는 노드 */
+        "target?"?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
    * 칸 보기
    *
    * 한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이
@@ -4920,6 +5297,144 @@ export interface PrismCommands {
   "nav.sim.stop": {
     args: Record<string, never>;
     result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 연결 상태
+   *
+   * 방과 연결의 모습: 상태, 방 번호, 사람들, 주고받은 양
+   *
+   * MCP 도구 `net_info` · 묶음 net · 읽기만
+   */
+  "net.info": {
+    args: Record<string, never>;
+    result: {
+      /** 끊긴 까닭 */
+      error?: string;
+      /** 내 번호 (방장 0) */
+      me?: number;
+      /** 다른 사람 */
+      peers?: number[];
+      /** 상태 */
+      phase?: "off" | "opening" | "host" | "guest";
+      /** 받은 글 */
+      received?: number;
+      /** 받은 바이트 */
+      received_bytes?: number;
+      /** 방 번호 */
+      room?: string;
+      /** 보낸 글 */
+      sent?: number;
+      /** 보낸 바이트 */
+      sent_bytes?: number;
+      /** 흉내 */
+      sim?: {
+        /** 들쭉날쭉 (ms) — 0~2000 */
+        jitter?: number;
+        /** 늦음 (ms) — 0~2000 */
+        latency?: number;
+        /** 잃음 (%) — 0~50 */
+        loss?: number;
+        [key: string]: unknown;
+      };
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 글 바꾸기
+   *
+   * 앱의 페이지가 연 웹소켓과 글을 바꾼다
+   *
+   * MCP 도구 `net_pump` · 묶음 net · 사람만 (MCP 불가)
+   */
+  "net.pump": {
+    args: {
+      /** 들어온 일 */
+      in?: string[][];
+    };
+    result: {
+      /** 닫기 */
+      close?: boolean;
+      /** 첫 글 */
+      hello?: string;
+      /** 연결을 쓰는 중 */
+      on?: boolean;
+      /** 열 주소 */
+      open?: string;
+      /** 보낼 글 */
+      send?: string[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 게임 서버
+   *
+   * 이 프로젝트의 게임 서버(중계) 주소
+   *
+   * MCP 도구 `net_server_get` · 묶음 net · 읽기만
+   */
+  "net.server.get": {
+    args: Record<string, never>;
+    result: {
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 서버 정하기
+   *
+   * 게임 서버(중계) 주소를 정한다. 게임은 이 서버에만 연결한다. 사람만 할 수 있다
+   *
+   * MCP 도구 `net_server_set` · 묶음 net · 사람만 (MCP 불가)
+   */
+  "net.server.set": {
+    args: {
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+    };
+    result: {
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 느린 연결 흉내
+   *
+   * 느린 연결을 흉내 낸다: 이 컴퓨터에 들어오는 글을 늦춘다. 잃은 글은 웹소켓처럼 다시 와서 뒤의 글까지 늦어진다. 저장하지 않는다
+   *
+   * MCP 도구 `net_sim_set` · 묶음 net
+   */
+  "net.sim.set": {
+    args: {
+      /** 들쭉날쭉 (ms) — 0~2000 */
+      jitter?: number;
+      /** 늦음 (ms) — 0~2000 */
+      latency?: number;
+      /** 잃음 (%) — 0~50 */
+      loss?: number;
+    };
+    result: {
+      /** 들쭉날쭉 (ms) — 0~2000 */
+      jitter?: number;
+      /** 늦음 (ms) — 0~2000 */
+      latency?: number;
+      /** 잃음 (%) — 0~50 */
+      loss?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: false;
   };
@@ -5567,6 +6082,25 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 물리 설정 원본 읽기
+   *
+   * 지금 씬의 물리 설정 원본 (되돌리기용 날것). 없으면 physics는 null
+   *
+   * MCP 도구 `physics_get` · 묶음 physics · 읽기만
+   */
+  "physics.get": {
+    args: Record<string, never>;
+    result: {
+      /** 물리 설정 원본 */
+      physics?: unknown;
+      /** 씬 */
+      scene?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
    * 물리 상태
    *
    * 물리 몸체 상태 (315·319): ids를 주면 그 노드, 없으면 고른 것(없으면 모두, 200개까지). 몸체마다 종류(dynamic·kinematic·static), 실제 모양과 월드 가운데·반 크기·반지름·껍질 점 수, 무게·마찰·튀기, 플레이 중이면 속도·잠. 씬 전체 몸체 수, 플레이 중이면 접촉 수
@@ -5626,6 +6160,28 @@ export interface PrismCommands {
       contacts?: number;
       /** 움직이는 몸체 */
       dynamic?: number;
+      /** 관절 */
+      joints?: {
+        /** 매인 몸체 */
+        a?: number;
+        /** 상대 몸체(0이면 월드) */
+        b?: number;
+        /** 끊어짐 */
+        broken?: boolean;
+        /** 붙드는 힘(N) */
+        force?: number;
+        /** 번호 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        /** 이어짐 */
+        ok?: boolean;
+        /** 종류 */
+        type?: string;
+        /** 지금 값(도나 m) */
+        value?: number;
+        [key: string]: unknown;
+      }[];
       /** 스스로 가는 몸체 */
       kinematic?: number;
       /** 플레이 중 */
@@ -5639,6 +6195,195 @@ export interface PrismCommands {
       [key: string]: unknown;
     };
     argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 관절로 잇기
+   *
+   * 고른 두 몸체 사이에 관절을 놓는다. 첫 노드 아래에 빈 노드 '관절'을 만들고 joint 컴포넌트를 붙인다. 하나만 고르면 월드에 맨다. 자리는 at(월드), 없으면 둘의 가운데(하나면 그 노드의 자리). 자세한 값은 joint 컴포넌트에서 고친다
+   *
+   * MCP 도구 `physics_joint_connect` · 묶음 physics
+   */
+  "physics.joint.connect": {
+    args: {
+      /** 자리 (월드, m) — 3개, 단위 length */
+      at?: [number, number, number];
+      /** 축 (월드) — 3개, 기본 [0,1,0] */
+      axis?: [number, number, number];
+      /** 이을 노드 (하나나 둘) */
+      ids?: number[];
+      /** 종류 (경첩·공·고정·미끄럼·스프링) — 기본 "hinge" */
+      type?: "hinge" | "ball" | "fixed" | "slider" | "spring";
+    };
+    result: {
+      /** 매인 몸체 */
+      a?: number;
+      /** 상대 몸체 (0이면 월드) */
+      b?: number;
+      /** 만든 관절 노드 */
+      id?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 충돌 층 더하기
+   *
+   * 충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다
+   *
+   * MCP 도구 `physics_layer_add` · 묶음 physics
+   */
+  "physics.layer.add": {
+    args: {
+      /** 이름 */
+      name: string;
+    };
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 충돌 층 목록
+   *
+   * 충돌 층의 이름과 서로 부딪히지 않는 짝
+   *
+   * MCP 도구 `physics_layer_list` · 묶음 physics · 읽기만
+   */
+  "physics.layer.list": {
+    args: Record<string, never>;
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 충돌 층 짝
+   *
+   * 두 충돌 층이 서로 부딪힐지 정한다 (같은 층끼리도 된다). 광선과 모양 질의는 층을 직접 고르므로 바뀌지 않는다
+   *
+   * MCP 도구 `physics_layer_pair` · 묶음 physics
+   */
+  "physics.layer.pair": {
+    args: {
+      /** 층 — 기본 "기본" */
+      a: string;
+      /** 다른 층 — 기본 "기본" */
+      b: string;
+      /** 부딪힘 — 기본 true */
+      collide: boolean;
+    };
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 충돌 층 없애기
+   *
+   * 충돌 층을 없앤다. 그 층이던 노드는 기본 층으로 다룬다
+   *
+   * MCP 도구 `physics_layer_remove` · 묶음 physics
+   */
+  "physics.layer.remove": {
+    args: {
+      /** 이름 */
+      name: string;
+    };
+    result: {
+      /** 층 이름 (맨 앞은 늘 있는 기본) */
+      layers?: string[];
+      /** 부딪히지 않는 짝 */
+      off?: string[][];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 물리 설정 원본 쓰기
+   *
+   * 씬의 물리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). physics가 null이면 기본값으로
+   *
+   * MCP 도구 `physics_put` · 묶음 physics
+   */
+  "physics.put": {
+    args: {
+      physics: unknown;
+      scene: string;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 모양으로 찾기
+   *
+   * 모양이 겹치거나 쓸면서 닿는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). motion이 없으면 겹친 것, 있으면 그만큼 옮기며 닿는 것을 가까운 차례로. node가 0이면 땅이나 건물. 스크립트는 physics.overlapSphere, sweepSphere 같은 것을 쓴다
+   *
+   * MCP 도구 `physics_query` · 묶음 physics · 읽기만
+   */
+  "physics.query": {
+    args: {
+      /** 모두 (끄면 처음 것만) — 기본 true */
+      all?: boolean;
+      /** 가운데 (캡슐은 한 끝, 광선은 시작점) — 3개 */
+      at: [number, number, number];
+      /** 지나갈 노드 — 0~, 기본 0 */
+      ignore?: number;
+      /** 볼 충돌 층 (없으면 모두) */
+      layers?: string[];
+      /** 옮기는 거리 (m) — 3개, 기본 [0,0,0] */
+      motion?: [number, number, number];
+      /** 반지름 (m) — ~10000, 기본 0.5 */
+      radius?: number;
+      /** 상자 돌림 (도) — 3개, 기본 [0,0,0] */
+      rotation?: [number, number, number];
+      /** 모양 (구, 상자, 캡슐, 광선) — 기본 "sphere" */
+      shape: "sphere" | "box" | "capsule" | "ray";
+      /** 상자 크기 (m) — 3개, 기본 [1,1,1] */
+      size?: [number, number, number];
+      /** 캡슐의 다른 끝 — 3개 */
+      to?: [number, number, number];
+      /** 트리거도 — 기본 false */
+      triggers?: boolean;
+    };
+    result: {
+      /** 찾은 수 */
+      count?: number;
+      /** 가까운 차례 */
+      hits?: {
+        /** 간 거리 (m) */
+        distance?: number;
+        /** 이름 */
+        name?: string;
+        /** 노드 */
+        node?: number;
+        /** 면 방향 */
+        normal?: number[];
+        /** 닿은 자리 */
+        point?: number[];
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: true;
     readonly: true;
   };
   /**
@@ -6315,12 +7060,16 @@ export interface PrismCommands {
         grade_tint?: [number, number, number];
         /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
         heat_haze?: number;
+        /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+        lens_blades?: number;
         /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
         lens_dirt?: number;
         /** 렌즈 플레어 (해) — 0~2 */
         lens_flare?: number;
         /** 렌즈에 빗방울 (비가 올 때) */
         lens_rain?: boolean;
+        /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+        lens_starburst?: number;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
         /** 번개 줄기 */
@@ -6331,6 +7080,8 @@ export interface PrismCommands {
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
         mode?: "raster" | "raytracing" | "path_tracing";
+        /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+        moon_size?: number;
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
         /** 입자가 건물·지형에 부딪히기 */
@@ -6437,6 +7188,8 @@ export interface PrismCommands {
         sun_intensity?: number;
         /** 해 그림자 */
         sun_shadows?: boolean;
+        /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+        sun_size?: number;
         /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
         surface_wetness?: number;
         /** TAA 시간 계단 줄이기 (원근만) */
@@ -6703,12 +7456,16 @@ export interface PrismCommands {
         grade_tint?: [number, number, number];
         /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
         heat_haze?: number;
+        /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+        lens_blades?: number;
         /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
         lens_dirt?: number;
         /** 렌즈 플레어 (해) — 0~2 */
         lens_flare?: number;
         /** 렌즈에 빗방울 (비가 올 때) */
         lens_rain?: boolean;
+        /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+        lens_starburst?: number;
         /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
         light_pollution?: number;
         /** 번개 줄기 */
@@ -6719,6 +7476,8 @@ export interface PrismCommands {
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
         mode?: "raster" | "raytracing" | "path_tracing";
+        /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+        moon_size?: number;
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
         /** 입자가 건물·지형에 부딪히기 */
@@ -6825,6 +7584,8 @@ export interface PrismCommands {
         sun_intensity?: number;
         /** 해 그림자 */
         sun_shadows?: boolean;
+        /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+        sun_size?: number;
         /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
         surface_wetness?: number;
         /** TAA 시간 계단 줄이기 (원근만) */
@@ -7088,12 +7849,16 @@ export interface PrismCommands {
       grade_tint?: [number, number, number];
       /** 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로) — 0~1 */
       heat_haze?: number;
+      /** 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배) — 5~9 */
+      lens_blades?: number;
       /** 렌즈 먼지 (밝은 빛에 뜬다) — 0~2 */
       lens_dirt?: number;
       /** 렌즈 플레어 (해) — 0~2 */
       lens_flare?: number;
       /** 렌즈에 빗방울 (비가 올 때) */
       lens_rain?: boolean;
+      /** 스타버스트 (해에서 뻗는 빛 갈래) — 0~2 */
+      lens_starburst?: number;
       /** 빛 공해 (도시 불빛에 흐린 별부터 사라진다) — 0~1 */
       light_pollution?: number;
       /** 번개 줄기 */
@@ -7104,6 +7869,8 @@ export interface PrismCommands {
       milky_way?: number;
       /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
       mode?: "raster" | "raytracing" | "path_tracing";
+      /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+      moon_size?: number;
       /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
       night_key?: number;
       /** 입자가 건물·지형에 부딪히기 */
@@ -7212,6 +7979,8 @@ export interface PrismCommands {
       sun_intensity?: number;
       /** 해 그림자 */
       sun_shadows?: boolean;
+      /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+      sun_size?: number;
       /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
       surface_wetness?: number;
       /** TAA 시간 계단 줄이기 (원근만) */
@@ -7311,7 +8080,7 @@ export interface PrismCommands {
       /** 만든 뒤 고르기 — 기본 true */
       select?: boolean;
       /** 종류 — 기본 "box" */
-      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water" | "fire";
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water" | "fire" | "cloth" | "rope";
     };
     result: unknown;
     argsRequired: false;
@@ -7711,6 +8480,276 @@ export interface PrismCommands {
     result: {
       /** 막힘 */
       blocked?: boolean;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 중단점
+   *
+   * 중단점을 건다(on이 false면 뺀다). 게임이 그 줄에 오면 그 프레임이 끝날 때 멈추고, 그 줄부터 지나간 줄과 변수를 script.debug.state로 본다. 문장이 없는 줄이면 그 아래 첫 문장에 걸린다. 중단점 없이 시작한 게임에는 다시 시작해야 걸린다(armed가 false). 프로젝트에는 저장하지 않는다
+   *
+   * MCP 도구 `script_debug_break` · 묶음 script
+   */
+  "script.debug.break": {
+    args: {
+      /** 줄 — 1~1000000 */
+      line: number;
+      /** 걸기 — 기본 true */
+      on?: boolean;
+      /** 파일 */
+      path: string;
+    };
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 중단점 모두 빼기
+   *
+   * 중단점을 모두 뺀다
+   *
+   * MCP 도구 `script_debug_clear` · 묶음 script
+   */
+  "script.debug.clear": {
+    args: Record<string, never>;
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 디버거 상태
+   *
+   * 디버거의 모습: 중단점과 멈춘 자리(파일, 줄, 부른 차례, 변수). step/steps는 적어 둔 줄 가운데 몇 번째인지. 값은 그 줄을 돌리기 바로 전의 것이다
+   *
+   * MCP 도구 `script_debug_state` · 묶음 script · 읽기만
+   */
+  "script.debug.state": {
+    args: Record<string, never>;
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 한 줄씩
+   *
+   * 멈춘 자리에서 옮긴다. over 다음 줄, into 부르는 함수 안으로, out 함수 밖으로, back 앞 줄로, continue 다음 중단점까지. 적어 둔 프레임이 끝나면 게임을 다음 문장이 나올 때까지(2초까지) 넘기고, continue는 게임을 다시 돌린다. 이미 지나간 프레임을 되짚는 것이라 변수는 바꿀 수 없다
+   *
+   * MCP 도구 `script_debug_step` · 묶음 script
+   */
+  "script.debug.step": {
+    args: {
+      /** 옮기기 — 기본 "over" */
+      kind?: "over" | "into" | "out" | "back" | "continue";
+    };
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
       [key: string]: unknown;
     };
     argsRequired: false;
@@ -9709,7 +10748,7 @@ export interface PrismCommands {
   /**
    * 2D 화면 만들기
    *
-   * 2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+   * 2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. kind가 touch면 터치 스틱·단추 화면이다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
    *
    * MCP 도구 `ui_screen_add` · 묶음 ui
    */
@@ -9717,6 +10756,8 @@ export interface PrismCommands {
     args: {
       /** 진입 파일 — 기본 "index.html" */
       entry?: string;
+      /** 처음 파일의 종류 — 기본 "basic" */
+      kind?: "basic" | "touch";
       /** 이름 */
       name: string;
       /** 처음 파일 만들기 — 기본 true */

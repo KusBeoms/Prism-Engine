@@ -51,7 +51,7 @@ function kit(dir: string): Kit {
   }
   mkdirSync(licenses, {recursive: true});
   mkdirSync(engine);
-  writeFileSync(path.join(page, 'index.html'), '<title>{{이름}}</title>');
+  writeFileSync(path.join(page, 'index.html'), '<meta content="connect-src \'self\'{{서버}};"><title>{{이름}}</title>');
   for (const f of ['player.js', 'player.css', 'ui-preview.html']) writeFileSync(path.join(page, f), f);
   writeFileSync(path.join(licenses, 'Prism Engine.txt'), 'MIT');
   for (const f of ['prism_viewer.js', 'prism_viewer.wasm', '딴것.txt']) writeFileSync(path.join(engine, f), f);
@@ -129,6 +129,15 @@ describe('프로젝트 살펴보기', () => {
 });
 
 describe('내보내기', () => {
+  it('브라우저 판은 프로젝트에 정한 게임 서버에만 닿는다', async () => {
+    const page = async (server: unknown) => {
+      const {r} = await make(['web'], {files: {'scripts/scripts.json': text(JSON.stringify({files: [], net: {server}}))}});
+      return readFileSync(path.join(r.files[0].path, 'index.html'), 'utf8').split('"')[1];
+    };
+    expect(await page('wss://play.example.com:8443/room')).toBe("connect-src 'self' wss://play.example.com:8443;");
+    expect(await page("wss://a.com; script-src *")).toBe("connect-src 'self';");
+    expect(await page(7)).toBe("connect-src 'self';");
+  });
   it('운영체제마다 켤 수 있는 모양으로 담고, 경로·이름·토큰을 남기지 않는다', async () => {
     const {r, o} = await make(['mac-arm64', 'win-x64', 'linux-x64', 'web']);
     expect(r.files.map((f) => path.basename(f.path))).toEqual(['별 모으기-1.2.3-mac-arm64.zip', '별 모으기-1.2.3-win-x64.zip', '별 모으기-1.2.3-linux-x64.tar.gz', '별 모으기-1.2.3-web']);
@@ -147,7 +156,7 @@ describe('내보내기', () => {
     // 브라우저 판: 엔진 폴더의 딴 파일은 담지 않는다
     const web = r.files[3].path;
     expect(readdirSync(path.join(web, 'engine')).sort()).toEqual(['prism_viewer.js', 'prism_viewer.wasm']);
-    expect(readFileSync(path.join(web, 'index.html'), 'utf8')).toBe('<title>별 모으기</title>');
+    expect(readFileSync(path.join(web, 'index.html'), 'utf8')).toBe('<meta content="connect-src \'self\';"><title>별 모으기</title>');
     expect(existsSync(path.join(web, 'licenses/Prism Engine.txt'))).toBe(true);
     // 새는 것이 없는지: 홈 폴더, 만든 폴더, 원래 파일 이름, 토큰
     const all = [...await dump(mac), ...await dump(win)];
@@ -179,6 +188,9 @@ describe('내보내기', () => {
     expect(readdirSync(out)).toEqual(before);
   });
   it('이름의 특수 글자를 plist에 안전하게 쓰고, 이 컴퓨터의 대상을 먼저 고른다', () => {
+    const plain = {name: 'A', id: 'a.b', version: '1.0.0', scene: '', width: 1, height: 1, fullscreen: false};
+    expect(infoPlist({...plain, server: 'ws://192.168.0.2:7777'})).toContain('NSAllowsLocalNetworking');
+    expect(infoPlist({...plain, server: 'wss://a.com'})).not.toContain('NSAllowsLocalNetworking');
     expect(infoPlist({name: 'A & <B>', id: 'a.b', version: '1.0.0', scene: '', width: 1, height: 1, fullscreen: false})).toContain('<string>A &amp; &lt;B&gt;</string>');
     expect(defaultTargets(['mac-arm64', 'mac-x64', 'win-x64'], 'Macintosh')).toEqual(['mac-arm64']);
     expect(defaultTargets(['web'], 'Windows NT')).toEqual(['web']);

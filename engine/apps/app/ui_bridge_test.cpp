@@ -43,6 +43,24 @@ TEST_CASE("앱 다리: 프레임 토픽은 구독·간격·변화가 있을 때�
   CHECK(b.frame_topic(5.0, {9, 16.0, 800, 600}).empty());
 }
 
+TEST_CASE("앱 다리: 화면의 스틱과 단추를 동작으로 넘긴다") {
+  UiBridge b([](const std::string&, const std::string&) { return std::string(); });
+  std::string got;
+  double look = 0;
+  b.on_action = [&](const std::string& a, double v, int p) { got += a + ":" + std::to_string(int(v * 10)) + ":" + std::to_string(p) + " "; };
+  b.on_look = [&](double dx, double dy) { look += dx * 100 + dy; };
+  b.on_message(R"({"type":"touch","event":["action","forward",0.5,2]})");
+  b.on_message(R"({"type":"touch","event":["action","jump",1]})");
+  b.on_message(R"({"type":"touch","event":["move",3,-2]})");
+  b.on_message(R"({"type":"touch","event":["action"]})");
+  b.on_message(R"({"type":"touch","event":[1,2,3]})");
+  CHECK_EQ(got, std::string("forward:5:2 jump:10:1 "));
+  CHECK_EQ(look, 298.0);
+  const std::string js = UiBridge::bootstrap_js();
+  CHECK(js.find("data-stick") != std::string::npos);
+  CHECK(js.find("type: 'touch'") != std::string::npos);
+}
+
 TEST_CASE("앱 다리: UI 영역 밖은 3D 화면 몫") {
   UiBridge b([](const std::string&, const std::string&) { return std::string(); });
   CHECK(!b.hit(10, 10));  // 영역을 받기 전

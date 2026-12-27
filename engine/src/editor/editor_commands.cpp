@@ -348,6 +348,7 @@ void Editor::Impl::register_builtin_components() {
       "loop":{"type":"boolean","default":true,"title":"되풀이"},
       "auto_key":{"type":"boolean","default":false,"title":"자동 키"},
       "ik":{"type":"boolean","default":false,"title":"손발 끝 끌면 IK"},
+      "autoplay":{"type":"string","maxLength":80,"default":"","title":"게임이 시작될 때 재생할 클립"},
       "tolerance":{"type":"object","title":"기본자세 허용치","x-hidden":true,"default":{"deg":0.5,"m":0.001},
         "properties":{"deg":{"type":"number","minimum":0,"maximum":45},"m":{"type":"number","minimum":0,"maximum":1}}},
       "clips":{"type":"array","default":[],"title":"클립","x-hidden":true,"items":{"type":"object"}},
@@ -373,6 +374,17 @@ void Editor::Impl::register_builtin_components() {
       "max_distance":{"type":"number","minimum":0.01,"maximum":100000,"default":25,"title":"안 들리는 거리(m)","x-unit":"length"},
       "autoplay":{"type":"boolean","default":false,"title":"플레이할 때 저절로 재생"},
       "enabled":{"type":"boolean","default":true,"title":"켬"}
+    }})J");
+  add("agent", "에이전트", "게임에서 길을 찾아 걷는 캐릭터의 값. 스크립트의 node.agent()가 읽는다. 어디로 갈지는 스크립트가 agent.goTo로 정한다", R"J({
+    "type":"object","additionalProperties":false,
+    "properties":{
+      "speed":{"type":"number","minimum":0,"maximum":100,"default":3.5,"title":"빠르기(m/s)"},
+      "accel":{"type":"number","minimum":0.1,"maximum":1000,"default":20,"title":"빨라지는 정도(m/s²)"},
+      "turn":{"type":"number","minimum":0,"maximum":100000,"default":540,"title":"도는 빠르기(도/s, 0이면 안 돌린다)"},
+      "reach":{"type":"number","minimum":0.01,"maximum":1000,"default":0.3,"title":"닿은 것으로 볼 거리(m)","x-unit":"length"},
+      "radius":{"type":"number","minimum":0.05,"maximum":10,"default":0.35,"title":"몸 반지름(m)","x-unit":"length"},
+      "height":{"type":"number","minimum":0.1,"maximum":50,"default":1.75,"title":"키(m)","x-unit":"length"},
+      "avoid":{"type":"boolean","default":true,"title":"서로 피하기"}
     }})J");
   add("navigation", "길 찾기", "걸을 수 있는 곳(300·301)·차로(302)·군중(303) 설정. nav.set·nav.lanes.*로 고친다. "
       "칸 크기·에이전트 반지름·높이·오를 수 있는 기울기·계단 높이, 만들 범위(가운데·한 변), 끈 차로와 더한 차로", R"J({
@@ -540,7 +552,7 @@ void Editor::Impl::register_commands() {
       R"J({"type":"object","title":"노드 만들기","x-context":["scene"],"additionalProperties":false,
           "properties":{
             "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
-            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone","particle_emitter","water","fire"],"default":"box","title":"종류"},
+            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone","particle_emitter","water","fire","cloth","rope"],"default":"box","title":"종류"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"위치"},
             "components":{"type":"object","title":"더 넣을 컴포넌트"},
@@ -551,7 +563,7 @@ void Editor::Impl::register_commands() {
             {"empty", "빈 노드"}, {"box", "상자"},   {"sphere", "구"},     {"plane", "판"},
             {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"stairs", "계단"}, {"ramp", "경사로"},
             {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"}, {"sound", "소리"}, {"curve", "곡선"}, {"decal", "데칼"},
-            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}, {"fire", "불 영역"}};
+            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}, {"fire", "불 영역"}, {"cloth", "천"}, {"rope", "밧줄"}};
         Json comps = Json::object();
         Json tr = schema_defaults(E.component_types_.at("transform").schema);
         if (a["position"].is_arr()) tr.set("position", a["position"]);
@@ -577,6 +589,12 @@ void Editor::Impl::register_commands() {
           static constexpr double kSize[3] = {20.0, 1.0, 20.0};
           t.set("scale", Json::numbers(std::begin(kSize), std::end(kSize)));
           comps.set("transform", std::move(t));
+        }
+        else if (shape == "cloth" || shape == "rope") {
+          comps.set(shape, schema_defaults(E.component_types_.at(shape).schema));
+          Json m = schema_defaults(E.component_types_.at("mesh").schema);
+          m.set("shape", "plane");
+          comps.set("mesh", std::move(m));
         }
         else if (shape != "empty") {
           Json m = schema_defaults(E.component_types_.at("mesh").schema);
@@ -1632,6 +1650,8 @@ void Editor::Impl::register_commands() {
   register_game_commands();
   register_physics_commands();
   register_anim_commands();
+  register_anim_graph_commands();
+  register_morph_commands();
   register_audio_commands();
   register_socket_commands();
   register_nav_commands();

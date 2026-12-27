@@ -62,7 +62,7 @@ bool Editor::Impl::reparent_keep_world(Scene& sc, NodeId id, NodeId parent, int 
   const xf::Affine world = node_world(sc, id);
   const xf::Affine parent_world = parent ? node_world(sc, parent) : xf::Affine{};
   const xf::Trs local = xf::decompose(xf::inverse(parent_world) * world);
-  Json tr = n->components["transform"].is_obj() ? n->components["transform"] : Json::object();
+  Json tr = node_transform(*n).is_obj() ? node_transform(*n) : Json::object();
   set_trs(tr, local);
   if (!sc.reparent(id, parent, index)) return false;
   sc.set_component(id, "transform", std::move(tr));

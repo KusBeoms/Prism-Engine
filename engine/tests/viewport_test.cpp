@@ -1080,7 +1080,7 @@ TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 �
   CHECK(f.ed.history().size() == history0);
   // 상자는 떨어졌다
   for (int i = 0; i < 90; ++i) f.frame();
-  CHECK(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num() < 1.0);
+  CHECK(prism::editor::node_transform(*f.ed.scene().get(drop))["position"][1].as_num() < 1.0);
   // 멈추면 한 프레임씩
   f.run("play.pause", R"({"on":true})");
   const auto frames = f.ed.play().frames;
@@ -1105,7 +1105,7 @@ TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 �
   f.vp->finish_play_stop("ids");
   f.frame();
   CHECK(!f.ed.playing());
-  CHECK(near(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num(), 6.0, 1e-9));
+  CHECK(near(prism::editor::node_transform(*f.ed.scene().get(drop))["position"][1].as_num(), 6.0, 1e-9));
   // 카메라는 플레이 전으로
   CHECK(near(f.camera.yaw, before.yaw));
   CHECK(near(f.camera.distance, before.distance));
@@ -1116,7 +1116,7 @@ TEST_CASE("3D 뷰: 플레이 막대와 걷기 조작, Esc로 끝내며 남길 �
   for (int i = 0; i < 120; ++i) f.frame();
   f.key(ImGuiKey_Escape);
   CHECK(!f.ed.playing());
-  CHECK(f.ed.scene().get(drop)->components["transform"]["position"][1].as_num() < 1.0);
+  CHECK(prism::editor::node_transform(*f.ed.scene().get(drop))["position"][1].as_num() < 1.0);
   CHECK(f.ed.scene().get(wall) != nullptr);
   // 막대: 플레이 전·중 모두 그려진다
   f.run("settings.set", R"({"play_keep":"none"})");
@@ -1619,4 +1619,39 @@ TEST_CASE("도시: 3D 뷰에서 도시를 눌러 통째로 고르고 Delete로 �
   f.run("city.remove");
   f.click(ground.x, ground.y);
   CHECK(!f.ed.city_selected());
+}
+
+TEST_CASE("3D 뷰 관절·바퀴·래그돌: 고르면 선이 더 그려지고, 안 고르면 충돌체 보기를 켤 때만") {
+  Fixture f;
+  const NodeId a = f.box(0, 0.5, 0), b = f.box(2, 0.5, 0);
+  const auto lines = [&] {
+    f.frame();
+    f.frame();
+    int n = 0;
+    for (const ImDrawList* dl : ImGui::GetDrawData()->CmdLists) n += dl->VtxBuffer.Size;
+    return n;
+  };
+  const std::string id = std::to_string(a), other = std::to_string(b);
+  const auto set = [&](const char* comp, const std::string& value) {
+    f.ed.scene().set_component(a, comp, prism::editor::Json::parse(value));
+  };
+  f.select(b);
+  const int far = lines();
+  f.select(a);
+  const int base = lines();
+  for (const char* type : {"hinge", "ball", "slider", "spring", "fixed"}) {
+    set("joint", std::string(R"({"type":")") + type + R"(","to":"","limited":true,"min":-0.5,"max":0.8})");
+    CHECK(lines() > base);
+  }
+  f.select(b);
+  CHECK_EQ(lines(), far);
+  f.run("settings.set", R"({"show_colliders":true})");
+  const int with = lines();
+  f.ed.scene().remove_component(a, "joint");
+  CHECK(lines() < with);
+  f.run("settings.set", R"({"show_colliders":false})");
+  f.select(a);
+  set("wheel", R"({"radius":0.4})");
+  CHECK(lines() > base);
+  f.ed.scene().remove_component(a, "wheel");
 }

@@ -126,6 +126,25 @@ TEST_CASE("밤하늘: 시간대가 진짜 달과 항성시를 넣고, 날씨가 
   CHECK(gfx::apply_environment(look, wx, now, shower).rainbow == 0.4);
 }
 
+TEST_CASE("해·달 크기: 기본은 진짜보다 크고, render.settings로 바꾸고 되돌린다") {
+  Fx f;
+  const auto s = [&]() { return f.ed.render_settings(); };
+  const gfx::RenderSettings base;
+  CHECK(s().moon_size == base.moon_size);
+  CHECK(s().moon_size > 1);
+  f.run("render.settings", R"({"sun_size":1,"moon_size":8})");
+  CHECK(f.last_error.empty());
+  CHECK(s().sun_size == 1);
+  CHECK(s().moon_size == 8);
+  f.run("render.settings", R"({"moon_size":0.1})");
+  CHECK(!f.last_error.empty());
+  f.run("edit.undo");
+  CHECK(s().sun_size == base.sun_size);
+  CHECK(s().moon_size == base.moon_size);
+  f.run("edit.redo");
+  CHECK(s().moon_size == 8);
+}
+
 TEST_CASE("밤하늘: render.settings로 바꾸고 끝값을 막고 되돌린다") {
   Fx f;
   f.run("render.settings", R"({"stars":false,"star_brightness":2,"light_pollution":0.8,"milky_way":0.5,"rainbow":0.7,"aurora":0.6,"night_key":0.5})");

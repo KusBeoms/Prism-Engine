@@ -3,67 +3,17 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "check.hpp"
+#include "fixture.hpp"
 #include "prism/editor/editor.hpp"
+#include "prism/editor/colliders.hpp"
+#include "prism/editor/geometry.hpp"
 #include "prism/kernel/kernel.hpp"
 #include "runner.hpp"
 #include "values.hpp"
-
-using prism::Kernel;
-using prism::editor::Editor;
-using prism::editor::Json;
-using prism::editor::NodeId;
-
-namespace {
-
-struct Fixture {
-  Kernel kernel;
-  Editor ed{kernel};
-  Fixture() {
-    kernel.log().set_sink([](const prism::LogRecord&) {});
-    std::string error;
-    kernel.plugins().add_builtin(&error);
-    kernel.plugins().start(&error);
-  }
-  Json run(const char* name, const Json& args, const char* origin = "editor", std::string* error = nullptr) {
-    std::string e;
-    Json r = ed.run(name, args, origin, &e);
-    if (error) *error = e;
-    else if (!e.empty()) std::printf("  %s: %s\n", name, e.c_str());
-    return r;
-  }
-  Json run(const char* name, const char* args = "{}", const char* origin = "editor", std::string* error = nullptr) { return run(name, Json::parse(args), origin, error); }
-  void file(const char* path, const char* text) {
-    Json a = Json::object();
-    a.set("path", path);
-    a.set("text", text);
-    run("script.file.set", a);
-  }
-  NodeId make(const char* args) { return NodeId(run("scene.create", args).num("id", 0)); }
-  void play() { run("play.start", R"({"mode":"game"})"); }
-  void frames(int n, double dt = 1.0 / 60) {
-    for (int i = 0; i < n; ++i) ed.play_tick(dt);
-  }
-  Json comp(NodeId id, const char* name) { return ed.scene().get(id)->components[name]; }
-  double pos(NodeId id, int k) { return comp(id, "transform")["position"][size_t(k)].as_num(); }
-  std::string errors() {
-    const Json r = run("script.status");
-    std::string s;
-    for (const Json& e : r["errors"].arr()) s += e.str("message") + "\n";
-    return s;
-  }
-  Json state(const char* key) {
-    Json a = Json::object();
-    a.set("key", key);
-    return run("ui.state.get", a)["value"];
-  }
-};
-
-bool near(double a, double b, double e) { return std::abs(a - b) < e; }
-
-}  // namespace
 
 TEST_CASE("script: 노드를 움직이고, 멈추면 처음으로 돌아온다") {
   Fixture f;
@@ -243,6 +193,39 @@ TEST_CASE("script: 다시 시작, 화면의 일, 입력 표") {
   CHECK(!f.run("input.get")["actions"].has("boost"));
 }
 
+TEST_CASE("script: 게임 서버 주소도 프로젝트에 남는다") {
+  const auto dir = std::filesystem::temp_directory_path() / "prism-script-server-test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  Json at = Json::object();
+  at.set("path", dir.generic_string());
+  at.set("load", false);
+  const auto url = [](Fixture& f) { return f.run("net.server.get").str("url"); };
+  {
+    Fixture f;
+    f.run("script.root.set", at);
+    f.run("net.server.set", R"({"url":"wss://a.example.com"})");
+    f.run("net.server.set", R"({"url":"wss://b.example.com"})");
+    f.run("edit.undo");
+    CHECK(url(f) == "wss://a.example.com");
+    f.kernel.frame();  // 바뀜은 토픽으로 와서 다음 프레임에 저장된다
+  }
+  at.set("load", true);
+  {
+    Fixture f;
+    f.run("script.root.set", at);
+    CHECK(url(f) == "wss://a.example.com");
+  }
+  // 받은 파일의 이상한 주소는 쓰지 않는다. 주소가 없던 예전 파일도 읽힌다
+  for (const char* index : {R"({"files":[],"input":{},"net":{"server":"ws://evil.example.com"}})", R"({"files":[],"input":{}})"}) {
+    std::ofstream(dir / "scripts.json", std::ios::trunc) << index;
+    Fixture f;
+    f.run("script.root.set", at);
+    CHECK(url(f).empty());
+  }
+  std::filesystem::remove_all(dir, ec);
+}
+
 TEST_CASE("script: 폴더에서 읽은 스크립트는 사람이 켜야 돈다") {
   const auto dir = std::filesystem::temp_directory_path() / "prism-script-test";
   std::error_code ec;
@@ -352,4 +335,211 @@ TEST_CASE("script: 500개의 프레임 비용을 잰다") {
   std::printf("  스크립트 500개: JS %.3f ms/프레임, 플레이 전체 %.3f ms/프레임, JS 메모리 %.1f MB\n", js / 120, all / 120,
               f.run("script.status")["memory"].as_num() / 1048576.0);
   CHECK_EQ(f.errors(), std::string());
+}
+
+namespace {
+// 관절 둘(엉덩이, 팔)에 idle·walk·run·kick이 든 애니메이터. walk는 0.25초마다 step, kick은 0.3초에 hit
+NodeId animated(Fixture& f, const char* script, const char* autoplay = "") {
+  const NodeId top = f.make((std::string(R"({"shape":"empty","name":"선수","position":[0,0,0],"components":{"script":{"file":")") + script + "\"}}}").c_str());
+  const std::string p = std::to_string(top);
+  const NodeId model = f.make((R"({"shape":"empty","name":"모델","parent":)" + p + "}").c_str());
+  const NodeId hips = f.make((R"({"shape":"empty","name":"Hips","parent":)" + std::to_string(model) + "}").c_str());
+  f.make((R"({"shape":"empty","name":"Arm","parent":)" + std::to_string(hips) + "}").c_str());
+  auto clip = [](const char* name, double len, double hips_y, double arm_deg, const char* events) {
+    char b[700];
+    std::snprintf(b, sizeof b,
+                  R"({"name":"%s","length":%g,"events":[%s],"channels":[
+      {"path":"Hips","prop":"position","keys":[{"t":0,"v":[0,%g,0],"interp":"linear"},{"t":%g,"v":[0,%g,0],"interp":"linear"}]},
+      {"path":"Hips/Arm","prop":"rotation","keys":[{"t":0,"v":[%g,0,0],"interp":"linear"}]}]})",
+                  name, len, events, hips_y, len, hips_y, arm_deg);
+    return std::string(b);
+  };
+  Json a = Json::object();
+  a.set("ids", Json::parse("[" + std::to_string(model) + "]"));
+  a.set("component", "animator");
+  const std::string an = R"({"rest":{"Hips":{"position":[0,1,0]},"Hips/Arm":{}},"autoplay":")" + std::string(autoplay) + "\",\"clips\":[" +
+                         clip("idle", 1, 1, 0, "") + "," + clip("walk", 0.5, 2, 20, R"({"t":0.25,"name":"step"})") + "," + clip("run", 0.25, 4, 40, "") + "," +
+                         clip("kick", 0.5, 3, 80, R"({"t":0.3,"name":"hit"})") + "]}";
+  f.ed.scene().set_component(model, "animator", Json::parse(an));
+  return hips;
+}
+double bone(Fixture& f, NodeId id, int k) {
+  const auto t = prism::editor::node_trs(*f.ed.scene().get(id));
+  return k == 0 ? t.position.x : k == 1 ? t.position.y : t.rotation.x;
+}
+}  // namespace
+
+TEST_CASE("script: 클립을 틀고 섞고, 사건을 받고, 멈추면 포즈가 풀린다") {
+  Fixture f;
+  f.file("p.ts", R"(export default class extends Script {
+  start() { this.node.animator.play('idle'); ui.set('clips', this.node.animator.clips.join()); this.steps = 0; }
+  update() {
+    const want = ui.get('want');
+    if (want && want !== this.did) { this.did = want; if (want === 'kick') this.node.animator.play('kick', {loop: false, then: 'idle', fade: 0.1}); else this.node.animator.play(want, {fade: 0.2}); }
+    ui.set('state', this.node.animator.state());
+  }
+  onAnimation(name, info) { ui.set('last', name + ':' + info.clip); if (name === 'step') ui.set('steps', ++this.steps); if (name === 'hit') ui.set('hit', true); if (name === 'end') ui.set('ended', info.clip); }
+})");
+  const NodeId hips = animated(f, "p.ts");
+  const NodeId arm = f.ed.scene().get(hips)->children[0];
+  const Json before = f.ed.scene().to_json();
+  f.play();
+  f.frames(5);
+  CHECK_EQ(f.errors(), std::string());
+  CHECK_EQ(f.text("clips"), std::string("idle,walk,run,kick"));
+  CHECK(near(bone(f, hips, 1), 1, 1e-6));
+  f.run("ui.state.set", R"({"key":"want","value":"walk"})");
+  f.frames(7);  // 0.1초쯤: 반쯤 스며들었다
+  CHECK(bone(f, hips, 1) > 1.2 && bone(f, hips, 1) < 1.8);
+  f.frames(60);
+  CHECK(near(bone(f, hips, 1), 2, 1e-6));
+  CHECK(near(bone(f, arm, 2), 20, 1e-6));
+  CHECK(near(f.state("steps").as_num(), 2, 0.1));  // 1.1초에 0.25, 0.75
+  // 느린 프레임에서도 사건이 빠지지 않는다
+  f.frames(5, 0.2);
+  CHECK(near(f.state("steps").as_num(), 4, 0.1));
+  // 한 번 차고 idle로
+  f.run("ui.state.set", R"({"key":"want","value":"kick"})");
+  f.frames(26);
+  CHECK(near(bone(f, hips, 1), 3, 1e-6));
+  CHECK(f.state("hit").as_bool());
+  f.frames(30);
+  CHECK_EQ(f.text("ended"), std::string("kick"));
+  CHECK(near(bone(f, hips, 1), 1, 1e-6));
+  CHECK_EQ(f.errors(), std::string());
+  // 포즈는 JSON으로 볼 때 transform에 보이고, 끝나면 편집하던 씬 그대로
+  CHECK(near(f.ed.scene().node_json(hips)["components"]["transform"]["position"][1].as_num(), 1, 1e-6));
+  f.run("play.stop", R"({"keep":"none"})");
+  CHECK(f.ed.scene().to_json() == before);
+}
+
+TEST_CASE("script: 빠르기로 섞기, 상체만 다른 동작, 처음 재생할 클립, 없는 클립 오류") {
+  Fixture f;
+  f.file("b.ts", R"(export default class extends Script {
+  start() { this.node.animator.play([[6, 'run'], [0, 'idle'], [2, 'walk']], {fade: 0}); }
+  update() {
+    this.node.animator.value(ui.get('speed') ?? 0);
+    if (ui.get('wave') && !this.waved) { this.waved = true; this.node.animator.play('kick', {layer: 1, mask: 'Arm', loop: false, fade: 0.1}); }
+  }
+})");
+  const NodeId hips = animated(f, "b.ts");
+  const NodeId arm = f.ed.scene().get(hips)->children[0];
+  f.play();
+  f.frames(1);  // 첫 프레임이 게임 상태 값을 비운다
+  f.run("ui.state.set", R"({"key":"speed","value":1})");
+  f.frames(4);
+  CHECK(near(bone(f, hips, 1), 1.5, 1e-6));  // idle과 walk의 가운데
+  f.run("ui.state.set", R"({"key":"speed","value":4})");
+  f.frames(2);
+  CHECK(near(bone(f, hips, 1), 3, 1e-6));  // walk와 run의 가운데
+  f.run("ui.state.set", R"({"key":"speed","value":0})");
+  f.run("ui.state.set", R"({"key":"wave","value":true})");
+  f.frames(15);
+  CHECK(near(bone(f, hips, 1), 1, 1e-6));   // 온몸은 그대로
+  CHECK(near(bone(f, arm, 2), 80, 1e-4));   // 팔만
+  f.frames(40);
+  CHECK(near(bone(f, arm, 2), 0, 1e-4));    // 끝나면 스며 나간다
+  CHECK_EQ(f.errors(), std::string());
+  f.run("play.stop");
+
+  Fixture g;
+  g.file("n.ts", "export default class extends Script { start() { this.node.animator.play('dance'); } }");
+  const NodeId h2 = animated(g, "n.ts", "walk");
+  g.play();
+  g.frames(3);
+  CHECK(near(bone(g, h2, 1), 2, 1e-6));  // 스크립트 없이도 처음 클립은 돈다
+  CHECK(g.errors().find("없는 클립: dance") != std::string::npos);
+}
+
+TEST_CASE("script: 뼈대 캐릭터 100명의 CPU 시간") {
+  Fixture f;
+  f.file("m.ts", "export default class extends Script { start() { this.node.animator.play([[0, 'idle'], [2, 'walk']], {value: 1}); } }");
+  const NodeId hips = animated(f, "m.ts");
+  const NodeId top = f.ed.scene().get(f.ed.scene().get(hips)->parent)->parent;
+  // 관절을 60개로 늘린다
+  NodeId parent = hips;
+  Json an = f.comp(f.ed.scene().get(hips)->parent, "animator");
+  Json clips = an["clips"];
+  std::string path = "Hips";
+  for (int i = 0; i < 58; ++i) {
+    const std::string name = "b" + std::to_string(i);
+    if (i % 8 == 0) { parent = hips; path = "Hips"; }
+    parent = f.make((R"({"shape":"empty","name":")" + name + R"(","position":[0,0.1,0],"parent":)" + std::to_string(parent) + "}").c_str());
+    path += "/" + name;
+    for (Json& c : clips.arr()) {
+      Json ch = c["channels"];
+      ch.push(Json::parse(R"({"path":")" + path + R"(","prop":"rotation","keys":[{"t":0,"v":[0,0,0]},{"t":0.2,"v":[20,5,0]},{"t":0.4,"v":[0,0,0]}]})"));
+      c.set("channels", std::move(ch));
+    }
+  }
+  an.set("clips", std::move(clips));
+  f.ed.scene().set_component(f.ed.scene().get(hips)->parent, "animator", an);
+  const Json tree = f.ed.scene().export_subtree(top);
+  for (int i = 0; i < 99; ++i) f.ed.scene().import_subtree(tree, 0);
+  f.play();
+  f.frames(10);
+  const auto t0 = std::chrono::steady_clock::now();
+  f.frames(120);
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 120;
+  std::printf("  뼈대 100명 × 관절 60개: 플레이 전체 %.2f ms/프레임\n", ms);
+  CHECK_EQ(f.errors(), std::string());
+}
+
+TEST_CASE("script: 힘과 모양 질의, 충돌 층, 얇은 트리거를 지나는 빠른 공") {
+  Fixture f;
+  f.run("physics.layer.add", R"({"name":"유령"})");
+  f.run("physics.layer.add", R"({"name":"적"})");
+  f.run("physics.layer.pair", R"({"a":"유령","b":"기본","collide":false})");
+  f.file("q.ts", R"(export default class extends Script {
+  start() {
+    ui.set('near', physics.overlapSphere([10, 1, 0], 3).map((n) => n.name).sort().join());
+    ui.set('foe', physics.overlapBox([10, 1, 0], 6, {layers: '적'}).map((n) => n.name).join());
+    const h = physics.sweepSphere([10, 8, 0], 0.5, [0, -20, 0]);
+    ui.set('sweep', h.node.name); ui.set('far', h.distance);
+    ui.set('all', physics.raycastAll([10, 8, 0], [0, -1, 0], 20).map((x) => x.node?.name ?? '땅').join());
+    ui.set('trigger', physics.overlapSphere([0, 1, -20], 1, {triggers: true}).map((n) => n.name).join());
+    ui.set('masked', physics.raycast([10, 8, 0], [0, -1, 0], 20, {layers: ['유령']}) === null);
+    try { physics.overlapSphere([0, 0, 0], 1, {layers: 'x'}); } catch (e) { ui.set('bad', e.message); }
+    this.ball = scene.find('Ball');
+    this.ball.velocity = [0, 0, -150];
+    scene.find('Off').impulse([0, 0, 4], [1, 5, 20]);
+  }
+  fixedUpdate() { scene.find('Push').addForce([20, 0, 0]); scene.find('Spin').addTorque([0, 0.25, 0]); }
+})");
+  f.file("goal.ts", "export default class extends Script { onContact(o, c) { if (c.trigger) ui.set('goal', o.name); } }");
+  auto body = [&](const char* name, const char* shape, const char* at, const char* extra = "") {
+    return f.make((std::string(R"({"shape":")") + shape + R"(","name":")" + name + R"(","components":{"transform":{"position":)" + at + R"(},"collider":{)" + extra + R"(},"body":{"gravity":0}}})").c_str());
+  };
+  f.make(R"({"shape":"empty","name":"Main","components":{"script":{"file":"q.ts"}}})");
+  f.make(R"({"shape":"box","name":"Goal","components":{"transform":{"position":[0,1,-20],"scale":[4,2,0.05]},"collider":{"trigger":true},"script":{"file":"goal.ts"}}})");
+  body("Ball", "sphere", "[0,1,0]");
+  body("A", "box", "[10,1,0]");
+  body("B", "box", "[11.5,1,0]", R"("layer":"적")");
+  const NodeId push = body("Push", "box", "[0,5,20]"), spin = body("Spin", "box", "[0,5,30]"), off = body("Off", "box", "[0,5,20.0]", R"("layer":"유령")");
+  f.play();
+  f.frames(1);
+  CHECK_EQ(f.errors(), std::string());
+  CHECK_EQ(f.text("near"), std::string("A,B"));
+  CHECK_EQ(f.text("foe"), std::string("B"));
+  CHECK_EQ(f.text("sweep"), std::string("A"));
+  CHECK(near(f.state("far").as_num(), 6, 1e-3));
+  CHECK_EQ(f.text("all"), std::string("A,땅"));
+  CHECK_EQ(f.text("trigger"), std::string("Goal"));
+  CHECK(f.state("masked").as_bool());
+  CHECK(f.state("bad").as_str().find("없는 충돌 층") != std::string::npos);
+  f.frames(59);
+  CHECK_EQ(f.text("goal"), std::string("Ball"));  // 150 m/s로 5 cm 트리거를 지났다
+  CHECK(near(f.pos(push, 0), 10, 0.6));  // 20 N, 1 kg, 1초
+  CHECK(near(prism::xf::get(prism::editor::node_trs(*f.ed.scene().get(push)).rotation, 1), 0, 1e-6));  // 겹친 유령과 부딪히지 않는다
+  CHECK(std::abs(prism::editor::node_trs(*f.ed.scene().get(spin)).rotation.y) > 30);
+  CHECK(std::abs(prism::editor::node_trs(*f.ed.scene().get(off)).rotation.y) > 30);  // 옆을 치면 돈다
+  f.run("play.stop", R"({"keep":"none"})");
+  // 저장, 되돌리기, 명령으로 찾기
+  const auto back = prism::editor::Scene::from_json(f.ed.scene().to_json());
+  CHECK_EQ(prism::editor::layer_index(back, "적"), 2);
+  CHECK_EQ(f.run("physics.query", R"({"shape":"sphere","at":[10,1,0],"radius":3,"layers":["적"]})")["count"].as_num(), 1.0);
+  f.run("physics.layer.remove", R"({"name":"유령"})");
+  CHECK_EQ(f.run("physics.layer.list")["off"].size(), size_t(0));
+  f.run("edit.undo");
+  CHECK_EQ(f.run("physics.layer.list")["off"].size(), size_t(1));
 }

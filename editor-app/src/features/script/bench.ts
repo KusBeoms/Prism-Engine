@@ -1,6 +1,7 @@
 // 스크립트 창: 왼쪽 파일 목록과 새로 만들기, 가운데 코드, 아래 상태와 오류(누르면 그 줄로).
 // 모든 고침은 script.* 명령으로 한다(되돌리기·MCP와 같은 기록).
 import {codeBox, h, subscribe, type PanelContext, type PanelView} from '@prism/editor';
+import {debugView, stepOf} from './debug.js';
 import {compileErrors, listScripts, type ScriptFile} from './service.js';
 
 const TEMPLATES: [string, string, string][] = [
@@ -56,9 +57,22 @@ export function scriptBench(ctx: PanelContext): PanelView {
   const code = codeBox();
   const empty = h('div', {class: 'pr-empty'}, '스크립트가 없습니다. 왼쪽 위에서 처음 글을 고르고 새로 만들기를 누르세요.');
   const errors = h('div', {class: 'pr-script-errors', role: 'list', ariaLabel: '스크립트 오류', hidden: true});
+  const mark = () => code.marks(debug.points(file), debug.state.stopped?.file === file ? debug.state.stopped.line : null);
+  const debug = debugView((name, args = {}) => call(name, args), (path, line) => {if (files.some((f) => f.path === path)) open(path, line);}, () => mark());
+  code.onMark((line) => {
+    flush();
+    if (file) debug.toggle(file, line);
+  });
   const root = h('div', {class: 'pr-script-bench'},
     h('div', {class: 'pr-ui-left'}, h('div', {class: 'pr-ui-toolbar'}, template, newBtn), list),
-    h('div', {class: 'pr-script-main'}, h('div', {class: 'pr-ui-codebar'}, h('div', {class: 'pr-ui-tabs'}, attach, remove), status), trust, empty, code.element, errors));
+    h('div', {class: 'pr-script-main'}, h('div', {class: 'pr-ui-codebar'}, h('div', {class: 'pr-ui-tabs'}, attach, remove), status), trust, empty, code.element, debug.element, errors));
+  root.addEventListener('keydown', (e) => {
+    const kind = debug.state.stopped && stepOf(e);
+    if (!kind) return;
+    e.preventDefault();
+    e.stopPropagation();
+    debug.element.querySelector<HTMLButtonElement>(`[data-step=${kind}]`)?.click();
+  }, true);
 
   const flush = () => {
     if (timer) clearTimeout(timer);
@@ -102,6 +116,7 @@ export function scriptBench(ctx: PanelContext): PanelView {
     file = path;
     draw();
     show();
+    mark();
     if (line) code.reveal(line);
   };
 
@@ -169,6 +184,7 @@ export function scriptBench(ctx: PanelContext): PanelView {
   // 도는 게임의 상태와 오류
   let errorText = '';
   const poll = () => {
+    debug.update();
     const r = engine()?.tryCall('script.status');
     if (!r?.ok) return;
     const s = r.result as {running: boolean; blocked: boolean; scripts: number; frame_ms: number; memory: number; errors: {node: number; message: string}[]};

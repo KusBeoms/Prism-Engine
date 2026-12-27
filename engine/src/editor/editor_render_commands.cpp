@@ -122,6 +122,8 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("snow_depth", s.snow_depth);
   j.set("vegetation_wind", s.vegetation_wind);
   j.set("night_key", s.night_key);
+  j.set("sun_size", s.sun_size);
+  j.set("moon_size", s.moon_size);
   j.set("stars", s.stars);
   j.set("planets", s.planets);
   j.set("star_brightness", s.star_brightness);
@@ -130,6 +132,8 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("rainbow", s.rainbow);
   j.set("aurora", s.aurora);
   j.set("lens_flare", s.lens_flare);
+  j.set("lens_starburst", s.lens_starburst);
+  j.set("lens_blades", double(s.lens_blades));
   j.set("lens_dirt", s.lens_dirt);
   j.set("chromatic_aberration", s.chromatic_aberration);
   j.set("lens_rain", s.lens_rain);
@@ -258,6 +262,8 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.snow_depth = std::clamp(j.num("snow_depth", s.snow_depth), 0.0, 1.0);
   s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
   s.night_key = std::clamp(j.num("night_key", s.night_key), 0.05, 1.0);
+  s.sun_size = std::clamp(j.num("sun_size", s.sun_size), 0.5, 10.0);
+  s.moon_size = std::clamp(j.num("moon_size", s.moon_size), 0.5, 10.0);
   s.stars = j.flag("stars", s.stars);
   s.planets = j.flag("planets", s.planets);
   s.star_brightness = std::clamp(j.num("star_brightness", s.star_brightness), 0.0, 4.0);
@@ -266,6 +272,8 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.rainbow = std::clamp(j.num("rainbow", s.rainbow), 0.0, 1.0);
   s.aurora = std::clamp(j.num("aurora", s.aurora), 0.0, 1.0);
   s.lens_flare = std::clamp(j.num("lens_flare", s.lens_flare), 0.0, 2.0);
+  s.lens_starburst = std::clamp(j.num("lens_starburst", s.lens_starburst), 0.0, 2.0);
+  s.lens_blades = std::clamp(int(j.num("lens_blades", s.lens_blades)), 5, 9);
   s.lens_dirt = std::clamp(j.num("lens_dirt", s.lens_dirt), 0.0, 2.0);
   s.chromatic_aberration = std::clamp(j.num("chromatic_aberration", s.chromatic_aberration), 0.0, 1.0);
   s.lens_rain = j.flag("lens_rain", s.lens_rain);
@@ -417,6 +425,8 @@ constexpr const char* kSettingsProps = R"J(
   "snow_depth":{"type":"number","minimum":0,"maximum":1,"title":"눈 깊이 (덮임 1일 때, m)","x-unit":"length"},
   "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
   "night_key":{"type":"number","minimum":0.05,"maximum":1,"title":"밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)"},
+  "sun_size":{"type":"number","minimum":0.5,"maximum":10,"title":"해 크기 (1이 진짜 크기)"},
+  "moon_size":{"type":"number","minimum":0.5,"maximum":10,"title":"달 크기 (1이 진짜 크기)"},
   "stars":{"type":"boolean","title":"밤하늘 (별·은하수·달 위상)"},
   "planets":{"type":"boolean","title":"행성 (시간대를 켰을 때)"},
   "star_brightness":{"type":"number","minimum":0,"maximum":4,"title":"별 밝기 배율"},
@@ -425,6 +435,8 @@ constexpr const char* kSettingsProps = R"J(
   "rainbow":{"type":"number","minimum":0,"maximum":1,"title":"무지개 (날씨가 더 크면 날씨 값)"},
   "aurora":{"type":"number","minimum":0,"maximum":1,"title":"오로라"},
   "lens_flare":{"type":"number","minimum":0,"maximum":2,"title":"렌즈 플레어 (해)"},
+  "lens_starburst":{"type":"number","minimum":0,"maximum":2,"title":"스타버스트 (해에서 뻗는 빛 갈래)"},
+  "lens_blades":{"type":"integer","minimum":5,"maximum":9,"title":"조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)"},
   "lens_dirt":{"type":"number","minimum":0,"maximum":2,"title":"렌즈 먼지 (밝은 빛에 뜬다)"},
   "chromatic_aberration":{"type":"number","minimum":0,"maximum":1,"title":"색수차 (가장자리 색 번짐)"},
   "lens_rain":{"type":"boolean","title":"렌즈에 빗방울 (비가 올 때)"},

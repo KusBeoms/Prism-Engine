@@ -131,8 +131,8 @@ SkyParams sky_for_sun(double elevation_deg, double azimuth_deg) {
   night.zenith = {0.004, 0.006, 0.014};
   night.horizon = {0.008, 0.01, 0.018};
   night.ground = {0.003, 0.003, 0.004};
-  night.halo = {0.02, 0.022, 0.03};
-  night.halo_power = 32;
+  night.halo = {0.008, 0.009, 0.012};
+  night.halo_power = 220;  // 달 둘레 몇 도 (넓으면 달이 뿌연 공으로 보인다)
   const DirectLight l = direct_light(e, azimuth_deg);
   SkyParams p;
   if (e >= 2) {

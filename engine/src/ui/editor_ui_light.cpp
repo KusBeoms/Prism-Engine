@@ -244,7 +244,7 @@ void EditorUi::draw_light() {
   const Json& cur = now["settings"];
   ImGui::TextUnformatted(tr("해와 달"));
   sun_dial(cur.num("sun_elevation", 53), cur.num("sun_azimuth", 59));
-  settings_rows({"sun_elevation", "sun_azimuth", "sun_intensity", "sun_shadows", "shadow_resolution", "shadow_distance", "local_shadows"},
+  settings_rows({"sun_elevation", "sun_azimuth", "sun_intensity", "sun_size", "sun_shadows", "shadow_resolution", "shadow_distance", "local_shadows"},
                 cur, "해");
   // 도시 가로등 (기능 185)
   ImGui::Separator();

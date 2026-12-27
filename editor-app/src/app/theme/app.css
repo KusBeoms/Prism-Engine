@@ -400,6 +400,9 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-help-panel section { margin: 0 0 12px; }
 .pr-help-panel h3 { margin: 0 0 4px; font-size: var(--pr-fs-sm, 12px); font-weight: 600; color: var(--pr-fg); }
 .pr-help-panel ul { margin: 0; padding-left: 16px; }
+.pr-help-cmd { margin: 4px 0 8px; }
+.pr-help-cmd > div { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+.pr-help-cmd code { display: block; padding: 6px 8px; border-radius: var(--pr-r-sm); background: var(--pr-field-bg); font: var(--pr-fs-xs)/1.5 var(--pr-font-code); overflow-wrap: anywhere; }
 .pr-help-panel li { margin: 2px 0; line-height: 1.5; color: var(--pr-fg-2); }
 
 /* 한 글자 탭("물")에서도 가운데를 누르면 닫기 단추가 아니라 이름이 눌리게 */
@@ -438,3 +441,33 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-ask p { margin: 0 0 16px; line-height: 1.5; }
 .pr-ask-row { display: flex; justify-content: flex-end; gap: 8px; }
 .pr-ask::backdrop { background: #0008; }
+
+/* 스크립트 디버거 */
+.pr-debug { flex: none; display: flex; flex-direction: column; max-height: 40%; border-top: 1px solid var(--pr-line); }
+.pr-debug[hidden] { display: none; }
+.pr-debug-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pr-sp-2); padding: var(--pr-sp-2) var(--pr-sp-4); }
+.pr-debug-body { display: flex; min-height: 0; border-top: 1px solid var(--pr-line); }
+.pr-debug-list { flex: 1; min-width: 0; overflow: auto; border-left: 1px solid var(--pr-line); }
+.pr-debug-vars { flex: 2; border-left: 0; }
+.pr-debug-row { display: flex; gap: var(--pr-sp-4); width: 100%; padding: 2px var(--pr-sp-4); border: 0; border-radius: 0; background: transparent; color: var(--pr-fg); text-align: left; }
+.pr-debug-row > :last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+button.pr-debug-row:hover { background: var(--pr-bg-3); }
+.pr-code-point { margin-left: 5px; }
+.pr-code-point::before { content: ''; display: block; width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: var(--pr-bad, #e5534b); }
+.pr-code-stopped { background: #d9a52038; }
+.pr-code-here { width: 3px !important; background: #d9a520; }
+
+/* 충돌 층 표 */
+.pr-layer-table {border-collapse: collapse; margin: 4px 8px;}
+.pr-layer-table th {font-weight: 500; text-align: left; padding: 2px 8px;}
+.pr-layer-table td {text-align: center; padding: 2px 8px;}
+
+/* 상태 기계 창: 왼쪽 그림, 오른쪽 칸 */
+.pr-graph-split { display: flex; flex: 1; min-height: 0; }
+.pr-graph-split > .pr-graph-stage { flex: 1; min-width: 0; }
+.pr-graph-side { flex: none; width: 320px; overflow: auto; border-left: 1px solid var(--pr-line); }
+.pr-graph-side[hidden] { display: none; }
+.pr-graph-side .pr-component-header { gap: var(--pr-sp-2); }
+.pr-graph-side .pr-component-header > span { flex: 1; }
+.pr-graph-param { display: grid; grid-template-columns: 1.2fr .9fr .8fr auto; gap: var(--pr-sp-2); align-items: center; padding: 1px var(--pr-sp-4); }
+.pr-graph-param > * { min-width: 0; }

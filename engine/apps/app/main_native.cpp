@@ -17,6 +17,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "editor_view.hpp"
@@ -102,6 +104,8 @@ public:
   bool per_screen = true;  // 화면마다 <root>/<이름>/ 폴더
   std::string why;         // 웹뷰를 못 띄운 까닭
   std::function<void(const std::string&, bool)> on_key;
+  std::function<void(const std::string&, double, int)> on_action;
+  std::function<void(double, double)> on_look;
 
   /** 게임의 화면은 이 명령만 부른다: 스크립트에 알리기, 값, 화면 바꾸기, 소리. 시험판(limit 거짓)은 모두 */
   bool limit = false;
@@ -130,6 +134,8 @@ public:
         return r;
       });
       v->bridge.on_key = [this](const std::string& code, bool down) { if (on_key) on_key(code, down); };
+      v->bridge.on_action = [this](const std::string& action, double value, int player) { if (on_action) on_action(action, value, player); };
+      v->bridge.on_look = [this](double dx, double dy) { if (on_look) on_look(dx, dy); };
       for (const auto& [k, message] : state_) v->bridge.on_state(message);  // 화면이 뜨기 전에 정해진 값
       std::string reason;
       v->overlay = prism::app::WebviewOverlay::create(window_, root, v->bridge, &reason);
@@ -167,6 +173,46 @@ private:
   size_t messages_ = 0;
 };
 
+// 온라인 게임: 보이지 않는 웹뷰 하나가 웹소켓을 연다 (net.js. 브라우저 판과 같은 글). 페이지는 net.pump만 부르고,
+// 콘텐츠 규칙(CSP)으로 프로젝트에 정해 둔 서버 하나에만 닿는다
+class Online {
+public:
+  std::string why;
+  /** server가 비었으면 아무것도 만들지 않는다 */
+  void open(SDL_Window* window, const fs::path& folder, const std::string& server) {
+    if (server.empty()) return;
+    const size_t host = server.find("://"), path = host == std::string::npos ? host : server.find('/', host + 3);
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    const fs::path page = folder / "index.html";
+    std::ofstream(page, std::ios::trunc)
+        << "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; connect-src "
+        << server.substr(0, path) << "\"><style>html{background:transparent}</style><script type=\"module\">\n" << kNet
+        << "\nconst tick = prismNet((args) => prism.call('net.pump', args));\nsetInterval(tick, 8);\n</script>";
+    view_ = std::make_unique<ScreenView>([](const std::string& cmd, const std::string& json) {
+      if (cmd != "net.pump") return std::string(R"({"ok":false,"error":"쓸 수 없는 명령"})");
+      char* out = prism_command_call_as(cmd.c_str(), json.c_str(), "ui");
+      std::string r = out ? out : "";
+      prism_string_free(out);
+      return r;
+    });
+    view_->overlay = prism::app::WebviewOverlay::create(window, text_of(folder), view_->bridge, &why);
+    if (!view_->overlay) return;
+    view_->overlay->navigate(text_of(page));
+    view_->overlay->set_visible(true);  // 숨기면 운영체제가 페이지를 재운다. 투명하고 마우스는 받지 않는다
+  }
+  void frame() {
+    if (view_ && view_->overlay) view_->overlay->tick();
+  }
+  void clear() { view_.reset(); }
+
+private:
+  static constexpr const char* kNet =
+#include "net.inc"
+      ;
+  std::unique_ptr<ScreenView> view_;
+};
+
 // 게임 입력: SDL 사건을 이름 붙인 키로 (prism/editor/game_input.hpp)
 class Input {
 public:
@@ -188,29 +234,30 @@ public:
       case SDL_EVENT_MOUSE_WHEEL: in_.wheel(-double(e.wheel.y)); break;
       case SDL_EVENT_WINDOW_FOCUS_LOST: in_.release_all(); break;
       case SDL_EVENT_GAMEPAD_ADDED:
-        if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) pads_.push_back(p);
+        for (int i = 0; i < int(pads_.size()); ++i)  // 뽑혔던 패드는 빈 첫 자리로 돌아온다
+          if (!pads_[size_t(i)] && slot(e.gdevice.which) < 0 && (pads_[size_t(i)] = SDL_OpenGamepad(e.gdevice.which))) in_.pad_connected(i, true);
         break;
       case SDL_EVENT_GAMEPAD_REMOVED:
-        std::erase_if(pads_, [&](SDL_Gamepad* p) {
-          if (SDL_GetGamepadID(p) != e.gdevice.which) return false;
-          SDL_CloseGamepad(p);
-          return true;
-        });
-        in_.release_all();
+        if (const int i = slot(e.gdevice.which); i >= 0) {
+          SDL_CloseGamepad(pads_[size_t(i)]);
+          pads_[size_t(i)] = nullptr;
+          in_.pad_connected(i, false);
+        }
         break;
       case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
       case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (const int b = web_button(SDL_GamepadButton(e.gbutton.button)); b >= 0) in_.pad_button(b, e.gbutton.down ? 1.0 : 0.0);
+        if (const int b = web_button(SDL_GamepadButton(e.gbutton.button)); b >= 0) in_.pad_button(b, e.gbutton.down ? 1.0 : 0.0, slot(e.gbutton.which));
         break;
       case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         const double v = std::clamp(double(e.gaxis.value) / 32767.0, -1.0, 1.0);
+        const int pad = slot(e.gaxis.which);  // 다섯째 패드부터는 -1이라 버려진다
         switch (e.gaxis.axis) {
-          case SDL_GAMEPAD_AXIS_LEFTX: in_.pad_axis(0, v); break;
-          case SDL_GAMEPAD_AXIS_LEFTY: in_.pad_axis(1, v); break;
-          case SDL_GAMEPAD_AXIS_RIGHTX: in_.pad_axis(2, v); break;
-          case SDL_GAMEPAD_AXIS_RIGHTY: in_.pad_axis(3, v); break;
-          case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: in_.pad_button(6, v); break;
-          case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: in_.pad_button(7, v); break;
+          case SDL_GAMEPAD_AXIS_LEFTX: in_.pad_axis(0, v, pad); break;
+          case SDL_GAMEPAD_AXIS_LEFTY: in_.pad_axis(1, v, pad); break;
+          case SDL_GAMEPAD_AXIS_RIGHTX: in_.pad_axis(2, v, pad); break;
+          case SDL_GAMEPAD_AXIS_RIGHTY: in_.pad_axis(3, v, pad); break;
+          case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: in_.pad_button(6, v, pad); break;
+          case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: in_.pad_button(7, v, pad); break;
           default: break;
         }
         break;
@@ -224,12 +271,22 @@ public:
     if (want != SDL_GetWindowRelativeMouseMode(window_)) SDL_SetWindowRelativeMouseMode(window_, want);
     return want;
   }
+  // 게임이 정한 진동을 패드에 넘긴다 (못 하는 패드는 SDL이 거절하고 끝난다)
+  void rumble() {
+    for (const auto& r : in_.take_rumble())
+      if (SDL_Gamepad* p = pads_[size_t(r.pad)]) SDL_RumbleGamepad(p, Uint16(r.strong * 65535), Uint16(r.weak * 65535), Uint32(r.seconds * 1000));
+  }
   void close() {
-    for (SDL_Gamepad* p : pads_) SDL_CloseGamepad(p);
-    pads_.clear();
+    for (SDL_Gamepad*& p : pads_)
+      if (p) SDL_CloseGamepad(std::exchange(p, nullptr));
   }
 
 private:
+  int slot(SDL_JoystickID id) const {
+    for (size_t i = 0; i < pads_.size(); ++i)
+      if (pads_[i] && SDL_GetGamepadID(pads_[i]) == id) return int(i);
+    return -1;
+  }
   // 웹 표준 배치 번호
   static int web_button(SDL_GamepadButton b) {
     switch (b) {
@@ -253,7 +310,7 @@ private:
   }
   prism::editor::GameInput& in_;
   SDL_Window* window_;
-  std::vector<SDL_Gamepad*> pads_;
+  std::array<SDL_Gamepad*, prism::editor::GameInput::kPads> pads_{};  // 자리 = 플레이어
 };
 
 // 웹뷰가 넘긴 키를 3D 화면이 받은 것처럼 SDL 사건으로 다시 넣는다
@@ -410,6 +467,8 @@ int main(int argc, char** argv) {
     // 엔진 버스 → 화면들. 메시지는 kernel.frame()에서 한 번에 온다
     Screens screens(window);
     screens.on_key = [&](const std::string& code, bool down) { push_key(window, code, down); };
+    screens.on_action = [&](const std::string& action, double value, int player) { editor.game_input().touch(action, value, player); };
+    screens.on_look = [&](double dx, double dy) { editor.game_input().mouse_move(dx, dy); };
     kernel.bus().subscribe(kernel.bus().topic("ui.state"), [](void* user, const void* msg, uint32_t size) {
       static_cast<Screens*>(user)->on_state(std::string(static_cast<const char*>(msg), size));
     }, &screens);
@@ -461,6 +520,12 @@ int main(int argc, char** argv) {
         run("ui.screen.add", a);
       }
       if (!error.empty()) log("[error] 2D 화면: " + error);
+    }
+
+    Online online;
+    if (playing && mode == "game" && !home.empty()) {
+      online.open(window, home / "net", run("net.server.get", Json::object()).str("url"));
+      if (!online.why.empty()) log("[error] 온라인 연결을 쓸 수 없음: " + online.why);
     }
 
     Input input(editor.game_input(), window);
@@ -539,7 +604,9 @@ int main(int argc, char** argv) {
         log("[" + l.level + "] " + l.source + ": " + l.message);
       }
       const bool locked = input.sync_mouse();
+      input.rumble();
       screens.frame(double(now - start) * 1e-9, {uint64_t(frame), frame_ms, targets.width, targets.height}, !locked);
+      online.frame();
       if (args.frames > 0 && frame >= args.frames) {
         const bool waiting_page = args.expect_ui && screens.shown() > 0 && screens.messages() == 0;
         if (!waiting_page) running = false;
@@ -580,6 +647,7 @@ int main(int argc, char** argv) {
       r.set("problems", problems);
       std::ofstream(fs::path(std::u8string(args.report.begin(), args.report.end())), std::ios::trunc) << r.stringify() << "\n";
     }
+    online.clear();
     screens.clear();
     state.view = nullptr;
   }

@@ -1,3 +1,4 @@
+#include "prism/editor/soft.hpp"
 #include "prism/editor/geometry.hpp"
 
 #include "prism/editor/decal.hpp"
@@ -233,6 +234,15 @@ Json json_of(DVec3 v) {
 
 Primitive mesh_primitive(const MeshData& m) { return build_mesh_primitive(m); }
 
+std::vector<uint32_t> mesh_primitive_vertices(const MeshData& m) {
+  std::vector<uint32_t> out;
+  out.reserve(m.indices.size());
+  for (const MeshData::Sub& s : m.subs)  // build_mesh_primitive와 같은 차례
+    for (uint32_t i = 0; i + 2 < s.count; i += 3)
+      for (uint32_t k = 0; k < 3; ++k) out.push_back(m.indices[s.first + i + k]);
+  return out;
+}
+
 uint32_t Primitive::slot_of(size_t vertex) const {
   for (const Slot& s : slots)
     if (vertex >= s.first && vertex < size_t(s.first) + s.count) return s.material;
@@ -256,6 +266,15 @@ std::array<float, 2> box_uv(const DVec3& p, const DVec3& n) {
 }
 
 const Primitive& primitive(std::string_view shape) {
+  if (SoftShape s; parse_soft_shape(shape, &s)) {  // 천·밧줄: 크기와 칸 수마다 하나
+    static std::map<std::string, Primitive, std::less<>> made;
+    auto it = made.find(shape);
+    if (it == made.end()) {
+      if (made.size() > 256) made.erase(made.begin());
+      it = made.emplace(std::string(shape), soft_primitive(s)).first;
+    }
+    return it->second;
+  }
   if (shape.starts_with("asset:"))
     if (const Primitive* p = asset_primitive(shape.substr(6))) return *p;
   static const std::map<std::string, Primitive, std::less<>> kAll = [] {
@@ -277,6 +296,10 @@ const Primitive& primitive(std::string_view shape) {
 }
 
 xf::Trs node_trs(const Node& node) {
+  if (node.posed) {
+    const auto& p = node.pose;
+    return {{p[0], p[1], p[2]}, {p[3], p[4], p[5]}, {p[6], p[7], p[8]}};
+  }
   const Json& t = node.components["transform"];
   xf::Trs r;
   if (!t.is_obj()) return r;
@@ -304,6 +327,7 @@ xf::Affine node_world(const Scene& scene, NodeId id) {
 std::string node_shape(const Node& node) {
   const Json& m = node.components["mesh"];
   if (m.is_obj()) {
+    if (SoftShape s; soft_shape(node, &s)) return soft_shape_name(s);
     if (const std::string asset = m.str("asset"); !asset.empty()) return "asset:" + asset;
     return m.str("shape", "box");
   }
@@ -316,7 +340,7 @@ std::string node_shape(const Node& node) {
 xf::Affine shape_local(const Node& node) {
   xf::Affine a;
   const Json& m = node.components["mesh"];
-  if (!m.is_obj()) return a;
+  if (!m.is_obj() || soft_shape(node)) return a;  // 천·밧줄의 크기는 제 컴포넌트에 있다
   const DVec3 size = vec3_of(m["size"], {1, 1, 1});
   for (int i = 0; i < 3; ++i) {
     a.l.m[0][i] = 0;

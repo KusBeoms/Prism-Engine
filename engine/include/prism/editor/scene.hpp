@@ -2,6 +2,7 @@
 // 모든 변경은 메서드로만 하고, 변경 직전에 기록기(Recorder)에 알린다. 실행 취소는 그 기록으로 한다.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -21,7 +22,18 @@ struct Node {
   NodeId parent = 0;  // 0이면 맨 위
   std::vector<NodeId> children;
   Json components = Json::object();  // {"transform": {...}, "mesh": {...}}
+  // 게임 중 애니메이션이 정한 변형 (위치·회전(도)·크기). 있으면 transform 컴포넌트 대신 node_trs가 읽는다.
+  // 뼈 수백 개를 프레임마다 JSON으로 쓰지 않으려고 둔다. node_json·export_subtree는 이 값을 transform으로 옮겨 적는다.
+  bool posed = false;
+  std::array<double, 9> pose{};
+  // 게임 중 표정(모프)의 무게. 비어 있지 않으면 morph 컴포넌트 대신 쓴다 (메시 에셋의 표정 차례)
+  std::vector<float> morph;
+  // 게임 중 잠깐 치워 둔 노드 (오브젝트 풀): 아래까지 숨은 것으로 친다. 저장하지 않는다
+  bool off = false;
 };
+
+// transform 컴포넌트. 게임 중 포즈가 얹혔으면 그 값으로 (없으면 null)
+Json node_transform(const Node& n);
 
 class Scene {
 public:
@@ -58,6 +70,11 @@ public:
   bool rename(NodeId id, std::string name);
   bool set_component(NodeId id, std::string_view component, Json value);
   bool remove_component(NodeId id, std::string_view component);
+  // 게임 중 포즈 (Node::pose). 기록기에 알리지 않는다. transform을 set_component로 쓰면 풀린다
+  bool set_pose(NodeId id, const std::array<double, 9>& trs);
+  bool set_morph(NodeId id, const std::vector<float>& amount);  // 비우면 컴포넌트의 값으로 돌아간다
+  bool clear_pose(NodeId id);
+  bool set_off(NodeId id, bool off);  // Node::off. 기록기에 알리지 않는다
 
   // 노드 하나를 JSON으로: {"id","name","parent","children","components"}
   Json node_json(NodeId id) const;
@@ -111,12 +128,21 @@ public:
     audio_ = std::move(audio);
     ++revision_;
   }
+  // 물리 설정 {"layers":[이름…],"off":[[이름,이름]…]} (없으면 null). 바꾸는 것은 physics.layer.* 명령
+  // (실행 취소는 x-undo의 physics.get/physics.put)이 한다
+  const Json& physics() const { return physics_; }
+  void raw_set_physics(Json physics) {
+    physics_ = std::move(physics);
+    ++revision_;
+  }
   // 바뀔 때마다 늘어나는 수 (아웃라이너·뷰포트가 다시 셀 때를 안다)
   uint64_t revision() const { return revision_; }
   // 노드 변경 기록: 렌더러가 바뀐 노드만 다시 만들 때 쓴다 (도시·환경·그리기 설정은 세지 않는다).
   // since는 앞서 본 change_count. 그 뒤로 바뀐 노드를 담는다(겹칠 수 있고, 지운 노드도 든다).
   // 기록이 모자라거나 모두 바뀌었으면(불러오기, 레이어) false: 처음부터 다시 봐야 한다.
   uint64_t change_count() const { return change_count_; }
+  // 노드가 생기고 없어지거나 이름·태그가 바뀔 때만 늘어난다 (움직이는 것은 세지 않는다)
+  uint64_t label_revision() const { return label_revision_; }
   bool changes_since(uint64_t since, std::vector<NodeId>* out) const;
 
   Json to_json() const;  // {"name","next_id","roots","nodes":[...], "layers":[...]}
@@ -156,8 +182,9 @@ private:
   Json render_;
   Json environment_;
   Json audio_;
+  Json physics_;
   Recorder* recorder_ = nullptr;
-  uint64_t revision_ = 0;
+  uint64_t revision_ = 0, label_revision_ = 0;
   struct Change {
     uint64_t at;  // 이 노드를 마지막으로 고친 순번 (커지는 차례)
     NodeId id;

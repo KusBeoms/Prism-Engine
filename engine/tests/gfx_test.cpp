@@ -467,6 +467,29 @@ TEST_CASE("gfx: 물리 하늘은 천정이 파랗고, 해가 낮으면 지평선
   CHECK(ext[2] > ext[0]);
 }
 
+TEST_CASE("gfx: 해·달 원반은 낮을수록 붉고, 원반 안에서도 아래쪽이 더 붉다") {
+  using namespace prism::gfx;
+  constexpr double deg = 3.14159265358979323846 / 180;
+  const AtmoParams p;
+  const V3 high = disc_transmittance(60 * deg, p), low = disc_transmittance(2 * deg, p), set = disc_transmittance(0, p);
+  CHECK(high[2] > 0.6);
+  CHECK(high[0] < 1);
+  for (size_t c = 0; c < 3; ++c) {
+    CHECK(low[c] < high[c]);
+    CHECK(set[c] < low[c]);
+    CHECK(set[c] > 0);
+  }
+  CHECK(low[0] > low[1]);
+  CHECK(low[1] > low[2]);
+  CHECK(disc_transmittance(-1 * deg, p)[0] == set[0]);  // 지평선 아래는 지평선 값
+  // LUT가 성기지 않은 높은 곳에서는 LUT와 같다
+  const V3 lut = sun_transmittance(transmittance_lut(p), std::sin(60 * deg), p);
+  for (size_t c = 0; c < 3; ++c) CHECK(std::abs(lut[c] - high[c]) < 0.02);
+  CHECK(sky_disc(2 * deg, 0.02, p).slope > 5 * sky_disc(40 * deg, 0.02, p).slope);
+  CHECK(sky_disc(40 * deg, 0.02, p).slope > 0);
+  CHECK(sky_disc(-5 * deg, 0.02, p).slope == 0);
+}
+
 TEST_CASE("gfx: 물리 하늘 빛은 −4도 아래에서 달로 바뀐다") {
   using namespace prism::gfx;
   const PhysicalLight day = physical_light(30, 10, 3);

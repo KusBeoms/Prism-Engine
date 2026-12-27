@@ -62,9 +62,52 @@ void MeshData::flip() {
   for (V3& n : normals) n = {-n[0], -n[1], -n[2]};
 }
 
+int MeshData::morph(std::string_view name) const {
+  for (size_t i = 0; i < morphs.size(); ++i)
+    if (morphs[i].name == name) return int(i);
+  return -1;
+}
+
+bool MeshData::apply_morphs(const std::vector<float>& amount, std::vector<V3>* p, std::vector<V3>* n) const {
+  bool any = false;
+  const bool nor = n && n->size() == positions.size();
+  for (size_t i = 0; i < morphs.size() && i < amount.size(); ++i) {
+    const float w = amount[i];
+    if (w == 0) continue;
+    any = true;
+    const Morph& m = morphs[i];
+    for (size_t k = 0; k < m.verts.size(); ++k)
+      for (size_t c = 0; c < 3; ++c) {
+        (*p)[m.verts[k]][c] += m.delta[k][c] * w;
+        if (nor) (*n)[m.verts[k]][c] += m.delta[k][c + 3] * w;
+      }
+  }
+  if (any && nor)
+    for (size_t i = 0; i < morphs.size() && i < amount.size(); ++i)
+      if (amount[i] != 0)
+        for (uint32_t v : morphs[i].verts) {
+          V3& q = (*n)[v];
+          const float l = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+          if (l > 1e-9f) q = {q[0] / l, q[1] / l, q[2] / l};
+        }
+  return any;
+}
+
 void MeshData::transform(const xf::Affine& a) {
   for (V3& p : positions) p = f3(a.point(d3(p)));
   const xf::M3 nm = xf::inverse(a.l).transposed();
+  for (Morph& m : morphs)
+    for (size_t k = 0; k < m.verts.size(); ++k) {
+      std::array<float, 6>& d = m.delta[k];
+      const V3 p = f3(a.l * d3({d[0], d[1], d[2]}));
+      V3 q = f3(nm * d3({d[3], d[4], d[5]}));
+      // 법선 차이는 옮긴 뒤 길이 1로 맞춘 법선에 얹히므로 같은 비율로 줄인다
+      if (m.verts[k] < normals.size()) {
+        const double l = xf::length(nm * d3(normals[m.verts[k]]));
+        if (l > 1e-12) q = {float(q[0] / l), float(q[1] / l), float(q[2] / l)};
+      }
+      d = {p[0], p[1], p[2], q[0], q[1], q[2]};
+    }
   for (V3& n : normals) n = f3(xf::normalize(nm * d3(n)));
   if (xf::det(a.l) < 0)
     for (size_t i = 0; i + 2 < indices.size(); i += 3) std::swap(indices[i + 1], indices[i + 2]);
@@ -472,6 +515,16 @@ std::string encode_pmesh(const MeshAsset& a) {
   h.set("colors", !m.colors.empty());
   const bool skin = m.skinned();
   if (skin) h.set("skin", true);
+  if (!m.morphs.empty()) {
+    Json list = Json::array();
+    for (const MeshData::Morph& mo : m.morphs) {
+      Json j = Json::object();
+      j.set("name", mo.name);
+      j.set("count", double(mo.verts.size()));
+      list.push(std::move(j));
+    }
+    h.set("morphs", std::move(list));
+  }
   Json mats = Json::array();
   for (auto& mt : m.materials) {
     Json j = Json::object();
@@ -504,6 +557,10 @@ std::string encode_pmesh(const MeshAsset& a) {
   if (skin) {
     put_raw(out, m.joints);
     put_raw(out, m.weights);
+  }
+  for (const MeshData::Morph& mo : m.morphs) {
+    put_raw(out, mo.verts);
+    put_raw(out, mo.delta);
   }
   return out;
 }
@@ -549,6 +606,16 @@ bool decode_pmesh(std::string_view in, MeshAsset* a, std::string* error) {
     return fail("pmesh 배열이 잘림");
   if (h.flag("skin", false) && (!get_raw(in, out.data.joints, nv) || !get_raw(in, out.data.weights, nv)))
     return fail("pmesh 뼈 무게가 잘림");
+  if (h["morphs"].is_arr())
+    for (const Json& j : h["morphs"].arr()) {
+      MeshData::Morph mo;
+      mo.name = j.str("name");
+      const size_t n = size_t(std::max(0.0, j.num("count", 0)));
+      if (n > nv || !get_raw(in, mo.verts, n) || !get_raw(in, mo.delta, n)) return fail("pmesh 표정이 잘림");
+      for (uint32_t v : mo.verts)
+        if (v >= nv) return fail("pmesh 표정이 범위 밖");
+      out.data.morphs.push_back(std::move(mo));
+    }
   for (uint32_t i : out.data.indices)
     if (i >= nv) return fail("pmesh 인덱스가 범위 밖");
   for (auto& s : out.data.subs)

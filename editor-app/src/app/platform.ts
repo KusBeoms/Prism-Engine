@@ -68,6 +68,45 @@ export interface UpdateApi {
   onChange(fn: (s: UpdateState) => void): () => void;
 }
 
+/** 켜져 있는 셸 하나. backlog는 지금까지 나온 글의 끝부분 */
+export interface TerminalSession {id: number; title: string; cwd: string; backlog: string}
+
+/** 터미널 창의 셸 (Electron 에디터에만 있다). 어느 셸을 어느 폴더에서 띄울지는 main이 정한다(src/main/terminal.ts) */
+export interface TerminalApi {
+  /** 지금 프로젝트 폴더에서 셸을 띄운다 */
+  open(cols: number, rows: number, title?: string): Promise<{id: number; cwd: string}>;
+  /** 새 셸이 열릴 폴더와, 페이지를 다시 읽기 전부터 켜져 있던 셸 */
+  list(): Promise<{folder: string; sessions: TerminalSession[]}>;
+  write(id: number, text: string): void;
+  resize(id: number, cols: number, rows: number): void;
+  /** 받은 글을 그만큼 그렸다. 알리지 않으면 셸이 멈춘다 */
+  ack(id: number, n: number): void;
+  close(id: number): void;
+  onData(fn: (id: number, text: string) => void): void;
+  onExit(fn: (id: number, code: number) => void): void;
+  /** 다른 프로젝트를 열어 새 셸이 열릴 폴더가 바뀌었다 */
+  onFolder(fn: (folder: string) => void): void;
+}
+
+/** AI 도구 하나와, 그 설정에 이 에디터의 MCP 서버가 있는지 */
+export interface AiTool {
+  id: string;
+  name: string;
+  /** old: 다른 경로의 서버가 적혀 있다(앱을 옮겼거나 소스에서 더했다), missing: 그 도구가 이 컴퓨터에 없다 */
+  state: 'added' | 'old' | 'none' | 'missing';
+  config: string;
+  /** 제 명령으로 더하고 빼는 도구: 터미널에서 돌릴 명령. 없으면 set을 부른다 */
+  command?: string;
+  removeCommand?: string;
+}
+
+/** AI 도구의 설정에 MCP 서버 더하기 (Electron 에디터에만 있다). 하는 일은 src/main/ai-tools.ts */
+export interface AiToolsApi {
+  /** snippet은 목록에 없는 도구에 사람이 직접 넣을 설정 글 */
+  list(): Promise<{tools: AiTool[]; snippet: string}>;
+  set(id: string, on: boolean): Promise<void>;
+}
+
 /** 앱으로 내보내기 (Electron 에디터에만 있다). 하는 일은 main의 src/export */
 export interface ExportApi {
   /** 만들 수 있는 대상과, 못 만들면 그 까닭 */
@@ -82,6 +121,9 @@ export interface ExportApi {
   /** 만든 파일을 운영체제의 파일 창에서 보인다 */
   reveal(file: string): void;
 }
+
+/** AI CLI 하나에 MCP 서버를 더하는 명령 */
+export interface McpAdd {name: string; command: string}
 
 /** preload(src/main/preload.ts)가 contextBridge로 내보내는 것. 이 밖의 Node·Electron 기능은 페이지에 없다. */
 export interface PrismHost {
@@ -108,7 +150,7 @@ export interface PrismHost {
   quit?(): void;
   toggleDevTools?(): void;
   /** MCP 서버(mcp/server.mjs)에 붙을 포트와 토큰. 토큰 파일은 main이 읽는다 */
-  mcp: {port: number; token: string};
+  mcp: {port: number; token: string; add?: McpAdd[]};
   /** 그 포트에 서버가 떠 있는가(없을 때 웹소켓 연결 실패가 콘솔을 채우지 않게 main이 먼저 본다) */
   mcpReachable(): Promise<boolean>;
   /** 이번 실행의 엔진 (main이 정하고, 네이티브면 호스트가 준비될 때까지 기다린다) */
@@ -121,11 +163,13 @@ export interface PrismHost {
   carriedOpened?(ok: boolean): Promise<string | null>;
   /** 네이티브 엔진이 갑자기 끝났다. main이 작업을 살린 뒤 페이지를 다시 읽는다 */
   onEngineLost?(fn: (why: string) => void): void;
-  /** 지금 연 프로젝트 파일 */
-  setDocument?(target: string | null): void;
+  /** 이어 저장할 프로젝트 파일(target)과, 지금 보는 씬의 파일(file. .pscene일 수도 있다) */
+  setDocument?(target: string | null, file: string | null): void;
   nativeHost?: NativeHostApi;
   updates?: UpdateApi;
   exporter?: ExportApi;
+  terminal?: TerminalApi;
+  aiTools?: AiToolsApi;
   /** 멈춤 기록에 엔진 명령의 시작(ms < 0)과 끝을 알린다. 인자는 넘기지 않는다 */
   markCommand?(name: string, ms: number): void;
   /** 잡히지 않은 오류와 엔진 중단. 멈춤 기록에는 종류만 남는다 */
@@ -169,6 +213,11 @@ export interface Platform {
   updates?: UpdateApi;
   /** 앱으로 내보내기 (Electron만) */
   exporter?: ExportApi;
+  /** 터미널 (Electron만) */
+  terminal?: TerminalApi;
+  aiTools?: AiToolsApi;
+  /** AI CLI에 MCP 서버를 더하는 명령, 이 컴퓨터의 실제 경로로 (Electron만) */
+  mcpAdd?: McpAdd[];
   /** 멈춤 기록 (Electron만) */
   markCommand?(name: string, ms: number): void;
   reportError?(message: string): void;
@@ -178,7 +227,7 @@ export interface Platform {
   takeCarried?(): Promise<CarriedWork | null>;
   carriedOpened?(ok: boolean): Promise<string | null>;
   onEngineLost?(fn: (why: string) => void): void;
-  setDocument?(target: string | null): void;
+  setDocument?(target: string | null, file: string | null): void;
 }
 
 export const LAYOUT_KEY = 'prism.editor.layout';
@@ -220,6 +269,9 @@ export function electronPlatform(host: PrismHost): Platform {
     nativeHost: host.nativeHost,
     updates: host.updates,
     exporter: host.exporter,
+    terminal: host.terminal,
+    aiTools: host.aiTools,
+    mcpAdd: host.mcp?.add,
     markCommand: host.markCommand,
     reportError: host.reportError,
     openLogs: host.openLogs,
@@ -227,7 +279,7 @@ export function electronPlatform(host: PrismHost): Platform {
     takeCarried: host.takeCarried && (() => host.takeCarried!()),
     carriedOpened: host.carriedOpened && ((ok) => host.carriedOpened!(ok)),
     onEngineLost: host.onEngineLost && ((fn) => host.onEngineLost!(fn)),
-    setDocument: host.setDocument && ((t) => host.setDocument!(t)),
+    setDocument: host.setDocument && ((t, f) => host.setDocument!(t, f)),
   };
 }
 

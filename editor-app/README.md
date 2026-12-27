@@ -71,11 +71,21 @@ npm run serve:web    # 시험 서버 http://127.0.0.1:8040/ (엔진 폴더: 인�
 
 AI를 잇을 때는 주소 끝에 `?mcpToken=<토큰>&mcpPort=7357`을 붙인다.
 
+## 터미널
+
+오른쪽 터미널 탭은 연 프로젝트 파일이 있는 폴더(저장 전이면 홈)에서 셸을 연다. 화면은 xterm.js(`src/features/terminal/`), 셸은 node-pty(`src/main/terminal.ts`)다.
+셸은 main이 쥐고 있어 작업 공간이나 엔진을 바꿔도 돌던 AI CLI가 이어진다. 셸을 다루는 IPC는 에디터 페이지에서 온 것만 받고, MCP 도구로는 내놓지 않는다.
+node-pty는 네이티브 모듈이다. 맥·윈도우는 미리 빌드된 것을 쓰고, 리눅스는 `npm install`이 빌드하므로 python3, make, g++가 필요하다.
+
 ## AI(MCP) 붙이기
 
+AI 연결 창(툴바의 AI 표시)이 도구마다 MCP를 단추로 더한다. 도구를 늘리려면 `src/main/ai-tools.ts`의 `TOOLS`에 한 줄을, 터미널에서 띄울 CLI는 `src/features/terminal/clis.ts`에 더한다.
+
 ```sh
-claude mcp add prism -- node <저장소>/mcp/server.mjs --token-file ~/.prism/mcp-token
+claude mcp add --scope user prism -- node <저장소>/mcp/server.mjs --token-file ~/.prism/mcp-token
 ```
+
+설치한 앱에는 서버가 함께 들어 있다(`resources/mcp/server.mjs`). 이 컴퓨터의 실제 경로로 채운 명령은 도움말 > 에디터 도움말에서 복사한다(`src/main/mcp-install.ts`).
 
 그다음 에디터를 켜면 툴바에 "MCP 연결됨"이 뜬다. 토큰 파일 자리는 `PRISM_MCP_TOKEN_FILE`, 포트는 `PRISM_MCP_PORT`(기본 7357)로 바꾼다.
 

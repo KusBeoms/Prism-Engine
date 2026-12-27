@@ -86,6 +86,7 @@ NodeId Scene::create(std::string name, NodeId parent, Json components, int index
   if (parent && !get(parent)) return 0;
   if (!components.is_obj()) components = Json::object();
   touch_parent(parent);
+  ++label_revision_;
   const NodeId id = next_id_++;
   touch(id);  // 기록기는 "없었음"을 기억한다
   Node n;
@@ -104,6 +105,7 @@ bool Scene::remove(NodeId id) {
   const Node* n = get(id);
   if (!n) return false;
   const NodeId parent = n->parent;
+  ++label_revision_;
   touch_parent(parent);
   const auto all = subtree(id);
   for (NodeId x : all) touch(x);
@@ -130,6 +132,7 @@ bool Scene::rename(NodeId id, std::string name) {
   Node* n = get_mut(id);
   if (!n) return false;
   if (n->name == name) return true;
+  ++label_revision_;
   touch(id);
   n->name = std::move(name);
   return true;
@@ -138,8 +141,10 @@ bool Scene::rename(NodeId id, std::string name) {
 bool Scene::set_component(NodeId id, std::string_view component, Json value) {
   Node* n = get_mut(id);
   if (!n) return false;
-  if (n->components.has(component) && n->components[component] == value) return true;
+  if (n->components.has(component) && n->components[component] == value && !(n->posed && component == "transform")) return true;
   touch(id);
+  if (component == "transform") n->posed = false;
+  if (component == "tag") ++label_revision_;
   n->components.set(component, std::move(value));
   return true;
 }
@@ -148,9 +153,68 @@ bool Scene::remove_component(NodeId id, std::string_view component) {
   Node* n = get_mut(id);
   if (!n || !n->components.has(component)) return false;
   touch(id);
+  if (component == "tag") ++label_revision_;
   n->components.erase(component);
   return true;
 }
+
+bool Scene::set_pose(NodeId id, const std::array<double, 9>& trs) {
+  Node* n = get_mut(id);
+  if (!n) return false;
+  if (n->posed && n->pose == trs) return true;
+  n->posed = true;
+  n->pose = trs;
+  ++revision_;
+  note_change(id);
+  return true;
+}
+
+bool Scene::set_morph(NodeId id, const std::vector<float>& amount) {
+  Node* n = get_mut(id);
+  if (!n) return false;
+  if (n->morph == amount) return true;
+  n->morph = amount;
+  ++revision_;
+  note_change(id);
+  return true;
+}
+
+bool Scene::clear_pose(NodeId id) {
+  Node* n = get_mut(id);
+  if (!n || !n->posed) return false;
+  n->posed = false;
+  ++revision_;
+  note_change(id);
+  return true;
+}
+
+bool Scene::set_off(NodeId id, bool off) {
+  Node* n = get_mut(id);
+  if (!n || n->off == off) return n != nullptr;
+  n->off = off;
+  ++revision_;
+  note_change(id);
+  return true;
+}
+
+Json node_transform(const Node& n) {
+  if (!n.posed) return n.components["transform"];
+  Json t = n.components["transform"].is_obj() ? n.components["transform"] : Json::object();
+  t.set("position", Json::numbers(n.pose.data(), n.pose.data() + 3));
+  t.set("rotation", Json::numbers(n.pose.data() + 3, n.pose.data() + 6));
+  t.set("scale", Json::numbers(n.pose.data() + 6, n.pose.data() + 9));
+  return t;
+}
+
+namespace {
+// 포즈가 얹힌 노드는 그 값을 transform으로 적어 내보낸다
+Json components_of(const Node& n) {
+  if (!n.posed) return n.components;
+  Json c = n.components;
+  c.set("transform", node_transform(n));
+  return c;
+}
+}  // namespace
 
 Json Scene::node_json(NodeId id) const {
   const Node* n = get(id);
@@ -162,7 +226,7 @@ Json Scene::node_json(NodeId id) const {
   Json ch = Json::array();
   for (NodeId c : n->children) ch.push(double(c));
   j.set("children", std::move(ch));
-  j.set("components", n->components);
+  j.set("components", components_of(*n));
   return j;
 }
 
@@ -171,7 +235,7 @@ Json Scene::export_subtree(NodeId id) const {
   if (!n) return nullptr;
   Json j = Json::object();
   j.set("name", n->name);
-  j.set("components", n->components);
+  j.set("components", components_of(*n));
   Json ch = Json::array();
   for (NodeId c : n->children) ch.push(export_subtree(c));
   j.set("children", std::move(ch));
@@ -190,6 +254,7 @@ NodeId Scene::import_subtree(const Json& tree, NodeId parent, int index) {
 void Scene::raw_put(const Json& j) {
   if (!j.is_obj()) return;
   ++revision_;
+  ++label_revision_;
   Node n;
   n.id = NodeId(j.num("id", 0));
   if (!n.id) return;
@@ -204,6 +269,7 @@ void Scene::raw_put(const Json& j) {
 }
 
 void Scene::raw_erase(NodeId id) {
+  ++label_revision_;
   ++revision_;
   note_change(id);
   nodes_.erase(id);
@@ -224,6 +290,7 @@ Json Scene::to_json() const {
   if (render_.is_obj()) j.set("render", render_);
   if (environment_.is_obj()) j.set("environment", environment_);
   if (audio_.is_obj()) j.set("audio", audio_);
+  if (physics_.is_obj()) j.set("physics", physics_);
   return j;
 }
 
@@ -239,6 +306,7 @@ Scene Scene::from_json(const Json& j) {
   if (j["render"].is_obj()) s.render_ = j["render"];
   if (j["environment"].is_obj()) s.environment_ = j["environment"];
   if (j["audio"].is_obj()) s.audio_ = j["audio"];
+  if (j["physics"].is_obj()) s.physics_ = j["physics"];
   return s;
 }
 

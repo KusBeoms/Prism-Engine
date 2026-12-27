@@ -93,6 +93,29 @@ V3 sun_transmittance(const std::vector<float>& tr, double sun_y, const AtmoParam
   return sample_tr(tr, p.altitude, sun_y);
 }
 
+V3 disc_transmittance(double elevation, const AtmoParams& p) {
+  const double r = kGround + p.altitude, mu = std::sin(std::max(elevation, 0.0));
+  const double t = -r * mu + std::sqrt(r * r * (mu * mu - 1) + kTop * kTop);
+  constexpr int N = 48;
+  double tau[3] = {0, 0, 0}, prev = 0;
+  for (int s = 0; s < N; ++s) {
+    const double q = double(s + 1) / N, end = t * q * q, x = (prev + end) / 2, dt = end - prev;  // 땅 가까이를 촘촘히
+    prev = end;
+    const V3 e = extinction(std::max(0.0, std::sqrt(r * r + x * x + 2 * r * mu * x) - kGround), p);
+    for (size_t k = 0; k < 3; ++k) tau[k] += e[k] * dt;
+  }
+  return {std::exp(-tau[0]), std::exp(-tau[1]), std::exp(-tau[2])};
+}
+
+SkyDisc sky_disc(double elevation, double radius, const AtmoParams& p) {
+  SkyDisc d;
+  d.transmittance = disc_transmittance(elevation, p);
+  const double lo = std::max(elevation - radius, 0.0), hi = std::max(elevation + radius, 0.0);
+  if (hi - lo > 1e-6)
+    d.slope = std::log(std::max(disc_transmittance(hi, p)[2], 1e-30) / std::max(disc_transmittance(lo, p)[2], 1e-30)) / (hi - lo);
+  return d;
+}
+
 std::array<double, 2> sky_view_uv(V3 d, V3 sun) {
   const double l = std::asin(std::clamp(d[1], -1.0, 1.0));
   const double v = 0.5 + 0.5 * (l < 0 ? -1.0 : 1.0) * std::sqrt(std::fabs(l) / (kPi / 2));

@@ -24,6 +24,15 @@ inline constexpr int kTransW = 128, kTransH = 32;
 std::vector<float> transmittance_lut(const AtmoParams& p);
 // 관찰자에서 sun_y(천정 코사인) 쪽으로의 투과율 (해 원반 색, 해질녘 붉어짐)
 V3 sun_transmittance(const std::vector<float>& tr, double sun_y, const AtmoParams& p);
+// 관찰자에서 고도 elevation(rad)의 천체까지의 투과율을 LUT 없이 바로 적분한다 (지평선 아래는 지평선 값).
+// LUT는 지평선 둘레에서 한 칸이 0.9도라 해·달 원반의 색에는 거칠다
+V3 disc_transmittance(double elevation, const AtmoParams& p);
+// 하늘에 그릴 원반 하나 (해나 달): 대기를 지난 색과, 원반 안에서 아래로 갈수록 붉어지는 정도
+struct SkyDisc {
+  V3 transmittance{1, 1, 1};
+  double slope = 0;  // 파랑 투과율의 로그가 고도 1 rad마다 느는 양 (빨강·초록은 레일리 비로 준다)
+};
+SkyDisc sky_disc(double elevation, double radius, const AtmoParams& p);
 // 하늘 보기 LUT (rgb, kSkyViewW × kSkyViewH): 칸마다 그 방향으로 대기를 32점 적분한다
 std::vector<float> sky_view_lut(V3 sun, const AtmoParams& p, const std::vector<float>& tr);
 // 방향 → LUT의 (u, v) 0..1 (u는 해와의 방위 차 0..π, v는 고도: 지평선 둘레에 칸을 몰아 준다)

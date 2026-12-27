@@ -1,0 +1,7 @@
+{
+  "name": "prism.net",
+  "version": "0.1.0",
+  "engine_api": 3,
+  "depends": [],
+  "description": "여럿이 하는 게임의 연결: 사람이 정한 서버 하나에서 방을 만들고 들어간다. 게임 스크립트의 net이 쓴다"
+}

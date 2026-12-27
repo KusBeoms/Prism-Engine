@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 344개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 372개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (16) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (28) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (6) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (14) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (3) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (28) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [net](#net) (5) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -95,7 +95,7 @@ MCP 도구 `anim_clip_remove`
 
 MCP 도구 `anim_clip_set`
 
-클립 이름·길이를 바꾼다
+클립 이름·길이를 바꾼다. root를 켜면 게임에서 그 클립의 가로 이동량으로 캐릭터를 옮긴다 (루트 모션: 벽에 막히고, 자세는 제자리에 남는다)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -103,6 +103,7 @@ MCP 도구 `anim_clip_set`
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `length` | number |  | 길이(초), ~3600 |
 | `name` | string |  | 이름 |
+| `root` | boolean |  | 루트 모션 (이동량으로 캐릭터 옮기기) |
 
 ### `anim.clip.unplace` — 타임라인에서 빼기
 
@@ -116,6 +117,20 @@ MCP 도구 `anim_clip_unplace`
 | `index` | integer | 예 | 트랙 안 번호, 0~ |
 | `track` | integer | 예 | 트랙, 0~ |
 
+### `anim.event.set` — 클립 사건
+
+MCP 도구 `anim_event_set`
+
+클립의 한 시각에 사건을 둔다(발소리, 타격). 게임에서 그 시각을 지나면 스크립트의 onAnimation(name)이 받는다. 같은 시각·이름이면 그대로 두고, remove면 그 시각(0.01초 안)의 사건을 지운다 (name을 주면 그 이름만)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `clip` | integer |  | 클립 (없으면 고른 클립), 0~ |
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+| `name` | string |  | 이름 |
+| `remove` | boolean |  | 지우기, 기본 false |
+| `time` | number |  | 시각(초, 없으면 재생 헤드), 0~3600 |
+
 ### `anim.export` — 동작 내보내기
 
 MCP 도구 `anim_export` · 기록 안 남김
@@ -128,6 +143,55 @@ MCP 도구 `anim_export` · 기록 안 남김
 | `fps` | number |  | ease 굽기 초당 수, 1~240, 기본 30 |
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `path` | string | 예 | 파일 (.gltf .glb) |
+
+### `anim.graph.drive` — 상태 기계 값 넣어 보기
+
+MCP 도구 `anim_graph_drive` · 기록 안 남김
+
+게임이 도는 중에 상태 기계의 값 하나를 넣어 본다 (켜기와 방아쇠는 0이나 1). 스크립트 없이 전환을 시험할 때 쓴다. 게임을 멈추면 사라지고 되돌리기 기록에 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+| `name` | string | 예 | 값 이름 |
+| `value` | number | 예 | 값 |
+
+### `anim.graph.info` — 상태 기계 보기
+
+MCP 도구 `anim_graph_info` · 읽기만
+
+상태 기계를 읽는다: 원본(graph), 쓸 수 없으면 까닭(error), 고를 수 있는 클립. 게임이 도는 중이면 층마다 지금 상태(now)와 값(live)도 준다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `clips` | string[] | 고를 수 있는 클립 |
+| `error` | string | 쓸 수 없는 까닭 |
+| `graph` | any | 상태 기계 원본 (없으면 null) |
+| `id` | integer | 애니메이터 노드 |
+| `joints` | string[] | 클립이 움직이는 관절 |
+| `live` | any | 값의 지금 값 (게임 중) |
+| `now` | string[] | 층마다 지금 상태 (게임 중) |
+
+### `anim.graph.set` — 상태 기계 바꾸기
+
+MCP 도구 `anim_graph_set`
+
+애니메이터의 상태 기계를 통째로 바꾼다 (없으면 만든다). 먼저 anim.graph.info로 읽어 고친 것을 넣는다. 클립·값·상태 이름이 맞는지 검사하고, 틀리면 아무것도 바꾸지 않는다. graph 없이 copy에 다른 애니메이터 노드를 주면 그 상태 기계를 복사한다. 둘 다 없으면 지금 클립으로 처음 것을 만든다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `copy` | integer |  | 복사해 올 애니메이터 노드, 1~ |
+| `graph` | object |  | 상태 기계 |
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+| `remove` | boolean |  | 상태 기계를 뗀다, 기본 false |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 애니메이터 노드 |
 
 ### `anim.info` — 애니메이터 상태
 
@@ -146,6 +210,7 @@ MCP 도구 `anim_info` · 읽기만
 |---|---|---|
 | `active` | integer | 고른 클립 |
 | `auto_key` | boolean | 저절로 키 찍기 |
+| `autoplay` | string | 게임이 시작될 때 재생할 클립 |
 | `clips` | object[] | 클립 |
 | `id` | integer | 애니메이터 노드 |
 | `ik` | boolean | IK |
@@ -230,12 +295,13 @@ MCP 도구 `anim_rest_set`
 
 MCP 도구 `anim_set`
 
-애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치
+애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치, 게임이 시작될 때 재생할 클립(autoplay)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `active` | integer |  | 키를 찍는 클립, 0~ |
 | `auto_key` | boolean |  | 자동 키 |
+| `autoplay` | string |  | 게임이 시작될 때 재생할 클립 이름 (비우면 없음) |
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `ik` | boolean |  | 손발 끝 끌면 IK |
 | `loop` | boolean |  | 되풀이 |
@@ -266,6 +332,52 @@ MCP 도구 `anim_time_set` · 기록 안 남김
 |---|---|---|---|
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `time` | number | 예 | 시각(초), 0~100000 |
+
+### `morph.info` — 표정 보기
+
+MCP 도구 `morph_info` · 읽기만
+
+메시에 든 표정의 이름과 지금 무게 (게임 중이면 게임이 정한 값)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 표정이 있는 메시 노드나 그 위 (없으면 고른 노드), 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `animator` | integer | 키가 들어갈 애니메이터 (없으면 0) |
+| `id` | integer | 메시 노드 |
+| `morphs` | object[] | 표정 |
+
+### `morph.key` — 표정 키 찍기
+
+MCP 도구 `morph_key`
+
+지금 표정을 키로 찍는다. 키를 찍는 클립의 재생 헤드 자리에 들어간다. names가 없으면 지금 0이 아니거나 클립에 이미 있는 표정 모두
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 표정이 있는 메시 노드나 그 위 (없으면 고른 노드), 1~ |
+| `interp` | `"ease"` \\| `"linear"` |  | 이 키에서 다음 키까지, 기본 "ease" |
+| `names` | string[] |  | 표정 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `clip` | integer | 클립 |
+| `keys` | integer | 찍은 표정 |
+| `time` | number | 시각(초) |
+
+### `morph.set` — 표정 정하기
+
+MCP 도구 `morph_set`
+
+표정의 무게를 정한다. 0이면 그대로, 1이면 다 바뀐 모양. weights로 여럿을 한 번에 바꾼다. reset을 켜면 적지 않은 것은 0이 된다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 표정이 있는 메시 노드나 그 위 (없으면 고른 노드), 1~ |
+| `reset` | boolean |  | 나머지는 0으로, 기본 false |
+| `weights` | object | 예 | 이름마다 무게 |
 
 ## array
 
@@ -1661,6 +1773,51 @@ MCP 도구 `game_export_status` · 읽기만
 | `state` | `"none"` \\| `"asked"` \\| `"running"` \\| `"done"` \\| `"failed"` \\| `"cancelled"` | 상태 |
 | `targets` | `"mac-arm64"` \\| `"mac-x64"` \\| `"win-x64"` \\| `"linux-x64"` \\| `"web"`[] | 대상 |
 
+### `game.save.get` — 게임 저장 읽기
+
+MCP 도구 `game_save_get` · 읽기만
+
+저장 칸 하나의 값
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `slot` | string | 예 | 칸 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `data` | object | 값 |
+| `slot` | string | 칸 |
+| `version` | number | 저장 판 |
+
+### `game.save.list` — 게임 저장 칸
+
+MCP 도구 `game_save_list` · 읽기만
+
+이 게임(프로젝트)의 저장 칸. 스크립트의 save.*가 쓴 것이고, 자리는 엔진이 정한다
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `slots` | object[] | 칸 |
+
+### `game.save.put` — 게임 저장 고치기
+
+MCP 도구 `game_save_put` · 기록 안 남김
+
+저장 칸을 쓴다 (시험할 때: 끝판 직전 저장 만들기, 처음부터 해 보기). data가 없으면 칸을 비운다. 되돌리기에는 안 들어가고, 비운 칸의 마지막 저장은 저장 폴더에 .gone 파일로 남는다. 게임이 도는 동안에는 못 쓴다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `data` | object |  | 값 (비우면 칸도 비운다) |
+| `slot` | string | 예 | 칸 (소문자·숫자·-), 기본 "main" |
+| `version` | number |  | 저장 판, 0~, 기본 1 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `size` | integer | 크기(바이트) |
+| `slot` | string | 칸 |
+
 ### `game.settings.get` — 게임 설정
 
 MCP 도구 `game_settings_get` · 읽기만
@@ -2383,6 +2540,18 @@ MCP 도구 `mesh_unmerge`
 
 ## nav
 
+### `nav.agents` — 에이전트 보기
+
+MCP 도구 `nav_agents` · 읽기만
+
+게임(플레이)에서 길을 따라 걷는 에이전트: 상태(idle·searching·moving·arrived·failed), 자리, 목표, 남은 길
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `agents` | object[] | 에이전트 |
+
 ### `nav.area` — 칸 보기
 
 MCP 도구 `nav_area` · 읽기만
@@ -2572,6 +2741,92 @@ MCP 도구 `nav_sim_stop` · 기록 안 남김
 
 인자 없음.
 
+## net
+
+### `net.info` — 연결 상태
+
+MCP 도구 `net_info` · 읽기만
+
+방과 연결의 모습: 상태, 방 번호, 사람들, 주고받은 양
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `error` | string | 끊긴 까닭 |
+| `me` | integer | 내 번호 (방장 0) |
+| `peers` | integer[] | 다른 사람 |
+| `phase` | `"off"` \\| `"opening"` \\| `"host"` \\| `"guest"` | 상태 |
+| `received` | integer | 받은 글 |
+| `received_bytes` | integer | 받은 바이트 |
+| `room` | string | 방 번호 |
+| `sent` | integer | 보낸 글 |
+| `sent_bytes` | integer | 보낸 바이트 |
+| `sim` | object | 흉내 |
+| `url` | string | wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다 |
+
+### `net.pump` — 글 바꾸기
+
+MCP 도구 `net_pump` · 사람만 (MCP 불가) · 기록 안 남김
+
+앱의 페이지가 연 웹소켓과 글을 바꾼다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `in` | string[][] |  | 들어온 일 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `close` | boolean | 닫기 |
+| `hello` | string | 첫 글 |
+| `on` | boolean | 연결을 쓰는 중 |
+| `open` | string | 열 주소 |
+| `send` | string[] | 보낼 글 |
+
+### `net.server.get` — 게임 서버
+
+MCP 도구 `net_server_get` · 읽기만
+
+이 프로젝트의 게임 서버(중계) 주소
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `url` | string | wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다 |
+
+### `net.server.set` — 게임 서버 정하기
+
+MCP 도구 `net_server_set` · 사람만 (MCP 불가)
+
+게임 서버(중계) 주소를 정한다. 게임은 이 서버에만 연결한다. 사람만 할 수 있다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `url` | string |  | 서버 주소, 기본 "" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `url` | string | wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다 |
+
+### `net.sim.set` — 느린 연결 흉내
+
+MCP 도구 `net_sim_set` · 기록 안 남김
+
+느린 연결을 흉내 낸다: 이 컴퓨터에 들어오는 글을 늦춘다. 잃은 글은 웹소켓처럼 다시 와서 뒤의 글까지 늦어진다. 저장하지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `jitter` | number |  | 들쭉날쭉 (ms), 0~2000 |
+| `latency` | number |  | 늦음 (ms), 0~2000 |
+| `loss` | number |  | 잃음 (%), 0~50 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `jitter` | number | 들쭉날쭉 (ms) |
+| `latency` | number | 늦음 (ms) |
+| `loss` | number | 잃음 (%) |
+
 ## outliner
 
 ### `node.hide` — 숨기기
@@ -2728,6 +2983,19 @@ MCP 도구 `physics_collider_fit`
 | `ids` | integer[] |  |  |
 | `shape` | `"box"` \\| `"sphere"` \\| `"convex"` \\| `"mesh"` |  | 모양, 기본 "box" |
 
+### `physics.get` — 물리 설정 원본 읽기
+
+MCP 도구 `physics_get` · 읽기만
+
+지금 씬의 물리 설정 원본 (되돌리기용 날것). 없으면 physics는 null
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `physics` | any | 물리 설정 원본 |
+| `scene` | string | 씬 |
+
 ### `physics.info` — 물리 상태
 
 MCP 도구 `physics_info` · 읽기만
@@ -2744,11 +3012,127 @@ MCP 도구 `physics_info` · 읽기만
 | `bodies` | object[] | 몸체 |
 | `contacts` | integer | 닿은 곳 |
 | `dynamic` | integer | 움직이는 몸체 |
+| `joints` | object[] | 관절 |
 | `kinematic` | integer | 스스로 가는 몸체 |
 | `playing` | boolean | 플레이 중 |
 | `show_colliders` | boolean | 충돌체 보이기 |
 | `sleeping` | integer | 잠듦 |
 | `static` | integer | 멈춘 몸체 |
+
+### `physics.joint.connect` — 관절로 잇기
+
+MCP 도구 `physics_joint_connect`
+
+고른 두 몸체 사이에 관절을 놓는다. 첫 노드 아래에 빈 노드 '관절'을 만들고 joint 컴포넌트를 붙인다. 하나만 고르면 월드에 맨다. 자리는 at(월드), 없으면 둘의 가운데(하나면 그 노드의 자리). 자세한 값은 joint 컴포넌트에서 고친다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `at` | number[] |  | 자리 (월드, m), 3개, 단위 length |
+| `axis` | number[] |  | 축 (월드), 3개, 기본 [0,1,0] |
+| `ids` | integer[] |  | 이을 노드 (하나나 둘) |
+| `type` | `"hinge"` \\| `"ball"` \\| `"fixed"` \\| `"slider"` \\| `"spring"` |  | 종류 (경첩·공·고정·미끄럼·스프링), 기본 "hinge" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `a` | integer | 매인 몸체 |
+| `b` | integer | 상대 몸체 (0이면 월드) |
+| `id` | integer | 만든 관절 노드 |
+
+### `physics.layer.add` — 충돌 층 더하기
+
+MCP 도구 `physics_layer_add`
+
+충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.layer.list` — 충돌 층 목록
+
+MCP 도구 `physics_layer_list` · 읽기만
+
+충돌 층의 이름과 서로 부딪히지 않는 짝
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.layer.pair` — 충돌 층 짝
+
+MCP 도구 `physics_layer_pair`
+
+두 충돌 층이 서로 부딪힐지 정한다 (같은 층끼리도 된다). 광선과 모양 질의는 층을 직접 고르므로 바뀌지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `a` | string | 예 | 층, 기본 "기본" |
+| `b` | string | 예 | 다른 층, 기본 "기본" |
+| `collide` | boolean | 예 | 부딪힘, 기본 true |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.layer.remove` — 충돌 층 없애기
+
+MCP 도구 `physics_layer_remove`
+
+충돌 층을 없앤다. 그 층이던 노드는 기본 층으로 다룬다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `name` | string | 예 | 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `layers` | string[] | 층 이름 (맨 앞은 늘 있는 기본) |
+| `off` | string[][] | 부딪히지 않는 짝 |
+
+### `physics.put` — 물리 설정 원본 쓰기
+
+MCP 도구 `physics_put` · 기록 안 남김
+
+씬의 물리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). physics가 null이면 기본값으로
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `physics` | any | 예 |  |
+| `scene` | string | 예 |  |
+
+### `physics.query` — 모양으로 찾기
+
+MCP 도구 `physics_query` · 읽기만
+
+모양이 겹치거나 쓸면서 닿는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). motion이 없으면 겹친 것, 있으면 그만큼 옮기며 닿는 것을 가까운 차례로. node가 0이면 땅이나 건물. 스크립트는 physics.overlapSphere, sweepSphere 같은 것을 쓴다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `all` | boolean |  | 모두 (끄면 처음 것만), 기본 true |
+| `at` | number[] | 예 | 가운데 (캡슐은 한 끝, 광선은 시작점), 3개 |
+| `ignore` | integer |  | 지나갈 노드, 0~, 기본 0 |
+| `layers` | string[] |  | 볼 충돌 층 (없으면 모두) |
+| `motion` | number[] |  | 옮기는 거리 (m), 3개, 기본 [0,0,0] |
+| `radius` | number |  | 반지름 (m), ~10000, 기본 0.5 |
+| `rotation` | number[] |  | 상자 돌림 (도), 3개, 기본 [0,0,0] |
+| `shape` | `"sphere"` \\| `"box"` \\| `"capsule"` \\| `"ray"` | 예 | 모양 (구, 상자, 캡슐, 광선), 기본 "sphere" |
+| `size` | number[] |  | 상자 크기 (m), 3개, 기본 [1,1,1] |
+| `to` | number[] |  | 캡슐의 다른 끝, 3개 |
+| `triggers` | boolean |  | 트리거도, 기본 false |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `count` | integer | 찾은 수 |
+| `hits` | object[] | 가까운 차례 |
 
 ### `physics.raycast` — 광선 쏘기
 
@@ -2778,7 +3162,7 @@ MCP 도구 `physics_raycast` · 읽기만
 
 MCP 도구 `input_send` · 기록 안 남김
 
-게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1], ["axis", 번호, -1~1], ["release"] (모두 떼기). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["action", "jump", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -2788,6 +3172,7 @@ MCP 도구 `input_send` · 기록 안 남김
 |---|---|---|
 | `active` | boolean | 게임이 도는가 |
 | `mouse_lock` | boolean | 마우스 가두기 |
+| `rumble` | number[][] | 패드 진동 [패드, 센 쪽, 여린 쪽, 초] |
 
 ### `play.changes` — 플레이에서 바뀐 것
 
@@ -3109,14 +3494,17 @@ MCP 도구 `render_settings`
 | `grade_temperature` | number |  | 색온도 (-1 차갑게, 1 따뜻하게), -1~1 |
 | `grade_tint` | number[] |  | 색 곱하기, 3개 |
 | `heat_haze` | number |  | 먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로), 0~1 |
+| `lens_blades` | integer |  | 조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배), 5~9 |
 | `lens_dirt` | number |  | 렌즈 먼지 (밝은 빛에 뜬다), 0~2 |
 | `lens_flare` | number |  | 렌즈 플레어 (해), 0~2 |
 | `lens_rain` | boolean |  | 렌즈에 빗방울 (비가 올 때) |
+| `lens_starburst` | number |  | 스타버스트 (해에서 뻗는 빛 갈래), 0~2 |
 | `light_pollution` | number |  | 빛 공해 (도시 불빛에 흐린 별부터 사라진다), 0~1 |
 | `lightning_bolts` | boolean |  | 번개 줄기 |
 | `local_shadows` | integer |  | 그림자를 드리우는 점·스포트·면광 최대 수 (가깝고 센 것부터, 0 끔), 0~8 |
 | `milky_way` | number |  | 은하수 세기, 0~2 |
 | `mode` | `"raster"` \\| `"raytracing"` \\| `"path_tracing"` |  | 그리기 방식 (래스터, 레이트레이싱, 경로 추적) |
+| `moon_size` | number |  | 달 크기 (1이 진짜 크기), 0.5~10 |
 | `night_key` | number |  | 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다), 0.05~1 |
 | `particle_collision` | boolean |  | 입자가 건물·지형에 부딪히기 |
 | `path` | `"classic"` \\| `"pbr"` |  | 그리기 경로 (예전 모습, PBR) |
@@ -3171,6 +3559,7 @@ MCP 도구 `render_settings`
 | `sun_elevation` | number |  | 해 높이(도, 0 아래는 밤: 달이 뜬다), -90~90 |
 | `sun_intensity` | number |  | 해 세기, 0~100 |
 | `sun_shadows` | boolean |  | 해 그림자 |
+| `sun_size` | number |  | 해 크기 (1이 진짜 크기), 0.5~10 |
 | `surface_wetness` | number |  | 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값), 0~1 |
 | `taa` | boolean |  | TAA 시간 계단 줄이기 (원근만) |
 | `taa_feedback` | number |  | TAA 이전 프레임 비율, 0~0.98 |
@@ -3231,7 +3620,7 @@ MCP 도구 `scene_create`
 | `parent` | integer |  | 부모 id(0이면 맨 위), 0~ |
 | `position` | number[] |  | 위치, 3개 |
 | `select` | boolean |  | 만든 뒤 고르기, 기본 true |
-| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` \\| `"water"` \\| `"fire"` |  | 종류, 기본 "box" |
+| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` \\| `"water"` \\| `"fire"` \\| `"cloth"` \\| `"rope"` |  | 종류, 기본 "box" |
 
 ### `scene.delete` — 지우기
 
@@ -3479,6 +3868,72 @@ MCP 도구 `script_allow` · 사람만 (MCP 불가) · 기록 안 남김
 | 결과 | 형식 | 설명 |
 |---|---|---|
 | `blocked` | boolean | 막힘 |
+
+### `script.debug.break` — 중단점
+
+MCP 도구 `script_debug_break` · 기록 안 남김
+
+중단점을 건다(on이 false면 뺀다). 게임이 그 줄에 오면 그 프레임이 끝날 때 멈추고, 그 줄부터 지나간 줄과 변수를 script.debug.state로 본다. 문장이 없는 줄이면 그 아래 첫 문장에 걸린다. 중단점 없이 시작한 게임에는 다시 시작해야 걸린다(armed가 false). 프로젝트에는 저장하지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `line` | integer | 예 | 줄, 1~1000000 |
+| `on` | boolean |  | 걸기, 기본 true |
+| `path` | string | 예 | 파일 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
+
+### `script.debug.clear` — 중단점 모두 빼기
+
+MCP 도구 `script_debug_clear` · 기록 안 남김
+
+중단점을 모두 뺀다
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
+
+### `script.debug.state` — 디버거 상태
+
+MCP 도구 `script_debug_state` · 읽기만
+
+디버거의 모습: 중단점과 멈춘 자리(파일, 줄, 부른 차례, 변수). step/steps는 적어 둔 줄 가운데 몇 번째인지. 값은 그 줄을 돌리기 바로 전의 것이다
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
+
+### `script.debug.step` — 한 줄씩
+
+MCP 도구 `script_debug_step` · 기록 안 남김
+
+멈춘 자리에서 옮긴다. over 다음 줄, into 부르는 함수 안으로, out 함수 밖으로, back 앞 줄로, continue 다음 중단점까지. 적어 둔 프레임이 끝나면 게임을 다음 문장이 나올 때까지(2초까지) 넘기고, continue는 게임을 다시 돌린다. 이미 지나간 프레임을 되짚는 것이라 변수는 바꿀 수 없다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `kind` | `"over"` \\| `"into"` \\| `"out"` \\| `"back"` \\| `"continue"` |  | 옮기기, 기본 "over" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `armed` | boolean | 중단점이 듣는 게임 |
+| `breakpoints` | object[] | 중단점 |
+| `running` | boolean | 도는 중 |
+| `stopped` | object \\| null | 멈춘 자리 |
 
 ### `script.event` — 스크립트에 알리기
 
@@ -4618,11 +5073,12 @@ MCP 도구 `ui_root_set` · 사람만 (MCP 불가) · 기록 안 남김
 
 MCP 도구 `ui_screen_add`
 
-2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. kind가 touch면 터치 스틱·단추 화면이다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `entry` | string |  | 진입 파일, 기본 "index.html" |
+| `kind` | `"basic"` \\| `"touch"` |  | 처음 파일의 종류, 기본 "basic" |
 | `name` | string | 예 | 이름 |
 | `template` | boolean |  | 처음 파일 만들기, 기본 true |
 | `visible` | boolean |  | 바로 보이기, 기본 true |

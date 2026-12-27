@@ -3,7 +3,7 @@
 // PRISM_SMOKE_EXPECT=native|wasm이면 그 엔진으로 켜졌는지도 본다. native면 셰이더 번역기까지 보고, 엔진을 강제로 끝내 하던 작업째 웹 엔진으로 가는지 본다.
 import {_electron as electron} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync} from 'node:fs';
+import {existsSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 
@@ -74,6 +74,26 @@ try {
   console.log(`3D 뷰 색 수: 캔버스 ${drawn}, 화면 ${seen} (${Date.now() - t0} ms, 프레임 ${await page.evaluate(() => globalThis.framesSeen)}장)`);
   if (shot) await page.screenshot({path: shot, timeout: 90_000}).catch((e) => console.log(`사진을 못 찍음: ${e.message.split('\n')[0]}`));
   if (!view) throw new Error('3D 뷰가 뜨지 않음');
+  // 터미널: 앱에 든 node-pty로 셸이 뜨고 글이 오간다
+  const said = await page.evaluate(() => new Promise((resolve, reject) => {
+    const t = globalThis.prismHost.terminal;
+    let out = '', id = 0;
+    setTimeout(() => reject(new Error(`셸이 답하지 않음: ${out.slice(-300)}`)), 30_000);
+    t.onData((_id, text) => {
+      out += text;
+      if (/=42=/.test(out)) {t.close(id); resolve(true);}
+    });
+    t.open(80, 24).then((r) => {
+      id = r.id;
+      t.write(id, navigator.platform.startsWith('Win') ? 'echo =4^2=\r' : 'echo "=$((6*7))="\r');
+    }, reject);
+  }));
+  console.log(`터미널: ${said ? '셸이 답함' : ''}`);
+  // 도움말이 알려 주는 MCP 서버가 정말 그 자리에 있는가
+  const server = /node "([^"]+)"/.exec(await page.evaluate(() => globalThis.prismHost.mcp.add[0].command))[1];
+  if (!existsSync(server)) throw new Error(`MCP 서버가 없음: ${server}`);
+  execFileSync(process.execPath, ['--check', server]);
+  console.log(`MCP 서버: ${server}`);
   if (seen < 8) throw new Error('3D 뷰에 그림이 보이지 않음');
   if (expected === 'native') {
     console.log(`그리는 장치: ${await page.evaluate(() => JSON.stringify(globalThis.prismEditor.engine.call('viewer.stats')))}`);

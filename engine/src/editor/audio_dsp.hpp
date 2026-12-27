@@ -265,25 +265,48 @@ inline void end_block(Spatial& sp) {
 }
 
 // 비·바람 바탕 소리 (소리 개편 4단계). 녹음 없이 잡음과 짧은 울림으로 만든다.
-//  - 비: 두 귀에 따로 거른 잡음(쏴아)과 빗방울 하나하나. 빗방울은 단단한 땅에서 짧고 밝은 "톡",
-//    젖은 땅·물에서는 민나르트 거품 울림(1~4 kHz, 수 ms)이다. 초당 수는 비 세기에 비례한다.
-//    지붕 밑이면 하늘이 열린 몫만 그대로, 나머지는 지붕 투과 몫(3대역)을 거친 둔한 소리가 된다.
+//  - 비: 먼 비(쏴아)와 가까운 빗방울을 나눠 만든다.
+//    먼 비는 분홍 잡음이다. 두 귀가 일부를 함께 듣고, 빗발이 크기를 천천히 흔든다.
+//    가까운 빗방울은 듣는 사람 둘레 원판에 고르게 떨어진다. 멀수록 작아서 몇 방울만 또렷하다.
+//    방울 하나는 짧게 부푸는 잡음(땅을 치는 소리)이고, 젖은 땅·물에서는 조금 뒤 민나르트 거품이 울린다(높이가 살짝 오른다).
+//    비 세기는 방울 수를 바꾸고, 소리 크기 설정(gain)은 크기만 바꾼다.
+//    지붕 밑이면 하늘이 열린 몫만 그대로, 나머지는 지붕을 두드리는 방울이 투과 몫(3대역)을 거친 둔한 소리가 된다.
 //  - 바람: 잡음을 띠 통과 필터로 거르고, 돌풍이 크기와 높이를 천천히 흔든다. 지붕·벽 안이면 줄인다.
 // 천둥·물·불·폭발은 자리가 있는 소리라 audio_nature.cpp가 만든다.
-// 메모리는 만들 때만 잡는다 (빗방울 칸 96개).
+// 메모리는 만들 때만 잡는다 (빗방울 칸 128개).
 struct AmbienceBed {
   struct Drop {
-    float re = 0, im = 0, cr = 1, ci = 0;  // 감쇠 회전 (울림)
+    // 땅을 치는 소리: 띠로 거른 잡음 × (줄어듦 − 부풂)
+    float decay = 0, attack = 0, kd = 0, ka = 0;
+    float lp = 0, hp = 0, f_lp = 0, f_hp = 0;
+    // 거품 울림: 감쇠 회전. (tr, ti)가 회전을 조금씩 더 돌려 높이를 올린다
+    float re = 0, im = 0, cr = 1, ci = 0, tr = 1, ti = 0;
+    int wait = 0;  // 거품이 울리기까지 남은 표본
     float gl = 0, gr = 0;
     int left = 0;
+    bool roof = false;  // 지붕에 떨어진 방울
   };
-  std::array<Drop, 96> drops{};
+  std::array<Drop, 128> drops{};  // 앞의 live개만 울린다
+  int live = 0;
   uint32_t rng = 0x12345678u;
   // 고르게 바뀌는 값
   float rain = 0, wind = 0, sky = 1, gain = 0;
   Bands3 roof{1, 1, 1};
   // 필터 상태
-  float wl_l = 0, wl_r = 0, wh_l = 0, wh_r = 0;  // 비 쏴아 (낮은·높은 1극)
+  struct Wash {  // 먼 비 한 갈래: 분홍 잡음 (1극 셋의 합, P. Kellet 근사)을 띠로 거른다
+    float p0 = 0, p1 = 0, p2 = 0, lp = 0, hp = 0;
+    float run(float white, float f_lp, float f_hp, const std::array<float, 3>& pole) {
+      p0 += pole[0] * (white * 7.0f - p0);
+      p1 += pole[1] * (white * 6.0f - p1);
+      p2 += pole[2] * (white * 3.0f - p2);
+      lp += f_lp * (p0 + p1 + p2 + white * 0.9f - lp);
+      hp += f_hp * (lp - hp);
+      return lp - hp;
+    }
+  };
+  std::array<Wash, 3> wash{};  // 왼쪽, 오른쪽, 두 귀가 함께 듣는 몫
+  std::array<float, 2> sheet{}, sheet_target{};  // 빗발: 두 귀 크기의 느린 흔들림
+  int sheet_left = 0;
   float wind_lp_l = 0, wind_bp_l = 0, wind_lp_r = 0, wind_bp_r = 0;
   float gust_lfo = 0, gust_target = 0;
   int gust_left = 0;
@@ -299,86 +322,128 @@ struct AmbienceBed {
     if (s) rng = s * 2654435761u | 1u;
   }
   bool idle() const {
-    if (rain > 1e-4f || wind > 1e-3f) return false;
-    for (const Drop& d : drops)
-      if (d.left > 0) return false;
-    return true;
+    return rain <= 1e-4f && wind <= 1e-3f && live == 0;
   }
-  void start_drop(const Ambience& a, int rate) {
-    for (Drop& d : drops) {
-      if (d.left > 0) continue;
-      const float wet = std::clamp(a.w.wet + (a.water ? 1.0f : 0.0f), 0.0f, 1.0f);
-      const bool bubble = uni() < 0.15f + 0.6f * wet;
-      float f, tau;
-      if (bubble) {  // 민나르트 거품: 작은 방울일수록 높다
-        f = 1000.0f + 3000.0f * uni() * uni();
-        tau = 0.004f + 0.01f * uni();
-      } else {  // 땅을 치는 소리: 단단할수록 밝고 짧다
-        f = 400.0f + (500.0f + 5000.0f * a.hardness) * uni();
-        tau = 0.0008f + 0.003f * (1.0f - a.hardness) * uni() + 0.0006f;
-      }
-      f = std::min(f, 0.45f * float(rate));
-      const float w = float(2.0 * kPi) * f / float(rate);
-      const float r = std::exp(-1.0f / (tau * float(rate)));
-      d.cr = r * std::cos(w);
-      d.ci = r * std::sin(w);
-      const float amp = (bubble ? 0.14f : 0.2f) * (0.2f + uni() * uni());
-      d.re = 0;
-      d.im = amp;
-      const float pan = uni();
-      d.gl = std::sqrt(1.0f - pan);
-      d.gr = std::sqrt(pan);
-      d.left = int(tau * 6.0f * float(rate)) + 1;
-      return;
+  void start_drop(const Ambience& a, int rate, bool on_roof) {
+    if (live >= int(drops.size())) return;
+    Drop& d = drops[size_t(live++)];
+    d = Drop{};
+    d.roof = on_roof;
+    const float hz = float(rate);
+    // 반지름 12 m 원판에 고르게 떨어진다. 귀 높이 1.6 m라 바로 옆이 1, 가장자리가 0.13
+    const float far2 = 144.0f * uni();
+    const float closeness = 1.6f / std::sqrt(1.6f * 1.6f + far2);
+    const float big = uni();
+    const float amp = closeness * (0.3f + 1.0f * big * big * big);  // 큰 방울은 드물다
+    // 치는 소리: 단단할수록 밝고 짧다. 지붕은 판이 울려 낮고 길다
+    const float hard = std::clamp(a.hardness, 0.0f, 1.0f);
+    const float spread = std::exp2(2.0f * uni() - 1.0f);  // 높이는 옥타브로 고르게 (0.5..2배)
+    const float center = on_roof ? 450.0f * spread : (900.0f + 3300.0f * hard) * spread;
+    const float tau = on_roof ? 0.006f + 0.010f * uni() : (0.0012f + 0.0045f * (1.0f - hard)) * (0.6f + 0.8f * uni());
+    const float rise = on_roof ? 0.0008f : 0.00015f + 0.0002f * uni();
+    d.decay = d.attack = amp * (on_roof ? 1.4f : 1.6f);
+    d.kd = std::exp(-1.0f / (tau * hz));
+    d.ka = std::exp(-1.0f / (rise * hz));
+    d.f_lp = one_pole(std::min(center * 1.6f, 0.45f * hz), rate);
+    d.f_hp = one_pole(center * 0.5f, rate);
+    d.left = int(tau * 7.0f * hz) + 1;
+    // 거품: 물이 고인 곳에서만, 치고 나서 1~8 ms 뒤
+    const float wet = std::clamp(a.w.wet + (a.water ? 1.0f : 0.0f), 0.0f, 1.0f);
+    if (!on_roof && uni() < 0.35f * wet) {
+      const float f = std::min(1100.0f * std::exp2(2.6f * uni()), 0.4f * hz);  // 1.1~6.7 kHz, 작은 거품일수록 높다
+      const float ring = std::min(0.014f, 16.0f / f) * (0.6f + 0.8f * uni());  // 높을수록 빨리 줄어든다
+      const float w = float(2.0 * kPi) * f / hz, r = std::exp(-1.0f / (ring * hz));
+      d.cr = r * std::cos(w), d.ci = r * std::sin(w);
+      const float turn = w * 0.12f / (ring * hz);  // 줄어드는 시간마다 12% 오른다
+      d.tr = std::cos(turn), d.ti = std::sin(turn);
+      d.re = amp * 0.22f;  // im(나가는 값)은 0에서 시작해 딱 소리가 없다
+      d.wait = int((0.001f + 0.007f * uni()) * hz);
+      d.left = std::max(d.left, d.wait + int(ring * 7.0f * hz) + 1);
     }
+    const float pan = uni() * float(kPi) * 0.5f;
+    d.gl = std::cos(pan);
+    d.gr = std::sin(pan);
+  }
+  float run_drop(Drop& d) {
+    float y = 0;
+    if (d.decay > 1e-5f) {  // 다 줄어든 값을 계속 곱하면 비정규 실수가 되어 아주 느려진다
+      d.lp += d.f_lp * (noise() - d.lp);
+      d.hp += d.f_hp * (d.lp - d.hp);
+      y = (d.lp - d.hp) * (d.decay - d.attack);
+      d.decay *= d.kd;
+      d.attack = d.attack > 1e-8f ? d.attack * d.ka : 0.0f;
+    }
+    if (d.wait > 0) {
+      --d.wait;
+    } else if (d.re != 0 || d.im != 0) {
+      const float re = d.re * d.cr - d.im * d.ci;
+      d.im = d.re * d.ci + d.im * d.cr;
+      d.re = re;
+      const float cr = d.cr * d.tr - d.ci * d.ti;
+      d.ci = d.cr * d.ti + d.ci * d.tr;
+      d.cr = cr;
+      y += d.im;
+    }
+    --d.left;
+    return y;
   }
   // out: 두 채널에 더한다. send: 잔향 보내기(모노)에 더한다
   void run(const Ambience& a, float* out, float* send, int n, int rate) {
     const float k = one_pole(2.0, rate);  // 값이 바뀌면 0.1초쯤에 걸쳐 따라간다
     const float k_sky = one_pole(8.0, rate);  // 지붕 밑으로 들어가면 더 빨리
-    const float target_rain = std::clamp(a.w.rain, 0.0f, 1.0f) * a.gain;
+    const float target_rain = a.gain > 0 ? std::clamp(a.w.rain, 0.0f, 1.0f) : 0.0f;
     const float target_wind = std::clamp(a.w.wind / 25.0f, 0.0f, 1.6f);
     const float a_low = one_pole(300, rate), a_high = one_pole(3000, rate);
-    const float rain_lp = one_pole(5000, rate), rain_hp = one_pole(400, rate), roof_lp = one_pole(900, rate);
-    const float drop_rate = 2500.0f;  // 비 세기 1에서 초당 빗방울 (들리는 것만)
+    const std::array<float, 3> pink{one_pole(40, rate), one_pole(400, rate), one_pole(3500, rate)};
+    // 비가 셀수록 먼 비가 두꺼워진다 (낮은 소리가 더 들린다)
+    const float wash_lp = one_pole(9000, rate), wash_hp = one_pole(900.0f - 450.0f * std::clamp(rain, 0.0f, 1.0f), rate);
+    const float roof_lp = one_pole(900, rate), sheet_k = one_pole(0.5, rate);
+    const float drop_rate = 1400.0f, roof_rate = 500.0f;  // 비 세기 1에서 초당 방울
     const float snow_damp = 1.0f - 0.5f * std::clamp(a.w.snow, 0.0f, 1.0f);
     for (int i = 0; i < n; ++i) {
       rain += k * (target_rain - rain);
       wind += k * (target_wind * a.gain - wind);
+      gain += k * (a.gain - gain);
       sky += k_sky * (a.sky - sky);
       for (int b = 0; b < 3; ++b) roof[size_t(b)] += k * (a.roof[size_t(b)] - roof[size_t(b)]);
       float l = 0, r = 0;
       // 비
+      float roof_in_l = 0, roof_in_r = 0;
+      const float cov = 1.0f - sky;
       if (rain > 1e-4f) {
-        if (uni() < rain * sky * drop_rate / float(rate)) start_drop(a, rate);
-        const float nl = noise(), nr = noise();
-        wl_l += rain_lp * (nl - wl_l), wl_r += rain_lp * (nr - wl_r);
-        wh_l += rain_hp * (wl_l - wh_l), wh_r += rain_hp * (wl_r - wh_r);
-        const float hiss_l = (wl_l - wh_l) * 0.15f * rain, hiss_r = (wl_r - wh_r) * 0.15f * rain;
-        l += hiss_l * sky;
-        r += hiss_r * sky;
-        // 지붕을 두드리는 소리: 지붕 너머 몫으로 거르고 더 둔하게
-        const float cov = 1.0f - sky;
-        if (cov > 1e-3f) {
-          const float drum = uni() < rain * cov * 600.0f / float(rate) ? noise() * 3.0f : 0.0f;
-          roof_lp_l += roof_lp * (hiss_l * 3.0f + drum - roof_lp_l);
-          roof_lp_r += roof_lp * (hiss_r * 3.0f + drum - roof_lp_r);
-          l += roof_l.run(roof_lp_l, roof, a_low, a_high) * cov * 4.0f;
-          r += roof_r.run(roof_lp_r, roof, a_low, a_high) * cov * 4.0f;
+        if (uni() < rain * sky * drop_rate / float(rate)) start_drop(a, rate, false);
+        if (cov > 1e-3f && uni() < rain * cov * roof_rate / float(rate)) start_drop(a, rate, true);
+        if (--sheet_left <= 0) {
+          for (float& t : sheet_target) t = noise();
+          sheet_left = int((0.3f + 0.9f * uni()) * float(rate));
         }
+        for (size_t c = 0; c < 2; ++c) sheet[c] += sheet_k * (sheet_target[c] - sheet[c]);
+        const float both = wash[2].run(noise(), wash_lp, wash_hp, pink) * 0.6f;
+        const float level = 0.055f * std::pow(rain, 0.8f);
+        const float wl = (wash[0].run(noise(), wash_lp, wash_hp, pink) * 0.8f + both) * level * (1.0f + 0.4f * sheet[0]);
+        const float wr = (wash[1].run(noise(), wash_lp, wash_hp, pink) * 0.8f + both) * level * (1.0f + 0.4f * sheet[1]);
+        l += wl * sky;
+        r += wr * sky;
+        roof_in_l = wl * cov;
+        roof_in_r = wr * cov;
       }
-      float dl = 0, dr = 0;
-      for (Drop& d : drops) {
-        if (d.left <= 0) continue;
-        const float re = d.re * d.cr - d.im * d.ci;
-        d.im = d.re * d.ci + d.im * d.cr;
-        d.re = re;
-        dl += d.im * d.gl;
-        dr += d.im * d.gr;
-        --d.left;
+      for (int j = 0; j < live;) {
+        Drop& d = drops[size_t(j)];
+        const float y = run_drop(d);
+        (d.roof ? roof_in_l : l) += y * d.gl;
+        (d.roof ? roof_in_r : r) += y * d.gr;
+        if (d.left > 0) ++j;
+        else d = drops[size_t(--live)];  // 끝난 칸은 마지막 방울로 메운다
       }
-      l += dl * rain;
-      r += dr * rain;
+      // 지붕을 두드리는 소리: 지붕 너머 몫으로 거르고 더 둔하게
+      if (cov > 1e-3f) {
+        roof_lp_l += roof_lp * (roof_in_l - roof_lp_l);
+        roof_lp_r += roof_lp * (roof_in_r - roof_lp_r);
+        l += roof_l.run(roof_lp_l, roof, a_low, a_high) * 5.0f;
+        r += roof_r.run(roof_lp_r, roof, a_low, a_high) * 5.0f;
+      }
+      l *= gain;
+      r *= gain;
       // 바람: 돌풍이 천천히 흔든다
       if (wind > 1e-3f) {
         if (--gust_left <= 0) {

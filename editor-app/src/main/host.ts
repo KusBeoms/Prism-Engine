@@ -117,25 +117,28 @@ export class HostProcess {
     child.on('close', (code, signal) => this.lost(exitReason(code, signal, this.stderr)));
     // 호스트가 준비되면 관을 연다. 그 앞에 죽을 수 있으니 막고 기다리지 않는다
     const until = Date.now() + timeoutMs;
-    for (;;) {
-      if (this.dead) throw new Error(this.dead);
-      if (Date.now() > until) throw new Error(`${timeoutMs / 1000}초 안에 준비되지 않음`);
-      try {
-        this.fdIn = fs.openSync(inPath, windows ? 'r+' : fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
-        break;
-      } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code;
-        if (code !== 'ENXIO' && code !== 'ENOENT' && code !== 'EBUSY') throw e;
-        await sleep(5);
+    const open = async (file: string, flags: string | number) => {
+      for (;;) {
+        if (this.dead) throw new Error(this.dead);
+        if (Date.now() > until) throw new Error(`${timeoutMs / 1000}초 안에 준비되지 않음`);
+        try {
+          return fs.openSync(file, flags);
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code !== 'ENXIO' && code !== 'ENOENT' && code !== 'EBUSY') throw e;
+          await sleep(5);
+        }
       }
-    }
+    };
+    this.fdIn = await open(inPath, windows ? 'r+' : fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
     if (!windows) {  // 큰 요청이 잘리지 않게 막는 쓰기로 다시 연다 (호스트가 읽고 있어 바로 열린다)
       const blocking = fs.openSync(inPath, 'w');
       fs.closeSync(this.fdIn);
       this.fdIn = blocking;
     }
-    this.fdOut = fs.openSync(outPath, windows ? 'r+' : 'r');
-    this.fdFrames = fs.openSync(donePath, windows ? 'r+' : 'r');
+    // 윈도우의 호스트는 앞의 관이 이어진 뒤에야 다음 관을 만든다: 하나하나 생길 때까지 기다린다
+    this.fdOut = await open(outPath, windows ? 'r+' : 'r');
+    this.fdFrames = await open(donePath, windows ? 'r+' : 'r');
     this.ready = true;
   }
 

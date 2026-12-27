@@ -136,7 +136,7 @@ void World::count(const Scene& scene, const city::CityModel* city) const {
 
 const std::map<World::Key, WorldCell>& World::cells() const { return cells_; }
 
-bool World::update(const Scene& scene, const city::CityModel* city, DVec3 camera_local, const Json& settings) {
+bool World::update(const Scene& scene, const city::CityModel* city, DVec3 camera_local, const Json& settings, std::span<const DVec3> more) {
   active_ = true;
   streaming_ = settings.flag("world_streaming", true);
   use_hlod_ = settings.flag("world_hlod", true);
@@ -164,6 +164,7 @@ bool World::update(const Scene& scene, const city::CityModel* city, DVec3 camera
   std::vector<std::pair<double, WorldCell*>> queue;
   for (auto& [k, c] : cells_) {
     c.distance = rect_distance(wx, wz, k.first, k.second);
+    for (const DVec3& m : more) c.distance = std::min(c.distance, rect_distance(m.x + offset_.x, m.z + offset_.z, k.first, k.second));
     const int lod = c.distance < lod1 ? 0 : c.distance < lod2 ? 1 : 2;
     if (lod != c.lod) {
       c.lod = lod;

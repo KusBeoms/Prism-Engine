@@ -13,6 +13,7 @@
 //    prism/game_abi.h의 C 함수 표로 만난다.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -50,6 +51,14 @@ struct PlayCamera {
   double fov = 60;
 };
 
+// 3D 뷰 안의 자리 (왼쪽 위가 0,0, 크기 1이 뷰 전체)
+struct PlayRect {
+  double x = 0, y = 0, w = 1, h = 1;
+};
+inline constexpr int kPlayViews = 4;
+// 나눈 화면의 기본 자리: 둘은 양옆(rows면 위아래), 셋은 위 하나와 아래 둘, 넷은 바둑판
+std::array<PlayRect, kPlayViews> play_split(int views, bool rows);
+
 struct PlayInfo {
   bool active = false;
   bool paused = false;
@@ -61,6 +70,10 @@ struct PlayInfo {
   DVec3 start{0, 0, 0};  // 플레이어가 시작한 발 자리
   size_t bodies = 0;     // dynamic 몸체 수
   PlayCamera camera;
+  // 화면 나누기: views가 2~4면 화면마다 카메라가 있다. 첫째는 camera, 나머지는 more
+  int views = 1;
+  std::array<PlayCamera, 3> more{};
+  std::array<PlayRect, 4> rects{};
 };
 
 // 플레이 중 바뀐 노드 (스냅샷과 비교)

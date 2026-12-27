@@ -1,12 +1,15 @@
 // 웹에서 게임을 띄우는 얇은 껍데기: 에디터의 플레이 단추와 웹 플레이어 페이지가 같이 쓴다. 에디터 UI에는 기대지 않는다.
-// 게임 자체(스크립트·물리·카메라)는 엔진 안 prism.script 플러그인이 돌린다. 여기서는 세 가지만 한다:
+// 게임 자체(스크립트·물리·카메라)는 엔진 안 prism.script 플러그인이 돌린다. 여기서는 네 가지만 한다:
 // - 키·마우스·패드를 모아 프레임마다 한 번 input.send로 넣고, 게임이 바라면 마우스를 가둔다
 // - 보이는 2D 화면을 캔버스 위에 겹치고 상태 값(ui.state)을 보낸다
+// - 온라인 게임의 웹소켓을 열고 엔진과 글을 바꾼다 (engine/apps/app/net.js)
 // - 스크립트 오류(script.status)를 onError로 알린다
 import type {Engine} from '../app/engine.js';
 import {composeDocument} from '../features/ui/compose.js';
 import {PreviewFrame} from '../features/ui/frame.js';
-import {RUNTIME} from '../features/ui/runtime.js';
+import {prismNet} from '../../../engine/apps/app/net.js';
+import {TOUCH} from '../app/touch.js';
+import {runtimeWith} from '../features/ui/runtime.js';
 
 export interface GameError {
   message: string;
@@ -38,14 +41,14 @@ export function parseError(e: {node?: number; message: string}): GameError {
   return {message: m ? m[3] : e.message, ...(m ? {file: m[1], line: Number(m[2])} : {}), ...(e.node ? {node: e.node} : {})};
 }
 
-/** 표준 배치 패드에서 지난번과 달라진 것 */
-export function padEvents(pad: Pick<Gamepad, 'buttons' | 'axes'> | null, last: Map<string, number>): unknown[][] {
+/** 표준 배치 패드에서 지난번과 달라진 것. slot은 플레이어 자리 0~3 */
+export function padEvents(pad: Pick<Gamepad, 'buttons' | 'axes'> | null, last: Map<string, number>, slot = 0): unknown[][] {
   const out: unknown[][] = [];
   const put = (kind: string, i: number, v: number) => {
     const key = kind + i;
     if ((last.get(key) ?? 0) === v) return;
     last.set(key, v);
-    out.push([kind, i, v]);
+    out.push([kind, i, v, slot]);
   };
   for (let i = 0; i < 17; ++i) put('pad', i, Math.round((pad?.buttons[i]?.value ?? 0) * 100) / 100);
   for (let i = 0; i < 4; ++i) {
@@ -53,6 +56,45 @@ export function padEvents(pad: Pick<Gamepad, 'buttons' | 'axes'> | null, last: M
     put('axis', i, Math.abs(v) < 0.12 ? 0 : Math.round(v * 100) / 100);
   }
   return out;
+}
+
+/** 패드를 플레이어 자리 넷에 앉힌다. 뽑히면 자리가 비고, 다시 꽂으면 첫 빈자리(보통 같은 자리)로 돌아온다 */
+export class PadSeats {
+  private readonly seats: ({index: number; last: Map<string, number>} | null)[] = [null, null, null, null];
+
+  /** 이 자리에 앉은 패드의 번호 (navigator.getGamepads의 index) */
+  at(seat: number): number | undefined {return this.seats[seat]?.index;}
+
+  /** 이번 프레임에 보낼 입력 사건 */
+  poll(pads: readonly (Pick<Gamepad, 'buttons' | 'axes' | 'index' | 'connected' | 'mapping'> | null)[]): unknown[][] {
+    const out: unknown[][] = [];
+    const live = pads.filter((p) => p?.connected && p.mapping === 'standard');
+    this.seats.forEach((s, i) => {
+      if (!s || live.some((p) => p!.index === s.index)) return;
+      this.seats[i] = null;
+      out.push(['plug', i, 0]);
+    });
+    for (const p of live) {
+      let i = this.seats.findIndex((s) => s?.index === p!.index);
+      if (i < 0) {
+        i = this.seats.indexOf(null);
+        if (i < 0) continue;  // 다섯째부터는 자리가 없다
+        this.seats[i] = {index: p!.index, last: new Map()};
+        out.push(['plug', i, 1]);
+      }
+      out.push(...padEvents(p, this.seats[i]!.last, i));
+    }
+    return out;
+  }
+}
+
+/** 패드를 떤다. 1번 자리에 패드가 없으면 기기(휴대폰)가 떤다. 못 하는 기기에서는 아무 일도 없다 */
+export function rumble(rows: number[][], pads: readonly (Pick<Gamepad, 'index' | 'vibrationActuator'> | null)[], seatOf: (seat: number) => number | undefined, vibrate?: (ms: number) => unknown): void {
+  for (const [seat, strong, weak, seconds] of rows) {
+    const pad = pads.find((p) => p && p.index === seatOf(seat!)), ms = Math.round(seconds! * 1000);
+    if (pad) void Promise.resolve(pad.vibrationActuator?.playEffect?.('dual-rumble', {duration: ms, strongMagnitude: strong, weakMagnitude: weak})).catch(() => {});
+    else if (seat === 0) vibrate?.(strong! + weak! > 0 ? ms : 0);
+  }
 }
 
 /** 씬이 열린 엔진에서 게임을 돌린다. 이미 play.start mode game으로 돌고 있으면 그 게임에 붙는다. */
@@ -67,7 +109,7 @@ export function startGame(opts: GameOptions): GameHandle {
 
   const off = new AbortController();
   const {signal} = off;
-  let queue: unknown[][] = [['release']];
+  let queue: unknown[][] = [['release'], ...[0, 1, 2, 3].map((i) => ['plug', i, 0])];  // 지난 게임 때 꽂혀 있던 패드는 모른다
   let wantLock = false;
   const locked = () => document.pointerLockElement === canvas;
   const lock = () => void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});  // 누르기 전에는 거절된다: 캔버스를 누르면 다시 한다
@@ -84,7 +126,7 @@ export function startGame(opts: GameOptions): GameHandle {
   canvas.addEventListener('blur', () => {queue.push(['release']);}, {signal});
   canvas.addEventListener('pointerdown', (e) => {
     canvas.focus();
-    if (wantLock && !locked()) return lock();
+    if (wantLock && !locked() && e.pointerType !== 'touch') return lock();  // 손가락은 가둘 수 없다
     queue.push(['button', e.button, 1]);
   }, {signal});
   window.addEventListener('pointerup', (e) => {queue.push(['button', e.button, 0]);}, {signal});
@@ -130,7 +172,7 @@ export function startGame(opts: GameOptions): GameHandle {
         queue.push(e);
       };
       f.setState(values);
-      const {html, problems} = composeDocument(s.files ?? {}, s.entry, RUNTIME, !engine.scriptsBlocked);
+      const {html, problems} = composeDocument(s.files ?? {}, s.entry, runtimeWith(TOUCH), !engine.scriptsBlocked);
       for (const p of problems) opts.onError({message: `2D 화면 ${s.name}: ${p}`});
       uiRoot.append(f.iframe);
       void f.load(html).then(() => f.send({prism: 'forward', on: true}));
@@ -157,15 +199,20 @@ export function startGame(opts: GameOptions): GameHandle {
     return true;
   };
   let handle = 0;
-  const pads = new Map<string, number>();
+  const seats = new PadSeats();
+  const online = prismNet((args) => {
+    const r = engine.tryCall('net.pump', args);
+    return r.ok ? r.result : null;
+  });
   const tick = () => {
     handle = requestAnimationFrame(tick);
     const now = performance.now();
-    const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard') ?? null;
-    if (pad || pads.size) queue.push(...padEvents(pad, pads));
+    queue.push(...seats.poll(navigator.getGamepads?.() ?? []));
     if (queue.length || due('input', now, 100)) {
       const r = engine.tryCall('input.send', {events: queue.slice(0, 1000)});
       queue = [];
+      const shake = r.ok ? (r.result as {rumble?: number[][]}).rumble : undefined;
+      if (shake) rumble(shake, navigator.getGamepads?.() ?? [], (i) => seats.at(i), (ms) => navigator.vibrate?.(ms));
       const want = r.ok && !!(r.result as {mouse_lock?: boolean}).mouse_lock;
       if (want !== wantLock) {
         wantLock = want;
@@ -174,6 +221,7 @@ export function startGame(opts: GameOptions): GameHandle {
         else if (locked()) document.exitPointerLock();
       }
     }
+    online();
     if (due('screens', now, 250)) syncScreens();
     if (due('state', now, 60)) syncState();
     if (due('errors', now, 250)) {
@@ -193,6 +241,7 @@ export function startGame(opts: GameOptions): GameHandle {
       stopped = true;
       cancelAnimationFrame(handle);
       off.abort();
+      online(true);
       if (locked()) document.exitPointerLock();
       for (const f of frames.values()) f.dispose();
       frames.clear();

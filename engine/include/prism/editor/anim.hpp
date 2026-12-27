@@ -40,7 +40,7 @@ double dot(Quat a, Quat b);
 Quat slerp(Quat a, Quat b, double t);  // 짧은 쪽으로
 double angle_deg(Quat a, Quat b);       // 두 회전 사이 각
 
-enum class Prop { Position, Rotation, Scale };
+enum class Prop { Position, Rotation, Scale, Morph };
 const char* prop_name(Prop p);
 std::optional<Prop> prop_of(const std::string& name);
 
@@ -55,12 +55,20 @@ struct Key {
 struct Channel {
   std::string path;
   Prop prop = Prop::Position;
-  std::vector<Key> keys;  // 시각 순
+  std::string morph = {};  // Prop::Morph: 표정 이름. 키 값은 v.x (0~1)
+  std::vector<Key> keys = {};  // 시각 순
+};
+// 클립의 정한 시각에 게임 스크립트로 알리는 이름 (발소리, 타격)
+struct ClipEvent {
+  double t = 0;
+  std::string name;
 };
 struct Clip {
   std::string name;
   double length = 1.0;
   std::vector<Channel> channels;
+  std::vector<ClipEvent> events = {};  // 시각 순
+  bool root = false;  // 게임에서 이 클립의 이동량으로 캐릭터를 옮긴다 (루트 모션)
   const Channel* find(const std::string& path, Prop p) const;
   Channel* find(const std::string& path, Prop p);
 };
@@ -92,6 +100,7 @@ struct Animator {
   bool ik = false;
   double tol_deg = 0.5, tol_m = 0.001;  // 바인드 포즈와 같다고 보는 허용치
   std::map<std::string, xf::Trs> rest;
+  std::string autoplay;  // 게임이 시작될 때 되풀이해 재생할 클립 이름 (비면 스크립트가 재생한다)
 
   // 클립 하나가 차지하는 끝
   double placement_end(const Placement& pl) const;
@@ -124,6 +133,13 @@ xf::Trs trs_of(const JointPose& j);
 
 // 포즈를 노드 변형에 쓴다 (바뀐 것만). 쓴 노드 수
 size_t apply(Scene& sc, NodeId root, const Pose& pose);
+// 지금 시각의 표정을 morph 컴포넌트에 쓴다 (타임라인 보기면 재생 헤드 아래 맨 위 클립)
+size_t apply_morphs(Scene& sc, NodeId root, const Animator& a);
+double sample_value(const Channel& ch, double t);  // 표정 채널의 값
+// 노드에 지금 걸린 표정 무게 (메시 에셋의 차례). 표정이 없거나 모두 0이면 비운다
+void morph_amounts(const Node& n, const MeshData& mesh, std::vector<float>* out);
+// 뼈나 표정으로 정점이 움직이는 메시인가
+bool deforms(const Node& n);
 
 // 지금 시각에 해당하는 클립과 그 클립 안 시각: clip 보기면 active, timeline이면 재생 헤드 아래 맨 위 트랙의 클립
 struct KeyTarget {
@@ -142,6 +158,30 @@ double place(Animator& a, int track, int clip, double start, double snap, int sk
 
 // 두 뼈 IK: end를 world 목표로. mid = end의 부모, root = mid의 부모. 바뀐 노드 변형 (노드 → 새 로컬 Trs)
 std::map<NodeId, xf::Trs> two_bone_ik(const Scene& sc, NodeId end, DVec3 target);
+
+// 같은 것을 메모리를 잡지 않고: root와 mid의 새 로컬 Trs. 못 하면 거짓
+struct TwoBone {
+  NodeId root = 0, mid = 0;
+  xf::Trs root_trs, mid_trs;
+};
+bool two_bone(const Scene& sc, NodeId end, DVec3 target, TwoBone* out);
+xf::M3 rotation_between(DVec3 a, DVec3 b);  // a를 b 쪽으로 돌리는 가장 짧은 회전
+
+// 뼈대 메시의 뼈 행렬 (뼈마다: 메시 정점 → 노드 안 좌표). rig는 노드마다 하나를 두고 다시 넘기면 뼈 찾기를 아낀다.
+// 뼈대 메시가 아니면 거짓
+struct SkinRig {
+  std::string asset;
+  NodeId ref = 0;
+  struct Joint {
+    NodeId id = 0;  // 0이면 못 찾은 뼈
+    NodeId parent = 0;
+    std::string name;
+    xf::Affine bind;
+  };
+  std::vector<Joint> joints;
+  std::vector<std::pair<NodeId, xf::Affine>> worlds;  // 한 번 부르는 동안 구한 월드 변환 (다시 쓰는 자리)
+};
+bool skin_matrices(const Scene& sc, NodeId id, SkinRig* rig, std::vector<xf::Affine>* out);
 
 // 뼈대 메시를 지금 포즈대로 노드 안 좌표로 굽는다. skin이 없거나 못 하면 거짓
 bool skinned_mesh(const Scene& sc, NodeId id, MeshData* out);

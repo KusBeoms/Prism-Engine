@@ -77,6 +77,24 @@ std::string skinned_board() {
          prism::editor::base64_encode(bin) + "\"}]}";
 }
 
+// 뼈대 없는 같은 판. 표정 '옆으로'가 네 정점을 x로 0.7 옮긴다
+std::string morph_board() {
+  std::string bin;
+  auto put = [&](const void* p, size_t n) { bin.append(static_cast<const char*>(p), n); };
+  const float h = 0.25f, m = 0.7f, pos[12] = {-h, 0, -h, h, 0, -h, h, 0, h, -h, 0, h}, move[12] = {m, 0, 0, m, 0, 0, m, 0, 0, m, 0, 0};
+  const uint16_t index[12] = {0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3};
+  put(pos, sizeof pos);      // 0..48
+  put(move, sizeof move);    // 48..96
+  put(index, sizeof index);  // 96..120
+  return R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"얼굴 판","children":[1]},{"name":"판","mesh":0}],
+    "meshes":[{"extras":{"targetNames":["옆으로"]},"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1}],"indices":2}]}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.25,0,-0.25],"max":[0.25,0,0.25]},
+                 {"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":12,"type":"SCALAR"}],
+    "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":48},{"buffer":0,"byteOffset":96,"byteLength":24}],
+    "buffers":[{"byteLength":120,"uri":"data:application/octet-stream;base64,)" +
+         prism::editor::base64_encode(bin) + "\"}]}";
+}
+
 struct Counts {
   int red = 0, blue = 0, green = 0;
 };
@@ -876,34 +894,37 @@ int main(int argc, char** argv) {
           isolate({1, floor_id, lit_id, board_id});
           if (!frames(2)) return 1;
         }
-        // 뼈대 메시: 관절만 옮겨도 그림자가 새 자리로 간다 (그림자 지도, 광선, 경로 추적)
-        {
+        // 뼈대 메시와 표정: 관절이나 표정만 바꿔도 그림자가 새 자리로 간다 (그림자 지도, 광선, 경로 추적)
+        for (const bool face : {false, true}) {
+          const std::string what = face ? "표정" : "뼈대";
           const std::string file = (dir / "board.gltf").string();
-          std::ofstream(file, std::ios::binary) << skinned_board();
+          std::ofstream(file, std::ios::binary) << (face ? morph_board() : skinned_board());
           editor::Json args = editor::Json::object();
           args.set("path", file);
           args.set("position", board["position"]);
           const editor::Json doll = ed.run("file.import", args, "editor", &err);
-          if (!err.empty() || doll["nodes"].size() < 4) fail(("뼈대 메시 가져오기: " + err).c_str());
+          if (!err.empty() || doll["nodes"].size() < (face ? 2u : 4u)) fail((what + " 메시 가져오기: " + err).c_str());
           auto nid = [&](size_t i) { return editor::NodeId(doll["nodes"][i].as_num()); };
-          isolate({1, floor_id, lit_id, nid(0), nid(1), nid(2), nid(3)});
+          if (face) isolate({1, floor_id, lit_id, nid(0), nid(1)});
+          else isolate({1, floor_id, lit_id, nid(0), nid(1), nid(2), nid(3)});
           const DVec3 moved_pt{shade_pt.x + 0.7, 0, shade_pt.z};
           const char* modes[3] = {"raster", "raytracing", "path_tracing"};
           for (const char* mode : modes) {
             ed.run("render.settings", editor::Json::parse(std::string("{\"mode\":\"") + mode + "\"}"), "editor", &err);
             double here[2] = {0, 0}, there[2] = {0, 0};
             for (int k = 0; k < 2; ++k) {
-              ed.run("anim.pose.set", editor::Json::parse("{\"items\":[{\"node\":" + std::to_string(nid(3)) + ",\"position\":[" +
+              if (face) ed.run("morph.set", editor::Json::parse("{\"id\":" + std::to_string(nid(1)) + ",\"weights\":{\"옆으로\":" + (k ? "1" : "0") + "}}"), "editor", &err);
+              else ed.run("anim.pose.set", editor::Json::parse("{\"items\":[{\"node\":" + std::to_string(nid(3)) + ",\"position\":[" +
                      (k ? "0.7" : "0") + ",0,0]}],\"key\":false}"), "editor", &err);
-              if (!err.empty()) fail(("관절 옮기기: " + err).c_str());
+              if (!err.empty()) fail((what + " 옮기기: " + err).c_str());
               if (!frames(6)) return 1;
               here[k] = luma_at(shade_pt);
               there[k] = luma_at(moved_pt);
             }
-            read("뼈대 그림자", argc > 1 ? std::string(argv[1]) + ".skin." + mode + ".png" : "");
-            std::printf("뼈대 그림자 %s: 처음 자리 %.1f → %.1f, 옮긴 자리 %.1f → %.1f\n", mode, here[0], here[1], there[0], there[1]);
-            if (!(here[1] > here[0] + 25 && there[1] < there[0] - 25)) fail("뼈대 메시의 그림자가 자세를 따라가지 않음");
-            if (mode != modes[0] && !same_rays("뼈대", mode)) return 1;
+            read((what + " 그림자").c_str(), argc > 1 ? std::string(argv[1]) + (face ? ".morph." : ".skin.") + mode + ".png" : "");
+            std::printf("%s 그림자 %s: 처음 자리 %.1f → %.1f, 옮긴 자리 %.1f → %.1f\n", what.c_str(), mode, here[0], here[1], there[0], there[1]);
+            if (!(here[1] > here[0] + 25 && there[1] < there[0] - 25)) fail((what + " 메시의 그림자가 자세를 따라가지 않음").c_str());
+            if (mode != modes[0] && !same_rays(what.c_str(), mode)) return 1;
           }
           ed.run("render.settings", editor::Json::parse(R"({"mode":"raster"})"), "editor", &err);
           ed.run("scene.delete", editor::Json::parse("{\"ids\":[" + std::to_string(nid(0)) + "]}"), "editor", &err);
@@ -1003,6 +1024,69 @@ int main(int argc, char** argv) {
           if (!(noon[2] > noon[0] + 10)) fail("물리 하늘 한낮이 파랗지 않음");
           if (!(dusk[0] / std::max(1.0, dusk[2]) > noon[0] / std::max(1.0, noon[2]) + 0.15)) fail("노을에 하늘이 붉어지지 않음");
           if (!(night_l < noon_l * 0.4)) fail("물리 하늘 밤이 어둡지 않음");
+          // 해·달 원반: 천체를 겨누면 가운데에 둘레 하늘보다 밝은 원반이 있고, 크기를 네 배로 하면 넓이가 열여섯 배쯤 된다
+          {
+            const ui::ViewCamera aimed_from = vp.camera();
+            vp.camera().target = {0, 500, 0};
+            vp.camera().yaw = 0;  // 방위 180도를 본다
+            vp.camera().pitch = -30;
+            ed.run("render.settings", editor::Json::parse(R"({"lens_flare":0,"lens_starburst":0,"bloom":0,"stars":true})"), "editor", &err);
+            const auto disc = [&](const char* mode, bool moon, double size) {
+              editor::Json a = editor::Json::object();
+              a.set("sky_mode", std::string(mode));
+              a.set("sun_elevation", moon ? -30.0 : 30.0);
+              a.set("sun_azimuth", moon ? 0.0 : 180.0);
+              a.set(moon ? "moon_size" : "sun_size", size);
+              ed.run("render.settings", a, "editor", &err);
+              int count = 0;
+              if (!frames(6)) return count;
+              const std::string name = std::string(moon ? "moon_" : "sun_") + mode;
+              read(name.c_str(), argc > 1 ? std::string(argv[1]) + "." + name + ".png" : "");
+              const auto vr = view.ui().view();
+              device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+                if (!ok) return;
+                const auto sum = [&](float x, float y) {
+                  const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+                  return int(rgba[i]) + rgba[i + 1] + rgba[i + 2];
+                };
+                // 해 둘레는 하늘도 밝아서 하얗게 찬 화소만, 달은 옆 하늘보다 밝은 화소를 센다
+                const int over = moon ? sum(vr.x + vr.w * 0.5f - vr.h * 0.2f, vr.y + vr.h * 0.5f) + 45 : 700;
+                for (float y = vr.y + vr.h * 0.3f; y < vr.y + vr.h * 0.7f; ++y)
+                  for (float x = vr.x + vr.w * 0.5f - vr.h * 0.2f; x < vr.x + vr.w * 0.5f + vr.h * 0.2f; ++x)
+                    if (sum(x, y) > over) ++count;
+              });
+              return count;
+            };
+            for (const char* mode : {"simple", "physical"})
+              for (const bool moon : {false, true}) {
+                const int small = disc(mode, moon, 2), big = disc(mode, moon, 8);
+                std::printf("%s 원반 (%s): 크기 2에서 %d화소, 8에서 %d화소\n", moon ? "달" : "해", mode, small, big);
+                if (small < 20) fail("원반이 보이지 않음");
+                if (big < small * 8 || big > small * 32) fail("원반이 크기 설정만큼 커지지 않음");
+              }
+            // 스타버스트·플레어: 해가 보이면 하얗게 찬 화소가 늘고, 끄면 돌아온다
+            {
+              const int off = disc("simple", false, 4);
+              ed.run("render.settings", editor::Json::parse(R"({"lens_starburst":2})"), "editor", &err);
+              const int burst = disc("simple", false, 4);
+              ed.run("render.settings", editor::Json::parse(R"({"lens_starburst":0})"), "editor", &err);
+              const int again = disc("simple", false, 4);
+              std::printf("스타버스트: 하얀 화소 %d → %d, 끄면 %d\n", off, burst, again);
+              if (burst < off * 11 / 10) fail("스타버스트가 해에서 뻗지 않음");
+              if (std::abs(again - off) > off / 20 + 2) fail("스타버스트를 꺼도 남음");
+            }
+            const gfx::RenderSettings base;
+            editor::Json back = editor::Json::object();
+            back.set("sky_mode", std::string("physical"));
+            back.set("sun_size", base.sun_size);
+            back.set("moon_size", base.moon_size);
+            back.set("lens_flare", base.lens_flare);
+            back.set("lens_starburst", base.lens_starburst);
+            back.set("bloom", base.bloom);
+            back.set("sun_azimuth", base.sun_azimuth);
+            ed.run("render.settings", back, "editor", &err);
+            vp.camera() = aimed_from;
+          }
           // 구름: 한낮 하늘을 다 덮으면 위쪽 하늘이 하얘진다 (파랑이 줄고 빨강이 는다)
           at_sun(53, "sky_noon");
           auto top_rgb = [&] {

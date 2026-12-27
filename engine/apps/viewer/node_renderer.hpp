@@ -9,14 +9,18 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "city_renderer.hpp"
 #include "texture_cache.hpp"
+#include "prism/editor/soft.hpp"
+#include "prism/editor/anim.hpp"
 #include "prism/editor/decal.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/gpu/device.hpp"
 
 namespace prism::viewer {
@@ -90,6 +94,9 @@ public:
   size_t mesh_count() const;
   uint64_t mesh_bytes() const;
 
+  // 플레이 중인 천·밧줄의 모습 (Editor::soft_poses). 비면 처음 모습으로 그린다
+  const std::map<editor::NodeId, editor::SoftPose>* soft_poses = nullptr;
+
 private:
   struct Range {
     uint32_t first = 0, count = 0;  // 인덱스 범위
@@ -97,8 +104,9 @@ private:
   };
   struct Shape {
     gpu::BufferHandle vertices;
-    gpu::BufferHandle indices;  // 0,1,2,… (슬롯 범위로 나눠 그릴 때)
-    uint32_t count = 0;
+    gpu::BufferHandle indices;  // 0,1,2,… (슬롯 범위로 나눠 그릴 때). 뼈대 메시는 같은 정점을 합친 번호 (늘 있다)
+    uint32_t count = 0;         // 그릴 꼭짓점 수 (삼각형 × 3)
+    uint32_t verts = 0;         // 버퍼에 든 정점 수
     bool vertex_colors = false;  // 메시 에셋: 재질·정점색을 쓴다
     std::vector<Range> ranges;   // 슬롯마다 (같은 슬롯 범위는 하나로 붙지 않을 수 있다)
     DVec3 center;                // 감싸는 구 (모양 기준)
@@ -106,7 +114,9 @@ private:
     DVec3 size;                  // 감싸는 상자의 세 변 (모양 기준)
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
-  Shape build_shape(gpu::Device& device, const editor::Primitive& p);
+  // corners(꼭짓점마다 메시 정점 번호)를 주면 같은 정점을 하나로 합치고, 합친 정점마다의 메시 정점 번호를 kept에 담는다
+  Shape build_shape(gpu::Device& device, const editor::Primitive& p, uint32_t usage = 0, const std::vector<uint32_t>* corners = nullptr,
+                    std::vector<uint32_t>* kept = nullptr, std::vector<float>* copy = nullptr);
   // ---- 자동 묶기 (node_batches.cpp)
   static constexpr int kBatchLods = 3;
   static constexpr double kBatchCells[kBatchLods] = {0.1, 0.4, 1.6};  // LOD 단계의 칸 (m)
@@ -176,9 +186,43 @@ private:
   size_t batched_nodes_ = 0, batch_draws_ = 0;
   gpu::PipelineHandle inst_pbr_, inst_depth_pbr_, inst_visible_pbr_;
 
+  // 뼈대 메시: 정점은 기본자세로 한 번만 올리고, 계산 셰이더(skin.wgsl)가 뼈 행렬로 구운 정점을 노드마다의 버퍼에 쓴다.
+  // 그 셰이더를 못 만들면(고친 셰이더 등) CPU에서 구워 버퍼를 다시 만든다.
   const Shape* skin_shape(gpu::Device& device, const editor::Scene& scene, editor::NodeId id);
+  // 천·밧줄: 노드마다 정점 버퍼 하나를 두고 모습이 바뀐 때만 자리와 법선을 다시 올린다
+  struct SoftSlot {
+    std::string name;            // 모양 (크기·칸 수)
+    Shape shape;
+    std::vector<float> rows;     // 올린 정점의 사본
+    std::vector<uint32_t> from;  // 올린 정점 → 모습의 정점
+    uint64_t serial = 0;         // 0이면 처음 모습
+    std::shared_ptr<gfx::RtMesh> rt[2];
+    int rt_now = -1;
+    uint64_t rt_serial = 0;
+    const gfx::RtMesh* rt_rest = nullptr;
+  };
+  std::map<editor::NodeId, SoftSlot> softs_;
+  const Shape* soft_shape(gpu::Device& device, const editor::Node& node, const std::string& name);
+  const editor::SoftPose* soft_pose(const editor::Node& node) const;
+  // 노드의 모양을 놓는 자리. 움직이는 천·밧줄은 점들이 이미 월드 자리라 옮기기만 한다
+  xf::Affine place(const editor::Scene& scene, const editor::Node& node) const;
+  struct SkinMesh {  // 메시 에셋마다 하나
+    Shape rest;
+    gpu::BufferHandle bones;
+    // 표정(모프)이 있는 메시: 올린 정점 그대로의 사본과, 메시 정점마다 올린 정점 번호
+    std::vector<float> base;
+    std::vector<std::vector<uint32_t>> users;
+    const editor::MeshAsset* asset = nullptr;
+    std::vector<xf::Box> reach;  // 뼈마다 그 뼈를 따르는 정점의 상자 (기본자세). 마지막은 무게 없는 정점
+  };
   struct SkinSlot {
     Shape shape;
+    const SkinMesh* mesh = nullptr;  // 있으면 GPU가 굽는다
+    editor::anim::SkinRig rig;
+    std::vector<xf::Affine> mats, last;
+    // 표정: 무게가 있는 노드만 제 기본자세 버퍼를 하나 갖고, 바뀐 때 움직이는 정점만 다시 올린다
+    gpu::BufferHandle face;
+    std::vector<float> morph, morph_last;
     uint64_t revision = ~0ull;
     uintptr_t scene = 0;
     editor::Primitive pose;  // 굽은 삼각형 (그리기와 광선이 같이 쓴다)
@@ -189,11 +233,27 @@ private:
     int rt_now = -1;
     uint64_t rt_revision = ~0ull;
     const gfx::RtMesh* rt_rest = nullptr;
-    std::vector<std::array<float, 3>> rt_corners;  // 광선 메시에 든 자리 (다른 노드만 고쳤으면 다시 맞추지 않는다)
+    std::vector<float> rt_morph, rt_morph_last;
+    std::vector<xf::Affine> rt_mats, rt_last;  // 광선 메시에 든 자세 (다른 노드만 고쳤으면 다시 맞추지 않는다)
   };
   // 지금 자세의 삼각형 (씬이 바뀔 때만 다시 굽는다). 뼈대가 없으면 nullptr
   const editor::Primitive* skin_pose(const editor::Scene& scene, editor::NodeId id);
   std::map<editor::NodeId, SkinSlot> skins_;
+  const SkinMesh* skin_mesh(gpu::Device& device, const std::string& asset);
+  // 자세가 바뀐 뼈대 메시를 모아 한 번에 굽는다 (이미 그려 본 노드들). 씬이 그대로면 아무것도 안 한다
+  void update_skins(gpu::Device& device, const editor::Scene& scene);
+  void write_face(gpu::Device& device, SkinSlot& s);
+  void run_skins(gpu::Device& device, std::span<SkinSlot* const> slots);
+  std::map<std::string, SkinMesh> skin_meshes_;
+  gpu::PipelineHandle skin_pipeline_;
+  gpu::BufferHandle skin_palette_, skin_uniforms_;
+  size_t skin_palette_size_ = 0, skin_uniform_size_ = 0;
+  uint64_t skins_seen_ = ~0ull;
+  uintptr_t skins_scene_ = 0;
+  std::vector<float> skin_rows_;
+  std::vector<uint8_t> skin_blocks_;
+  std::vector<SkinSlot*> skin_work_;
+  std::vector<gpu::Dispatch> skin_runs_;
   std::vector<std::array<float, 3>> rt_corners_;  // 굽은 꼭짓점 (다시 쓰는 자리)
   struct Decal {
     gpu::BufferHandle vertices;

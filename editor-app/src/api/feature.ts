@@ -1,5 +1,5 @@
 // 기능 하나가 에디터에 더하는 것의 모양. 기능 폴더의 index.ts가 defineFeature(...)를 기본으로 내보내면 빌드가 찾아 붙인다.
-import type {ExportApi, UpdateApi} from '../app/platform.js';
+import type {AiToolsApi, ExportApi, McpAdd, TerminalApi, UpdateApi} from '../app/platform.js';
 import type {PanelContext} from './dom.js';
 
 /** UI API 판. 여기서 내보낸 것의 모양이 예전 기능과 맞지 않게 바뀌면 올린다. 다른 판으로 만든 기능은 붙이지 않고 알린다 */
@@ -21,6 +21,12 @@ export interface EditorApp extends PanelContext {
   saveProject(): Promise<string | null>;
   /** 앱으로 내보내기. Electron 에디터에만 있다 */
   exporter?: ExportApi;
+  /** 프로젝트 폴더의 셸. Electron 에디터에만 있다 */
+  terminal?: TerminalApi;
+  /** AI 도구의 설정에 MCP 서버 더하기. Electron 에디터에만 있다 */
+  aiTools?: AiToolsApi;
+  /** AI CLI에 MCP 서버를 더하는 명령(이 컴퓨터의 경로). Electron 에디터에만 있다 */
+  mcpAdd?: McpAdd[];
   /** 앱 자동 업데이트. 설치한 앱에만 있다 */
   updates?: UpdateApi;
   /** 멈춤 기록 폴더를 연다. Electron 판에만 있다 */
@@ -55,6 +61,10 @@ export interface PanelSpec {
   /** false면 창 메뉴에 넣지 않는다 */
   menu?: boolean;
   places?: PanelPlace[];
+  /** 모든 작업 공간의 오른쪽 묶음에 맨 뒤 탭으로 둔다. 닫았다 열어도 떠 있는 창이 아니라 그 자리로 온다 */
+  dock?: 'right';
+  /** 거짓이면 이 판에는 창이 없다(켤 때 한 번 본다) */
+  when?(app: EditorApp): boolean;
   /** 이 창이 다루는 명령 앞부분. 여기 없는 플러그인 명령은 저절로 만든 창으로 나온다 */
   prefixes?: string[];
   create(app: EditorApp): PanelView;

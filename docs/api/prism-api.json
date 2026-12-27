@@ -302,7 +302,7 @@
       "tool": "anim_clip_remove"
     },
     {
-      "description": "클립 이름·길이를 바꾼다",
+      "description": "클립 이름·길이를 바꾼다. root를 켜면 게임에서 그 클립의 가로 이동량으로 캐릭터를 옮긴다 (루트 모션: 벽에 막히고, 자세는 제자리에 남는다)",
       "group": "anim",
       "history": true,
       "human_only": false,
@@ -333,6 +333,10 @@
             "minLength": 1,
             "title": "이름",
             "type": "string"
+          },
+          "root": {
+            "title": "루트 모션 (이동량으로 캐릭터 옮기기)",
+            "type": "boolean"
           }
         },
         "required": [
@@ -382,6 +386,59 @@
       },
       "title": "타임라인에서 빼기",
       "tool": "anim_clip_unplace"
+    },
+    {
+      "description": "클립의 한 시각에 사건을 둔다(발소리, 타격). 게임에서 그 시각을 지나면 스크립트의 onAnimation(name)이 받는다. 같은 시각·이름이면 그대로 두고, remove면 그 시각(0.01초 안)의 사건을 지운다 (name을 주면 그 이름만)",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "anim.event.set",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "clip": {
+            "minimum": 0,
+            "title": "클립 (없으면 고른 클립)",
+            "type": "integer"
+          },
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "title": "이름",
+            "type": "string"
+          },
+          "remove": {
+            "default": false,
+            "title": "지우기",
+            "type": "boolean"
+          },
+          "time": {
+            "maximum": 3600,
+            "minimum": 0,
+            "title": "시각(초, 없으면 재생 헤드)",
+            "type": "number"
+          }
+        },
+        "title": "클립 사건",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-group": "anim",
+        "x-when": {
+          "has": [
+            "animator"
+          ]
+        }
+      },
+      "title": "클립 사건",
+      "tool": "anim_event_set"
     },
     {
       "description": "애니메이터 노드와 아래(메시·뼈대 메시 포함)를 클립과 함께 glTF(.gltf/.glb)로 내보낸다 (487). ease 키가 있는 채널은 1/30초마다 구워 같은 움직임을 남긴다",
@@ -434,6 +491,391 @@
       "tool": "anim_export"
     },
     {
+      "description": "게임이 도는 중에 상태 기계의 값 하나를 넣어 본다 (켜기와 방아쇠는 0이나 1). 스크립트 없이 전환을 시험할 때 쓴다. 게임을 멈추면 사라지고 되돌리기 기록에 남지 않는다",
+      "group": "anim",
+      "history": false,
+      "human_only": false,
+      "name": "anim.graph.drive",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 40,
+            "title": "값 이름",
+            "type": "string"
+          },
+          "value": {
+            "title": "값",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "상태 기계 값 넣어 보기",
+        "type": "object",
+        "x-group": "anim",
+        "x-history": false,
+        "x-panel": "상태 기계"
+      },
+      "title": "상태 기계 값 넣어 보기",
+      "tool": "anim_graph_drive"
+    },
+    {
+      "description": "상태 기계를 읽는다: 원본(graph), 쓸 수 없으면 까닭(error), 고를 수 있는 클립. 게임이 도는 중이면 층마다 지금 상태(now)와 값(live)도 준다",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "anim.graph.info",
+      "plugin": "prism.anim",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          }
+        },
+        "title": "상태 기계 보기",
+        "type": "object",
+        "x-group": "anim",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "clips": {
+              "items": {
+                "type": "string"
+              },
+              "title": "고를 수 있는 클립",
+              "type": "array"
+            },
+            "error": {
+              "title": "쓸 수 없는 까닭",
+              "type": "string"
+            },
+            "graph": {
+              "title": "상태 기계 원본 (없으면 null)"
+            },
+            "id": {
+              "title": "애니메이터 노드",
+              "type": "integer"
+            },
+            "joints": {
+              "items": {
+                "type": "string"
+              },
+              "title": "클립이 움직이는 관절",
+              "type": "array"
+            },
+            "live": {
+              "title": "값의 지금 값 (게임 중)"
+            },
+            "now": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층마다 지금 상태 (게임 중)",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "상태 기계 보기",
+      "tool": "anim_graph_info"
+    },
+    {
+      "description": "애니메이터의 상태 기계를 통째로 바꾼다 (없으면 만든다). 먼저 anim.graph.info로 읽어 고친 것을 넣는다. 클립·값·상태 이름이 맞는지 검사하고, 틀리면 아무것도 바꾸지 않는다. graph 없이 copy에 다른 애니메이터 노드를 주면 그 상태 기계를 복사한다. 둘 다 없으면 지금 클립으로 처음 것을 만든다",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "anim.graph.set",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "copy": {
+            "minimum": 1,
+            "title": "복사해 올 애니메이터 노드",
+            "type": "integer"
+          },
+          "graph": {
+            "additionalProperties": false,
+            "properties": {
+              "layers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "mask": {
+                      "maxLength": 200,
+                      "title": "이 관절 아래만 움직인다 (위층)",
+                      "type": "string"
+                    },
+                    "name": {
+                      "maxLength": 40,
+                      "title": "이름",
+                      "type": "string"
+                    },
+                    "start": {
+                      "maxLength": 40,
+                      "title": "시작 상태 (없으면 첫 상태)",
+                      "type": "string"
+                    },
+                    "states": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "blend": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "title": "값",
+                                  "type": "number"
+                                },
+                                "clip": {
+                                  "maxLength": 80,
+                                  "title": "클립",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "at",
+                                "clip"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "title": "값으로 섞을 클립 줄",
+                            "type": "array"
+                          },
+                          "by": {
+                            "maxLength": 40,
+                            "title": "줄의 자리를 정하는 값",
+                            "type": "string"
+                          },
+                          "clip": {
+                            "maxLength": 80,
+                            "title": "클립 (위층에서 비우면 아래층이 보인다)",
+                            "type": "string"
+                          },
+                          "loop": {
+                            "default": true,
+                            "title": "되풀이",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "title": "이름",
+                            "type": "string"
+                          },
+                          "speed": {
+                            "default": 1,
+                            "maximum": 100,
+                            "minimum": -100,
+                            "title": "빠르기",
+                            "type": "number"
+                          },
+                          "speed_by": {
+                            "maxLength": 40,
+                            "title": "빠르기에 곱할 값",
+                            "type": "string"
+                          },
+                          "x": {
+                            "title": "그림에서 가로 자리",
+                            "type": "number"
+                          },
+                          "y": {
+                            "title": "그림에서 세로 자리",
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "title": "상태",
+                      "type": "array"
+                    },
+                    "transitions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "exit": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "title": "클립의 이만큼이 지난 뒤에 (1이면 끝난 뒤)",
+                            "type": "number"
+                          },
+                          "fade": {
+                            "default": 0.2,
+                            "maximum": 10,
+                            "minimum": 0,
+                            "title": "스며드는 시간 (초)",
+                            "type": "number"
+                          },
+                          "from": {
+                            "default": "*",
+                            "maxLength": 40,
+                            "title": "떠나는 상태 (*이면 어디서나)",
+                            "type": "string"
+                          },
+                          "to": {
+                            "maxLength": 40,
+                            "title": "가는 상태",
+                            "type": "string"
+                          },
+                          "when": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "is": {
+                                  "default": true,
+                                  "title": "켜져 있는가 (켜기)",
+                                  "type": "boolean"
+                                },
+                                "op": {
+                                  "default": ">",
+                                  "enum": [
+                                    ">",
+                                    "<",
+                                    ">=",
+                                    "<=",
+                                    "==",
+                                    "!="
+                                  ],
+                                  "title": "견주기 (숫자)",
+                                  "type": "string"
+                                },
+                                "param": {
+                                  "maxLength": 40,
+                                  "title": "값",
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "default": 0,
+                                  "title": "견줄 수",
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "param"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "title": "조건 (모두 맞아야 한다)",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "to"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 256,
+                      "title": "전환 (앞에 있는 것이 먼저)",
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "states"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "층 (0번이 온몸, 그 위는 덮는 동작)",
+                "type": "array"
+              },
+              "params": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "title": "이름",
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "number",
+                      "enum": [
+                        "number",
+                        "flag",
+                        "trigger"
+                      ],
+                      "title": "종류 (숫자, 켜기, 방아쇠)",
+                      "type": "string"
+                    },
+                    "value": {
+                      "title": "처음 값",
+                      "type": [
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 64,
+                "title": "값",
+                "type": "array"
+              }
+            },
+            "required": [
+              "layers"
+            ],
+            "title": "상태 기계",
+            "type": "object"
+          },
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          },
+          "remove": {
+            "default": false,
+            "title": "상태 기계를 뗀다",
+            "type": "boolean"
+          }
+        },
+        "title": "상태 기계 바꾸기",
+        "type": "object",
+        "x-group": "anim",
+        "x-panel": "상태 기계",
+        "x-result": {
+          "properties": {
+            "id": {
+              "title": "애니메이터 노드",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "상태 기계 바꾸기",
+      "tool": "anim_graph_set"
+    },
+    {
       "description": "애니메이터 상태: 클립(이름·길이·채널·키 시각), 트랙, 지금 시각·보기·길이, 키가 들어갈 클립. pose를 켜면 지금 포즈(관절마다 값과 기본자세가 아닌지), path를 주면 그 관절의 키",
       "group": "anim",
       "history": true,
@@ -478,12 +920,33 @@
               "title": "저절로 키 찍기",
               "type": "boolean"
             },
+            "autoplay": {
+              "title": "게임이 시작될 때 재생할 클립",
+              "type": "string"
+            },
             "clips": {
               "items": {
                 "properties": {
                   "channels": {
                     "title": "채널 수",
                     "type": "integer"
+                  },
+                  "events": {
+                    "items": {
+                      "properties": {
+                        "name": {
+                          "title": "이름",
+                          "type": "string"
+                        },
+                        "time": {
+                          "title": "시각(초)",
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "title": "사건",
+                    "type": "array"
                   },
                   "index": {
                     "title": "차례",
@@ -507,6 +970,10 @@
                   "name": {
                     "title": "이름",
                     "type": "string"
+                  },
+                  "root": {
+                    "title": "루트 모션",
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -961,7 +1428,7 @@
       "tool": "anim_rest_set"
     },
     {
-      "description": "애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치",
+      "description": "애니메이터 설정: 보기(clip·timeline), 키를 찍는 클립, 자동 키, IK, 되풀이, 재생 범위, 기본자세 허용치, 게임이 시작될 때 재생할 클립(autoplay)",
       "group": "anim",
       "history": true,
       "human_only": false,
@@ -979,6 +1446,11 @@
           "auto_key": {
             "title": "자동 키",
             "type": "boolean"
+          },
+          "autoplay": {
+            "maxLength": 80,
+            "title": "게임이 시작될 때 재생할 클립 이름 (비우면 없음)",
+            "type": "string"
           },
           "id": {
             "minimum": 1,
@@ -6621,6 +7093,155 @@
       "tool": "game_export_status"
     },
     {
+      "description": "저장 칸 하나의 값",
+      "group": "game",
+      "history": true,
+      "human_only": false,
+      "name": "game.save.get",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "slot": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "칸",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot"
+        ],
+        "title": "게임 저장 읽기",
+        "type": "object",
+        "x-group": "game",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "data": {
+              "title": "값",
+              "type": "object"
+            },
+            "slot": {
+              "title": "칸",
+              "type": "string"
+            },
+            "version": {
+              "title": "저장 판",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "게임 저장 읽기",
+      "tool": "game_save_get"
+    },
+    {
+      "description": "이 게임(프로젝트)의 저장 칸. 스크립트의 save.*가 쓴 것이고, 자리는 엔진이 정한다",
+      "group": "game",
+      "history": true,
+      "human_only": false,
+      "name": "game.save.list",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "게임 저장 칸",
+        "type": "object",
+        "x-group": "game",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "slots": {
+              "items": {
+                "properties": {
+                  "size": {
+                    "title": "크기(바이트)",
+                    "type": "integer"
+                  },
+                  "slot": {
+                    "title": "칸",
+                    "type": "string"
+                  },
+                  "time": {
+                    "title": "저장한 때 (1970년부터 초)",
+                    "type": "number"
+                  },
+                  "version": {
+                    "title": "저장 판",
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "칸",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "게임 저장 칸",
+      "tool": "game_save_list"
+    },
+    {
+      "description": "저장 칸을 쓴다 (시험할 때: 끝판 직전 저장 만들기, 처음부터 해 보기). data가 없으면 칸을 비운다. 되돌리기에는 안 들어가고, 비운 칸의 마지막 저장은 저장 폴더에 .gone 파일로 남는다. 게임이 도는 동안에는 못 쓴다",
+      "group": "game",
+      "history": false,
+      "human_only": false,
+      "name": "game.save.put",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "title": "값 (비우면 칸도 비운다)",
+            "type": "object"
+          },
+          "slot": {
+            "default": "main",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "칸 (소문자·숫자·-)",
+            "type": "string"
+          },
+          "version": {
+            "default": 1,
+            "minimum": 0,
+            "title": "저장 판",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slot"
+        ],
+        "title": "게임 저장 고치기",
+        "type": "object",
+        "x-group": "game",
+        "x-history": false,
+        "x-panel": "게임 저장",
+        "x-result": {
+          "properties": {
+            "size": {
+              "title": "크기(바이트)",
+              "type": "integer"
+            },
+            "slot": {
+              "title": "칸",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "게임 저장 고치기",
+      "tool": "game_save_put"
+    },
+    {
       "description": "앱으로 내보낼 때 쓰는 게임 설정: 이름, 앱 id, 버전, 첫 씬, 창 크기, 전체 화면, 아이콘",
       "group": "game",
       "history": true,
@@ -7118,7 +7739,7 @@
       "tool": "input_get"
     },
     {
-      "description": "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), [\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1], [\"axis\", 번호, -1~1], [\"release\"] (모두 떼기). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지",
+      "description": "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), [\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"action\", \"jump\", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), [\"release\"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]",
       "group": "play",
       "history": false,
       "human_only": false,
@@ -7130,7 +7751,7 @@
         "properties": {
           "events": {
             "items": {
-              "maxItems": 3,
+              "maxItems": 4,
               "minItems": 1,
               "type": "array"
             },
@@ -7155,6 +7776,16 @@
             "mouse_lock": {
               "title": "마우스 가두기",
               "type": "boolean"
+            },
+            "rumble": {
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "title": "패드 진동 [패드, 센 쪽, 여린 쪽, 초]",
+              "type": "array"
             }
           },
           "type": "object"
@@ -10219,6 +10850,225 @@
       "tool": "mesh_unmerge"
     },
     {
+      "description": "메시에 든 표정의 이름과 지금 무게 (게임 중이면 게임이 정한 값)",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "morph.info",
+      "plugin": "prism.anim",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "표정이 있는 메시 노드나 그 위 (없으면 고른 노드)",
+            "type": "integer"
+          }
+        },
+        "title": "표정 보기",
+        "type": "object",
+        "x-group": "anim",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "animator": {
+              "title": "키가 들어갈 애니메이터 (없으면 0)",
+              "type": "integer"
+            },
+            "id": {
+              "title": "메시 노드",
+              "type": "integer"
+            },
+            "morphs": {
+              "items": {
+                "properties": {
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "value": {
+                    "title": "무게",
+                    "type": "number"
+                  },
+                  "vertices": {
+                    "title": "움직이는 정점",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "표정",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "표정 보기",
+      "tool": "morph_info"
+    },
+    {
+      "description": "지금 표정을 키로 찍는다. 키를 찍는 클립의 재생 헤드 자리에 들어간다. names가 없으면 지금 0이 아니거나 클립에 이미 있는 표정 모두",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "morph.key",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "표정이 있는 메시 노드나 그 위 (없으면 고른 노드)",
+            "type": "integer"
+          },
+          "interp": {
+            "default": "ease",
+            "enum": [
+              "ease",
+              "linear"
+            ],
+            "title": "이 키에서 다음 키까지",
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "표정 이름",
+            "type": "array"
+          }
+        },
+        "title": "표정 키 찍기",
+        "type": "object",
+        "x-group": "anim",
+        "x-panel": "표정",
+        "x-result": {
+          "properties": {
+            "clip": {
+              "title": "클립",
+              "type": "integer"
+            },
+            "keys": {
+              "title": "찍은 표정",
+              "type": "integer"
+            },
+            "time": {
+              "title": "시각(초)",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "표정 키 찍기",
+      "tool": "morph_key"
+    },
+    {
+      "description": "표정의 무게를 정한다. 0이면 그대로, 1이면 다 바뀐 모양. weights로 여럿을 한 번에 바꾼다. reset을 켜면 적지 않은 것은 0이 된다",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "morph.set",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "표정이 있는 메시 노드나 그 위 (없으면 고른 노드)",
+            "type": "integer"
+          },
+          "reset": {
+            "default": false,
+            "title": "나머지는 0으로",
+            "type": "boolean"
+          },
+          "weights": {
+            "additionalProperties": {
+              "maximum": 4,
+              "minimum": -4,
+              "type": "number"
+            },
+            "title": "이름마다 무게",
+            "type": "object"
+          }
+        },
+        "required": [
+          "weights"
+        ],
+        "title": "표정 정하기",
+        "type": "object",
+        "x-group": "anim",
+        "x-panel": "표정"
+      },
+      "title": "표정 정하기",
+      "tool": "morph_set"
+    },
+    {
+      "description": "게임(플레이)에서 길을 따라 걷는 에이전트: 상태(idle·searching·moving·arrived·failed), 자리, 목표, 남은 길",
+      "group": "nav",
+      "history": true,
+      "human_only": false,
+      "name": "nav.agents",
+      "plugin": "prism.nav",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "에이전트 보기",
+        "type": "object",
+        "x-group": "nav",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "agents": {
+              "items": {
+                "properties": {
+                  "feet": {
+                    "title": "자리"
+                  },
+                  "goal": {
+                    "title": "목표"
+                  },
+                  "id": {
+                    "title": "노드",
+                    "type": "number"
+                  },
+                  "path": {
+                    "title": "남은 길"
+                  },
+                  "speed": {
+                    "title": "빠르기(m/s)",
+                    "type": "number"
+                  },
+                  "state": {
+                    "title": "상태",
+                    "type": "string"
+                  },
+                  "target?": {
+                    "title": "따라가는 노드",
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "에이전트",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "에이전트 보기",
+      "tool": "nav_agents"
+    },
+    {
       "description": "한 점의 칸: walk(걸을 수 있음)·road(차도)·steep(너무 가파름)·blocked(막힘 또는 범위 밖)와 땅 높이",
       "group": "nav",
       "history": true,
@@ -10987,6 +11837,305 @@
       },
       "title": "군중 멈추기",
       "tool": "nav_sim_stop"
+    },
+    {
+      "description": "방과 연결의 모습: 상태, 방 번호, 사람들, 주고받은 양",
+      "group": "net",
+      "history": true,
+      "human_only": false,
+      "name": "net.info",
+      "plugin": "prism.net",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "연결 상태",
+        "type": "object",
+        "x-group": "net",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "error": {
+              "title": "끊긴 까닭",
+              "type": "string"
+            },
+            "me": {
+              "title": "내 번호 (방장 0)",
+              "type": "integer"
+            },
+            "peers": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "다른 사람",
+              "type": "array"
+            },
+            "phase": {
+              "enum": [
+                "off",
+                "opening",
+                "host",
+                "guest"
+              ],
+              "title": "상태",
+              "type": "string"
+            },
+            "received": {
+              "title": "받은 글",
+              "type": "integer"
+            },
+            "received_bytes": {
+              "title": "받은 바이트",
+              "type": "integer"
+            },
+            "room": {
+              "title": "방 번호",
+              "type": "string"
+            },
+            "sent": {
+              "title": "보낸 글",
+              "type": "integer"
+            },
+            "sent_bytes": {
+              "title": "보낸 바이트",
+              "type": "integer"
+            },
+            "sim": {
+              "properties": {
+                "jitter": {
+                  "maximum": 2000,
+                  "minimum": 0,
+                  "title": "들쭉날쭉 (ms)",
+                  "type": "number"
+                },
+                "latency": {
+                  "maximum": 2000,
+                  "minimum": 0,
+                  "title": "늦음 (ms)",
+                  "type": "number"
+                },
+                "loss": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "title": "잃음 (%)",
+                  "type": "number"
+                }
+              },
+              "title": "흉내",
+              "type": "object"
+            },
+            "url": {
+              "default": "",
+              "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+              "maxLength": 300,
+              "title": "서버 주소",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "연결 상태",
+      "tool": "net_info"
+    },
+    {
+      "description": "앱의 페이지가 연 웹소켓과 글을 바꾼다",
+      "group": "net",
+      "history": false,
+      "human_only": true,
+      "name": "net.pump",
+      "plugin": "prism.net",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "in": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "maxItems": 10000,
+            "title": "들어온 일",
+            "type": "array"
+          }
+        },
+        "title": "글 바꾸기",
+        "type": "object",
+        "x-group": "net",
+        "x-history": false,
+        "x-human-only": true,
+        "x-result": {
+          "properties": {
+            "close": {
+              "title": "닫기",
+              "type": "boolean"
+            },
+            "hello": {
+              "title": "첫 글",
+              "type": "string"
+            },
+            "on": {
+              "title": "연결을 쓰는 중",
+              "type": "boolean"
+            },
+            "open": {
+              "title": "열 주소",
+              "type": "string"
+            },
+            "send": {
+              "items": {
+                "type": "string"
+              },
+              "title": "보낼 글",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-ui": "none",
+        "x-ui-why": "앱의 페이지가 프레임마다 부른다"
+      },
+      "title": "글 바꾸기",
+      "tool": "net_pump"
+    },
+    {
+      "description": "이 프로젝트의 게임 서버(중계) 주소",
+      "group": "net",
+      "history": true,
+      "human_only": false,
+      "name": "net.server.get",
+      "plugin": "prism.net",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "게임 서버",
+        "type": "object",
+        "x-group": "net",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "url": {
+              "default": "",
+              "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+              "maxLength": 300,
+              "title": "서버 주소",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "게임 서버",
+      "tool": "net_server_get"
+    },
+    {
+      "description": "게임 서버(중계) 주소를 정한다. 게임은 이 서버에만 연결한다. 사람만 할 수 있다",
+      "group": "net",
+      "history": true,
+      "human_only": true,
+      "name": "net.server.set",
+      "plugin": "prism.net",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "default": "",
+            "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+            "maxLength": 300,
+            "title": "서버 주소",
+            "type": "string"
+          }
+        },
+        "title": "게임 서버 정하기",
+        "type": "object",
+        "x-group": "net",
+        "x-human-only": true,
+        "x-panel": "온라인",
+        "x-result": {
+          "properties": {
+            "url": {
+              "default": "",
+              "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+              "maxLength": 300,
+              "title": "서버 주소",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "net.server.get",
+          "write": "net.server.set"
+        }
+      },
+      "title": "게임 서버 정하기",
+      "tool": "net_server_set"
+    },
+    {
+      "description": "느린 연결을 흉내 낸다: 이 컴퓨터에 들어오는 글을 늦춘다. 잃은 글은 웹소켓처럼 다시 와서 뒤의 글까지 늦어진다. 저장하지 않는다",
+      "group": "net",
+      "history": false,
+      "human_only": false,
+      "name": "net.sim.set",
+      "plugin": "prism.net",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "jitter": {
+            "maximum": 2000,
+            "minimum": 0,
+            "title": "들쭉날쭉 (ms)",
+            "type": "number"
+          },
+          "latency": {
+            "maximum": 2000,
+            "minimum": 0,
+            "title": "늦음 (ms)",
+            "type": "number"
+          },
+          "loss": {
+            "maximum": 50,
+            "minimum": 0,
+            "title": "잃음 (%)",
+            "type": "number"
+          }
+        },
+        "title": "느린 연결 흉내",
+        "type": "object",
+        "x-group": "net",
+        "x-history": false,
+        "x-panel": "온라인",
+        "x-result": {
+          "properties": {
+            "jitter": {
+              "maximum": 2000,
+              "minimum": 0,
+              "title": "들쭉날쭉 (ms)",
+              "type": "number"
+            },
+            "latency": {
+              "maximum": 2000,
+              "minimum": 0,
+              "title": "늦음 (ms)",
+              "type": "number"
+            },
+            "loss": {
+              "maximum": 50,
+              "minimum": 0,
+              "title": "잃음 (%)",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "느린 연결 흉내",
+      "tool": "net_sim_set"
     },
     {
       "description": "노드를 숨기거나 다시 보인다 (H). hidden이 없으면 첫 노드의 반대로. 숨긴 노드는 고르기에서도 빠진다",
@@ -12265,6 +13414,37 @@
       "tool": "physics_collider_fit"
     },
     {
+      "description": "지금 씬의 물리 설정 원본 (되돌리기용 날것). 없으면 physics는 null",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.get",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "물리 설정 원본 읽기",
+        "type": "object",
+        "x-group": "physics",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "physics": {
+              "title": "물리 설정 원본"
+            },
+            "scene": {
+              "title": "씬",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "물리 설정 원본 읽기",
+      "tool": "physics_get"
+    },
+    {
       "description": "물리 몸체 상태 (315·319): ids를 주면 그 노드, 없으면 고른 것(없으면 모두, 200개까지). 몸체마다 종류(dynamic·kinematic·static), 실제 모양과 월드 가운데·반 크기·반지름·껍질 점 수, 무게·마찰·튀기, 플레이 중이면 속도·잠. 씬 전체 몸체 수, 플레이 중이면 접촉 수",
       "group": "physics",
       "history": true,
@@ -12400,6 +13580,51 @@
               "title": "움직이는 몸체",
               "type": "integer"
             },
+            "joints": {
+              "items": {
+                "properties": {
+                  "a": {
+                    "title": "매인 몸체",
+                    "type": "integer"
+                  },
+                  "b": {
+                    "title": "상대 몸체(0이면 월드)",
+                    "type": "integer"
+                  },
+                  "broken": {
+                    "title": "끊어짐",
+                    "type": "boolean"
+                  },
+                  "force": {
+                    "title": "붙드는 힘(N)",
+                    "type": "number"
+                  },
+                  "id": {
+                    "title": "번호",
+                    "type": "integer"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "ok": {
+                    "title": "이어짐",
+                    "type": "boolean"
+                  },
+                  "type": {
+                    "title": "종류",
+                    "type": "string"
+                  },
+                  "value": {
+                    "title": "지금 값(도나 m)",
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "관절",
+              "type": "array"
+            },
             "kinematic": {
               "title": "스스로 가는 몸체",
               "type": "integer"
@@ -12426,6 +13651,510 @@
       },
       "title": "물리 상태",
       "tool": "physics_info"
+    },
+    {
+      "description": "고른 두 몸체 사이에 관절을 놓는다. 첫 노드 아래에 빈 노드 '관절'을 만들고 joint 컴포넌트를 붙인다. 하나만 고르면 월드에 맨다. 자리는 at(월드), 없으면 둘의 가운데(하나면 그 노드의 자리). 자세한 값은 joint 컴포넌트에서 고친다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.joint.connect",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "자리 (월드, m)",
+            "type": "array",
+            "x-unit": "length"
+          },
+          "axis": {
+            "default": [
+              0,
+              1,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "축 (월드)",
+            "type": "array"
+          },
+          "ids": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "이을 노드 (하나나 둘)",
+            "type": "array"
+          },
+          "type": {
+            "default": "hinge",
+            "enum": [
+              "hinge",
+              "ball",
+              "fixed",
+              "slider",
+              "spring"
+            ],
+            "title": "종류 (경첩·공·고정·미끄럼·스프링)",
+            "type": "string"
+          }
+        },
+        "title": "관절로 잇기",
+        "type": "object",
+        "x-context": [
+          "node"
+        ],
+        "x-result": {
+          "properties": {
+            "a": {
+              "title": "매인 몸체",
+              "type": "integer"
+            },
+            "b": {
+              "title": "상대 몸체 (0이면 월드)",
+              "type": "integer"
+            },
+            "id": {
+              "title": "만든 관절 노드",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "x-when": {
+          "has": [
+            "body"
+          ]
+        }
+      },
+      "title": "관절로 잇기",
+      "tool": "physics_joint_connect"
+    },
+    {
+      "description": "충돌 층을 더한다 (31개까지). 노드의 collider.layer에 이름을 적으면 그 층이 된다. 새 층은 모두와 부딪힌다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.add",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "충돌 층 더하기",
+        "type": "object",
+        "x-group": "physics",
+        "x-panel": "충돌 층",
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "physics.get",
+          "write": "physics.put"
+        }
+      },
+      "title": "충돌 층 더하기",
+      "tool": "physics_layer_add"
+    },
+    {
+      "description": "충돌 층의 이름과 서로 부딪히지 않는 짝",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.list",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "충돌 층 목록",
+        "type": "object",
+        "x-group": "physics",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "충돌 층 목록",
+      "tool": "physics_layer_list"
+    },
+    {
+      "description": "두 충돌 층이 서로 부딪힐지 정한다 (같은 층끼리도 된다). 광선과 모양 질의는 층을 직접 고르므로 바뀌지 않는다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.pair",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "default": "기본",
+            "title": "층",
+            "type": "string"
+          },
+          "b": {
+            "default": "기본",
+            "title": "다른 층",
+            "type": "string"
+          },
+          "collide": {
+            "default": true,
+            "title": "부딪힘",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "collide"
+        ],
+        "title": "충돌 층 짝",
+        "type": "object",
+        "x-group": "physics",
+        "x-panel": "충돌 층",
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "physics.get",
+          "write": "physics.put"
+        }
+      },
+      "title": "충돌 층 짝",
+      "tool": "physics_layer_pair"
+    },
+    {
+      "description": "충돌 층을 없앤다. 그 층이던 노드는 기본 층으로 다룬다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.layer.remove",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "이름",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "충돌 층 없애기",
+        "type": "object",
+        "x-group": "physics",
+        "x-panel": "충돌 층",
+        "x-result": {
+          "properties": {
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층 이름 (맨 앞은 늘 있는 기본)",
+              "type": "array"
+            },
+            "off": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "부딪히지 않는 짝",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "physics.get",
+          "write": "physics.put"
+        }
+      },
+      "title": "충돌 층 없애기",
+      "tool": "physics_layer_remove"
+    },
+    {
+      "description": "씬의 물리 설정 원본을 통째로 쓴다 (되돌리기용 날것, 기록 안 함). physics가 null이면 기본값으로",
+      "group": "physics",
+      "history": false,
+      "human_only": false,
+      "name": "physics.put",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "physics": {},
+          "scene": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "physics"
+        ],
+        "title": "물리 설정 원본 쓰기",
+        "type": "object",
+        "x-group": "physics",
+        "x-history": false,
+        "x-ui": "none",
+        "x-ui-why": "되돌리기 기록이 쓰는 날것 명령"
+      },
+      "title": "물리 설정 원본 쓰기",
+      "tool": "physics_put"
+    },
+    {
+      "description": "모양이 겹치거나 쓸면서 닿는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). motion이 없으면 겹친 것, 있으면 그만큼 옮기며 닿는 것을 가까운 차례로. node가 0이면 땅이나 건물. 스크립트는 physics.overlapSphere, sweepSphere 같은 것을 쓴다",
+      "group": "physics",
+      "history": true,
+      "human_only": false,
+      "name": "physics.query",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "default": true,
+            "title": "모두 (끄면 처음 것만)",
+            "type": "boolean"
+          },
+          "at": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "가운데 (캡슐은 한 끝, 광선은 시작점)",
+            "type": "array"
+          },
+          "ignore": {
+            "default": 0,
+            "minimum": 0,
+            "title": "지나갈 노드",
+            "type": "integer"
+          },
+          "layers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "볼 충돌 층 (없으면 모두)",
+            "type": "array"
+          },
+          "motion": {
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "옮기는 거리 (m)",
+            "type": "array"
+          },
+          "radius": {
+            "default": 0.5,
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "title": "반지름 (m)",
+            "type": "number"
+          },
+          "rotation": {
+            "default": [
+              0,
+              0,
+              0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "상자 돌림 (도)",
+            "type": "array"
+          },
+          "shape": {
+            "default": "sphere",
+            "enum": [
+              "sphere",
+              "box",
+              "capsule",
+              "ray"
+            ],
+            "title": "모양 (구, 상자, 캡슐, 광선)",
+            "type": "string"
+          },
+          "size": {
+            "default": [
+              1,
+              1,
+              1
+            ],
+            "items": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "상자 크기 (m)",
+            "type": "array"
+          },
+          "to": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "캡슐의 다른 끝",
+            "type": "array"
+          },
+          "triggers": {
+            "default": false,
+            "title": "트리거도",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shape",
+          "at"
+        ],
+        "title": "모양으로 찾기",
+        "type": "object",
+        "x-group": "physics",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "count": {
+              "title": "찾은 수",
+              "type": "integer"
+            },
+            "hits": {
+              "items": {
+                "properties": {
+                  "distance": {
+                    "title": "간 거리 (m)",
+                    "type": "number"
+                  },
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "node": {
+                    "title": "노드",
+                    "type": "integer"
+                  },
+                  "normal": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "title": "면 방향",
+                    "type": "array"
+                  },
+                  "point": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "title": "닿은 자리",
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "가까운 차례",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "모양으로 찾기",
+      "tool": "physics_query"
     },
     {
       "description": "광선을 쏴 처음 맞는 몸체를 찾는다 (편집 중에는 씬의 몸체, 플레이 중에는 움직인 자리 그대로). node가 0이면 땅이나 건물. ignore 노드와 그 아래는 지나간다",
@@ -13931,6 +15660,12 @@
                   "title": "먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)",
                   "type": "number"
                 },
+                "lens_blades": {
+                  "maximum": 9,
+                  "minimum": 5,
+                  "title": "조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)",
+                  "type": "integer"
+                },
                 "lens_dirt": {
                   "maximum": 2,
                   "minimum": 0,
@@ -13946,6 +15681,12 @@
                 "lens_rain": {
                   "title": "렌즈에 빗방울 (비가 올 때)",
                   "type": "boolean"
+                },
+                "lens_starburst": {
+                  "maximum": 2,
+                  "minimum": 0,
+                  "title": "스타버스트 (해에서 뻗는 빛 갈래)",
+                  "type": "number"
                 },
                 "light_pollution": {
                   "maximum": 1,
@@ -13977,6 +15718,12 @@
                   ],
                   "title": "그리기 방식 (래스터, 레이트레이싱, 경로 추적)",
                   "type": "string"
+                },
+                "moon_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "달 크기 (1이 진짜 크기)",
+                  "type": "number"
                 },
                 "night_key": {
                   "maximum": 1,
@@ -14281,6 +16028,12 @@
                 "sun_shadows": {
                   "title": "해 그림자",
                   "type": "boolean"
+                },
+                "sun_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "해 크기 (1이 진짜 크기)",
+                  "type": "number"
                 },
                 "surface_wetness": {
                   "maximum": 1,
@@ -14945,6 +16698,12 @@
                   "title": "먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)",
                   "type": "number"
                 },
+                "lens_blades": {
+                  "maximum": 9,
+                  "minimum": 5,
+                  "title": "조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)",
+                  "type": "integer"
+                },
                 "lens_dirt": {
                   "maximum": 2,
                   "minimum": 0,
@@ -14960,6 +16719,12 @@
                 "lens_rain": {
                   "title": "렌즈에 빗방울 (비가 올 때)",
                   "type": "boolean"
+                },
+                "lens_starburst": {
+                  "maximum": 2,
+                  "minimum": 0,
+                  "title": "스타버스트 (해에서 뻗는 빛 갈래)",
+                  "type": "number"
                 },
                 "light_pollution": {
                   "maximum": 1,
@@ -14991,6 +16756,12 @@
                   ],
                   "title": "그리기 방식 (래스터, 레이트레이싱, 경로 추적)",
                   "type": "string"
+                },
+                "moon_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "달 크기 (1이 진짜 크기)",
+                  "type": "number"
                 },
                 "night_key": {
                   "maximum": 1,
@@ -15295,6 +17066,12 @@
                 "sun_shadows": {
                   "title": "해 그림자",
                   "type": "boolean"
+                },
+                "sun_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "해 크기 (1이 진짜 크기)",
+                  "type": "number"
                 },
                 "surface_wetness": {
                   "maximum": 1,
@@ -15967,6 +17744,12 @@
             "title": "먼 땅 위 열 아지랑이 (불·폭발 둘레는 저절로)",
             "type": "number"
           },
+          "lens_blades": {
+            "maximum": 9,
+            "minimum": 5,
+            "title": "조리개 날 수 (짝수면 갈래가 그만큼, 홀수면 두 배)",
+            "type": "integer"
+          },
           "lens_dirt": {
             "maximum": 2,
             "minimum": 0,
@@ -15982,6 +17765,12 @@
           "lens_rain": {
             "title": "렌즈에 빗방울 (비가 올 때)",
             "type": "boolean"
+          },
+          "lens_starburst": {
+            "maximum": 2,
+            "minimum": 0,
+            "title": "스타버스트 (해에서 뻗는 빛 갈래)",
+            "type": "number"
           },
           "light_pollution": {
             "maximum": 1,
@@ -16013,6 +17802,12 @@
             ],
             "title": "그리기 방식 (래스터, 레이트레이싱, 경로 추적)",
             "type": "string"
+          },
+          "moon_size": {
+            "maximum": 10,
+            "minimum": 0.5,
+            "title": "달 크기 (1이 진짜 크기)",
+            "type": "number"
           },
           "night_key": {
             "maximum": 1,
@@ -16322,6 +18117,12 @@
             "title": "해 그림자",
             "type": "boolean"
           },
+          "sun_size": {
+            "maximum": 10,
+            "minimum": 0.5,
+            "title": "해 크기 (1이 진짜 크기)",
+            "type": "number"
+          },
           "surface_wetness": {
             "maximum": 1,
             "minimum": 0,
@@ -16560,7 +18361,9 @@
               "weather_zone",
               "particle_emitter",
               "water",
-              "fire"
+              "fire",
+              "cloth",
+              "rope"
             ],
             "title": "종류",
             "type": "string"
@@ -17371,6 +19174,581 @@
       },
       "title": "받은 스크립트 켜기",
       "tool": "script_allow"
+    },
+    {
+      "description": "중단점을 건다(on이 false면 뺀다). 게임이 그 줄에 오면 그 프레임이 끝날 때 멈추고, 그 줄부터 지나간 줄과 변수를 script.debug.state로 본다. 문장이 없는 줄이면 그 아래 첫 문장에 걸린다. 중단점 없이 시작한 게임에는 다시 시작해야 걸린다(armed가 false). 프로젝트에는 저장하지 않는다",
+      "group": "script",
+      "history": false,
+      "human_only": false,
+      "name": "script.debug.break",
+      "plugin": "prism.script",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "title": "줄",
+            "type": "integer"
+          },
+          "on": {
+            "default": true,
+            "title": "걸기",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "스크립트 폴더 안 상대 경로 (예: player.ts)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "파일",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line"
+        ],
+        "title": "중단점",
+        "type": "object",
+        "x-group": "script",
+        "x-history": false,
+        "x-panel": "스크립트 디버거",
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "중단점",
+      "tool": "script_debug_break"
+    },
+    {
+      "description": "중단점을 모두 뺀다",
+      "group": "script",
+      "history": false,
+      "human_only": false,
+      "name": "script.debug.clear",
+      "plugin": "prism.script",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "중단점 모두 빼기",
+        "type": "object",
+        "x-group": "script",
+        "x-history": false,
+        "x-panel": "스크립트 디버거",
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "중단점 모두 빼기",
+      "tool": "script_debug_clear"
+    },
+    {
+      "description": "디버거의 모습: 중단점과 멈춘 자리(파일, 줄, 부른 차례, 변수). step/steps는 적어 둔 줄 가운데 몇 번째인지. 값은 그 줄을 돌리기 바로 전의 것이다",
+      "group": "script",
+      "history": true,
+      "human_only": false,
+      "name": "script.debug.state",
+      "plugin": "prism.script",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "디버거 상태",
+        "type": "object",
+        "x-group": "script",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "디버거 상태",
+      "tool": "script_debug_state"
+    },
+    {
+      "description": "멈춘 자리에서 옮긴다. over 다음 줄, into 부르는 함수 안으로, out 함수 밖으로, back 앞 줄로, continue 다음 중단점까지. 적어 둔 프레임이 끝나면 게임을 다음 문장이 나올 때까지(2초까지) 넘기고, continue는 게임을 다시 돌린다. 이미 지나간 프레임을 되짚는 것이라 변수는 바꿀 수 없다",
+      "group": "script",
+      "history": false,
+      "human_only": false,
+      "name": "script.debug.step",
+      "plugin": "prism.script",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "over",
+            "enum": [
+              "over",
+              "into",
+              "out",
+              "back",
+              "continue"
+            ],
+            "title": "옮기기",
+            "type": "string"
+          }
+        },
+        "title": "한 줄씩",
+        "type": "object",
+        "x-group": "script",
+        "x-history": false,
+        "x-panel": "스크립트 디버거",
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "한 줄씩",
+      "tool": "script_debug_step"
     },
     {
       "description": "도는 게임의 스크립트에 일을 알린다. 스크립트는 ui.on(name, fn)으로 받는다. 2D 화면의 단추가 prism.call('script.event', {name, data})로 부른다",
@@ -22053,7 +24431,7 @@
       "tool": "ui_root_set"
     },
     {
-      "description": "2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
+      "description": "2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. kind가 touch면 터치 스틱·단추 화면이다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
       "group": "ui",
       "history": true,
       "human_only": false,
@@ -22068,6 +24446,16 @@
             "description": "화면 폴더 안 상대 경로",
             "maxLength": 200,
             "title": "진입 파일",
+            "type": "string"
+          },
+          "kind": {
+            "default": "basic",
+            "description": "touch: 휴대폰·태블릿의 스틱과 단추 (data-stick·data-action·data-look)",
+            "enum": [
+              "basic",
+              "touch"
+            ],
+            "title": "처음 파일의 종류",
             "type": "string"
           },
           "name": {

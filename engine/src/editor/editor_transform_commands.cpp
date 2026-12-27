@@ -197,7 +197,7 @@ void Editor::Impl::register_transform_commands() {
             if (!vec_of(it["scale"], &v) || v.x <= 0 || v.y <= 0 || v.z <= 0) return err("scale은 0보다 큰 수 3개");
             t.scale = v;
           }
-          Json tr = n->components["transform"].is_obj() ? n->components["transform"] : Json::object();
+          Json tr = node_transform(*n).is_obj() ? node_transform(*n) : Json::object();
           set_trs(tr, t);
           next.push_back({id, std::move(tr)});
         }
@@ -234,7 +234,7 @@ void Editor::Impl::register_transform_commands() {
           if (parts.count("position")) t.position = {0, 0, 0};
           if (parts.count("rotation")) t.rotation = {0, 0, 0};
           if (parts.count("scale")) t.scale = {1, 1, 1};
-          Json tr = sc.get(id)->components["transform"].is_obj() ? sc.get(id)->components["transform"] : Json::object();
+          Json tr = node_transform(*sc.get(id)).is_obj() ? node_transform(*sc.get(id)) : Json::object();
           set_trs(tr, t);
           sc.set_component(id, "transform", std::move(tr));
         }
@@ -277,7 +277,7 @@ void Editor::Impl::register_transform_commands() {
           xf::Trs t = node_trs(*n);
           const xf::Affine local = t.affine();
           t.position = local.point(q);  // 부모 좌표의 새 원점
-          Json tr = n->components["transform"].is_obj() ? n->components["transform"] : Json::object();
+          Json tr = node_transform(*n).is_obj() ? node_transform(*n) : Json::object();
           set_trs(tr, t);
           const std::vector<NodeId> children = n->children;
           if (n->components["mesh"].is_obj()) {
@@ -291,7 +291,7 @@ void Editor::Impl::register_transform_commands() {
           for (NodeId c : children) {  // 자식은 월드에서 그대로
             xf::Trs ct = node_trs(*sc.get(c));
             ct.position = ct.position - q;
-            Json ctr = sc.get(c)->components["transform"].is_obj() ? sc.get(c)->components["transform"] : Json::object();
+            Json ctr = node_transform(*sc.get(c)).is_obj() ? node_transform(*sc.get(c)) : Json::object();
             set_trs(ctr, ct);
             sc.set_component(c, "transform", std::move(ctr));
           }
@@ -343,7 +343,7 @@ void Editor::Impl::register_transform_commands() {
           xf::Trs t = node_trs(*n);
           const xf::Affine parent = n->parent ? node_world(sc, n->parent) : xf::Affine{};
           t.position = t.position + xf::inverse(parent.l) * DVec3{0, dy, 0};
-          Json tr = n->components["transform"].is_obj() ? n->components["transform"] : Json::object();
+          Json tr = node_transform(*n).is_obj() ? node_transform(*n) : Json::object();
           set_trs(tr, t);
           sc.set_component(id, "transform", std::move(tr));
           ++moved;

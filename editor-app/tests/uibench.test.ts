@@ -2,7 +2,8 @@ import {describe, expect, it} from 'vitest';
 import {composeDocument, getDeclarations, resolveRef, scriptFor, selectorsFor, setDeclaration} from '../src/features/ui/compose.js';
 import {tsToJs} from '../src/code/ts.js';
 import {compileChanged, hashText} from '../src/features/ui/service.js';
-import {RUNTIME} from '../src/features/ui/runtime.js';
+import {TOUCH} from '../src/app/touch.js';
+import {runtimeWith} from '../src/features/ui/runtime.js';
 import type {Engine} from '../src/app/engine.js';
 
 describe('2D 화면 묶기', () => {
@@ -57,8 +58,8 @@ describe('2D 화면 묶기', () => {
   });
 
   it('다리 글은 함수 하나를 부른다', () => {
-    expect(RUNTIME.startsWith('(function')).toBe(true);
-    expect(RUNTIME).toContain('prism');
+    expect(runtimeWith(TOUCH).startsWith('(function')).toBe(true);
+    expect(runtimeWith(TOUCH)).toContain('prism');
   });
 });
 

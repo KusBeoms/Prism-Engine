@@ -27,6 +27,7 @@ bool contains(std::string_view text, std::string_view needle) {
 
 NodeFlags own_flags(const Node& node) {
   NodeFlags f;
+  f.off = node.off;
   const Json& s = node.components["state"];
   if (!s.is_obj()) return f;
   f.hidden = s.flag("hidden", false);
@@ -51,6 +52,7 @@ NodeFlags effective_flags(const Scene& scene, NodeId id) {
     const Node* pn = scene.get(p);
     if (!pn) break;
     const NodeFlags pf = own_flags(*pn);
+    out.off = out.off || pf.off;
     out.hidden = out.hidden || pf.hidden;
     out.locked = out.locked || pf.locked;
     out.unpickable = out.unpickable || pf.unpickable;
@@ -62,6 +64,8 @@ NodeFlags effective_flags(const Scene& scene, NodeId id) {
       out.hidden = out.hidden || !l->flag("visible", true);
       out.locked = out.locked || l->flag("locked", false);
     }
+  out.off_only = out.off && !out.hidden;
+  out.hidden = out.hidden || out.off;
   return out;
 }
 

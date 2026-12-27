@@ -2,7 +2,7 @@
 // - window.prism: 앱 웹뷰와 같은 꼴. on('state')는 게임 상태 값, call(name, args)은 엔진 명령(부모가 대신 부른다)
 // - 요소 나무 보내기, 고른 요소 테두리, 요소 고르기(누르면 부모에 알림), 그림용 문서 보내기
 // 이 함수는 글로 바뀌어 iframe에 들어간다. 밖의 이름을 쓰지 않는다.
-function previewRuntime(): void {
+function previewRuntime(touch: (send: (event: unknown[]) => void) => void): void {
   type Msg = {prism?: string; [k: string]: unknown};
   const post = (m: Msg) => parent.postMessage(m, '*');
   const listeners: ((v: Record<string, unknown>) => void)[] = [];
@@ -90,18 +90,28 @@ function previewRuntime(): void {
   };
   // 게임에 겹쳤을 때: 화면의 단추나 글 칸이 아닌 곳의 입력은 게임으로 넘긴다
   let forward = false;
-  const own = (e: Event) => e.target instanceof Element && !!e.target.closest('button, a, input, select, textarea, summary, [contenteditable], [data-input]');
+  const own = (e: Event) => e.target instanceof Element && !!e.target.closest('button, a, input, select, textarea, summary, [contenteditable], [data-input], [data-stick], [data-action], [data-look]');
   const send = (event: unknown[]) => post({prism: 'input', event});
+  // 키는 내보낸 앱(ui_bridge.cpp)과 같게: 글자를 넣는 중이 아니면 게임 몫이고, 단추는 누른 뒤 포커스를 놓아 스페이스·엔터가 다시 누르지 않는다
+  const typing = () => {
+    const el = document.activeElement;
+    return el instanceof HTMLElement && (el.isContentEditable || !!el.closest('input, textarea, select, [data-input]'));
+  };
+  const letGo = () => {if (document.activeElement instanceof HTMLElement) document.activeElement.blur();};
   for (const type of ['keydown', 'keyup'] as const)
     window.addEventListener(type, (e) => {
-      if (!forward || e.repeat || (own(e) && type === 'keydown' && !e.code.startsWith('Esc'))) return;
-      send(['key', e.code, type === 'keydown' ? 1 : 0]);
+      if (!forward || e.metaKey || (typing() && type === 'keydown' && e.code !== 'Escape')) return;
+      if (!e.repeat) send(['key', e.code, type === 'keydown' ? 1 : 0]);
+      if (!typing()) e.preventDefault();
     });
+  window.addEventListener('click', () => {if (forward && !typing()) letGo();});
+  window.addEventListener('change', (e) => {if (forward && e.target instanceof Element && e.target.matches('select, [type=checkbox], [type=radio]')) letGo();});
   for (const type of ['pointerdown', 'pointerup'] as const)
     window.addEventListener(type, (e) => {if (forward && (type === 'pointerup' || !own(e))) send(['button', e.button, type === 'pointerdown' ? 1 : 0]);});
-  window.addEventListener('pointermove', (e) => {if (forward) send(['move', e.movementX, e.movementY]);});
+  window.addEventListener('pointermove', (e) => {if (forward && !(e.target instanceof Element && e.target.closest('[data-stick], [data-action], [data-look]'))) send(['move', e.movementX, e.movementY]);});
   window.addEventListener('wheel', (e) => {if (forward && !own(e)) send(['wheel', e.deltaY]);}, {passive: true});
   window.addEventListener('blur', () => {if (forward) send(['release']);});
+  touch((event) => {if (forward) send(event);});
   let picking = true;
   document.addEventListener('click', (e) => {
     if (!picking || !(e.target instanceof Element) || e.target === document.documentElement) return;
@@ -155,4 +165,5 @@ function previewRuntime(): void {
 }
 
 /** iframe에 넣는 글 */
-export const RUNTIME = `(${previewRuntime.toString()})();`;
+/** touch: 터치 조작 글 (@prism/editor의 TOUCH) */
+export const runtimeWith = (touch: string) => `(${previewRuntime.toString()})(${touch});`;

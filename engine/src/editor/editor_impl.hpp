@@ -4,6 +4,7 @@
 #include <functional>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <memory>
 #include <set>
 #include <string>
@@ -11,12 +12,17 @@
 #include <vector>
 
 #include "prism/game_abi.h"
+#include "game_nav.hpp"
+#include "prism/editor/game_anim.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/image_preview.hpp"
 #include "prism/editor/colliders.hpp"
 #include "prism/city/city_model.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/xform.hpp"
+#include "prism/editor/ragdoll.hpp"
+#include "prism/editor/soft.hpp"
+#include "prism/editor/vehicle.hpp"
 
 namespace prism::editor {
 
@@ -85,6 +91,8 @@ struct Editor::Impl {
   void register_terrain_commands();    // editor_terrain_commands.cpp: 지형 붓·길 깎기·높이 지도 (C3b)
   void register_paint_commands();      // editor_paint_commands.cpp: 칠해 놓기 (C3b 144)
   void register_world_commands();      // editor_world_commands.cpp: 월드 셀·원점·일하는 셀 (C3c)
+  void register_morph_commands();       // editor_morph.cpp: 표정
+  void register_anim_graph_commands();  // editor_anim_graph.cpp: 상태 기계와 실행 중 IK 설정
   void register_anim_commands();       // editor_anim.cpp: prism.anim 플러그인 — 키·클립·타임라인·포즈·IK·내보내기 (C5-1 327–329, 486–491)
   void register_nav_commands();        // editor_nav.cpp: prism.nav 플러그인 — 걸을 수 있는 곳·차로·군중 (C5-1 300–303)
   void register_audio_commands();      // editor_audio.cpp: prism.audio 플러그인 — 소리 놓기·재생·멈춤 (C5-1 343·344)
@@ -176,6 +184,7 @@ struct Editor::Impl {
   std::map<std::string, HashCache, std::less<>> hash_cache;
   uint64_t scene_hash(const std::string& name);
   void on_exit();
+  std::string saves_dir();  // 지금 게임의 저장 폴더 (작업 폴더가 없으면 빈 글)
 
   // 월드 자리를 그대로 두고 부모를 바꾼다 (그룹 만들기·풀기, 아웃라이너 끌어 놓기)
   bool reparent_keep_world(Scene& sc, NodeId id, NodeId parent, int index = -1);
@@ -207,6 +216,40 @@ struct Editor::PlayData {
   std::vector<NodeBody> world_nodes;  // world.bodies와 같은 순서 (건물은 id 0)
   bool world_built = false;
   uint64_t world_rev = ~0ull, world_buildings_rev = ~0ull;
+  // 관절 (joint 컴포넌트): 월드를 다시 만들어도 처음 잡은 자리와 스크립트가 바꾼 값을 이어 간다
+  struct Joined {
+    Json comp;
+    NodeId a = 0, b = 0;
+    phys::Joint joint;  // 월드를 다시 만드는 동안만 여기로 옮겨 둔다
+    int index = -1;     // world.joints 안의 자리
+  };
+  std::map<NodeId, Joined> joints;
+  struct Car {
+    Vehicle v;
+    std::vector<xf::Affine> rest;  // 바퀴마다 처음 모습 (몸체 가운데 기준)
+  };
+  std::map<NodeId, Car> cars;  // editor_game_vehicle.cpp
+  struct Soft {  // 천과 밧줄 (editor_game_soft.cpp)
+    SoftBody body;
+    Json comp;
+    bool on = true, hidden = false;
+    bool warp = false;  // 이번 단계에 통째로 옮긴다
+  };
+  std::map<NodeId, Soft> softs;
+  // 래그돌 (editor_game_ragdoll.cpp). 멈춘 것도 다시 쓰려고 남긴다
+  struct Doll {
+    Ragdoll rag;
+    NodeId top = 0;         // 이 뼈대를 옮기는 노드 (캐릭터, 없으면 애니메이터)
+    bool active = false;
+    int first = -1;         // world.bodies에서 첫 몸체 (없으면 -1)
+    std::vector<std::pair<NodeId, xf::Trs>> from;  // 애니메이션으로 돌아가는 중: 놓을 때의 모습
+    double start = 0, fade = 0;  // 쓰러지거나 놓은 시각, 스며드는 시간
+  };
+  std::map<NodeId, Doll> dolls;  // 애니메이터 노드 → 래그돌
+  bool limp(NodeId root) const {
+    const auto it = dolls.find(root);
+    return it != dolls.end() && it->second.active;
+  }
   // 접촉 소리 (소리 개편 2단계): 몸체마다 소리 재질·모드·녹음 (world.bodies와 같은 순서, 다시 만들 때 같이)
   struct BodySound {
     acoustics::Acoustic values;
@@ -236,12 +279,18 @@ struct Editor::PlayData {
     double radius = 0.3, height = 1.8, step = 0.4, gravity = 1;
     double origin = 0;  // 노드 원점이 발에서 솟은 높이
     DVec3 feet{0, 0, 0}, vel{0, 0, 0}, wish{0, 0, 0};
+    DVec3 root{0, 0, 0};  // 클립이 옮기는 양 (루트 모션, 다음 단계에 쓴다)
     double jump = 0;  // 다음 단계에 뛸 빠르기 (0이면 안 뜀)
     bool ground = false;
+    bool limp = false;          // 래그돌이 되어 쉬는 중
+    bool puppet = false;        // 온라인: character_step으로만 걷는다
+    std::optional<double> yaw;  // 에이전트가 보는 쪽 (도)
   };
   std::map<NodeId, Character> characters;
+  std::set<NodeId> puppets;                // 온라인: 물리가 옮기지 않는 노드 (다른 컴퓨터의 값으로 움직인다)
+  std::unique_ptr<GameNav> nav;            // 처음 쓸 때 만든다 (editor_game_nav.cpp)
+  bool nav_dirty = false;                  // 멈춘 물체가 바뀌었다
   std::vector<NodeId> body_owner;          // world.bodies와 같은 순서: 이 몸체가 든 캐릭터 (없으면 0)
-  std::vector<xf::Box> body_box;           // world.bodies와 같은 순서
   std::vector<NodeBody> triggers;          // 막지 않는 충돌체
   std::unordered_map<NodeId, std::pair<bool, size_t>> body_of;  // 노드 → (triggers인가, 번호)
   struct Live {
@@ -251,6 +300,8 @@ struct Editor::PlayData {
   std::unordered_map<NodeId, Live> live;   // 스크립트가 만지는 노드의 변형 (JSON을 거치지 않게)
   uint64_t live_rev = ~0ull;
   bool live_dirty = false;
+  std::vector<NodeId> live_moved;          // dirty인 것 (live를 다 훑지 않게)
+  PrismGameHostV1 host_table{};                    // 스크립트 실행기에 준 함수 표
   const PrismGameRunnerV1* runner = nullptr;
   bool runner_tried = false;
   bool restart = false;
@@ -271,8 +322,29 @@ struct Editor::PlayData {
   std::vector<TouchEvent> touch_events;    // 이번 단계에 새로 닿거나 떨어진 쌍
   std::vector<phys::Contact> char_contacts;  // 이번 단계 캐릭터가 닿은 것 (a = 캐릭터 노드 id, b = 몸체 번호)
   std::vector<NodeId> char_contact_nodes;  // char_contacts와 같은 순서
+  // 이름·태그 → 노드. 이름표가 바뀐 때(Scene::label_revision)만, 바뀐 노드만 고친다
+  struct Labels {
+    struct Entry {
+      std::string name;
+      std::vector<std::string> tags;
+    };
+    std::unordered_map<NodeId, Entry> of;
+    std::unordered_map<std::string, std::set<NodeId>> name, tag;
+    uint64_t revision = ~0ull, change = 0;
+  } labels;
+  std::set<NodeId> off;                    // 스크립트가 치워 둔 노드 (끝날 때 푼다)
   bool camera_set = false;                 // 스크립트가 카메라를 정했다
   NodeId camera_node = 0;                  // 아니면 씬의 첫 카메라
+  struct Face {
+    const MeshAsset* mesh = nullptr;
+    std::vector<float> amount, base;  // 지금 무게, 게임이 시작될 때의 무게
+  };
+  std::map<NodeId, Face> faces;  // 게임 중 표정을 고친 노드
+  std::map<NodeId, std::unique_ptr<GameAnim>> anims;  // 재생한 애니메이터 (editor_game_anim.cpp)
+  std::vector<std::pair<Json, std::shared_ptr<const AnimSet>>> anim_sets;  // 풀어 둔 클립 (같은 모델끼리 같이)
+  std::vector<AnimEvent> anim_step;
+  std::vector<std::pair<NodeId, AnimEvent>> anim_events;  // 스크립트에 알릴 것
+  std::vector<PrismGameAnimEvent> anim_rows;
   std::map<uint64_t, double> pair_impact;      // 쌍 → 마지막 부딪힘 소리 시각
 };
 

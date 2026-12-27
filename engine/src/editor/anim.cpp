@@ -88,12 +88,13 @@ double angle_deg(Quat a, Quat b) {
 
 // ---------------------------------------------------------------- 이름
 
-const char* prop_name(Prop p) { return p == Prop::Position ? "position" : p == Prop::Rotation ? "rotation" : "scale"; }
+const char* prop_name(Prop p) { return p == Prop::Position ? "position" : p == Prop::Rotation ? "rotation" : p == Prop::Scale ? "scale" : "morph"; }
 
 std::optional<Prop> prop_of(const std::string& n) {
   if (n == "position") return Prop::Position;
   if (n == "rotation") return Prop::Rotation;
   if (n == "scale") return Prop::Scale;
+  if (n == "morph") return Prop::Morph;
   return std::nullopt;
 }
 
@@ -148,6 +149,7 @@ Animator parse(const Json& j) {
       Clip c;
       c.name = cj.str("name", "동작 " + std::to_string(a.clips.size() + 1));
       c.length = std::max(0.0, cj.num("length", 1.0));
+      c.root = cj.flag("root", false);
       if (const Json& chs = cj["channels"]; chs.is_arr())
         for (const Json& ch : chs.arr()) {
           const auto p = prop_of(ch.str("prop"));
@@ -155,6 +157,7 @@ Animator parse(const Json& j) {
           Channel c2;
           c2.path = ch.str("path");
           c2.prop = *p;
+          if (*p == Prop::Morph) c2.morph = ch.str("morph");
           const DVec3 def = *p == Prop::Scale ? DVec3{1, 1, 1} : DVec3{0, 0, 0};
           if (const Json& ks = ch["keys"]; ks.is_arr())
             for (const Json& k : ks.arr()) {
@@ -164,6 +167,10 @@ Animator parse(const Json& j) {
           std::sort(c2.keys.begin(), c2.keys.end(), [](const Key& x, const Key& y) { return x.t < y.t; });
           c.channels.push_back(std::move(c2));
         }
+      if (const Json& ev = cj["events"]; ev.is_arr())
+        for (const Json& e : ev.arr())
+          if (e.is_obj() && !e.str("name").empty()) c.events.push_back({std::max(0.0, e.num("t", 0)), e.str("name")});
+      std::stable_sort(c.events.begin(), c.events.end(), [](const ClipEvent& x, const ClipEvent& y) { return x.t < y.t; });
       a.clips.push_back(std::move(c));
     }
   if (const Json& ts = j["tracks"]; ts.is_arr())
@@ -185,6 +192,7 @@ Animator parse(const Json& j) {
   a.loop = j.flag("loop", true);
   a.auto_key = j.flag("auto_key", false);
   a.ik = j.flag("ik", false);
+  a.autoplay = j.str("autoplay");
   if (const Json& t = j["tolerance"]; t.is_obj()) {
     a.tol_deg = t.num("deg", a.tol_deg);
     a.tol_m = t.num("m", a.tol_m);
@@ -207,11 +215,13 @@ Json to_json(const Animator& a) {
     Json cj = Json::object();
     cj.set("name", c.name);
     cj.set("length", c.length);
+    if (c.root) cj.set("root", true);
     Json chs = Json::array();
     for (const Channel& ch : c.channels) {
       Json o = Json::object();
       o.set("path", ch.path);
       o.set("prop", prop_name(ch.prop));
+      if (ch.prop == Prop::Morph) o.set("morph", ch.morph);
       Json ks = Json::array();
       for (const Key& k : ch.keys) {
         Json kj = Json::object();
@@ -224,6 +234,16 @@ Json to_json(const Animator& a) {
       chs.push(std::move(o));
     }
     cj.set("channels", std::move(chs));
+    if (!c.events.empty()) {
+      Json ev = Json::array();
+      for (const ClipEvent& e : c.events) {
+        Json o = Json::object();
+        o.set("t", e.t);
+        o.set("name", e.name);
+        ev.push(std::move(o));
+      }
+      cj.set("events", std::move(ev));
+    }
     clips.push(std::move(cj));
   }
   j.set("clips", std::move(clips));
@@ -250,6 +270,7 @@ Json to_json(const Animator& a) {
   j.set("loop", a.loop);
   j.set("auto_key", a.auto_key);
   j.set("ik", a.ik);
+  if (!a.autoplay.empty()) j.set("autoplay", a.autoplay);
   Json tol = Json::object();
   tol.set("deg", a.tol_deg);
   tol.set("m", a.tol_m);
@@ -381,6 +402,7 @@ Pose sample_clip(const Animator& a, const Clip& c, double t) {
   Pose out;
   t = std::clamp(t, 0.0, std::max(0.0, c.length));
   for (const Channel& ch : c.channels) {
+    if (ch.prop == Prop::Morph) continue;
     auto it = out.find(ch.path);
     if (it == out.end()) it = out.emplace(ch.path, rest_of(a, ch.path)).first;
     sample_channel(ch, t, &it->second);
@@ -514,12 +536,56 @@ size_t apply(Scene& sc, NodeId root, const Pose& pose) {
     xf::Trs t = trs_of(jp);
     // 회전이 같으면 오일러 꼴을 그대로 둔다 (패널의 숫자가 뛰지 않게)
     if (angle_deg(cj.r, jp.r) < 1e-6) t.rotation = cur.rotation;
-    Json tr = node->components["transform"];
+    Json tr = node_transform(*node);
     set_trs(tr, t);
     sc.set_component(*id, "transform", std::move(tr));
     ++n;
   }
   return n;
+}
+
+double sample_value(const Channel& ch, double t) {
+  if (ch.keys.empty()) return 0;
+  size_t i0 = 0, i1 = 0;
+  double u = 0;
+  bracket(ch.keys, t, &i0, &i1, &u);
+  return ch.keys[i0].v.x + (ch.keys[i1].v.x - ch.keys[i0].v.x) * u;
+}
+
+size_t apply_morphs(Scene& sc, NodeId root, const Animator& a) {
+  const KeyTarget k = key_target(a);
+  if (k.clip < 0) return 0;
+  size_t n = 0;
+  for (const Channel& ch : a.clips[size_t(k.clip)].channels) {
+    if (ch.prop != Prop::Morph || ch.keys.empty()) continue;
+    const auto id = resolve(sc, root, ch.path);
+    if (!id) continue;
+    const double v = sample_value(ch, k.t);
+    Json c = sc.get(*id)->components["morph"];
+    if (!c.is_obj()) c = Json::object();
+    Json w = c["weights"].is_obj() ? c["weights"] : Json::object();
+    if (std::abs(w.num(ch.morph, 0) - v) < 1e-9) continue;
+    w.set(ch.morph, v);
+    c.set("weights", std::move(w));
+    sc.set_component(*id, "morph", std::move(c));
+    ++n;
+  }
+  return n;
+}
+
+bool deforms(const Node& n) { return n.components["skin"].is_obj() || n.components["morph"].is_obj() || !n.morph.empty(); }
+
+void morph_amounts(const Node& n, const MeshData& mesh, std::vector<float>* out) {
+  out->clear();
+  if (mesh.morphs.empty()) return;
+  if (!n.morph.empty()) {
+    out->assign(n.morph.begin(), n.morph.end());
+    out->resize(mesh.morphs.size(), 0.0f);
+  } else if (const Json& w = n.components["morph"]["weights"]; w.is_obj()) {
+    out->resize(mesh.morphs.size(), 0.0f);
+    for (size_t i = 0; i < mesh.morphs.size(); ++i) (*out)[i] = float(w.num(mesh.morphs[i].name, 0));
+  }
+  if (std::all_of(out->begin(), out->end(), [](float x) { return x == 0; })) out->clear();
 }
 
 // ---------------------------------------------------------------- 키
@@ -627,8 +693,6 @@ double place(Animator& a, int track, int clip, double start, double snap, int sk
 
 // ---------------------------------------------------------------- IK
 
-namespace {
-
 xf::M3 rotation_between(DVec3 u, DVec3 v) {
   u = xf::normalize(u);
   v = xf::normalize(v);
@@ -643,6 +707,8 @@ xf::M3 rotation_between(DVec3 u, DVec3 v) {
   return xf::rot_axis(c, std::atan2(s, d));
 }
 
+namespace {
+
 DVec3 any_perp(DVec3 d) {
   DVec3 p = xf::cross(d, {0, 0, 1});
   if (xf::length(p) < 1e-6) p = xf::cross(d, {1, 0, 0});
@@ -653,17 +719,17 @@ xf::Affine parent_world(const Scene& sc, const Node& n) { return n.parent ? node
 
 }  // namespace
 
-std::map<NodeId, xf::Trs> two_bone_ik(const Scene& sc, NodeId end, DVec3 target) {
+bool two_bone(const Scene& sc, NodeId end, DVec3 target, TwoBone* out) {
   const Node* e = sc.get(end);
-  if (!e || !e->parent) return {};
+  if (!e || !e->parent) return false;
   const Node* m = sc.get(e->parent);
-  if (!m || !m->parent) return {};
+  if (!m || !m->parent) return false;
   const Node* r = sc.get(m->parent);
-  if (!r) return {};
+  if (!r) return false;
   const xf::Affine Wr = node_world(sc, r->id), Wm = node_world(sc, m->id), We = node_world(sc, end);
   const DVec3 R = Wr.t, M = Wm.t, E = We.t;
   const double a = xf::length(M - R), b = xf::length(E - M);
-  if (a < 1e-9 || b < 1e-9) return {};
+  if (a < 1e-9 || b < 1e-9) return false;
   DVec3 to = target - R;
   if (xf::length(to) < 1e-9) to = E - R;
   const DVec3 dir = xf::normalize(to);
@@ -680,53 +746,120 @@ std::map<NodeId, xf::Trs> two_bone_ik(const Scene& sc, NodeId end, DVec3 target)
   const xf::M3 Q1 = rotation_between(M - R, M2 - R);
   const DVec3 E1 = R + Q1 * (E - R);
   const xf::M3 Q2 = rotation_between(E1 - M2, target - M2);
-  std::map<NodeId, xf::Trs> out;
   const xf::Affine Pr = parent_world(sc, *r);
   const xf::M3 root_world_l = Q1 * Wr.l;
-  const xf::Trs rl = node_trs(*r);
-  out[r->id] = xf::decompose({xf::inverse(Pr.l) * root_world_l, rl.position});
-  const xf::Trs ml = node_trs(*m);
-  out[m->id] = xf::decompose({xf::inverse(root_world_l) * (Q2 * (Q1 * Wm.l)), ml.position});
+  const xf::Trs rl = node_trs(*r), ml = node_trs(*m);
+  *out = {r->id, m->id, xf::decompose({xf::inverse(Pr.l) * root_world_l, rl.position}),
+          xf::decompose({xf::inverse(root_world_l) * (Q2 * (Q1 * Wm.l)), ml.position})};
   // 위치는 그대로 (decompose가 다듬은 값 대신 원래 값을 쓴다)
-  out[r->id].position = rl.position;
-  out[m->id].position = ml.position;
-  return out;
+  out->root_trs.position = rl.position;
+  out->mid_trs.position = ml.position;
+  return true;
+}
+
+std::map<NodeId, xf::Trs> two_bone_ik(const Scene& sc, NodeId end, DVec3 target) {
+  TwoBone b;
+  if (!two_bone(sc, end, target, &b)) return {};
+  return {{b.root, b.root_trs}, {b.mid, b.mid_trs}};
 }
 
 // ---------------------------------------------------------------- 스키닝
 
-bool skinned_mesh(const Scene& sc, NodeId id, MeshData* out) {
+namespace {
+
+// 뼈 찾기가 아직 맞는가: 노드·이름·부모가 그대로인지만 본다
+bool rig_ok(const Scene& sc, const SkinRig& rig, const std::string& asset, size_t joints) {
+  if (rig.asset != asset || rig.joints.size() != joints || !sc.has(rig.ref)) return false;
+  for (const SkinRig::Joint& j : rig.joints) {
+    const Node* n = j.id ? sc.get(j.id) : nullptr;
+    if (!n || n->parent != j.parent || n->name != j.name) return false;
+  }
+  return true;
+}
+
+const xf::Affine& rig_world(const Scene& sc, NodeId id, std::vector<std::pair<NodeId, xf::Affine>>* memo) {
+  static const xf::Affine kIdentity;
+  const Node* n = sc.get(id);
+  if (!n) return kIdentity;
+  for (const auto& [k, w] : *memo)
+    if (k == id) return w;
+  const xf::Affine w = n->parent ? rig_world(sc, n->parent, memo) * node_trs(*n).affine() : node_trs(*n).affine();
+  memo->push_back({id, w});
+  return memo->back().second;
+}
+
+}  // namespace
+
+bool skin_matrices(const Scene& sc, NodeId id, SkinRig* rig, std::vector<xf::Affine>* out) {
   const Node* n = sc.get(id);
   if (!n) return false;
   const Json& skin = n->components["skin"];
-  const std::string asset = n->components["mesh"].str("asset");
-  if (!skin.is_obj() || asset.empty()) return false;
-  const MeshAsset* a = mesh_store().resolve(asset);
-  if (!a || !a->data.skinned()) return false;
-  NodeId ref = id;
-  for (int up = int(skin.num("root_up", 0)); up > 0; --up) {
-    const Node* r = sc.get(ref);
-    if (!r || !r->parent) return false;
-    ref = r->parent;
+  if (!skin.is_obj()) {
+    if (!deforms(*n)) return false;
+    // 표정만 있는 메시: 움직이지 않는 뼈 하나를 따르는 것으로 본다
+    *rig = {};
+    rig->asset = n->components["mesh"].str("asset");
+    out->assign(1, {});
+    return true;
   }
   const Json& joints = skin["joints"];
-  const Json& ibm = skin["inverse_bind"];
   if (!joints.is_arr()) return false;
-  const xf::Affine inv_node = xf::inverse(node_world(sc, id) * shape_local(*n));
-  std::vector<xf::Affine> mats(joints.size());
-  for (size_t j = 0; j < joints.size(); ++j) {
-    xf::Affine ib;
-    if (ibm.is_arr() && j < ibm.size() && ibm[j].is_arr() && ibm[j].size() == 12) {
-      const Json& m = ibm[j];
-      for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c) ib.l.m[r][c] = m[size_t(r * 3 + c)].as_num();
-      ib.t = {m[9].as_num(), m[10].as_num(), m[11].as_num()};
+  const std::string asset = n->components["mesh"].str("asset");
+  if (!rig_ok(sc, *rig, asset, joints.size())) {
+    NodeId ref = id;
+    for (int up = int(skin.num("root_up", 0)); up > 0; --up) {
+      const Node* r = sc.get(ref);
+      if (!r || !r->parent) return false;
+      ref = r->parent;
     }
-    const auto jid = joints[j].is_str() ? resolve(sc, ref, joints[j].as_str()) : std::nullopt;
-    mats[j] = jid ? inv_node * node_world(sc, *jid) * ib : xf::Affine{};
+    rig->asset = asset;
+    rig->ref = ref;
+    rig->joints.assign(joints.size(), {});
+    const Json& ibm = skin["inverse_bind"];
+    for (size_t j = 0; j < joints.size(); ++j) {
+      SkinRig::Joint& k = rig->joints[j];
+      if (ibm.is_arr() && j < ibm.size() && ibm[j].is_arr() && ibm[j].size() == 12) {
+        const Json& m = ibm[j];
+        for (int r = 0; r < 3; ++r)
+          for (int c = 0; c < 3; ++c) k.bind.l.m[r][c] = m[size_t(r * 3 + c)].as_num();
+        k.bind.t = {m[9].as_num(), m[10].as_num(), m[11].as_num()};
+      }
+      const auto jid = joints[j].is_str() ? resolve(sc, ref, joints[j].as_str()) : std::nullopt;
+      if (!jid) continue;
+      const Node* jn = sc.get(*jid);
+      k.id = *jid;
+      k.parent = jn->parent;
+      k.name = jn->name;
+    }
   }
+  rig->worlds.clear();
+  const xf::Affine inv_node = xf::inverse(rig_world(sc, id, &rig->worlds) * shape_local(*n));
+  out->resize(joints.size());
+  for (size_t j = 0; j < rig->joints.size(); ++j) {
+    const SkinRig::Joint& k = rig->joints[j];
+    (*out)[j] = k.id ? inv_node * rig_world(sc, k.id, &rig->worlds) * k.bind : xf::Affine{};
+  }
+  return true;
+}
+
+bool skinned_mesh(const Scene& sc, NodeId id, MeshData* out) {
+  const Node* n = sc.get(id);
+  if (!n) return false;
+  const std::string asset = n->components["mesh"].str("asset");
+  if (asset.empty()) return false;
+  const MeshAsset* a = mesh_store().resolve(asset);
+  if (!a) return false;
+  const bool skin = n->components["skin"].is_obj() && a->data.skinned();
+  if (!skin && a->data.morphs.empty()) return false;
+  std::vector<float> amount;
+  morph_amounts(*n, a->data, &amount);
   *out = a->data;
-  const MeshData& src = a->data;
+  out->apply_morphs(amount, &out->positions, &out->normals);
+  if (!skin) return true;
+  SkinRig rig;
+  std::vector<xf::Affine> mats;
+  if (!skin_matrices(sc, id, &rig, &mats)) return false;
+  const MeshData src = *out;
   for (size_t v = 0; v < src.positions.size(); ++v) {
     const DVec3 p{src.positions[v][0], src.positions[v][1], src.positions[v][2]};
     const DVec3 nn = v < src.normals.size() ? DVec3{src.normals[v][0], src.normals[v][1], src.normals[v][2]} : DVec3{0, 1, 0};

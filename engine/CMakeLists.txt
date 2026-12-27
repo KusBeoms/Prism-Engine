@@ -93,15 +93,15 @@ add_library(prism_editor STATIC
   src/editor/particles.cpp
   src/editor/water.cpp
   src/editor/fx.cpp
-  src/editor/probe_volumes.cpp src/editor/physics.cpp
-  src/editor/colliders.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
+  src/editor/probe_volumes.cpp src/editor/physics.cpp src/editor/physics_query.cpp
+  src/editor/colliders.cpp src/editor/joints.cpp src/editor/vehicle.cpp src/editor/editor_game_vehicle.cpp src/editor/soft.cpp src/editor/editor_game_soft.cpp src/editor/ragdoll.cpp src/editor/editor_game_ragdoll.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
   src/editor/editor_light_commands.cpp
   src/editor/mesh.cpp
   src/editor/prefab.cpp
   src/editor/material.cpp
   src/editor/mesh_io.cpp
   src/editor/anim.cpp
-  src/editor/audio.cpp src/editor/audio_contact.cpp src/editor/audio_space.cpp src/editor/audio_nature.cpp src/editor/acoustics.cpp src/editor/sockets.cpp src/editor/editor_socket_commands.cpp src/editor/nav.cpp src/editor/editor_nav.cpp
+  src/editor/audio.cpp src/editor/audio_contact.cpp src/editor/audio_space.cpp src/editor/audio_nature.cpp src/editor/acoustics.cpp src/editor/sockets.cpp src/editor/editor_socket_commands.cpp src/editor/nav.cpp src/editor/nav_avoid.cpp src/editor/editor_nav.cpp src/editor/editor_game_nav.cpp
   src/editor/anim_io.cpp
   src/editor/mesh_io_3ds.cpp
   src/editor/mesh_io_dae.cpp
@@ -118,7 +118,8 @@ add_library(prism_editor STATIC
   src/editor/editor_paint_commands.cpp
   src/editor/editor_world_commands.cpp
   src/editor/game_input.cpp
-  src/editor/editor_game.cpp
+  src/editor/game_save.cpp
+  src/editor/editor_game.cpp src/editor/editor_game_anim.cpp src/editor/editor_game_ik.cpp src/editor/editor_anim_graph.cpp src/editor/editor_morph.cpp src/editor/game_anim.cpp src/editor/anim_graph.cpp
   src/editor/editor_play.cpp
   src/editor/world.cpp
   src/editor/simplify.cpp
@@ -217,6 +218,7 @@ prism_add_shaders(prism_shaders SHADERS
   stars=shaders/stars.wgsl
   fx=shaders/fx.wgsl
   compute_draw=shaders/compute_draw.wgsl
+  skin=shaders/skin.wgsl
   instance_check=shaders/instance_check.wgsl
   RAY_QUERY pbr material raytrace)
 
@@ -244,7 +246,7 @@ add_library(prism_ui STATIC
   src/ui/viewport_elements.cpp
   src/ui/viewport_lights.cpp
   src/ui/viewport_volumes.cpp
-  src/ui/viewport_physics.cpp
+  src/ui/viewport_physics.cpp src/ui/viewport_joints.cpp
   src/ui/viewport_anim.cpp src/ui/viewport_audio.cpp src/ui/viewport_curve.cpp src/ui/viewport_nav.cpp src/ui/editor_ui_nav.cpp
   src/ui/viewport_fly.cpp
   src/ui/viewport_play.cpp
@@ -256,9 +258,10 @@ target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE
 add_subdirectory(plugins/_template)
 add_subdirectory(plugins/ui)
 add_subdirectory(plugins/game)
+add_subdirectory(plugins/net)
 add_subdirectory(plugins/script)
 # 엔진 앱(뷰어·MCP·API 덤프·게임 플레이어)에 기본으로 붙는 플러그인
-set(PRISM_ENGINE_PLUGINS prism_plugin_ui prism_plugin_game prism_plugin_script)  # 대상 이름 prism_ui는 ImGui 화면 라이브러리라 plugin_을 붙인다
+set(PRISM_ENGINE_PLUGINS prism_plugin_ui prism_plugin_game prism_plugin_net prism_plugin_script)  # 대상 이름 prism_ui는 ImGui 화면 라이브러리라 plugin_을 붙인다
 
 add_subdirectory(apps/common)
 add_subdirectory(apps/triangle)

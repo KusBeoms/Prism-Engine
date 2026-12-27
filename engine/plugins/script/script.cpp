@@ -19,6 +19,7 @@
 #include "prism/city/json.hpp"
 #include "prism/editor/input_defaults.hpp"
 #include "prism/game_abi.h"
+#include "prism/net_abi.h"
 #include "prism/plugin_abi.h"
 #include "runner.hpp"
 #include "templates.hpp"
@@ -36,7 +37,7 @@ struct Files {
   std::map<std::string, std::string> files;
   // 돌릴 JS: 짝 .js가 있으면 그것, 없으면 글 그대로
   const std::string* source(const std::string& path) const {
-    if (path.ends_with(".ts"))
+    if (path.ends_with(".ts") && files.count(path))
       if (auto it = files.find(path.substr(0, path.size() - 2) + "js"); it != files.end()) return &it->second;
     auto it = files.find(path);
     return it == files.end() ? nullptr : &it->second;
@@ -49,10 +50,18 @@ struct Scripts : Files {
   std::string root;
   bool blocked = false;
   PrismGameRunnerV1 service{};
+  prism::script::Breakpoints points;  // 저장하지 않는다
+  const PrismGameHostV1* game = nullptr;
   std::unique_ptr<prism::script::Runner> runner;
   // 끝난 뒤에도 script.status로 볼 수 있게 남긴다
   std::vector<prism::script::Failure> last_failures;
 
+  // 게임 서버 주소는 연결 플러그인이 들고, 프로젝트에는 여기서 같이 저장한다
+  const PrismNetV1* net() const { return static_cast<const PrismNetV1*>(host->service_get(host->host, PRISM_NET_SERVICE)); }
+  void set_server(const std::string& url) const {
+    const PrismNetV1* n = net();
+    if (n && !n->set_server(n->user, url.c_str())) warn("scripts.json의 서버 주소가 맞지 않아 쓰지 않음: " + url);
+  }
   Json table() const {
     Json t = Json::parse(prism::editor::kDefaultActions);
     for (const auto& [name, keys] : input.obj()) t.set(name, keys);
@@ -82,6 +91,11 @@ struct Scripts : Files {
     Json j = Json::object();
     j.set("files", std::move(list));
     j.set("input", input);
+    if (const PrismNetV1* n = net(); n && *n->server(n->user)) {
+      Json server = Json::object();
+      server.set("server", std::string(n->server(n->user)));
+      j.set("net", std::move(server));
+    }
     return write_text(fs::path(root) / kIndex, j.stringify(), why);
   }
   bool save_file(const std::string& p, std::string* why) const { return root.empty() || write_text(fs::path(root) / p, files.at(p), why); }
@@ -260,10 +274,12 @@ COMMAND(root_set)
       s->files.clear();
       s->input = Json::object();
       s->blocked = false;
+      s->set_server("");
     }
   } else if (a.flag("load", true)) {
     s->files.clear();
     s->input = Json::object();
+    s->set_server("");
     std::error_code ec;
     std::vector<std::string> names;
     if (const fs::path index = root / kIndex; fs::exists(index, ec)) {
@@ -271,6 +287,7 @@ COMMAND(root_set)
       const Json j = Json::valid(text) ? Json::parse(text) : Json();
       if (!j.is_obj()) return fail(s, ctx, "scripts.json이 맞지 않음: " + index.generic_string());
       if (j["input"].is_obj()) s->input = j["input"];
+      if (j["net"].is_obj()) s->set_server(j["net"].str("server"));
       if (j["files"].is_arr())
         for (const Json& f : j["files"].arr())
           if (f.is_str()) names.push_back(f.as_str());
@@ -370,6 +387,71 @@ COMMAND(status)
   ok(s, ctx, r);
   return 0;
 }
+
+Json debug_json(Scripts* s) {
+  prism::script::Debugger* d = s->runner ? s->runner->debugger() : nullptr;
+  Json r = Json::object(), list = Json::array();
+  for (const auto& [file, lines] : s->points.lines)
+    for (const int line : lines) {
+      Json p = Json::object();
+      p.set("path", file);
+      p.set("line", line);
+      p.set("at", d ? d->line_of(file, line) : 0);
+      list.push(std::move(p));
+    }
+  r.set("breakpoints", std::move(list));
+  r.set("running", s->runner != nullptr);
+  r.set("armed", d != nullptr);
+  r.set("stopped", d ? d->state() : Json());
+  return r;
+}
+COMMAND(debug_state)
+  (void)a;
+  ok(s, ctx, debug_json(s));
+  return 0;
+}
+COMMAND(debug_break)
+  const std::string path = a.str("path");
+  const int line = int(a.num("line", 0));
+  if (a.flag("on", true)) {
+    if (!s->files.count(path)) return fail(s, ctx, "없는 스크립트: " + path);
+    s->points.lines[path].insert(line);
+  } else if (const auto it = s->points.lines.find(path); it != s->points.lines.end()) {
+    it->second.erase(line);
+    if (it->second.empty()) s->points.lines.erase(it);
+  }
+  if (s->runner && s->runner->debugger()) s->runner->debugger()->changed();
+  ok(s, ctx, debug_json(s));
+  return 0;
+}
+COMMAND(debug_clear)
+  (void)a;
+  s->points.lines.clear();
+  if (s->runner && s->runner->debugger()) s->runner->debugger()->changed();
+  ok(s, ctx, debug_json(s));
+  return 0;
+}
+COMMAND(debug_step)
+  using prism::script::Step;
+  const std::string kind = a.has("kind") ? a.str("kind") : "over";
+  const Step step = kind == "into" ? Step::Into : kind == "out" ? Step::Out : kind == "back" ? Step::Back : kind == "continue" ? Step::Continue : Step::Over;
+  const auto debugger = [&] { return s->runner ? s->runner->debugger() : nullptr; };
+  if (!debugger()) return fail(s, ctx, s->runner ? "중단점 없이 시작한 게임이다. 중단점을 걸고 다시 시작한다" : "게임이 돌고 있지 않음");
+  if (!debugger()->stopped() && step != Step::Continue) return fail(s, ctx, "중단점에 멈춰 있지 않음");
+  if (!debugger()->move(step)) {
+    int32_t good = 0;
+    if (step == Step::Continue) {
+      s->game->command(s->game->host, "play.pause", R"({"on":false})", &good);
+    } else {
+      for (int i = 0; i < 120 && debugger() && !debugger()->stopped(); ++i) {
+        s->game->command(s->game->host, "play.step", R"({"frames":1})", &good);
+        if (!good) break;
+      }
+    }
+  }
+  ok(s, ctx, debug_json(s));
+  return 0;
+}
 #undef COMMAND
 
 // ---- 실행기 (prism/game_abi.h)
@@ -387,13 +469,22 @@ int32_t run_start(void* user, const PrismGameHostV1* host) {
   // 돌 때의 글을 붙잡아 둔다: 게임 중에 고친 파일은 다음 시작부터
   auto files = std::make_shared<const Files>(Files{s->files});
   s->runner = std::make_unique<prism::script::Runner>(
-      host, [files](const std::string& p) { return files->source(p); }, s->table().stringify());
+      host, [files](const std::string& p) { return files->source(p); }, s->table().stringify(), &s->points, s->net());
+  s->game = host;
   s->runner->start();
   return 0;
 }
 void run_fixed(void* user, double dt) { static_cast<Scripts*>(user)->runner->fixed_update(dt); }
+void run_anim(void* user, const PrismGameAnimEvent* list, uint32_t n) { static_cast<Scripts*>(user)->runner->anim_events(list, n); }
 void run_contacts(void* user, const PrismGameContact* list, uint32_t n) { static_cast<Scripts*>(user)->runner->contacts(list, n); }
-void run_update(void* user, double dt) { static_cast<Scripts*>(user)->runner->update(dt); }
+void run_update(void* user, double dt) {
+  auto* s = static_cast<Scripts*>(user);
+  s->runner->update(dt);
+  if (prism::script::Debugger* d = s->runner->debugger(); d && d->frame_end()) {
+    int32_t good = 0;
+    s->game->command(s->game->host, "play.pause", R"({"on":true})", &good);
+  }
+}
 void run_stop(void* user) {
   auto* s = static_cast<Scripts*>(user);
   if (!s->runner) return;
@@ -420,6 +511,12 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
   const std::string table_result = result(table + R"J(,"changed":{"type":"object","title":"기본 표에서 바꾼 것"})J");
   const std::string raw = R"J("files":{"type":"object","additionalProperties":{"type":"string"},"title":"파일 (경로 → 글)"},"input":{"title":"입력 표"})J";
   const std::string blocked = R"J("blocked":{"type":"boolean","title":"막힘"})J";
+  const std::string debug_result = result(
+      R"J("breakpoints":{"type":"array","title":"중단점","items":{"type":"object","properties":{"path":{"type":"string","title":"파일"},"line":{"type":"integer","title":"줄"},"at":{"type":"integer","title":"실제로 걸리는 줄 (아직 모르면 0)"}}}},)J"
+      R"J("running":{"type":"boolean","title":"도는 중"},"armed":{"type":"boolean","title":"중단점이 듣는 게임"},)J"
+      R"J("stopped":{"type":["object","null"],"title":"멈춘 자리","properties":{"file":{"type":"string","title":"파일"},"line":{"type":"integer","title":"줄"},"hit":{"type":"boolean","title":"중단점"},"step":{"type":"integer","title":"몇 번째 줄"},"steps":{"type":"integer","title":"적어 둔 줄 수"},"cut":{"type":"boolean","title":"너무 많아 끝까지 적지 못함"},)J"
+      R"J("stack":{"type":"array","title":"부른 차례","items":{"type":"object","properties":{"name":{"type":"string","title":"함수"},"file":{"type":"string","title":"파일"},"line":{"type":"integer","title":"줄"}}}},)J"
+      R"J("vars":{"type":"array","title":"변수","items":{"type":"object","properties":{"name":{"type":"string","title":"이름"},"kind":{"type":"string","enum":["this","arg","local","outer"],"title":"종류"},"value":{"type":"string","title":"값"}}}}}})J");
   std::string templates;
   for (const auto& t : prism::script::kTemplates) templates += (templates.empty() ? "\"" : ",\"") + std::string(t.name) + "\"";
 
@@ -470,6 +567,14 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
        obj("스크립트에 알리기", R"J("x-history":false,"x-ui":"none","x-ui-why":"2D 화면(HTML)이 부른다",)J",
            R"J("name":{"type":"string","minLength":1,"maxLength":64,"title":"이름"},"data":{"title":"값"})J", R"J("required":["name"])J"),
        event},
+      {"script.debug.break", "중단점을 건다(on이 false면 뺀다). 게임이 그 줄에 오면 그 프레임이 끝날 때 멈추고, 그 줄부터 지나간 줄과 변수를 script.debug.state로 본다. 문장이 없는 줄이면 그 아래 첫 문장에 걸린다. 중단점 없이 시작한 게임에는 다시 시작해야 걸린다(armed가 false). 프로젝트에는 저장하지 않는다",
+       obj("중단점", R"J("x-history":false,"x-panel":"스크립트 디버거",)J", path + R"J(,"line":{"type":"integer","minimum":1,"maximum":1000000,"title":"줄"},"on":{"type":"boolean","default":true,"title":"걸기"})J",
+           R"J("required":["path","line"],)J" + debug_result), debug_break},
+      {"script.debug.clear", "중단점을 모두 뺀다", obj("중단점 모두 빼기", R"J("x-history":false,"x-panel":"스크립트 디버거",)J", "", debug_result), debug_clear},
+      {"script.debug.state", "디버거의 모습: 중단점과 멈춘 자리(파일, 줄, 부른 차례, 변수). step/steps는 적어 둔 줄 가운데 몇 번째인지. 값은 그 줄을 돌리기 바로 전의 것이다",
+       obj("디버거 상태", read, "", debug_result), debug_state},
+      {"script.debug.step", "멈춘 자리에서 옮긴다. over 다음 줄, into 부르는 함수 안으로, out 함수 밖으로, back 앞 줄로, continue 다음 중단점까지. 적어 둔 프레임이 끝나면 게임을 다음 문장이 나올 때까지(2초까지) 넘기고, continue는 게임을 다시 돌린다. 이미 지나간 프레임을 되짚는 것이라 변수는 바꿀 수 없다",
+       obj("한 줄씩", R"J("x-history":false,"x-panel":"스크립트 디버거",)J", R"J("kind":{"type":"string","enum":["over","into","out","back","continue"],"default":"over","title":"옮기기"})J", debug_result), debug_step},
       {"input.get", "입력 표: 동작 이름마다 키 이름들. changed는 기본 표에서 바꾼 것만",
        obj("입력 표 보기", read, "", table_result), input_get},
       {"input.set", "입력 표를 바꾼다. 넣은 동작만 바뀌고, null이면 기본값으로 돌아가고(새 동작이면 없어지고), reset이면 먼저 모두 기본값으로 돌린다. 키 이름은 KeyW·Space·ShiftLeft(KeyboardEvent.code), Mouse0~2, Pad0~16, PadAxis0-·PadAxis0+",
@@ -490,7 +595,12 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
     s->root = j.str("root");
     s->blocked = j.flag("blocked", false);
   }
-  s->service = {sizeof(PrismGameRunnerV1), s, run_start, run_fixed, run_contacts, run_update, run_stop};
+  host->subscribe(host->host, host->topic_id(host->host, "net.server"), [](void* user, const void*, uint32_t) {
+    const auto* self = static_cast<Scripts*>(user);
+    std::string why;
+    if (!self->save_index(&why)) self->warn(why);
+  }, s);
+  s->service = {sizeof(PrismGameRunnerV1), s, run_start, run_fixed, run_contacts, run_update, run_stop, run_anim};
   host->service_put(host->host, PRISM_GAME_RUNNER_SERVICE, &s->service);
   *out = s;
   return 0;

@@ -16,6 +16,7 @@ struct Post {
   // 합치기(fs_composite)는 투영을 안 쓰므로 렌즈 값을 싣는다 (자연현상 9단계):
   //   [0] xy 해 화면 자리(uv), z 해가 앞에 있음(1), w 플레어 세기  [1] rgb 해 빛 색(휘도 1), w 렌즈 먼지 세기
   //   [2] x 색수차, y 렌즈 빗방울 세기, z 시각(초), w 화면 가로/세로
+  //   [3] x 스타버스트 세기, y 조리개 날 수, z 해 원반 반지름(화면 높이가 1)
   inv_view_proj: mat4x4<f32>,
   prev_view_proj: mat4x4<f32>,  // TAA: 지난 프레임 투영 × 보기 × (이번 눈 - 지난 눈 이동)
   texel: vec4<f32>,             // xy: 읽는 그림의 1/크기, zw: 이번 흔들림(NDC)
@@ -266,7 +267,11 @@ fn vignette(uv: vec2<f32>) -> f32 {
 // texel.xy: 장면 1/크기. 출력 자리가 장면과 크기가 달라도 uv로 늘여 읽는다.
 // ---- 렌즈 (자연현상 9단계) ----
 fn lens_hash(p: vec2<f32>) -> f32 {
-  return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+  // 정수로 섞는다: sin의 끝자리는 GPU마다 달라 같은 렌즈가 다른 모양이 된다
+  let k = vec2<u32>(vec2<i32>(floor(p * 10.0 + 0.5)));
+  var h = k.x * 374761393u + k.y * 668265263u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return f32((h ^ (h >> 16u)) >> 8u) / 16777216.0;
 }
 
 // 렌즈에 맺힌 빗방울: 칸마다 하나, 천천히 흘러내리고 사라졌다 다시 맺힌다. 돌려주는 것: xy 비틀림(uv), z 방울 덮임
@@ -307,23 +312,80 @@ fn lens_dirt_mask(uv: vec2<f32>) -> f32 {
   return clamp(m, 0.0, 1.0);
 }
 
-// 해 렌즈 플레어: 해에서 화면 가운데를 지나는 줄에 색 고리(고스트)들과 해 둘레 빛무리
-fn lens_flare(uv: vec2<f32>, sun: vec2<f32>, aspect: f32) -> vec3<f32> {
+// 조리개 다각형까지의 거리 (한가운데 0, 변에서 1). 날이 blades개, turn(rad)만큼 돌아 있다
+fn aperture(p: vec2<f32>, blades: f32, turn: f32) -> f32 {
+  let seg = 6.28318530718 / blades;
+  let a = atan2(p.y, p.x + 1e-7) + turn;
+  let k = a - seg * floor(a / seg + 0.5);
+  // 변이 살짝 둥근 조리개: 다각형과 원을 섞는다
+  return length(p) * mix(1.0, cos(k) / cos(seg * 0.5), 0.75);
+}
+
+// 해 렌즈 플레어: 해에서 화면 가운데를 지나는 줄에 놓인 조리개 모양 고스트들(렌즈 면 사이에서 되튄 빛)과 해 둘레 빛무리.
+// 색마다 굴절이 달라 고스트 가장자리가 무지개로 갈린다
+fn lens_flare(uv: vec2<f32>, sun: vec2<f32>, aspect: f32, blades: f32) -> vec3<f32> {
   var f = vec3<f32>(0.0);
   let to_c = vec2<f32>(0.5) - sun;
-  var ks = array<f32, 5>(0.45, 0.8, 1.25, 1.55, 2.1);
-  var rs = array<f32, 5>(0.05, 0.03, 0.09, 0.04, 0.13);
-  var cs = array<vec3<f32>, 5>(vec3<f32>(1.0, 0.6, 0.3), vec3<f32>(0.4, 1.0, 0.5), vec3<f32>(0.5, 0.6, 1.0),
-                               vec3<f32>(1.0, 0.4, 0.8), vec3<f32>(0.6, 0.8, 1.0));
-  for (var i = 0; i < 5; i = i + 1) {
-    let p = sun + to_c * ks[i];
-    let d = length((uv - p) * vec2<f32>(aspect, 1.0));
-    let ring = smoothstep(rs[i], rs[i] * 0.7, d) * (0.6 + 0.4 * smoothstep(rs[i] * 0.4, rs[i], d));
-    f = f + cs[i] * ring * 0.06;
+  var ks = array<f32, 9>(0.35, 0.55, 0.8, 1.2, 1.38, 1.6, 1.85, 2.15, 2.5);  // 줄 위 자리 (0 해, 1 화면 가운데, 2 맞은편)
+  var rs = array<f32, 9>(0.018, 0.04, 0.025, 0.055, 0.02, 0.09, 0.035, 0.14, 0.06);
+  var ws = array<f32, 9>(0.10, 0.045, 0.08, 0.035, 0.12, 0.028, 0.06, 0.022, 0.035);
+  var cs = array<vec3<f32>, 9>(vec3<f32>(1.0, 0.75, 0.45), vec3<f32>(0.5, 0.9, 0.7), vec3<f32>(1.0, 0.55, 0.3),
+                               vec3<f32>(0.45, 0.65, 1.0), vec3<f32>(0.6, 1.0, 0.6), vec3<f32>(0.8, 0.6, 1.0),
+                               vec3<f32>(1.0, 0.7, 0.4), vec3<f32>(0.45, 0.75, 1.0), vec3<f32>(1.0, 0.5, 0.55));
+  for (var i = 0; i < 9; i = i + 1) {
+    let h = vec2<f32>(lens_hash(vec2<f32>(f32(i), 4.1)), lens_hash(vec2<f32>(f32(i), 7.7)));
+    let p = (uv - sun - to_c * ks[i]) * vec2<f32>(aspect, 1.0) + (h - 0.5) * 0.012;  // 렌즈 축이 조금씩 어긋난다
+    if (dot(p, p) > rs[i] * rs[i] * 3.0) { continue; }
+    let soft = 0.15 + 0.6 * h.x;  // 초점이 맞지 않은 고스트일수록 가장자리가 풀린다
+    let d = aperture(p, blades, 0.3) / (rs[i] * vec3<f32>(1.04, 1.0, 0.96));
+    let body = 1.0 - smoothstep(vec3<f32>(1.0 - soft), vec3<f32>(1.0 + soft * 0.3), d);
+    f = f + cs[i] * body * mix(vec3<f32>(1.0), 0.5 + 0.5 * smoothstep(vec3<f32>(0.4), vec3<f32>(0.95), d), 1.0 - soft) * ws[i] * 0.8;
   }
+  // 빛무리는 옅게: 세면 해 원반의 가장자리가 묻혀 뿌연 덩어리로 보인다
   let ds = length((uv - sun) * vec2<f32>(aspect, 1.0));
-  f = f + vec3<f32>(1.0, 0.85, 0.7) * (0.25 * exp(-ds * 9.0) + 0.04 * exp(-ds * 2.5));
-  return f;
+  return f + vec3<f32>(1.0, 0.85, 0.7) * (0.12 * exp(-ds * 16.0) + 0.03 * exp(-ds * 3.0));
+}
+
+// 각도를 따라 도는 값 잡음 (한 바퀴에 cells칸, 이음매 없음)
+fn ring_noise(a: f32, cells: f32, seed: f32) -> f32 {
+  let x = a / 6.28318530718 * cells;
+  let i = floor(x);
+  let f = fract(x);
+  let i0 = i - cells * floor(i / cells);
+  let i1 = (i + 1.0) - cells * floor((i + 1.0) / cells);
+  return mix(lens_hash(vec2<f32>(i0, seed)), lens_hash(vec2<f32>(i1, seed)), f * f * (3.0 - 2.0 * f));
+}
+
+// 스타버스트: 조리개 날에서 회절한 빛이 해에서 뻗는 갈래. 날이 짝수면 날 수만큼, 홀수면 두 배로 갈라진다.
+// 진짜 렌즈는 날이 조금씩 어긋나고 유리에 흠집·먼지가 있어서, 갈래마다 방향·굵기·길이·밝기가 다르고
+// 그 사이를 고르지 않은 잔빛살이 채운다(씨앗은 보기 좋은 갈래와 세기로 고른 것). 붉은빛이 더 멀리 휜다. radius는 해 원반 반지름 (화면 높이가 1)
+fn lens_starburst(uv: vec2<f32>, sun: vec2<f32>, aspect: f32, blades: f32, radius: f32) -> vec3<f32> {
+  let p = (uv - sun) * vec2<f32>(aspect, 1.0);
+  let r = length(p);
+  if (r > 0.6) { return vec3<f32>(0.0); }
+  let out = max(r - radius * 0.8, 0.0);
+  let red = vec3<f32>(1.0, 0.88, 0.74);
+  let a = atan2(p.y, p.x + 1e-7) + 0.37;
+  let n = blades * (1.0 + blades % 2.0);
+  let seg = 6.28318530718 / n;
+  let near = floor(a / seg + 0.5);
+  var main = vec3<f32>(0.0);
+  for (var k = -1; k <= 1; k = k + 1) {
+    let id = near + f32(k);
+    let ray = id - n * floor(id / n);
+    let h = vec4<f32>(lens_hash(vec2<f32>(ray, 4898.2)), lens_hash(vec2<f32>(ray, 2233.3)), lens_hash(vec2<f32>(ray, 5098.9)), lens_hash(vec2<f32>(ray, 4726.0)));
+    let off = a - seg * (id + (h.x - 0.5) * 0.5);
+    if (cos(off) <= 0.0) { continue; }
+    let reach = 0.035 + 0.04 * h.y * h.y;
+    let width = (0.0025 + 0.05 * r + 0.12 * radius) * (0.5 + h.z);  // 끝으로 갈수록 번진다
+    let x = r * sin(off) / width;
+    main = main + (0.25 + 0.75 * h.w) * exp(-out / (reach * red)) / (1.0 + x * x * (1.0 + x * x));
+  }
+  // 잔빛살: 성긴 것과 고운 것을 곱해 뭉치고 성긴 데가 생긴다
+  let clump = ring_noise(a, 11.0, 761.5);
+  let fiber = ring_noise(a, 67.0, 974.2) * 0.6 + ring_noise(a, 173.0, 139.3) * 0.4;
+  let hair = pow(fiber, 3.0) * (0.3 + 1.4 * clump * clump) * exp(-out / ((0.02 + 0.06 * clump * ring_noise(a, 37.0, 202.0)) * red));
+  return main * 0.5 + hair * 0.8;
 }
 
 @fragment
@@ -332,6 +394,7 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
   let lens0 = u.inv_view_proj[0];
   let lens1 = u.inv_view_proj[1];
   let lens2 = u.inv_view_proj[2];
+  let lens3 = u.inv_view_proj[3];
   let aspect = max(lens2.w, 0.01);
   // 렌즈 빗방울: 방울 아래는 장면을 굴절해 비틀어 읽는다
   var drop_cover = 0.0;
@@ -363,23 +426,28 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     if (lens1.w > 0.001) {
       // 노출 뒤 흰색을 넘는 번진 빛만 (낮 하늘·땅 같은 보통 밝기에는 안 뜬다)
       let over = max(lum(bl) * exp2(ev) - 3.0, 0.0);
-      c = c + bl * lens_dirt_mask(uv) * lens1.w * min(over, 4.0) * 0.25;
+      // 색만 받고 밝기는 노출 뒤 1로 누른다: 해처럼 아주 밝은 빛 둘레의 먼지가 해보다 도드라지지 않게
+      let tint = bl / max(lum(bl) * exp2(ev), 1.0);
+      c = c + tint * lens_dirt_mask(vec2<f32>(uv.x * aspect, uv.y)) * lens1.w * min(over, 4.0) * 0.06;
     }
-    // 해 플레어: 해 자리 둘레 아홉 곳에서 아주 밝은지(가려지지 않았는지) 보고 그만큼 세게
-    if (lens0.w > 0.001 && lens0.z > 0.5) {
+    // 해 플레어·스타버스트: 해 원반 안 아홉 곳에서 아주 밝은지(가려지지 않았는지) 보고 그만큼 세게
+    if (lens0.w + lens3.x > 0.001 && lens0.z > 0.5) {
       var vis = 0.0;
       for (var i = -1; i <= 1; i = i + 1) {
         for (var j = -1; j <= 1; j = j + 1) {
-          let q = lens0.xy + vec2<f32>(f32(i), f32(j)) * 0.006;
+          let q = lens0.xy + vec2<f32>(f32(i) / aspect, f32(j)) * lens3.z * 0.6;
           if (all(q > vec2<f32>(0.0)) && all(q < vec2<f32>(1.0))) {
             let s = textureSampleLevel(src, lin, q, 0.0).rgb;
-            vis = vis + step(4.0, lum(s) * exp2(ev));
+            vis = vis + smoothstep(1.5, 4.0, lum(s) * exp2(ev));  // 지는 해는 어두워 조금만 넘는다
           }
         }
       }
       vis = vis / 9.0;
       if (vis > 0.0) {
-        c = c + lens_flare(uv, lens0.xy, aspect) * lens1.rgb * lens0.w * vis * exp2(-ev);
+        var glare = vec3<f32>(0.0);
+        if (lens0.w > 0.001) { glare = lens_flare(uv, lens0.xy, aspect, lens3.y) * lens0.w; }
+        if (lens3.x > 0.001) { glare = glare + lens_starburst(uv, lens0.xy, aspect, lens3.y, lens3.z) * lens3.x; }
+        c = c + glare * lens1.rgb * vis * exp2(-ev);
       }
     }
     // 렌즈 빗방울 가장자리를 살짝 밝게 (빛을 모은다)
