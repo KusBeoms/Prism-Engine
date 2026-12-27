@@ -214,6 +214,7 @@ fn sh_irradiance(n: vec3<f32>) -> vec3<f32> {
 
 // 유리(fs_glass)가 빛을 보내는 몫: 그만큼 확산이 준다
 var<private> glass_pass: f32 = 0.0;
+var<private> blend_lit: bool = false;  // fs_blend가 켠다: 픽셀 GI에 없는 면이라 둘레 빛을 제 광선으로 구한다
 var<private> shade_n: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);  // shade가 쓴 법선 (법선 그림·젖음까지). fs_refract가 읽는다
 
 // 바탕색·법선 그림을 입힌 면
@@ -1067,6 +1068,7 @@ fn blend_over(in: VsOut, c: vec4<f32>, a: f32) -> vec4<f32> {
 @fragment
 fn fs_blend(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   rt_ready = rt_touch();
+  blend_lit = true;
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
   let orm = textureSample(aux_map, lin, in.uv).rgb;
@@ -1339,6 +1341,7 @@ fn fs_decal_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) 
 @fragment
 fn fs_blend_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   rt_ready = rt_touch();
+  blend_lit = true;
   let base_tex = textureSample(base_map, lin, in.uv);
   let nrm_tex = textureSample(normal_map, lin, in.uv);
   let orm = textureSample(aux_map, lin, in.uv).rgb;
@@ -1432,6 +1435,20 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
       out.spec = mix(out.spec, spec_k * e / 3.14159265359, smoothstep(0.3, 0.8, roughness));
       gi_used = true;
     }
+  }
+  // 반투명한 면은 픽셀 GI 그림에 없다 (그 뒤의 불투명한 면이 담겨 있다): 이 자리에서 광선으로 조도를 구한다
+  if ((flags & 8u) != 0u && !gi_used && blend_lit) {
+    let rays = clamp(u32(frame.rt1.y + 0.5), 1u, 4u);
+    var e = vec3<f32>(0.0);
+    for (var i = 0u; i < rays; i = i + 1u) {
+      let uu = vec2<f32>(rt_noise(frag + vec2<f32>(3.0), seed + f32(i) * 2.9), rt_noise(frag.yx + vec2<f32>(23.0), seed + f32(i) * 1.3));
+      e += rt_irradiance(p, n, l, sun, env_k, uu);
+    }
+    out.irr = e / f32(rays);
+    let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let open_sky = max(dot(max(sh_irradiance(n), vec3<f32>(0.0)) * env_k, lw), 1e-4);
+    out.spec = out.spec * clamp(dot(out.irr, lw) / open_sky, 0.0, 1.0);
+    gi_used = true;
   }
   if ((flags & 4u) != 0u && !gi_used) {  // 픽셀 GI가 있으면 가림 광선은 쏘지 않는다 (하늘 가림을 이미 담았다)
     let rays = clamp(u32(frame.rt1.y + 0.5), 1u, 16u);
