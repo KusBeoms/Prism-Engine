@@ -69,6 +69,7 @@ const char* body_kind_name(BodyKind k) {
 }
 
 BodyKind body_kind(const Node& n) {
+  if (n.components["wheel"].is_obj()) return BodyKind::None;  // 바퀴는 탈것이 광선으로 푼다
   const Json& c = n.components["collider"];
   if (c.is_obj() && !c.flag("enabled", true)) return BodyKind::None;
   const Json& b = n.components["body"];
@@ -273,6 +274,12 @@ std::vector<NodeBody> scene_bodies(const Scene& sc) {
   std::vector<NodeBody> out;
   for (const auto& [id, n] : sc.nodes()) {
     if (body_kind(n) == BodyKind::None) continue;
+    if (!n.components["body"].is_obj() && !n.components["collider"].is_obj()) {  // 움직이는 몸체에 달린 장식은 제 몸체와 부딪히지 않게 뺀다
+      bool rides = false;
+      for (const Node* up = n.parent ? sc.get(n.parent) : nullptr; up && !rides; up = up->parent ? sc.get(up->parent) : nullptr)
+        rides = up->components["body"].is_obj() && (body_kind(*up) == BodyKind::Dynamic || body_kind(*up) == BodyKind::Kinematic);
+      if (rides) continue;
+    }
     const NodeFlags f = effective_flags(sc, id);
     if (f.hidden && !f.off_only) continue;
     if (auto nb = node_body(sc, id)) {

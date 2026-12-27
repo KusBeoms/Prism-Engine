@@ -64,6 +64,13 @@ declare global {
     release(): void;
     /** 길을 찾아 걷는 캐릭터로 만든다. 적지 않은 값은 agent 컴포넌트에서 온다 */
     agent(options?: AgentOptions & CharacterShape): Agent;
+    /** 탈것(vehicle 컴포넌트가 있는 움직이는 몸체). 아니면 null */
+    readonly vehicle: Vehicle | null;
+    /** 이 노드의 관절. 없으면 null */
+    readonly joint: Joint | null;
+    /** 쓰러뜨린다: 이 노드나 그 아래 애니메이터의 뼈가 몸체가 된다. 이미 쓰러져 있으면 그대로 */
+    ragdoll(options?: {/** 온몸에 더할 처음 빠르기 (m/s). 캐릭터는 걷던 빠르기를 이어 받는다 */ velocity?: VecLike}): Ragdoll;
+    readonly isRagdoll: boolean;
     /** 여기서 target이 보이는가 (충돌체가 가린다) */
     sees(target: GameNode | Character | VecLike, options?: {/** 거리 (m, 기본 30) */ range?: number; /** 앞쪽 각도 (도, 기본 360) */ angle?: number; /** 눈 높이 (노드 원점에서 m, 기본 0.5) */ height?: number; /** 가리는 것으로 볼 충돌 층 */ layers?: string | string[]}): boolean;
     /** 이 노드를 걷는 캡슐 캐릭터로 만든다 */
@@ -287,6 +294,83 @@ declare global {
     shake(amount?: number, seconds?: number, speed?: number): void;
   };
 
+  interface Vehicle {
+    readonly node: GameNode;
+    /** 다시 부를 때까지 이어진다. throttle -1~1 (음수는 먼저 멈추고 뒤로), steer -1(왼쪽)~1(오른쪽), 나머지는 0~1 */
+    drive(input?: {throttle?: number; steer?: number; brake?: number; handbrake?: number}): void;
+    /** 입력 표의 forward·back·left·right와 jump(손 브레이크)로 몬다. update에서 부른다 */
+    control(options?: {player?: 1 | 2 | 3 | 4}): void;
+    /** 앞으로 가는 빠르기 (m/s) */
+    readonly speed: number;
+    /** 바퀴가 하나라도 땅에 닿았다 */
+    readonly grounded: boolean;
+    /** ground는 밟은 노드(땅이면 null), load는 누르는 힘(N), slip은 미끄러지는 빠르기(m/s), rate는 도는 빠르기(도/s) */
+    readonly wheels: {node: GameNode; ground: GameNode | null; grounded: boolean; load: number; slip: number; rate: number}[];
+  }
+
+  interface Ragdoll {
+    readonly node: GameNode;
+    /** 아직 쓰러져 있다 */
+    readonly active: boolean;
+    /** 몸체가 된 뼈. 하나만 밀려면 그 노드의 impulse */
+    readonly bones: GameNode[];
+    /** 온몸의 가운데와 빠르기 */
+    readonly position: Vec3;
+    readonly velocity: Vec3;
+    /** 움직임이 멈췄다 */
+    readonly still: boolean;
+    /** 온몸의 빠르기를 바꾼다 (m/s) */
+    push(velocity: VecLike): void;
+    /** fade초(기본 0.4) 동안 애니메이션으로 돌아간다. 캐릭터는 쓰러진 자리로 옮겨진다 */
+    stop(options?: {fade?: number}): boolean;
+  }
+
+  interface JointOptions {
+    /** 기본 hinge */
+    type?: 'hinge' | 'ball' | 'fixed' | 'slider' | 'spring';
+    /** 노드 안에서 (기본 [0, 1, 0]) */
+    axis?: VecLike;
+    /** 관절 자리 (노드 안) */
+    anchor?: VecLike;
+    /** 스프링의 다른 끝 (상대 노드 안) */
+    toAnchor?: VecLike;
+    /** 한계: 경첩은 도, 미끄럼·스프링은 m, 공은 max만 (벌어지는 각) */
+    min?: number;
+    max?: number;
+    /** 공이 축 둘레로 도는 한계 (도) */
+    twist?: number;
+    /** 모터 빠르기 (도/s, m/s)와 가장 센 힘 (N·m, N) */
+    motor?: number;
+    force?: number;
+    /** 처음 모습으로 되돌리는 힘 (N·m/rad) */
+    hold?: number;
+    /** 스프링의 길이(m), 세기(N/m), 출렁임 줄이기 */
+    rest?: number;
+    stiffness?: number;
+    damping?: number;
+    /** 이만한 힘(N)을 받으면 끊어진다 */
+    breakForce?: number;
+    /** 이은 둘이 서로 부딪힌다 (기본 false) */
+    collide?: boolean;
+  }
+  interface Joint {
+    readonly node: GameNode;
+    /** 경첩은 도, 미끄럼은 m, 스프링은 길이(m), 공은 벌어진 각(도) */
+    readonly value: number;
+    readonly speed: number;
+    /** 붙드는 데 드는 힘 (N) */
+    readonly force: number;
+    readonly broken: boolean;
+    motor(speed: number, force?: number): void;
+    limit(min: number, max: number): void;
+    /** 한계를 없앤다 */
+    free(): void;
+    spring(stiffness: number, damping?: number): void;
+    rest(length: number): void;
+    break(): void;
+    remove(): void;
+  }
+
   interface PhysicsHit {node: GameNode | null; point: Vec3; normal: Vec3; distance: number}
   interface QueryOptions {
     /** 볼 충돌 층의 이름 (없으면 모두) */
@@ -298,6 +382,8 @@ declare global {
   const physics: {
     /** 처음 맞는 몸체. 땅이나 건물이면 node가 null. 아무것도 없으면 null */
     raycast(from: VecLike, direction: VecLike, distance?: number, ignore?: GameNode | QueryOptions | null): PhysicsHit | null;
+    /** node를 target에 잇는다. null이면 그 자리에 매단다. 노드 하나에 관절 하나 (더 필요하면 빈 자식 노드에). 둘 가운데 하나는 움직이는 몸체여야 한다 */
+    join(node: GameNode, target: GameNode | null, options?: JointOptions): Joint;
     /** 지나가며 맞는 것 모두, 가까운 차례 (64개까지) */
     raycastAll(from: VecLike, direction: VecLike, distance?: number, options?: QueryOptions): PhysicsHit[];
     /** 겹친 몸체의 노드. 땅과 건물은 빠진다 */

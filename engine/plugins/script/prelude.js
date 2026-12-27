@@ -112,6 +112,17 @@
     agent(options) { return new Agent(this.id, options ?? {}); }
     // 볼 수 있는가: 거리, 앞쪽 각도(도, 기본 360), 가리는 것
     sees(target, o = {}) { return sees(this, target, o); }
+    get vehicle() { return n.vehicleState(this.id, -1) < 0 ? null : new Vehicle(this.id); }
+    // 쓰러뜨린다: 애니메이터의 뼈가 몸체가 된다. {velocity: 처음 속도}. 이미 쓰러져 있으면 그대로
+    ragdoll(o = {}) {
+      const r = n.ragdoll(this.id);
+      if (typeof r === 'string') throw new Error('쓰러뜨리지 못함: ' + r);
+      const doll = new RagdollBody(this.id);
+      if (o.velocity) doll.push(o.velocity);
+      return doll;
+    }
+    get isRagdoll() { return n.ragdollState(this.id, false) !== null; }
+    get joint() { return n.jointState(this.id) < 0 ? null : new Joint(this.id); }
     script(cls) {
       for (const s of byNode.get(this.id) ?? []) if (!cls || (typeof cls === 'string' ? s.file === cls : s.self instanceof cls)) return s.self;
       return null;
@@ -947,7 +958,74 @@
   const half = (size) => (typeof size === 'number' ? new Vec3(size, size, size) : Vec3.from(size)).scale(0.5);
   const RAY = 0, SPHERE = 1, BOX = 2, CAPSULE = 3;
 
+  class Vehicle {
+    constructor(id) { this.id = id; }
+    get node() { return wrap(this.id); }
+    // {throttle: -1~1, steer: -1(왼쪽)~1(오른쪽), brake, handbrake: 0~1}. 다시 부를 때까지 이어진다
+    drive(o = {}) {
+      b[0] = num(o.throttle, 0); b[1] = num(o.steer, 0); b[2] = num(o.brake, 0); b[3] = num(o.handbrake, 0);
+      n.vehicleDrive(this.id);
+    }
+    // 동작 표의 forward·back·left·right와 jump(손 브레이크)로 몬다
+    control(o = {}) {
+      const p = num(o.player, 0);
+      this.drive({throttle: soft('forward', p) - soft('back', p), steer: soft('right', p) - soft('left', p), handbrake: soft('jump', p)});
+    }
+    get speed() { n.vehicleState(this.id, -1); return b[0]; }
+    get grounded() { return this.wheels.some((w) => w.grounded); }
+    get wheels() {
+      const out = [], count = n.vehicleState(this.id, -1);
+      for (let i = 0; i < count; ++i) {
+        n.vehicleState(this.id, i);
+        out.push({node: wrap(b[1]), ground: b[2] ? wrap(b[2]) : null, grounded: b[3] === 1, load: b[4], slip: b[5], rate: b[6]});
+      }
+      return out;
+    }
+  }
+  class RagdollBody {
+    constructor(id) { this.id = id; }
+    get node() { return wrap(this.id); }
+    get active() { return n.ragdollState(this.id, false) !== null; }
+    get bones() { return (n.ragdollState(this.id, true) ?? []).map(wrap); }
+    get position() { return this.active ? new Vec3(b[0], b[1], b[2]) : this.node.worldPosition; }
+    get velocity() { return this.active ? new Vec3(b[3], b[4], b[5]) : new Vec3(); }
+    get still() { return this.active && b[6] === 1; }
+    // 온몸의 속도를 v만큼 바꾼다 (m/s). 한 뼈만 밀려면 그 뼈 노드의 addImpulse
+    push(v) { const d = Vec3.from(v); for (const bone of this.bones) { const w = bone.velocity; bone.velocity = [w.x + d.x, w.y + d.y, w.z + d.z]; } }
+    // 애니메이션으로 돌아간다. 캐릭터는 쓰러진 자리로 옮겨진다
+    stop(o = {}) { return n.ragdollStop(this.id, num(o.fade, 0.4)); }
+  }
+  class Joint {
+    constructor(id) { this.id = id; }
+    get node() { return wrap(this.id); }
+    get value() { return n.jointState(this.id) < 0 ? 0 : b[0]; }
+    get speed() { return n.jointState(this.id) < 0 ? 0 : b[1]; }
+    get force() { return n.jointState(this.id) < 0 ? 0 : b[2]; }
+    get broken() { return n.jointState(this.id) !== 0; }
+    motor(speed, force) { n.jointSet(this.id, 0, speed, num(force, 1000)); }
+    limit(min, max) { n.jointSet(this.id, 1, min, max); }
+    free() { n.jointSet(this.id, 1, 1, 0); }
+    spring(stiffness, damping = 5) { n.jointSet(this.id, 2, stiffness, damping); }
+    rest(length) { n.jointSet(this.id, 3, length, 0); }
+    break() { n.jointSet(this.id, 4, 0, 0); }
+    remove() { n.joint(this.id, null); }
+  }
+  const JOINT_KEYS = {type: 'type', axis: 'axis', anchor: 'anchor', toAnchor: 'to_anchor', min: 'min', max: 'max', twist: 'twist', motor: 'motor', force: 'motor_force',
+    hold: 'hold', rest: 'rest', stiffness: 'stiffness', damping: 'damping', breakForce: 'break_force', collide: 'collide'};
+
   const physics = Object.freeze({
+    // node를 target에 잇는다. target이 null이면 월드. 노드 하나에 관절 하나
+    join(node, target, o = {}) {
+      const comp = {to: target ? '#' + target.id : ''};
+      for (const k of Object.keys(o)) {
+        if (!JOINT_KEYS[k]) throw new Error('모르는 관절 값: ' + k);
+        if (o[k] !== undefined) comp[JOINT_KEYS[k]] = k.toLowerCase().endsWith('anchor') || k === 'axis' ? Vec3.from(o[k]).toArray() : o[k];
+      }
+      comp.limited = o.min !== undefined || o.max !== undefined;
+      const r = n.joint(node.id, JSON.stringify(comp));
+      if (r !== true) throw new Error('관절을 만들지 못함: ' + (r || '이을 몸체가 없다 (둘 가운데 하나는 움직이는 몸체)'));
+      return new Joint(node.id);
+    },
     raycastAll: (from, dir, distance = 1000, o = {}) => query(RAY, from, null, 0, Vec3.from(dir).normalize().scale(distance), o, true),
     overlapSphere: (center, radius, o = {}) => nodesOf(query(SPHERE, center, null, radius, null, o, true)),
     overlapBox: (center, size, o = {}) => nodesOf(query(BOX, center, half(size), 0, null, o, true)),

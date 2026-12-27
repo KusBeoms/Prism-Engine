@@ -130,7 +130,7 @@ export type V3 = [number, number, number];
 const ISLANDS: [V3, V3][] = [[[0, H, 0], [12, 1, 12]], [[0, H, -13], [3, 1, 14]], [[0, H, -26], [12, 1, 12]], [[0, H, -39], [8, 1, 8]]];
 const STARS: V3[] = [[0, H, -4], [-4, H, 2], [0, H, -13], [4, H, -25], [-4, H, -27], [0, H, -30]];
 
-export type AddNode = (name: string, shape: string, position: V3, scale: V3, color: V3 | null, components?: Record<string, unknown>) => number;
+export type AddNode = (name: string, shape: string, position: V3, scale: V3, color: V3 | null, components?: Record<string, unknown>, parent?: number) => number;
 export const SOLID = {body: {type: 'static'}, collider: {}};
 
 interface Example {
@@ -157,8 +157,8 @@ export function addExample(engine: Engine, x: Example): string {
     const screens = (engine.call('ui.screen.list') as {screens: {name: string}[]}).screens;
     if (!screens.some((s) => s.name === x.screen)) engine.call('ui.screen.add', {name: x.screen, template: false});
     for (const [path, text] of Object.entries(x.files)) engine.call('ui.file.set', {name: x.screen, path, text});
-    const first = x.build((name, shape, position, scale, color, components = {}) =>
-      (engine.call('scene.create', {name, shape, select: false,
+    const first = x.build((name, shape, position, scale, color, components = {}, parent = 0) =>
+      (engine.call('scene.create', {name, shape, select: false, ...(parent ? {parent} : {}),
         components: {transform: {position, scale}, ...(color ? {mesh: {color}} : {}), ...components}}) as {id: number}).id);
     engine.call('selection.set', {ids: [first]});
   } finally {

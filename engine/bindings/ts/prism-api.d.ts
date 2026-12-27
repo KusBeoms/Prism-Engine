@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 354개.
+// 엔진 API 3, 명령 355개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -5762,6 +5762,28 @@ export interface PrismCommands {
       contacts?: number;
       /** 움직이는 몸체 */
       dynamic?: number;
+      /** 관절 */
+      joints?: {
+        /** 매인 몸체 */
+        a?: number;
+        /** 상대 몸체(0이면 월드) */
+        b?: number;
+        /** 끊어짐 */
+        broken?: boolean;
+        /** 붙드는 힘(N) */
+        force?: number;
+        /** 번호 */
+        id?: number;
+        /** 이름 */
+        name?: string;
+        /** 이어짐 */
+        ok?: boolean;
+        /** 종류 */
+        type?: string;
+        /** 지금 값(도나 m) */
+        value?: number;
+        [key: string]: unknown;
+      }[];
       /** 스스로 가는 몸체 */
       kinematic?: number;
       /** 플레이 중 */
@@ -5776,6 +5798,36 @@ export interface PrismCommands {
     };
     argsRequired: false;
     readonly: true;
+  };
+  /**
+   * 관절로 잇기
+   *
+   * 고른 두 몸체 사이에 관절을 놓는다. 첫 노드 아래에 빈 노드 '관절'을 만들고 joint 컴포넌트를 붙인다. 하나만 고르면 월드에 맨다. 자리는 at(월드), 없으면 둘의 가운데(하나면 그 노드의 자리). 자세한 값은 joint 컴포넌트에서 고친다
+   *
+   * MCP 도구 `physics_joint_connect` · 묶음 physics
+   */
+  "physics.joint.connect": {
+    args: {
+      /** 자리 (월드, m) — 3개, 단위 length */
+      at?: [number, number, number];
+      /** 축 (월드) — 3개, 기본 [0,1,0] */
+      axis?: [number, number, number];
+      /** 이을 노드 (하나나 둘) */
+      ids?: number[];
+      /** 종류 (경첩·공·고정·미끄럼·스프링) — 기본 "hinge" */
+      type?: "hinge" | "ball" | "fixed" | "slider" | "spring";
+    };
+    result: {
+      /** 매인 몸체 */
+      a?: number;
+      /** 상대 몸체 (0이면 월드) */
+      b?: number;
+      /** 만든 관절 노드 */
+      id?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
   };
   /**
    * 충돌 층 더하기

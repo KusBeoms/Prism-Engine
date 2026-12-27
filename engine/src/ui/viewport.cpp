@@ -1961,6 +1961,7 @@ void Viewport::draw_overlays() {
     light_draw(dl);
     volume_draw(dl);
     collider_draw(dl);
+    joint_draw(dl);
     sound_draw(dl);
     curve_draw(dl);
     nav_draw(dl);

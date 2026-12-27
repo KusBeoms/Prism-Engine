@@ -94,7 +94,7 @@ add_library(prism_editor STATIC
   src/editor/water.cpp
   src/editor/fx.cpp
   src/editor/probe_volumes.cpp src/editor/physics.cpp src/editor/physics_query.cpp
-  src/editor/colliders.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
+  src/editor/colliders.cpp src/editor/joints.cpp src/editor/vehicle.cpp src/editor/editor_game_vehicle.cpp src/editor/ragdoll.cpp src/editor/editor_game_ragdoll.cpp src/editor/editor_physics.cpp src/editor/editor_anim.cpp src/editor/editor_audio.cpp
   src/editor/editor_light_commands.cpp
   src/editor/mesh.cpp
   src/editor/prefab.cpp
@@ -246,7 +246,7 @@ add_library(prism_ui STATIC
   src/ui/viewport_elements.cpp
   src/ui/viewport_lights.cpp
   src/ui/viewport_volumes.cpp
-  src/ui/viewport_physics.cpp
+  src/ui/viewport_physics.cpp src/ui/viewport_joints.cpp
   src/ui/viewport_anim.cpp src/ui/viewport_audio.cpp src/ui/viewport_curve.cpp src/ui/viewport_nav.cpp src/ui/editor_ui_nav.cpp
   src/ui/viewport_fly.cpp
   src/ui/viewport_play.cpp

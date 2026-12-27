@@ -260,6 +260,10 @@ private:
   void collider_drag(ImVec2 m);
   void collider_end(bool cancel);
   void collider_draw(ImDrawList* dl);
+  void joint_draw(ImDrawList* dl);    // 관절·바퀴·래그돌 (viewport_joints.cpp)
+  std::vector<std::pair<DVec3, DVec3>> ragdoll_lines_;
+  uint64_t ragdoll_rev_ = ~0ull;
+  NodeId ragdoll_node_ = 0;
   // 소리 범위 (viewport_audio.cpp)
   bool sound_handles_on() const;
   NodeId sound_selected() const;

@@ -61,7 +61,7 @@ TEST_CASE("에이전트: 발판 위에서 벽을 돌아가고, 못 가면 알리
     const double x = f.pos(a, 0), z = f.pos(a, 2);
     if (std::abs(x) < 0.5) wide = std::max(wide, std::abs(z));
     CHECK(std::hypot(std::max(0.0, std::abs(x) - 0.5), std::max(0.0, std::abs(z) - 7)) > 0.38);  // 벽을 뚫지 않는다
-    if (!near(f.pos(a, 1), 200.15, 0.05)) { std::printf("  떨어짐 %d: %.3f %.3f %.3f\n", frames, x, f.pos(a, 1), z); CHECK(false); break; }
+    if (!near(f.pos(a, 1), 200, 0.05)) { std::printf("  떨어짐 %d: %.3f %.3f %.3f\n", frames, x, f.pos(a, 1), z); CHECK(false); break; }
   }
   CHECK_EQ(f.errors(), std::string());
   CHECK(wide > 7.3);
@@ -177,26 +177,26 @@ TEST_CASE("캐릭터: 자리를 쓰면 그리로 옮겨지고, 풀에서 꺼내�
   async start() {
     this.body = this.node.character();
     await wait(0.02);
-    this.node.position = [-9, 200.15, 6];
+    this.node.position = [-9, 200, 6];
     await wait(0.2);
     ui.set('moved', this.body.feet);
     const pool = scene.pool(scene.find('E'), {size: 2});
     await wait(0.3);
-    const e = pool.take([-9, 200.15, 0]);
+    const e = pool.take([-9, 200, 0]);
     await wait(0.2);
     ui.set('taken', e.worldPosition);
     while (ui.get('ok') == null) await wait(0.02);
     ui.set('done', e.worldPosition);
     e.release();
     await wait(0.02);
-    ui.set('again', pool.take([0, 200.15, -6]) !== null);
+    ui.set('again', pool.take([0, 200, -6]) !== null);
     await wait(0.2);
     ui.set('height', e.worldPosition.y);
   }
 })TS");
   solid(f, "Floor", {0, 199.5, 0}, {24, 1, 24});
   walker(f, "E", {0, 180, 0}, "e.ts");
-  walker(f, "M", {0, 200.15, 8}, "m.ts");
+  walker(f, "M", {0, 200, 8}, "m.ts");
   f.play();
   for (int i = 0; i < 900 && f.state("height").is_null(); ++i) f.frames(1);
   CHECK_EQ(f.errors(), std::string());
@@ -204,11 +204,11 @@ TEST_CASE("캐릭터: 자리를 쓰면 그리로 옮겨지고, 풀에서 꺼내�
   CHECK(near(f.state("moved")[2].as_num(), 6, 0.01));
   CHECK(near(f.state("moved")[1].as_num(), 200, 0.01));
   CHECK(f.state("taken")[0].as_num() < -8);
-  CHECK(near(f.state("taken")[1].as_num(), 200.15, 0.02));
+  CHECK(near(f.state("taken")[1].as_num(), 200, 0.02));
   CHECK_EQ(f.state("ok").as_bool(), true);
   CHECK(near(f.state("done")[0].as_num(), 9, 0.4));
   CHECK_EQ(f.state("again").as_bool(), true);
-  CHECK(near(f.state("height").as_num(), 200.15, 0.02));
+  CHECK(near(f.state("height").as_num(), 200, 0.02));
 }
 
 TEST_CASE("에이전트 200명: 서로 비키며 엇갈려 모두 닿는다, 프레임 비용") {

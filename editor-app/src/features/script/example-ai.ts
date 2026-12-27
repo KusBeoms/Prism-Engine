@@ -161,7 +161,7 @@ export default class extends Script {
 `,
 };
 
-const STYLE = `body { margin: 0; font: 600 18px/1.4 system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px #0009; text-align: center; }
+export const STYLE = `body { margin: 0; font: 600 18px/1.4 system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px #0009; text-align: center; }
 #score { margin: 12px 0 0; font-size: 36px; font-variant-numeric: tabular-nums; }
 #hint { position: fixed; left: 0; right: 0; bottom: 14px; margin: 0; font-size: 14px; font-weight: 500; }
 section { position: fixed; inset: 0; display: grid; gap: 12px; place-content: center; background: #0009; }
@@ -169,7 +169,7 @@ section[hidden] { display: none; }
 h1 { margin: 0; font-size: 32px; }
 button { padding: 10px 22px; border: 0; border-radius: 8px; font: inherit; color: #14202e; background: #ffd45e; cursor: pointer; }
 `;
-const page = (hint: string, end: string) => `<!doctype html>
+export const page = (hint: string, end: string) => `<!doctype html>
 <html lang="ko">
 <head>
   <meta charset="utf-8">
@@ -186,7 +186,7 @@ const page = (hint: string, end: string) => `<!doctype html>
 </body>
 </html>
 `;
-const app = (score: string, result: string) => `const el = (id: string) => document.getElementById(id)!;
+export const app = (score: string, result: string) => `const el = (id: string) => document.getElementById(id)!;
 const now: Record<string, any> = {};
 prism.on('state', (values) => {
   Object.assign(now, values);
