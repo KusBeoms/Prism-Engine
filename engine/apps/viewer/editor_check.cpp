@@ -186,6 +186,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < n; ++i) {
           view.begin_frame(float(kW), float(kH), 1.0f, 1.0f / 60.0f);
           view.draw_scene(empty);
+          view.render(empty.color);
         }
         return ed.view().extra_triangles;
       };
