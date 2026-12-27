@@ -137,7 +137,7 @@ test('2인 미니 축구: 두 사람의 키, 골, 키 바꾸기와 저장', asyn
     await keys(want);
     if (isSoft) {
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await call(page, 'play.step', {frames: 4});
+      await call(page, 'play.step', {frames: want[0] === 'KeyD' ? 15 : 4});  // 곧게 몰 때는 성큼성큼 (그림 한 장이 몇 초인 CI)
     } else await page.waitForTimeout(30);
   }
   await keys([]);
