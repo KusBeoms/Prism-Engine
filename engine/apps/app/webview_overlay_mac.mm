@@ -80,7 +80,7 @@ public:
 }  // namespace
 
 std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* sdl_window, const std::string& root_dir,
-                                                       UiBridge& bridge, std::string* why) {
+                                                       UiBridge& bridge, std::string* why, bool) {
   auto fail = [&](const std::string& reason) {
     if (why) *why = reason;
     return std::unique_ptr<WebviewOverlay>();

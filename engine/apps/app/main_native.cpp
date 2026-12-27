@@ -196,7 +196,7 @@ public:
       prism_string_free(out);
       return r;
     });
-    view_->overlay = prism::app::WebviewOverlay::create(window, text_of(folder), view_->bridge, &why);
+    view_->overlay = prism::app::WebviewOverlay::create(window, text_of(folder), view_->bridge, &why, true);
     if (!view_->overlay) return;
     view_->overlay->navigate(text_of(page));
     view_->overlay->set_visible(true);  // 숨기면 운영체제가 페이지를 재운다. 투명하고 마우스는 받지 않는다
