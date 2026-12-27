@@ -169,6 +169,8 @@ void Editor::Impl::replace_scene(const std::string& name, const Json& j) {
     return;
   }
   auto s = std::make_unique<Scene>(Scene::from_json(j));
+  if (const int n = s->relink())  // 0.3.1까지는 플레이를 멈춘 뒤 끊긴 씬이 저장될 수 있었다
+    ed.notify("warn", "씬 '" + name + "'의 끊긴 노드 연결 " + std::to_string(n) + "곳을 고쳐 열었음", "file.open");
   s->set_recorder(&recorder);
   if (!scenes.count(name)) order.push_back(name);
   scenes[name] = std::move(s);

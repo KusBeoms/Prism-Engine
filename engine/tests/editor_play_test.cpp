@@ -5,6 +5,7 @@
 #include "check.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/game_abi.h"
 #include "prism/kernel/kernel.hpp"
 
 using prism::DVec3;
@@ -13,6 +14,7 @@ using prism::editor::Editor;
 using prism::editor::Json;
 using prism::editor::NodeId;
 using prism::editor::PlayInput;
+using prism::editor::Scene;
 
 namespace {
 
@@ -40,6 +42,47 @@ struct Fx {
 };
 
 bool near(double a, double b, double eps = 0.02) { return std::abs(a - b) <= eps; }
+
+// 스크립트 대신 게임 호스트 표를 바로 부르는 실행기: clone과 destroy는 이 표의 spawn과 destroy다
+struct GameFx : Fx {
+  const PrismGameHostV1* game = nullptr;
+  PrismGameRunnerV1 runner{};
+  GameFx() {
+    runner.struct_size = sizeof runner;
+    runner.user = this;
+    runner.start = [](void* u, const PrismGameHostV1* h) -> int32_t {
+      static_cast<GameFx*>(u)->game = h;
+      return 1;
+    };
+    runner.fixed_update = runner.update = [](void*, double) {};
+    runner.contacts = [](void*, const PrismGameContact*, uint32_t) {};
+    runner.stop = [](void* u) { static_cast<GameFx*>(u)->game = nullptr; };
+    kernel.services()[PRISM_GAME_RUNNER_SERVICE] = &runner;
+  }
+  void play() {
+    run("play.start", R"({"mode":"game"})");
+    ed.play_tick(1.0 / 60.0);
+  }
+  NodeId clone(NodeId id) { return NodeId(game->spawn(game->host, id, nullptr)); }
+  void destroy(NodeId id) { game->destroy(game->host, id); }
+};
+
+// 부모와 자식이 서로를 가리키고 없는 노드를 가리키지 않는지
+bool linked(const Scene& s) {
+  size_t seen = 0;
+  const auto list = [&](const std::vector<NodeId>& ids, NodeId parent) {
+    for (NodeId id : ids) {
+      const auto* n = s.get(id);
+      if (!n || n->parent != parent) return false;
+      ++seen;
+    }
+    return true;
+  };
+  if (!list(s.roots(), 0)) return false;
+  for (const auto& [id, n] : s.nodes())
+    if (!list(n.children, id)) return false;
+  return seen == s.nodes().size();
+}
 
 }  // namespace
 
@@ -225,4 +268,75 @@ TEST_CASE("play: play.step의 input으로 AI도 플레이어를 걷게 하고 �
   CHECK(near(s["player"]["feet"][1].as_num(), 0.0));
   CHECK(f.fails("play.step", R"({"input":{"move":[1]}})"));
   f.run("play.stop");
+}
+
+TEST_CASE("play: 스크립트가 폴더 안에서 복사하고 지운 노드가 멈춘 뒤 씬 나무에 남지 않는다") {
+  GameFx f;
+  const NodeId folder = f.make(R"({"name":"선수들","shape":"empty"})");
+  const std::string in = ",\"parent\":" + std::to_string(folder) + "}";
+  const NodeId a = f.make(R"({"name":"본보기","shape":"box")" + in);
+  const NodeId b = f.make(R"({"name":"공","shape":"sphere")" + in);
+  const std::string before = f.ed.scene().to_json().stringify();
+  const auto stopped = [&](const char* args) {
+    f.run("play.stop", args);
+    CHECK(linked(f.ed.scene()));
+    return f.run("scene.tree", R"({"depth":64,"flags":true})");  // 에디터가 멈춘 뒤 바로 부른다
+  };
+
+  f.play();
+  CHECK(f.clone(a) != 0);
+  f.destroy(b);
+  const Json tree = stopped("{}");
+  CHECK(tree["nodes"][0]["children"].size() == 2);
+  CHECK(f.ed.scene().get(folder)->children == (std::vector<NodeId>{a, b}));  // 지운 것도 제자리로
+  CHECK(f.ed.scene().to_json()["nodes"] == Json::parse(before)["nodes"]);
+
+  // 모두 남기면 복사한 것은 폴더 안에, 지운 것은 없는 채로. 되돌리면 처음으로
+  f.play();
+  const NodeId c = f.clone(a);
+  f.destroy(b);
+  stopped(R"({"keep":"all"})");
+  CHECK(f.ed.scene().get(folder)->children == (std::vector<NodeId>{a, c}));
+  f.run("edit.undo");
+  CHECK(linked(f.ed.scene()));
+  CHECK(f.ed.scene().to_json()["nodes"] == Json::parse(before)["nodes"]);
+
+  // 고른 것의 값만 남길 때는 새 노드를 버린다
+  f.play();
+  const NodeId d = f.clone(a);
+  f.run("scene.rename", "{\"id\":" + std::to_string(a) + ",\"name\":\"새 이름\"}");
+  stopped(("{\"keep\":\"ids\",\"ids\":[" + std::to_string(a) + "," + std::to_string(d) + "]}").c_str());
+  CHECK(f.ed.scene().get(a)->name == "새 이름");
+  CHECK(f.ed.scene().get(folder)->children == (std::vector<NodeId>{a, b}));
+}
+
+TEST_CASE("play: 플레이 중 고친 것과 스크립트가 만든 것이 섞여도 멈추거나 되돌린 씬이 끊기지 않는다") {
+  GameFx f;
+  const NodeId folder = f.make(R"({"name":"선수들","shape":"empty"})");
+  const std::string in = ",\"parent\":" + std::to_string(folder) + "}";
+  const NodeId a = f.make(R"({"name":"본보기","shape":"box")" + in);
+  const std::string before = f.ed.scene().to_json()["nodes"].stringify();
+
+  // 스크립트가 만든 노드를 사람이 지운다: 멈출 때 그 기록을 되돌리며 되살아난 노드도 버린다
+  f.play();
+  const NodeId c = f.clone(a);
+  f.run("scene.delete", "{\"ids\":[" + std::to_string(c) + "]}");
+  CHECK(!f.ed.scene().get(c));
+  f.run("play.stop");
+  CHECK(linked(f.ed.scene()));
+  CHECK(f.ed.scene().to_json()["nodes"].stringify() == before);
+
+  // 사람이 만든 뒤 스크립트가 복사본을 지우고, 플레이 중에 되돌린다: 부모의 옛 자식 목록에는 지운 복사본이 있다
+  f.play();
+  const NodeId d = f.clone(a);
+  f.make(R"({"name":"플레이 중","shape":"box")" + in);
+  f.destroy(d);
+  const NodeId e = f.clone(a);
+  f.run("edit.undo");
+  CHECK(linked(f.ed.scene()));
+  CHECK(f.ed.scene().get(e) != nullptr);
+  f.run("scene.tree");
+  f.run("play.stop");
+  CHECK(linked(f.ed.scene()));
+  CHECK(f.ed.scene().to_json()["nodes"].stringify() == before);
 }

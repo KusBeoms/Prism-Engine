@@ -367,6 +367,8 @@ void Editor::apply(const HistoryEntry& e, bool forward) {
       else sc->raw_put(j);
     }
     if (d.roots) sc->raw_set_roots(forward ? d.roots_after : d.roots_before);
+    // 플레이 중에는 기록 밖에서 스크립트가 노드를 만들고 지운다: 기록에 적힌 자식 목록이 지금과 다를 수 있다
+    if (play_data_ && !play_data_->stopping && d.scene == play_info_.scene) sc->relink();
   };
   if (forward) {
     for (auto& d : e.scenes) one(d);

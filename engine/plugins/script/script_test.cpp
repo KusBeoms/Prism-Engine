@@ -167,6 +167,28 @@ TEST_CASE("script: 접촉, 복사와 없애기, 기다리기, 광선") {
   CHECK_EQ(f.state("ray").stringify(), std::string("[\"Floor\",4]"));
 }
 
+TEST_CASE("script: 폴더 안에서 복사하고 없앤 뒤 멈춰도 노드 나무를 읽을 수 있다") {
+  Fixture f;
+  f.file("team.ts",
+         "export default class extends Script {\n  start() {\n    const team = scene.find('Team');\n"
+         "    for (let i = 0; i < 5; ++i) scene.find('Player').clone([i, 0, 3]);\n    scene.find('Ball').destroy();\n    ui.set('left', team.children.length);\n  }\n}\n");
+  const NodeId team = f.make(R"({"shape":"empty","name":"Team"})");
+  const std::string in = R"(","parent":)" + std::to_string(team) + "}";
+  const NodeId player = f.make((R"({"shape":"box","name":"Player)" + in).c_str()), ball = f.make((R"({"shape":"sphere","name":"Ball)" + in).c_str());
+  f.make(R"({"shape":"empty","name":"Main","components":{"script":{"file":"team.ts"}}})");
+  const std::string before = f.ed.scene().to_json()["nodes"].stringify();
+  for (int round = 0; round < 3; ++round) {
+    f.play();
+    f.frames(5);
+    CHECK_EQ(f.errors(), std::string());
+    CHECK_EQ(f.state("left").stringify(), std::string("6"));
+    f.run("play.stop");
+    CHECK_EQ(f.run("scene.tree", R"({"depth":64,"flags":true})")["nodes"][0]["children"].size(), size_t(2));
+    CHECK(f.ed.scene().get(team)->children == (std::vector<NodeId>{player, ball}));
+    CHECK(f.ed.scene().to_json()["nodes"].stringify() == before);
+  }
+}
+
 TEST_CASE("script: 다시 시작, 화면의 일, 입력 표") {
   Fixture f;
   f.file("main.ts", "export default class extends Script {\n  start() { this.node.position.x = 5; ui.on('again', (d) => { if (d.n !== 7) throw new Error('값'); ui.set('got', d.n); game.restart(); }); }\n  update() { if (input.pressed('boost')) ui.set('boost', true); }\n}\n");

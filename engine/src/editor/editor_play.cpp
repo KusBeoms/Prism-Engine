@@ -459,20 +459,26 @@ Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) 
   // 지금(플레이 끝) 상태를 떠 둔다
   Scene now_state = sc ? Scene::from_json(sc->to_json()) : Scene("");
   // 1) 플레이 중 고친 기록을 모두 되돌리고 그 기록을 지운다 (다른 씬 것도)
+  pd.stopping = true;
   while (group_depth_ > 0) group_end();
   while (pos_ > 0 && history_[pos_ - 1].seq > pd.start_seq) undo();
   while (pos_ < pd.start_pos && pos_ < history_.size() && history_[pos_].seq <= pd.start_seq) redo();
   history_.erase(std::remove_if(history_.begin(), history_.end(), [&](const HistoryEntry& e) { return e.seq > pd.start_seq; }),
                  history_.end());
   pos_ = std::min(pos_, history_.size());
-  // 2) 플레이 씬을 스냅샷으로 (시뮬레이션이 옮긴 것과 남은 차이)
+  // 2) 플레이 씬을 스냅샷으로 (시뮬레이션이 옮긴 것과 남은 차이). changes만으로는 모자란다:
+  //    스크립트가 노드를 복사하거나 지우면 부모는 자식 목록만 바뀌고, 위의 되돌리기가 지운 노드를 되살리기도 한다
   sc = scene(play_info_.scene);
   int kept = 0, skipped = 0;
   if (sc) {
-    for (const PlayChange& c : changes) {
-      const Json j = pd.snapshot.node_json(c.id);
-      if (j.is_null()) sc->raw_erase(c.id);
-      else sc->raw_put(j);
+    std::vector<NodeId> extra;
+    for (const auto& [id, n] : sc->nodes())
+      if (!pd.snapshot.has(id)) extra.push_back(id);
+    for (NodeId id : extra) sc->raw_erase(id);
+    for (const auto& [id, was] : pd.snapshot.nodes()) {
+      const Node* n = sc->get(id);
+      if (!n || n->posed || n->name != was.name || n->parent != was.parent || n->children != was.children || !(n->components == was.components))
+        sc->raw_put(pd.snapshot.node_json(id));
     }
     if (sc->roots() != pd.snapshot.roots()) sc->raw_set_roots(pd.snapshot.roots());
     if (!(sc->layers() == pd.snapshot.layers())) sc->raw_set_layers(pd.snapshot.layers());
@@ -507,6 +513,12 @@ Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) 
       e.nodes.push_back(c.id);
       ++kept;
     }
+    if (keep == "all")  // 자식 목록만 달라진 부모도 같이 남긴다
+      for (const auto& [id, was] : pd.snapshot.nodes())
+        if (const Node* n = now_state.get(id); n && n->children != was.children && !d.before.count(id)) {
+          d.before[id] = pd.snapshot.node_json(id);
+          d.after[id] = now_state.node_json(id);
+        }
     if (keep == "all" && now_state.roots() != pd.snapshot.roots()) {
       d.roots = true;
       d.roots_before = pd.snapshot.roots();

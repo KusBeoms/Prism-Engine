@@ -17,6 +17,7 @@
 using prism::Kernel;
 using prism::editor::Editor;
 using prism::editor::Json;
+using prism::editor::NodeId;
 using prism::image::ZipReader;
 using prism::image::ZipWriter;
 namespace fs = std::filesystem;
@@ -304,6 +305,42 @@ TEST_CASE("프로젝트: 나쁜 파일은 까닭을 알리고 지금 씬을 그�
   CHECK(f.last_error == "");
   CHECK(f.ed.scene().to_json().stringify().find(dir.generic_string()) == std::string::npos);
   CHECK(f.logged("프로젝트 밖"));
+  fs::remove_all(dir);
+}
+
+TEST_CASE("프로젝트: 부모와 자식의 연결만 끊긴 파일은 고쳐서 연다") {
+  // 0.3.1까지는 스크립트가 폴더 안에서 노드를 복사하거나 지운 뒤 플레이를 멈추면 이런 씬이 저장됐다
+  const fs::path dir = temp_dir();
+  {
+    Fx f(dir / "home");
+    f.run("scene.create", R"({"name":"폴더","shape":"empty"})");
+    f.run("scene.create", R"({"name":"하나","shape":"box","parent":1})");
+    f.run("scene.create", R"({"name":"둘","shape":"box","parent":1})");
+    f.run("file.save.as", "{\"path\":" + q(dir / "good.prism") + "}");
+    CHECK(f.last_error == "");
+  }
+  bool swapped = false;
+  CHECK(rezip(dir / "good.prism", dir / "cut.prism", [&](const std::string& n, std::string& t) {
+    const std::string list = "\"children\":[2,3]";
+    if (const size_t p = t.find(list); n.starts_with("scenes/") && p != std::string::npos) {
+      t.replace(p, list.size(), "\"children\":[77,3]");  // 77은 없고 2는 목록에서 빠졌다
+      swapped = true;
+    }
+    return true;
+  }));
+  CHECK(swapped);
+  Fx f(dir / "home2");
+  f.run("file.open", "{\"path\":" + q(dir / "cut.prism") + "}");
+  CHECK(f.last_error == "");
+  CHECK(f.logged("끊긴 노드 연결"));
+  CHECK(f.ed.scene().has(1) && f.ed.scene().get(1)->children == (std::vector<NodeId>{3, 2}));
+  CHECK(f.run("scene.tree")["nodes"][0]["children"].size() == 2);
+  // 다시 저장하면 다음부터는 그냥 열린다
+  f.run("file.save.as", "{\"path\":" + q(dir / "fixed.prism") + "}");
+  Fx g(dir / "home3");
+  g.run("file.open", "{\"path\":" + q(dir / "fixed.prism") + "}");
+  CHECK(g.last_error == "");
+  CHECK(!g.logged("끊긴 노드 연결"));
   fs::remove_all(dir);
 }
 

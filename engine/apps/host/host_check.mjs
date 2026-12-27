@@ -150,6 +150,25 @@ try {
     for (let i = 16; i < b.length; i += 4) if (b[i] + b[i + 1] + b[i + 2] > 30) ++lit;
     if (lit < (w * h) / 4) fail(`그림이 거의 비었음 (${lit}화소)`);
     console.log(`그림 ${w}×${h}, 밝은 화소 ${lit}개`);
+    // 게임을 켰다 멈추기: 스크립트가 폴더 안에서 노드를 복사하고 없앤 뒤 멈추고, 에디터처럼 바로 노드 나무를 읽는다
+    const must = async (call, args = {}) => {
+      const a = (await ask({call, args})).reply;
+      if (!a.ok) fail(`${call}: ${a.error}`);
+      return a.result;
+    };
+    const parent = (await must('scene.create', {shape: 'empty', name: 'Team'})).id;
+    for (const name of ['Player', 'Ball']) await must('scene.create', {shape: 'box', name, parent});
+    await must('script.file.set', {path: 'team.ts', text: "export default class extends Script { start() { for (let i = 0; i < 5; ++i) scene.find('Player').clone([i, 0, 3]); scene.find('Ball').destroy(); } }"});
+    await must('scene.create', {shape: 'empty', name: 'Main', components: {script: {file: 'team.ts'}}});
+    const team = async () => (await must('scene.tree', {depth: 64, flags: true})).nodes.find((n) => n.id === parent).children.map((n) => n.name).join();
+    for (let i = 0; i < 3; ++i) {
+      await must('play.start', {mode: 'game'});
+      for (let n = 0; n < 3; ++n) await ask({frame: {width: 320, height: 180, ratio: 1, dt: 1 / 30}});
+      if (await team() !== 'Player,Player,Player,Player,Player,Player') fail(`플레이 중 노드 나무: ${await team()}`);
+      await must('play.stop');
+      if (await team() !== 'Player,Ball') fail(`멈춘 뒤 노드 나무: ${await team()}`);
+    }
+    console.log('플레이 켜고 멈추기 세 번');
     if (!windows) {
       // 에디터처럼 그림을 소켓(fd 3)으로: 읽지 않고 두어도 명령에 답하고(서로 물리지 않음), 픽셀이 차례대로 다 온다
       const box = mkdtempSync(join(tmpdir(), 'prism-host-fd-'));
