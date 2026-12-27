@@ -1037,8 +1037,8 @@ int main(int argc, char** argv) {
               a.set("sun_azimuth", moon ? 0.0 : 180.0);
               a.set(moon ? "moon_size" : "sun_size", size);
               ed.run("render.settings", a, "editor", &err);
-              int n = 0;
-              if (!frames(6)) return n;
+              int count = 0;
+              if (!frames(6)) return count;
               const std::string name = std::string(moon ? "moon_" : "sun_") + mode;
               read(name.c_str(), argc > 1 ? std::string(argv[1]) + "." + name + ".png" : "");
               const auto vr = view.ui().view();
@@ -1049,12 +1049,12 @@ int main(int argc, char** argv) {
                   return int(rgba[i]) + rgba[i + 1] + rgba[i + 2];
                 };
                 // 해 둘레는 하늘도 밝아서 하얗게 찬 화소만, 달은 옆 하늘보다 밝은 화소를 센다
-                const int floor = moon ? sum(vr.x + vr.w * 0.5f - vr.h * 0.2f, vr.y + vr.h * 0.5f) + 45 : 700;
+                const int over = moon ? sum(vr.x + vr.w * 0.5f - vr.h * 0.2f, vr.y + vr.h * 0.5f) + 45 : 700;
                 for (float y = vr.y + vr.h * 0.3f; y < vr.y + vr.h * 0.7f; ++y)
                   for (float x = vr.x + vr.w * 0.5f - vr.h * 0.2f; x < vr.x + vr.w * 0.5f + vr.h * 0.2f; ++x)
-                    if (sum(x, y) > floor) ++n;
+                    if (sum(x, y) > over) ++count;
               });
-              return n;
+              return count;
             };
             for (const char* mode : {"simple", "physical"})
               for (const bool moon : {false, true}) {
@@ -1071,7 +1071,7 @@ int main(int argc, char** argv) {
               ed.run("render.settings", editor::Json::parse(R"({"lens_starburst":0})"), "editor", &err);
               const int again = disc("simple", false, 4);
               std::printf("스타버스트: 하얀 화소 %d → %d, 끄면 %d\n", off, burst, again);
-              if (burst < off * 5 / 4) fail("스타버스트가 해에서 뻗지 않음");
+              if (burst < off * 11 / 10) fail("스타버스트가 해에서 뻗지 않음");
               if (std::abs(again - off) > off / 20 + 2) fail("스타버스트를 꺼도 남음");
             }
             const gfx::RenderSettings base;

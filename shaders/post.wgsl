@@ -267,7 +267,11 @@ fn vignette(uv: vec2<f32>) -> f32 {
 // texel.xy: 장면 1/크기. 출력 자리가 장면과 크기가 달라도 uv로 늘여 읽는다.
 // ---- 렌즈 (자연현상 9단계) ----
 fn lens_hash(p: vec2<f32>) -> f32 {
-  return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+  // 정수로 섞는다: sin의 끝자리는 GPU마다 달라 같은 렌즈가 다른 모양이 된다
+  let k = vec2<u32>(vec2<i32>(floor(p * 10.0 + 0.5)));
+  var h = k.x * 374761393u + k.y * 668265263u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return f32((h ^ (h >> 16u)) >> 8u) / 16777216.0;
 }
 
 // 렌즈에 맺힌 빗방울: 칸마다 하나, 천천히 흘러내리고 사라졌다 다시 맺힌다. 돌려주는 것: xy 비틀림(uv), z 방울 덮임
@@ -354,7 +358,7 @@ fn ring_noise(a: f32, cells: f32, seed: f32) -> f32 {
 
 // 스타버스트: 조리개 날에서 회절한 빛이 해에서 뻗는 갈래. 날이 짝수면 날 수만큼, 홀수면 두 배로 갈라진다.
 // 진짜 렌즈는 날이 조금씩 어긋나고 유리에 흠집·먼지가 있어서, 갈래마다 방향·굵기·길이·밝기가 다르고
-// 그 사이를 고르지 않은 잔빛살이 채운다. 붉은빛이 더 멀리 휜다. radius는 해 원반 반지름 (화면 높이가 1)
+// 그 사이를 고르지 않은 잔빛살이 채운다(씨앗은 보기 좋은 갈래와 세기로 고른 것). 붉은빛이 더 멀리 휜다. radius는 해 원반 반지름 (화면 높이가 1)
 fn lens_starburst(uv: vec2<f32>, sun: vec2<f32>, aspect: f32, blades: f32, radius: f32) -> vec3<f32> {
   let p = (uv - sun) * vec2<f32>(aspect, 1.0);
   let r = length(p);
@@ -369,7 +373,7 @@ fn lens_starburst(uv: vec2<f32>, sun: vec2<f32>, aspect: f32, blades: f32, radiu
   for (var k = -1; k <= 1; k = k + 1) {
     let id = near + f32(k);
     let ray = id - n * floor(id / n);
-    let h = vec4<f32>(lens_hash(vec2<f32>(ray, 3.7)), lens_hash(vec2<f32>(ray, 8.3)), lens_hash(vec2<f32>(ray, 13.9)), lens_hash(vec2<f32>(ray, 21.1)));
+    let h = vec4<f32>(lens_hash(vec2<f32>(ray, 4898.2)), lens_hash(vec2<f32>(ray, 2233.3)), lens_hash(vec2<f32>(ray, 5098.9)), lens_hash(vec2<f32>(ray, 4726.0)));
     let off = a - seg * (id + (h.x - 0.5) * 0.5);
     if (cos(off) <= 0.0) { continue; }
     let reach = 0.035 + 0.04 * h.y * h.y;
@@ -378,9 +382,9 @@ fn lens_starburst(uv: vec2<f32>, sun: vec2<f32>, aspect: f32, blades: f32, radiu
     main = main + (0.25 + 0.75 * h.w) * exp(-out / (reach * red)) / (1.0 + x * x * (1.0 + x * x));
   }
   // 잔빛살: 성긴 것과 고운 것을 곱해 뭉치고 성긴 데가 생긴다
-  let clump = ring_noise(a, 11.0, 5.3);
-  let fiber = ring_noise(a, 67.0, 9.1) * 0.6 + ring_noise(a, 173.0, 17.7) * 0.4;
-  let hair = pow(fiber, 3.0) * (0.3 + 1.4 * clump * clump) * exp(-out / ((0.02 + 0.06 * clump * ring_noise(a, 37.0, 2.9)) * red));
+  let clump = ring_noise(a, 11.0, 761.5);
+  let fiber = ring_noise(a, 67.0, 974.2) * 0.6 + ring_noise(a, 173.0, 139.3) * 0.4;
+  let hair = pow(fiber, 3.0) * (0.3 + 1.4 * clump * clump) * exp(-out / ((0.02 + 0.06 * clump * ring_noise(a, 37.0, 202.0)) * red));
   return main * 0.5 + hair * 0.8;
 }
 
