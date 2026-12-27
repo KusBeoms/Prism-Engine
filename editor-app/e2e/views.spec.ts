@@ -1,6 +1,6 @@
 // 3단계 전용 창: 타임라인(애니메이션), 셀 지도(도시), 성능 그래프(성능). 모두 엔진 명령만 부른다.
 import {test, expect} from '@playwright/test';
-import {call, launch, newUserData, shot} from './helpers.js';
+import {call, isSoft, launch, newUserData, shot} from './helpers.js';
 
 test('타임라인·셀 지도·성능 그래프', async () => {
   const {app, page} = await launch(newUserData());
@@ -104,7 +104,7 @@ test('상태 기계와 표정 창', async () => {
   expect((await call(page, 'anim.info', {id: made.id}) as Clips).clips[0]!.key_times).toContain(0);
 
   // 상태 기계: 만들고, 상태와 값을 더하고, 그림에서 전환을 잇는다
-  type Graph = {graph: {params: {name: string}[]; layers: {states: {name: string; x?: number}[]; transitions: {from: string; to: string; when?: {param: string}[]}[]}[]}; now: string[]; error: string};
+  type Graph = {graph: {params: {name: string}[]; layers: {states: {name: string; x?: number}[]; transitions: {from: string; to: string; when?: {param: string}[]; exit?: number}[]}[]}; now: string[]; live: Record<string, number>; error: string};
   const info = async () => await call(page, 'anim.graph.info', {id: made.id}) as Graph;
   await page.locator('.dv-tab', {hasText: '상태 기계'}).first().click();
   await page.locator('button', {hasText: '상태 기계 만들기'}).click();
@@ -126,6 +126,7 @@ test('상태 기계와 표정 창', async () => {
   await expect.poll(async () => (await info()).graph.layers[0]!.transitions[0]!.when?.length).toBe(1);
   await page.getByLabel('클립이 지난 뒤').fill('');
   await page.getByLabel('클립이 지난 뒤').press('Enter');
+  await expect.poll(async () => (await info()).graph.layers[0]!.transitions[0]!.exit).toBeUndefined();
   // 상자를 끌면 자리가 남는다
   await page.mouse.move(...second);
   await page.mouse.down();
@@ -140,6 +141,8 @@ test('상태 기계와 표정 창', async () => {
   const live = page.getByLabel('값 지금');
   await live.fill('1');
   await live.press('Enter');
+  await expect.poll(async () => Object.values((await info()).live)).toEqual([1]);
+  if (isSoft) await call(page, 'play.step', {frames: 30});  // 한 장에 몇 초가 걸리는 곳에서는 게임 시간만 넘긴다
   await expect.poll(async () => (await info()).now, {timeout: 60_000}).toEqual(['놀람']);
   await expect(page.locator('.pr-badge', {hasText: '도는 중: 놀람'})).toBeVisible();
   await shot(page, 'editor-anim-graph.png');
