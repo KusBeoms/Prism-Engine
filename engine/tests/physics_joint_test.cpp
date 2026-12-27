@@ -218,7 +218,7 @@ TEST_CASE("관절: 200개를 푸는 한 단계의 비용") {
   // 시간은 기계마다 달라 적기만 한다 (느린 CI와 메모리 검사 빌드에서는 수십 배). 사슬이 끊기지 않고 매달려 있는지만 본다
   for (int c = 0; c < 20; ++c) {
     const DVec3 end = w.bodies[size_t(c * 10 + 9)].pos;
-    CHECK(length(end - DVec3{0, 10, c * 2.0}) < 5.0);
+    CHECK(prism::xf::length(end - DVec3{0, 10, c * 2.0}) < 5.0);
   }
 }
 
