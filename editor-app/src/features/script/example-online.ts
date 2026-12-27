@@ -122,7 +122,7 @@ export const ONLINE_SCREEN: Record<string, string> = {
 </head>
 <body>
   <p id="score"><b id="a">0</b> : <b id="b">0</b></p>
-  <div id="lobby">
+  <div id="lobby" hidden>
     <button id="host">방 만들기</button>
     <input id="code" maxlength="6" placeholder="방 번호" aria-label="방 번호" autocomplete="off">
     <button id="join">들어가기</button>
@@ -152,7 +152,7 @@ prism.on('state', (values) => {
   Object.assign(now, values);
   el('a').textContent = String(now.score?.[0] ?? 0);
   el('b').textContent = String(now.score?.[1] ?? 0);
-  el('lobby').hidden = !!now.room;
+  el('lobby').hidden = !!now.room || !now.people;  // 스크립트가 켜지기 전에 누르면 사라지므로 그때까지 감춘다
   el('in').hidden = !now.room;
   el('room').textContent = now.room ?? '';
   el('people').textContent = String(now.people ?? 1);

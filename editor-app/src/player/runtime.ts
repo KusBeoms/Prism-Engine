@@ -175,7 +175,8 @@ export function startGame(opts: GameOptions): GameHandle {
       const {html, problems} = composeDocument(s.files ?? {}, s.entry, runtimeWith(TOUCH), !engine.scriptsBlocked);
       for (const p of problems) opts.onError({message: `2D 화면 ${s.name}: ${p}`});
       uiRoot.append(f.iframe);
-      void f.load(html).then(() => f.send({prism: 'forward', on: true}));
+      f.setForward(true);
+      void f.load(html);
     }
   };
   const syncState = () => {

@@ -112,7 +112,7 @@ function previewRuntime(touch: (send: (event: unknown[]) => void) => void): void
   window.addEventListener('wheel', (e) => {if (forward && !own(e)) send(['wheel', e.deltaY]);}, {passive: true});
   window.addEventListener('blur', () => {if (forward) send(['release']);});
   touch((event) => {if (forward) send(event);});
-  let picking = true;
+  let picking = false;  // 부모가 켠다. 그 전의 누름은 화면이 받는다
   document.addEventListener('click', (e) => {
     if (!picking || !(e.target instanceof Element) || e.target === document.documentElement) return;
     e.preventDefault();
