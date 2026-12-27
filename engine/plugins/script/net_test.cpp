@@ -14,6 +14,7 @@ struct Hub {
   std::vector<Json> in;
   std::vector<int> number;  // 컴퓨터 → 방 안 번호 (-1이면 밖)
   int count = 0;
+  double sent[2] = {0, 0};  // 방장과 손님이 보낸 바이트
 
   Fixture& add() {
     all.push_back(std::make_unique<Fixture>());
@@ -56,6 +57,7 @@ struct Hub {
       }
       for (const Json& s : r["send"].arr()) {
         const std::string& t = s.as_str();
+        sent[number[i] != 0] += double(t.size());
         const size_t gap = t.find(' ');
         const std::string to = t.substr(0, gap), body = std::to_string(number[i]) + t.substr(gap);
         for (size_t k = 0; k < all.size(); ++k)
@@ -320,11 +322,13 @@ TEST_CASE("온라인: 100 ms, 손실 2%에서 여덟 명") {
   double jump = 0, late = 0;
   int moved = 0, still = 0;
   std::vector<double> last(8, NAN);
+  double ms[2] = {0, 0}, bytes[2] = {hub.sent[0], hub.sent[1]};
   // 앞뒤로 갔다 온다 (서로 부딪히지 않는 줄). 20초
   for (int f = 0; f < 1200; ++f) {
     if (f % 120 == 0)
       for (size_t i = 0; i < 8; ++i) event(*hub.all[i], "want", f / 120 % 2 ? R"({"x":0,"z":1,"jump":false})" : R"({"x":0,"z":-1,"jump":false})");
     hub.frame();
+    for (size_t i = 0; i < 2; ++i) ms[i] += hub.all[i]->run("script.status").num("frame_ms", 0) / 1200;
     // 3번 손님이 보는 모두의 자리
     for (size_t i = 0; i < 8; ++i) {
       const double z = at(*hub.all[3], names[i], 2);
@@ -337,6 +341,8 @@ TEST_CASE("온라인: 100 ms, 손실 2%에서 여덟 명") {
       last[i] = z;
     }
   }
+  std::printf("  스크립트 평균: 방장 %.3f ms, 손님 %.3f ms\n", ms[0], ms[1]);
+  std::printf("  1초에 보내는 양: 방장이 손님마다 %.1f KB, 손님 %.1f KB\n", (hub.sent[0] - bytes[0]) / 20e3, (hub.sent[1] - bytes[1]) / 20e3 / 7);
   for (auto& f : hub.all) event(*f, "want", R"({"x":0,"z":0,"jump":false})");
   hub.frames(120);
   std::printf("  여덟 명: 한 프레임에 가장 크게 움직임 %.3f m (걷기는 0.083), 멈춘 프레임 %.1f%%, 가장 늦음 %.2f m\n", jump, 100.0 * still / (moved + still), late);
@@ -346,6 +352,5 @@ TEST_CASE("온라인: 100 ms, 손실 2%에서 여덟 명") {
     for (auto& f : hub.all) CHECK(near(at(*f, names[i], 2), at(*hub.all[0], names[i], 2), 0.01));
     if (i) CHECK(at(*hub.all[i], names[i], 4) == 0);  // 손실은 늦음일 뿐이라 되돌릴 일이 없다
     CHECK_EQ(hub.all[i]->errors(), std::string());
-    if (i < 2) std::printf("  %s 스크립트 %.2f ms\n", i ? "손님" : "방장", hub.all[i]->run("script.status").num("frame_ms", 0));
   }
 }

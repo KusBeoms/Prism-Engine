@@ -13,6 +13,7 @@
 9. 길을 걷는 것: 노드에 `agent` 컴포넌트(`{speed, radius, height}`)를 붙이고 스크립트에서 `node.agent().goTo(...)`. 플레이 중 어디로 가는지는 `nav_agents`로 본다(상태, 자리, 목표, 남은 길). 걸을 수 있는 곳은 `nav_set`, `nav_build`, `nav_path`
 10. 관절·탈것·래그돌: `physics_joint_connect {ids: [문, 기둥], type: "hinge", axis: [0, 1, 0]}`로 잇고 `scene_set {component: "joint"}`로 한계와 모터를 고친다. 차는 몸체 노드에 `vehicle`, 바퀴 노드에 `wheel` 컴포넌트를 붙이고 스크립트에서 `node.vehicle.drive(...)`. 래그돌은 애니메이터 노드의 `ragdoll` 컴포넌트로 무게와 한계를 정하고 `node.ragdoll()`로 쓰러뜨린다
 11. 게임 저장: `game_save_list`, `game_save_get {slot: "main"}`, `game_save_put {slot, data}`. `put`은 플레이 중에는 거절되고 되돌리기에 들어가지 않는다
+12. 온라인: 스크립트의 `net`. 서버와 방은 `net_info`, 느린 연결 흉내는 `net_sim_set`. 서버 주소는 사람만 정한다
 
 에디터가 켜져 있으면 `.ts`를 저절로 JS로 바꾼다. 에디터 없이 도는 `prism_mcp`에는 변환기가 없어서 타입 표기가 없는 글만 바로 돈다.
 디버거: `script_debug_break {path, line}`을 걸고 `play_start {mode: "game"}`. 멈추면 `play_state`의 paused가 켜지고 `script_debug_state`에 줄, 부른 차례, 변수가 나온다. `script_debug_step {kind: "over"}`로 옮기고 `continue`로 이어 간다. 걸린 프레임은 이미 끝까지 돌았고, 적어 둔 줄을 되짚는 것이다.

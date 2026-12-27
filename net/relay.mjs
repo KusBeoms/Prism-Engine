@@ -97,6 +97,7 @@ export function startRelay({port = 7777, host = '127.0.0.1', cert, key, proxy = 
     }
   }
 
+  server.rooms = rooms;  // 검사가 방 번호를 본다
   server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     const address = proxy && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',').pop().trim() : req.socket.remoteAddress ?? '';
