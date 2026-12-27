@@ -116,6 +116,13 @@ export async function launch(userData: string, files: string[] = []): Promise<{a
 export const call = (page: Page, name: string, args: unknown = {}) =>
   page.evaluate(([n, a]) => (globalThis as any).prismEditor.engine.call(n, a), [name, args] as const);
 
+/** 3D 그림을 보지 않는 검사: 소프트웨어 GPU에서는 3D 뷰를 아주 작고 거칠게 그려, 프레임을 기다리는 단계가 시간을 넘기지 않게 한다 */
+export async function drawSmall(page: Page) {
+  if (!isSoft) return;
+  await call(page, 'render.quality', {profile: 'low'});
+  await page.evaluate(() => Object.defineProperty(window, 'devicePixelRatio', {value: 0.1, configurable: true}));
+}
+
 export async function treeNames(page: Page): Promise<string[]> {
   const t = await call(page, 'scene.tree') as {nodes: {name: string; children: unknown[]}[]};
   const out: string[] = [];
