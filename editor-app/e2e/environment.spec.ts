@@ -1,7 +1,7 @@
 // 환경 패널: 시간 막대·날씨 단추·값 칸이 엔진 명령을 부르고, 막대를 한 번 끈 것은 되돌리기 한 번에 돌아간다.
 // MCP(origin "mcp")로 바꾼 값도 패널에 바로 보인다.
 import {test, expect} from '@playwright/test';
-import {call, launch, newUserData, shot} from './helpers.js';
+import {call, launch, newUserData, shot, isSoft} from './helpers.js';
 
 test('환경 패널: 시간 막대, 날씨 단추, 값 칸', async () => {
   const {app, page} = await launch(newUserData());
@@ -79,7 +79,7 @@ test('환경 패널: 시간 막대, 날씨 단추, 값 칸', async () => {
   await env.locator('select[aria-label="시간 빠르기"]').selectOption('3600');
   await env.locator('.pr-env-run').click();
   const from = await env.locator('.pr-env-clock').textContent();
-  await expect(env.locator('.pr-env-clock')).not.toHaveText(from!, {timeout: 10_000});
+  await expect(env.locator('.pr-env-clock')).not.toHaveText(from!, {timeout: isSoft ? 60_000 : 10_000});  // 시계는 프레임이 돌아야 간다
   await env.locator('.pr-env-run').click();
   await shot(page, 'editor-environment.png');
   await app.close();
