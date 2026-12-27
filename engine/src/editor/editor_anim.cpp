@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <string>
 
@@ -101,7 +102,7 @@ void Editor::Impl::register_anim_commands() {
   };
   auto load = [&E](NodeId root) { return anim::parse(E.scene().get(root)->components["animator"]); };
   auto store = [&E](NodeId root, const anim::Animator& an) { E.scene().set_component(root, "animator", anim::to_json(an)); };
-  auto show = [&E](NodeId root, const anim::Animator& an) { return anim::apply(E.scene(), root, anim::evaluate(an, an.time)); };
+  auto show = [&E](NodeId root, const anim::Animator& an) { return anim::apply(E.scene(), root, anim::evaluate(an, an.time)) + anim::apply_morphs(E.scene(), root, an); };
   auto clip_ok = [](const anim::Animator& an, int c) { return c >= 0 && size_t(c) < an.clips.size(); };
 
   def("anim.setup", "노드를 애니메이터로 만든다: 지금 이 노드와 아래 노드의 변형을 바인드 포즈(기본자세)로 잡고 빈 클립 하나를 둔다",
@@ -165,6 +166,7 @@ void Editor::Impl::register_anim_commands() {
             ev.push(std::move(o));
           }
           cj.set("events", std::move(ev));
+          cj.set("root", c.root);
           clips.push(std::move(cj));
         }
         r.set("clips", std::move(clips));
@@ -226,6 +228,7 @@ void Editor::Impl::register_anim_commands() {
               for (const anim::Key& k : ch.keys) {
                 Json kk = Json::object();
                 kk.set("prop", anim::prop_name(ch.prop));
+                if (ch.prop == anim::Prop::Morph) kk.set("morph", ch.morph);
                 kk.set("t", r4(k.t));
                 kk.set("v", vjson(k.v));
                 kk.set("interp", k.linear ? "linear" : "ease");
@@ -350,11 +353,12 @@ void Editor::Impl::register_anim_commands() {
       },
       kPlugin);
 
-  def("anim.clip.set", "클립 이름·길이를 바꾼다",
+  def("anim.clip.set", "클립 이름·길이를 바꾼다. root를 켜면 게임에서 그 클립의 가로 이동량으로 캐릭터를 옮긴다 (루트 모션: 벽에 막히고, 자세는 제자리에 남는다)",
       schema("클립 고치기",
              R"J("clip":{"type":"integer","minimum":0,"title":"클립"},
                 "name":{"type":"string","minLength":1,"maxLength":80,"title":"이름"},
-                "length":{"type":"number","exclusiveMinimum":0,"maximum":3600,"title":"길이(초)"})J", R"J("required":["clip"],)J")
+                "length":{"type":"number","exclusiveMinimum":0,"maximum":3600,"title":"길이(초)"},
+                "root":{"type":"boolean","title":"루트 모션 (이동량으로 캐릭터 옮기기)"})J", R"J("required":["clip"],)J")
           .c_str(),
       [&E, target, load, store, clip_ok](const Json& a) -> Out {
         std::string why;
@@ -365,9 +369,26 @@ void Editor::Impl::register_anim_commands() {
         if (!clip_ok(an, ci)) return err("없는 클립: " + std::to_string(ci));
         if (a.has("name")) {
           if (an.autoplay == an.clips[size_t(ci)].name) an.autoplay = a.str("name");
+          // 상태 기계가 가리키는 이름도 함께
+          if (Json g = E.scene().get(root)->components["animgraph"]; g.is_obj()) {
+            const std::string old = an.clips[size_t(ci)].name;
+            std::function<Json(const Json&)> fix = [&](const Json& v) {
+              Json out = v.is_arr() ? Json::array() : Json::object();
+              if (v.is_arr())
+                for (const Json& e : v.arr()) out.push(fix(e));
+              else if (v.is_obj())
+                for (const auto& [k, e] : v.obj()) out.set(k, k == "clip" && e.is_str() && e.as_str() == old ? Json(a.str("name")) : fix(e));
+              else return v;
+              return out;
+            };
+            E.scene().set_component(root, "animgraph", fix(g));
+          }
           an.clips[size_t(ci)].name = a.str("name");
         }
         if (a.has("length")) an.clips[size_t(ci)].length = a.num("length", 1);
+        if (a.flag("root", false) && std::none_of(an.clips[size_t(ci)].channels.begin(), an.clips[size_t(ci)].channels.end(), [](const anim::Channel& c) { return c.prop == anim::Prop::Position; }))
+          return err("이 클립에는 위치를 움직이는 관절이 없음");
+        if (a.has("root")) an.clips[size_t(ci)].root = a.flag("root", false);
         store(root, an);
         E.set_label("클립 고침: " + an.clips[size_t(ci)].name);
         return ok();

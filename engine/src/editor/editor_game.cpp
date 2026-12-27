@@ -8,6 +8,8 @@
 #include <span>
 
 #include "editor_impl.hpp"
+#include "prism/editor/anim_graph.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/editor/joints.hpp"
 #include "prism/editor/schema.hpp"
 #include "prism/editor/colliders.hpp"
@@ -145,8 +147,9 @@ void Editor::play_characters(double dt) {
     phys::Body ball;
     ball.layer = uint8_t(std::max(0, layer_index(*sc, sc->get(c.id)->components["collider"].str("layer"))));
     auto own = [&](size_t i) { return pd.body_owner[i] == c.id || !w.meets(ball, w.bodies[i]); };
-    c.vel.x = c.wish.x;
-    c.vel.z = c.wish.z;
+    c.vel.x = c.wish.x + c.root.x / dt;
+    c.vel.z = c.wish.z + c.root.z / dt;
+    c.root = {0, 0, 0};
     const bool jumping = c.jump > 0;
     if (jumping) c.vel.y = c.jump;
     c.jump = 0;
@@ -284,6 +287,39 @@ void Editor::play_pose_nodes(NodeId id) {
   }
   if (const Node* n = sc.get(id))
     for (NodeId c : n->children) play_pose_nodes(c);
+}
+
+// from에서 아래로 reach 안의 디딜 자리 (own과 그 아래의 몸체는 지나간다)
+bool Editor::play_ground_under(DVec3 from, double reach, NodeId own, DVec3* point, DVec3* normal) {
+  PlayData& pd = *play_data_;
+  const Scene& sc = *scene(play_info_.scene);
+  if (!pd.world_built || reach <= 0) return false;
+  phys::RayHit h;
+  int body = -2;
+  const auto skip = [&](size_t i) {
+    const NodeId id = pd.world_nodes[i].id;
+    return pd.world.bodies[i].off || pd.body_owner[i] == own || id == own || sc.is_ancestor(own, id);
+  };
+  if (!cast(pd.world, from, {0, -1, 0}, reach, skip, &h, &body) || h.normal.y < kWalkable) return false;
+  *point = h.point;
+  *normal = h.normal;
+  return true;
+}
+
+// 노드를 부모 좌표로 by만큼 옮긴다 (스크립트가 자리를 고친 것과 같은 길)
+void Editor::play_move_node(NodeId id, DVec3 by) {
+  PlayData& pd = *play_data_;
+  const Scene& sc = *scene(play_info_.scene);
+  if (pd.live_rev != sc.revision()) {
+    play_flush_nodes();
+    pd.live.clear();
+    pd.live_rev = sc.revision();
+  }
+  auto [it, fresh] = pd.live.try_emplace(id);
+  if (fresh) it->second.trs = node_trs(*sc.get(id));
+  it->second.trs.position = it->second.trs.position + by;
+  if (!it->second.dirty) pd.live_moved.push_back(id);
+  it->second.dirty = pd.live_dirty = true;
 }
 
 void Editor::play_flush_nodes() {
@@ -989,6 +1025,109 @@ struct GameHost {
     return 1;
   }
 
+  static GraphRun* machine(void* h, uint64_t id) {
+    GameAnim* g = ed(h).play_animator(id);
+    return g ? g->graph.get() : nullptr;
+  }
+  static int32_t anim_param(void* h, uint64_t id, const char* name) {
+    const GraphRun* g = machine(h, id);
+    return g ? g->graph().param(name) : -2;
+  }
+  static int32_t anim_param_set(void* h, uint64_t id, int32_t p, double v) {
+    GraphRun* g = machine(h, id);
+    if (!g || p < 0 || size_t(p) >= g->graph().params.size() || !std::isfinite(v)) return 0;
+    g->set(p, v);
+    return 1;
+  }
+  static int32_t anim_param_get(void* h, uint64_t id, int32_t p, double* v) {
+    const GraphRun* g = machine(h, id);
+    if (!g || p < 0 || size_t(p) >= g->graph().params.size()) return 0;
+    *v = g->get(p);
+    return 1;
+  }
+  static const char* anim_graph_state(void* h, uint64_t id, int32_t layer) {
+    const GraphRun* g = machine(h, id);
+    const int s = g ? g->state(layer) : -1;
+    return s < 0 ? nullptr : g->graph().layers[size_t(layer)].states[size_t(s)].name.c_str();
+  }
+  static int32_t anim_graph_go(void* h, uint64_t id, int32_t layer, const char* state, double fade) {
+    GameAnim* a = ed(h).play_animator(id);
+    if (!a || !a->graph || layer < 0 || size_t(layer) >= a->graph->graph().layers.size()) return 0;
+    const auto& states = a->graph->graph().layers[size_t(layer)].states;
+    for (size_t i = 0; i < states.size(); ++i)
+      if (states[i].name == state) return a->graph->go(a->player, layer, int(i), std::isfinite(fade) ? std::clamp(fade, 0.0, 10.0) : 0.2);
+    return 0;
+  }
+  static uint64_t anim_part(void* h, uint64_t id, const char* name) {
+    GameAnim* g = ed(h).play_animator(id);
+    return g ? ed(h).play_part(*g, name) : 0;
+  }
+  static int32_t anim_ik(void* h, uint64_t id, const PrismGameIk* p) {
+    GameAnim* g = ed(h).play_animator(id);
+    if (!g || p->kind < 0 || p->kind > PRISM_GAME_IK_HIPS || !finite(p->at) || !finite(p->forward)) return 0;
+    const auto kind = IkGoal::Kind(p->kind);
+    if (kind == IkGoal::Kind::Foot && !p->end) {  // 정해 둔 발 모두
+      for (IkGoal& q : g->ik)
+        if (q.kind == kind) q.on = p->on != 0;
+      return 1;
+    }
+    // 고개와 골반은 하나, 손과 발은 끝마다 하나
+    const bool one = kind == IkGoal::Kind::Look || kind == IkGoal::Kind::Hips;
+    auto k = std::find_if(g->ik.begin(), g->ik.end(), [&](const IkGoal& q) { return q.kind == kind && (one || q.end == p->end); });
+    if (k == g->ik.end()) {
+      if (!p->on) return 1;
+      if (g->ik.size() >= 16 || !p->end) return 0;
+      g->ik.push_back({});
+      k = g->ik.end() - 1;
+      k->kind = kind;
+    }
+    if (p->end) {
+      if (!sc(h).is_ancestor(g->root, p->end)) return 0;
+      k->end = p->end;
+    }
+    k->on = p->on != 0;
+    if (k->on) {
+      k->node = p->node;
+      k->at = vec(p->at);
+      if (xf::length(vec(p->forward)) > 1e-6) k->forward = xf::normalize(vec(p->forward));
+      if (std::isfinite(p->weight)) k->weight = std::clamp(p->weight, 0.0, 1.0);
+      if (std::isfinite(p->limit)) k->limit = std::clamp(p->limit, 0.0, 180.0);
+      if (std::isfinite(p->lift)) k->lift = std::clamp(p->lift, 0.0, 5.0);
+      k->align = p->align != 0;
+    }
+    if (std::isfinite(p->fade)) k->fade = std::clamp(p->fade, 0.0, 10.0);
+    return 1;
+  }
+
+  static const MeshAsset* face_mesh(void* h, uint64_t id) {
+    const Node* n = sc(h).get(id);
+    const std::string asset = n ? n->components["mesh"].str("asset") : std::string();
+    const MeshAsset* a = asset.empty() ? nullptr : mesh_store().resolve(asset);
+    return a && !a->data.morphs.empty() ? a : nullptr;
+  }
+  static uint64_t morph_node(void* h, uint64_t id) {
+    if (!sc(h).get(id)) return 0;
+    for (NodeId k : sc(h).subtree(id))
+      if (face_mesh(h, k)) return k;
+    return 0;
+  }
+  static const char* morph_name(void* h, uint64_t id, int32_t i) {
+    const MeshAsset* a = face_mesh(h, id);
+    return a && i >= 0 && size_t(i) < a->data.morphs.size() ? a->data.morphs[size_t(i)].name.c_str() : nullptr;
+  }
+  static int32_t morph(void* h, uint64_t id, int32_t i, double* v, int32_t set) {
+    if (!sc(h).get(id)) return 0;
+    std::vector<float>* f = ed(h).play_face(id);
+    if (!f || i < 0 || size_t(i) >= f->size() || (set && !std::isfinite(*v))) return 0;
+    if (set) {
+      (*f)[size_t(i)] = float(std::clamp(*v, -4.0, 4.0));
+      sc(h).set_morph(id, *f);
+    } else {
+      *v = double((*f)[size_t(i)]);
+    }
+    return 1;
+  }
+
   // NaN이면 agent 컴포넌트의 값, 그것도 없으면 기본값
   static int32_t agent(void* h, uint64_t id, const PrismGameAgent* c) {
     Editor::PlayData& pd = data(h);
@@ -1241,7 +1380,9 @@ struct GameHost {
          mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query,
          input_player, input_pads, input_keyboard, input_bind, input_keys, input_last, tagged, tag, enable, save_read, save_write, save_slot, agent, agent_go,
          agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state,
-         vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state};
+         vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state,
+         anim_param, anim_param_set, anim_param_get, anim_graph_state, anim_graph_go, anim_part, anim_ik,
+         morph_node, morph_name, morph};
     return &t;
   }
 };
@@ -1292,7 +1433,7 @@ void Editor::play_game_frame(int steps, double dt) {
   }
   if (r) r->update(r->user, dt);
   play_flush_nodes();
-  play_anim_pose();
+  play_anim_pose(dt);
   game_input_.end_frame();
   play_default_camera();
 }

@@ -26,6 +26,8 @@ struct Node {
   // 뼈 수백 개를 프레임마다 JSON으로 쓰지 않으려고 둔다. node_json·export_subtree는 이 값을 transform으로 옮겨 적는다.
   bool posed = false;
   std::array<double, 9> pose{};
+  // 게임 중 표정(모프)의 무게. 비어 있지 않으면 morph 컴포넌트 대신 쓴다 (메시 에셋의 표정 차례)
+  std::vector<float> morph;
   // 게임 중 잠깐 치워 둔 노드 (오브젝트 풀): 아래까지 숨은 것으로 친다. 저장하지 않는다
   bool off = false;
 };
@@ -70,6 +72,7 @@ public:
   bool remove_component(NodeId id, std::string_view component);
   // 게임 중 포즈 (Node::pose). 기록기에 알리지 않는다. transform을 set_component로 쓰면 풀린다
   bool set_pose(NodeId id, const std::array<double, 9>& trs);
+  bool set_morph(NodeId id, const std::vector<float>& amount);  // 비우면 컴포넌트의 값으로 돌아간다
   bool clear_pose(NodeId id);
   bool set_off(NodeId id, bool off);  // Node::off. 기록기에 알리지 않는다
 

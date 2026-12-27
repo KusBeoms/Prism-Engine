@@ -446,3 +446,13 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--pr-accent); }
 .pr-layer-table {border-collapse: collapse; margin: 4px 8px;}
 .pr-layer-table th {font-weight: 500; text-align: left; padding: 2px 8px;}
 .pr-layer-table td {text-align: center; padding: 2px 8px;}
+
+/* 상태 기계 창: 왼쪽 그림, 오른쪽 칸 */
+.pr-graph-split { display: flex; flex: 1; min-height: 0; }
+.pr-graph-split > .pr-graph-stage { flex: 1; min-width: 0; }
+.pr-graph-side { flex: none; width: 320px; overflow: auto; border-left: 1px solid var(--pr-line); }
+.pr-graph-side[hidden] { display: none; }
+.pr-graph-side .pr-component-header { gap: var(--pr-sp-2); }
+.pr-graph-side .pr-component-header > span { flex: 1; }
+.pr-graph-param { display: grid; grid-template-columns: 1.2fr .9fr .8fr auto; gap: var(--pr-sp-2); align-items: center; padding: 1px var(--pr-sp-4); }
+.pr-graph-param > * { min-width: 0; }

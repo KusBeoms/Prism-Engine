@@ -94,10 +94,25 @@ bool same_mats(const std::vector<xf::Affine>& a, const std::vector<xf::Affine>& 
 }
 
 // 뼈 행렬로 구운 꼭짓점 자리 (삼각형 차례, 광선 추적용). skin.wgsl과 같은 셈이다
-bool skin_corners(const std::string& asset, const std::vector<xf::Affine>& mats, std::vector<std::array<float, 3>>& out) {
+bool skin_corners(const std::string& asset, const std::vector<xf::Affine>& mats, const std::vector<float>& morph, std::vector<std::array<float, 3>>& out) {
   const editor::MeshAsset* a = editor::mesh_store().resolve(asset);
-  if (!a || !a->data.skinned()) return false;
+  if (!a || (!a->data.skinned() && a->data.morphs.empty())) return false;
   const editor::MeshData& d = a->data;
+  static std::vector<std::array<float, 3>> faced;
+  const std::vector<std::array<float, 3>>* rest = &d.positions;
+  if (!morph.empty()) {
+    faced = d.positions;
+    d.apply_morphs(morph, &faced, nullptr);
+    rest = &faced;
+  }
+  if (!d.skinned()) {
+    out.clear();
+    out.reserve(d.indices.size());
+    for (const auto& s : d.subs)
+      for (uint32_t i = 0; i + 2 < s.count; i += 3)
+        for (uint32_t k = 0; k < 3; ++k) out.push_back((*rest)[d.indices[s.first + i + k]]);
+    return true;
+  }
   static std::vector<std::array<float, 12>> rows;
   static std::vector<std::array<float, 3>> at;
   rows.resize(mats.size());
@@ -117,7 +132,7 @@ bool skin_corners(const std::string& asset, const std::vector<xf::Affine>& mats,
       for (size_t i = 0; i < 12; ++i) m[i] += rows[j][i] * w;
       sum += w;
     }
-    const std::array<float, 3>& p = d.positions[v];
+    const std::array<float, 3>& p = (*rest)[v];
     if (sum <= 1e-6f) {
       at[v] = p;
       continue;
@@ -365,12 +380,16 @@ const NodeRenderer::Shape* NodeRenderer::skin_shape(gpu::Device& device, const e
       slot.scene = who;
       slot.shape = mesh->rest;
       slot.shape.vertices = device.create_buffer({uint64_t(mesh->rest.verts) * sizeof(NodeVertex), gpu::BufferUsage::Vertex | gpu::BufferUsage::Storage});
+      if (slot.face.id) device.destroy_buffer(slot.face);
+      slot.face = {};
+      slot.morph_last.clear();
       slot.last.clear();
       slot.revision = ~0ull;
     }
     if (slot.revision != scene.revision()) {  // 처음 그리는 노드 (다음부터는 update_skins가 모아서 한다)
       slot.revision = scene.revision();
       if (!editor::anim::skin_matrices(scene, id, &slot.rig, &slot.mats)) return nullptr;
+      if (mesh->asset) editor::anim::morph_amounts(*n, mesh->asset->data, &slot.morph);
       SkinSlot* const one[] = {&slot};
       run_skins(device, one);
     }
@@ -390,20 +409,21 @@ const NodeRenderer::Shape* NodeRenderer::skin_shape(gpu::Device& device, const e
 const NodeRenderer::SkinMesh* NodeRenderer::skin_mesh(gpu::Device& device, const std::string& asset) {
   if (auto it = skin_meshes_.find(asset); it != skin_meshes_.end()) return &it->second;
   const editor::MeshAsset* a = editor::mesh_store().resolve(asset);
-  if (!a || !a->data.skinned()) return nullptr;  // 아직 못 읽었으면 다음에 다시 본다
+  if (!a || (!a->data.skinned() && a->data.morphs.empty())) return nullptr;  // 아직 못 읽었으면 다음에 다시 본다
   std::vector<uint32_t> from;
   const std::vector<uint32_t> corners = editor::mesh_primitive_vertices(a->data);
   SkinMesh m;
-  m.rest = build_shape(device, editor::mesh_primitive(a->data), gpu::BufferUsage::Storage, &corners, &from);
+  const bool faces = !a->data.morphs.empty(), skin = a->data.skinned();
+  m.rest = build_shape(device, editor::mesh_primitive(a->data), gpu::BufferUsage::Storage, &corners, &from, faces ? &m.base : nullptr);
   if (!m.rest.vertices.id || m.rest.verts != from.size()) return nullptr;
-  size_t bones = 0;
+  size_t bones = skin ? 0 : 1;
   for (const auto& j : a->data.joints) bones = std::max<size_t>(bones, *std::max_element(j.begin(), j.end()) + size_t(1));
   m.reach.resize(bones + 1);
   std::vector<uint32_t> rows;
   rows.reserve(from.size() * 6);
   for (uint32_t v : from) {
-    const auto& j = a->data.joints[v];
-    const auto& w = a->data.weights[v];
+    const std::array<uint16_t, 4> j = skin ? a->data.joints[v] : std::array<uint16_t, 4>{0, 0, 0, 0};
+    const std::array<float, 4> w = skin ? a->data.weights[v] : std::array<float, 4>{1, 0, 0, 0};
     const auto& p = a->data.positions[v];
     rows.push_back(uint32_t(j[0]) | uint32_t(j[1]) << 16);
     rows.push_back(uint32_t(j[2]) | uint32_t(j[3]) << 16);
@@ -416,6 +436,21 @@ const NodeRenderer::SkinMesh* NodeRenderer::skin_mesh(gpu::Device& device, const
       any = true;
     }
     if (!any) m.reach.back().add({p[0], p[1], p[2]});
+  }
+  if (faces) {
+    m.asset = a;
+    m.users.resize(a->data.positions.size());
+    for (uint32_t c = 0; c < from.size(); ++c) m.users[from[c]].push_back(c);
+    // 컬링 상자: 표정을 다 쓴 자리까지
+    for (const editor::MeshData::Morph& mo : a->data.morphs)
+      for (size_t k = 0; k < mo.verts.size(); ++k) {
+        const uint32_t v = mo.verts[k];
+        const auto& p = a->data.positions[v];
+        const DVec3 q{p[0] + mo.delta[k][0], p[1] + mo.delta[k][1], p[2] + mo.delta[k][2]};
+        if (!skin) m.reach[0].add(q);
+        for (size_t i = 0; skin && i < 4; ++i)
+          if (a->data.weights[v][i] > 0) m.reach[a->data.joints[v][i]].add(q);
+      }
   }
   m.bones = device.create_buffer({rows.size() * 4, gpu::BufferUsage::Storage}, gpu::as_bytes(std::span<const uint32_t>(rows)));
   return &skin_meshes_.emplace(asset, std::move(m)).first->second;
@@ -431,6 +466,7 @@ void NodeRenderer::update_skins(gpu::Device& device, const editor::Scene& scene)
     SkinSlot& s = it->second;
     if (!scene.has(it->first)) {  // 지운 캐릭터의 버퍼
       if (s.shape.vertices.id) device.destroy_buffer(s.shape.vertices);
+      if (s.face.id) device.destroy_buffer(s.face);
       if (s.shape.indices.id && !s.mesh) device.destroy_buffer(s.shape.indices);
       it = skins_.erase(it);
       continue;
@@ -438,11 +474,47 @@ void NodeRenderer::update_skins(gpu::Device& device, const editor::Scene& scene)
     if (s.mesh && s.scene == who && editor::anim::skin_matrices(scene, it->first, &s.rig, &s.mats) && s.rig.asset == scene.get(it->first)->components["mesh"].str("asset") &&
         skin_meshes_.count(s.rig.asset) && s.mesh == &skin_meshes_[s.rig.asset]) {
       s.revision = scene.revision();
+      if (s.mesh->asset) editor::anim::morph_amounts(*scene.get(it->first), s.mesh->asset->data, &s.morph);
       skin_work_.push_back(&s);
     }
     ++it;
   }
   run_skins(device, skin_work_);
+}
+
+// 표정이 바뀐 노드의 기본자세를 다시 쓴다: 표정이 건드리는 정점의 앞뒤 끝 사이만 올린다
+void NodeRenderer::write_face(gpu::Device& device, SkinSlot& s) {
+  if (!s.mesh->asset || s.morph == s.morph_last) return;
+  const editor::MeshData& d = s.mesh->asset->data;
+  static std::vector<float> rows;
+  static std::vector<std::array<float, 3>> p, n;
+  const bool fresh = !s.face.id;
+  rows = s.mesh->base;
+  p = d.positions;
+  n = d.normals;
+  d.apply_morphs(s.morph, &p, &n);
+  uint32_t lo = ~0u, hi = 0;
+  for (size_t i = 0; i < d.morphs.size(); ++i) {
+    const bool now = i < s.morph.size() && s.morph[i] != 0, was = i < s.morph_last.size() && s.morph_last[i] != 0;
+    if (!now && !was) continue;
+    for (uint32_t v : d.morphs[i].verts)
+      for (uint32_t c : s.mesh->users[v]) {
+        float* r = &rows[size_t(c) * 11];
+        for (size_t k = 0; k < 3; ++k) {
+          r[k] = p[v][k];
+          if (v < n.size()) r[3 + k] = n[v][k];
+        }
+        lo = std::min(lo, c);
+        hi = std::max(hi, c);
+      }
+  }
+  if (fresh) {
+    s.face = device.create_buffer({rows.size() * 4, gpu::BufferUsage::Storage}, gpu::as_bytes(std::span<const float>(rows)));
+  } else if (lo <= hi) {
+    device.write_buffer(s.face, uint64_t(lo) * 44, gpu::as_bytes(std::span<const float>(rows).subspan(size_t(lo) * 11, size_t(hi - lo + 1) * 11)));
+  }
+  s.morph_last = s.morph;
+  s.last.clear();  // 자세가 그대로여도 다시 굽는다
 }
 
 void NodeRenderer::run_skins(gpu::Device& device, std::span<SkinSlot* const> slots) {
@@ -451,6 +523,7 @@ void NodeRenderer::run_skins(gpu::Device& device, std::span<SkinSlot* const> slo
   skin_runs_.clear();
   for (SkinSlot* s : slots) {
     const size_t bones = s->mesh->reach.size() - 1;
+    write_face(device, *s);
     s->mats.resize(std::max(s->mats.size(), bones));  // 정점이 가리키는 뼈가 노드에 없으면 그대로 둔다
     if (same_mats(s->mats, s->last)) continue;
     s->last = s->mats;
@@ -476,7 +549,7 @@ void NodeRenderer::run_skins(gpu::Device& device, std::span<SkinSlot* const> slo
     d.x = std::min(groups, 65535u);
     d.y = (groups + d.x - 1) / d.x;
     d.uniform_offset = uint32_t(skin_blocks_.size());
-    d.buffers[0] = s->mesh->rest.vertices;
+    d.buffers[0] = s->face.id ? s->face : s->mesh->rest.vertices;
     d.buffers[1] = s->mesh->bones;
     d.buffers[3] = s->shape.vertices;
     skin_blocks_.resize(skin_blocks_.size() + gpu::kUniformAlign);
@@ -502,7 +575,7 @@ void NodeRenderer::run_skins(gpu::Device& device, std::span<SkinSlot* const> slo
 }
 
 NodeRenderer::Shape NodeRenderer::build_shape(gpu::Device& device, const editor::Primitive& p, uint32_t usage,
-                                               const std::vector<uint32_t>* corners, std::vector<uint32_t>* kept) {
+                                               const std::vector<uint32_t>* corners, std::vector<uint32_t>* kept, std::vector<float>* copy) {
   std::vector<NodeVertex> v;
   v.reserve(p.positions.size());
   for (size_t i = 0; i < p.positions.size(); ++i) {
@@ -551,6 +624,10 @@ NodeRenderer::Shape NodeRenderer::build_shape(gpu::Device& device, const editor:
       v.resize(kept->size());
     }
     s.verts = uint32_t(v.size());
+    if (copy) {
+      copy->resize(v.size() * 11);
+      std::memcpy(copy->data(), v.data(), v.size() * sizeof(NodeVertex));
+    }
     s.vertices = device.create_buffer({v.size() * sizeof(NodeVertex), gpu::BufferUsage::Vertex | usage},
                                       gpu::as_bytes(std::span<const NodeVertex>(v)));
     for (const editor::Primitive::Slot& sl : p.slots) s.ranges.push_back({sl.first, sl.count, sl.material});
@@ -588,7 +665,7 @@ uint64_t NodeRenderer::mesh_bytes() const {
     b += uint64_t(m.rest.verts) * 24;
   }
   for (const auto& [id, s] : skins_)
-    if (s.mesh && s.shape.vertices.id) b += uint64_t(s.shape.verts) * sizeof(NodeVertex);
+    if (s.mesh && s.shape.vertices.id) b += uint64_t(s.shape.verts) * sizeof(NodeVertex) * (s.face.id ? 2 : 1);
   for (const Batch& q : batches_) {
     add(q.merged);
     for (const Shape& s : q.mesh.lod) add(s);
@@ -677,7 +754,7 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
       level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
       if (level > 0) name = editor::lod_shape_name(name, ratio);
     }
-    const bool skinned = level == 0 && node.components["skin"].is_obj();
+    const bool skinned = level == 0 && editor::anim::deforms(node);
     const Shape* s = skinned ? skin_shape(device, scene, id) : nullptr;
     if (!s) s = shape(device, name);
     if (!s) continue;
@@ -817,7 +894,7 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         slot_mats.push_back(m);
         key += m ? "|" + m->id + "@" + std::to_string(m->version) : "|-";
       }
-    const bool skinned = node.components["skin"].is_obj();
+    const bool skinned = editor::anim::deforms(node);
     if (skinned) key += "|skin";
     std::shared_ptr<const gfx::RtMesh>& rm = rt_meshes_[key];
     if (!rm) {
@@ -918,11 +995,13 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
       SkinSlot& slot = skins_[id];
       if (slot.rt_now < 0 || slot.rt_revision != scene.revision() || slot.rt_rest != rm.get()) {
         if (editor::anim::skin_matrices(scene, id, &slot.rig, &slot.rt_mats)) {
-          if (slot.rt_now < 0 || slot.rt_rest != rm.get() || !same_mats(slot.rt_mats, slot.rt_last)) {
+          if (const editor::MeshAsset* face = editor::mesh_store().resolve(slot.rig.asset)) editor::anim::morph_amounts(node, face->data, &slot.rt_morph);
+          if (slot.rt_now < 0 || slot.rt_rest != rm.get() || slot.rt_morph != slot.rt_morph_last || !same_mats(slot.rt_mats, slot.rt_last)) {
             const int next = slot.rt_now == 0 ? 1 : 0;
             if (!slot.rt[next] || slot.rt[next].use_count() > 1) slot.rt[next] = std::make_shared<gfx::RtMesh>();
-            slot.rt_now = skin_corners(slot.rig.asset, slot.rt_mats, rt_corners_) && gfx::refit_rt_mesh(*rm, rt_corners_, *slot.rt[next]) ? next : -1;
+            slot.rt_now = skin_corners(slot.rig.asset, slot.rt_mats, slot.rt_morph, rt_corners_) && gfx::refit_rt_mesh(*rm, rt_corners_, *slot.rt[next]) ? next : -1;
             slot.rt_last = slot.rt_mats;
+            slot.rt_morph_last = slot.rt_morph;
           }
           slot.rt_revision = scene.revision();
           slot.rt_rest = rm.get();
@@ -1044,7 +1123,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
       if (level > 0) name = editor::lod_shape_name(name, ratio);
     }
-    const bool skinned = level == 0 && node.components["skin"].is_obj();
+    const bool skinned = level == 0 && editor::anim::deforms(node);
     const Shape* s = skinned ? skin_shape(device, scene, id) : nullptr;
     if (!s) s = shape(device, name);
     if (!s) continue;

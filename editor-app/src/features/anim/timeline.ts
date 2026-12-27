@@ -3,7 +3,7 @@ import {fit, h, icon, subscribe, token, viewFrame, type PanelContext, type Panel
 
 interface AnimInfo {
   id: number;
-  clips: {index: number; name: string; length: number; key_times: number[]; events: {time: number; name: string}[]}[];
+  clips: {index: number; name: string; length: number; key_times: number[]; root: boolean; events: {time: number; name: string}[]}[];
   tracks: {mode: string; items: {clip: number; name: string; start: number; end: number}[]}[];
   time: number; length: number; active: number; loop: boolean; autoplay: string;
 }
@@ -18,8 +18,10 @@ export function timelinePanel(ctx: PanelContext): PanelView {
   const eventName = h('input', {type: 'text', placeholder: '사건 이름', title: '게임 스크립트의 onAnimation이 받을 이름 (발소리, 타격)', maxLength: 80});
   eventName.style.width = '96px';
   const event = h('button', {textContent: '사건 두기', title: '재생 헤드에 사건을 둔다. 이미 있으면 지운다 (anim.event.set)'});
-  const auto = h('select', {title: '게임이 시작될 때 재생할 클립 (anim.set autoplay)'});
-  const {root, canvas, tip} = viewFrame([toStart, key, eventName, event, auto, setup, h('span', {class: 'pr-vt-spacer'}), label]);
+  const auto = h('select', {class: 'pr-select', title: '게임이 시작될 때 재생할 클립 (anim.set autoplay)'});
+  const travel = h('input', {type: 'checkbox'});
+  const travelBox = h('label', {class: 'pr-inline', title: '게임에서 이 클립의 이동량으로 캐릭터를 옮긴다 (anim.clip.set root)'}, travel, ' 이동량으로 옮기기');
+  const {root, canvas, tip} = viewFrame([toStart, key, eventName, event, travelBox, auto, setup, h('span', {class: 'pr-vt-spacer'}), label]);
   let info: AnimInfo | null = null;
   // 그림 배치
   const RULER = 24, ROW = 26, LEFT = 72, PAD = 12;
@@ -40,6 +42,7 @@ export function timelinePanel(ctx: PanelContext): PanelView {
     const here = clip?.events.find((e) => Math.abs(e.time - info!.time) <= 0.01 && (!eventName.value || e.name === eventName.value));
     call('anim.event.set', {id: info.id, ...(here ? {name: here.name, remove: true} : {name: eventName.value.trim()})});
   };
+  travel.onchange = () => info && call('anim.clip.set', {id: info.id, clip: info.active, root: travel.checked});
   auto.onchange = () => info && call('anim.set', {id: info.id, autoplay: auto.value});
   setup.onclick = () => {
     const sel = ctx.engine()?.tryCall('selection.get');
@@ -52,7 +55,8 @@ export function timelinePanel(ctx: PanelContext): PanelView {
     setup.hidden = !!info;
     key.disabled = !info;
     toStart.disabled = !info;
-    for (const el of [eventName, event, auto]) el.hidden = !info;
+    for (const el of [eventName, event, travelBox, auto]) el.hidden = !info;
+    travel.checked = !!info?.clips.find((c) => c.index === info!.active)?.root;
     auto.replaceChildren(...['', ...(info?.clips.map((c) => c.name) ?? [])].map((name) => h('option', {value: name, textContent: name ? `시작할 때: ${name}` : '시작할 때 재생 안 함'})));
     auto.value = info?.autoplay ?? '';
     label.textContent = info ? `${info.time.toFixed(2)}초 / ${info.length.toFixed(2)}초 · 클립 ${info.clips.length} · 트랙 ${info.tracks.length}` : '';

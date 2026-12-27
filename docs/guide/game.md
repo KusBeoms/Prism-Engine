@@ -138,6 +138,50 @@ export default class extends Script {
 - 스크립트 없이 재생하려면 타임라인의 `시작할 때`에서 클립을 고른다
 - 플레이를 끝내면 자세도 편집하던 대로 돌아온다
 
+### 상태 기계
+
+동작이 많아지면 `play`를 직접 부르는 대신 상태와 조건을 그려 두고 스크립트는 값만 넣는다. `애니메이션` 작업 공간의 `상태 기계` 창에서 만든다.
+
+- 상자가 상태, 화살표가 전환이다. `전환 잇기`를 누르고 갈 상태를 누르면 이어지고, 오른쪽 칸에서 조건을 고른다
+- 값은 숫자, 켜기, 방아쇠 셋이다. 방아쇠는 한 번 쓰이면 꺼지고, 0.25초 안에 쓰이지 않아도 꺼진다
+- 상태 하나가 클립 하나이거나, 값으로 섞는 줄(걷기 ↔ 뛰기)이다. 층을 더하면 상체만 다른 동작을 덮는다
+- 플레이 중에는 지금 상태가 밝아지고, 스크립트 없이 값을 넣어 볼 수 있다
+
+```ts
+update() {
+  const a = this.node.animator!;
+  a.set('speed', this.body.velocity.length());
+  if (input.pressed('jump')) a.trigger('jump');
+  if (a.current() === 'land') this.body.move(0, 0);
+}
+```
+
+### 이동량으로 걷기 (루트 모션)
+
+타임라인의 `이동량으로 옮기기`를 켠 클립은 뼈대가 간 만큼 캐릭터가 간다. 발이 미끄러지지 않는다. 벽에는 막힌다.
+옆으로 가는 것만 쓴다. 클립 안의 회전으로 몸을 돌리지는 않는다. 길을 찾아 걷는 에이전트에서는 쓰지 않는다(에이전트가 옮긴다).
+
+### 손, 고개, 발 맞추기 (IK)
+
+```ts
+start() {
+  const a = this.node.animator!;
+  a.feet(['FootL', 'FootR'], {hips: 'Hips'});   // 계단과 비탈에 발을 맞춘다
+  a.look(scene.find('Enemy'), {joint: 'Head'}); // 고개로 따라 본다 (70도까지)
+}
+grab(handle: GameNode) { this.node.animator!.reach('HandR', handle); }   // null이면 놓는다
+```
+
+스크립트 없이 쓰려면 애니메이터 노드에 `실행 중 IK`(animik) 컴포넌트를 붙인다. 그대로 놓은 glTF 모델은 앞이 +Z라 `forward`를 맞춘다.
+
+### 표정
+
+glTF의 모프 타깃(blend shape)이 표정으로 들어온다. `표정` 창의 막대로 섞고 `표정 키 찍기`로 클립에 넣는다. 게임에서는 클립이 움직이거나 스크립트가 정한다.
+
+```ts
+update(dt: number) { this.node.morph('웃음', Math.min(1, this.node.morph('웃음') + dt)); }
+```
+
 ## 입력
 
 스크립트는 키가 아니라 동작 이름을 본다: `input.down('jump')`, `input.pressed('use')`, `input.value('forward')`. 표는 `창 > 스크립트 명령·입력 표`의 `입력 표`에서 고치고 프로젝트에 저장된다.

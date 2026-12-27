@@ -77,6 +77,10 @@ declare global {
     character(options?: {radius?: number; height?: number; step?: number; gravity?: number}): Character;
     /** 이 노드나 그 아래의 애니메이터 (뼈대·동작이 든 모델). 없으면 null */
     readonly animator: Animator | null;
+    /** 이 노드나 그 아래 메시에 든 표정(모프) 이름 */
+    readonly morphs: string[];
+    /** 표정의 무게를 읽거나(값 없이) 정한다. 0이면 그대로, 1이면 다 바뀐 모양 */
+    morph(name: string, value?: number): number;
     /** 노드에 붙은 스크립트 (클래스나 파일 이름으로 고를 수 있다) */
     script<T extends Script = any>(which?: (new () => T) | string): T | null;
     /** 컴포넌트 값 읽기·쓰기 (light, particle_emitter …). 느리니 프레임마다 부르지 않는다 */
@@ -115,6 +119,23 @@ declare global {
     /** 층의 세기 0~1 */
     weight(v: number, layer?: number): void;
     state(layer?: number): {clip: string; time: number; length: number; weight: number; playing: boolean} | null;
+
+    /** 상태 기계(animgraph)의 값을 넣는다. 켜기는 참·거짓, 방아쇠는 trigger */
+    set(name: string, value?: number | boolean): void;
+    get(name: string): number;
+    /** 방아쇠를 당긴다. 0.25초 안에 쓰이지 않으면 저절로 꺼진다 */
+    trigger(name: string): void;
+    /** 상태 기계의 지금 상태 이름. 상태 기계가 없으면 빈 글 */
+    current(layer?: number): string;
+    /** 조건을 보지 않고 그 상태로 간다 */
+    go(state: string, options?: {layer?: number; fade?: number}): void;
+
+    /** 손끝 관절을 목표에 댄다 (부모와 그 부모, 두 뼈를 굽힌다). 노드를 주면 따라간다. null이면 놓는다 */
+    reach(joint: string, target: GameNode | Character | VecLike | null, options?: {/** 0~1 */ weight?: number; /** 스며드는 시간 (초, 기본 0.2) */ fade?: number}): void;
+    /** 고개를 목표로 돌린다. 관절은 animik 컴포넌트의 head나 options.joint. null이면 놓는다 */
+    look(target: GameNode | Character | VecLike | null, options?: {joint?: string; weight?: number; fade?: number; /** 가장 크게 돌리는 각 (도, 기본 70) */ limit?: number; /** 몸의 앞쪽 (기본 [0, 0, -1]) */ forward?: [number, number, number]}): void;
+    /** 두 발을 땅의 높이와 기울기에 맞춘다. 발목 관절들, 또는 animik에 정해 둔 발을 켜고 끄기 */
+    feet(joints: string[] | boolean, options?: {/** 골반 관절: 한 발이 낮으면 함께 내려간다 */ hips?: string; /** 발이 오르내리는 가장 큰 높이 (m, 기본 0.4) */ lift?: number; /** 발바닥을 기울기에 맞추기 (기본 true) */ align?: boolean; weight?: number; fade?: number}): void;
   }
 
   /** 계단을 오르고 벽에 막히는 캡슐 */

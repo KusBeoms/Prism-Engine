@@ -552,8 +552,16 @@ private:
   GameAnim* play_animator(NodeId id);  // 이 노드나 그 아래의 애니메이터. 없으면 nullptr
   void play_autoplay(NodeId under);    // autoplay 클립을 튼다 (0이면 씬 전체)
   void play_anim_step(double dt);
-  void play_anim_pose();
+  void play_anim_pose(double dt);
   void play_anim_clear();
+  std::vector<float>* play_face(NodeId id);
+  void play_root_motion(GameAnim& g, DVec3 went);
+  void play_move_node(NodeId id, DVec3 by);  // 부모 좌표로 by만큼
+  // 실행 중 IK (editor_game_ik.cpp): 포즈를 쓴 뒤에 발·머리·손을 맞춘다. 움직인 노드가 있으면 참
+  bool play_ik(GameAnim& g, double dt);
+  bool play_ground_under(DVec3 from, double reach, NodeId own, DVec3* point, DVec3* normal);
+  void play_ik_setup(GameAnim& g, const Json& j);
+  NodeId play_part(GameAnim& g, const std::string& name);  // 뼈대 안의 노드 (이름이나 경로). 없으면 0
   void play_flush_nodes();                     // 스크립트가 옮긴 노드를 씬과 물리 월드에 쓴다
   friend struct GameHost;
   void play_contact_sounds();  // editor_audio.cpp: 물리 접촉 → 부딪힘·긁힘·굴림 소리 사건
