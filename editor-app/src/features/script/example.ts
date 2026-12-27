@@ -125,39 +125,59 @@ el('again').onclick = () => void prism.call('script.event', {name: 'restart'});
 `,
 };
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 /** 섬: 윗면 가운데, 크기 */
 const ISLANDS: [V3, V3][] = [[[0, H, 0], [12, 1, 12]], [[0, H, -13], [3, 1, 14]], [[0, H, -26], [12, 1, 12]], [[0, H, -39], [8, 1, 8]]];
 const STARS: V3[] = [[0, H, -4], [-4, H, 2], [0, H, -13], [4, H, -25], [-4, H, -27], [0, H, -30]];
 
-/** 예제 게임을 만든다. 실패하면 던진다. 만든 씬 이름 */
-export function buildExample(engine: Engine): string {
+type AddNode = (name: string, shape: string, position: V3, scale: V3, color: V3 | null, components?: Record<string, unknown>) => number;
+export const SOLID = {body: {type: 'static'}, collider: {}};
+
+interface Example {
+  name: string;
+  scripts: Record<string, string>;
+  /** 입력 표에 더할 동작 */
+  input: Record<string, string[]>;
+  screen: string;
+  files: Record<string, string>;
+  /** 노드를 만들고 고를 것을 돌려준다 */
+  build(node: AddNode): number;
+}
+
+/** 예제 게임을 새 씬에 만든다. 실패하면 던진다. 만든 씬 이름 */
+export function addExample(engine: Engine, x: Example): string {
   const has = (engine.call('scene.list') as {scenes: {name: string}[]}).scenes.map((s) => s.name);
-  let scene = '하늘섬 별 모으기';
-  for (let i = 2; has.includes(scene); ++i) scene = `하늘섬 별 모으기 ${i}`;
+  let scene = x.name;
+  for (let i = 2; has.includes(scene); ++i) scene = `${x.name} ${i}`;
   engine.call('scene.new', {name: scene});
   engine.call('edit.group.begin', {label: '예제 게임 만들기'});
   try {
-    for (const [path, text] of Object.entries(EXAMPLE_SCRIPTS)) engine.call('script.file.set', {path, text});
-    engine.call('input.set', {actions: {restart: ['KeyR', 'Pad9']}});
+    for (const [path, text] of Object.entries(x.scripts)) engine.call('script.file.set', {path, text});
+    engine.call('input.set', {actions: x.input});
     const screens = (engine.call('ui.screen.list') as {screens: {name: string}[]}).screens;
-    if (!screens.some((s) => s.name === 'star-hud')) engine.call('ui.screen.add', {name: 'star-hud', template: false});
-    for (const [path, text] of Object.entries(EXAMPLE_SCREEN)) engine.call('ui.file.set', {name: 'star-hud', path, text});
-
-    const node = (name: string, shape: string, position: V3, scale: V3, color: V3 | null, components: Record<string, unknown> = {}) =>
+    if (!screens.some((s) => s.name === x.screen)) engine.call('ui.screen.add', {name: x.screen, template: false});
+    for (const [path, text] of Object.entries(x.files)) engine.call('ui.file.set', {name: x.screen, path, text});
+    const first = x.build((name, shape, position, scale, color, components = {}) =>
       (engine.call('scene.create', {name, shape, select: false,
-        components: {transform: {position, scale}, ...(color ? {mesh: {color}} : {}), ...components}}) as {id: number}).id;
-    const solid = {body: {type: 'static'}, collider: {}};
-    for (const [[x, y, z], size] of ISLANDS) node('Island', 'box', [x, y - size[1] / 2, z], size, [0.36, 0.6, 0.34], solid);
-    for (const [x, y, z] of STARS)
-      node('Star', 'cone', [x, y + 0.9, z], [0.7, 0.9, 0.7], [1, 0.78, 0.2], {body: {type: 'static'}, collider: {trigger: true}, script: {file: 'star.ts'}});
-    node('Goal', 'cylinder', [0, H + 1.5, -40], [1.2, 3, 1.2], [0.4, 0.85, 1]);
-    node('Game', 'empty', [0, H, 0], [1, 1, 1], null, {script: {file: 'game.ts'}});
-    const player = node('Player', 'cylinder', [0, H + 0.875, 4], [0.7, 1.75, 0.7], [0.9, 0.35, 0.3], {script: {file: 'player.ts'}});
-    engine.call('selection.set', {ids: [player]});
+        components: {transform: {position, scale}, ...(color ? {mesh: {color}} : {}), ...components}}) as {id: number}).id);
+    engine.call('selection.set', {ids: [first]});
   } finally {
     engine.call('edit.group.end');
   }
   engine.tryCall('view.frame');
   return scene;
+}
+
+export function buildExample(engine: Engine): string {
+  return addExample(engine, {
+    name: '하늘섬 별 모으기', scripts: EXAMPLE_SCRIPTS, input: {restart: ['KeyR', 'Pad9']}, screen: 'star-hud', files: EXAMPLE_SCREEN,
+    build(node) {
+      for (const [[x, y, z], size] of ISLANDS) node('Island', 'box', [x, y - size[1] / 2, z], size, [0.36, 0.6, 0.34], SOLID);
+      for (const [x, y, z] of STARS)
+        node('Star', 'cone', [x, y + 0.9, z], [0.7, 0.9, 0.7], [1, 0.78, 0.2], {body: {type: 'static'}, collider: {trigger: true}, script: {file: 'star.ts'}});
+      node('Goal', 'cylinder', [0, H + 1.5, -40], [1.2, 3, 1.2], [0.4, 0.85, 1]);
+      node('Game', 'empty', [0, H, 0], [1, 1, 1], null, {script: {file: 'game.ts'}});
+      return node('Player', 'cylinder', [0, H + 0.875, 4], [0.7, 1.75, 0.7], [0.9, 0.35, 0.3], {script: {file: 'player.ts'}});
+    },
+  });
 }

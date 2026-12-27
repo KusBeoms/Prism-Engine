@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 350개.
+// 엔진 API 3, 명령 353개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -2984,6 +2984,83 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 게임 저장 읽기
+   *
+   * 저장 칸 하나의 값
+   *
+   * MCP 도구 `game_save_get` · 묶음 game · 읽기만
+   */
+  "game.save.get": {
+    args: {
+      /** 칸 */
+      slot: string;
+    };
+    result: {
+      /** 값 */
+      data?: Record<string, unknown>;
+      /** 칸 */
+      slot?: string;
+      /** 저장 판 */
+      version?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: true;
+  };
+  /**
+   * 게임 저장 칸
+   *
+   * 이 게임(프로젝트)의 저장 칸. 스크립트의 save.*가 쓴 것이고, 자리는 엔진이 정한다
+   *
+   * MCP 도구 `game_save_list` · 묶음 game · 읽기만
+   */
+  "game.save.list": {
+    args: Record<string, never>;
+    result: {
+      /** 칸 */
+      slots?: {
+        /** 크기(바이트) */
+        size?: number;
+        /** 칸 */
+        slot?: string;
+        /** 저장한 때 (1970년부터 초) */
+        time?: number;
+        /** 저장 판 */
+        version?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 저장 고치기
+   *
+   * 저장 칸을 쓴다 (시험할 때: 끝판 직전 저장 만들기, 처음부터 해 보기). data가 없으면 칸을 비운다. 되돌리기에는 안 들어가고, 비운 칸의 마지막 저장은 저장 폴더에 .gone 파일로 남는다. 게임이 도는 동안에는 못 쓴다
+   *
+   * MCP 도구 `game_save_put` · 묶음 game
+   */
+  "game.save.put": {
+    args: {
+      /** 값 (비우면 칸도 비운다) */
+      data?: Record<string, unknown>;
+      /** 칸 (소문자·숫자·-) — 기본 "main" */
+      slot: string;
+      /** 저장 판 — 0~, 기본 1 */
+      version?: number;
+    };
+    result: {
+      /** 크기(바이트) */
+      size?: number;
+      /** 칸 */
+      slot?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
    * 게임 설정
    *
    * 앱으로 내보낼 때 쓰는 게임 설정: 이름, 앱 id, 버전, 첫 씬, 창 크기, 전체 화면, 아이콘
@@ -3189,7 +3266,7 @@ export interface PrismCommands {
   /**
    * 게임 입력 넣기
    *
-   * 게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1], ["axis", 번호, -1~1], ["release"] (모두 떼기). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+   * 게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
    *
    * MCP 도구 `input_send` · 묶음 play
    */

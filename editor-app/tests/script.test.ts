@@ -3,8 +3,9 @@ import {describe, expect, it, vi} from 'vitest';
 import {tsToJs, type Engine} from '@prism/editor';
 import {errorPlace, freeName} from '../src/features/script/bench.js';
 import {EXAMPLE_SCREEN, EXAMPLE_SCRIPTS} from '../src/features/script/example.js';
+import {SOCCER_SCREEN, SOCCER_SCRIPTS} from '../src/features/script/example-soccer.js';
 import {ScriptService} from '../src/features/script/service.js';
-import {padEvents, parseError} from '../src/player/runtime.js';
+import {PadSeats, padEvents, parseError} from '../src/player/runtime.js';
 
 function fakeEngine(files: Record<string, string>) {
   const calls: string[] = [];
@@ -74,12 +75,21 @@ describe('게임 스크립트', () => {
   it('패드는 달라진 것만, 가운데 떨림은 0으로', () => {
     const last = new Map<string, number>();
     const pad = (b0: number, x: number) => ({buttons: [{value: b0}] as unknown as GamepadButton[], axes: [x]});
-    expect(padEvents(pad(1, 0.05), last)).toEqual([['pad', 0, 1]]);
-    expect(padEvents(pad(1, -0.8), last)).toEqual([['axis', 0, -0.8]]);
-    expect(padEvents(null, last)).toEqual([['pad', 0, 0], ['axis', 0, 0]]);
+    expect(padEvents(pad(1, 0.05), last)).toEqual([['pad', 0, 1, 0]]);
+    expect(padEvents(pad(1, -0.8), last)).toEqual([['axis', 0, -0.8, 0]]);
+    expect(padEvents(null, last)).toEqual([['pad', 0, 0, 0], ['axis', 0, 0, 0]]);
+  });
+
+  it('패드 넷은 자리 넷에 앉고, 뽑힌 자리는 다시 꽂은 패드가 채운다', () => {
+    const pad = (index: number, b0 = 0) => ({index, connected: true, mapping: 'standard' as const, buttons: [{value: b0}] as unknown as GamepadButton[], axes: [0]});
+    const seats = new PadSeats();
+    expect(seats.poll([pad(0), null, pad(2, 1)])).toEqual([['plug', 0, 1], ['plug', 1, 1], ['pad', 0, 1, 1]]);
+    expect(seats.poll([null, null, pad(2, 1)])).toEqual([['plug', 0, 0]]);
+    expect(seats.poll([pad(0, 1), null, pad(2, 1)])).toEqual([['plug', 0, 1], ['pad', 0, 1, 0]]);
+    expect(seats.poll([pad(0, 1), pad(1), pad(2, 1), pad(3), pad(4, 1)])).toEqual([['plug', 2, 1], ['plug', 3, 1]]);
   });
 
   it('예제 게임의 TS가 모두 바뀐다', () => {
-    for (const [p, t] of Object.entries({...EXAMPLE_SCRIPTS, 'app.ts': EXAMPLE_SCREEN['app.ts']})) expect(tsToJs(t, p)).not.toMatch(/: (GameNode|Vec3|number|string)\b/);
+    for (const [p, t] of [...Object.entries(EXAMPLE_SCRIPTS), ...Object.entries(SOCCER_SCRIPTS), ['app.ts', EXAMPLE_SCREEN['app.ts']], ['hud.ts', SOCCER_SCREEN['app.ts']]]) expect(tsToJs(t, p)).not.toMatch(/: (GameNode|Vec3|number|string)\b/);
   });
 });

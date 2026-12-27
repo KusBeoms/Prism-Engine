@@ -33,6 +33,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "prism/editor/audio.hpp"
@@ -42,6 +43,7 @@
 #include "prism/editor/fx.hpp"
 #include "prism/editor/nav.hpp"
 #include "prism/editor/game_input.hpp"
+#include "prism/editor/game_save.hpp"
 #include "prism/editor/play.hpp"
 #include "prism/editor/scene.hpp"
 #include "prism/gfx/environment.hpp"
@@ -429,6 +431,8 @@ public:
   const PlayInfo& play() const { return play_info_; }
   // 게임 입력: 창이 키·마우스·패드를 넣고 게임 스크립트가 읽는다
   GameInput& game_input() { return game_input_; }
+  // 게임이 저장했다: 웹은 이때 IndexedDB에 옮겨 적는다. 물으면 지워진다
+  bool take_storage_dirty() { return std::exchange(storage_dirty_, false); }
   bool playing() const { return play_info_.active; }
   // 앱이 매 프레임 부른다: 멈춘 동안은 시간이 가지 않는다. input이 없으면 플레이어는 서 있다.
   void play_tick(double dt, const PlayInput* input = nullptr);
@@ -534,6 +538,8 @@ private:
   std::unique_ptr<PlayData> play_data_;
   PlayInfo play_info_;
   GameInput game_input_;
+  GameSaves game_saves_;
+  bool storage_dirty_ = false;
 
   Kernel& kernel_;
   std::unique_ptr<Impl> impl_;

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <optional>
 #include <span>
 
@@ -97,7 +98,7 @@ std::vector<Found> ask(const phys::World& w, std::span<const NodeBody> triggers,
     if (!skip(w.bodies[i].id)) test(w.bodies[i], int(i));
   if (q.triggers)
     for (size_t i = 0; i < triggers.size(); ++i)
-      if (!skip(triggers[i].id)) test(triggers[i].body, -2 - int(i));
+      if (!triggers[i].body.off && !skip(triggers[i].id)) test(triggers[i].body, -2 - int(i));
   if (q.layers & 1) {
     Found f{-1, {}};
     if (ray ? phys::raycast_ground(w, at, motion * (1 / far), far, &f.hit) : phys::sweep_ground(w, p, motion, &f.hit)) out.push_back(f);
@@ -138,6 +139,7 @@ void Editor::play_characters(double dt) {
       continue;
     }
     ++it;
+    if (!pd.off.empty() && effective_flags(*sc, c.id).off) continue;
     phys::Body ball;
     ball.layer = uint8_t(std::max(0, layer_index(*sc, sc->get(c.id)->components["collider"].str("layer"))));
     auto own = [&](size_t i) { return pd.body_owner[i] == c.id || !w.meets(ball, w.bodies[i]); };
@@ -249,6 +251,7 @@ void Editor::play_characters(double dt) {
     auto [li, fresh] = pd.live.try_emplace(c.id);
     if (fresh) li->second.trs = node_trs(*n);
     li->second.trs.position = p;
+    if (!li->second.dirty) pd.live_moved.push_back(c.id);
     li->second.dirty = true;
     pd.live_dirty = moved = true;
   }
@@ -285,17 +288,19 @@ void Editor::play_flush_nodes() {
   if (!sc || !pd.live_dirty) return;
   pd.live_dirty = false;
   const bool synced = pd.world_built && pd.world_rev == sc->revision();
-  for (auto& [id, l] : pd.live) {
-    if (!l.dirty) continue;
+  for (const NodeId id : pd.live_moved) {
+    const auto it = pd.live.find(id);
+    if (it == pd.live.end() || !it->second.dirty) continue;
+    PlayData::Live& l = it->second;
     l.dirty = false;
     const Node* n = sc->get(id);
     if (!n) continue;
-    Json t = node_transform(*n).is_obj() ? node_transform(*n) : Json::object();
-    set_trs(t, l.trs);
-    sc->set_component(id, "transform", std::move(t));
+    const auto& [p, r, s] = l.trs;
+    sc->set_pose(id, {p.x, p.y, p.z, r.x, r.y, r.z, s.x, s.y, s.z});
     pd.sim_nodes.insert(id);
     if (synced) play_pose_nodes(id);
   }
+  pd.live_moved.clear();
   // 옮기기만 했으면 물리 월드를 다시 만들지 않는다
   if (synced && pd.world_built) pd.world_rev = pd.obstacles_rev = sc->revision();
   pd.live_rev = sc->revision();
@@ -323,6 +328,7 @@ void Editor::play_contacts() {
   if (!pd.triggers.empty()) {
     std::vector<phys::Contact> cs;
     for (NodeBody& t : pd.triggers) {
+      if (t.body.off) continue;
       const xf::Box tb = phys::world_bounds(t.body);
       auto near = [&](const xf::Box& b) {
         return b.lo.x <= tb.hi.x && tb.lo.x <= b.hi.x && b.lo.y <= tb.hi.y && tb.lo.y <= b.hi.y && b.lo.z <= tb.hi.z && tb.lo.z <= b.hi.z;
@@ -467,14 +473,120 @@ struct GameHost {
     std::copy_n(l.begin(), std::min<size_t>(cap, l.size()), out);
     return uint32_t(l.size());
   }
-  static uint32_t find(void* h, const char* name, uint64_t* out, uint32_t cap) {
+  static void index(Editor::PlayData::Labels& l, const Scene& s, NodeId id) {
+    static const std::vector<std::string> kNone;
+    const Node* n = s.get(id);
+    std::vector<std::string> tags;
+    if (n)
+      if (const Json& t = n->components["tag"]["tags"]; t.is_arr())
+        for (const Json& x : t.arr())
+          if (x.is_str()) tags.push_back(x.as_str());
+    const auto it = l.of.find(id);
+    if (it != l.of.end()) {
+      if (n && it->second.name == n->name && it->second.tags == tags) return;
+      auto drop = [&](auto& map, const std::string& key) {
+        if (auto k = map.find(key); k != map.end()) {
+          k->second.erase(id);
+          if (k->second.empty()) map.erase(k);
+        }
+      };
+      drop(l.name, it->second.name);
+      for (const std::string& t : it->second.tags) drop(l.tag, t);
+      l.of.erase(it);
+    }
+    if (!n) return;
+    l.name[n->name].insert(id);
+    for (const std::string& t : tags) l.tag[t].insert(id);
+    l.of[id] = {n->name, std::move(tags)};
+  }
+  static Editor::PlayData::Labels& labels(void* h) {
+    Editor::PlayData::Labels& l = data(h).labels;
+    const Scene& s = sc(h);
+    if (l.revision == s.label_revision()) return l;
+    std::vector<NodeId> changed;
+    if (l.revision != ~0ull && s.changes_since(l.change, &changed)) {
+      for (NodeId id : changed) index(l, s, id);
+    } else {
+      l = {};
+      for (const auto& [id, n] : s.nodes()) index(l, s, id);
+    }
+    l.revision = s.label_revision();
+    l.change = s.change_count();
+    return l;
+  }
+  static bool is_off(void* h, NodeId id) {
+    if (data(h).off.empty()) return false;
+    const Scene& s = sc(h);
+    for (const Node* n = s.get(id); n; n = s.get(n->parent))
+      if (n->off) return true;
+    return false;
+  }
+  static uint32_t pick(void* h, const std::unordered_map<std::string, std::set<NodeId>>& map, const char* key, uint64_t* out, uint32_t cap) {
+    const auto it = map.find(key);
+    if (it == map.end()) return 0;
     uint32_t n = 0;
-    for (const auto& [id, nd] : sc(h).nodes())
-      if (nd.name == name) {
+    for (NodeId id : it->second)
+      if (!is_off(h, id)) {
         if (n < cap) out[n] = id;
         ++n;
       }
     return n;
+  }
+  static uint32_t find(void* h, const char* name, uint64_t* out, uint32_t cap) { return pick(h, labels(h).name, name, out, cap); }
+  static uint32_t tagged(void* h, const char* tag, uint64_t* out, uint32_t cap) { return pick(h, labels(h).tag, tag, out, cap); }
+  // 씬을 고치되 물리 월드와 읽어 둔 변형은 그대로 맞는다 (몸체에 영향이 없는 고침)
+  template <class Fn>
+  static void quiet(void* h, Fn&& fn) {
+    Editor::PlayData& pd = data(h);
+    ed(h).play_flush_nodes();
+    const uint64_t before = sc(h).revision();
+    const bool world = pd.world_rev == before, live = pd.live_rev == before, obstacles = pd.obstacles_rev == before;
+    fn();
+    if (world) pd.world_rev = sc(h).revision();
+    if (live) pd.live_rev = sc(h).revision();
+    if (obstacles) pd.obstacles_rev = sc(h).revision();
+  }
+  static int32_t tag(void* h, uint64_t id, const char* tag, int32_t on) {
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    const Json& c = n->components["tag"];
+    Json list = c["tags"].is_arr() ? c["tags"] : Json::array(), next = Json::array();
+    bool has = false;
+    for (const Json& t : list.arr()) {
+      if (t.is_str() && t.as_str() == tag) has = true;
+      else next.push(t);
+    }
+    if (on < 0 || has == (on != 0) || !*tag || std::strlen(tag) > 64 || next.size() >= 64) return has;
+    if (on) next.push(tag);
+    Json value = c.is_obj() ? c : Json::object();
+    value.set("tags", std::move(next));
+    quiet(h, [&] { sc(h).set_component(id, "tag", std::move(value)); });
+    return on != 0;
+  }
+  static void enable_bodies(void* h, NodeId id, bool off) {
+    Editor::PlayData& pd = data(h);
+    const Node* n = sc(h).get(id);
+    if (!n || (!off && n->off)) return;  // 안에서 따로 치워 둔 것은 그대로
+    if (auto it = pd.body_of.find(id); it != pd.body_of.end()) {
+      const auto [trigger, i] = it->second;
+      phys::Body& b = trigger ? pd.triggers[i].body : pd.world.bodies[i];
+      b.off = off;
+      b.sleeping = false;
+      b.still = 0;
+      if (off) b.vel = b.ang = b.force = b.torque = {0, 0, 0};
+      if (!trigger) pd.world.touch(i);
+    }
+    for (NodeId c : n->children) enable_bodies(h, c, off);
+  }
+  static int32_t enable(void* h, uint64_t id, int32_t on) {
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    if (n->off == (on == 0)) return 1;
+    Editor::PlayData& pd = data(h);
+    quiet(h, [&] { sc(h).set_off(id, on == 0); });
+    pd.off.insert(id);  // 빼지 않는다: 되풀이해 꺼내고 넣어도 메모리를 잡지 않는다
+    if (pd.world_built && !is_off(h, n->parent)) enable_bodies(h, id, on == 0);
+    return 1;
   }
   static void scripts(void* h, uint64_t under, PrismGameScriptFn fn, void* user) {
     Scene& s = sc(h);
@@ -548,6 +660,7 @@ struct GameHost {
     } else {
       l->trs.scale = {std::max(1e-6, to.x), std::max(1e-6, to.y), std::max(1e-6, to.z)};
     }
+    if (!l->dirty) data(h).live_moved.push_back(id);
     l->dirty = true;
     data(h).live_dirty = true;
     return 1;
@@ -565,7 +678,7 @@ struct GameHost {
   }
   static int32_t impulse(void* h, uint64_t id, const double v[3]) {
     phys::Body* b = finite(v) ? body(h, id) : nullptr;
-    if (!b || !b->dynamic) return 0;
+    if (!b || !b->dynamic || b->off) return 0;
     b->vel = b->vel + vec(v) * (1.0 / b->mass);
     b->sleeping = false;
     b->still = 0;
@@ -573,7 +686,7 @@ struct GameHost {
   }
   static int32_t push(void* h, uint64_t id, PrismGamePush what, const double v[3], const double* at) {
     phys::Body* b = finite(v) && (!at || finite(at)) ? body(h, id) : nullptr;
-    if (!b || !b->dynamic) return 0;
+    if (!b || !b->dynamic || b->off) return 0;
     const DVec3 f = vec(v), arm = at ? vec(at) - b->pos : DVec3{0, 0, 0};
     b->sleeping = false;
     b->still = 0;
@@ -734,6 +847,44 @@ struct GameHost {
     *pressed = a.pressed;
     *released = a.released;
   }
+  static void input_player(void* h, int32_t player, int32_t id, double* value, int32_t* pressed, int32_t* released) {
+    const GameInput::Action a = ed(h).game_input_.action(id, player);
+    *value = a.value;
+    *pressed = a.pressed;
+    *released = a.released;
+  }
+  static uint32_t input_pads(void* h) { return ed(h).game_input_.pads(); }
+  static void input_keyboard(void* h, int32_t player) { ed(h).game_input_.set_keyboard_player(player); }
+  static int32_t input_bind(void* h, int32_t id, const char* keys) {
+    std::string why;
+    return Json::valid(keys) && ed(h).game_input_.bind(id, Json::parse(keys), &why);
+  }
+  static const char* input_keys(void* h, int32_t id) {
+    const std::vector<std::string>* keys = ed(h).game_input_.keys(id);
+    if (!keys) return nullptr;
+    Json list = Json::array();
+    for (const std::string& k : *keys) list.push(k);
+    data(h).text = list.stringify();
+    return data(h).text.c_str();
+  }
+  static const char* input_last(void* h) { return ed(h).game_input_.last_pressed().c_str(); }
+  static const char* save_read(void* h, const char* slot) { return ed(h).game_saves_.read(slot, &data(h).text) ? data(h).text.c_str() : nullptr; }
+  static int32_t save_write(void* h, const char* slot, const char* text) {
+    std::string why;
+    if (*text && !(Json::valid(text) && Json::parse(text).is_obj())) why = "저장할 값이 JSON 객체가 아님";
+    else if (ed(h).game_saves_.write(slot, text, &why)) {
+      ed(h).storage_dirty_ = true;
+      return 1;
+    }
+    notify(h, 2, 0, ("저장하지 못함: " + why).c_str());
+    return 0;
+  }
+  static uint32_t save_slot(void* h, uint32_t index, const char** name) {
+    std::vector<std::string> list = ed(h).game_saves_.slots();
+    data(h).text = index < list.size() ? list[index] : "";
+    *name = data(h).text.c_str();
+    return uint32_t(list.size());
+  }
   static void input_mouse(void* h, double out[3]) {
     const GameInput& i = ed(h).game_input_;
     out[0] = i.mouse_dx();
@@ -822,7 +973,8 @@ struct GameHost {
     static PrismGameHostV1 t;
     t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
          character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
-         mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query};
+         mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query,
+         input_player, input_pads, input_keyboard, input_bind, input_keys, input_last, tagged, tag, enable, save_read, save_write, save_slot};
     return &t;
   }
 };
@@ -832,6 +984,7 @@ void Editor::play_game_frame(int steps, double dt) {
   if (!pd.runner_tried) {
     pd.runner_tried = true;
     game_input_.reset();
+    game_saves_.set_dir(impl_->saves_dir());
     play_refresh_obstacles();
     play_sync_world();
     play_autoplay(0);
@@ -884,11 +1037,12 @@ void Editor::Impl::register_game_commands() {
   def("input.send",
       "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. "
       "events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), "
-      "[\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1], [\"axis\", 번호, -1~1], [\"release\"] (모두 떼기). "
+      "[\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"release\"] (모두 떼기). "
+      "패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). "
       "눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지",
       R"J({"type":"object","title":"게임 입력 넣기","x-history":false,"x-group":"play","x-ui":"none","x-ui-why":"사람은 게임 화면에서 키와 마우스로 넣는다",
           "additionalProperties":false,"required":["events"],
-          "properties":{"events":{"type":"array","maxItems":1000,"items":{"type":"array","minItems":1,"maxItems":3},"title":"입력 사건"}},
+          "properties":{"events":{"type":"array","maxItems":1000,"items":{"type":"array","minItems":1,"maxItems":4},"title":"입력 사건"}},
           "x-result":{"type":"object","properties":{"active":{"type":"boolean","title":"게임이 도는가"},"mouse_lock":{"type":"boolean","title":"마우스 가두기"}}}})J",
       [&E](const Json& a) -> Out {
         const bool on = E.play_info_.active && E.play_info_.mode == "game";
@@ -901,14 +1055,82 @@ void Editor::Impl::register_game_commands() {
             else if (kind == "button") in.mouse_button(int(num(1)), num(2) != 0);
             else if (kind == "move") in.mouse_move(num(1), num(2));
             else if (kind == "wheel") in.wheel(num(1));
-            else if (kind == "pad") in.pad_button(int(num(1)), num(2));
-            else if (kind == "axis") in.pad_axis(int(num(1)), num(2));
+            else if (kind == "pad") in.pad_button(int(num(1)), num(2), int(num(3)));
+            else if (kind == "axis") in.pad_axis(int(num(1)), num(2), int(num(3)));
+            else if (kind == "plug") in.pad_connected(int(num(1)), num(2) != 0);
             else if (kind == "release") in.release_all();
             else return err("모르는 입력: " + e.stringify());
           }
         Json r = Json::object();
         r.set("active", on);
         r.set("mouse_lock", on && in.want_mouse_lock());
+        return ok(std::move(r));
+      });
+
+  // 저장 칸. 되돌리기 기록에는 안 들어간다 (씬이 아니라 게임이 쓰는 파일). 비운 칸의 마지막 저장은 파일로 남는다
+  auto saves = [this, &E]() -> GameSaves& {
+    if (!E.playing()) E.game_saves_.set_dir(saves_dir());
+    return E.game_saves_;
+  };
+  def("game.save.list", "이 게임(프로젝트)의 저장 칸. 스크립트의 save.*가 쓴 것이고, 자리는 엔진이 정한다",
+      R"J({"type":"object","title":"게임 저장 칸","x-readonly":true,"x-group":"game","additionalProperties":false,"properties":{},
+          "x-result":{"type":"object","properties":{"slots":{"type":"array","title":"칸","items":{"type":"object","properties":{
+            "slot":{"type":"string","title":"칸"},"version":{"type":"number","title":"저장 판"},"time":{"type":"number","title":"저장한 때 (1970년부터 초)"},"size":{"type":"integer","title":"크기(바이트)"}}}}}}})J",
+      [saves](const Json&) -> Out {
+        Json list = Json::array();
+        GameSaves& g = saves();
+        for (const std::string& n : g.slots()) {
+          std::string text;
+          if (!g.read(n, &text)) continue;
+          const Json j = Json::parse(text);
+          Json s = Json::object();
+          s.set("slot", n);
+          s.set("version", j.num("version", 1));
+          s.set("time", j.num("time", 0));
+          s.set("size", double(text.size()));
+          list.push(std::move(s));
+        }
+        Json r = Json::object();
+        r.set("slots", std::move(list));
+        return ok(std::move(r));
+      });
+  def("game.save.get", "저장 칸 하나의 값",
+      R"J({"type":"object","title":"게임 저장 읽기","x-readonly":true,"x-group":"game","additionalProperties":false,"required":["slot"],
+          "properties":{"slot":{"type":"string","minLength":1,"maxLength":40,"title":"칸"}},
+          "x-result":{"type":"object","properties":{"slot":{"type":"string","title":"칸"},"version":{"type":"number","title":"저장 판"},"data":{"type":"object","title":"값"}}}})J",
+      [saves](const Json& a) -> Out {
+        std::string text;
+        if (!saves().read(a.str("slot"), &text)) return err("빈 저장 칸: " + a.str("slot"));
+        const Json j = Json::parse(text);
+        Json r = Json::object();
+        r.set("slot", a.str("slot"));
+        r.set("version", j.num("version", 1));
+        r.set("data", j["data"].is_obj() ? j["data"] : Json::object());
+        return ok(std::move(r));
+      });
+  def("game.save.put",
+      "저장 칸을 쓴다 (시험할 때: 끝판 직전 저장 만들기, 처음부터 해 보기). data가 없으면 칸을 비운다. 되돌리기에는 안 들어가고, 비운 칸의 마지막 저장은 저장 폴더에 .gone 파일로 남는다. "
+      "게임이 도는 동안에는 못 쓴다",
+      R"J({"type":"object","title":"게임 저장 고치기","x-history":false,"x-group":"game","x-panel":"게임 저장","additionalProperties":false,"required":["slot"],
+          "properties":{"slot":{"type":"string","minLength":1,"maxLength":40,"default":"main","title":"칸 (소문자·숫자·-)"},
+                        "data":{"type":"object","title":"값 (비우면 칸도 비운다)"},
+                        "version":{"type":"number","minimum":0,"default":1,"title":"저장 판"}},
+          "x-result":{"type":"object","properties":{"slot":{"type":"string","title":"칸"},"size":{"type":"integer","title":"크기(바이트)"}}}})J",
+      [saves, &E](const Json& a) -> Out {
+        if (E.playing()) return err("플레이 중에는 게임이 저장을 쓴다 (play.stop 뒤에)");
+        std::string text, why;
+        if (a["data"].is_obj()) {
+          Json j = Json::object();
+          j.set("version", a.num("version", 1));
+          j.set("time", std::floor(double(std::time(nullptr))));
+          j.set("data", a["data"]);
+          text = j.stringify();
+        }
+        if (!saves().write(a.str("slot"), text, &why)) return err(why);
+        E.storage_dirty_ = true;
+        Json r = Json::object();
+        r.set("slot", a.str("slot"));
+        r.set("size", double(text.size()));
         return ok(std::move(r));
       });
 

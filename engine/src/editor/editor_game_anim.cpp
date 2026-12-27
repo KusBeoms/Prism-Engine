@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "editor_impl.hpp"
+#include "prism/editor/state.hpp"
 #include "prism/editor/geometry.hpp"
 
 namespace prism::editor {
@@ -60,7 +61,7 @@ void Editor::play_anim_step(double dt) {
       it = pd.anims.erase(it);
       continue;
     }
-    if (!it->second->player.idle()) {
+    if (!it->second->player.idle() && !(!pd.off.empty() && effective_flags(sc, it->first).off)) {
       pd.anim_step.clear();
       it->second->player.advance(dt, &pd.anim_step);
       for (AnimEvent& e : pd.anim_step) pd.anim_events.push_back({it->first, std::move(e)});

@@ -17,6 +17,8 @@ struct NodeFlags {
   bool hidden = false;      // 안 보이고 안 골라짐
   bool locked = false;      // 보이고 골라지지만 옮기거나 지울 수 없음
   bool unpickable = false;  // 보이지만 3D 뷰에서 클릭으로 안 골라짐 (아웃라이너에서는 골라짐)
+  bool off = false;         // 게임이 치워 둠 (Node::off). hidden에도 들어 있다
+  bool off_only = false;    // 치워 두지 않았으면 보일 것 (effective_flags만)
   std::string layer;        // 비면 기본 레이어
 };
 

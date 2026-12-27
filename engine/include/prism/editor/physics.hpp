@@ -58,6 +58,7 @@ struct Body {
   double mass = 1;
   double friction = 0.5, restitution = 0, gravity = 1;
   Collider col;
+  bool off = false;  // 게임이 잠깐 치워 둔 몸체 (오브젝트 풀): 부딪히지도 찾아지지도 움직이지도 않는다. 바꾼 뒤 World::touch
   bool sleeping = false;
   int still = 0;  // 거의 멈춘 단계 수
   DVec3 force{0, 0, 0}, torque{0, 0, 0};  // 다음 단계 한 번에 주고 비운다 (N, N·m, 월드)
@@ -80,7 +81,8 @@ struct Contact {
 class BodyTree {
 public:
   void build(std::span<const xf::Box> boxes);
-  void move(uint32_t item, const xf::Box& box);
+  void move(uint32_t item, const xf::Box& box);  // 빼 둔 것이면 다시 넣는다
+  void remove(uint32_t item);                    // 찾아지지 않게 뺀다 (move로 돌아온다)
   size_t size() const { return leaf_.size(); }
   // 상자에 걸치는 번호들을 out에 더한다 (부풀린 상자 기준이라 조금 넉넉하다)
   void query(const xf::Box& box, std::vector<uint32_t>& out) const;
@@ -88,9 +90,10 @@ public:
   void query(DVec3 from, DVec3 dir, double max, std::vector<uint32_t>& out) const;
 
 private:
+  static constexpr int kOut = -2;
   struct Item {
     xf::Box box;
-    int up = -1, a = -1, b = -1;  // 잎이면 a = -1, item이 번호
+    int up = -1, a = -1, b = -1;  // 잎이면 a = -1, item이 번호. 빼 둔 잎은 up = kOut
     uint32_t item = 0;
   };
   int split(std::vector<uint32_t>& ids, size_t lo, size_t hi, std::span<const xf::Box> boxes, int up);

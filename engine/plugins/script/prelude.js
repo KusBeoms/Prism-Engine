@@ -98,6 +98,11 @@
       return wrap(id);
     }
     destroy() { remove(this.id); }
+    hasTag(tag) { return n.tag(this.id, String(tag), -1); }
+    addTag(tag) { n.tag(this.id, String(tag), 1); }
+    removeTag(tag) { n.tag(this.id, String(tag), 0); }
+    // 풀에서 꺼낸 노드면 돌려놓고, 아니면 없앤다
+    release() { const p = pooled.get(this.id); if (p) p.give(this); else remove(this.id); }
     get animator() {  // 이 노드나 그 아래의 애니메이터. 없으면 null
       let a = animators.get(this.id);
       if (!a && n.animClip(this.id, '') !== -2) animators.set(this.id, a = new Animator(this.id));
@@ -185,13 +190,14 @@
     teleport(x, y, z) { put(x, y, z); n.characterTeleport(this.id); }
     // 동작 표의 left·right·forward·back·run·jump로 카메라 기준으로 걷는다. 방향(도)을 돌려주고, 안 움직이면 null
     walk(o = {}) {
-      let x = soft('right') - soft('left'), z = soft('back') - soft('forward');
-      const l = Math.hypot(x, z), speed = soft('run') > 0.5 ? num(o.run, 6) : num(o.speed, 3.5);
+      const p = num(o.player, 0);
+      let x = soft('right', p) - soft('left', p), z = soft('back', p) - soft('forward', p);
+      const l = Math.hypot(x, z), speed = soft('run', p) > 0.5 ? num(o.run, 6) : num(o.speed, 3.5);
       if (l > 1) { x /= l; z /= l; }
       const yaw = num(o.yaw, camera.yaw) * RAD, c = Math.cos(yaw), s = Math.sin(yaw);
       const vx = (x * c + z * s) * speed, vz = (-x * s + z * c) * speed;
       this.move(vx, vz);
-      if (soft('jump') > 0 && b[1] === 1 && this.grounded) this.jump(num(o.jump, 5));
+      if (soft('jump', p) > 0 && b[1] === 1 && this.grounded) this.jump(num(o.jump, 5));
       return l > 0.05 ? Math.atan2(-vx, -vz) / RAD : null;
     }
   }
@@ -199,22 +205,137 @@
   const scene = Object.freeze({
     find: (name) => wrap(n.find(String(name))[0] ?? 0),
     findAll: (name) => n.find(String(name)).map(wrap),
+    withTag: (tag) => n.tagged(String(tag)).map(wrap),
+    pool: (template, options) => new Pool(template, options ?? {}),
     node: (id) => wrap(id),
     get roots() { return n.children(0).map(wrap); },
     create: (options = {}) => wrap(call('scene.create', {select: false, ...options, ...(options.position ? {position: Vec3.from(options.position).toArray()} : {})}).id),
   });
 
+  // 되풀이해 쓰는 노드: 없애지 않고 숨겨 두었다가 다시 꺼낸다
+  const pooled = new Map();  // 노드 id → 풀
+  class Pool {
+    constructor(template, o) {
+      this.template = template;
+      this.max = num(o.max, 10000);
+      this.free = [];
+      this.rows = new Map();
+      this.active = 0;
+      for (let i = Math.min(num(o.size, 0), this.max); i > 0; --i) this.grow();
+    }
+    get size() { return this.rows.size; }
+    grow() {
+      const node = this.template.clone(), scripts = [];
+      const walk = (id) => { for (const s of byNode.get(id) ?? []) scripts.push(s); for (const c of n.children(id)) walk(c); };
+      walk(node.id);
+      this.rows.set(node.id, {node, scripts, on: false});
+      pooled.set(node.id, this);
+      this.park(node.id, scripts);
+      this.free.push(node.id);
+    }
+    park(id, scripts) {
+      n.enable(id, 0);
+      for (const s of scripts) s.paused = true;
+      for (const t of timers) if (t.fn && scripts.includes(t.owner)) t.fn = null;
+      for (const t of tweens) if (scripts.includes(t.owner) || t.target?.id === id) t.on = false;
+    }
+    // 자리(월드)를 주면 거기 놓는다. 더 만들 수 없으면 null
+    take(at, rotation) {
+      if (!this.free.length) {
+        if (this.rows.size >= this.max) return null;
+        this.grow();
+      }
+      const row = this.rows.get(this.free.pop()), node = row.node;
+      if (at !== undefined) node.worldPosition = at;
+      if (rotation !== undefined) node.rotation = rotation;
+      n.enable(node.id, 1);
+      row.on = true;
+      ++this.active;
+      for (const s of row.scripts) s.paused = false;
+      for (const s of row.scripts) if (!s.dead && typeof s.self.onTake === 'function') run(s, s.self.onTake);
+      return node;
+    }
+    give(node) {
+      const row = this.rows.get(node.id);
+      if (!row?.on) return false;
+      row.on = false;
+      for (const s of row.scripts) if (!s.dead && typeof s.self.onGive === 'function') run(s, s.self.onGive);
+      if (!this.rows.has(node.id)) return true;  // onGive가 없앴다
+      --this.active;
+      this.park(node.id, row.scripts);
+      this.free.push(node.id);
+      return true;
+    }
+    giveAll() { for (const r of this.rows.values()) if (r.on) this.give(r.node); }
+    forget(id) {
+      const row = this.rows.get(id);
+      if (!row) return;
+      this.rows.delete(id);
+      if (row.on) --this.active;
+      else { const i = this.free.indexOf(id); if (i >= 0) this.free.splice(i, 1); }
+    }
+  }
+
   const actions = new Map();
-  const action = (name) => {
+  const actionId = (name) => {
     let id = actions.get(name);
     if (id === undefined) {
       id = n.action(String(name));
       if (id < 0) throw new Error(`입력 표에 없는 동작: ${name}`);
       actions.set(name, id);
     }
-    n.input(id);
+    return id;
   };
-  const soft = (name) => { const id = n.action(name); if (id < 0) return 0; n.input(id); return b[0]; };  // 없는 동작이면 0
+  // 없는 동작이면 0
+  const soft = (name, player = 0) => { const id = n.action(name); if (id < 0) return 0; n.inputOf(player, id); return b[0]; };
+  const players = [];
+  const player = (i) => {
+    if (!(i >= 1 && i <= 4 && Number.isInteger(i))) throw new Error(`플레이어는 1~4: ${i}`);
+    return players[i] ??= Object.freeze({
+      value: (name) => { n.inputOf(i, actionId(name)); return b[0]; },
+      down: (name) => { n.inputOf(i, actionId(name)); return b[0] > 0.5; },
+      pressed: (name) => { n.inputOf(i, actionId(name)); return b[1] === 1; },
+      released: (name) => { n.inputOf(i, actionId(name)); return b[2] === 1; },
+      get connected() { return (n.pads() >> (i - 1) & 1) === 1; },
+    });
+  };
+  let padSeen = 0;
+  const padHandlers = [];
+  const padWatch = () => {
+    const now = n.pads();
+    if (now === padSeen) return;
+    const changed = now ^ padSeen;
+    padSeen = now;
+    for (let i = 0; i < 4; ++i)
+      if (changed >> i & 1) for (const h of padHandlers) if (!h.owner?.dead) run(h.owner, h.fn, i + 1, (now >> i & 1) === 1);
+  };
+  let captures = [];
+  const listen = () => {  // input.capture를 기다리는 것
+    if (!captures.length) return;
+    const key = n.lastKey();
+    if (!key) return;
+    const list = captures;
+    captures = [];
+    for (const c of list) {
+      c.done(key === 'Escape' ? null : key);
+      cur = c.owner;
+      n.jobs();
+      cur = null;
+    }
+  };
+  const firstKeys = new Map();  // 바꾸기 전의 키 (프로젝트의 입력 표)
+  const keysOf = (name) => JSON.parse(n.keys(actionId(name)));
+  const bindKeys = (name, keys) => {
+    const id = actionId(name);
+    if (!firstKeys.has(name)) firstKeys.set(name, keysOf(name));
+    if (!n.bind(id, JSON.stringify(keys ?? firstKeys.get(name)))) throw new Error(`키는 이름 16개까지의 배열: ${name}`);
+  };
+  const bind = (name, keys) => {
+    bindKeys(name, keys);
+    const all = settings.get('input', {});
+    if (keys) all[name] = [...keys]; else delete all[name];
+    settings.set('input', all);
+  };
   const mouse = Object.freeze({
     get x() { n.mouse(); return b[0]; },
     get y() { n.mouse(); return b[1]; },
@@ -224,12 +345,216 @@
     unlock: () => { n.mouseLock(0); },
   });
   const input = Object.freeze({
-    value: (name) => { action(name); return b[0]; },
-    down: (name) => { action(name); return b[0] > 0.5; },
-    pressed: (name) => { action(name); return b[1] === 1; },
-    released: (name) => { action(name); return b[2] === 1; },
+    value: (name) => { n.input(actionId(name)); return b[0]; },
+    down: (name) => { n.input(actionId(name)); return b[0] > 0.5; },
+    pressed: (name) => { n.input(actionId(name)); return b[1] === 1; },
+    released: (name) => { n.input(actionId(name)); return b[2] === 1; },
     mouse,
+    player,
+    get pads() { const bits = n.pads(); return [1, 2, 3, 4].filter((i) => bits >> (i - 1) & 1); },
+    onPad(fn) { padHandlers.push({owner: cur, fn}); },
+    keyboard: (i) => { n.keyboard(i); },
+    keys: keysOf,
+    bind,
+    capture: () => new Promise((done) => captures.push({owner: cur, done})),
+    // 다음에 누르는 키로 바꾼다. 패드 단추를 누르면 패드 쪽만, 아니면 키보드·마우스 쪽만 바뀐다. Esc면 그만두고 null
+    async rebind(name) {
+      const before = keysOf(name), key = await input.capture();
+      if (key === null) return null;
+      const pad = key.startsWith('Pad');
+      bind(name, [key, ...before.filter((k) => k.startsWith('Pad') !== pad)]);
+      return key;
+    },
   });
+
+  // 저장. 칸마다 JSON 객체 하나이고 {version, time, data}로 싸서 엔진에 넘긴다
+  let saveVersion = 1, saveUpgrade = null;
+  class Store {
+    constructor(slot) { this.slot = slot; this.data = null; this.dirty = -1; }
+    load() {
+      if (this.data) return this.data;
+      const t = n.saveRead(this.slot), own = this.slot !== 'settings';
+      let data = {};
+      this.found = t !== null;
+      if (t !== null) {
+        const j = JSON.parse(t), from = num(j.version, 1);
+        data = j.data && typeof j.data === 'object' ? j.data : {};
+        if (own && from > saveVersion) throw new Error(`저장 칸 ${this.slot}은 더 새로운 판(${from})의 게임이 만든 것이라 열지 않는다 (이 게임은 ${saveVersion})`);
+        if (own && from < saveVersion && saveUpgrade) {
+          data = saveUpgrade(data, from) ?? data;
+          this.dirty = time;
+        }
+      }
+      return this.data = data;
+    }
+    get(key, fallback) { const v = this.load()[key]; return v === undefined ? fallback : JSON.parse(JSON.stringify(v)); }
+    set(key, value) {
+      const data = this.load(), t = value === undefined ? undefined : JSON.stringify(value);
+      if (t === undefined) delete data[key]; else data[key] = JSON.parse(t);
+      if (this.dirty < 0) this.dirty = time;
+    }
+    flush() {
+      if (this.dirty < 0) return true;
+      const good = n.saveWrite(this.slot, JSON.stringify({version: this.slot === 'settings' ? 1 : saveVersion, time: Math.floor(Date.now() / 1000), data: this.data}));
+      this.dirty = good ? -1 : time + 10;  // 못 썼으면 조금 뒤에 다시
+      this.found ||= good;
+      return good;
+    }
+  }
+  const settings = new Store('settings');
+  let slot = new Store('main');
+  const slotName = (name) => {
+    const s = String(name);
+    if (!/^[a-z0-9-]{1,40}$/.test(s) || s === 'settings') throw new Error(`칸 이름은 소문자·숫자·- 1~40자 (settings는 설정이 쓴다): ${s}`);
+    return s;
+  };
+  const save = Object.freeze({
+    get slot() { return slot.slot; },
+    // 칸을 고른다. 저장된 것이 있으면 true
+    open(name) {
+      const next = new Store(slotName(name));
+      slot.flush();
+      next.load();
+      slot = next;
+      return slot.found;
+    },
+    get: (key, fallback) => slot.get(key, fallback),
+    set: (key, value) => { slot.set(key, value); },
+    flush: () => { const a = slot.flush(), z = settings.flush(); return a && z; },
+    clear(name = slot.slot) {
+      const s = slotName(name);
+      if (!n.saveWrite(s, '')) return false;
+      if (s === slot.slot) slot = new Store(s);
+      return true;
+    },
+    slots: () => n.saveSlots().filter((s) => s !== 'settings').map((s) => {
+      const j = JSON.parse(n.saveRead(s) ?? '{}');
+      return {slot: s, version: num(j.version, 1), time: num(j.time, 0)};
+    }),
+    // 저장 꼴이 바뀌면 판을 올리고, 옛 판의 값을 고치는 함수를 준다
+    version(v, upgrade) {
+      if (!(v >= 1 && Number.isInteger(v))) throw new Error('저장 판은 1 이상의 정수');
+      if (slot.data) throw new Error('save.version은 저장을 읽기 전에 부른다');
+      saveVersion = v;
+      saveUpgrade = upgrade ?? null;
+    },
+    settings: Object.freeze({
+      get: (key, fallback) => settings.get(key, fallback),
+      set: (key, value) => { settings.set(key, value); },
+    }),
+  });
+  const saveTick = () => {
+    if (slot.dirty >= 0 && time - slot.dirty >= 0.5) slot.flush();
+    if (settings.dirty >= 0 && time - settings.dirty >= 0.5) settings.flush();
+  };
+
+  // 완급 곡선 (0~1 → 0~1)
+  const EASE = {linear: (t) => t};
+  const curve = (name, f) => {
+    EASE[`${name}-in`] = f;
+    EASE[`${name}-out`] = (t) => 1 - f(1 - t);
+    EASE[name] = EASE[`${name}-in-out`] = (t) => (t < 0.5 ? f(t * 2) / 2 : 1 - f(2 - t * 2) / 2);
+  };
+  curve('sine', (t) => 1 - Math.cos(t * Math.PI / 2));
+  curve('quad', (t) => t * t);
+  curve('cubic', (t) => t * t * t);
+  curve('expo', (t) => (t <= 0 ? 0 : 2 ** (10 * t - 10)));
+  curve('back', (t) => t * t * (2.70158 * t - 1.70158));
+  curve('elastic', (t) => (t <= 0 ? 0 : t >= 1 ? 1 : -(2 ** (10 * t - 10)) * Math.sin((t * 10 - 10.75) * 2 * Math.PI / 3)));
+  curve('bounce', (t) => {
+    let u = 1 - t;
+    const k = 7.5625, d = 2.75;
+    if (u < 1 / d) return 1 - k * u * u;
+    if (u < 2 / d) { u -= 1.5 / d; return 1 - (k * u * u + 0.75); }
+    if (u < 2.5 / d) { u -= 2.25 / d; return 1 - (k * u * u + 0.9375); }
+    u -= 2.625 / d;
+    return 1 - (k * u * u + 0.984375);
+  });
+  const easing = (e) => {
+    if (typeof e === 'function') return e;
+    const f = EASE[e ?? 'quad-out'];
+    if (!f) throw new Error(`없는 완급: ${e} (있는 것: ${Object.keys(EASE).join(', ')})`);
+    return f;
+  };
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+  // 두 값 사이를 고르는 함수: 수, Vec3, 수의 배열, '#rrggbb'(빛의 세기로 섞는다)
+  const between = (from, to) => {
+    if (typeof from === 'number' && typeof to === 'number') return (k) => from + (to - from) * k;
+    if (typeof from === 'string' && HEX.test(from) && HEX.test(to)) {
+      const part = (s, i) => toLinear(parseInt(s.slice(1 + i * 2, 3 + i * 2), 16) / 255);
+      const a = [0, 1, 2].map((i) => part(from, i)), z = [0, 1, 2].map((i) => part(to, i));
+      return (k) => '#' + a.map((v, i) => Math.round(255 * toSrgb(Math.max(0, Math.min(1, v + (z[i] - v) * k)))).toString(16).padStart(2, '0')).join('');
+    }
+    if (from instanceof Vec3 && to && typeof to === 'object') {
+      const a = new Vec3(from.x, from.y, from.z), z = Vec3.from(to), out = new Vec3();
+      return (k) => out.set(a.x + (z.x - a.x) * k, a.y + (z.y - a.y) * k, a.z + (z.z - a.z) * k);
+    }
+    if (Array.isArray(from) && Array.isArray(to) && from.length === to.length) {
+      const a = [...from], z = [...to];
+      return (k) => a.map((v, i) => v + (z[i] - v) * k);
+    }
+    throw new Error('움직일 값은 둘 다 수, Vec3, 같은 길이의 배열, #rrggbb 가운데 하나');
+  };
+  let tweens = [];
+  const addTween = (target, keys, apply, seconds, o) => {
+    const t = {target, keys, apply, seconds: Math.max(0, num(seconds, 0)), wait: Math.max(0, num(o.delay, 0)), at: 0, ease: easing(o.ease),
+      repeat: o.repeat === true ? Infinity : num(o.repeat, 0), yoyo: !!o.yoyo, back: false, on: true, owner: cur, settle: null};
+    // 같은 값을 움직이던 것은 새것이 대신한다
+    if (target) for (const p of tweens) if (p.on && p.target === target && p.keys.some((k) => keys.includes(k))) p.on = false;
+    tweens.push(t);
+    const done = new Promise((r) => { t.settle = r; });
+    return Object.freeze({
+      done,  // 다 갔으면 true, 그만두었으면 false
+      get playing() { return t.on; },
+      stop() { t.on = false; },
+    });
+  };
+  const tween = (target, to, seconds, o = {}) => {
+    const keys = Object.keys(to), parts = keys.map((k) => between(target[k], to[k]));
+    return addTween(target, keys, (k) => { for (let i = 0; i < keys.length; ++i) target[keys[i]] = parts[i](k); }, seconds, o);
+  };
+  tween.value = (from, to, seconds, fn, o = {}) => {
+    const f = between(from, to);
+    return addTween(null, [], (k) => fn(f(k)), seconds, o);
+  };
+  tween.eases = Object.freeze(Object.keys(EASE));
+  Object.freeze(tween);
+  const tweenStep = function (t, dt) {
+    if (t.wait > 0) { t.wait -= dt; if (t.wait > 0) return; dt = -t.wait; t.wait = 0; }
+    t.at += dt;
+    while (t.at >= t.seconds && t.repeat > 0 && t.seconds > 0) {
+      t.at -= t.seconds;
+      --t.repeat;
+      if (t.yoyo) t.back = !t.back;
+    }
+    const end = t.at >= t.seconds, k = end ? 1 : t.at / t.seconds;
+    const p = t.back ? 1 - k : k;
+    t.apply(p === 0 || p === 1 ? p : t.ease(p));  // 끝은 꼭 맞게
+    if (end) { t.on = false; t.ended = true; }
+  };
+  const tweenTick = (dt) => {
+    if (!tweens.length) return;
+    let dead = false;
+    for (let i = 0, l = tweens, count = l.length; i < count; ++i) {
+      const t = l[i];
+      if (t.owner?.dead || (t.target instanceof Node && n.node(t.target.id) === null)) t.on = false;
+      if (t.on) {
+        const errors = t.owner?.seen.size;
+        run(t.owner, tweenStep, t, dt);
+        if (t.owner && t.owner.seen.size !== errors) t.on = false;  // 오류가 나는 것은 되풀이하지 않는다
+      }
+      if (t.on) continue;
+      dead = true;
+      if (t.owner?.dead) continue;
+      t.settle(!!t.ended);
+      cur = t.owner;
+      n.jobs();
+      cur = null;
+    }
+    if (dead) tweens = tweens.filter((t) => t.on);
+  };
 
   const cam = {x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60, ready: false};
   const camLoad = () => {
@@ -238,13 +563,62 @@
     [cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.fov] = b;
     cam.ready = true;
   };
-  const camStore = () => { b[0] = cam.x; b[1] = cam.y; b[2] = cam.z; b[3] = cam.yaw; b[4] = cam.pitch; b[5] = cam.fov; n.cameraSet(); };
+  // 바뀐 값은 프레임 끝(camOut)에 한 번 보낸다. 스크립트가 직접 두면 따라가기는 풀린다
+  let camDirty = false, camSent = false, rig = null, blend = null;
+  let shakes = [];
+  const camStore = () => { camDirty = true; rig = null; };
+  const seen = {x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60};  // 지난 프레임에 보인 것 (흔들림 빼고)
+  const POSE = ['x', 'y', 'z', 'yaw', 'pitch', 'fov'];
+  const decay = (dt, seconds) => (seconds > 0 ? 1 - Math.exp(-dt / seconds) : 1);
+  const turnTo = (from, to) => ((to - from + 540) % 360 + 360) % 360 - 180;
+  const camOut = (dt) => {
+    if (rig) run(rig.owner, rig.step, dt);
+    if (!camDirty && !blend && !shakes.length) return;
+    camLoad();
+    camDirty = false;
+    for (const k of POSE) seen[k] = cam[k];
+    if (blend) {
+      blend.at += dt;
+      const k = blend.at >= blend.seconds ? 1 : blend.ease(blend.at / blend.seconds), f = blend.from;
+      for (const p of POSE) seen[p] = f[p] + (p === 'yaw' ? turnTo(f.yaw, cam.yaw) : cam[p] - f[p]) * k;
+      if (blend.at >= blend.seconds) blend = null;
+    }
+    camSent = true;
+    let mx = 0, my = 0;
+    for (const s of shakes) {
+      s.at += dt;
+      const left = Math.max(0, 1 - s.at / s.seconds), a = s.amount * left * left, t = s.at * s.speed;
+      mx += a * (Math.sin(t * 1.9 + s.phase) + Math.sin(t * 3.1 + s.phase * 2)) / 2;
+      my += a * (Math.sin(t * 2.3 + s.phase * 3) + Math.sin(t * 3.7 + s.phase)) / 2;
+    }
+    if (shakes.length) {
+      shakes = shakes.filter((s) => s.at < s.seconds);
+      camDirty = !shakes.length;  // 다음 프레임에 제자리로
+    }
+    const y = seen.yaw * RAD;
+    b[0] = seen.x + Math.cos(y) * mx; b[1] = seen.y + my; b[2] = seen.z - Math.sin(y) * mx;
+    b[3] = seen.yaw + mx * 3; b[4] = seen.pitch + my * 3; b[5] = seen.fov;
+    n.cameraSet();
+  };
+  // from에서 dir로 want만큼: 벽에 막히면 그 앞까지. 막힐 때는 바로, 풀릴 때는 천천히 물러난다
+  const arm = {id: 0, length: 0, x: 0, y: 0, z: 0};
+  const reach = (from, dir, want, id, o) => {
+    if (o.wall === false) { arm.id = id; return arm.length = want; }
+    let d = want;
+    const hit = query(SPHERE, from, null, num(o.wallRadius, 0.2), dir.scale(want), {ignore: id, layers: o.layers}, false)[0];
+    if (hit) d = Math.max(0.3, hit.distance);
+    if (arm.id !== id) { arm.id = id; arm.length = d; }
+    return arm.length = d < arm.length ? d : arm.length + (d - arm.length) * decay(game.dt, 0.2);
+  };
+  const spot = (t) => (t instanceof Character ? t.feet : t.worldPosition.clone());
+  const alive = (t) => n.node(t.id) !== null;
   const look = (dt, o) => {
     const s = num(o.sensitivity, 0.12), pad = num(o.padSpeed, 160);
+    const p = num(o.player, 0);
     n.mouse();
-    const mx = b[0], my = b[1];
-    cam.yaw -= mx * s + (soft('look-right') - soft('look-left')) * pad * dt;
-    cam.pitch -= my * s + (soft('look-down') - soft('look-up')) * pad * dt;
+    const mx = o.mouse === false ? 0 : b[0], my = o.mouse === false ? 0 : b[1];
+    cam.yaw -= mx * s + (soft('look-right', p) - soft('look-left', p)) * pad * dt;
+    cam.pitch -= my * s + (soft('look-down', p) - soft('look-up', p)) * pad * dt;
     cam.pitch = Math.max(num(o.minPitch, -80), Math.min(num(o.maxPitch, 80), cam.pitch));
     cam.yaw %= 360;
   };
@@ -256,7 +630,7 @@
     get pitch() { camLoad(); return cam.pitch; },
     set pitch(v) { camLoad(); cam.pitch = v; camStore(); },
     get fov() { camLoad(); return cam.fov; },
-    set fov(v) { camLoad(); cam.fov = v; camStore(); },
+    set fov(v) { camLoad(); cam.fov = v; camDirty = true; },  // 따라가기는 그대로
     get forward() {
       camLoad();
       const y = cam.yaw * RAD, p = cam.pitch * RAD;
@@ -281,13 +655,59 @@
     thirdPerson(target, o = {}) {
       camLoad();
       look(game.dt, {minPitch: -70, maxPitch: 40, ...o});
-      const f = target instanceof Character ? target.feet : target.worldPosition.clone();
-      const from = new Vec3(f.x, f.y + num(o.height, 1.5), f.z), back = this.forward.scale(-1);
-      let d = num(o.distance, 4);
-      const hit = physics.raycast(from, back, d + 0.25, target instanceof Character ? wrap(target.id) : target);
-      if (hit) d = Math.max(0.3, hit.distance - 0.25);
+      const f = spot(target), fresh = arm.id !== target.id || Math.hypot(f.x - arm.x, f.y - arm.y, f.z - arm.z) > 10;
+      const k = fresh ? 1 : decay(game.dt, num(o.smooth, 0));
+      arm.x += (f.x - arm.x) * k; arm.y += (f.y - arm.y) * k; arm.z += (f.z - arm.z) * k;
+      const from = new Vec3(arm.x, arm.y + num(o.height, 1.5), arm.z), back = this.forward.scale(-1);
+      const d = reach(from, back, num(o.distance, 4), target.id, o);
       cam.x = from.x + back.x * d; cam.y = from.y + back.y * d; cam.z = from.z + back.z * d;
       camStore();
+    },
+    // 한 번 부르면 프레임마다 알아서 따라간다. 여럿을 주면 모두 보이게 물러난다. null이면 그만둔다
+    follow(target, o = {}) {
+      rig = null;
+      if (!target) return;
+      camLoad();
+      const list = Array.isArray(target) ? [...target] : [target], offset = Vec3.from(o.offset ?? [0, 6, 9]);
+      const smooth = num(o.smooth, 0.15), height = num(o.height, 1), lead = num(o.lead, 0), zoom = num(o.zoom, 1.2);
+      let at = null, far = 1;
+      if (o.fov !== undefined) cam.fov = o.fov;
+      const step = (dt) => {
+        const on = list.filter(alive);
+        if (!on.length) { rig = null; return; }
+        const spots = on.map(spot), c = spots.reduce((x, p) => x.add(p)).scale(1 / spots.length);
+        if (lead) for (const t of on) { const v = t.velocity; c.x += v.x * lead / on.length; c.z += v.z * lead / on.length; }
+        const wide = Math.max(0, ...spots.map((p) => p.distance(c))) * 2, want = Math.max(1, wide * zoom / Math.max(0.1, offset.length()));
+        const k = !at || at.distance(c) > 30 ? 1 : decay(dt, smooth);
+        at = at ? at.lerp(c, k) : c;
+        far += (want - far) * k;
+        let dir = offset.scale(far);
+        if (o.turn && on.length === 1) {  // 바라보는 쪽 뒤에서
+          const f = (on[0] instanceof Character ? wrap(on[0].id) : on[0]).forward, a = Math.atan2(-f.x, -f.z);
+          rig.yaw = rig.yaw === undefined ? a / RAD : rig.yaw + turnTo(rig.yaw, a / RAD) * k;
+          const y = rig.yaw * RAD;
+          dir = new Vec3(dir.x * Math.cos(y) + dir.z * Math.sin(y), dir.y, -dir.x * Math.sin(y) + dir.z * Math.cos(y));
+        }
+        const look = new Vec3(at.x, at.y + height, at.z), l = dir.length(), u = dir.scale(1 / Math.max(1e-6, l));
+        const d = reach(look, u, l, on[0].id, o);
+        cam.x = look.x + u.x * d; cam.y = look.y + u.y * d; cam.z = look.z + u.z * d;
+        cam.yaw = Math.atan2(u.x, u.z) / RAD;
+        cam.pitch = -Math.asin(Math.max(-1, Math.min(1, u.y))) / RAD;
+        camDirty = true;
+      };
+      rig = {owner: cur, step};
+    },
+    // 지금 보이는 데서 이제부터 정하는 시점으로 부드럽게 넘어간다 (정하는 방법은 무엇이든)
+    blend(seconds = 1, ease = 'cubic') {
+      camLoad();
+      const from = {};
+      for (const k of POSE) from[k] = camSent ? seen[k] : cam[k];
+      blend = {from, seconds: Math.max(1e-3, num(seconds, 1)), ease: easing(ease), at: 0};
+    },
+    // 흔들림: 세기(m)와 시간. 점점 잦아든다
+    shake(amount = 0.2, seconds = 0.4, speed = 20) {
+      if (shakes.length >= 8) shakes.shift();
+      shakes.push({amount: num(amount, 0.2), seconds: Math.max(0.01, num(seconds, 0.4)), speed: num(speed, 20), at: 0, phase: shakes.length * 1.7 + time});
     },
   });
 
@@ -352,7 +772,11 @@
       shown.set(key, t);
       n.command('ui.state.set', `{"key":${JSON.stringify(String(key))},"value":${t}}`);
     },
-    get: (key) => call('ui.state.get', {key}).value,
+    get(key) {  // 화면이나 명령이 바꿨을 수 있다: 읽은 값을 기억해야 다음 set이 빠지지 않는다
+      const v = call('ui.state.get', {key}).value;
+      shown.set(key, JSON.stringify(v) ?? 'null');
+      return v;
+    },
     show: (name, visible = true) => { call('ui.screen.show', {name, visible}); },
     // 화면이 prism.call('script.event', {name, data})로 보낸 일
     on(name, fn) {
@@ -408,7 +832,7 @@
   const make = (rows) => {
     const born = [];
     for (const [id, file, json] of rows) {
-      const s = {id, file, self: null, dead: false, seen: new Set()};
+      const s = {id, file, self: null, dead: false, paused: false, seen: new Set()};
       const before = cur;
       cur = s;
       try {
@@ -446,7 +870,7 @@
     walk(id);
     for (const i of ids) for (const s of byNode.get(i) ?? []) drop(s);
     n.destroy(id);
-    for (const i of ids) { byNode.delete(i); nodes.delete(i); lives.delete(i); animators.delete(i); }
+    for (const i of ids) { pooled.get(i)?.forget(i); pooled.delete(i); byNode.delete(i); nodes.delete(i); lives.delete(i); animators.delete(i); }
   };
 
   const timer = (seconds, fn, every) => {
@@ -455,7 +879,7 @@
     return () => { t.fn = null; };
   };
   const G = {
-    Script, Vec3, scene, input, camera, physics, audio, ui, game,
+    Script, Vec3, scene, input, camera, physics, audio, ui, game, save, tween,
     wait: (seconds) => new Promise((done) => timer(seconds, done, 0)),
     after: (seconds, fn) => timer(seconds, fn, 0),
     every: (seconds, fn) => timer(seconds, fn, Math.max(1 / 60, num(seconds, 1))),
@@ -473,14 +897,22 @@
     for (let i = id; i; i = n.parent(i))
       for (const s of byNode.get(i) ?? []) {
         const fn = begin ? s.self.onContact : s.self.onContactEnd;
-        if (!s.dead && typeof fn === 'function') run(s, fn, other, info);
+        if (!s.dead && !s.paused && typeof fn === 'function') run(s, fn, other, info);
       }
   };
 
   return {
-    start() { make(n.scripts(0)); sweep(); return list.length; },
+    start() {
+      try {  // 지난번에 바꾼 키
+        for (const [name, keys] of Object.entries(settings.get('input', {}))) if (n.action(name) >= 0) bindKeys(name, keys);
+      } catch (e) { failed(null, e); }
+      padSeen = n.pads();
+      make(n.scripts(0));
+      sweep();
+      return list.length;
+    },
     fixed(dt) {
-      for (let i = 0, l = list; i < l.length; ++i) if (!l[i].dead && typeof l[i].self.fixedUpdate === 'function') run(l[i], l[i].self.fixedUpdate, dt);
+      for (let i = 0, l = list; i < l.length; ++i) if (!l[i].dead && !l[i].paused && typeof l[i].self.fixedUpdate === 'function') run(l[i], l[i].self.fixedUpdate, dt);
       sweep();
     },
     contacts(count) {
@@ -497,12 +929,14 @@
     // 클립 사건: 애니메이터 노드와 그 위 노드에 붙은 스크립트의 onAnimation이 받는다
     animation(id, name, clip, layer) {
       for (let i = id; i; i = n.parent(i))
-        for (const s of byNode.get(i) ?? []) if (!s.dead && typeof s.self.onAnimation === 'function') run(s, s.self.onAnimation, name, {clip, layer});
+        for (const s of byNode.get(i) ?? []) if (!s.dead && !s.paused && typeof s.self.onAnimation === 'function') run(s, s.self.onAnimation, name, {clip, layer});
       sweep();
     },
     update(dt) {
       time += dt;
       frameDt = dt;
+      padWatch();
+      listen();
       if (timers.length) {
         for (const t of timers.slice()) {
           if (!t.fn || t.at > time || t.owner?.dead) continue;
@@ -515,13 +949,20 @@
         }
         timers = timers.filter((t) => t.fn);
       }
-      for (let i = 0, l = list; i < l.length; ++i) if (!l[i].dead && typeof l[i].self.update === 'function') run(l[i], l[i].self.update, dt);
+      tweenTick(dt);
+      for (let i = 0, l = list; i < l.length; ++i) if (!l[i].dead && !l[i].paused && typeof l[i].self.update === 'function') run(l[i], l[i].self.update, dt);
+      camOut(dt);
+      saveTick();
       sweep();
     },
     event(name, data) {
       for (const h of uiHandlers.get(name) ?? []) if (!h.owner?.dead) run(h.owner, h.fn, JSON.parse(data));
     },
-    stop() { for (const s of list) drop(s); },
+    stop() {
+      for (const s of list) drop(s);
+      slot.flush();
+      settings.flush();
+    },
     // 시간 한도에 걸려 끊긴 뒤: 돌던 스크립트를 끈다
     interrupted() {
       const s = cur;

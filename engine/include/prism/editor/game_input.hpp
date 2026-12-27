@@ -4,9 +4,11 @@
 // 같은 값을 input.send 명령으로 프레임마다 한 번 묶어 넣는다. 게임(play.start mode game)이 돌 때만 쓰인다.
 //
 // 키 이름은 웹의 KeyboardEvent.code와 같다: KeyW, Digit1, Space, ShiftLeft, ArrowUp, Escape …
+// 패드는 넷까지 플레이어 1~4의 것이고, 키보드·마우스는 한 플레이어(기본 1)의 것이다. player 0은 모두를 합친 값이다.
 // 마우스 단추는 Mouse0(왼쪽)·Mouse1(가운데)·Mouse2(오른쪽), 패드는 표준 배치의 Pad0~Pad16과 축 PadAxis0-·PadAxis0+ ….
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -26,8 +28,11 @@ public:
   void mouse_button(int button, bool down);          // 0 왼쪽, 1 가운데, 2 오른쪽
   void mouse_move(double dx, double dy);             // 지난번에서 움직인 픽셀 (dy는 아래가 +). 포인터를 잠갔으면 상대 이동
   void wheel(double dy);                             // 아래로 굴리면 +
-  void pad_button(int button, double value);         // 표준 배치 번호, 0~1
-  void pad_axis(int axis, double value);             // 0 왼쪽 가로, 1 왼쪽 세로(아래 +), 2 오른쪽 가로, 3 오른쪽 세로. -1~1
+  static constexpr int kPads = 4;
+  // pad는 0~3. 뽑힌 패드는 누르던 것이 모두 떼어진다. 단추나 축이 들어오면 꽂힌 것으로 본다
+  void pad_connected(int pad, bool on);
+  void pad_button(int button, double value, int pad = 0);  // 표준 배치 번호, 0~1
+  void pad_axis(int axis, double value, int pad = 0);      // 0 왼쪽 가로, 1 왼쪽 세로(아래 +), 2 오른쪽 가로, 3 오른쪽 세로. -1~1
   void release_all();                                // 창이 포커스를 잃었을 때
 
   // 게임이 마우스를 화면에 가두고 싶어 하는가. 창은 프레임마다 보고 포인터를 잠그거나 푼다
@@ -38,6 +43,11 @@ public:
   static city::Json default_actions();
   const city::Json& actions() const { return actions_; }
   bool set_actions(const city::Json& table, std::string* error);
+  // 게임 중 키 바꾸기: 동작 하나의 키만 (플레이가 끝나면 표를 다시 넣으므로 남지 않는다)
+  bool bind(int id, const city::Json& keys, std::string* error);
+  const std::vector<std::string>* keys(int id) const;
+  // 이번 프레임에 처음 눌린 키 이름 (없으면 빈 글): "바꿀 키를 누르세요"
+  const std::string& last_pressed() const { return last_; }
 
   // ---- 게임이 읽는다
   struct Action {
@@ -47,7 +57,10 @@ public:
   };
   // 이름을 번호로 (없으면 -1). 번호는 set_actions 전까지 그대로다
   int action_id(std::string_view name) const;
-  Action action(int id) const;
+  Action action(int id, int player = 0) const;  // player 1~4, 0은 모두
+  uint32_t pads() const { return pads_; }       // 꽂힌 패드 (비트 0~3)
+  int keyboard_player() const { return keyboard_; }
+  void set_keyboard_player(int player);         // 0이면 키보드는 player 0에만
   double mouse_dx() const { return dx_; }
   double mouse_dy() const { return dy_; }
   double wheel_delta() const { return wheel_; }
@@ -58,13 +71,19 @@ private:
   struct Bound {
     std::string name;
     std::vector<std::string> keys;
-    double value = 0;
-    bool pressed = false, released = false;
+    std::array<Action, kPads + 1> now;  // 0은 모두, 1~4는 플레이어
   };
-  void set_value(const std::string& code, double v);
+  using Down = std::map<std::string, double, std::less<>>;  // 키 이름 → 값
+  static bool read_keys(const city::Json& keys, std::vector<std::string>* out);
+  void set_value(int source, const std::string& code, double v);
+  void refresh(Bound& b, bool edges);
+  void release(int source);
   city::Json actions_;
   std::vector<Bound> bound_;
-  std::map<std::string, double, std::less<>> down_;  // 키 이름 → 값
+  std::array<Down, kPads + 1> down_;  // 0은 키보드·마우스, 1~4는 패드
+  uint32_t pads_ = 0;
+  int keyboard_ = 1;
+  std::string last_;
   double dx_ = 0, dy_ = 0, wheel_ = 0;
   bool want_lock_ = false;
 };
