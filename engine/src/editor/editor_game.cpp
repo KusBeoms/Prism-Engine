@@ -1364,6 +1364,47 @@ struct GameHost {
     return int32_t(v->wheels.size());
   }
 
+  // ---- 천과 밧줄
+  static SoftBody* soft(void* h, uint64_t id) {
+    ed(h).play_flush_nodes();
+    if (!ed(h).play_sync_world()) return nullptr;
+    const auto it = data(h).softs.find(id);
+    return it == data(h).softs.end() ? nullptr : &it->second.body;
+  }
+  static int32_t soft_info(void* h, uint64_t id, int32_t* row) {
+    const SoftBody* b = soft(h, id);
+    if (b) *row = b->shape.cols;
+    return b ? int32_t(b->p.size()) : 0;
+  }
+  static int32_t soft_point(void* h, uint64_t id, int32_t point, double* out) {
+    const SoftBody* b = soft(h, id);
+    if (!b || point < 0 || size_t(point) >= b->p.size()) return 0;
+    put(out, b->p[size_t(point)]);
+    put(out + 3, b->vel[size_t(point)]);
+    return 1;
+  }
+  static int32_t soft_pin(void* h, uint64_t id, int32_t point, uint64_t target, const double* at) {
+    SoftBody* b = soft(h, id);
+    if (!b || point < 0 || size_t(point) >= b->p.size() || (target && !sc(h).has(target)) || (at && !finite(at))) return 0;
+    DVec3 to = at ? vec(at) : b->p[size_t(point)];
+    if (!at && target) to = xf::inverse(node_world(sc(h), target)).point(to);
+    b->pin(uint32_t(point), target, to);
+    return 1;
+  }
+  static int32_t soft_free(void* h, uint64_t id, int32_t point) {
+    SoftBody* b = soft(h, id);
+    if (b) b->unpin(point);
+    return b != nullptr;
+  }
+  static int32_t soft_push(void* h, uint64_t id, const double* v) {
+    SoftBody* b = soft(h, id);
+    if (!b || !finite(v)) return 0;
+    for (DVec3& k : b->vel) k = k + vec(v);
+    b->asleep = false;
+    b->still = 0;
+    return 1;
+  }
+
   // ---- 래그돌
   static int32_t ragdoll_start(void* h, uint64_t id, const char** error) {
     static thread_local std::string why;
@@ -1410,7 +1451,8 @@ struct GameHost {
          agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state,
          vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state,
          anim_param, anim_param_set, anim_param_get, anim_graph_state, anim_graph_go, anim_part, anim_ik,
-         morph_node, morph_name, morph, input_rumble, camera_views, camera_view};
+         morph_node, morph_name, morph, input_rumble, camera_views, camera_view,
+         soft_info, soft_point, soft_pin, soft_free, soft_push};
     return &t;
   }
 };

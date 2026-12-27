@@ -3512,7 +3512,7 @@ MCP 도구 `scene_create`
 | `parent` | integer |  | 부모 id(0이면 맨 위), 0~ |
 | `position` | number[] |  | 위치, 3개 |
 | `select` | boolean |  | 만든 뒤 고르기, 기본 true |
-| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` \\| `"water"` \\| `"fire"` |  | 종류, 기본 "box" |
+| `shape` | `"empty"` \\| `"box"` \\| `"sphere"` \\| `"plane"` \\| `"cylinder"` \\| `"cone"` \\| `"stairs"` \\| `"ramp"` \\| `"block"` \\| `"light"` \\| `"camera"` \\| `"sound"` \\| `"curve"` \\| `"decal"` \\| `"post_volume"` \\| `"probe_volume"` \\| `"weather_zone"` \\| `"particle_emitter"` \\| `"water"` \\| `"fire"` \\| `"cloth"` \\| `"rope"` |  | 종류, 기본 "box" |
 
 ### `scene.delete` — 지우기
 

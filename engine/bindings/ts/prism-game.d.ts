@@ -64,6 +64,10 @@ declare global {
     release(): void;
     /** 길을 찾아 걷는 캐릭터로 만든다. 적지 않은 값은 agent 컴포넌트에서 온다 */
     agent(options?: AgentOptions & CharacterShape): Agent;
+    /** 천(cloth 컴포넌트). 아니면 null */
+    readonly cloth: Cloth | null;
+    /** 밧줄(rope 컴포넌트). 아니면 null */
+    readonly rope: Rope | null;
     /** 탈것(vehicle 컴포넌트가 있는 움직이는 몸체). 아니면 null */
     readonly vehicle: Vehicle | null;
     /** 이 노드의 관절. 없으면 null */
@@ -325,6 +329,29 @@ declare global {
     view(view: number): Camera;
     readonly views: number;
   };
+
+  interface Rope {
+    readonly node: GameNode;
+    /** 점 수 (마디 수 + 1). 점 0이 첫 끝이다 */
+    readonly count: number;
+    point(index: number): Vec3;
+    velocity(index: number): Vec3;
+    /** 마지막 점의 자리 */
+    readonly end: Vec3;
+    /** 점을 맨다. 노드에 매면 따라간다(offset은 노드 안 자리, 없으면 지금 떨어진 만큼). 자리를 주면 그 자리에, 비우면 지금 자리에 */
+    pin(index: number, to?: GameNode | VecLike, offset?: VecLike): void;
+    /** 푼다. 비우면 모두 */
+    free(index?: number): void;
+    /** 모든 점의 빠르기를 바꾼다 (m/s) */
+    push(velocity: VecLike): void;
+  }
+  interface Cloth extends Rope {
+    /** 한 줄과 한 칸의 점 수 (칸 수 + 1) */
+    readonly columns: number;
+    readonly rows: number;
+    /** 가로·세로(왼쪽 위가 0,0)의 점 번호 */
+    at(column: number, row: number): number;
+  }
 
   interface Vehicle {
     readonly node: GameNode;

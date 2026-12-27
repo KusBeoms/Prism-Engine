@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/soft.hpp"
 #include "prism/editor/state.hpp"
 
 namespace prism::editor {
@@ -69,6 +70,7 @@ const char* body_kind_name(BodyKind k) {
 }
 
 BodyKind body_kind(const Node& n) {
+  if (soft_shape(n)) return BodyKind::None;  // 천과 밧줄은 따로 푼다
   if (n.components["wheel"].is_obj()) return BodyKind::None;  // 바퀴는 탈것이 광선으로 푼다
   const Json& c = n.components["collider"];
   if (c.is_obj() && !c.flag("enabled", true)) return BodyKind::None;

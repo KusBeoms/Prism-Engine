@@ -112,6 +112,8 @@
     agent(options) { return new Agent(this.id, options ?? {}); }
     // 볼 수 있는가: 거리, 앞쪽 각도(도, 기본 360), 가리는 것
     sees(target, o = {}) { return sees(this, target, o); }
+    get cloth() { const count = n.soft(this.id); return count && b[0] > 1 ? new Soft(this.id, count, b[0]) : null; }
+    get rope() { const count = n.soft(this.id); return count && b[0] === 1 ? new Soft(this.id, count, 1) : null; }
     get vehicle() { return n.vehicleState(this.id, -1) < 0 ? null : new Vehicle(this.id); }
     // 쓰러뜨린다: 애니메이터의 뼈가 몸체가 된다. {velocity: 처음 속도}. 이미 쓰러져 있으면 그대로
     ragdoll(o = {}) {
@@ -1089,6 +1091,26 @@
     push(v) { const d = Vec3.from(v); for (const bone of this.bones) { const w = bone.velocity; bone.velocity = [w.x + d.x, w.y + d.y, w.z + d.z]; } }
     // 애니메이션으로 돌아간다. 캐릭터는 쓰러진 자리로 옮겨진다
     stop(o = {}) { return n.ragdollStop(this.id, num(o.fade, 0.4)); }
+  }
+  // 천과 밧줄의 점들. 점은 번호이고, 천은 at(가로, 세로)로 번호를 얻는다
+  class Soft {
+    constructor(id, count, row) { this.id = id; this.count = count; this.columns = row; this.rows = count / row; }
+    get node() { return wrap(this.id); }
+    at(column, row) {
+      if (!(column >= 0 && column < this.columns && row >= 0 && row < this.rows)) throw new Error(`천의 점은 0,0부터 ${this.columns - 1},${this.rows - 1}까지: ${column},${row}`);
+      return Math.round(row) * this.columns + Math.round(column);
+    }
+    point(i) { if (!n.softPoint(this.id, i)) throw new Error(`없는 점: ${i}`); return new Vec3(b[0], b[1], b[2]); }
+    velocity(i) { if (!n.softPoint(this.id, i)) throw new Error(`없는 점: ${i}`); return new Vec3(b[3], b[4], b[5]); }
+    get end() { return this.point(this.count - 1); }
+    // to: 노드(offset은 그 노드 안 자리, 없으면 지금 떨어진 만큼), 월드 자리, 비우면 지금 자리
+    pin(i, to, offset) {
+      const target = to instanceof Node ? to : null, at = target ? offset : to;
+      if (at !== undefined && at !== null) { const p = Vec3.from(at); b[0] = p.x; b[1] = p.y; b[2] = p.z; }
+      if (!n.softPin(this.id, i, target ? target.id : 0, at !== undefined && at !== null)) throw new Error(`맬 수 없는 점: ${i}`);
+    }
+    free(i = -1) { n.softFree(this.id, i); }
+    push(v) { const p = Vec3.from(v); b[0] = p.x; b[1] = p.y; b[2] = p.z; n.softPush(this.id); }
   }
   class Joint {
     constructor(id) { this.id = id; }

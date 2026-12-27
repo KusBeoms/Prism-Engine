@@ -7889,7 +7889,7 @@ export interface PrismCommands {
       /** 만든 뒤 고르기 — 기본 true */
       select?: boolean;
       /** 종류 — 기본 "box" */
-      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water" | "fire";
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water" | "fire" | "cloth" | "rope";
     };
     result: unknown;
     argsRequired: false;

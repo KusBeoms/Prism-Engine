@@ -778,6 +778,7 @@ scene::FrameRenderer* EditorView::split_frame(int i) {
 void EditorView::draw_scene(scene::RenderTargets& targets) {
   apply_shaders();
   sync_city();
+  nodes_.soft_poses = &editor_->soft_poses();
   if (poll_textures_) {
     poll_textures_ = false;
     nodes_.textures().poll(*device_, 0, 0);

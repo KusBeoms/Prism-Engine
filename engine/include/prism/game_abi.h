@@ -247,6 +247,15 @@ typedef struct PrismGameHostV1 {
      camera_view: view 0~3의 카메라(0은 camera_set과 같다)와 자리(x, y, 너비, 높이. 뷰 전체가 1). NULL은 그대로 둔다. 없는 화면이면 0 */
   int32_t (*camera_views)(void* host, int32_t count, int32_t rows);
   int32_t (*camera_view)(void* host, int32_t view, const PrismGameCamera* c, const double rect[4]);
+  /* 천과 밧줄 (cloth·rope 컴포넌트의 노드). 점은 왼쪽 위부터 가로로, 밧줄은 첫 끝부터
+     soft_info: 점 수(없으면 0)와 한 줄의 점 수. soft_point: 월드 자리와 빠르기. 없으면 0
+     soft_pin: target 노드 안의 at에 맨다. target이 0이면 월드 자리 at에, at이 NULL이면 지금 자리(노드가 있으면 그 노드와의 지금 자리)에
+     soft_free: 푼다. point가 음수면 모두. soft_push: 모든 점의 빠르기를 바꾼다 (m/s) */
+  int32_t (*soft_info)(void* host, uint64_t node, int32_t* row);
+  int32_t (*soft_point)(void* host, uint64_t node, int32_t point, double out[6]);
+  int32_t (*soft_pin)(void* host, uint64_t node, int32_t point, uint64_t target, const double* at);
+  int32_t (*soft_free)(void* host, uint64_t node, int32_t point);
+  int32_t (*soft_push)(void* host, uint64_t node, const double v[3]);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

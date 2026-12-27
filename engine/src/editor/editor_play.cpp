@@ -252,6 +252,7 @@ bool Editor::play_sync_world() {
     play_join();
     play_vehicles_bind();
     play_ragdolls_bind();
+    play_softs_bind();
     w.prepare();
     pd.world_built = true;
     pd.nav_dirty = true;
@@ -329,6 +330,8 @@ void Editor::play_bodies(double dt) {
     pd.sim_nodes.insert(nb.id);
   }
   pd.world_rev = sc->revision();
+  play_softs(dt);
+  play_softs_pose();
   play_vehicles_pose();
   // 시뮬레이션이 옮긴 것은 다시 만들 일이 아니다 (dynamic은 장애물이 아님)
   pd.obstacles_rev = sc->revision();
@@ -519,6 +522,7 @@ Json Editor::play_stop(const std::string& keep, const std::vector<NodeId>& ids) 
   result.set("frames", double(play_info_.frames));
   play_info_ = PlayInfo{};
   play_data_.reset();
+  soft_poses_.clear();
   return result;
 }
 
@@ -713,6 +717,12 @@ void Editor::Impl::register_play_commands() {
                          Json::parse(ragdoll_schema()), "prism.editor"});
   ed.add_component_type({"wheel", "바퀴", "탈것(vehicle) 아래 노드에 붙이는 바퀴. 땅에 닿는 자리와 서스펜션은 저절로 계산하고 노드는 구르고 꺾인다. 충돌체는 만들지 않는다",
                          Json::parse(wheel_schema()), "prism.editor"});
+  ed.add_component_type({"cloth", "천",
+                         "격자 천. 노드 자리가 위쪽 가운데이고 아래(-Y)로 늘어진다. 플레이하면 바람에 날리고 몸체·캐릭터·땅에 걸린다 (몸체를 밀지는 않는다). 색과 재질은 mesh 컴포넌트",
+                         Json::parse(cloth_schema()), "prism.editor"});
+  ed.add_component_type({"rope", "밧줄",
+                         "노드 자리에서 시작하는 밧줄. to에 노드 이름을 적으면 다른 끝을 거기에 맨다. 몸체·캐릭터·땅에 걸리지만 몸체를 당기지는 않는다 (당기려면 joint). 색과 재질은 mesh 컴포넌트",
+                         Json::parse(rope_schema()), "prism.editor"});
   ed.add_component_type({"joint", "관절",
                          "두 몸체를 잇는다: 경첩·공·고정·미끄럼·스프링. 이 노드의 자리가 관절 자리다. 매이는 쪽은 이 노드이거나 가장 가까운 위쪽 몸체라, "
                          "몸체 아래에 빈 노드를 두고 붙이면 한 몸체에 관절을 여럿 달 수 있다. 플레이를 시작할 때의 모습이 0이다. physics.joint.connect가 고른 둘 사이에 만들어 준다",

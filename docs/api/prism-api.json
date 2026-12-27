@@ -17940,7 +17940,9 @@
               "weather_zone",
               "particle_emitter",
               "water",
-              "fire"
+              "fire",
+              "cloth",
+              "rope"
             ],
             "title": "종류",
             "type": "string"

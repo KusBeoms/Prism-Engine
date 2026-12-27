@@ -13,9 +13,9 @@ namespace {
 using city::Json;
 using Clock = std::chrono::steady_clock;
 
-const char kPrelude[] =
+constexpr std::string_view kPrelude[] = {
 #include "prelude.inc"
-    ;
+};
 
 #if defined(__EMSCRIPTEN__)
 constexpr size_t kMemory = 64u << 20, kStack = 160u << 10;
@@ -626,6 +626,32 @@ struct Runner::Impl {
     }
     return JS_NewInt32(c, std::min(n, 32));
   }
+  static bool has_soft(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, soft_push) + sizeof(h->soft_push); }
+  // 점 수, b[0] 한 줄의 점 수
+  FN(f_soft) {
+    HOST;
+    int32_t row = 0;
+    const int32_t n = has_soft(h) ? h->soft_info(h->host, id(c, v[0]), &row) : 0;
+    d->b[0] = row;
+    return JS_NewInt32(c, n);
+  }
+  FN(f_soft_point) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_point(h->host, id(c, v[0]), int32_t(number(c, v[1])), d->b));
+  }
+  // (노드, 점, 맬 노드, b에 자리가 있나)
+  FN(f_soft_pin) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_pin(h->host, id(c, v[0]), int32_t(number(c, v[1])), id(c, v[2]), JS_ToBool(c, v[3]) ? d->b : nullptr));
+  }
+  FN(f_soft_free) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_free(h->host, id(c, v[0]), int32_t(number(c, v[1]))));
+  }
+  FN(f_soft_push) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_push(h->host, id(c, v[0]), d->b));
+  }
   // 시작: 뼈 수나 까닭
   FN(f_ragdoll) {
     HOST;
@@ -874,6 +900,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"animPart", Impl::f_anim_part, 2}, {"animIk", Impl::f_anim_ik, 6}, {"morphs", Impl::f_morphs, 1}, {"morph", Impl::f_morph, 4}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
                       {"joint", Impl::f_joint, 2}, {"jointSet", Impl::f_joint_set, 4}, {"jointState", Impl::f_joint_state, 1},
                       {"vehicleDrive", Impl::f_vehicle_drive, 1}, {"vehicleState", Impl::f_vehicle_state, 2},
+                      {"soft", Impl::f_soft, 1}, {"softPoint", Impl::f_soft_point, 2}, {"softPin", Impl::f_soft_pin, 4}, {"softFree", Impl::f_soft_free, 2}, {"softPush", Impl::f_soft_push, 1},
                       {"ragdoll", Impl::f_ragdoll, 1}, {"ragdollStop", Impl::f_ragdoll_stop, 2}, {"ragdollState", Impl::f_ragdoll_state, 2},
                       {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
                       {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
@@ -894,7 +921,9 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
   JSValue args[3] = {n, view(d.b, std::size(d.b)), view(d.contact, std::size(d.contact))};
   JSValue global = JS_GetGlobalObject(c);
   JS_DefinePropertyValueStr(c, global, "__take", JS_NewCFunction(c, Impl::f_take, "__take", 1), 0);
-  JSValue make = JS_Eval(c, kPrelude, sizeof kPrelude - 1, "prism:core", JS_EVAL_TYPE_GLOBAL);
+  std::string prelude;
+  for (const std::string_view piece : kPrelude) prelude += piece;
+  JSValue make = JS_Eval(c, prelude.c_str(), prelude.size(), "prism:core", JS_EVAL_TYPE_GLOBAL);
   d.api = JS_IsException(make) ? JS_DupValue(c, make) : JS_Call(c, make, JS_UNDEFINED, 3, args);
   if (JS_IsException(d.api)) {
     d.api = JS_UNDEFINED;
