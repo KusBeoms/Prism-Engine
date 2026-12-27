@@ -251,6 +251,7 @@ void Editor::play_characters(double dt) {
     auto [li, fresh] = pd.live.try_emplace(c.id);
     if (fresh) li->second.trs = node_trs(*n);
     li->second.trs.position = p;
+    if (c.yaw) li->second.trs.rotation = {0, *c.yaw, 0};
     if (!li->second.dirty) pd.live_moved.push_back(c.id);
     li->second.dirty = true;
     pd.live_dirty = moved = true;
@@ -276,6 +277,7 @@ void Editor::play_pose_nodes(NodeId id) {
       b.sleeping = false;
       b.still = 0;
       if (!trigger) pd.world.touch(i);
+      if (!trigger && !b.dynamic && !b.kinematic && !pd.body_owner[i]) pd.nav_dirty = true;  // 문처럼 옮겨진 벽
     }
   }
   if (const Node* n = sc.get(id))
@@ -575,6 +577,7 @@ struct GameHost {
       b.still = 0;
       if (off) b.vel = b.ang = b.force = b.torque = {0, 0, 0};
       if (!trigger) pd.world.touch(i);
+      if (!trigger && !b.dynamic && !b.kinematic && !pd.body_owner[i]) pd.nav_dirty = true;
     }
     for (NodeId c : n->children) enable_bodies(h, c, off);
   }
@@ -663,6 +666,14 @@ struct GameHost {
     if (!l->dirty) data(h).live_moved.push_back(id);
     l->dirty = true;
     data(h).live_dirty = true;
+    if (what == PRISM_GAME_WORLD || what == PRISM_GAME_POSITION)
+      if (auto* c = chr(h, id)) {  // 캐릭터는 발이 따라온다 (안 그러면 다음 걸음에 옛 자리로 돌아간다)
+        const NodeId parent = sc(h).get(id)->parent;
+        if (parent) ed(h).play_flush_nodes();
+        c->feet = (parent ? node_world(sc(h), id).t : to) - DVec3{0, c->origin, 0};
+        c->vel = {};
+        c->ground = false;
+      }
     return 1;
   }
   static int32_t visible(void* h, uint64_t id, int32_t on) {
@@ -757,6 +768,7 @@ struct GameHost {
     structural(h);
     if (!c) {
       pd.characters.erase(id);
+      if (pd.nav) pd.nav->agents.erase(id);
       pd.world_built = false;
       return 1;
     }
@@ -969,12 +981,142 @@ struct GameHost {
     return 1;
   }
 
+  // NaN이면 agent 컴포넌트의 값, 그것도 없으면 기본값
+  static int32_t agent(void* h, uint64_t id, const PrismGameAgent* c) {
+    Editor::PlayData& pd = data(h);
+    if (!c) {
+      if (pd.nav) pd.nav->agents.erase(id);
+      if (auto* k = chr(h, id)) k->wish = {}, k->yaw.reset();
+      return 1;
+    }
+    const Node* n = sc(h).get(id);
+    if (!n) return 0;
+    const Json& comp = n->components["agent"];
+    const auto pick = [&](double v, const char* key, double base, double lo, double hi) { return std::clamp(std::isfinite(v) ? v : comp.is_obj() ? comp.num(key, base) : base, lo, hi); };
+    GameAgent a;
+    a.id = id;
+    a.speed = pick(c->speed, "speed", 3.5, 0, 100);
+    a.accel = pick(c->accel, "accel", 20, 0.1, 1000);
+    a.turn = pick(c->turn, "turn", 540, 0, 100000);
+    a.reach = pick(c->reach, "reach", 0.3, 0.01, 1000);
+    a.radius = pick(c->radius, "radius", 0.35, 0.05, 10);
+    a.height = pick(c->height, "height", 1.75, a.radius * 2, 50);
+    a.avoid = c->avoid < 0 ? !comp.is_obj() || comp.flag("avoid", true) : c->avoid != 0;
+    if (const auto* k = chr(h, id)) a.radius = k->radius, a.height = k->height;
+    else {
+      const PrismGameCharacter body{a.radius, a.height, 0.35, 1};
+      if (!character(h, id, &body)) return 0;
+    }
+    if (!pd.nav) pd.nav = std::make_unique<GameNav>();
+    auto [it, fresh] = pd.nav->agents.try_emplace(id, a);
+    if (!fresh) {  // 가던 길은 그대로 두고 값만
+      GameAgent& o = it->second;
+      o.speed = a.speed, o.accel = a.accel, o.turn = a.turn, o.reach = a.reach, o.avoid = a.avoid;
+    }
+    return 1;
+  }
+  static int32_t agent_go(void* h, uint64_t id, const double* to, uint64_t target, double reach, int32_t keep) {
+    if (to && !finite(to)) return 0;
+    const DVec3 p = to ? vec(to) : DVec3{};
+    return ed(h).play_agent_go(id, to ? &p : nullptr, target, reach, keep != 0);
+  }
+  static int32_t agent_stop(void* h, uint64_t id) {
+    Editor::PlayData& pd = data(h);
+    if (!pd.nav) return 0;
+    const auto it = pd.nav->agents.find(id);
+    if (it == pd.nav->agents.end()) return 0;
+    GameAgent& a = it->second;
+    a.path.clear();
+    a.ask = 0;
+    a.target = 0;
+    a.keep = false;
+    a.state = AgentState::Idle;
+    ++a.ticket;
+    return 1;
+  }
+  static int32_t agent_state(void* h, uint64_t id, PrismGameAgentState* out) {
+    const Editor::PlayData& pd = data(h);
+    if (!pd.nav) return 0;
+    const auto it = pd.nav->agents.find(id);
+    const auto* c = chr(h, id);
+    if (it == pd.nav->agents.end() || !c) return 0;
+    const GameAgent& a = it->second;
+    out->state = int32_t(a.state);
+    out->ticket = int32_t(a.ticket);
+    put(out->goal, a.goal);
+    double left = 0;
+    DVec3 from = c->feet;
+    for (size_t k = a.at; k < a.path.size(); ++k) left += xf::length(a.path[k] - from), from = a.path[k];
+    out->left = a.path.empty() ? xf::length(a.goal - c->feet) : left;
+    return 1;
+  }
+  static uint32_t agent_path(void* h, uint64_t id, double* out, uint32_t cap) {
+    const Editor::PlayData& pd = data(h);
+    if (!pd.nav) return 0;
+    const auto it = pd.nav->agents.find(id);
+    if (it == pd.nav->agents.end() || it->second.at >= it->second.path.size()) return 0;
+    const GameAgent& a = it->second;
+    const uint32_t count = uint32_t(a.path.size() - a.at);
+    for (uint32_t i = 0; i < std::min(count, cap); ++i) put(out + i * 3, a.path[a.at + i]);
+    return count;
+  }
+  static int32_t nav_ask(void* h, const double from[3], const double to[3], int32_t avoid_road, int32_t partial) {
+    if (!finite(from) || !finite(to)) return 0;
+    return int32_t(ed(h).play_nav_ask(0, vec(from), vec(to), avoid_road != 0, partial != 0));
+  }
+  static int32_t nav_answer(void* h, int32_t id, double* out, uint32_t cap, uint32_t* count) {
+    *count = 0;
+    Editor::PlayData& pd = data(h);
+    if (!pd.nav) return -1;
+    const auto it = pd.nav->answers.find(uint32_t(id));
+    if (it == pd.nav->answers.end()) return -1;
+    if (!it->second.done) return 0;
+    const GameNav::Answer& a = it->second;
+    *count = uint32_t(a.points.size());
+    if (*count > cap) return a.state;  // 더 큰 자리로 다시 부른다
+    for (uint32_t i = 0; i < *count; ++i) put(out + i * 3, a.points[i]);
+    const int32_t s = a.state;
+    pd.nav->answers.erase(it);
+    return s;
+  }
+  static int32_t nav_point(void* h, PrismGameNavPoint what, const double at[3], const double to[3], double radius, double out[3]) {
+    if (!finite(at) || !std::isfinite(radius) || (what == PRISM_GAME_NAV_CLEAR && !finite(to))) return 0;
+    const DVec3 p = vec(at);
+    GameNav& g = *ed(h).play_nav(p);
+    radius = std::clamp(radius, 0.0, 200.0);
+    if (what == PRISM_GAME_NAV_NEAREST) {
+      const auto s = g.mesh.spot(p, radius);
+      if (s) put(out, s->p);
+      return s.has_value();
+    }
+    if (what == PRISM_GAME_NAV_CLEAR) {
+      const auto a = g.mesh.spot(p, 0.5), b = g.mesh.spot(vec(to), 0.5);
+      nav::NavMesh::Ref end;
+      return a && b && g.mesh.walk_line(a->ref, a->p, b->p, true, &end) && end == b->ref;
+    }
+    // 아무 데나 고르고(늘 같은 차례의 난수) 거기로 걸어가 본다: 벽 위나 끊긴 층을 골라도 답은 늘 걸어서 닿는 자리다
+    const auto roll = [&g] {
+      g.random ^= g.random << 13, g.random ^= g.random >> 7, g.random ^= g.random << 17;
+      return double(g.random >> 11) * 0x1p-53;
+    };
+    const double r = radius * std::sqrt(roll()), a = 2 * 3.14159265358979 * roll();
+    g.stroll.begin(g.mesh, p, p + DVec3{r * std::cos(a), 0, r * std::sin(a)}, {true, true, 4000});
+    size_t cells = 5000;
+    const auto end = g.stroll.run(g.mesh, cells);
+    if ((end == nav::PathSearch::State::Found || end == nav::PathSearch::State::Partial) && !g.stroll.points().empty()) {
+      put(out, g.stroll.points().back());
+      return 1;
+    }
+    return 0;
+  }
+
   static const PrismGameHostV1* table(Editor* e) {
     static PrismGameHostV1 t;
     t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
          character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
          mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query,
-         input_player, input_pads, input_keyboard, input_bind, input_keys, input_last, tagged, tag, enable, save_read, save_write, save_slot};
+         input_player, input_pads, input_keyboard, input_bind, input_keys, input_last, tagged, tag, enable, save_read, save_write, save_slot, agent, agent_go,
+         agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point};
     return &t;
   }
 };

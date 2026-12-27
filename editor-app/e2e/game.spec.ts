@@ -158,6 +158,41 @@ test('2인 미니 축구: 두 사람의 키, 골, 키 바꾸기와 저장', asyn
   await app.close();
 });
 
+test('5대5 축구: 열 명이 부딪히지 않고 자리를 지키며 공을 쫓는다', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 5대5 축구');
+  await play(page).click();
+  type Agents = {agents: {id: number; state: string; feet: V3}[]};
+  await expect.poll(async () => (await call(page, 'nav.agents') as Agents).agents.length, {timeout: 60_000}).toBe(9);
+  const ball = (await nodes(page, 'Ball'))[0].id, [x0, , z0] = await place(page, ball);
+  if (isSoft) await call(page, 'play.step', {frames: 300});
+  else await page.waitForTimeout(5000);
+  const {agents} = await call(page, 'nav.agents') as Agents;
+  const [x, , z] = await place(page, ball);
+  expect(Math.hypot(x - x0, z - z0) + ((await state(page)).score as number[]).reduce((a, b) => a + b, 0)).toBeGreaterThan(0.5);
+  for (const [i, a] of agents.entries()) for (const b of agents.slice(i + 1)) expect(Math.hypot(a.feet[0] - b.feet[0], a.feet[2] - b.feet[2])).toBeGreaterThan(0.5);
+  for (const a of agents) expect(a.feet[1]).toBeGreaterThan(119.9);
+  await shot(page, 'team.png');
+  expect((await call(page, 'script.status') as {errors: unknown[]}).errors).toEqual([]);
+  await app.close();
+});
+
+test('쫓아오는 적: 적이 벽을 돌아 찾아와 때린다', async () => {
+  test.setTimeout(1_200_000);
+  const {app, page} = await launch(newUserData());
+  await noLock(page);
+  await clickMenu(app, page, '만들기', '예제 게임: 쫓아오는 적');
+  await play(page).click();
+  await expect.poll(async () => (await state(page)).hp, {timeout: 60_000}).toBe(5);
+  if (isSoft) for (let i = 0; i < 4; ++i) await call(page, 'play.step', {frames: 300});
+  await expect.poll(async () => (await state(page)).hp, {timeout: 60_000}).toBeLessThan(5);
+  await shot(page, 'hunt.png');
+  expect((await call(page, 'script.status') as {errors: unknown[]}).errors).toEqual([]);
+  await app.close();
+});
+
 test('스크립트 창, 인스펙터 공개 값, 오류, .prism의 막힘과 켜기', async () => {
   test.setTimeout(600_000);
   const {app, page} = await launch(newUserData());

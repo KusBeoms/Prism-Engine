@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 353개.
+// 엔진 API 3, 명령 354개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -4613,6 +4613,39 @@ export interface PrismCommands {
     result: unknown;
     argsRequired: false;
     readonly: false;
+  };
+  /**
+   * 에이전트 보기
+   *
+   * 게임(플레이)에서 길을 따라 걷는 에이전트: 상태(idle·searching·moving·arrived·failed), 자리, 목표, 남은 길
+   *
+   * MCP 도구 `nav_agents` · 묶음 nav · 읽기만
+   */
+  "nav.agents": {
+    args: Record<string, never>;
+    result: {
+      /** 에이전트 */
+      agents?: {
+        /** 자리 */
+        feet?: unknown;
+        /** 목표 */
+        goal?: unknown;
+        /** 노드 */
+        id?: number;
+        /** 남은 길 */
+        path?: unknown;
+        /** 빠르기(m/s) */
+        speed?: number;
+        /** 상태 */
+        state?: string;
+        /** 따라가는 노드 */
+        "target?"?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
   };
   /**
    * 칸 보기

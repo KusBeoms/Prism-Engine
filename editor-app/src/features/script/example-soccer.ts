@@ -1,8 +1,9 @@
 // 예제 게임 "2인 미니 축구": 한 화면에서 둘이 하는 공놀이. 저장, 키 바꾸기, 플레이어별 입력, 따라가는 카메라, 풀, 트윈을 한 번씩 쓴다.
 import type {Engine} from '@prism/editor';
-import {addExample, SOLID, type V3} from './example.js';
+import {addExample, SOLID, type AddNode, type V3} from './example.js';
 
-const H = 120, HALF_X = 14, HALF_Z = 8, GOAL = 2.5;  // 경기장 높이와 반 크기, 골대 반 너비 (m)
+export const H = 120, GOAL = 2.5;  // 경기장 높이, 골대 반 너비 (m)
+const HALF_X = 14, HALF_Z = 8;     // 반 크기
 
 export const SOCCER_SCRIPTS: Record<string, string> = {
   'kicker.ts': `// 선수: 1번은 WASD와 1번 패드, 2번은 화살표와 2번 패드. 공에 가까이서 차기를 누르면 보는 쪽으로 찬다.
@@ -194,6 +195,18 @@ el('again').onclick = () => tell('again');
 `,
 };
 
+/** 벽으로 둘러싼 경기장과 골대 둘 */
+export function buildField(node: AddNode, halfX: number, halfZ: number): void {
+  const wall: V3 = [0.75, 0.8, 0.85], long = halfZ - GOAL;
+  node('Field', 'box', [0, H - 0.5, 0], [halfX * 2 + 6, 1, halfZ * 2 + 2], [0.2, 0.48, 0.22], SOLID);
+  for (const s of [-1, 1]) {
+    node('Wall', 'box', [0, H + 0.75, s * (halfZ + 0.25)], [halfX * 2 + 6, 1.5, 0.5], wall, SOLID);
+    node('Net', 'box', [s * (halfX + 2.5), H + 0.75, 0], [0.5, 1.5, GOAL * 2 + 1], [0.95, 0.95, 0.95], SOLID);
+    for (const t of [-1, 1]) node('End', 'box', [s * (halfX + 1.3), H + 0.75, t * (GOAL + long / 2)], [2.6, 1.5, long], wall, SOLID);
+    node('Line', 'box', [s * halfX, H + 0.011, 0], [0.12, 0.02, GOAL * 2], [1, 1, 1]);
+  }
+}
+
 /** 만든 씬 이름. 실패하면 던진다 */
 export function buildSoccer(engine: Engine): string {
   return addExample(engine, {
@@ -204,14 +217,7 @@ export function buildSoccer(engine: Engine): string {
       'p2-forward': ['ArrowUp'], 'p2-back': ['ArrowDown'], 'p2-left': ['ArrowLeft'], 'p2-right': ['ArrowRight'], 'p2-kick': ['Enter'],
     },
     build(node) {
-      const wall: V3 = [0.75, 0.8, 0.85], long = HALF_Z - GOAL;
-      node('Field', 'box', [0, H - 0.5, 0], [HALF_X * 2 + 6, 1, HALF_Z * 2 + 2], [0.2, 0.48, 0.22], SOLID);
-      for (const s of [-1, 1]) {
-        node('Wall', 'box', [0, H + 0.75, s * (HALF_Z + 0.25)], [HALF_X * 2 + 6, 1.5, 0.5], wall, SOLID);
-        node('Net', 'box', [s * (HALF_X + 2.5), H + 0.75, 0], [0.5, 1.5, GOAL * 2 + 1], [0.95, 0.95, 0.95], SOLID);
-        for (const t of [-1, 1]) node('End', 'box', [s * (HALF_X + 1.3), H + 0.75, t * (GOAL + long / 2)], [2.6, 1.5, long], wall, SOLID);
-        node('Line', 'box', [s * HALF_X, H + 0.011, 0], [0.12, 0.02, GOAL * 2], [1, 1, 1]);
-      }
+      buildField(node, HALF_X, HALF_Z);
       node('Ball', 'sphere', [0, H + 0.4, 0], [0.7, 0.7, 0.7], [1, 1, 1],
         {tag: {tags: ['ball']}, body: {type: 'dynamic', mass: 0.6, bounce: 0.6}, collider: {shape: 'sphere'}});
       node('Paper', 'box', [0, H - 3, 0], [0.18, 0.02, 0.12], [1, 0.8, 0.2], {state: {hidden: true}, body: {type: 'dynamic', mass: 0.05}, collider: {}});

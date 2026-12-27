@@ -101,7 +101,7 @@ add_library(prism_editor STATIC
   src/editor/material.cpp
   src/editor/mesh_io.cpp
   src/editor/anim.cpp
-  src/editor/audio.cpp src/editor/audio_contact.cpp src/editor/audio_space.cpp src/editor/audio_nature.cpp src/editor/acoustics.cpp src/editor/sockets.cpp src/editor/editor_socket_commands.cpp src/editor/nav.cpp src/editor/editor_nav.cpp
+  src/editor/audio.cpp src/editor/audio_contact.cpp src/editor/audio_space.cpp src/editor/audio_nature.cpp src/editor/acoustics.cpp src/editor/sockets.cpp src/editor/editor_socket_commands.cpp src/editor/nav.cpp src/editor/nav_avoid.cpp src/editor/editor_nav.cpp src/editor/editor_game_nav.cpp
   src/editor/anim_io.cpp
   src/editor/mesh_io_3ds.cpp
   src/editor/mesh_io_dae.cpp

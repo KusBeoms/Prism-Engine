@@ -101,6 +101,18 @@ typedef struct PrismGameQuery {
   double motion[3];
 } PrismGameQuery;
 
+/* 길을 따라 걷는 에이전트. 캐릭터가 아니면 캐릭터로 만든다. NaN이면 agent 컴포넌트의 값 */
+typedef struct PrismGameAgent {
+  double speed, accel, turn, reach; /* m/s, m/s², 도/s (0이면 안 돌린다), 닿은 것으로 볼 거리 */
+  double radius, height;
+  int32_t avoid; /* 서로 피하기. -1이면 컴포넌트의 값 */
+} PrismGameAgent;
+typedef struct PrismGameAgentState {
+  int32_t state, ticket; /* 0 쉼, 1 길을 찾는 중, 2 가는 중, 3 닿음, 4 못 감. ticket은 agent_go가 준 번호 */
+  double goal[3], left;  /* 남은 길 (m) */
+} PrismGameAgentState;
+typedef enum PrismGameNavPoint { PRISM_GAME_NAV_NEAREST = 0, PRISM_GAME_NAV_RANDOM = 1, PRISM_GAME_NAV_CLEAR = 2 } PrismGameNavPoint;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -160,6 +172,15 @@ typedef struct PrismGameHostV1 {
   const char* (*save_read)(void* host, const char* slot);         /* 없으면 NULL */
   int32_t (*save_write)(void* host, const char* slot, const char* text); /* 빈 글이면 칸을 비운다. 0이면 못 씀 */
   uint32_t (*save_slot)(void* host, uint32_t index, const char** name);  /* index째 칸 이름. 모두 몇 칸인지 돌려준다 */
+  /* 길 찾기. 프레임마다 정해진 만큼만 찾는다 */
+  int32_t (*agent)(void* host, uint64_t id, const PrismGameAgent* a); /* NULL이면 푼다 */
+  int32_t (*agent_go)(void* host, uint64_t id, const double* to, uint64_t target, double reach, int32_t keep); /* to가 NULL이면 target 노드로. 번호, 0이면 못 함 */
+  int32_t (*agent_stop)(void* host, uint64_t id);
+  int32_t (*agent_state)(void* host, uint64_t id, PrismGameAgentState* out);
+  uint32_t (*agent_path)(void* host, uint64_t id, double* out, uint32_t cap); /* 남은 점 (x, y, z). 모두 몇 점인지 돌려준다 */
+  int32_t (*nav_ask)(void* host, const double from[3], const double to[3], int32_t avoid_road, int32_t partial); /* 번호, 0이면 못 함 */
+  int32_t (*nav_answer)(void* host, int32_t ask, double* out, uint32_t cap, uint32_t* count); /* 0 아직, 1 길, 2 가까운 데까지, -1 없음. count가 cap보다 크면 다시 부른다 */
+  int32_t (*nav_point)(void* host, PrismGameNavPoint what, const double at[3], const double to[3], double radius, double out[3]);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

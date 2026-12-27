@@ -174,6 +174,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"measure.distance", "distance:n,horizontal:n=수평 거리(m),delta:N=축마다 차이(m),from:N=시작점,to:N=끝점"},
       {"mesh.edit.elements", "vertices:*=점,edges:*=선,faces:*=면,truncated:b=다 싣지 못함"},
       {"mesh.info", "vertices:i,triangles:i,materials:S=재질 슬롯 이름,slots:i=재질 슬롯 수,loose_parts:i=떨어진 덩어리,asset:s=메시 에셋,merged_parts:i=합친 조각"},
+      {"nav.agents", "agents:[id:n=노드,state:s=상태,feet:*=자리,goal:*=목표,target?:n=따라가는 노드,speed:n=빠르기(m/s),path:*=남은 길]=에이전트"},
       {"nav.area", "area:s=칸 종류,y:n=땅 높이(m)"},
       {"nav.info",
        "node:i=설정 노드,settings:{use_city:b=도시 도로 쓰기,cell:n=칸 크기(m),agent_radius:n=사람 반지름(m),agent_height:n=사람 키(m),max_slope:n=오를 수 있는 기울기(도),"

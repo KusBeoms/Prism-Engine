@@ -279,6 +279,79 @@ struct Runner::Impl {
   }
   // 3단계에 더한 것 (엔진이 앞 판이면 함수가 없다)
   static bool has_frame(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, save_slot) + sizeof(h->save_slot); }
+  // 4단계에 더한 것
+  static bool has_nav(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, nav_point) + sizeof(h->nav_point); }
+  // b: speed, accel, turn, reach, radius, height (NaN이면 컴포넌트의 값)
+  FN(f_agent) {
+    HOST;
+    if (!has_nav(h)) return JS_FALSE;
+    const PrismGameAgent a{d->b[0], d->b[1], d->b[2], d->b[3], d->b[4], d->b[5], int32_t(number(c, v[1]))};
+    return JS_NewBool(c, h->agent(h->host, id(c, v[0]), &a));
+  }
+  // (id, 따라갈 노드 또는 0, reach, keep). 노드가 0이면 b의 점으로
+  FN(f_agent_go) {
+    HOST;
+    if (!has_nav(h)) return JS_NewInt32(c, 0);
+    const uint64_t target = id(c, v[1]);
+    return JS_NewInt32(c, h->agent_go(h->host, id(c, v[0]), target ? nullptr : d->b, target, number(c, v[2]), int32_t(number(c, v[3]))));
+  }
+  FN(f_agent_stop) {
+    HOST;
+    return JS_NewBool(c, has_nav(h) && h->agent_stop(h->host, id(c, v[0])));
+  }
+  // 상태. b: 번호, 목표, 남은 길
+  FN(f_agent_state) {
+    HOST;
+    PrismGameAgentState s{};
+    if (!has_nav(h) || !h->agent_state(h->host, id(c, v[0]), &s)) return JS_NewInt32(c, -1);
+    d->b[0] = s.ticket;
+    std::copy_n(s.goal, 3, d->b + 1);
+    d->b[4] = s.left;
+    return JS_NewInt32(c, s.state);
+  }
+  static JSValue points(JSContext* c, const std::vector<double>& p, uint32_t count) {
+    JSValue a = JS_NewArray(c);
+    for (uint32_t i = 0; i < count * 3; ++i) JS_SetPropertyUint32(c, a, i, JS_NewFloat64(c, p[i]));
+    return a;
+  }
+  FN(f_agent_path) {
+    HOST;
+    if (!has_nav(h)) return JS_NewArray(c);
+    std::vector<double> p(64 * 3);
+    uint32_t n = h->agent_path(h->host, id(c, v[0]), p.data(), 64);
+    if (n > 64) {
+      p.resize(size_t(n) * 3);
+      n = h->agent_path(h->host, id(c, v[0]), p.data(), n);
+    }
+    return points(c, p, n);
+  }
+  // b: 출발 셋, 도착 셋
+  FN(f_nav_ask) {
+    HOST;
+    return JS_NewInt32(c, has_nav(h) ? h->nav_ask(h->host, d->b, d->b + 3, int32_t(number(c, v[0])), int32_t(number(c, v[1]))) : 0);
+  }
+  // 아직이면 undefined, 없으면 null, 있으면 [x, y, z, x, …]
+  FN(f_nav_answer) {
+    HOST;
+    if (!has_nav(h)) return JS_NULL;
+    std::vector<double> p(64 * 3);
+    uint32_t n = 0;
+    int32_t s = h->nav_answer(h->host, int32_t(number(c, v[0])), p.data(), 64, &n);
+    if (s > 0 && n > 64) {
+      p.resize(size_t(n) * 3);
+      s = h->nav_answer(h->host, int32_t(number(c, v[0])), p.data(), n, &n);
+    }
+    return s == 0 ? JS_UNDEFINED : s < 0 ? JS_NULL : points(c, p, n);
+  }
+  // (무엇, 반지름). b: 자리 셋, 도착 셋 → b에 답
+  FN(f_nav_point) {
+    HOST;
+    const int32_t what = int32_t(number(c, v[0]));
+    double out[3] = {};
+    if (!has_nav(h) || what < 0 || what > 2 || !h->nav_point(h->host, PrismGameNavPoint(what), d->b, d->b + 3, number(c, v[1]), out)) return JS_FALSE;
+    if (what != PRISM_GAME_NAV_CLEAR) std::copy_n(out, 3, d->b);
+    return JS_TRUE;
+  }
   FN(f_input_of) {
     HOST;
     int32_t p = 0, r = 0;
@@ -636,6 +709,8 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
                       {"animPlay", Impl::f_anim_play, 7}, {"animStop", Impl::f_anim_stop, 3}, {"animSet", Impl::f_anim_set, 4},
                       {"animState", Impl::f_anim_state, 2}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
+                      {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
+                      {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
                       {"inputOf", Impl::f_input_of, 2}, {"pads", Impl::f_pads, 0}, {"keyboard", Impl::f_keyboard, 1}, {"bind", Impl::f_bind, 2},
                       {"keys", Impl::f_keys, 1}, {"lastKey", Impl::f_last_key, 0}, {"tagged", Impl::f_tagged, 1}, {"tag", Impl::f_tag, 3},
                       {"enable", Impl::f_enable, 2}, {"saveRead", Impl::f_save_read, 1}, {"saveWrite", Impl::f_save_write, 2}, {"saveSlots", Impl::f_save_slots, 0},

@@ -62,6 +62,10 @@ declare global {
     removeTag(tag: string): void;
     /** 풀에서 꺼낸 노드면 풀에 돌려놓고, 아니면 없앤다 */
     release(): void;
+    /** 길을 찾아 걷는 캐릭터로 만든다. 적지 않은 값은 agent 컴포넌트에서 온다 */
+    agent(options?: AgentOptions & CharacterShape): Agent;
+    /** 여기서 target이 보이는가 (충돌체가 가린다) */
+    sees(target: GameNode | Character | VecLike, options?: {/** 거리 (m, 기본 30) */ range?: number; /** 앞쪽 각도 (도, 기본 360) */ angle?: number; /** 눈 높이 (노드 원점에서 m, 기본 0.5) */ height?: number; /** 가리는 것으로 볼 충돌 층 */ layers?: string | string[]}): boolean;
     /** 이 노드를 걷는 캡슐 캐릭터로 만든다 */
     character(options?: {radius?: number; height?: number; step?: number; gravity?: number}): Character;
     /** 이 노드나 그 아래의 애니메이터 (뼈대·동작이 든 모델). 없으면 null */
@@ -175,6 +179,48 @@ declare global {
     give(node: GameNode): boolean;
     giveAll(): void;
   }
+
+  interface CharacterShape {radius?: number; height?: number; step?: number; gravity?: number}
+  interface AgentOptions {
+    /** m/s (기본 3.5) */
+    speed?: number;
+    /** 빨라지는 정도 (m/s², 기본 20) */
+    accel?: number;
+    /** 가는 쪽으로 도는 빠르기 (도/s, 기본 540, 0이면 안 돌린다) */
+    turn?: number;
+    /** 닿은 것으로 볼 거리 (m, 기본 0.3) */
+    reach?: number;
+    /** 서로 피하기 (기본 true) */
+    avoid?: boolean;
+  }
+  interface Agent extends Character {
+    /** 자리나 노드로 간다. 닿으면 true, 못 가거나 그새 다른 곳으로 보내면 false. 이어진 길이 없으면 갈 수 있는 데까지 간다 */
+    goTo(target: VecLike | GameNode | Character, options?: {reach?: number}): Promise<boolean>;
+    /** stop이나 goTo를 부를 때까지 따라간다 */
+    follow(target: GameNode | Character, options?: {reach?: number}): boolean;
+    stop(): void;
+    set(options: AgentOptions): void;
+    readonly state: 'idle' | 'searching' | 'moving' | 'arrived' | 'failed';
+    readonly moving: boolean;
+    readonly goal: Vec3 | null;
+    /** 남은 길 (m) */
+    readonly remaining: number;
+    readonly path: Vec3[];
+  }
+
+  /** 상태 하나. 함수만 쓰면 update다. update가 다른 상태의 이름을 돌려주면 그리로 간다 */
+  type MachineState = ((dt: number) => string | void) | {enter?(from: string | null): void; update?(dt: number): string | void; exit?(to: string | null): void};
+  interface Machine {
+    readonly state: string | null;
+    /** 이 상태에 든 뒤 지난 시간 (초) */
+    readonly time: number;
+    go(state: string): void;
+    stop(): void;
+  }
+  /** 행동 트리의 마디: true나 아무것도 안 돌려주면 됐다, false면 안 됐다, 'running'이면 아직. async 함수도 된다 */
+  type BtLeaf = (dt: number) => boolean | 'running' | void | Promise<boolean | void>;
+  interface BtNode {tick(self: unknown, dt: number): boolean | 'running'; reset(): void}
+  type Bt = BtLeaf | BtNode;
 
   interface PlayerInput {
     value(action: string): number;
@@ -292,6 +338,35 @@ declare global {
     version(version: number, upgrade?: (data: any, from: number) => any): void;
     /** 칸과 상관없는 설정 (소리 크기, 바꾼 키) */
     settings: {get<T = any>(key: string, fallback?: T): T; set(key: string, value: unknown): void};
+  };
+
+  /** 길 찾기. 범위와 칸은 길 찾기 노드(nav.set)가 정하고, 없으면 처음 쓴 자리 둘레 128 m */
+  const nav: {
+    /** 걷는 길의 꺾이는 점. 없으면 null. 프레임마다 나눠 찾으므로 먼 길은 늦게 온다 */
+    path(from: VecLike, to: VecLike, options?: {/** 차도를 피한다 (기본 true) */ avoidRoad?: boolean; /** 이어지지 않으면 갈 수 있는 데까지 */ partial?: boolean}): Promise<Vec3[] | null>;
+    /** 가장 가까운 걸을 수 있는 자리 */
+    nearest(at: VecLike, radius?: number): Vec3 | null;
+    /** 둘레에서 걸어서 닿는 아무 자리 */
+    random(at: VecLike, radius?: number): Vec3 | null;
+    /** 곧게 걸어갈 수 있는가 */
+    clear(from: VecLike, to: VecLike): boolean;
+  };
+  /** 상태 기계. 만든 스크립트가 this이고 프레임마다 update 앞에서 저절로 돈다 */
+  function machine(states: Record<string, MachineState>, first?: string): Machine;
+  /** 행동 트리 */
+  const bt: {
+    /** 차례로 모두 */
+    all(...list: Bt[]): BtNode;
+    /** 차례로, 하나가 될 때까지 */
+    any(...list: Bt[]): BtNode;
+    /** any와 같지만 프레임마다 앞에서부터 다시 본다: 급한 일을 앞에 둔다 */
+    first(...list: Bt[]): BtNode;
+    when(test: () => boolean, then: Bt): BtNode;
+    not(node: Bt): BtNode;
+    wait(seconds: number): BtNode;
+    cooldown(seconds: number, node: Bt): BtNode;
+    /** 프레임마다 돌린다. 마디의 this는 부른 스크립트 */
+    run(tree: Bt): {stop(): void};
   };
 
   type EaseName = 'sine' | 'quad' | 'cubic' | 'expo' | 'back' | 'elastic' | 'bounce';

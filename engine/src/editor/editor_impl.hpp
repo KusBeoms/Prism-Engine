@@ -4,6 +4,7 @@
 #include <functional>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <memory>
 #include <set>
 #include <string>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "prism/game_abi.h"
+#include "game_nav.hpp"
 #include "prism/editor/game_anim.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/image_preview.hpp"
@@ -240,8 +242,11 @@ struct Editor::PlayData {
     DVec3 feet{0, 0, 0}, vel{0, 0, 0}, wish{0, 0, 0};
     double jump = 0;  // 다음 단계에 뛸 빠르기 (0이면 안 뜀)
     bool ground = false;
+    std::optional<double> yaw;  // 에이전트가 보는 쪽 (도)
   };
   std::map<NodeId, Character> characters;
+  std::unique_ptr<GameNav> nav;            // 처음 쓸 때 만든다 (editor_game_nav.cpp)
+  bool nav_dirty = false;                  // 멈춘 물체가 바뀌었다
   std::vector<NodeId> body_owner;          // world.bodies와 같은 순서: 이 몸체가 든 캐릭터 (없으면 0)
   std::vector<NodeBody> triggers;          // 막지 않는 충돌체
   std::unordered_map<NodeId, std::pair<bool, size_t>> body_of;  // 노드 → (triggers인가, 번호)

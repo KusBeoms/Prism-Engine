@@ -4,6 +4,7 @@
 
 - `WASD` 걷기, `Shift` 뛰기, `Space` 점프, 마우스 둘러보기, `R` 다시 하기. 게임패드도 된다
 - `예제 게임: 2인 미니 축구`는 한 화면에서 둘이 한다. 1번은 `WASD`와 `Space`, 2번은 화살표와 `Enter`, 패드 둘도 된다. `M`에서 키와 골 수를 바꾸고, 이긴 수는 저장된다
+- `예제 게임: 5대5 축구`는 한 명을 몰고 나머지 아홉은 컴퓨터가 한다. `예제 게임: 쫓아오는 적`은 벽을 돌아 찾아오는 적을 쏘는 게임이다
 - 마우스가 갇히면 `Esc`로 풀고, 한 번 더 누르면 게임이 끝난다. 플레이 단추를 다시 눌러도 된다. 플레이 중 바뀐 것은 모두 버리고 편집하던 씬으로 돌아온다
 
 ## 순서
@@ -32,7 +33,7 @@ export default class extends Script {
 }
 ```
 
-쓸 수 있는 전역: `scene`, `input`, `camera`, `physics`, `audio`, `ui`, `game`, `save`, `tween`, `Vec3`, `wait`·`after`·`every`. 전체 타입은 [prism-game.d.ts](../../engine/bindings/ts/prism-game.d.ts)에 있고 코드 칸에서 자동완성된다. 길이는 m, 각도는 도, 시간은 초다. `import {x} from './lib/a'`로 다른 스크립트의 코드를 쓴다.
+쓸 수 있는 전역: `scene`, `input`, `camera`, `physics`, `audio`, `ui`, `game`, `save`, `tween`, `nav`, `machine`, `bt`, `Vec3`, `wait`·`after`·`every`. 전체 타입은 [prism-game.d.ts](../../engine/bindings/ts/prism-game.d.ts)에 있고 코드 칸에서 자동완성된다. 길이는 m, 각도는 도, 시간은 초다. `import {x} from './lib/a'`로 다른 스크립트의 코드를 쓴다.
 
 - 캐릭터: `const body = this.node.character({height, radius})` 뒤 `body.walk({speed, run, jump})`. 계단을 오르고 벽에 막힌다. 직접 움직이려면 `body.move(vx, vz)`, `body.jump()`
 - 카메라: 아래 [카메라](#카메라)
@@ -156,6 +157,59 @@ fire() {
 ```
 
 복사본의 `start`는 만들 때 한 번만 불리므로, 꺼낼 때마다 할 일은 `onTake()`에 쓴다. 돌려놓은 노드는 보이지 않고, 부딪히지 않고, 찾기에도 나오지 않는다.
+
+## 길 찾기와 에이전트
+
+`node.agent()`는 캐릭터에 길 찾기를 더한 것이다. 벽을 돌아가고, 서로 비키고, 길이 막히면 다시 찾는다. 빠르기와 크기는 `agent` 컴포넌트나 인자로 정한다.
+
+```ts
+start() { this.a = this.node.agent({speed: 4}); this.patrol(); }
+async patrol() {
+  for (;;) {
+    const ok = await this.a.goTo([10, 0, 5]);   // 닿으면 true, 못 가거나 그새 다른 곳으로 보내면 false
+    await wait(ok ? 2 : 0.5);
+    await this.a.goTo(nav.random(this.a.feet, 8) ?? this.a.feet);
+  }
+}
+```
+
+- `a.follow(node)`는 `a.stop()`까지 따라간다. `a.state`, `a.remaining`, `a.path`로 지금을 본다
+- 이어진 길이 없으면 갈 수 있는 데까지 간 뒤 `false`를 준다
+- 길만 필요하면 `await nav.path(from, to)`. 없으면 `null`이다. 프레임마다 정해진 만큼만 찾으므로 먼 길은 늦게 오고 게임은 멈추지 않는다
+- `nav.nearest(p)`는 가장 가까운 걸을 수 있는 자리, `nav.random(p, r)`은 둘레에서 걸어서 닿는 아무 자리, `nav.clear(a, b)`는 곧게 걸어갈 수 있는지다
+
+걸을 수 있는 곳은 `길 찾기·군중` 창에서 보고 고친다. 만든 범위가 없으면 처음 쓴 자리 둘레 128 m를 쓴다. 다리와 그 아래, 건물 안 여러 층도 따로 걷는다. 게임 중에 막는 것은 충돌체뿐이고, 문처럼 멈춘 충돌체를 옮기거나 끄면 그 자리만 다시 잰다(1초 안).
+
+- 아직 안 되는 것: 높은 데서 뛰어내리거나 뛰어 건너는 길. 칸은 창에서 정한 사람 반지름(기본 0.35 m)으로 재므로 훨씬 큰 에이전트는 좁은 틈에 걸릴 수 있다
+
+## 행동 도구
+
+`machine`은 상태 기계다. `update`가 다른 상태의 이름을 돌려주면 그리로 간다.
+
+```ts
+start() {
+  this.brain = machine({
+    idle: () => this.node.sees(this.hero, {range: 15, angle: 120}) ? 'chase' : undefined,
+    chase: {
+      enter: () => this.a.follow(this.hero),
+      update: () => this.node.sees(this.hero, {range: 20}) ? undefined : 'idle',
+      exit: () => this.a.stop(),
+    },
+  }, 'idle');
+}
+```
+
+할 일이 많으면 행동 트리 `bt`가 편하다. `bt.first`는 프레임마다 앞에서부터 다시 보므로 급한 일을 앞에 둔다. 마디는 `true`나 아무것도 안 돌려주면 된 것, `false`면 안 된 것, `'running'`이면 아직이다. `async` 함수도 된다.
+
+```ts
+bt.run(bt.first(
+  bt.when(() => this.hp < 2, () => this.runAway()),
+  bt.when(() => this.node.sees(this.hero), bt.cooldown(1, () => this.shoot())),
+  bt.all(() => this.a.goTo(this.post), bt.wait(2)),
+));
+```
+
+`node.sees(target, {range, angle, height, layers})`는 거리와 각도 안에 있고 충돌체가 가리지 않으면 `true`다.
 
 ## 값 움직이기
 
