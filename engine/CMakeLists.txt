@@ -258,9 +258,10 @@ target_link_libraries(prism_ui PUBLIC prism_gpu prism_imgui prism_editor PRIVATE
 add_subdirectory(plugins/_template)
 add_subdirectory(plugins/ui)
 add_subdirectory(plugins/game)
+add_subdirectory(plugins/net)
 add_subdirectory(plugins/script)
 # 엔진 앱(뷰어·MCP·API 덤프·게임 플레이어)에 기본으로 붙는 플러그인
-set(PRISM_ENGINE_PLUGINS prism_plugin_ui prism_plugin_game prism_plugin_script)  # 대상 이름 prism_ui는 ImGui 화면 라이브러리라 plugin_을 붙인다
+set(PRISM_ENGINE_PLUGINS prism_plugin_ui prism_plugin_game prism_plugin_net prism_plugin_script)  # 대상 이름 prism_ui는 ImGui 화면 라이브러리라 plugin_을 붙인다
 
 add_subdirectory(apps/common)
 add_subdirectory(apps/triangle)

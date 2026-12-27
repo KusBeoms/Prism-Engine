@@ -218,6 +218,14 @@ bool Editor::play_sync_world() {
         nb.kind = BodyKind::Static;
         nb.body.dynamic = nb.body.kinematic = false;
       }
+      if (!pd.puppets.empty() && nb.body.dynamic)
+        for (NodeId i = nb.id; i; i = sc->get(i)->parent)
+          if (pd.puppets.count(i)) {
+            nb.kind = BodyKind::Kinematic;
+            nb.body.dynamic = false;
+            nb.body.kinematic = true;
+            break;
+          }
       pd.body_of[nb.id] = {false, pd.world_nodes.size()};
       pd.body_owner.push_back(owner);
       if (auto it = old.find(nb.id); it != old.end() && it->second.dynamic == nb.body.dynamic) {

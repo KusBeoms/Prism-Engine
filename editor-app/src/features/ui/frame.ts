@@ -25,6 +25,7 @@ export class PreviewFrame {
   private loaded: (() => void) | null = null;
   private pending: string | null = null;
   private values: Record<string, unknown> = {};
+  private mode: Msg | null = null;  // 고르기인지 게임에 겹친 화면인지. 늦게 뜬 문서에도 닿게 기억한다
   private readonly listener = (e: MessageEvent) => {
     if (e.source !== this.iframe.contentWindow) return;
     const m = (e.data ?? {}) as Msg;
@@ -34,6 +35,7 @@ export class PreviewFrame {
         this.pending = null;
         break;
       case 'loaded':
+        if (this.mode) this.send(this.mode);
         this.send({prism: 'state', values: this.values});
         this.loaded?.();
         this.loaded = null;
@@ -96,7 +98,13 @@ export class PreviewFrame {
   }
 
   select(path: number[]): void {this.send({prism: 'select', path});}
-  setPicking(on: boolean): void {this.send({prism: 'pick', on});}
+  setPicking(on: boolean): void {this.setMode({prism: 'pick', on});}
+  /** 게임에 겹친 화면: 단추는 화면이 받고 나머지 입력은 onInput으로 온다 */
+  setForward(on: boolean): void {this.setMode({prism: 'forward', on});}
+  private setMode(m: Msg): void {
+    this.mode = m;
+    this.send(m);
+  }
   refreshTree(): void {this.send({prism: 'tree'});}
 
   /** 지금 문서를 XHTML로 (스크립트 뺌) */

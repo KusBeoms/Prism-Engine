@@ -1,11 +1,13 @@
 // 웹에서 게임을 띄우는 얇은 껍데기: 에디터의 플레이 단추와 웹 플레이어 페이지가 같이 쓴다. 에디터 UI에는 기대지 않는다.
-// 게임 자체(스크립트·물리·카메라)는 엔진 안 prism.script 플러그인이 돌린다. 여기서는 세 가지만 한다:
+// 게임 자체(스크립트·물리·카메라)는 엔진 안 prism.script 플러그인이 돌린다. 여기서는 네 가지만 한다:
 // - 키·마우스·패드를 모아 프레임마다 한 번 input.send로 넣고, 게임이 바라면 마우스를 가둔다
 // - 보이는 2D 화면을 캔버스 위에 겹치고 상태 값(ui.state)을 보낸다
+// - 온라인 게임의 웹소켓을 열고 엔진과 글을 바꾼다 (engine/apps/app/net.js)
 // - 스크립트 오류(script.status)를 onError로 알린다
 import type {Engine} from '../app/engine.js';
 import {composeDocument} from '../features/ui/compose.js';
 import {PreviewFrame} from '../features/ui/frame.js';
+import {prismNet} from '../../../engine/apps/app/net.js';
 import {TOUCH} from '../app/touch.js';
 import {runtimeWith} from '../features/ui/runtime.js';
 
@@ -173,7 +175,8 @@ export function startGame(opts: GameOptions): GameHandle {
       const {html, problems} = composeDocument(s.files ?? {}, s.entry, runtimeWith(TOUCH), !engine.scriptsBlocked);
       for (const p of problems) opts.onError({message: `2D 화면 ${s.name}: ${p}`});
       uiRoot.append(f.iframe);
-      void f.load(html).then(() => f.send({prism: 'forward', on: true}));
+      f.setForward(true);
+      void f.load(html);
     }
   };
   const syncState = () => {
@@ -198,6 +201,10 @@ export function startGame(opts: GameOptions): GameHandle {
   };
   let handle = 0;
   const seats = new PadSeats();
+  const online = prismNet((args) => {
+    const r = engine.tryCall('net.pump', args);
+    return r.ok ? r.result : null;
+  });
   const tick = () => {
     handle = requestAnimationFrame(tick);
     const now = performance.now();
@@ -215,6 +222,7 @@ export function startGame(opts: GameOptions): GameHandle {
         else if (locked()) document.exitPointerLock();
       }
     }
+    online();
     if (due('screens', now, 250)) syncScreens();
     if (due('state', now, 60)) syncState();
     if (due('errors', now, 250)) {
@@ -234,6 +242,7 @@ export function startGame(opts: GameOptions): GameHandle {
       stopped = true;
       cancelAnimationFrame(handle);
       off.abort();
+      online(true);
       if (locked()) document.exitPointerLock();
       for (const f of frames.values()) f.dispose();
       frames.clear();

@@ -173,6 +173,46 @@ private:
   size_t messages_ = 0;
 };
 
+// 온라인 게임: 보이지 않는 웹뷰 하나가 웹소켓을 연다 (net.js. 브라우저 판과 같은 글). 페이지는 net.pump만 부르고,
+// 콘텐츠 규칙(CSP)으로 프로젝트에 정해 둔 서버 하나에만 닿는다
+class Online {
+public:
+  std::string why;
+  /** server가 비었으면 아무것도 만들지 않는다 */
+  void open(SDL_Window* window, const fs::path& folder, const std::string& server) {
+    if (server.empty()) return;
+    const size_t host = server.find("://"), path = host == std::string::npos ? host : server.find('/', host + 3);
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    const fs::path page = folder / "index.html";
+    std::ofstream(page, std::ios::trunc)
+        << "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; connect-src "
+        << server.substr(0, path) << "\"><style>html{background:transparent}</style><script type=\"module\">\n" << kNet
+        << "\nconst tick = prismNet((args) => prism.call('net.pump', args));\nsetInterval(tick, 8);\n</script>";
+    view_ = std::make_unique<ScreenView>([](const std::string& cmd, const std::string& json) {
+      if (cmd != "net.pump") return std::string(R"({"ok":false,"error":"쓸 수 없는 명령"})");
+      char* out = prism_command_call_as(cmd.c_str(), json.c_str(), "ui");
+      std::string r = out ? out : "";
+      prism_string_free(out);
+      return r;
+    });
+    view_->overlay = prism::app::WebviewOverlay::create(window, text_of(folder), view_->bridge, &why, true);
+    if (!view_->overlay) return;
+    view_->overlay->navigate(text_of(page));
+    view_->overlay->set_visible(true);  // 숨기면 운영체제가 페이지를 재운다. 투명하고 마우스는 받지 않는다
+  }
+  void frame() {
+    if (view_ && view_->overlay) view_->overlay->tick();
+  }
+  void clear() { view_.reset(); }
+
+private:
+  static constexpr const char* kNet =
+#include "net.inc"
+      ;
+  std::unique_ptr<ScreenView> view_;
+};
+
 // 게임 입력: SDL 사건을 이름 붙인 키로 (prism/editor/game_input.hpp)
 class Input {
 public:
@@ -482,6 +522,12 @@ int main(int argc, char** argv) {
       if (!error.empty()) log("[error] 2D 화면: " + error);
     }
 
+    Online online;
+    if (playing && mode == "game" && !home.empty()) {
+      online.open(window, home / "net", run("net.server.get", Json::object()).str("url"));
+      if (!online.why.empty()) log("[error] 온라인 연결을 쓸 수 없음: " + online.why);
+    }
+
     Input input(editor.game_input(), window);
     scene::RenderTargets targets;
     bool running = true;
@@ -560,6 +606,7 @@ int main(int argc, char** argv) {
       const bool locked = input.sync_mouse();
       input.rumble();
       screens.frame(double(now - start) * 1e-9, {uint64_t(frame), frame_ms, targets.width, targets.height}, !locked);
+      online.frame();
       if (args.frames > 0 && frame >= args.frames) {
         const bool waiting_page = args.expect_ui && screens.shown() > 0 && screens.messages() == 0;
         if (!waiting_page) running = false;
@@ -600,6 +647,7 @@ int main(int argc, char** argv) {
       r.set("problems", problems);
       std::ofstream(fs::path(std::u8string(args.report.begin(), args.report.end())), std::ios::trunc) << r.stringify() << "\n";
     }
+    online.clear();
     screens.clear();
     state.view = nullptr;
   }

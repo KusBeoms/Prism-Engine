@@ -283,9 +283,11 @@ struct Editor::PlayData {
     double jump = 0;  // 다음 단계에 뛸 빠르기 (0이면 안 뜀)
     bool ground = false;
     bool limp = false;          // 래그돌이 되어 쉬는 중
+    bool puppet = false;        // 온라인: character_step으로만 걷는다
     std::optional<double> yaw;  // 에이전트가 보는 쪽 (도)
   };
   std::map<NodeId, Character> characters;
+  std::set<NodeId> puppets;                // 온라인: 물리가 옮기지 않는 노드 (다른 컴퓨터의 값으로 움직인다)
   std::unique_ptr<GameNav> nav;            // 처음 쓸 때 만든다 (editor_game_nav.cpp)
   bool nav_dirty = false;                  // 멈춘 물체가 바뀌었다
   std::vector<NodeId> body_owner;          // world.bodies와 같은 순서: 이 몸체가 든 캐릭터 (없으면 0)
@@ -299,6 +301,7 @@ struct Editor::PlayData {
   uint64_t live_rev = ~0ull;
   bool live_dirty = false;
   std::vector<NodeId> live_moved;          // dirty인 것 (live를 다 훑지 않게)
+  PrismGameHostV1 host_table{};                    // 스크립트 실행기에 준 함수 표
   const PrismGameRunnerV1* runner = nullptr;
   bool runner_tried = false;
   bool restart = false;

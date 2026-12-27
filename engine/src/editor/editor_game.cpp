@@ -125,109 +125,124 @@ bool good(const PrismGameQuery& q) {
 
 // ---------------------------------------------------------------- 캐릭터
 
+// 노드를 발 자리에 놓는다
+void Editor::play_place_character(NodeId id) {
+  PlayData& pd = *play_data_;
+  PlayData::Character& c = pd.characters.at(id);
+  Scene* sc = scene(play_info_.scene);
+  // 노드 원점을 발 위 origin에
+  const Node* n = sc->get(c.id);
+  DVec3 p = c.feet + DVec3{0, c.origin, 0};
+  if (n->parent) p = xf::inverse(node_world(*sc, n->parent)).point(p);
+  if (pd.live_rev != sc->revision()) {
+    pd.live.clear();
+    pd.live_rev = sc->revision();
+  }
+  auto [li, fresh] = pd.live.try_emplace(c.id);
+  if (fresh) li->second.trs = node_trs(*n);
+  li->second.trs.position = p;
+  if (c.yaw) li->second.trs.rotation = {0, *c.yaw, 0};
+  if (!li->second.dirty) pd.live_moved.push_back(c.id);
+  li->second.dirty = true;
+  pd.live_dirty = true;
+}
+
 // 캐릭터 몸은 발에서 step 위부터 머리까지 놓인 구 몇 개다. 발 쪽은 비워 두고 아래로 쏜 광선으로 디딘다:
 // 계단과 경사를 따로 다루지 않아도 step 높이까지 올라선다.
-void Editor::play_characters(double dt) {
+// 캐릭터 하나의 한 걸음. replay면 온라인에서 지난 걸음을 다시 걷는 것: 남을 밀거나 닿은 일을 남기지 않는다. 옮겼으면 true
+bool Editor::play_character_step(NodeId id, double dt, bool replay) {
   PlayData& pd = *play_data_;
+  PlayData::Character& c = pd.characters.at(id);
   Scene* sc = scene(play_info_.scene);
   phys::World& w = pd.world;
-  pd.char_contacts.clear();
-  pd.char_contact_nodes.clear();
-  bool moved = false;
   std::vector<phys::Contact> cs;
   static thread_local std::vector<uint32_t> near;
-  for (auto it = pd.characters.begin(); it != pd.characters.end();) {
-    PlayData::Character& c = it->second;
-    if (!sc->has(c.id)) {
-      it = pd.characters.erase(it);
-      continue;
-    }
-    ++it;
-    if (c.limp || (!pd.off.empty() && effective_flags(*sc, c.id).off)) continue;
-    phys::Body ball;
-    ball.layer = uint8_t(std::max(0, layer_index(*sc, sc->get(c.id)->components["collider"].str("layer"))));
-    auto own = [&](size_t i) { return pd.body_owner[i] == c.id || !w.meets(ball, w.bodies[i]); };
-    c.vel.x = c.wish.x + c.root.x / dt;
-    c.vel.z = c.wish.z + c.root.z / dt;
-    c.root = {0, 0, 0};
-    const bool jumping = c.jump > 0;
-    if (jumping) c.vel.y = c.jump;
-    c.jump = 0;
-    if (jumping) c.ground = false;
-    c.vel.y -= kGravity * c.gravity * dt;
-    DVec3 next = c.feet + c.vel * dt;
-    // 몸: 벽과 천장에서 밀려난다
-    ball.col.shape = phys::Shape::Sphere;
-    ball.col.radius = c.radius;
-    const double low = std::min(c.step + c.radius, c.height - c.radius), high = std::max(low, c.height - c.radius);
-    const int balls = std::max(1, int(std::ceil((high - low) / c.radius)) + 1);
-    for (int iter = 0; iter < 4; ++iter) {
-      bool pushed = false;
-      for (int k = 0; k < balls; ++k) {
-        const double up = balls > 1 ? low + (high - low) * k / (balls - 1) : low;
-        ball.pos = next + DVec3{0, up, 0};
-        near.clear();
-        const DVec3 wide{c.radius + 0.5, c.radius + 0.5, c.radius + 0.5};  // 밀리는 동안에도 쓸 수 있게 넉넉히
-        w.tree.query({ball.pos - wide, ball.pos + wide}, near);
-        std::sort(near.begin(), near.end());
-        for (const size_t i : near) {
-          const xf::Box& b = w.boxes[i];
-          const DVec3 p = ball.pos;
-          if (p.x + c.radius < b.lo.x || p.x - c.radius > b.hi.x || p.y + c.radius < b.lo.y || p.y - c.radius > b.hi.y ||
-              p.z + c.radius < b.lo.z || p.z - c.radius > b.hi.z || own(i))
-            continue;
-          cs.clear();
-          phys::contacts_between(ball, w.bodies[i], cs);
-          if (cs.empty()) continue;
-          const phys::Contact& deep = *std::max_element(cs.begin(), cs.end(), [](auto& a, auto& b2) { return a.depth < b2.depth; });
-          DVec3 n = deep.normal;
-          if (std::abs(n.y) < 0.7) n.y = 0;  // 벽은 옆으로만 민다
-          const double l = xf::length(n);
-          if (l < 1e-6) continue;
-          n = n * (1.0 / l);
-          next = next + n * deep.depth;
-          ball.pos = ball.pos + n * deep.depth;
-          pushed = true;
-          const double into = -(c.vel.x * n.x + c.vel.y * n.y + c.vel.z * n.z);
-          if (n.y < -0.5 && c.vel.y > 0) c.vel.y = 0;
-          if (iter == 0) {
-            pd.char_contacts.push_back(deep);
-            pd.char_contacts.back().b = int(i);
-            pd.char_contacts.back().approach = std::max(0.0, into);
-            pd.char_contact_nodes.push_back(c.id);
-          }
-          phys::Body& o = w.bodies[i];
-          if (o.dynamic && into > 0) {  // 움직이는 몸체는 밀어 준다: 걷는 빠르기까지만
-            const double away = -xf::dot(o.vel, n);
-            if (away < into) o.vel = o.vel - n * ((into - away) * std::min(1.0, 20.0 / o.mass));
-            o.sleeping = false;
-            o.still = 0;
-          }
+  phys::Body ball;
+  ball.layer = uint8_t(std::max(0, layer_index(*sc, sc->get(c.id)->components["collider"].str("layer"))));
+  auto own = [&](size_t i) { return pd.body_owner[i] == c.id || !w.meets(ball, w.bodies[i]); };
+  if (c.puppet) c.root = {0, 0, 0};  // 온라인에서는 입력만으로 움직여야 두 컴퓨터의 결과가 같다
+  c.vel.x = c.wish.x + c.root.x / dt;
+  c.vel.z = c.wish.z + c.root.z / dt;
+  c.root = {0, 0, 0};
+  const bool jumping = c.jump > 0;
+  if (jumping) c.vel.y = c.jump;
+  c.jump = 0;
+  if (jumping) c.ground = false;
+  c.vel.y -= kGravity * c.gravity * dt;
+  DVec3 next = c.feet + c.vel * dt;
+  // 몸: 벽과 천장에서 밀려난다
+  ball.col.shape = phys::Shape::Sphere;
+  ball.col.radius = c.radius;
+  const double low = std::min(c.step + c.radius, c.height - c.radius), high = std::max(low, c.height - c.radius);
+  const int balls = std::max(1, int(std::ceil((high - low) / c.radius)) + 1);
+  for (int iter = 0; iter < 4; ++iter) {
+    bool pushed = false;
+    for (int k = 0; k < balls; ++k) {
+      const double up = balls > 1 ? low + (high - low) * k / (balls - 1) : low;
+      ball.pos = next + DVec3{0, up, 0};
+      near.clear();
+      const DVec3 wide{c.radius + 0.5, c.radius + 0.5, c.radius + 0.5};  // 밀리는 동안에도 쓸 수 있게 넉넉히
+      w.tree.query({ball.pos - wide, ball.pos + wide}, near);
+      std::sort(near.begin(), near.end());
+      for (const size_t i : near) {
+        const xf::Box& b = w.boxes[i];
+        const DVec3 p = ball.pos;
+        if (p.x + c.radius < b.lo.x || p.x - c.radius > b.hi.x || p.y + c.radius < b.lo.y || p.y - c.radius > b.hi.y ||
+            p.z + c.radius < b.lo.z || p.z - c.radius > b.hi.z || own(i))
+          continue;
+        cs.clear();
+        phys::contacts_between(ball, w.bodies[i], cs);
+        if (cs.empty()) continue;
+        const phys::Contact& deep = *std::max_element(cs.begin(), cs.end(), [](auto& a, auto& b2) { return a.depth < b2.depth; });
+        DVec3 n = deep.normal;
+        if (std::abs(n.y) < 0.7) n.y = 0;  // 벽은 옆으로만 민다
+        const double l = xf::length(n);
+        if (l < 1e-6) continue;
+        n = n * (1.0 / l);
+        next = next + n * deep.depth;
+        ball.pos = ball.pos + n * deep.depth;
+        pushed = true;
+        const double into = -(c.vel.x * n.x + c.vel.y * n.y + c.vel.z * n.z);
+        if (n.y < -0.5 && c.vel.y > 0) c.vel.y = 0;
+        if (iter == 0 && !replay) {
+          pd.char_contacts.push_back(deep);
+          pd.char_contacts.back().b = int(i);
+          pd.char_contacts.back().approach = std::max(0.0, into);
+          pd.char_contact_nodes.push_back(c.id);
+        }
+        phys::Body& o = w.bodies[i];
+        if (o.dynamic && into > 0 && !replay) {  // 움직이는 몸체는 밀어 준다: 걷는 빠르기까지만
+          const double away = -xf::dot(o.vel, n);
+          if (away < into) o.vel = o.vel - n * ((into - away) * std::min(1.0, 20.0 / o.mass));
+          o.sleeping = false;
+          o.still = 0;
         }
       }
-      if (!pushed) break;
     }
-    // 발: 아래로 다섯 줄을 쏴 가장 높은 디딜 자리
-    const double top = std::max(c.feet.y, next.y) + c.step;
-    const double reach = top - next.y + (c.ground ? c.step : 0.0) + 1e-3;
-    double g = -1e300;
-    int under = -2;
-    phys::RayHit best;
-    for (int k = 0; k < 5; ++k) {
-      const double r = c.radius * 0.6;
-      const DVec3 from{next.x + (k == 1 ? r : k == 2 ? -r : 0), top, next.z + (k == 3 ? r : k == 4 ? -r : 0)};
-      phys::RayHit h;
-      int body = -2;
-      if (!cast(w, from, {0, -1, 0}, reach, own, &h, &body) || h.normal.y < kWalkable || h.point.y <= g) continue;
-      g = h.point.y;
-      under = body;
-      best = h;
+    if (!pushed) break;
+  }
+  // 발: 아래로 다섯 줄을 쏴 가장 높은 디딜 자리
+  const double top = std::max(c.feet.y, next.y) + c.step;
+  const double reach = top - next.y + (c.ground ? c.step : 0.0) + 1e-3;
+  double g = -1e300;
+  int under = -2;
+  phys::RayHit best;
+  for (int k = 0; k < 5; ++k) {
+    const double r = c.radius * 0.6;
+    const DVec3 from{next.x + (k == 1 ? r : k == 2 ? -r : 0), top, next.z + (k == 3 ? r : k == 4 ? -r : 0)};
+    phys::RayHit h;
+    int body = -2;
+    if (!cast(w, from, {0, -1, 0}, reach, own, &h, &body) || h.normal.y < kWalkable || h.point.y <= g) continue;
+    g = h.point.y;
+    under = body;
+    best = h;
+  }
+  if (under != -2 && c.vel.y <= 0) {
+    if (under >= 0) {  // 움직이는 발판을 따라간다
+      const phys::Body& o = w.bodies[size_t(under)];
+      if (o.kinematic) next = next + o.vel * dt;
     }
-    if (under != -2 && c.vel.y <= 0) {
-      if (under >= 0) {  // 움직이는 발판을 따라간다
-        const phys::Body& o = w.bodies[size_t(under)];
-        if (o.kinematic) next = next + o.vel * dt;
-      }
+    if (!replay) {
       phys::Contact k;
       k.b = under;
       k.point = best.point;
@@ -235,31 +250,34 @@ void Editor::play_characters(double dt) {
       k.approach = std::max(0.0, -c.vel.y);
       pd.char_contacts.push_back(k);
       pd.char_contact_nodes.push_back(c.id);
-      next.y = g;
-      c.vel.y = 0;
-      c.ground = true;
-    } else {
-      c.ground = false;
     }
-    if (xf::length(next - c.feet) < 1e-9) continue;
-    c.vel.x = (next.x - c.feet.x) / dt;  // 막힌 만큼 뺀 진짜 빠르기
-    c.vel.z = (next.z - c.feet.z) / dt;
-    c.feet = next;
-    // 노드 원점을 발 위 origin에
-    const Node* n = sc->get(c.id);
-    DVec3 p = c.feet + DVec3{0, c.origin, 0};
-    if (n->parent) p = xf::inverse(node_world(*sc, n->parent)).point(p);
-    if (pd.live_rev != sc->revision()) {
-      pd.live.clear();
-      pd.live_rev = sc->revision();
+    next.y = g;
+    c.vel.y = 0;
+    c.ground = true;
+  } else {
+    c.ground = false;
+  }
+  if (xf::length(next - c.feet) < 1e-9) return false;
+  c.vel.x = (next.x - c.feet.x) / dt;  // 막힌 만큼 뺀 진짜 빠르기
+  c.vel.z = (next.z - c.feet.z) / dt;
+  c.feet = next;
+  play_place_character(id);
+  return true;
+}
+
+void Editor::play_characters(double dt) {
+  PlayData& pd = *play_data_;
+  Scene* sc = scene(play_info_.scene);
+  bool moved = false;
+  for (auto it = pd.characters.begin(); it != pd.characters.end();) {
+    PlayData::Character& c = it->second;
+    if (!sc->has(c.id)) {
+      it = pd.characters.erase(it);
+      continue;
     }
-    auto [li, fresh] = pd.live.try_emplace(c.id);
-    if (fresh) li->second.trs = node_trs(*n);
-    li->second.trs.position = p;
-    if (c.yaw) li->second.trs.rotation = {0, *c.yaw, 0};
-    if (!li->second.dirty) pd.live_moved.push_back(c.id);
-    li->second.dirty = true;
-    pd.live_dirty = moved = true;
+    ++it;
+    if (c.limp || c.puppet || (!pd.off.empty() && effective_flags(*sc, c.id).off)) continue;
+    moved |= play_character_step(c.id, dt, false);
   }
   if (moved) play_flush_nodes();
 }
@@ -365,6 +383,8 @@ void Editor::play_contacts() {
     const phys::Contact& c = pd.char_contacts[i];
     touch(pd.char_contact_nodes[i], node_at(c.b), c.point, c.normal, c.approach, false);
   }
+  pd.char_contacts.clear();
+  pd.char_contact_nodes.clear();
   if (!pd.triggers.empty()) {
     std::vector<phys::Contact> cs;
     for (NodeBody& t : pd.triggers) {
@@ -827,6 +847,7 @@ struct GameHost {
     k.height = std::clamp(c->height, k.radius * 2, 50.0);
     k.step = std::clamp(c->step, 0.0, std::max(0.0, k.height - 2 * k.radius));
     k.gravity = std::clamp(c->gravity, -10.0, 10.0);
+    k.puppet = pd.puppets.count(id) > 0;
     if (fresh) {
       const DVec3 o = node_world(sc(h), id).t;
       xf::Box b;  // 보이는 메시만 (빈 노드의 고르기용 상자는 몸이 아니다)
@@ -1442,8 +1463,36 @@ struct GameHost {
     return int32_t(d->rag.parts.size());
   }
 
+  static int32_t puppet(void* h, uint64_t id, int32_t on) {
+    Editor::PlayData& pd = data(h);
+    if (!sc(h).get(id)) return 0;
+    const bool changed = on ? pd.puppets.insert(id).second : pd.puppets.erase(id) > 0;
+    if (auto* c = chr(h, id)) c->puppet = on != 0;
+    if (changed) pd.world_built = false;  // 몸체의 종류가 바뀐다
+    return 1;
+  }
+  static int32_t character_step(void* h, uint64_t id, double dt, int32_t replay) {
+    auto* c = chr(h, id);
+    if (!c || !sc(h).has(id) || c->limp || !std::isfinite(dt) || dt <= 0 || dt > 0.1) return 0;
+    if (!replay) ed(h).play_flush_nodes();
+    if (!ed(h).play_sync_world()) return 0;
+    ed(h).play_character_step(id, dt, replay != 0);
+    return 1;
+  }
+  static int32_t character_restore(void* h, uint64_t id, const PrismGameCharacterState* s) {
+    auto* c = chr(h, id);
+    if (!c || !sc(h).has(id) || !finite(s->feet) || !finite(s->velocity)) return 0;
+    c->feet = vec(s->feet);
+    c->vel = vec(s->velocity);
+    c->ground = s->on_ground != 0;
+    c->jump = 0;
+    c->wish = c->root = {0, 0, 0};
+    ed(h).play_place_character(id);
+    return 1;
+  }
+
   static const PrismGameHostV1* table(Editor* e) {
-    static PrismGameHostV1 t;
+    PrismGameHostV1& t = data(e).host_table;  // 게임마다 하나: 한 프로세스에서 여러 게임이 돌 수 있다
     t = {sizeof(PrismGameHostV1), e, node, children, find, scripts, get, set, visible, impulse, spawn, destroy, character, character_state,
          character_move, character_jump, character_teleport, raycast, camera_set, camera_get, input_actions, input_action, input_get, input_mouse,
          mouse_lock, command, restart, notify, anim_clip, anim_clip_name, anim_joint, anim_play, anim_stop, anim_set, anim_state, push, layer, query,
@@ -1452,7 +1501,7 @@ struct GameHost {
          vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state,
          anim_param, anim_param_set, anim_param_get, anim_graph_state, anim_graph_go, anim_part, anim_ik,
          morph_node, morph_name, morph, input_rumble, camera_views, camera_view,
-         soft_info, soft_point, soft_pin, soft_free, soft_push};
+         soft_info, soft_point, soft_pin, soft_free, soft_push, puppet, character_step, character_restore};
     return &t;
   }
 };

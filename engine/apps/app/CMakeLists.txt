@@ -1,5 +1,9 @@
 # 게임 플레이어 (prism_app): 에디터에서 내보낸 게임을 켠다. C++ 엔진이 3D를 그리고, 그 위에 투명한 운영체제 웹뷰가 2D 화면을 겹친다.
 # UiBridge(페이지 ↔ 엔진 메시지 규칙)와 게임 폴더 찾기는 운영체제와 상관없어 늘 빌드하고 시험한다.
+# net.js도 같은 방법으로 넣는다 (온라인 게임의 웹소켓)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS net.js)
+file(READ net.js net)
+file(CONFIGURE OUTPUT net.inc CONTENT "R\"JS(${net})JS\"\n" @ONLY)
 # touch.js를 C++ 글로 넣는다 (브라우저 판은 editor-app이 같은 파일을 넣는다)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS touch.js)
 file(READ touch.js touch)
@@ -70,6 +74,7 @@ else()
     message(STATUS "WebKitGTK가 없어 prism_app의 2D 화면을 건너뜀. 설치: apt install libwebkit2gtk-4.1-dev")
   endif()
 endif()
+target_include_directories(prism_app PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(prism_app PRIVATE prism_app_webview prism_viewer_core prism_image SDL3::SDL3 ${PRISM_ENGINE_PLUGINS} prism_warnings)
 if(PRISM_VULKAN)
   target_link_libraries(prism_app PRIVATE Vulkan::Vulkan)

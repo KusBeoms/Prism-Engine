@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 365개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 370개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [net](#net) (5) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -2722,6 +2722,92 @@ MCP 도구 `nav_sim_stop` · 기록 안 남김
 군중 돌려 보기를 멈추고 사람·차를 치운다 (303)
 
 인자 없음.
+
+## net
+
+### `net.info` — 연결 상태
+
+MCP 도구 `net_info` · 읽기만
+
+방과 연결의 모습: 상태, 방 번호, 사람들, 주고받은 양
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `error` | string | 끊긴 까닭 |
+| `me` | integer | 내 번호 (방장 0) |
+| `peers` | integer[] | 다른 사람 |
+| `phase` | `"off"` \\| `"opening"` \\| `"host"` \\| `"guest"` | 상태 |
+| `received` | integer | 받은 글 |
+| `received_bytes` | integer | 받은 바이트 |
+| `room` | string | 방 번호 |
+| `sent` | integer | 보낸 글 |
+| `sent_bytes` | integer | 보낸 바이트 |
+| `sim` | object | 흉내 |
+| `url` | string | wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다 |
+
+### `net.pump` — 글 바꾸기
+
+MCP 도구 `net_pump` · 사람만 (MCP 불가) · 기록 안 남김
+
+앱의 페이지가 연 웹소켓과 글을 바꾼다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `in` | string[][] |  | 들어온 일 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `close` | boolean | 닫기 |
+| `hello` | string | 첫 글 |
+| `on` | boolean | 연결을 쓰는 중 |
+| `open` | string | 열 주소 |
+| `send` | string[] | 보낼 글 |
+
+### `net.server.get` — 게임 서버
+
+MCP 도구 `net_server_get` · 읽기만
+
+이 프로젝트의 게임 서버(중계) 주소
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `url` | string | wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다 |
+
+### `net.server.set` — 게임 서버 정하기
+
+MCP 도구 `net_server_set` · 사람만 (MCP 불가)
+
+게임 서버(중계) 주소를 정한다. 게임은 이 서버에만 연결한다. 사람만 할 수 있다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `url` | string |  | 서버 주소, 기본 "" |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `url` | string | wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다 |
+
+### `net.sim.set` — 느린 연결 흉내
+
+MCP 도구 `net_sim_set` · 기록 안 남김
+
+느린 연결을 흉내 낸다: 이 컴퓨터에 들어오는 글을 늦춘다. 잃은 글은 웹소켓처럼 다시 와서 뒤의 글까지 늦어진다. 저장하지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `jitter` | number |  | 들쭉날쭉 (ms), 0~2000 |
+| `latency` | number |  | 늦음 (ms), 0~2000 |
+| `loss` | number |  | 잃음 (%), 0~50 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `jitter` | number | 들쭉날쭉 (ms) |
+| `latency` | number | 늦음 (ms) |
+| `loss` | number | 잃음 (%) |
 
 ## outliner
 

@@ -9,6 +9,7 @@
 
 #include "prism/city/json.hpp"
 #include "prism/game_abi.h"
+#include "prism/net_abi.h"
 #include "debugger.hpp"
 
 namespace prism::script {
@@ -26,7 +27,7 @@ public:
   // 파일 이름(player.ts) → 돌릴 JS. 없으면 nullptr
   using Source = std::function<const std::string*(const std::string& path)>;
   // points가 비어 있지 않으면 디버그로 읽는다. 게임이 도는 동안 살아 있어야 한다
-  Runner(const PrismGameHostV1* host, Source source, const std::string& input_table, const Breakpoints* points = nullptr);
+  Runner(const PrismGameHostV1* host, Source source, const std::string& input_table, const Breakpoints* points = nullptr, const PrismNetV1* net = nullptr);
   ~Runner();
   Runner(const Runner&) = delete;
   Runner& operator=(const Runner&) = delete;

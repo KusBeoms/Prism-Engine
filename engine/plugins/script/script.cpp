@@ -19,6 +19,7 @@
 #include "prism/city/json.hpp"
 #include "prism/editor/input_defaults.hpp"
 #include "prism/game_abi.h"
+#include "prism/net_abi.h"
 #include "prism/plugin_abi.h"
 #include "runner.hpp"
 #include "templates.hpp"
@@ -55,6 +56,12 @@ struct Scripts : Files {
   // 끝난 뒤에도 script.status로 볼 수 있게 남긴다
   std::vector<prism::script::Failure> last_failures;
 
+  // 게임 서버 주소는 연결 플러그인이 들고, 프로젝트에는 여기서 같이 저장한다
+  const PrismNetV1* net() const { return static_cast<const PrismNetV1*>(host->service_get(host->host, PRISM_NET_SERVICE)); }
+  void set_server(const std::string& url) const {
+    const PrismNetV1* n = net();
+    if (n && !n->set_server(n->user, url.c_str())) warn("scripts.json의 서버 주소가 맞지 않아 쓰지 않음: " + url);
+  }
   Json table() const {
     Json t = Json::parse(prism::editor::kDefaultActions);
     for (const auto& [name, keys] : input.obj()) t.set(name, keys);
@@ -84,6 +91,11 @@ struct Scripts : Files {
     Json j = Json::object();
     j.set("files", std::move(list));
     j.set("input", input);
+    if (const PrismNetV1* n = net(); n && *n->server(n->user)) {
+      Json server = Json::object();
+      server.set("server", std::string(n->server(n->user)));
+      j.set("net", std::move(server));
+    }
     return write_text(fs::path(root) / kIndex, j.stringify(), why);
   }
   bool save_file(const std::string& p, std::string* why) const { return root.empty() || write_text(fs::path(root) / p, files.at(p), why); }
@@ -262,10 +274,12 @@ COMMAND(root_set)
       s->files.clear();
       s->input = Json::object();
       s->blocked = false;
+      s->set_server("");
     }
   } else if (a.flag("load", true)) {
     s->files.clear();
     s->input = Json::object();
+    s->set_server("");
     std::error_code ec;
     std::vector<std::string> names;
     if (const fs::path index = root / kIndex; fs::exists(index, ec)) {
@@ -273,6 +287,7 @@ COMMAND(root_set)
       const Json j = Json::valid(text) ? Json::parse(text) : Json();
       if (!j.is_obj()) return fail(s, ctx, "scripts.json이 맞지 않음: " + index.generic_string());
       if (j["input"].is_obj()) s->input = j["input"];
+      if (j["net"].is_obj()) s->set_server(j["net"].str("server"));
       if (j["files"].is_arr())
         for (const Json& f : j["files"].arr())
           if (f.is_str()) names.push_back(f.as_str());
@@ -454,7 +469,7 @@ int32_t run_start(void* user, const PrismGameHostV1* host) {
   // 돌 때의 글을 붙잡아 둔다: 게임 중에 고친 파일은 다음 시작부터
   auto files = std::make_shared<const Files>(Files{s->files});
   s->runner = std::make_unique<prism::script::Runner>(
-      host, [files](const std::string& p) { return files->source(p); }, s->table().stringify(), &s->points);
+      host, [files](const std::string& p) { return files->source(p); }, s->table().stringify(), &s->points, s->net());
   s->game = host;
   s->runner->start();
   return 0;
@@ -580,6 +595,11 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
     s->root = j.str("root");
     s->blocked = j.flag("blocked", false);
   }
+  host->subscribe(host->host, host->topic_id(host->host, "net.server"), [](void* user, const void*, uint32_t) {
+    const auto* self = static_cast<Scripts*>(user);
+    std::string why;
+    if (!self->save_index(&why)) self->warn(why);
+  }, s);
   s->service = {sizeof(PrismGameRunnerV1), s, run_start, run_fixed, run_contacts, run_update, run_stop, run_anim};
   host->service_put(host->host, PRISM_GAME_RUNNER_SERVICE, &s->service);
   *out = s;

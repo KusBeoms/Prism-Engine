@@ -256,6 +256,13 @@ typedef struct PrismGameHostV1 {
   int32_t (*soft_pin)(void* host, uint64_t node, int32_t point, uint64_t target, const double* at);
   int32_t (*soft_free)(void* host, uint64_t node, int32_t point);
   int32_t (*soft_push)(void* host, uint64_t node, const double v[3]);
+  /* 온라인: 다른 컴퓨터의 값으로 움직이는 노드
+     puppet: 물리가 스스로 옮기지 않는다 (움직이는 몸체는 제자리에 놓인 대로, 캐릭터는 character_step으로만). on이 0이면 되돌린다
+     character_step: 캐릭터 하나만 바로 dt만큼 걷는다. replay면 지난 걸음을 다시 걷는 것이라 남을 밀거나 닿은 일을 알리지 않는다
+     character_restore: 발 자리, 빠르기, 땅에 섰는지를 그대로 되돌린다 */
+  int32_t (*puppet)(void* host, uint64_t id, int32_t on);
+  int32_t (*character_step)(void* host, uint64_t id, double dt, int32_t replay);
+  int32_t (*character_restore)(void* host, uint64_t id, const PrismGameCharacterState* state);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

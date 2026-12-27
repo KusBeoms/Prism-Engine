@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "check.hpp"
@@ -190,6 +191,39 @@ TEST_CASE("script: 다시 시작, 화면의 일, 입력 표") {
   f.run("edit.undo");  // 노드 만들기
   f.run("edit.undo");  // 입력 표
   CHECK(!f.run("input.get")["actions"].has("boost"));
+}
+
+TEST_CASE("script: 게임 서버 주소도 프로젝트에 남는다") {
+  const auto dir = std::filesystem::temp_directory_path() / "prism-script-server-test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  Json at = Json::object();
+  at.set("path", dir.generic_string());
+  at.set("load", false);
+  const auto url = [](Fixture& f) { return f.run("net.server.get").str("url"); };
+  {
+    Fixture f;
+    f.run("script.root.set", at);
+    f.run("net.server.set", R"({"url":"wss://a.example.com"})");
+    f.run("net.server.set", R"({"url":"wss://b.example.com"})");
+    f.run("edit.undo");
+    CHECK(url(f) == "wss://a.example.com");
+    f.kernel.frame();  // 바뀜은 토픽으로 와서 다음 프레임에 저장된다
+  }
+  at.set("load", true);
+  {
+    Fixture f;
+    f.run("script.root.set", at);
+    CHECK(url(f) == "wss://a.example.com");
+  }
+  // 받은 파일의 이상한 주소는 쓰지 않는다. 주소가 없던 예전 파일도 읽힌다
+  for (const char* index : {R"({"files":[],"input":{},"net":{"server":"ws://evil.example.com"}})", R"({"files":[],"input":{}})"}) {
+    std::ofstream(dir / "scripts.json", std::ios::trunc) << index;
+    Fixture f;
+    f.run("script.root.set", at);
+    CHECK(url(f).empty());
+  }
+  std::filesystem::remove_all(dir, ec);
 }
 
 TEST_CASE("script: 폴더에서 읽은 스크립트는 사람이 켜야 돈다") {

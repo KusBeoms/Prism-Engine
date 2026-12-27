@@ -379,6 +379,61 @@ tween.value('#ff0000', '#00ff00', 1, (c) => ui.set('bar', c));
 `2D 화면` 작업 공간에서 만든 화면이 게임 위에 겹친다. 스크립트가 `ui.set('score', 3)`을 하면 화면은 `prism.on('state', (v) => …)`로 받는다. 화면의 단추는 `prism.call('script.event', {name: 'restart'})`로 알리고 스크립트는 `ui.on('restart', …)`로 받는다. 게임을 시작하면 값은 모두 빈다.
 웹 판의 게임 화면은 `script.event`, `ui.state.get`·`set`, `ui.screen.show`·`list`, `audio.play`·`stop`만 부를 수 있다.
 
+## 온라인
+
+방장의 컴퓨터가 게임을 정하고 손님은 따라간다. `net.isHost`는 혼자 할 때도 참이라 같은 스크립트로 혼자와 여럿을 함께 만든다. `만들기 > 예제 게임: 온라인 공놀이`가 아래를 모두 쓴다.
+
+**서버.** 방을 이어 주는 중계 서버가 하나 필요하다. 저장소의 [net/relay.mjs](../../net/relay.mjs)는 파일 하나이고 Node 말고는 아무것도 필요 없다.
+
+```
+node net/relay.mjs                                   이 컴퓨터에서만. 주소는 ws://localhost:7777
+node net/relay.mjs --host 0.0.0.0                    집 안의 다른 컴퓨터도. ws://192.168.x.x:7777
+node net/relay.mjs --host 0.0.0.0 --port 443 --cert 인증서.pem --key 열쇠.pem      인터넷. wss://이름
+```
+
+에디터의 `온라인` 창에서 `게임 서버 정하기`에 주소를 넣으면 프로젝트에 저장된다. 게임은 이 서버 하나에만 닿고, 스크립트와 AI는 주소를 바꿀 수 없다. 인터넷의 서버는 암호화한 `wss://`만 받는다.
+
+**방과 글.**
+
+```ts
+ui.on('host', async () => ui.set('room', await net.host({players: 8})));  // 방 번호 여섯 글자
+ui.on('join', (code) => net.join(code).catch((e) => ui.set('note', e.message)));
+net.on('chat', (text, from) => ui.set('chat', from + ': ' + text));
+net.send('chat', '안녕');  // 방장은 모두에게, 손님은 방장에게
+```
+
+**노드 나누기.** 씬에 있던 노드는 모든 컴퓨터가 `start`에서 `net.sync(node, {score: 0})`을 부르고, 게임 중에 만드는 것은 방장만 `net.spawn(본, {at, player})`을 부른다. 방장이 옮긴 자리와 고친 `values`가 초마다 20번, 바뀐 것만 간다. 손님 쪽에서는 물리가 이 노드를 움직이지 않고, 0.1초쯤 늦춰 사이를 잇는다. 연결이 들쭉날쭉하면 0.5초까지 늦춘다.
+
+**내 캐릭터.** `net.control`에 입력과 한 걸음을 나눠 적는다. 주인의 화면에서는 바로 움직이고, 방장이 같은 입력으로 낸 결과와 다르면 그 자리로 돌아가 뒤의 입력을 다시 밟는다.
+
+```ts
+start() {
+  const me = net.of(this.node);
+  if (!me) return;  // 본보기 노드
+  this.body = this.node.character();
+  net.control(this.node, {
+    state: {wait: 0},
+    input: () => ({x: input.value('right') - input.value('left'), z: input.value('back') - input.value('forward'), jump: input.down('jump')}),
+    step: (i, dt, state) => {
+      const l = Math.max(1, Math.hypot(i.x, i.z));  // 손님이 보낸 값이다: 크기를 맞춘다
+      this.body.move(i.x / l * 5, i.z / l * 5);
+      if (i.jump && this.body.grounded) this.body.jump(5);
+    },
+  });
+}
+```
+
+지킬 것:
+
+- `step`은 입력과 `state`만 본다. `Math.random()`, `input`, `game.time`을 쓰면 두 컴퓨터의 결과가 달라져 자꾸 되돌린다. 점수나 공처럼 남의 것을 바꾸는 일은 `if (net.isHost)` 안에서만 한다
+- 들어가기 전에 바꾼 씬은 맞춰 주지 않는다. 시작 화면에서 들어가게 만든다. `game.restart`는 방에서도 나간다
+- 방장이 나가면 방이 끝난다. 방장의 창이 가려지거나 접히면 브라우저가 게임을 늦춰 모두가 멈춘다
+- 방장은 자기 컴퓨터에서 무엇이든 할 수 있다. 돈이나 순위가 걸린 게임에는 맞지 않는다
+- 래그돌, 천, 애니메이션 상태는 저절로 나누지 않는다. `values`로 알리고 각자 재생한다
+- 웹소켓은 잃은 묶음을 다시 보내므로 나쁜 연결에서는 늦어진다. 0.1초를 다투는 게임을 멀리 있는 사람과 하기에는 늦다
+
+`net.sim.set {latency: 100, loss: 2}`로 이 컴퓨터에 들어오는 글을 늦춰 볼 수 있다.
+
 ## 저장
 
 `.prism`에는 스크립트와 입력 표가 함께 담긴다. `.pscene`은 옆의 `<씬>.assets/scripts/`에 둔다. 고치는 원본은 `.ts`이고 엔진은 에디터가 바꿔 넣은 `.js`를 읽는다.
@@ -386,7 +441,7 @@ tween.value('#ff0000', '#00ff00', 1, (c) => ui.set('bar', c));
 ## 안전
 
 - 받은 파일의 스크립트는 사람이 켜기 전에는 돌지 않는다. 플레이를 누르면 묻고, 스크립트 창에서도 켤 수 있다. AI는 켤 수 없다
-- 스크립트는 엔진에 든 QuickJS-ng 안에서 돈다. 파일, 인터넷, 다른 프로그램에 닿는 기능은 넣지 않았다. 엔진 명령은 허용한 것만 되고 파일 경로를 넘기는 인자는 거절한다
+- 스크립트는 엔진에 든 QuickJS-ng 안에서 돈다. 파일과 다른 프로그램에 닿는 기능은 넣지 않았고, 인터넷은 사람이 정한 게임 서버 하나에만 `net`으로 닿는다. 다른 사람이 보낸 값은 글과 수일 뿐 스크립트로 돌지 않는다. 엔진 명령은 허용한 것만 되고 파일 경로를 넘기는 인자는 거절한다
 - 한도: 메모리 128 MB(웹 64 MB), 시작 5초, 한 번 부를 때 0.25초. 넘으면 그 스크립트를 멈추고 오류로 알린다
 - 막지 못하는 것: 켠 스크립트는 열려 있는 씬 안의 노드를 마음대로 바꾼다(플레이를 끝내면 돌아온다). 네이티브에서는 프로세스를 나누지 않았으므로 QuickJS 자체에 허점이 있으면 막을 다른 벽이 없다. 믿지 못하는 파일은 켜지 않는다
 
@@ -400,4 +455,4 @@ tween.value('#ff0000', '#00ff00', 1, (c) => ui.set('bar', c));
 
 ## 아직 없는 것
 
-인터넷으로 여럿이 하는 게임. 전체 목록과 고치는 순서는 [게임 기능 표준 목록](game-features.md)에 있다.
+방장이 나가도 이어지는 방, 전용 서버에서 도는 게임, 음성 대화. 전체 목록과 고치는 순서는 [게임 기능 표준 목록](game-features.md)에 있다.

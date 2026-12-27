@@ -318,7 +318,7 @@ uint64_t Editor::Impl::project_extra(const std::string& name) {
   }
   if (plugin_call("script.root.get").str("path") == p->second.scripts_dir()) {
     const Json all = plugin_call("script.get");
-    p->second.scripts_hash = content_hash(all["input"].stringify() + sources(all["files"]));
+    p->second.scripts_hash = content_hash(all["input"].stringify() + plugin_call("net.server.get").str("url") + sources(all["files"]));
   }
   return content_hash(text + std::to_string(p->second.ui_hash) + (p->second.scripts_hash ? std::to_string(p->second.scripts_hash) : "") +
                       p->second.game.stringify());
@@ -520,7 +520,7 @@ std::string Editor::Impl::save_project(const std::string& scene, const std::stri
   if (std::string e = folder("ui.root.get", "ui.root.set", plugin_call("ui.get")["screens"].size() > 0, next.ui_dir(), old ? old->ui_dir() : "", "screens.json", "ui/"); !e.empty())
     return e;
   const Json scripts = plugin_call("script.get");
-  if (std::string e = folder("script.root.get", "script.root.set", scripts["files"].size() + scripts["input"].size() > 0, next.scripts_dir(),
+  if (std::string e = folder("script.root.get", "script.root.set", scripts["files"].size() + scripts["input"].size() > 0 || !plugin_call("net.server.get").str("url").empty(), next.scripts_dir(),
                              old ? old->scripts_dir() : "", "scripts.json", "scripts/");
       !e.empty())
     return e;

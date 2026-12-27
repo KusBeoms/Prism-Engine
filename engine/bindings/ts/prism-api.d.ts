@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 365개.
+// 엔진 API 3, 명령 370개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -5268,6 +5268,144 @@ export interface PrismCommands {
   "nav.sim.stop": {
     args: Record<string, never>;
     result: unknown;
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 연결 상태
+   *
+   * 방과 연결의 모습: 상태, 방 번호, 사람들, 주고받은 양
+   *
+   * MCP 도구 `net_info` · 묶음 net · 읽기만
+   */
+  "net.info": {
+    args: Record<string, never>;
+    result: {
+      /** 끊긴 까닭 */
+      error?: string;
+      /** 내 번호 (방장 0) */
+      me?: number;
+      /** 다른 사람 */
+      peers?: number[];
+      /** 상태 */
+      phase?: "off" | "opening" | "host" | "guest";
+      /** 받은 글 */
+      received?: number;
+      /** 받은 바이트 */
+      received_bytes?: number;
+      /** 방 번호 */
+      room?: string;
+      /** 보낸 글 */
+      sent?: number;
+      /** 보낸 바이트 */
+      sent_bytes?: number;
+      /** 흉내 */
+      sim?: {
+        /** 들쭉날쭉 (ms) — 0~2000 */
+        jitter?: number;
+        /** 늦음 (ms) — 0~2000 */
+        latency?: number;
+        /** 잃음 (%) — 0~50 */
+        loss?: number;
+        [key: string]: unknown;
+      };
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 글 바꾸기
+   *
+   * 앱의 페이지가 연 웹소켓과 글을 바꾼다
+   *
+   * MCP 도구 `net_pump` · 묶음 net · 사람만 (MCP 불가)
+   */
+  "net.pump": {
+    args: {
+      /** 들어온 일 */
+      in?: string[][];
+    };
+    result: {
+      /** 닫기 */
+      close?: boolean;
+      /** 첫 글 */
+      hello?: string;
+      /** 연결을 쓰는 중 */
+      on?: boolean;
+      /** 열 주소 */
+      open?: string;
+      /** 보낼 글 */
+      send?: string[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 게임 서버
+   *
+   * 이 프로젝트의 게임 서버(중계) 주소
+   *
+   * MCP 도구 `net_server_get` · 묶음 net · 읽기만
+   */
+  "net.server.get": {
+    args: Record<string, never>;
+    result: {
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 게임 서버 정하기
+   *
+   * 게임 서버(중계) 주소를 정한다. 게임은 이 서버에만 연결한다. 사람만 할 수 있다
+   *
+   * MCP 도구 `net_server_set` · 묶음 net · 사람만 (MCP 불가)
+   */
+  "net.server.set": {
+    args: {
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+    };
+    result: {
+      /** 서버 주소 — 기본 "" */
+      url?: string;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 느린 연결 흉내
+   *
+   * 느린 연결을 흉내 낸다: 이 컴퓨터에 들어오는 글을 늦춘다. 잃은 글은 웹소켓처럼 다시 와서 뒤의 글까지 늦어진다. 저장하지 않는다
+   *
+   * MCP 도구 `net_sim_set` · 묶음 net
+   */
+  "net.sim.set": {
+    args: {
+      /** 들쭉날쭉 (ms) — 0~2000 */
+      jitter?: number;
+      /** 늦음 (ms) — 0~2000 */
+      latency?: number;
+      /** 잃음 (%) — 0~50 */
+      loss?: number;
+    };
+    result: {
+      /** 들쭉날쭉 (ms) — 0~2000 */
+      jitter?: number;
+      /** 늦음 (ms) — 0~2000 */
+      latency?: number;
+      /** 잃음 (%) — 0~50 */
+      loss?: number;
+      [key: string]: unknown;
+    };
     argsRequired: false;
     readonly: false;
   };

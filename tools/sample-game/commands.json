@@ -23,6 +23,19 @@
    }
   },
   {
+   "command": "script.file.set",
+   "args": {
+    "path": "online.js",
+    "text": "// 온라인 검사: 방을 만들고 도는 기둥을 나눈다. 서버가 없으면 혼자 돈다 (editor-app/e2e/exported.mjs가 손님으로 들어온다)\nexport default class extends Script {\n  start() {\n    this.shared = net.sync(this.node, {hello: 'prism'});\n    net.on('ping', (data, from) => net.send('pong', data, {to: from}));\n    net.host().catch(() => {});\n  }\n  update(dt) { this.node.rotation.y += 90 * dt; }\n}\n"
+   }
+  },
+  {
+   "command": "net.server.set",
+   "args": {
+    "url": "ws://localhost:17777"
+   }
+  },
+  {
    "command": "scene.create",
    "args": {
     "shape": "box",
@@ -197,6 +210,9 @@
        0.2
       ],
       "roughness": 0.6
+     },
+     "script": {
+      "file": "online.js"
      }
     }
    }
