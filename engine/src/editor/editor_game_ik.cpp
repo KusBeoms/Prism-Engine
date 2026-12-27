@@ -34,7 +34,8 @@ void Editor::play_ik_setup(GameAnim& g, const Json& j) {
     if (name.empty()) return nullptr;
     IkGoal k;
     k.kind = kind;
-    if (!(k.end = part_of(sc, g.root, name))) {
+    k.end = part_of(sc, g.root, name);
+    if (!k.end) {
       notify("warn", "IK: 없는 관절: " + name, "play", g.root);
       return nullptr;
     }
