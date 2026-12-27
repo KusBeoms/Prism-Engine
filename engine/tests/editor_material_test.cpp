@@ -455,3 +455,86 @@ TEST_CASE("asset.preview: 재질 그림을 줄여 PNG로, 없는 것은 none") {
   CHECK((pixel(1, 2) == std::array<int, 4>{188, 0, 0, 255}));  // 선형 0.5 → sRGB 188
   CHECK(pixel(1, 13)[3] == 0);
 }
+
+TEST_CASE("재질: 반투명 (비침·불투명도), 예전 재질, 되돌리기") {
+  Fx f("mat_blend");
+  auto& store = prism::editor::material_store();
+  auto get = [&](const std::string& id) { return f.run("material.get", "{\"id\":" + q(id) + "}"); };
+  // 예전 파일(비침 칸이 없음)은 그대로: 문턱 0은 불투명, 0보다 크면 오려 내기
+  const std::string plain = f.run("material.create", R"({"name":"벽"})").str("id");
+  const std::string leaf = f.run("material.create", R"({"name":"잎","alpha_cutoff":0.4})").str("id");
+  CHECK(get(plain).str("alpha_mode") == "opaque" && get(leaf).str("alpha_mode") == "cutout");
+  CHECK(!store.resolve(plain)->blended() && !store.resolve(plain)->cutout());
+  CHECK(!store.resolve(leaf)->blended() && store.resolve(leaf)->cutout());
+  // 불투명한 재질의 불투명도만 낮추면 반투명이 된다. 되돌리면 불투명, 다시 하면 반투명
+  f.run("material.set", "{\"id\":" + q(plain) + ",\"opacity\":0.3}");
+  CHECK(f.last_error.empty());
+  CHECK(store.resolve(plain)->blended() && std::fabs(store.resolve(plain)->opacity - 0.3f) < 1e-6f);
+  f.run("edit.undo");
+  CHECK(!store.resolve(plain)->blended() && store.resolve(plain)->opacity == 1.0f);
+  f.run("edit.redo");
+  CHECK(store.resolve(plain)->blended() && std::fabs(store.resolve(plain)->opacity - 0.3f) < 1e-6f);
+  // 비침을 바꾸면: 반투명은 문턱을 쓰지 않고, 오려 내기로 가면 문턱이 있고, 불투명은 둘 다 끈다
+  f.run("material.set", "{\"id\":" + q(leaf) + ",\"alpha_mode\":\"blend\"}");
+  CHECK(store.resolve(leaf)->blended() && !store.resolve(leaf)->cutout());
+  f.run("material.set", "{\"id\":" + q(leaf) + ",\"alpha_mode\":\"cutout\"}");
+  CHECK(store.resolve(leaf)->cutout() && std::fabs(store.resolve(leaf)->alpha_cutoff - 0.4f) < 1e-6f);
+  f.run("material.set", "{\"id\":" + q(leaf) + ",\"alpha_mode\":\"opaque\"}");
+  CHECK(!store.resolve(leaf)->blended() && !store.resolve(leaf)->cutout());
+  f.run("material.set", "{\"id\":" + q(leaf) + ",\"alpha_mode\":\"cutout\"}");
+  CHECK(store.resolve(leaf)->cutout());
+  f.run("material.set", "{\"id\":" + q(leaf) + ",\"alpha_mode\":\"비침\"}");
+  CHECK(!f.last_error.empty());
+  // 유리(투과)가 먼저다
+  f.run("material.set", "{\"id\":" + q(plain) + ",\"transmission\":1}");
+  CHECK(!store.resolve(plain)->blended());
+  f.run("material.set", "{\"id\":" + q(plain) + ",\"transmission\":0}");
+  // 파일을 다시 읽어도 남는다
+  store.clear();
+  CHECK(store.resolve(plain) && store.resolve(plain)->blended() && std::fabs(store.resolve(plain)->opacity - 0.3f) < 1e-6f);
+}
+
+TEST_CASE("glTF: BLEND는 반투명 재질로 오고, 내보내면 다시 BLEND로 나간다") {
+  Fx f("mat_gltf_blend");
+  auto& store = prism::editor::material_store();
+  std::vector<uint8_t> px;
+  for (int i = 0; i < 16; ++i)
+    for (int v : {200, 100, 50, i * 17}) px.push_back(uint8_t(v));
+  const std::vector<uint8_t> png = prism::image::encode_png(px, 4, 4);
+  spit(f.dir / "hair.png", {png.begin(), png.end()});
+  spit(f.dir / "h.gltf", R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1,2]}],
+    "nodes":[{"name":"머리","mesh":0},{"name":"잎","mesh":1},{"name":"벽","mesh":2}],
+    "buffers":[{"byteLength":44,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAA="}],
+    "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":6}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],
+    "images":[{"uri":"hair.png"}],"textures":[{"source":0}],
+    "materials":[{"name":"머리카락","alphaMode":"BLEND","doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[1,0.5,0.25,0.6],"metallicFactor":0,"baseColorTexture":{"index":0}}},
+      {"name":"잎","alphaMode":"MASK","alphaCutoff":0.3,"pbrMetallicRoughness":{"metallicFactor":0,"baseColorTexture":{"index":0}}},
+      {"name":"벽","pbrMetallicRoughness":{"baseColorFactor":[1,1,1,0.5],"metallicFactor":0}}],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]},{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":1}]},
+      {"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":2}]}]})");
+  auto check = [&](const Json& r, bool again) {
+    CHECK(f.last_error.empty());
+    CHECK(r["nodes"].size() == 3);
+    if (r["nodes"].size() != 3) return;
+    for (const Json& w : r["report"]["warnings"].arr()) CHECK(w.as_str().find("BLEND") == std::string::npos);
+    const prism::editor::Material* hair = store.resolve(f.slot(NodeId(r["nodes"][0].as_num()), 0));
+    const prism::editor::Material* leaf = store.resolve(f.slot(NodeId(r["nodes"][1].as_num()), 0));
+    const prism::editor::Material* wall = store.resolve(f.slot(NodeId(r["nodes"][2].as_num()), 0));
+    CHECK(hair && hair->blended() && std::fabs(hair->opacity - 0.6f) < 1e-3f && !hair->base_map.empty());
+    if (hair) CHECK(std::fabs(hair->base_color[1] - 0.5f) < 1e-3f);
+    CHECK(leaf && leaf->cutout() && std::fabs(leaf->alpha_cutoff - 0.3f) < 1e-3f);
+    CHECK((!wall && again) || (wall && !wall->blended() && !wall->cutout()));  // OPAQUE는 알파를 보지 않는다
+  };
+  const Json first = f.run("file.import", "{\"path\":" + q((f.dir / "h.gltf").generic_string()) + "}");
+  check(first, false);
+  for (const char* ext : {"gltf", "glb"}) {
+    std::string ids;
+    for (const Json& id : first["nodes"].arr()) ids += (ids.empty() ? "" : ",") + n(NodeId(id.as_num()));
+    const std::string path = q((f.dir / "out" / (std::string("h.") + ext)).generic_string());
+    fs::create_directories(f.dir / "out");
+    f.run("file.export", "{\"path\":" + path + ",\"ids\":[" + ids + "]}");
+    CHECK(f.last_error.empty());
+    check(f.run("file.import", "{\"path\":" + path + "}"), true);
+  }
+}

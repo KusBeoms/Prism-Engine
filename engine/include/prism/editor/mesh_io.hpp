@@ -67,7 +67,7 @@ struct ImportedClip {
 };
 
 // 파일에 든 PBR 재질 (file.import가 재질 에셋 .pmat으로 만든다). glTF는 값을 다 읽고,
-// 다른 형식은 바탕색 그림이 있는 재질만 (색·그림).
+// 다른 형식은 바탕색 그림이 있거나 비치는 재질만 (색·그림·비침).
 struct ImportedMaterial {
   std::string name;
   std::array<float, 3> base_color{1, 1, 1};  // 선형
@@ -82,6 +82,8 @@ struct ImportedMaterial {
   float ao_strength = 1.0f;
   std::array<float, 2> uv_scale{1, 1};
   float alpha_cutoff = 0.0f;  // 0 불투명
+  bool blend = false;         // 반투명: 그림 알파 × opacity
+  float opacity = 1.0f;
   float transmission = 0.0f, ior = 1.5f;  // KHR_materials_transmission·ior
   bool thin = true;                       // KHR_materials_volume 두께가 있으면 거짓 (속이 찬 유리)
 };
@@ -114,6 +116,9 @@ struct ExportItem {
   MeshData mesh;      // 노드 안 좌표
   xf::Affine world;   // 노드의 월드 변형 (모양 크기 포함)
 };
+
+// 노드 mesh 컴포넌트의 슬롯에 입힌 재질 에셋(색·바탕색 그림·비침)을 내보낼 메시의 재질에 옮긴다
+void apply_slot_materials(const Json& mesh_component, MeshData* mesh);
 
 struct ExportOptions {
   std::string up = "y";  // y, z

@@ -361,7 +361,7 @@ void Editor::Impl::register_library_commands() {
             continue;
           }
           want.tint = m->base_color;
-          want.alpha = m->alpha_cutoff > 0;
+          want.alpha = m->alpha_cutoff > 0 || m->blend;
           want.size = uint32_t(a.num("size", 128));
           std::string url;
           switch (previews.get(want, &url)) {

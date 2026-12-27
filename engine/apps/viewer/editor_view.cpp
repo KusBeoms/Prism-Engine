@@ -282,6 +282,21 @@ scene::CityDrawOptions::Lod EditorView::city_lod() const {
   return lod;
 }
 
+namespace {
+
+// 뒤가 보이는 재질(유리·반투명·오려 내기)을 입힌 노드: 뒤에 있는 것을 가려 뺄 수 없다
+bool see_through(const editor::Node& node) {
+  const editor::Json& slots = node.components["mesh"]["materials"];
+  if (!slots.is_arr()) return false;
+  for (size_t i = 0; i < slots.size(); ++i) {
+    const editor::Material* m = slots[i].is_str() && !slots[i].as_str().empty() ? editor::material_store().resolve(slots[i].as_str()) : nullptr;
+    if (m && (m->transmission > 0 || m->blended() || (m->cutout() && !m->base_map.empty()))) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
 void EditorView::build_culler(const Camera& camera, float aspect) {
   const editor::Json& st = editor_->settings();
   cull_show_ = st.flag("culling_show", false);
@@ -323,7 +338,7 @@ void EditorView::build_culler(const Camera& camera, float aspect) {
   // 상자 노드 (한 변이 1 m 넘는 것)
   const editor::Scene& scene = editor_->scene();
   for (const auto& [id, node] : scene.nodes()) {
-    if (editor::node_shape(node) != "box" || !node_drawn(id)) continue;
+    if (editor::node_shape(node) != "box" || !node_drawn(id) || see_through(node)) continue;
     const xf::Box lb = editor::node_local_bounds(node);
     if (lb.empty()) continue;
     const xf::Affine w = editor::node_world(scene, id);
@@ -681,11 +696,24 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
     const bool city = viewport_->city_visible();
     no.decal_world = editor::editor_decal_world(*editor_, city);
     no.decal_world_revision = editor_->city_model().revision() * 2 + (city ? 1 : 0);
+    no.late = true;
+    if (editor_->render_settings().water && !water_bodies_.empty()) {
+      const auto& env = editor_->environment();
+      no.water_level = [this, &env, fft = editor_->ocean_fft()](const DVec3& p) -> std::optional<double> {
+        const DVec3 at = p - viewport_->world_origin;
+        const auto hit = editor::water_at(water_bodies_, at.x, at.z, env.seconds, env.weather.current.wind_speed, env.weather.current.wind_direction,
+                                          editor_->environment_settings().seed, fft);
+        return hit ? std::optional<double>(hit->height + viewport_->world_origin.y) : std::nullopt;
+      };
+      const std::optional<double> above = no.water_level(c.eye);
+      no.under_water = above && *above > c.eye.y;
+    }
     std::vector<gpu::Draw> draws = nodes_.prepare(*device_, editor_->scene(), c, aspect, no);
     last_nodes_ = draws.size() - nodes_.depth_draws();
     return draws;
   };
   in.glass_tail = [this] { return nodes_.glass_tail(); };
+  in.blend_runs = [this] { return nodes_.blend_runs(); };
   // 프로브 GI (186): 켜진 볼륨 중 첫째. 굽기는 본 카메라 컬링 없이, 굽는 면의 절두체로만 노드를 뺀다
   if (const auto pv = editor::active_probe_volume(editor_->scene())) {
     const gfx::ProbeGrid g = editor::probe_grid(*pv);
@@ -978,9 +1006,11 @@ void EditorView::draw_material_preview() {
     NodeDrawOptions no;
     no.target = target;
     no.light = light;
+    no.late = true;
     return preview_nodes_.prepare(*device_, preview_scene_, c, aspect, no);
   };
   in.glass_tail = [this] { return preview_nodes_.glass_tail(); };
+  in.blend_runs = [this] { return preview_nodes_.blend_runs(); };
   preview_frame_.render(*device_, *city_, in);
 }
 

@@ -3,7 +3,7 @@
 //   합친 묶음: 나머지 자잘한 조각은 같은 셀·같은 재질끼리 정점을 이어 붙인다.
 // 묶음은 가까운 것끼리(모턴 차례) 잘라서 컬링과 LOD가 묶음마다 된다. 월드 셀을 넘지 않는다.
 // 노드를 고치면 그 노드만 묶음에서 빼 노드마다 그리고, 한동안 조용하면 다시 묶는다.
-// 묶지 않는 것: 뼈대, 바람에 흔들리는 것, 거울, 유리, 오려 낸 재질, LOD 단계를 정해 둔 노드.
+// 묶지 않는 것: 뼈대, 바람에 흔들리는 것, 거울, 유리, 오려 낸 재질, 반투명 재질, LOD 단계를 정해 둔 노드.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -45,7 +45,7 @@ Vec4 color_of(const Json& j, Vec4 d) {
 int material_state(const std::string& id) {
   const editor::Material* m = editor::material_store().resolve(id);
   if (!m) return 0;
-  return m->transmission > 0 || (m->alpha_cutoff > 0 && !m->base_map.empty()) ? 2 : 1;
+  return m->transmission > 0 || m->blended() || (m->cutout() && !m->base_map.empty()) ? 2 : 1;
 }
 
 uint32_t spread(uint32_t v) {

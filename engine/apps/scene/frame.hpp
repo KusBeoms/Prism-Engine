@@ -8,6 +8,7 @@
 //   3¼'. 비·진눈깨비·눈 (내리는 것 세기 > 0)                                          prism.render/precip
 //   3⅓. 볼륨 구름 (켜면, PBR·원근·빛 보기만): 반 해상도 진행 → 장면에 합치기         prism.render/clouds
 //   3½. 안개·공기 원근 (켜면, PBR·원근·빛 보기만)                                        prism.render/fog
+//   3¾'. 반투명 재질과 유리 (반투명이 있을 때만): 먼 것부터 섞는다. 안개는 셰이더가 제 거리만큼    prism.render/blend
 //   4. TAA (켜면, 원근만)                                                                prism.post/taa
 //   5. 블룸 다운·업 사슬                                                                 prism.post/bloom
 //   6. 자동 노출 (log 휘도 64×64 → 1×1, 적응)                                           prism.post/exposure
@@ -44,6 +45,14 @@
 #include "prism/world/camera.hpp"
 
 namespace prism::scene {
+
+// 반투명 재질이 있는 프레임의 뒤쪽 그리기 하나 (노드의 재질 범위 하나, 먼 것부터)
+struct BlendRun {
+  uint32_t first = 0, count = 0;  // extra가 돌려준 목록에서
+  float dist = 0;                 // 눈에서 가운데까지 (m): 입자와 차례를 맞춘다
+  bool copy = false;              // 뒤 장면 복사본을 읽는 유리
+  bool under = false;             // 물 밑
+};
 
 // 에디터 노드 같은 덧그림: 카메라·비율·타깃·빛을 받아 그리기 목록을 만든다(유니폼도 올린다).
 using ExtraDraws = std::function<std::vector<gpu::Draw>(const Camera& camera, float aspect, DrawTarget target,
@@ -89,6 +98,8 @@ struct FrameInput {
   ExtraDraws extra;             // 노드
   // 방금 extra가 돌려준 목록의 뒤쪽 몇 개가 뒤 장면을 읽는 유리인가 (그 앞까지 그린 장면을 복사해 두고 그린다). 비면 없음
   std::function<size_t()> glass_tail;
+  // 방금 extra가 돌려준 목록 뒤쪽의 반투명·유리 (BlendRun). 물 밑 것은 물보다 먼저, 나머지는 안개까지 그린 다음에 그린다. 비었으면 앞의 방식대로
+  std::function<std::span<const BlendRun>()> blend_runs;
   // 0 이상이면 하늘과 환경광이 모든 방향에서 이 휘도다 (흰 노 시험: 에너지가 보존되면 흰 금속 공이 배경과 같아진다)
   double uniform_sky = -1;
   // 광원 (월드 자리, PBR 경로만). 하늘 광원은 환경광 색·세기를 바꾸고, 나머지는 가깝고 센 것부터 gfx::kMaxFrameLights개
@@ -178,6 +189,7 @@ struct FrameInfo {
   // 자국·열 아지랑이·렌즈 (자연현상 9단계)
   int fx_decals = 0;
   bool heat_haze = false;
+  int blend_draws = 0;             // 먼 것부터 섞어 그린 반투명·유리 수 (물 밑 포함)
 };
 
 class FrameRenderer {

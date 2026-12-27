@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 
 #include "prism/gfx/brdf.hpp"
 #include "prism/gfx/local_shadows.hpp"
@@ -68,10 +69,11 @@ constexpr double kSunDiscGain = 30;     // 해 원반 휘도 = 대기를 지난 
 struct ShadowUniforms {
   Mat4 clip;
   Vec4 params{0, 0, 0, 0};
-  Vec4 cutout{1, 1, 0, 0};  // xy 그림 되풀이, z 알파 문턱
+  Vec4 cutout{1, 1, 0, 0};  // xy 그림 되풀이, z 알파 문턱, w 반투명 불투명도 (0이면 유리)
   Vec4 tint{1, 1, 1, 0};    // 유리 색 × 투과
 };
 
+constexpr int kMaxGlassCopies = 16;         // 반투명과 섞인 굴절 유리가 뒤 장면을 다시 복사하는 횟수
 constexpr double kRainCoverExtent = 128;    // 비 가림 지도 한 변 (m)
 constexpr float kFogSkyDistance = 20000;    // 안개에서 하늘 화소를 이만큼 먼 것으로 친다 (m)
 
@@ -841,7 +843,7 @@ bool FrameRenderer::caster_draws(gpu::Device& device, std::span<const CasterItem
   draws.reserve(need);
   for (uint32_t k = 0; k < need; ++k) {
     const CasterItem& it = items[k];
-    const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}, {it.caster->uv_scale[0], it.caster->uv_scale[1], it.caster->cutoff, 0}, it.caster->glass};
+    const ShadowUniforms su{it.clip, {it.inv_range, 0, 0, 0}, {it.caster->uv_scale[0], it.caster->uv_scale[1], it.caster->cutoff, it.caster->opacity}, it.caster->glass};
     std::memcpy(staging.data() + size_t(k) * gpu::kUniformAlign, &su, sizeof su);
     gpu::Draw d;
     d.pipeline = it.caster->glass.w > 0 ? shadow_glass_ : it.caster->cutout.id ? shadow_cutout_ : it.caster->instance_data.id ? shadow_inst_ : it.caster->stride == 36 ? shadow_city_ : shadow_node_;
@@ -876,8 +878,17 @@ bool FrameRenderer::render_top_map(gpu::Device& device, CityRenderer& city, cons
   const Mat4 clip = map.at.clip();
   const gpu::Rect rect{0, 0, n, n};
   std::vector<CasterItem> items;
-  for (const ShadowCaster& c : frame_casters(city, in, cam)) {
-    if (!c.count || c.glass.w > 0) continue;
+  std::deque<ShadowCaster> covers;  // 반쯤 넘게 덮는 반투명(천막·커튼)은 비와 입자를 막는다
+  for (const ShadowCaster& from : frame_casters(city, in, cam)) {
+    if (!from.count || (from.glass.w > 0 && from.opacity < 0.5f)) continue;
+    const bool cloth = from.glass.w > 0;
+    if (cloth) {
+      covers.push_back(from);
+      covers.back().glass = {0, 0, 0, 0};
+      covers.back().opacity = 0;
+      covers.back().cutoff = 0.5f / from.opacity;
+    }
+    const ShadowCaster& c = cloth ? covers.back() : from;
     const Vec4 q = clip * Vec4{c.center.x, c.center.y, c.center.z, 1.0f};
     const float k = 1.0f + c.radius * (1 + float(std::hypot(map.at.k[0], map.at.k[1]))) * 2 / float(kRainCoverExtent);
     if (std::abs(q.x) > k || std::abs(q.y) > k) continue;
@@ -1410,6 +1421,36 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   info_.planar_mirror = mirror;
   info_.planar_width = mirror >= 0 ? planar_w_ : 0;
   info_.planar_height = mirror >= 0 ? planar_h_ : 0;
+  // 안개 값: 안개 패스와, 그 뒤에 그리는 반투명·유리가 같이 쓴다
+  FogUniforms fog_u{};
+  if (fog) {
+    fog_u.sun_dir = v4(light_dir_, s.fog_sun_scatter);
+    fog_u.sun_color = v4({direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}, s.fog_max);
+    const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
+    const double fl = flash_light(s) * 1.0;  // 번개가 안개를 비춘다 (5단계)
+    fog_u.ambient = v4({env_sh_[0] * amb + fl * 0.8, env_sh_[1] * amb + fl * 0.85, env_sh_[2] * amb + fl}, s.fog_start);
+    fog_u.albedo = v4({s.fog_color[0], s.fog_color[1], s.fog_color[2]}, s.fog ? 1 : 0);
+    fog_u.dens = {float(s.fog_distance_density / 1000), float(s.fog_height_density / 1000),
+               float(in.camera.eye.y - s.fog_height), float(s.fog_height_falloff)};
+    if (info_.aerial) {
+      const gfx::V3 ext = gfx::ground_extinction(atmo_.params);
+      const double k = s.atmo_aerial / 1000;
+      fog_u.aerial = v4({ext[0] * k, ext[1] * k, ext[2] * k}, 1);
+    }
+  } else {
+    fog_u.dens.w = 1;
+  }
+  const auto put4 = [](float (&to)[4], const Vec4& v, float last) {
+    to[0] = v.x;
+    to[1] = v.y;
+    to[2] = v.z;
+    to[3] = last;
+  };
+  put4(block_.fog_sun, fog_u.sun_color, fog_u.sun_color.w);
+  put4(block_.fog_ambient, fog_u.ambient, fog_u.ambient.w);
+  put4(block_.fog_albedo, fog_u.albedo, fog_u.albedo.w);
+  put4(block_.fog_dens, fog_u.dens, fog_u.dens.w);
+  put4(block_.fog_aerial, fog_u.aerial, fog_u.sun_dir.w);
   if (pbr) device.write_buffer(frame_block_, 0, gpu::as_bytes(block_));
   // 픽셀 GI (C6b): 장면을 그리기 전에 광선으로 간접광을 구하고 걸러, 그림자 칸에 묶는다 (해 그림자는 광선으로)
   info_.pixel_gi = false;
@@ -1449,7 +1490,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   const bool water_on = !path && pbr && s.water && !in.water.bodies.empty() && in.mode == 0 && !in.camera.ortho;
   const bool decals_on = !path && pbr && !in.fx.decals.empty() && in.mode == 0;
   const bool haze_on = !path && pbr && FxRenderer::haze_wanted(in.fx) && in.mode == 0 && !in.camera.ortho;
-  if (keep_scene || water_on || decals_on || haze_on) {
+  if (keep_scene || water_on || decals_on || haze_on || (in.extra && !path)) {  // 유리 뒤 장면도 이 칸으로 복사한다
     PostUniforms pu;
     pu.rect = rect_full(w, h);
     copy_slot = slot(pu);
@@ -1458,37 +1499,23 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   // 안개·공기 원근
   uint32_t fog_slot = 0;
   if (fog) {
-    FogUniforms fu{};
-    fu.inv_view_proj = inv_view_proj;
-    fu.rect = rect_full(w, h);
-    fu.sun_dir = v4(light_dir_, s.fog_sun_scatter);
-    fu.sun_color = v4({direct_[0] * cloud_dim_, direct_[1] * cloud_dim_, direct_[2] * cloud_dim_}, s.fog_max);
-    const double amb = 0.282095 / gfx::kPiD * s.env_intensity;
-    const double fl = flash_light(s) * 1.0;  // 번개가 안개를 비춘다 (5단계)
-    fu.ambient = v4({env_sh_[0] * amb + fl * 0.8, env_sh_[1] * amb + fl * 0.85, env_sh_[2] * amb + fl}, s.fog_start);
-    fu.albedo = v4({s.fog_color[0], s.fog_color[1], s.fog_color[2]}, s.fog ? 1 : 0);
-    fu.dens = {float(s.fog_distance_density / 1000), float(s.fog_height_density / 1000),
-               float(in.camera.eye.y - s.fog_height), float(s.fog_height_falloff)};
-    if (info_.aerial) {
-      const gfx::V3 ext = gfx::ground_extinction(atmo_.params);
-      const double k = s.atmo_aerial / 1000;
-      fu.aerial = v4({ext[0] * k, ext[1] * k, ext[2] * k}, 1);
-    }
-    fu.atmo_e = v4({atmo_.E[0] * s.env_intensity, atmo_.E[1] * s.env_intensity, atmo_.E[2] * s.env_intensity},
+    fog_u.inv_view_proj = inv_view_proj;
+    fog_u.rect = rect_full(w, h);
+    fog_u.atmo_e = v4({atmo_.E[0] * s.env_intensity, atmo_.E[1] * s.env_intensity, atmo_.E[2] * s.env_intensity},
                    kFogSkyDistance);
     // 볼륨 안개: 해 그림자 지도를 읽어 빛줄기, 앞쪽 광원 빛, 바람에 흐르는 덩어리
     if (s.fog && s.fog_volumetric && s.fog_steps > 0) {
       const int nl = s.fog_lights ? std::min(info_.lights, 32) : 0;
-      fu.vol = {1, float(s.fog_steps), float(s.fog_vol_distance), float(nl)};
+      fog_u.vol = {1, float(s.fog_steps), float(s.fog_vol_distance), float(nl)};
       const double size = std::max(1.0, s.fog_noise_size);
-      fu.vol2 = {float(taa_frame_ % 64), float(s.fog_noise), float(1.0 / size), shadow_active_ ? 1.0f : 0.0f};
+      fog_u.vol2 = {float(taa_frame_ % 64), float(s.fog_noise), float(1.0 / size), shadow_active_ ? 1.0f : 0.0f};
       const double period = 256.0 * size;  // 잡음이 되풀이되는 길이 (m)
       auto fold = [&](double v) { return float(std::fmod(std::fmod(v, period) + period, period) / size); };
-      fu.vol3 = {fold(in.camera.eye.x + fog_wind_[0]), fold(in.camera.eye.y), fold(in.camera.eye.z + fog_wind_[1]),
+      fog_u.vol3 = {fold(in.camera.eye.x + fog_wind_[0]), fold(in.camera.eye.y), fold(in.camera.eye.z + fog_wind_[1]),
                  float(s.fog_light_scatter)};
       info_.fog_volumetric = true;
     }
-    fog_slot = slot(fu);
+    fog_slot = slot(fog_u);
   }
 
   // TAA
@@ -1820,9 +1847,36 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   co.load = true;
   if (!path) city.draw(device, hdr_, depth_, w, h, cam, co);
   // 3. 노드
+  std::vector<gpu::Draw> nodes;
+  std::vector<BlendRun> blend;     // 반투명이 있는 프레임: 반투명과 유리를 먼 것부터
+  int glass_copies = 0;
+  auto draw_blend = [&](gpu::TextureHandle target, size_t from, size_t to, bool& stale) {
+    // 뒤 장면을 읽는 유리는, 앞의 복사 뒤에 다른 것이 섞였으면 장면을 다시 복사한다 (한 프레임에 kMaxGlassCopies번까지)
+    for (size_t i = from; i < to;) {
+      if (blend[i].copy && stale && glass_copies < kMaxGlassCopies) {
+        full(glass_tex_, copy_, copy_slot, target, {}, {}, "prism.render/glass");
+        ++glass_copies;
+      }
+      if (blend[i].copy) stale = false;
+      size_t j = i;
+      do {
+        if (!blend[j].copy) stale = true;
+        ++j;
+      } while (j < to && !(blend[j].copy && stale) && blend[j].first == blend[j - 1].first + blend[j - 1].count);
+      gpu::PassDesc pass;
+      pass.color = target;
+      pass.depth = depth_;
+      pass.load = true;
+      pass.load_depth = true;
+      pass.label = "prism.render/blend";
+      device.render(pass, std::span<const gpu::Draw>(nodes).subspan(blend[i].first, blend[j - 1].first + blend[j - 1].count - blend[i].first));
+      i = j;
+    }
+  };
+  info_.blend_draws = 0;
   if (in.extra && !path) {
     light.behind = glass_tex_;
-    std::vector<gpu::Draw> nodes = in.extra(cam, aspect, co.target, light);
+    nodes = in.extra(cam, aspect, co.target, light);
     size_t tail = in.glass_tail ? std::min(in.glass_tail(), nodes.size()) : 0;
     if (tail && !glass_tex_.id) {  // 굴절하는 유리가 처음 보인다: 뒤 장면 자리를 만들고 다시 모은다
       glass_tex_ = device.create_texture({w, h, gpu::Format::RGBA16Float});
@@ -1830,8 +1884,17 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       nodes = in.extra(cam, aspect, co.target, light);
       tail = glass_tex_.id ? std::min(in.glass_tail(), nodes.size()) : 0;
     }
+    if (in.blend_runs) {
+      const std::span<const BlendRun> runs = in.blend_runs();
+      blend.assign(runs.begin(), runs.end());
+      if (!blend.empty()) tail = 0;
+      // 차례는 겹침까지 보고 정하므로 거리가 들쭉날쭉할 수 있다. 입자가 두 번 나오거나 빠지지 않게 줄어들기만 하게 한다
+      for (size_t i = 1; i < blend.size(); ++i)
+        if (blend[i].under == blend[i - 1].under) blend[i].dist = std::min(blend[i].dist, blend[i - 1].dist);
+      info_.blend_draws = int(blend.size());
+    }
     const std::span<const gpu::Draw> all(nodes);
-    if (const auto front = all.first(nodes.size() - tail); !front.empty()) {
+    if (const auto front = all.first(blend.empty() ? nodes.size() - tail : blend.front().first); !front.empty()) {
       gpu::PassDesc pass;
       pass.color = hdr_;
       pass.depth = depth_;
@@ -1856,6 +1919,11 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   if (decals_on) {
     full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.fx/decals");
     info_.fx_decals = fx_.draw_decals(device, hdr_, prev_scene_, w, h, in.camera, cam.view_proj(aspect), in.fx);
+  }
+  const size_t blend_under = size_t(std::find_if(blend.begin(), blend.end(), [](const BlendRun& r) { return !r.under; }) - blend.begin());
+  if (blend_under) {  // 물 밑의 반투명: 물이 굴절해 읽을 장면에 먼저 넣는다
+    bool stale = true;
+    draw_blend(hdr_, 0, blend_under, stale);
   }
   // 3⅛. 물 (자연현상 7단계): 지금 장면(불투명까지)을 복사해 굴절·물 두께·화면 반사로 읽고 수면을 그린다.
   // 카메라가 바다 밑이면 물 밑 안개가 먼저 장면을 물빛으로 덮는다. 복사본은 아래 3⅕가 다음 프레임 반사용으로 다시 채운다
@@ -1898,14 +1966,17 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   }
   particles_.simulate(device, in.particles, in.dt, pscene);
   info_.particles = particles_.stats();
-  if (!path && !particles_.empty()) {
+  // 가장 먼 반투명보다 가까운 방출기는 뒤로 미뤄 반투명과 차례대로 섞는다
+  const double blend_far = blend_under < blend.size() ? double(blend[blend_under].dist) : 0.0;
+  auto draw_particles = [&](gpu::TextureHandle target, double nearest, double farthest) {
     const double amb = pbr ? 0.282095 / gfx::kPiD * s.env_intensity : 0.0;
     const Vec3 ambient = pbr ? Vec3{float(env_sh_[0] * amb), float(env_sh_[1] * amb), float(env_sh_[2] * amb)}
                              : Vec3{0.6f, 0.6f, 0.6f};
     const Vec4 sun_color = pbr ? light.sun_color : Vec4{0.6f, 0.6f, 0.6f, 1};
-    particles_.draw(device, hdr_, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient,
-                    light.clouds, block_.cloud0, block_.cloud1);
-  }
+    particles_.draw(device, target, depth_, in.camera, cam.view_proj(aspect), light.sun_dir, sun_color, ambient,
+                    light.clouds, block_.cloud0, block_.cloud1, nearest, farthest);
+  };
+  if (!path && !particles_.empty()) draw_particles(hdr_, blend_far, 1e300);
   // 3⅕. 다음 프레임의 화면 반사가 읽을 장면 (구름·안개 앞, 알파 = 거리)
   if (keep_scene || haze_on) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
   prev_scene_valid_ = keep_scene;
@@ -1987,6 +2058,21 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     bf.height = h;
     bf.luminance = std::clamp(sky_luminance(s) * 300, 3.0, 90.0);
     info_.bolt_segments = lightning_.draw(device, scene, depth_, in.camera, cam.view_proj(aspect), bf);
+  }
+  // 3¾'. 반투명과 유리: 구름·안개까지 그린 장면에 먼 것부터 섞는다 (깊이는 보기만). 사이에 있는 입자도 제 차례에
+  if (blend_under < blend.size()) {
+    bool stale = true;
+    size_t from = blend_under;
+    for (size_t i = blend_under; i < blend.size(); ++i) {
+      const double nearest = i + 1 < blend.size() ? double(blend[i + 1].dist) : 0.0;
+      const double farthest = double(blend[i].dist);
+      if (particles_.empty() || nearest >= farthest || !particles_.any_between(in.camera.eye, nearest, farthest)) continue;
+      draw_blend(scene, from, i + 1, stale);
+      draw_particles(scene, nearest, farthest);
+      stale = true;
+      from = i + 1;
+    }
+    draw_blend(scene, from, blend.size(), stale);
   }
   // 4. TAA
   if (taa) {

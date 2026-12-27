@@ -75,6 +75,7 @@ bool mesh_of(const Node& n, MeshData* out, bool* skinned) {
   } else {
     *out = MeshData::from_primitive(m.str("shape", "box"), tint);
   }
+  apply_slot_materials(m, out);
   if (!*skinned) {
     out->transform(shape_local(n));
     out->joints.clear();
@@ -96,8 +97,8 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
   if (!sc.has(root)) return fail("없는 노드");
   fps = std::clamp(fps, 1.0, 240.0);
   Writer w;
-  Json nodes = Json::array(), meshes = Json::array(), materials = Json::array(), skins = Json::array(), animations = Json::array();
-  std::map<std::string, size_t> mat_index;
+  Json nodes = Json::array(), meshes = Json::array(), skins = Json::array(), animations = Json::array();
+  mio::GltfMaterials mats;
   std::map<NodeId, size_t> index;  // 노드 → glTF 노드
   std::map<std::string, size_t> by_path;
   std::vector<NodeId> order;
@@ -186,19 +187,7 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
       Json prims = Json::array();
       for (const auto& s : m.subs) {
         if (!s.count) continue;
-        const MeshMaterial& mt = m.materials[s.material];
-        const std::string key = mt.name + "|" + std::to_string(mt.color[0]) + "," + std::to_string(mt.color[1]) + "," + std::to_string(mt.color[2]);
-        auto [it, fresh] = mat_index.emplace(key, materials.size());
-        if (fresh) {
-          Json mj = Json::object(), pbr = Json::object();
-          const double c4[4] = {mt.color[0], mt.color[1], mt.color[2], 1.0};
-          pbr.set("baseColorFactor", Json::numbers(std::begin(c4), std::end(c4)));
-          pbr.set("metallicFactor", 0.0);
-          pbr.set("roughnessFactor", 0.8);
-          mj.set("name", mt.name);
-          mj.set("pbrMetallicRoughness", std::move(pbr));
-          materials.push(std::move(mj));
-        }
+        const size_t mat = mats.add(m.materials[s.material], [&](const void* data, size_t bytes) { return w.view(data, bytes, 0); });
         const size_t ai = w.accessor(m.indices.data() + s.first, size_t(s.count) * 4, 34963, 5125, s.count, "SCALAR");
         Json pr = Json::object(), at = Json::object();
         at.set("POSITION", double(ap));
@@ -211,7 +200,7 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
         }
         pr.set("attributes", std::move(at));
         pr.set("indices", double(ai));
-        pr.set("material", double(it->second));
+        pr.set("material", double(mat));
         if (targets.size()) pr.set("targets", targets);
         prims.push(std::move(pr));
       }
@@ -390,7 +379,7 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
   st->skins = skins.size();
   doc.set("nodes", std::move(nodes));
   if (meshes.size()) doc.set("meshes", std::move(meshes));
-  if (materials.size()) doc.set("materials", std::move(materials));
+  mats.write(doc);
   if (skins.size()) doc.set("skins", std::move(skins));
   if (animations.size()) doc.set("animations", std::move(animations));
   if (w.accessors.size()) {

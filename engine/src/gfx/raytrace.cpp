@@ -16,6 +16,7 @@ constexpr int kBins = 12;
 constexpr uint32_t kMaxLeaf = 4;
 constexpr uint32_t kRtWaterBit = 1u << 24;
 constexpr uint32_t kRtGlassBit = 1u << 25;
+constexpr uint32_t kRtBlendBit = 1u << 26;
 
 struct Box {
   F3 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
@@ -271,6 +272,7 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[6] = e1[2];
     // 유리: 재질 b에 투과·255, a에 굴절률 (0 얇은 판, 1..255 → 1.0..2.5)
     const bool glass = t.water <= 0 && t.transmission > 0;
+    const bool blend = t.blend && !glass;
     const uint32_t ior = t.ior > 0 ? 1u + uint32_t(std::lround(std::clamp((t.ior - 1.0f) / 1.5f, 0.0f, 1.0f) * 254.0f)) : 0u;
     o[7] = bits(glass ? (t.material & 0xffffu) | (uint32_t(std::lround(std::clamp(t.transmission, 0.0f, 1.0f) * 255.0f)) << 16) | (ior << 24)
                       : t.water <= 0 && t.orm != kRtNoTile ? (t.material & 0xffffu) | ((t.orm + 1u) << 16) : t.material);
@@ -282,7 +284,8 @@ std::shared_ptr<const RtMesh> build_rt_mesh(std::span<const RtTriangle> triangle
     o[13] = bits(pack_uv(t.uv[1]));
     o[14] = bits(pack_uv(t.uv[2]));
     o[15] = bits(t.water > 0 ? kRtNoTile | kRtWaterBit
-                             : (t.tile == kRtNoTile ? t.tile : t.tile | (uint32_t(t.alpha_cutoff) << 16)) | (glass ? kRtGlassBit : 0u));
+                             : (t.tile == kRtNoTile && !blend ? t.tile : t.tile | (uint32_t(t.alpha_cutoff) << 16)) |
+                                   (glass ? kRtGlassBit : 0u) | (blend ? kRtBlendBit : 0u));
   }
   mesh->lo = {mesh->nodes[0], mesh->nodes[1], mesh->nodes[2]};
   mesh->hi = {mesh->nodes[4], mesh->nodes[5], mesh->nodes[6]};

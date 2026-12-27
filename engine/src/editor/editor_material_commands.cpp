@@ -36,7 +36,9 @@ constexpr const char* kMaterialProps = R"J(
   "ao_map":{"type":"string","maxLength":1000,"title":"가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함)","x-widget":"file"},
   "ao_strength":{"type":"number","minimum":0,"maximum":1,"title":"가림 그림 세기"},
   "uv_scale":{"type":"array","items":{"type":"number","exclusiveMinimum":0,"maximum":1000},"minItems":2,"maxItems":2,"title":"되풀이 (가로·세로)"},
-  "alpha_cutoff":{"type":"number","minimum":0,"maximum":1,"title":"오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)"},
+  "alpha_mode":{"type":"string","enum":["opaque","cutout","blend"],"title":"비침 (불투명, 오려 내기, 반투명)"},
+  "opacity":{"type":"number","minimum":0,"maximum":1,"title":"불투명도 (반투명일 때 바탕색 그림 알파에 곱함. 불투명한 재질을 1보다 낮추면 반투명이 됨)"},
+  "alpha_cutoff":{"type":"number","minimum":0,"maximum":1,"title":"오려 내기 문턱 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔)"},
   "transmission":{"type":"number","minimum":0,"maximum":1,"title":"빛 투과 (유리: 0 불투명, 1 맑음. 지나간 빛에 바탕색을 곱함)"},
   "ior":{"type":"number","minimum":1,"maximum":2.5,"title":"굴절률 (유리 1.5, 물 1.33)"},
   "thin":{"type":"boolean","title":"얇은 유리 (창유리처럼 안 꺾임. 끄면 속이 찬 덩어리로 굴절)"})J";

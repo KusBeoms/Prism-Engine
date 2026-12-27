@@ -555,7 +555,7 @@ bool read_fbx(std::string_view bytes, const std::string& base_dir, const std::st
   std::map<int64_t, std::vector<int64_t>> model_children;
   std::map<int64_t, int64_t> model_geom;
   std::map<int64_t, std::vector<int64_t>> model_mats;
-  std::map<int64_t, int64_t> mat_texture;
+  std::map<int64_t, int64_t> mat_texture, mat_alpha;  // 바탕색 그림, 비침 그림
   std::vector<int64_t> model_order;
   for (const FNode& o : objects->kids)
     if (o.name == "Model") model_order.push_back(o.id(0));
@@ -578,6 +578,7 @@ bool read_fbx(std::string_view bytes, const std::string& base_dir, const std::st
         if (prop == "DiffuseColor" || prop == "Diffuse" || prop == "Maya|baseColor" || prop == "3dsMax|Parameters|base_color_map" ||
             !mat_texture.count(parent))
           mat_texture[parent] = child;
+        if (prop == "TransparentColor" || prop == "TransparencyFactor" || prop == "Opacity" || prop == "Maya|opacity") mat_alpha[parent] = child;
       }
     }
   for (int64_t m : model_order)
@@ -592,19 +593,29 @@ bool read_fbx(std::string_view bytes, const std::string& base_dir, const std::st
     const auto p = props70(m);
     const DVec3 c = p_vec(p, p.count("DiffuseColor") ? "DiffuseColor" : "Diffuse", {0.8, 0.8, 0.8});
     mm.color = {float(c.x), float(c.y), float(c.z)};
-    if (mat_texture.count(id) && by_id.count(mat_texture[id])) {
-      const FNode* t = by_id[mat_texture[id]];
+    auto file_of = [&](const std::map<int64_t, int64_t>& maps) {
       std::string file;
+      const auto it = maps.find(id);
+      if (it == maps.end() || !by_id.count(it->second)) return file;
+      const FNode* t = by_id[it->second];
       if (const FNode* rf = t->child("RelativeFilename")) file = rf->str(0);
       if (file.empty())
         if (const FNode* f = t->child("FileName")) file = f->str(0);
       std::replace(file.begin(), file.end(), '\\', '/');
-      if (!file.empty()) {
-        const std::string found = find_texture(base_dir, file);
-        if (found.empty()) out->report.missing_textures.push_back(file);
-        mm.texture = found.empty() ? file : found;
-      }
+      return file;
+    };
+    const std::string file = file_of(mat_texture), alpha = file_of(mat_alpha);
+    if (!file.empty()) {
+      const std::string found = find_texture(base_dir, file);
+      if (found.empty()) out->report.missing_textures.push_back(file);
+      mm.texture = found.empty() ? file : found;
     }
+    // 비침: 프로그램마다 다르게 적는다. 비침 배율이 0이나 1이면(기본값) 불투명도 칸, 그다음 비침 색을 본다 (Blender 가져오기와 같은 차례)
+    double opacity = 1 - p_num(p, "TransparencyFactor", 0);
+    if (opacity <= 0 || opacity >= 1) opacity = p.count("Opacity") ? p_num(p, "Opacity", 1) : 1 - p_vec(p, "TransparentColor", {0, 0, 0}).x;
+    set_opacity(mm, opacity, !alpha.empty() && alpha == file);
+    if (!alpha.empty() && alpha != file)
+      out->report.warnings.push_back(mm.name + ": 따로 둔 알파 그림은 못 읽음 (바탕색 그림의 알파에 넣어야 비침): " + alpha);
     return mm;
   };
   // 메시: (기하, 재질들, 기하 변형)마다 하나

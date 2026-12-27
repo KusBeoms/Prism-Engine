@@ -106,6 +106,12 @@ struct FrameLightBlock {
   // xy 아틀라스 자리(px), z 크기(px, 0이면 그 면은 없음), w cot(반각)
   float local_tiles[gfx::kMaxLocalShadows * gfx::kLocalShadowFaces][4]{};
   float snow2[4]{0, 0, 0, 0};        // 눈 위 자국: xy 자국 지도 밀기(m), z 1/그 지도 한 변(0이면 끔), w 눈 깊이(m)
+  // 안개 (안개 패스와 같은 값): 안개 뒤에 그리는 반투명·유리가 제 거리만큼 스스로 섞는다 (material.wgsl의 fog_part)
+  float fog_sun[4]{0, 0, 0, 0};      // rgb 해 직사광, w 가장 짙은 가림
+  float fog_ambient[4]{0, 0, 0, 0};  // rgb 하늘빛 평균 휘도, w 거리 안개 시작(m)
+  float fog_albedo[4]{0, 0, 0, 0};   // rgb 안개 색, w 안개 켜짐
+  float fog_dens[4]{0, 0, 0, 1};     // x 거리 소광, y 높이 소광(1/m), z 눈 높이 - 기준 높이(m), w 높이 눈금(m)
+  float fog_aerial[4]{0, 0, 0, 0};   // rgb 공기 소광(1/m), w HG g
 };
 static_assert(sizeof(FrameLightBlock) <= gpu::kMaxFrameUniform);
 
@@ -160,6 +166,8 @@ struct ShadowCaster {
   float uv_scale[2]{1, 1};
   // 색유리면 빛에 곱할 색 (w 1이면 유리. cutout은 그 바탕색 그림이나 흰 그림)
   Vec4 glass{0, 0, 0, 0};
+  // 반투명(섞기)이면 불투명도 (0이면 유리). glass 대신 그림 알파 × 이 값만큼 빛을 줄인다
+  float opacity = 0;
   // 같은 메시를 여러 곳에 (자동 묶기): 인스턴스마다 3×4 행렬 (48바이트, stride 44만). 없으면 한 번
   gpu::BufferHandle instance_data;
   uint32_t instances = 1;

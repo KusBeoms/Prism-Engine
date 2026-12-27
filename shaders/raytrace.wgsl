@@ -9,6 +9,7 @@
 //              바탕색과 거칠기·금속도는 광선 그림 아틀라스(binding 7)에서 닿은 곳 값을 읽는다. 해는 바로 잇기(그림자 광선), 하늘은 환경 지도.
 //              전구·스포트·면광은 밝기 비율로 하나를 골라 바로 잇고, 빛나는 재질은 광선이 닿으면 더한다.
 //              유리(투과 재질)는 프레넬로 비추거나 지나가고, 속이 찬 유리는 굴절한다.
+//              반투명 재질(섞기)은 덮는 몫만큼의 확률로 닿고 나머지는 곧게 지나간다.
 //   fs_pt_accum·fs_pt_moments  표본의 평균과 밝기 모멘트를 쌓는다
 //   fs_pt_gbuf·fs_pt_albedo    잡티 거르기 길잡이 (법선·거리, 바탕색). 거울 속은 비친 면을 잡는다
 //   fs_pt_variance·fs_pt_filter  평균의 분산만큼 거른다 (표본이 쌓이면 저절로 약해진다)
@@ -214,8 +215,19 @@ fn rt_textured(h: RtHit) -> RtHit {
   return r;
 }
 
+// 닿은 곳의 바탕색 그림 알파 (광선 아틀라스)
+fn rt_tile_alpha(tx: vec4<f32>, tile: u32, b: vec2<f32>) -> f32 {
+  let w = vec3<f32>(1.0 - b.x - b.y, b.x, b.y);
+  let uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
+           unpack2x16float(bitcast<u32>(tx.z)) * w.z;
+  let cell = vec2<f32>(f32(tile % 32u), f32(tile / 32u));
+  let at = (cell + (vec2<f32>(0.5) + fract(uv) * 63.0) / 64.0) / 32.0;
+  return textureSampleLevel(rt_atlas, lin, at, 0.0).a;
+}
+
 // 오려 내기 재질(잎·풀): 삼각형 칸 말(4번째 vec4의 w) 위 8비트가 문턱(0 끔). 닿은 곳 아틀라스 알파가 문턱보다
-// 작으면 광선이 지나간다 (래스터의 discard와 같은 모양으로 G-버퍼·GI·경로 추적이 잎 사이를 본다)
+// 작으면 광선이 지나간다 (래스터의 discard와 같은 모양으로 G-버퍼·GI·경로 추적이 잎 사이를 본다).
+// 반투명 재질은 그 8비트가 불투명도다: 알파 × 불투명도만큼의 확률로 닿는다 (표본을 쌓으면 섞은 그림이 된다)
 fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   let tx = rt_tris[ti * 4u + 3u];
   let word = bitcast<u32>(tx.w);
@@ -230,13 +242,22 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   }
   let cut = (word >> 16u) & 0xffu;
   let tile = word & 0xffffu;
-  if (cut == 0u || tile == 0xffffu) { return true; }
-  let w = vec3<f32>(1.0 - b.x - b.y, b.x, b.y);
-  let uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
-           unpack2x16float(bitcast<u32>(tx.z)) * w.z;
-  let cell = vec2<f32>(f32(tile % 32u), f32(tile / 32u));
-  let at = (cell + (vec2<f32>(0.5) + fract(uv) * 63.0) / 64.0) / 32.0;
-  return textureSampleLevel(rt_atlas, lin, at, 0.0).a >= f32(cut) / 255.0;
+  let blend = (word & RT_BLEND_BIT) != 0u;
+  var a = 1.0;
+  if (tile == 0xffffu) {
+    if (!blend) { return true; }
+  } else {
+    if (cut == 0u && !blend) { return true; }
+    a = rt_tile_alpha(tx, tile, b);
+  }
+  if (!blend) { return a >= f32(cut) / 255.0; }
+  a = a * f32(cut) / 255.0;
+  if (rt_tinting && a < 0.99) {  // 그림자 광선: 덮지 않은 몫만 남기고 지나간다
+    rt_tint = rt_tint * (1.0 - a);
+    return false;
+  }
+  if (rt_blend != 0u) { return a > select(0.5, 0.99, rt_blend == 1u); }
+  return rt_dither(ti, b) < a;
 }
 
 fn rt_trace_tex(o: vec3<f32>, d: vec3<f32>, tmax: f32) -> RtHit {
@@ -688,6 +709,7 @@ fn pt_guide(dir: vec3<f32>) -> RtHit {
 
 @fragment
 fn fs_pt_gbuf(in: VsOut) -> @location(0) vec4<f32> {
+  rt_blend = 2u;
   let h = pt_guide(pixel_dir(in.position.xy - u.rect.xy));
   if (h.t <= 0.0) { return vec4<f32>(0.0); }
   return vec4<f32>(select(vec3<f32>(0.0, 0.0, 1.0), h.n, h.hit), h.t);
@@ -816,6 +838,7 @@ fn screen_dir(at: vec2<f32>) -> vec3<f32> {
 @fragment
 fn fs_gi_gbuf(in: VsOut) -> @location(0) vec4<f32> {
   let d = pixel_dir(in.position.xy - u.rect.xy);
+  rt_blend = 1u;  // 비치는 면은 지나 그 뒤의 불투명한 면을 잡는다
   let h = rt_trace(vec3<f32>(0.0), d, 1e6, false);
   if (!h.hit) { return vec4<f32>(0.0); }
   return vec4<f32>(h.n, h.t);
@@ -939,6 +962,9 @@ const RT_WATER_BIT: u32 = 0x1000000u;
 // 유리도 보통 광선은 지나간다 (창 안으로 해와 하늘빛이 든다). 경로 추적의 보는 광선만 켜고 쏜다
 var<private> rt_see_glass: bool = false;
 const RT_GLASS_BIT: u32 = 0x2000000u;
+// 반투명 재질(섞기)을 광선이 어떻게 보나: 0 덮는 몫만큼의 확률로 닿음, 1 다 덮은 곳만 닿음 (픽셀 GI), 2 반 넘게 덮은 곳만 닿음 (거르기 길잡이)
+var<private> rt_blend: u32 = 0u;
+const RT_BLEND_BIT: u32 = 0x4000000u;
 // 색유리: 그림자 광선이 지나온 유리의 색을 곱해 모은다 (rt_visible만 켠다, rt_alpha_ok가 곱한다)
 var<private> rt_tinting: bool = false;
 var<private> rt_tint: vec3<f32> = vec3<f32>(1.0);
@@ -975,6 +1001,13 @@ fn rt_box(lo: vec4<f32>, hi: vec4<f32>, o: vec3<f32>, inv: vec3<f32>, tmax: f32)
   let t0 = max(max(max(mn.x, mn.y), mn.z), 0.0);
   let t1 = min(min(min(mx.x, mx.y), mx.z), tmax);
   return select(1e30, t0, t0 <= t1);
+}
+
+// 반투명 면에 닿을지 정하는 0..1 난수: 광선이 닿은 자리와 프레임마다 다르다 (씨앗을 넘겨받지 않아도 된다)
+fn rt_dither(ti: u32, b: vec2<f32>) -> f32 {
+  var h = (bitcast<u32>(b.x) * 747796405u) ^ (bitcast<u32>(b.y) * 2891336453u) ^ (ti * 277803737u + u32(frame.rt0.w) * 26699u);
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  return f32(((h >> 22u) ^ h) >> 8u) / 16777216.0;
 }
 
 // 가장 가까운 닿음 (any면 아무거나 하나 닿으면 바로 멈춘다: 그림자·가림)

@@ -2647,7 +2647,7 @@ export interface PrismCommands {
   /**
    * 내보내기
    *
-   * 고른 노드(아래 포함)·셀·씬 전체를 모델 파일로 내보낸다. 형식은 확장자(.gltf .glb .fbx .obj .usd .usda .usdz .stl .ply .dae .3ds)로 정한다
+   * 고른 노드(아래 포함)·셀·씬 전체를 모델 파일로 내보낸다. 형식은 확장자(.gltf .glb .fbx .obj .usd .usda .usdz .stl .ply .dae .3ds)로 정한다. glTF·GLB에는 입힌 재질의 색·바탕색 그림·비침(오려 내기·반투명)도 싣는다
    *
    * MCP 도구 `file_export` · 묶음 file
    */
@@ -2696,7 +2696,7 @@ export interface PrismCommands {
   /**
    * 파일에서 가져오기
    *
-   * 모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도·가림(AO) 그림, 빛, 오려 내기)
+   * 모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도·가림(AO) 그림, 빛, 오려 내기, 반투명)
    *
    * MCP 도구 `file_import` · 묶음 file
    */
@@ -2704,7 +2704,7 @@ export interface PrismCommands {
     args: {
       /** 뒤집힌 법선 바로잡기 — 기본 false */
       flip_flipped?: boolean;
-      /** 파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기) — 기본 true */
+      /** 파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기·반투명) — 기본 true */
       materials?: boolean;
       /** 부모 id(0이면 맨 위) — 0~ */
       parent?: number;
@@ -4093,8 +4093,10 @@ export interface PrismCommands {
         /** 단단함 (영률, Pa) — 1000~1000000000000 */
         young?: number;
       };
-      /** 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
+      /** 오려 내기 문턱 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
       alpha_cutoff?: number;
+      /** 비침 (불투명, 오려 내기, 반투명) */
+      alpha_mode?: "opaque" | "cutout" | "blend";
       /** 가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함) */
       ao_map?: string;
       /** 가림 그림 세기 — 0~1 */
@@ -4123,6 +4125,8 @@ export interface PrismCommands {
       normal_map?: string;
       /** 법선 세기 — 0~4 */
       normal_strength?: number;
+      /** 불투명도 (반투명일 때 바탕색 그림 알파에 곱함. 불투명한 재질을 1보다 낮추면 반투명이 됨) — 0~1 */
+      opacity?: number;
       /** 거칠기 (그림이 있으면 그 값에 곱함) — 0~1 */
       roughness?: number;
       /** 거칠기 그림 파일 (G 채널. glTF ORM·ARM처럼 묶은 그림이면 세 칸에 같은 파일) */
@@ -4177,6 +4181,8 @@ export interface PrismCommands {
       acoustic?: unknown;
       /** 알파 오려내기 */
       alpha_cutoff?: number;
+      /** 비침(opaque·cutout·blend) */
+      alpha_mode?: string;
       /** 가림 그림 */
       ao_map?: string;
       /** 가림 그림 파일 */
@@ -4213,6 +4219,8 @@ export interface PrismCommands {
       normal_map_file?: string;
       /** 법선 세기 */
       normal_strength?: number;
+      /** 불투명도 */
+      opacity?: number;
       /** 파일 */
       path?: string;
       /** 거칠기 */
@@ -4310,8 +4318,10 @@ export interface PrismCommands {
         /** 단단함 (영률, Pa) — 1000~1000000000000 */
         young?: number;
       };
-      /** 오려 내기 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
+      /** 오려 내기 문턱 (바탕색 그림 알파가 이보다 작으면 안 그림, 0 끔) — 0~1 */
       alpha_cutoff?: number;
+      /** 비침 (불투명, 오려 내기, 반투명) */
+      alpha_mode?: "opaque" | "cutout" | "blend";
       /** 가림(AO) 그림 파일 (R 채널. 둘레 빛에만 곱함) */
       ao_map?: string;
       /** 가림 그림 세기 — 0~1 */
@@ -4338,6 +4348,8 @@ export interface PrismCommands {
       normal_map?: string;
       /** 법선 세기 — 0~4 */
       normal_strength?: number;
+      /** 불투명도 (반투명일 때 바탕색 그림 알파에 곱함. 불투명한 재질을 1보다 낮추면 반투명이 됨) — 0~1 */
+      opacity?: number;
       /** 거칠기 (그림이 있으면 그 값에 곱함) — 0~1 */
       roughness?: number;
       /** 거칠기 그림 파일 (G 채널. glTF ORM·ARM처럼 묶은 그림이면 세 칸에 같은 파일) */

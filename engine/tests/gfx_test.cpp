@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "prism/gfx/blend_order.hpp"
 #include "prism/gfx/brdf.hpp"
 #include "prism/gfx/culling.hpp"
 #include "prism/gfx/probes.hpp"
@@ -997,4 +998,81 @@ TEST_CASE("raytrace: 그림 아틀라스 알파는 덮임 (잎 오려 내기)") 
   const std::vector<float> red{1, 0, 0};
   CHECK(atlas.add("b.png", 1, 1, red) == 1);
   CHECK(atlas.levels()[0][RtAtlas::kTile * 4 + 3] == 255);
+}
+
+TEST_CASE("raytrace: 반투명은 표시 비트와 불투명도가 담긴다") {
+  using namespace prism::gfx;
+  RtTriangle t;
+  t.v[1] = {1, 0, 0};
+  t.v[2] = {0, 1, 0};
+  t.blend = true;
+  t.alpha_cutoff = 102;
+  auto word = [&] {
+    const auto mesh = build_rt_mesh(std::span<const RtTriangle>(&t, 1));
+    uint32_t w = 0;
+    std::memcpy(&w, &mesh->tris[15], 4);
+    return w;
+  };
+  CHECK(word() == (0xffffu | 102u << 16 | 1u << 26));  // 그림이 없어도 불투명도가 남는다
+  t.tile = 5;
+  CHECK(word() == (5u | 102u << 16 | 1u << 26));
+  t.transmission = 1;  // 유리가 먼저다
+  CHECK((word() >> 25) == 1u);
+}
+
+TEST_CASE("blend_order: 가르는 면으로 앞뒤를 정하고, 먼 것부터 그린다") {
+  using namespace prism::gfx;
+  auto box = [](double x, double y, double z, double hx, double hy, double hz) {
+    BlendBox b;
+    b.center = {x, y, z};
+    b.half[0] = {hx, 0, 0};
+    b.half[1] = {0, hy, 0};
+    b.half[2] = {0, 0, hz};
+    return b;
+  };
+  // 눈은 원점에서 -z를 본다. 나란한 세 판
+  std::vector<BlendBox> v{box(0, 0, -2, 1, 1, 0), box(0.3, 0, -4, 1, 1, 0), box(-0.3, 0, -3, 1, 1, 0)};
+  CHECK((blend_order(v) == std::vector<uint32_t>{1, 2, 0}));
+  // 큰 판 바로 뒤 구석의 작은 물체: 가운데 거리로는 작은 것이 더 멀지 않지만 판 뒤에 있다
+  v = {box(8, 0, -2, 10, 3, 0), box(0, 0, -3, 0.2, 0.2, 0.2)};
+  CHECK((blend_order(v) == std::vector<uint32_t>{1, 0}));
+  // 바닥 판(눈 아래) 위에 선 것은 판보다 나중
+  v = {box(0, -1, -1, 5, 0, 5), box(0, -0.5, -6, 0.2, 0.4, 0.2)};
+  CHECK((blend_order(v) == std::vector<uint32_t>{0, 1}));
+  // 겹쳐서 가를 수 없으면 가운데가 먼 것부터
+  v = {box(0, 0, -3, 1, 1, 1), box(0, 0, -3.5, 1, 1, 1)};
+  CHECK((blend_order(v) == std::vector<uint32_t>{1, 0}));
+  // 차례가 돌고 도는 것도 하나씩 다 나온다. 많으면 거리로만
+  v = {box(0, 0.5, -3, 2, 0.1, 0.1), box(1, 0, -3, 0.1, 2, 0.5), box(0, 0, -3.2, 2, 0.4, 0.05)};
+  CHECK(blend_order(v).size() == 3);
+  v.clear();
+  for (int i = 0; i < 300; ++i) v.push_back(box(0, 0, -1.0 - (i * 7 % 300), 0.1, 0.1, 0.1));
+  const std::vector<uint32_t> many = blend_order(v);
+  CHECK(many.size() == 300);
+  for (size_t i = 1; i < many.size(); ++i) CHECK(v[many[i - 1]].center[2] <= v[many[i]].center[2]);
+  CHECK(blend_order({}).empty());
+}
+
+TEST_CASE("blend_triangles: 먼 삼각형부터, 큰 메시도 하나도 빠지지 않는다") {
+  using namespace prism::gfx;
+  for (const size_t n : {size_t(0), size_t(1), size_t(100), size_t(20000)}) {
+    std::vector<std::array<float, 3>> c(n);
+    uint32_t seed = 7;
+    for (auto& p : c)
+      for (float& x : p) x = float((seed = seed * 1664525u + 1013904223u) >> 16) / 65536.0f;
+    std::vector<uint32_t> order;
+    blend_triangles(c, {2, 0, 0}, order);
+    CHECK(order.size() == n);
+    std::vector<bool> seen(n, false);
+    float last = 1e30f;
+    bool sorted = true;
+    for (uint32_t i : order) {
+      seen[i] = true;
+      const float d = std::hypot(c[i][0] - 2, c[i][1], c[i][2]);
+      sorted = sorted && d <= last + 1e-4f;
+      last = d;
+    }
+    CHECK(sorted);
+    CHECK(std::count(seen.begin(), seen.end(), true) == std::ptrdiff_t(n));
+  }
 }

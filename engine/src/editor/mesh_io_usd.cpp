@@ -724,6 +724,20 @@ bool read_usd(std::string_view bytes, bool usdz, const std::string& base_dir, co
                   mm.color = {float(sc->value.flat[0]), float(sc->value.flat[1]), float(sc->value.flat[2])};
               }
         }
+        if (const UProp* op = sh.prop("inputs:opacity")) {
+          std::string file;
+          if (!op->connect.empty())
+            if (const UPrim* tex = find_path(paths, op->connect))
+              if (const UProp* f = tex->prop("inputs:file"); f && f->has_value) file = f->value.str;
+          const UProp* cut = sh.prop("inputs:opacityThreshold");
+          if (!file.empty() && file != mm.texture) {
+            out->report.warnings.push_back(mm.name + ": 따로 둔 알파 그림은 못 읽음 (바탕색 그림의 알파에 넣어야 비침): " + file);
+          } else if (cut && cut->has_value && cut->value.num > 0) {
+            if (!file.empty()) mm.alpha_cutoff = float(std::min(cut->value.num, 1.0));
+          } else {
+            set_opacity(mm, op->connect.empty() && op->has_value ? op->value.num : 1.0, !file.empty());
+          }
+        }
       }
       for (const UPrim& k : sh.kids) scan(k);
     };

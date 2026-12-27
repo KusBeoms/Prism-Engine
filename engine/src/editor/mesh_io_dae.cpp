@@ -264,10 +264,10 @@ MeshMaterial dae_material(const Dae& d, const XNode* mat, const std::string& bas
     numbers(c->text, &v);
     if (v.size() >= 3) mm.color = {float(v[0]), float(v[1]), float(v[2])};
   }
-  if (const XNode* t = diffuse->child("texture")) {
+  // sampler2D → surface → image (1.4), 또는 sampler2D/instance_image (1.5), 또는 바로 image id
+  auto file_of = [&](const XNode* t) {
     const std::string tex = t->attr("texture");
     std::string file;
-    // sampler2D → surface → image (1.4), 또는 sampler2D/instance_image (1.5), 또는 바로 image id
     if (const XNode* sp = find_param(*eff, tex)) {
       if (const XNode* s2 = sp->child("sampler2D")) {
         if (const XNode* ii = s2->child("instance_image")) file = image_file(d.find(ii->attr("url")));
@@ -281,11 +281,40 @@ MeshMaterial dae_material(const Dae& d, const XNode* mat, const std::string& bas
     if (file.empty()) file = image_file(d.find(tex));
     if (file.rfind("file://", 0) == 0) file.erase(0, 7);
     std::replace(file.begin(), file.end(), '\\', '/');
-    if (!file.empty()) {
+    return file;
+  };
+  std::string base;
+  if (const XNode* t = diffuse->child("texture")) {
+    base = file_of(t);
+    if (!base.empty()) {
       mm.color = {1, 1, 1};
-      const std::string found = find_texture(base_dir, file);
-      if (found.empty()) rep->missing_textures.push_back(file);
-      mm.texture = found.empty() ? file : found;
+      const std::string found = find_texture(base_dir, base);
+      if (found.empty()) rep->missing_textures.push_back(base);
+      mm.texture = found.empty() ? base : found;
+    }
+  }
+  // 비침: transparent(색이나 그림)의 opaque 방식대로 × transparency (COLLADA 1.4.1 "Determining Transparency")
+  const XNode* tr = find_deep(*eff, "transparent");
+  double amount = 1;
+  if (const XNode* t = find_deep(*eff, "transparency"))
+    if (const XNode* f = t->child("float")) {
+      std::vector<double> v;
+      numbers(f->text, &v);
+      if (!v.empty()) amount = v[0];
+    }
+  if (tr) {
+    const std::string how = tr->attr("opaque").empty() ? "A_ONE" : tr->attr("opaque");
+    if (const XNode* c = tr->child("color")) {
+      std::vector<double> v;
+      numbers(c->text, &v);
+      v.resize(4, 1.0);
+      const double lum = 0.212671 * v[0] + 0.71516 * v[1] + 0.072169 * v[2];
+      set_opacity(mm, how == "RGB_ZERO" ? 1 - lum * amount : how == "RGB_ONE" ? lum * amount : how == "A_ZERO" ? 1 - v[3] * amount : v[3] * amount, false);
+    } else if (const XNode* t = tr->child("texture")) {
+      const std::string alpha = file_of(t);
+      const bool same = !alpha.empty() && alpha == base && how == "A_ONE";
+      set_opacity(mm, how == "A_ONE" ? amount : 1.0, same);
+      if (!same) rep->warnings.push_back(mm.name + ": 따로 둔 알파 그림은 못 읽음 (바탕색 그림의 알파에 넣어야 비침): " + alpha);
     }
   }
   return mm;
