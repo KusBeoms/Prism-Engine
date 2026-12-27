@@ -551,7 +551,7 @@ void Editor::Impl::register_commands() {
       R"J({"type":"object","title":"노드 만들기","x-context":["scene"],"additionalProperties":false,
           "properties":{
             "name":{"type":"string","minLength":1,"maxLength":120,"title":"이름"},
-            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone","particle_emitter","water","fire"],"default":"box","title":"종류"},
+            "shape":{"type":"string","enum":["empty","box","sphere","plane","cylinder","cone","stairs","ramp","block","light","camera","sound","curve","decal","post_volume","probe_volume","weather_zone","particle_emitter","water","fire","cloth","rope"],"default":"box","title":"종류"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"위치"},
             "components":{"type":"object","title":"더 넣을 컴포넌트"},
@@ -562,7 +562,7 @@ void Editor::Impl::register_commands() {
             {"empty", "빈 노드"}, {"box", "상자"},   {"sphere", "구"},     {"plane", "판"},
             {"cylinder", "원기둥"}, {"cone", "원뿔"}, {"stairs", "계단"}, {"ramp", "경사로"},
             {"block", "회색 블록"}, {"light", "광원"}, {"camera", "카메라"}, {"sound", "소리"}, {"curve", "곡선"}, {"decal", "데칼"},
-            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}, {"fire", "불 영역"}};
+            {"post_volume", "후처리 구역"}, {"probe_volume", "프로브 볼륨"}, {"weather_zone", "날씨 구역"}, {"particle_emitter", "입자 방출기"}, {"water", "물"}, {"fire", "불 영역"}, {"cloth", "천"}, {"rope", "밧줄"}};
         Json comps = Json::object();
         Json tr = schema_defaults(E.component_types_.at("transform").schema);
         if (a["position"].is_arr()) tr.set("position", a["position"]);
@@ -588,6 +588,12 @@ void Editor::Impl::register_commands() {
           static constexpr double kSize[3] = {20.0, 1.0, 20.0};
           t.set("scale", Json::numbers(std::begin(kSize), std::end(kSize)));
           comps.set("transform", std::move(t));
+        }
+        else if (shape == "cloth" || shape == "rope") {
+          comps.set(shape, schema_defaults(E.component_types_.at(shape).schema));
+          Json m = schema_defaults(E.component_types_.at("mesh").schema);
+          m.set("shape", "plane");
+          comps.set("mesh", std::move(m));
         }
         else if (shape != "empty") {
           Json m = schema_defaults(E.component_types_.at("mesh").schema);

@@ -278,6 +278,11 @@ void NodeRenderer::shutdown(gpu::Device& device) {
     if (s.indices.id) device.destroy_buffer(s.indices);
   }
   shapes_.clear();
+  for (auto& [id, k] : softs_) {
+    if (k.shape.vertices.id) device.destroy_buffer(k.shape.vertices);
+    if (k.shape.indices.id) device.destroy_buffer(k.shape.indices);
+  }
+  softs_.clear();
   for (auto& [id, sk] : skins_) {
     if (sk.shape.vertices.id) device.destroy_buffer(sk.shape.vertices);
     if (sk.shape.indices.id && !sk.mesh) device.destroy_buffer(sk.shape.indices);
@@ -351,6 +356,52 @@ const NodeRenderer::Shape* NodeRenderer::shape(gpu::Device& device, const std::s
   if (it != shapes_.end()) return it->second.vertices.id ? &it->second : nullptr;
   auto& slot = shapes_[name] = build_shape(device, lod ? editor::lod_primitive(base, ratio) : editor::primitive(name));
   return slot.vertices.id ? &slot : nullptr;
+}
+
+const editor::SoftPose* NodeRenderer::soft_pose(const editor::Node& node) const {
+  if (!soft_poses) return nullptr;
+  const auto it = soft_poses->find(node.id);
+  editor::SoftShape s;
+  return it != soft_poses->end() && editor::soft_shape(node, &s) && it->second.shape == s ? &it->second : nullptr;
+}
+
+xf::Affine NodeRenderer::place(const editor::Scene& scene, const editor::Node& node) const {
+  if (const editor::SoftPose* pose = soft_pose(node)) {
+    xf::Affine w;
+    w.t = pose->origin;
+    return w;
+  }
+  return editor::node_world(scene, node.id) * editor::shape_local(node);
+}
+
+const NodeRenderer::Shape* NodeRenderer::soft_shape(gpu::Device& device, const editor::Node& node, const std::string& name) {
+  SoftSlot& s = softs_[node.id];
+  const editor::SoftPose* pose = soft_pose(node);
+  if (s.name != name || !s.shape.vertices.id || (!pose && s.serial)) {
+    if (s.shape.vertices.id) device.destroy_buffer(s.shape.vertices);
+    if (s.shape.indices.id) device.destroy_buffer(s.shape.indices);
+    editor::SoftShape kind;
+    if (!editor::parse_soft_shape(name, &kind)) return nullptr;
+    const std::vector<uint32_t> corners = editor::soft_corners(kind);
+    s.name = name;
+    s.shape = build_shape(device, editor::primitive(name), 0, &corners, &s.from, &s.rows);
+    s.serial = 0;
+  }
+  if (!pose || pose->serial == s.serial || s.from.empty()) return &s.shape;
+  s.serial = pose->serial;
+  xf::Box box;
+  for (size_t i = 0; i < s.from.size(); ++i) {
+    const auto& p = pose->skin.position[s.from[i]];
+    const auto& n = pose->skin.normal[s.from[i]];
+    std::copy(p.begin(), p.end(), &s.rows[i * 11]);
+    std::copy(n.begin(), n.end(), &s.rows[i * 11 + 3]);
+    box.add({p[0], p[1], p[2]});
+  }
+  s.shape.center = box.center();
+  s.shape.size = box.size();
+  s.shape.radius = xf::length(s.shape.size) * 0.5;
+  device.write_buffer(s.shape.vertices, 0, gpu::as_bytes(std::span<const float>(s.rows)));
+  return &s.shape;
 }
 
 // 뼈대 메시(486): 씬이 바뀔 때마다 지금 포즈로 CPU에서 굽는다 (노드마다 하나)
@@ -687,6 +738,16 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     sc.uv_scale[1] = m->uv_scale[1];
   };
   update_skins(device, scene);
+  for (auto it = softs_.begin(); it != softs_.end();) {  // 지운 천의 버퍼
+    const editor::Node* n = scene.get(it->first);
+    if (n && editor::soft_shape(*n)) {
+      ++it;
+      continue;
+    }
+    if (it->second.shape.vertices.id) device.destroy_buffer(it->second.shape.vertices);
+    if (it->second.shape.indices.id) device.destroy_buffer(it->second.shape.indices);
+    it = softs_.erase(it);
+  }
   const bool batched = update_batches(device, scene, options);
   if (batched)
     for (Batch& b : batches_) {
@@ -746,16 +807,16 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
       split = split || glass(m) || cutout(m);
     }
     if (all_glass) continue;
-    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    const xf::Affine w = place(scene, node);
     // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
     int level = 0;
-    if (node.components["lod"].is_obj() && node.components["mesh"].is_obj()) {
+    if (node.components["lod"].is_obj() && node.components["mesh"].is_obj() && !editor::soft_shape(node)) {
       double ratio = 1.0;
       level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
       if (level > 0) name = editor::lod_shape_name(name, ratio);
     }
     const bool skinned = level == 0 && editor::anim::deforms(node);
-    const Shape* s = skinned ? skin_shape(device, scene, id) : nullptr;
+    const Shape* s = editor::soft_shape(node) ? soft_shape(device, node, name) : skinned ? skin_shape(device, scene, id) : nullptr;
     if (!s) s = shape(device, name);
     if (!s) continue;
     if (node.components["mesh"].is_obj()) ++lod_draws_[size_t(std::min(level, 4))];
@@ -895,6 +956,7 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         key += m ? "|" + m->id + "@" + std::to_string(m->version) : "|-";
       }
     const bool skinned = editor::anim::deforms(node);
+    const bool soft = editor::soft_shape(node);
     if (skinned) key += "|skin";
     std::shared_ptr<const gfx::RtMesh>& rm = rt_meshes_[key];
     if (!rm) {
@@ -984,14 +1046,26 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
           t.emission = gfx::rt_pack_emission(glow[0], glow[1], glow[2]);
         tris.push_back(t);
       }
-      rm = gfx::build_rt_mesh(tris, skinned);
+      rm = gfx::build_rt_mesh(tris, skinned || soft);
       if (!rm) continue;
     }
-    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    const xf::Affine w = place(scene, node);
     const DVec3 o = options.origin + w.t - camera.eye;
     gfx::RtInstance in;
     in.mesh = rm;
-    if (skinned) {
+    if (const editor::SoftPose* pose = soft ? soft_pose(node) : nullptr) {
+      SoftSlot& slot = softs_[id];
+      if (slot.rt_now < 0 || slot.rt_serial != pose->serial || slot.rt_rest != rm.get()) {
+        const int next = slot.rt_now == 0 ? 1 : 0;
+        if (!slot.rt[next] || slot.rt[next].use_count() > 1) slot.rt[next] = std::make_shared<gfx::RtMesh>();
+        rt_corners_.clear();
+        for (uint32_t c : editor::soft_corners(pose->shape)) rt_corners_.push_back(pose->skin.position[c]);
+        slot.rt_now = gfx::refit_rt_mesh(*rm, rt_corners_, *slot.rt[next]) ? next : -1;
+        slot.rt_serial = pose->serial;
+        slot.rt_rest = rm.get();
+      }
+      if (slot.rt_now >= 0) in.mesh = slot.rt[slot.rt_now];
+    } else if (skinned) {
       SkinSlot& slot = skins_[id];
       if (slot.rt_now < 0 || slot.rt_revision != scene.revision() || slot.rt_rest != rm.get()) {
         if (editor::anim::skin_matrices(scene, id, &slot.rig, &slot.rt_mats)) {
@@ -1115,16 +1189,16 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     if (options.visible && !options.visible(id)) continue;
     std::string name = editor::node_shape(node);
     if (name.empty()) continue;
-    const xf::Affine w = editor::node_world(scene, id) * editor::shape_local(node);
+    const xf::Affine w = place(scene, node);
     // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
     int level = 0;
-    if (node.components["lod"].is_obj() && node.components["mesh"].is_obj()) {
+    if (node.components["lod"].is_obj() && node.components["mesh"].is_obj() && !editor::soft_shape(node)) {
       double ratio = 1.0;
       level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
       if (level > 0) name = editor::lod_shape_name(name, ratio);
     }
     const bool skinned = level == 0 && editor::anim::deforms(node);
-    const Shape* s = skinned ? skin_shape(device, scene, id) : nullptr;
+    const Shape* s = editor::soft_shape(node) ? soft_shape(device, node, name) : skinned ? skin_shape(device, scene, id) : nullptr;
     if (!s) s = shape(device, name);
     if (!s) continue;
     // 컬링 (429): 메시 노드만 (광원·카메라 표시는 늘 그린다)

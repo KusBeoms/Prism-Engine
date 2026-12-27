@@ -1,4 +1,5 @@
 #include "runner.hpp"
+#include "prism_quickjs_debug.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,9 +14,9 @@ namespace {
 using city::Json;
 using Clock = std::chrono::steady_clock;
 
-const char kPrelude[] =
+constexpr std::string_view kPrelude[] = {
 #include "prelude.inc"
-    ;
+};
 
 #if defined(__EMSCRIPTEN__)
 constexpr size_t kMemory = 64u << 20, kStack = 160u << 10;
@@ -71,6 +72,7 @@ struct Runner::Impl {
   Source source;
   JSRuntime* rt = nullptr;
   JSContext* ctx = nullptr;
+  std::unique_ptr<Debugger> debug;
   JSValue api = JS_UNDEFINED;  // prelude가 돌려준 함수들
   JSValue taken = JS_UNDEFINED;
   double b[16] = {};
@@ -265,6 +267,24 @@ struct Runner::Impl {
     d->b[5] = k.fov;
     return JS_UNDEFINED;
   }
+  static bool has_views(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, camera_view) + sizeof(h->camera_view); }
+  FN(f_camera_views) {
+    HOST;
+    return JS_NewInt32(c, has_views(h) ? h->camera_views(h->host, int32_t(number(c, v[0])), JS_ToBool(c, v[1])) : 1);
+  }
+  // (화면, 자리인가). b: 카메라 여섯 값, 자리면 x, y, 너비, 높이
+  FN(f_camera_view) {
+    HOST;
+    if (!has_views(h)) return JS_FALSE;
+    const int32_t view = int32_t(number(c, v[0]));
+    if (JS_ToBool(c, v[1])) return JS_NewBool(c, h->camera_view(h->host, view, nullptr, d->b));
+    PrismGameCamera k;
+    std::memcpy(k.position, d->b, sizeof k.position);
+    k.yaw = d->b[3];
+    k.pitch = d->b[4];
+    k.fov = d->b[5];
+    return JS_NewBool(c, h->camera_view(h->host, view, &k, nullptr));
+  }
   FN(f_action) {
     HOST;
     return JS_NewInt32(c, h->input_action(h->host, text(c, v[0]).c_str()));
@@ -379,6 +399,11 @@ struct Runner::Impl {
     HOST;
     const char* t = has_frame(h) ? h->input_keys(h->host, int32_t(number(c, v[0]))) : nullptr;
     return t ? JS_NewString(c, t) : JS_NULL;
+  }
+  FN(f_rumble) {
+    HOST;
+    if (h->struct_size >= offsetof(PrismGameHostV1, input_rumble) + sizeof(h->input_rumble)) h->input_rumble(h->host, int32_t(number(c, v[0])), number(c, v[1]), number(c, v[2]), number(c, v[3]));
+    return JS_UNDEFINED;
   }
   FN(f_last_key) {
     HOST;
@@ -603,6 +628,32 @@ struct Runner::Impl {
     }
     return JS_NewInt32(c, std::min(n, 32));
   }
+  static bool has_soft(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, soft_push) + sizeof(h->soft_push); }
+  // 점 수, b[0] 한 줄의 점 수
+  FN(f_soft) {
+    HOST;
+    int32_t row = 0;
+    const int32_t n = has_soft(h) ? h->soft_info(h->host, id(c, v[0]), &row) : 0;
+    d->b[0] = row;
+    return JS_NewInt32(c, n);
+  }
+  FN(f_soft_point) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_point(h->host, id(c, v[0]), int32_t(number(c, v[1])), d->b));
+  }
+  // (노드, 점, 맬 노드, b에 자리가 있나)
+  FN(f_soft_pin) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_pin(h->host, id(c, v[0]), int32_t(number(c, v[1])), id(c, v[2]), JS_ToBool(c, v[3]) ? d->b : nullptr));
+  }
+  FN(f_soft_free) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_free(h->host, id(c, v[0]), int32_t(number(c, v[1]))));
+  }
+  FN(f_soft_push) {
+    HOST;
+    return JS_NewBool(c, has_soft(h) && h->soft_push(h->host, id(c, v[0]), d->b));
+  }
   // 시작: 뼈 수나 까닭
   FN(f_ragdoll) {
     HOST;
@@ -755,13 +806,23 @@ struct Runner::Impl {
       JS_ThrowReferenceError(c, "없는 스크립트 파일: %s", name);
       return nullptr;
     }
+    auto& debug = static_cast<Impl*>(opaque)->debug;
+    if (debug) JS_SetDebugLines(static_cast<Impl*>(opaque)->rt, true);
     JSValue f = JS_Eval(c, src->c_str(), src->size(), name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (debug) {
+      JS_SetDebugLines(static_cast<Impl*>(opaque)->rt, false);
+      debug->changed();
+    }
     if (JS_IsException(f)) return nullptr;
     auto* m = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(f));
     JS_FreeValue(c, f);
     return m;
   }
-  static int interrupt(JSContext*, void* opaque) { return Clock::now() > static_cast<Impl*>(opaque)->deadline; }
+  static int interrupt(JSContext*, void* opaque) {
+    const Impl* d = static_cast<Impl*>(opaque);
+    const auto lost = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(d->debug ? d->debug->spent : 0));
+    return Clock::now() > d->deadline + lost;  // 디버거가 적는 데 쓴 시간은 스크립트의 몫이 아니다
+  }
 
   // ---- 부르기
   bool jobs() {
@@ -796,6 +857,7 @@ struct Runner::Impl {
     // 엔진 명령이 다시 스크립트를 부르는 길은 없지만, 있어도 바깥 한도를 늘리지 않는다
     if (depth == 0) {
       JS_UpdateStackTop(rt);
+      if (debug) debug->spent = 0;
       deadline = t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(limit));
     }
     ++depth;
@@ -814,7 +876,7 @@ struct Runner::Impl {
   }
 };
 
-Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& input_table) : d_(std::make_unique<Impl>()) {
+Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& input_table, const Breakpoints* points) : d_(std::make_unique<Impl>()) {
   Impl& d = *d_;
   d.host = host;
   d.source = std::move(source);
@@ -823,6 +885,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
   if (!d.rt) return;
   JS_SetMemoryLimit(d.rt, kMemory);
   JS_SetMaxStackSize(d.rt, kStack);
+  if (points && !points->empty()) d.debug = std::make_unique<Debugger>(d.rt, *points);
   d.ctx = JS_NewContext(d.rt);
   if (!d.ctx) return;
   JS_SetContextOpaque(d.ctx, &d);
@@ -841,7 +904,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"character", Impl::f_character, 5}, {"characterState", Impl::f_character_state, 1},
                       {"characterMove", Impl::f_character_move, 3}, {"characterJump", Impl::f_character_jump, 2},
                       {"characterTeleport", Impl::f_character_teleport, 1}, {"raycast", Impl::f_raycast, 2},
-                      {"cameraSet", Impl::f_camera_set, 0}, {"cameraGet", Impl::f_camera_get, 0}, {"action", Impl::f_action, 1},
+                      {"cameraSet", Impl::f_camera_set, 0}, {"cameraGet", Impl::f_camera_get, 0}, {"cameraViews", Impl::f_camera_views, 2}, {"cameraView", Impl::f_camera_view, 2}, {"action", Impl::f_action, 1},
                       {"input", Impl::f_input, 1}, {"mouse", Impl::f_mouse, 0}, {"mouseLock", Impl::f_mouse_lock, 1},
                       {"command", Impl::f_command, 2}, {"restart", Impl::f_restart, 1}, {"log", Impl::f_log, 3}, {"error", Impl::f_error, 2},
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
@@ -851,11 +914,12 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"animPart", Impl::f_anim_part, 2}, {"animIk", Impl::f_anim_ik, 6}, {"morphs", Impl::f_morphs, 1}, {"morph", Impl::f_morph, 4}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
                       {"joint", Impl::f_joint, 2}, {"jointSet", Impl::f_joint_set, 4}, {"jointState", Impl::f_joint_state, 1},
                       {"vehicleDrive", Impl::f_vehicle_drive, 1}, {"vehicleState", Impl::f_vehicle_state, 2},
+                      {"soft", Impl::f_soft, 1}, {"softPoint", Impl::f_soft_point, 2}, {"softPin", Impl::f_soft_pin, 4}, {"softFree", Impl::f_soft_free, 2}, {"softPush", Impl::f_soft_push, 1},
                       {"ragdoll", Impl::f_ragdoll, 1}, {"ragdollStop", Impl::f_ragdoll_stop, 2}, {"ragdollState", Impl::f_ragdoll_state, 2},
                       {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
                       {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
                       {"inputOf", Impl::f_input_of, 2}, {"pads", Impl::f_pads, 0}, {"keyboard", Impl::f_keyboard, 1}, {"bind", Impl::f_bind, 2},
-                      {"keys", Impl::f_keys, 1}, {"lastKey", Impl::f_last_key, 0}, {"tagged", Impl::f_tagged, 1}, {"tag", Impl::f_tag, 3},
+                      {"keys", Impl::f_keys, 1}, {"lastKey", Impl::f_last_key, 0}, {"rumble", Impl::f_rumble, 4}, {"tagged", Impl::f_tagged, 1}, {"tag", Impl::f_tag, 3},
                       {"enable", Impl::f_enable, 2}, {"saveRead", Impl::f_save_read, 1}, {"saveWrite", Impl::f_save_write, 2}, {"saveSlots", Impl::f_save_slots, 0},
                       {"jobs", Impl::f_jobs, 0}, {"load", Impl::f_load, 1}};
   JSContext* c = d.ctx;
@@ -871,7 +935,9 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
   JSValue args[3] = {n, view(d.b, std::size(d.b)), view(d.contact, std::size(d.contact))};
   JSValue global = JS_GetGlobalObject(c);
   JS_DefinePropertyValueStr(c, global, "__take", JS_NewCFunction(c, Impl::f_take, "__take", 1), 0);
-  JSValue make = JS_Eval(c, kPrelude, sizeof kPrelude - 1, "prism:core", JS_EVAL_TYPE_GLOBAL);
+  std::string prelude;
+  for (const std::string_view piece : kPrelude) prelude += piece;
+  JSValue make = JS_Eval(c, prelude.c_str(), prelude.size(), "prism:core", JS_EVAL_TYPE_GLOBAL);
   d.api = JS_IsException(make) ? JS_DupValue(c, make) : JS_Call(c, make, JS_UNDEFINED, 3, args);
   if (JS_IsException(d.api)) {
     d.api = JS_UNDEFINED;
@@ -951,6 +1017,7 @@ void Runner::stop() {
   if (d_->ctx) JS_FreeValue(d_->ctx, d_->enter("stop", 0, nullptr, kStepLimit));
 }
 const std::vector<Failure>& Runner::failures() const { return d_->failures; }
+Debugger* Runner::debugger() { return d_->debug.get(); }
 int Runner::scripts() const { return d_->count; }
 double Runner::frame_ms() const { return d_->last_ms; }
 size_t Runner::memory() const {

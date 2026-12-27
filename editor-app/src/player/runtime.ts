@@ -6,7 +6,8 @@
 import type {Engine} from '../app/engine.js';
 import {composeDocument} from '../features/ui/compose.js';
 import {PreviewFrame} from '../features/ui/frame.js';
-import {RUNTIME} from '../features/ui/runtime.js';
+import {TOUCH} from '../app/touch.js';
+import {runtimeWith} from '../features/ui/runtime.js';
 
 export interface GameError {
   message: string;
@@ -59,6 +60,9 @@ export function padEvents(pad: Pick<Gamepad, 'buttons' | 'axes'> | null, last: M
 export class PadSeats {
   private readonly seats: ({index: number; last: Map<string, number>} | null)[] = [null, null, null, null];
 
+  /** 이 자리에 앉은 패드의 번호 (navigator.getGamepads의 index) */
+  at(seat: number): number | undefined {return this.seats[seat]?.index;}
+
   /** 이번 프레임에 보낼 입력 사건 */
   poll(pads: readonly (Pick<Gamepad, 'buttons' | 'axes' | 'index' | 'connected' | 'mapping'> | null)[]): unknown[][] {
     const out: unknown[][] = [];
@@ -79,6 +83,15 @@ export class PadSeats {
       out.push(...padEvents(p, this.seats[i]!.last, i));
     }
     return out;
+  }
+}
+
+/** 패드를 떤다. 1번 자리에 패드가 없으면 기기(휴대폰)가 떤다. 못 하는 기기에서는 아무 일도 없다 */
+export function rumble(rows: number[][], pads: readonly (Pick<Gamepad, 'index' | 'vibrationActuator'> | null)[], seatOf: (seat: number) => number | undefined, vibrate?: (ms: number) => unknown): void {
+  for (const [seat, strong, weak, seconds] of rows) {
+    const pad = pads.find((p) => p && p.index === seatOf(seat!)), ms = Math.round(seconds! * 1000);
+    if (pad) void Promise.resolve(pad.vibrationActuator?.playEffect?.('dual-rumble', {duration: ms, strongMagnitude: strong, weakMagnitude: weak})).catch(() => {});
+    else if (seat === 0) vibrate?.(strong! + weak! > 0 ? ms : 0);
   }
 }
 
@@ -111,7 +124,7 @@ export function startGame(opts: GameOptions): GameHandle {
   canvas.addEventListener('blur', () => {queue.push(['release']);}, {signal});
   canvas.addEventListener('pointerdown', (e) => {
     canvas.focus();
-    if (wantLock && !locked()) return lock();
+    if (wantLock && !locked() && e.pointerType !== 'touch') return lock();  // 손가락은 가둘 수 없다
     queue.push(['button', e.button, 1]);
   }, {signal});
   window.addEventListener('pointerup', (e) => {queue.push(['button', e.button, 0]);}, {signal});
@@ -157,7 +170,7 @@ export function startGame(opts: GameOptions): GameHandle {
         queue.push(e);
       };
       f.setState(values);
-      const {html, problems} = composeDocument(s.files ?? {}, s.entry, RUNTIME, !engine.scriptsBlocked);
+      const {html, problems} = composeDocument(s.files ?? {}, s.entry, runtimeWith(TOUCH), !engine.scriptsBlocked);
       for (const p of problems) opts.onError({message: `2D 화면 ${s.name}: ${p}`});
       uiRoot.append(f.iframe);
       void f.load(html).then(() => f.send({prism: 'forward', on: true}));
@@ -192,6 +205,8 @@ export function startGame(opts: GameOptions): GameHandle {
     if (queue.length || due('input', now, 100)) {
       const r = engine.tryCall('input.send', {events: queue.slice(0, 1000)});
       queue = [];
+      const shake = r.ok ? (r.result as {rumble?: number[][]}).rumble : undefined;
+      if (shake) rumble(shake, navigator.getGamepads?.() ?? [], (i) => seats.at(i), (ms) => navigator.vibrate?.(ms));
       const want = r.ok && !!(r.result as {mouse_lock?: boolean}).mouse_lock;
       if (want !== wantLock) {
         wantLock = want;

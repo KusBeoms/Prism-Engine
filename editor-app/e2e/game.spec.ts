@@ -288,3 +288,40 @@ test('스크립트 창, 인스펙터 공개 값, 오류, .prism의 막힘과 켜
   await expect(trust.locator('.pr-ui-trust')).toBeHidden();
   await got.app.close();
 });
+
+test('디버거: 줄 번호 옆을 눌러 멈추고, 한 줄씩 가고, 이어 간다', async () => {
+  test.setTimeout(600_000);
+  const {app, page} = await launch(newUserData());
+  await page.locator('.pr-workspaces button', {hasText: '게임'}).click();
+  await call(page, 'script.file.set', {path: 'a.ts', text: `export default class extends Script {
+  hp: number = 5;
+  update(dt: number) {
+    const twice: number = this.hp * 2;
+    ui.set('twice', twice);
+    this.hp += 1;
+  }
+}
+`});
+  await call(page, 'scene.create', {name: 'Bug', shape: 'empty', components: {script: {file: 'a.ts'}}});
+  const bench = page.locator('.pr-script-bench');
+  await expect(bench.locator('.pr-ui-row[data-file="a.ts"]')).toBeVisible();
+  await expect(bench.locator('.monaco-editor .view-line').nth(5)).toBeVisible({timeout: 60_000});
+  await bench.locator('.monaco-editor .line-numbers', {hasText: /^4$/}).click();
+  const debug = bench.locator('.pr-debug');
+  await expect(debug).toBeVisible();
+  await expect(bench.locator('.pr-code-point')).toHaveCount(1);
+  await play(page).click();
+  await expect(debug.locator('[role=status]')).toContainText('a.ts:4에서 멈춤', {timeout: 60_000});
+  await expect(bench.locator('.pr-code-stopped')).toHaveCount(1);
+  await expect(debug.locator('.pr-debug-vars')).toContainText('hp: 5');
+  await debug.locator('[data-step=over]').click();
+  await expect(debug.locator('[role=status]')).toContainText('a.ts:5에서 멈춤');
+  await expect(debug.locator('.pr-debug-vars')).toContainText('twice10');
+  await shot(page, 'game-debug.png');
+  await bench.locator('.monaco-editor .line-numbers', {hasText: /^4$/}).click();  // 빼고 이어 간다
+  await expect(bench.locator('.pr-code-point')).toHaveCount(0);
+  await debug.locator('[data-step=continue]').click();
+  await expect.poll(async () => (await state(page)).twice, {timeout: 60_000}).toBeGreaterThan(14);
+  await play(page).click();
+  await app.close();
+});

@@ -472,6 +472,13 @@ void still_world(Editor& E, NodeId ignore, phys::World* w, std::vector<NodeId>* 
   w->prepare();
 }
 
+std::array<PlayRect, kPlayViews> play_split(int views, bool rows) {
+  if (views == 2) return rows ? std::array<PlayRect, 4>{{{0, 0, 1, 0.5}, {0, 0.5, 1, 0.5}, {}, {}}} : std::array<PlayRect, 4>{{{0, 0, 0.5, 1}, {0.5, 0, 0.5, 1}, {}, {}}};
+  if (views == 3) return {{{0, 0, 1, 0.5}, {0, 0.5, 0.5, 0.5}, {0.5, 0.5, 0.5, 0.5}, {}}};
+  if (views == 4) return {{{0, 0, 0.5, 0.5}, {0.5, 0, 0.5, 0.5}, {0, 0.5, 0.5, 0.5}, {0.5, 0.5, 0.5, 0.5}}};
+  return {};
+}
+
 struct GameHost {
   static Editor& ed(void* h) { return *static_cast<Editor*>(h); }
   static Editor::PlayData& data(void* h) { return *ed(h).play_data_; }
@@ -884,6 +891,26 @@ struct GameHost {
     data(h).camera_set = true;
     ed(h).play_info_.camera = {true, vec(c->position), std::fmod(c->yaw, 360.0), std::clamp(-c->pitch, -89.0, 89.0), std::clamp(c->fov, 5.0, 150.0)};
   }
+  static int32_t camera_views(void* h, int32_t count, int32_t rows) {
+    PlayInfo& p = ed(h).play_info_;
+    count = std::clamp(count, 1, kPlayViews);
+    p.rects = play_split(count, rows != 0);
+    for (int i = p.views; i < count; ++i) p.more[size_t(i - 1)] = p.camera;  // 새 화면은 첫 화면이 보던 데서 시작한다
+    p.views = count;
+    return count;
+  }
+  static int32_t camera_view(void* h, int32_t view, const PrismGameCamera* c, const double* rect) {
+    PlayInfo& p = ed(h).play_info_;
+    if (view < 0 || view >= p.views) return 0;
+    if (c && view == 0) camera_set(h, c);
+    else if (c && finite(c->position) && std::isfinite(c->yaw) && std::isfinite(c->pitch) && std::isfinite(c->fov))
+      p.more[size_t(view - 1)] = {true, vec(c->position), std::fmod(c->yaw, 360.0), std::clamp(-c->pitch, -89.0, 89.0), std::clamp(c->fov, 5.0, 150.0)};
+    if (rect && finite(rect) && std::isfinite(rect[3])) {
+      const double x = std::clamp(rect[0], 0.0, 0.95), y = std::clamp(rect[1], 0.0, 0.95);
+      p.rects[size_t(view)] = {x, y, std::clamp(rect[2], 0.05, 1 - x), std::clamp(rect[3], 0.05, 1 - y)};
+    }
+    return 1;
+  }
   static void camera_get(void* h, PrismGameCamera* c) {
     const PlayCamera& k = ed(h).play_info_.camera;
     put(c->position, k.on ? k.eye : ed(h).view_eye);
@@ -923,6 +950,7 @@ struct GameHost {
     data(h).text = list.stringify();
     return data(h).text.c_str();
   }
+  static void input_rumble(void* h, int32_t player, double strong, double weak, double seconds) { ed(h).game_input_.rumble(player, strong, weak, seconds); }
   static const char* input_last(void* h) { return ed(h).game_input_.last_pressed().c_str(); }
   static const char* save_read(void* h, const char* slot) { return ed(h).game_saves_.read(slot, &data(h).text) ? data(h).text.c_str() : nullptr; }
   static int32_t save_write(void* h, const char* slot, const char* text) {
@@ -1336,6 +1364,47 @@ struct GameHost {
     return int32_t(v->wheels.size());
   }
 
+  // ---- 천과 밧줄
+  static SoftBody* soft(void* h, uint64_t id) {
+    ed(h).play_flush_nodes();
+    if (!ed(h).play_sync_world()) return nullptr;
+    const auto it = data(h).softs.find(id);
+    return it == data(h).softs.end() ? nullptr : &it->second.body;
+  }
+  static int32_t soft_info(void* h, uint64_t id, int32_t* row) {
+    const SoftBody* b = soft(h, id);
+    if (b) *row = b->shape.cols;
+    return b ? int32_t(b->p.size()) : 0;
+  }
+  static int32_t soft_point(void* h, uint64_t id, int32_t point, double* out) {
+    const SoftBody* b = soft(h, id);
+    if (!b || point < 0 || size_t(point) >= b->p.size()) return 0;
+    put(out, b->p[size_t(point)]);
+    put(out + 3, b->vel[size_t(point)]);
+    return 1;
+  }
+  static int32_t soft_pin(void* h, uint64_t id, int32_t point, uint64_t target, const double* at) {
+    SoftBody* b = soft(h, id);
+    if (!b || point < 0 || size_t(point) >= b->p.size() || (target && !sc(h).has(target)) || (at && !finite(at))) return 0;
+    DVec3 to = at ? vec(at) : b->p[size_t(point)];
+    if (!at && target) to = xf::inverse(node_world(sc(h), target)).point(to);
+    b->pin(uint32_t(point), target, to);
+    return 1;
+  }
+  static int32_t soft_free(void* h, uint64_t id, int32_t point) {
+    SoftBody* b = soft(h, id);
+    if (b) b->unpin(point);
+    return b != nullptr;
+  }
+  static int32_t soft_push(void* h, uint64_t id, const double* v) {
+    SoftBody* b = soft(h, id);
+    if (!b || !finite(v)) return 0;
+    for (DVec3& k : b->vel) k = k + vec(v);
+    b->asleep = false;
+    b->still = 0;
+    return 1;
+  }
+
   // ---- 래그돌
   static int32_t ragdoll_start(void* h, uint64_t id, const char** error) {
     static thread_local std::string why;
@@ -1382,7 +1451,8 @@ struct GameHost {
          agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state,
          vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state,
          anim_param, anim_param_set, anim_param_get, anim_graph_state, anim_graph_go, anim_part, anim_ik,
-         morph_node, morph_name, morph};
+         morph_node, morph_name, morph, input_rumble, camera_views, camera_view,
+         soft_info, soft_point, soft_pin, soft_free, soft_push};
     return &t;
   }
 };
@@ -1445,13 +1515,13 @@ void Editor::Impl::register_game_commands() {
   def("input.send",
       "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. "
       "events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), "
-      "[\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"release\"] (모두 떼기). "
+      "[\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"action\", \"jump\", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), [\"release\"] (모두 떼기). "
       "패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). "
-      "눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지",
+      "눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]",
       R"J({"type":"object","title":"게임 입력 넣기","x-history":false,"x-group":"play","x-ui":"none","x-ui-why":"사람은 게임 화면에서 키와 마우스로 넣는다",
           "additionalProperties":false,"required":["events"],
           "properties":{"events":{"type":"array","maxItems":1000,"items":{"type":"array","minItems":1,"maxItems":4},"title":"입력 사건"}},
-          "x-result":{"type":"object","properties":{"active":{"type":"boolean","title":"게임이 도는가"},"mouse_lock":{"type":"boolean","title":"마우스 가두기"}}}})J",
+          "x-result":{"type":"object","properties":{"active":{"type":"boolean","title":"게임이 도는가"},"mouse_lock":{"type":"boolean","title":"마우스 가두기"},"rumble":{"type":"array","title":"패드 진동 [패드, 센 쪽, 여린 쪽, 초]","items":{"type":"array","items":{"type":"number"}}}}}})J",
       [&E](const Json& a) -> Out {
         const bool on = E.play_info_.active && E.play_info_.mode == "game";
         GameInput& in = E.game_input_;
@@ -1466,12 +1536,22 @@ void Editor::Impl::register_game_commands() {
             else if (kind == "pad") in.pad_button(int(num(1)), num(2), int(num(3)));
             else if (kind == "axis") in.pad_axis(int(num(1)), num(2), int(num(3)));
             else if (kind == "plug") in.pad_connected(int(num(1)), num(2) != 0);
+            else if (kind == "action" && e.size() > 1 && e[1].is_str()) in.touch(e[1].as_str(), num(2), e.size() > 3 ? int(num(3)) : 1);
             else if (kind == "release") in.release_all();
             else return err("모르는 입력: " + e.stringify());
           }
         Json r = Json::object();
         r.set("active", on);
         r.set("mouse_lock", on && in.want_mouse_lock());
+        if (const auto list = in.take_rumble(); !list.empty()) {
+          Json rows = Json::array();
+          for (const GameInput::Rumble& b : list) {
+            Json row = Json::array();
+            for (double v : {double(b.pad), b.strong, b.weak, b.seconds}) row.push(v);
+            rows.push(std::move(row));
+          }
+          r.set("rumble", std::move(rows));
+        }
         return ok(std::move(r));
       });
 

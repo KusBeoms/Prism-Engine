@@ -9,6 +9,7 @@
 
 #include "prism/city/json.hpp"
 #include "prism/game_abi.h"
+#include "debugger.hpp"
 
 namespace prism::script {
 
@@ -24,7 +25,8 @@ class Runner {
 public:
   // 파일 이름(player.ts) → 돌릴 JS. 없으면 nullptr
   using Source = std::function<const std::string*(const std::string& path)>;
-  Runner(const PrismGameHostV1* host, Source source, const std::string& input_table);
+  // points가 비어 있지 않으면 디버그로 읽는다. 게임이 도는 동안 살아 있어야 한다
+  Runner(const PrismGameHostV1* host, Source source, const std::string& input_table, const Breakpoints* points = nullptr);
   ~Runner();
   Runner(const Runner&) = delete;
   Runner& operator=(const Runner&) = delete;
@@ -40,6 +42,7 @@ public:
   const std::vector<Failure>& failures() const;
   int scripts() const;
   double frame_ms() const;  // 지난 프레임에 스크립트가 쓴 시간
+  Debugger* debugger();     // 중단점 없이 시작했으면 nullptr
   size_t memory() const;    // JS 메모리 (바이트)
 
 private:

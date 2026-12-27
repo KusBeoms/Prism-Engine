@@ -68,8 +68,8 @@ prism_link_plugins(prism_api_dump ${PRISM_ENGINE_PLUGINS})
 
 # 창 없이 도시와 에디터 화면을 겹쳐 그리는 검사. SDL3 없이도 늘 빌드한다.
 add_executable(prism_editor_check editor_check.cpp)
-target_link_libraries(prism_editor_check PRIVATE prism_viewer_core prism_warnings)
-prism_link_plugins(prism_editor_check)
+target_link_libraries(prism_editor_check PRIVATE prism_viewer_core ${PRISM_ENGINE_PLUGINS} prism_warnings)
+prism_link_plugins(prism_editor_check ${PRISM_ENGINE_PLUGINS})
 if(PRISM_BUILD_TESTS)
   add_test(NAME gpu.editor.vulkan COMMAND prism_editor_check ${CMAKE_CURRENT_BINARY_DIR}/editor.png)
   set_tests_properties(gpu.editor.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu

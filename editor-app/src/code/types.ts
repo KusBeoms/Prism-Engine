@@ -10,6 +10,10 @@ export interface CodeEditor {
   project(files: Record<string, string>): void;
   /** 그 줄로 간다 (1부터) */
   reveal(line: number): void;
+  /** 줄에 표시를 단다: 중단점들과 멈춘 줄 (디버거를 쓰는 창만 부른다) */
+  marks(points: number[], stopped: number | null): void;
+  /** 줄 번호 옆을 누르거나 F9를 누른 줄 (1부터) */
+  onMark(f: (line: number) => void): void;
   /** Ctrl+S */
   onSave(f: () => void): void;
   dispose(): void;

@@ -1,6 +1,11 @@
 # 게임 플레이어 (prism_app): 에디터에서 내보낸 게임을 켠다. C++ 엔진이 3D를 그리고, 그 위에 투명한 운영체제 웹뷰가 2D 화면을 겹친다.
 # UiBridge(페이지 ↔ 엔진 메시지 규칙)와 게임 폴더 찾기는 운영체제와 상관없어 늘 빌드하고 시험한다.
+# touch.js를 C++ 글로 넣는다 (브라우저 판은 editor-app이 같은 파일을 넣는다)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS touch.js)
+file(READ touch.js touch)
+file(CONFIGURE OUTPUT touch.inc CONTENT "R\"JS(${touch})JS\"\n" @ONLY)
 add_library(prism_app_bridge STATIC ui_bridge.cpp game_files.cpp)
+target_include_directories(prism_app_bridge PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(prism_app_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(prism_app_bridge PRIVATE prism_city prism_warnings)
 
@@ -54,7 +59,7 @@ else()
   if(PRISM_WEBKIT_FOUND)
     add_library(prism_webview MODULE webview_overlay_linux.cpp ui_bridge.cpp ${PROJECT_SOURCE_DIR}/engine/src/city/json.cpp)
     # SDL은 플레이어 안의 것을 쓴다 (창 손잡이를 주고받으므로 둘이면 안 된다)
-    target_include_directories(prism_webview PRIVATE ${PROJECT_SOURCE_DIR}/engine/include $<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_include_directories(prism_webview PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${PROJECT_SOURCE_DIR}/engine/include $<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>)
     target_link_libraries(prism_webview PRIVATE PkgConfig::PRISM_WEBKIT)
     set_target_properties(prism_webview PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set_target_properties(prism_app PROPERTIES ENABLE_EXPORTS ON)

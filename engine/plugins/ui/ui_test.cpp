@@ -41,6 +41,16 @@ struct Fixture {
 
 }  // namespace
 
+TEST_CASE("ui: 터치 조작 화면") {
+  Fixture f;
+  f.run("ui.screen.add", R"({"name":"touch","kind":"touch"})");
+  const std::string html = f.run("ui.file.get", R"({"name":"touch","path":"index.html"})").stringify();
+  CHECK(html.find("data-stick=") != std::string::npos);
+  CHECK(html.find("<script") == std::string::npos);  // 속성만 있다
+  f.run("edit.undo");
+  CHECK_EQ(f.count(), size_t(0));
+}
+
 TEST_CASE("ui: 화면 더하기·보이기·빼기와 되돌리기") {
   Fixture f;
   CHECK_EQ(f.count(), size_t(0));

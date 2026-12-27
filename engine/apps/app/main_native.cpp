@@ -104,6 +104,8 @@ public:
   bool per_screen = true;  // 화면마다 <root>/<이름>/ 폴더
   std::string why;         // 웹뷰를 못 띄운 까닭
   std::function<void(const std::string&, bool)> on_key;
+  std::function<void(const std::string&, double, int)> on_action;
+  std::function<void(double, double)> on_look;
 
   /** 게임의 화면은 이 명령만 부른다: 스크립트에 알리기, 값, 화면 바꾸기, 소리. 시험판(limit 거짓)은 모두 */
   bool limit = false;
@@ -132,6 +134,8 @@ public:
         return r;
       });
       v->bridge.on_key = [this](const std::string& code, bool down) { if (on_key) on_key(code, down); };
+      v->bridge.on_action = [this](const std::string& action, double value, int player) { if (on_action) on_action(action, value, player); };
+      v->bridge.on_look = [this](double dx, double dy) { if (on_look) on_look(dx, dy); };
       for (const auto& [k, message] : state_) v->bridge.on_state(message);  // 화면이 뜨기 전에 정해진 값
       std::string reason;
       v->overlay = prism::app::WebviewOverlay::create(window_, root, v->bridge, &reason);
@@ -226,6 +230,11 @@ public:
     const bool want = in_.want_mouse_lock() && (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS);
     if (want != SDL_GetWindowRelativeMouseMode(window_)) SDL_SetWindowRelativeMouseMode(window_, want);
     return want;
+  }
+  // 게임이 정한 진동을 패드에 넘긴다 (못 하는 패드는 SDL이 거절하고 끝난다)
+  void rumble() {
+    for (const auto& r : in_.take_rumble())
+      if (SDL_Gamepad* p = pads_[size_t(r.pad)]) SDL_RumbleGamepad(p, Uint16(r.strong * 65535), Uint16(r.weak * 65535), Uint32(r.seconds * 1000));
   }
   void close() {
     for (SDL_Gamepad*& p : pads_)
@@ -418,6 +427,8 @@ int main(int argc, char** argv) {
     // 엔진 버스 → 화면들. 메시지는 kernel.frame()에서 한 번에 온다
     Screens screens(window);
     screens.on_key = [&](const std::string& code, bool down) { push_key(window, code, down); };
+    screens.on_action = [&](const std::string& action, double value, int player) { editor.game_input().touch(action, value, player); };
+    screens.on_look = [&](double dx, double dy) { editor.game_input().mouse_move(dx, dy); };
     kernel.bus().subscribe(kernel.bus().topic("ui.state"), [](void* user, const void* msg, uint32_t size) {
       static_cast<Screens*>(user)->on_state(std::string(static_cast<const char*>(msg), size));
     }, &screens);
@@ -547,6 +558,7 @@ int main(int argc, char** argv) {
         log("[" + l.level + "] " + l.source + ": " + l.message);
       }
       const bool locked = input.sync_mouse();
+      input.rumble();
       screens.frame(double(now - start) * 1e-9, {uint64_t(frame), frame_ms, targets.width, targets.height}, !locked);
       if (args.frames > 0 && frame >= args.frames) {
         const bool waiting_page = args.expect_ui && screens.shown() > 0 && screens.messages() == 0;

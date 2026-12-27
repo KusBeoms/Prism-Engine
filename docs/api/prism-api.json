@@ -7689,7 +7689,7 @@
       "tool": "input_get"
     },
     {
-      "description": "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), [\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"release\"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지",
+      "description": "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), [\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"action\", \"jump\", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), [\"release\"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]",
       "group": "play",
       "history": false,
       "human_only": false,
@@ -7726,6 +7726,16 @@
             "mouse_lock": {
               "title": "마우스 가두기",
               "type": "boolean"
+            },
+            "rumble": {
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "title": "패드 진동 [패드, 센 쪽, 여린 쪽, 초]",
+              "type": "array"
             }
           },
           "type": "object"
@@ -17930,7 +17940,9 @@
               "weather_zone",
               "particle_emitter",
               "water",
-              "fire"
+              "fire",
+              "cloth",
+              "rope"
             ],
             "title": "종류",
             "type": "string"
@@ -18737,6 +18749,581 @@
       },
       "title": "받은 스크립트 켜기",
       "tool": "script_allow"
+    },
+    {
+      "description": "중단점을 건다(on이 false면 뺀다). 게임이 그 줄에 오면 그 프레임이 끝날 때 멈추고, 그 줄부터 지나간 줄과 변수를 script.debug.state로 본다. 문장이 없는 줄이면 그 아래 첫 문장에 걸린다. 중단점 없이 시작한 게임에는 다시 시작해야 걸린다(armed가 false). 프로젝트에는 저장하지 않는다",
+      "group": "script",
+      "history": false,
+      "human_only": false,
+      "name": "script.debug.break",
+      "plugin": "prism.script",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "title": "줄",
+            "type": "integer"
+          },
+          "on": {
+            "default": true,
+            "title": "걸기",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "스크립트 폴더 안 상대 경로 (예: player.ts)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "파일",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line"
+        ],
+        "title": "중단점",
+        "type": "object",
+        "x-group": "script",
+        "x-history": false,
+        "x-panel": "스크립트 디버거",
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "중단점",
+      "tool": "script_debug_break"
+    },
+    {
+      "description": "중단점을 모두 뺀다",
+      "group": "script",
+      "history": false,
+      "human_only": false,
+      "name": "script.debug.clear",
+      "plugin": "prism.script",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "중단점 모두 빼기",
+        "type": "object",
+        "x-group": "script",
+        "x-history": false,
+        "x-panel": "스크립트 디버거",
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "중단점 모두 빼기",
+      "tool": "script_debug_clear"
+    },
+    {
+      "description": "디버거의 모습: 중단점과 멈춘 자리(파일, 줄, 부른 차례, 변수). step/steps는 적어 둔 줄 가운데 몇 번째인지. 값은 그 줄을 돌리기 바로 전의 것이다",
+      "group": "script",
+      "history": true,
+      "human_only": false,
+      "name": "script.debug.state",
+      "plugin": "prism.script",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "디버거 상태",
+        "type": "object",
+        "x-group": "script",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "디버거 상태",
+      "tool": "script_debug_state"
+    },
+    {
+      "description": "멈춘 자리에서 옮긴다. over 다음 줄, into 부르는 함수 안으로, out 함수 밖으로, back 앞 줄로, continue 다음 중단점까지. 적어 둔 프레임이 끝나면 게임을 다음 문장이 나올 때까지(2초까지) 넘기고, continue는 게임을 다시 돌린다. 이미 지나간 프레임을 되짚는 것이라 변수는 바꿀 수 없다",
+      "group": "script",
+      "history": false,
+      "human_only": false,
+      "name": "script.debug.step",
+      "plugin": "prism.script",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "over",
+            "enum": [
+              "over",
+              "into",
+              "out",
+              "back",
+              "continue"
+            ],
+            "title": "옮기기",
+            "type": "string"
+          }
+        },
+        "title": "한 줄씩",
+        "type": "object",
+        "x-group": "script",
+        "x-history": false,
+        "x-panel": "스크립트 디버거",
+        "x-result": {
+          "properties": {
+            "armed": {
+              "title": "중단점이 듣는 게임",
+              "type": "boolean"
+            },
+            "breakpoints": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "title": "실제로 걸리는 줄 (아직 모르면 0)",
+                    "type": "integer"
+                  },
+                  "line": {
+                    "title": "줄",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "title": "파일",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "중단점",
+              "type": "array"
+            },
+            "running": {
+              "title": "도는 중",
+              "type": "boolean"
+            },
+            "stopped": {
+              "properties": {
+                "cut": {
+                  "title": "너무 많아 끝까지 적지 못함",
+                  "type": "boolean"
+                },
+                "file": {
+                  "title": "파일",
+                  "type": "string"
+                },
+                "hit": {
+                  "title": "중단점",
+                  "type": "boolean"
+                },
+                "line": {
+                  "title": "줄",
+                  "type": "integer"
+                },
+                "stack": {
+                  "items": {
+                    "properties": {
+                      "file": {
+                        "title": "파일",
+                        "type": "string"
+                      },
+                      "line": {
+                        "title": "줄",
+                        "type": "integer"
+                      },
+                      "name": {
+                        "title": "함수",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "부른 차례",
+                  "type": "array"
+                },
+                "step": {
+                  "title": "몇 번째 줄",
+                  "type": "integer"
+                },
+                "steps": {
+                  "title": "적어 둔 줄 수",
+                  "type": "integer"
+                },
+                "vars": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "this",
+                          "arg",
+                          "local",
+                          "outer"
+                        ],
+                        "title": "종류",
+                        "type": "string"
+                      },
+                      "name": {
+                        "title": "이름",
+                        "type": "string"
+                      },
+                      "value": {
+                        "title": "값",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "title": "변수",
+                  "type": "array"
+                }
+              },
+              "title": "멈춘 자리",
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "한 줄씩",
+      "tool": "script_debug_step"
     },
     {
       "description": "도는 게임의 스크립트에 일을 알린다. 스크립트는 ui.on(name, fn)으로 받는다. 2D 화면의 단추가 prism.call('script.event', {name, data})로 부른다",
@@ -23415,7 +24002,7 @@
       "tool": "ui_root_set"
     },
     {
-      "description": "2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
+      "description": "2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. kind가 touch면 터치 스틱·단추 화면이다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
       "group": "ui",
       "history": true,
       "human_only": false,
@@ -23430,6 +24017,16 @@
             "description": "화면 폴더 안 상대 경로",
             "maxLength": 200,
             "title": "진입 파일",
+            "type": "string"
+          },
+          "kind": {
+            "default": "basic",
+            "description": "touch: 휴대폰·태블릿의 스틱과 단추 (data-stick·data-action·data-look)",
+            "enum": [
+              "basic",
+              "touch"
+            ],
+            "title": "처음 파일의 종류",
             "type": "string"
           },
           "name": {

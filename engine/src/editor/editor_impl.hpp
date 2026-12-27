@@ -21,6 +21,7 @@
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/xform.hpp"
 #include "prism/editor/ragdoll.hpp"
+#include "prism/editor/soft.hpp"
 #include "prism/editor/vehicle.hpp"
 
 namespace prism::editor {
@@ -228,6 +229,13 @@ struct Editor::PlayData {
     std::vector<xf::Affine> rest;  // 바퀴마다 처음 모습 (몸체 가운데 기준)
   };
   std::map<NodeId, Car> cars;  // editor_game_vehicle.cpp
+  struct Soft {  // 천과 밧줄 (editor_game_soft.cpp)
+    SoftBody body;
+    Json comp;
+    bool on = true, hidden = false;
+    bool warp = false;  // 이번 단계에 통째로 옮긴다
+  };
+  std::map<NodeId, Soft> softs;
   // 래그돌 (editor_game_ragdoll.cpp). 멈춘 것도 다시 쓰려고 남긴다
   struct Doll {
     Ragdoll rag;

@@ -51,6 +51,7 @@
 #include "prism/math.hpp"
 #include "prism/editor/schema.hpp"
 #include "prism/editor/shader_live.hpp"
+#include "prism/editor/soft.hpp"
 #include "prism/editor/world.hpp"
 #include "prism/kernel/kernel.hpp"
 
@@ -443,6 +444,8 @@ public:
   // --- 플레이 (410·411·412, editor_play.cpp). 명령: play.start·stop·pause·step·state·changes ---
   const PlayInfo& play() const { return play_info_; }
   // 게임 입력: 창이 키·마우스·패드를 넣고 게임 스크립트가 읽는다
+  // 플레이 중인 천·밧줄의 지금 모습 (그리개가 읽는다. 없으면 처음 모습)
+  const std::map<NodeId, SoftPose>& soft_poses() const { return soft_poses_; }
   GameInput& game_input() { return game_input_; }
   // 게임이 저장했다: 웹은 이때 IndexedDB에 옮겨 적는다. 물으면 지워진다
   bool take_storage_dirty() { return std::exchange(storage_dirty_, false); }
@@ -533,6 +536,10 @@ private:
   void play_walk(const PlayInput* input, double dt);
   void play_join();
   void play_vehicles_bind();
+  void play_softs_bind();
+  void play_softs(double dt);
+  void play_softs_pose();
+  std::map<NodeId, SoftPose> soft_poses_;
   void play_vehicles(double dt);
   void play_vehicles_pose();
   int play_ragdoll(NodeId id, std::string* error);  // 몸체가 된 뼈의 수. 못 하면 -1 (editor_game_ragdoll.cpp)

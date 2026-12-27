@@ -81,6 +81,10 @@ void GameInput::refresh(Bound& b, bool edges) {
     const size_t player = source ? source : size_t(keyboard_);
     if (player) v[player] = std::max(v[player], top);
   }
+  for (size_t p = 1; p < v.size(); ++p) {
+    v[p] = std::max(v[p], b.touch[p]);
+    v[0] = std::max(v[0], v[p]);
+  }
   for (size_t p = 0; p < v.size(); ++p) {
     Action& a = b.now[p];
     if (edges && v[p] >= kPress && a.value < kPress) a.pressed = true;
@@ -139,8 +143,30 @@ void GameInput::pad_axis(int axis, double value, int pad) {
   set_value(pad + 1, n + "+", value > 0 ? m : 0);
 }
 
+void GameInput::touch(std::string_view action, double value, int player) {
+  const int id = action_id(action);
+  if (id < 0 || player < 1 || player > kPads || !std::isfinite(value)) return;
+  Bound& b = bound_[size_t(id)];
+  b.touch[size_t(player)] = std::clamp(value, 0.0, 1.0);
+  refresh(b, true);
+}
+
+void GameInput::rumble(int player, double strong, double weak, double seconds) {
+  auto part = [](double v) { return std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0; };
+  buzzed_ = true;
+  const double s = std::isfinite(seconds) ? std::clamp(seconds, 0.0, 5.0) : 0.0;
+  for (int i = 0; i < kPads; ++i) {
+    // 1번은 패드가 없어도 넣는다: 휴대폰은 기기가 떤다
+    if (player ? player != i + 1 : !(pads_ >> i & 1u) && i) continue;
+    std::erase_if(rumbles_, [&](const Rumble& r) { return r.pad == i; });  // 한 프레임에는 마지막 것만
+    rumbles_.push_back({i, part(strong), part(weak), s});
+  }
+}
+
 void GameInput::release_all() {
   for (int i = 0; i <= kPads; ++i) release(i);
+  for (Bound& b : bound_)
+    if (std::exchange(b.touch, {}) != decltype(b.touch){}) refresh(b, true);
 }
 
 int GameInput::action_id(std::string_view name) const {
@@ -161,7 +187,9 @@ void GameInput::end_frame() {
 }
 void GameInput::reset() {  // 꽂힌 패드는 그대로다
   for (Down& d : down_) d.clear();
-  for (Bound& b : bound_) b.now = {};
+  for (Bound& b : bound_) b.now = {}, b.touch = {};
+  if (buzzed_) rumble(0, 0, 0, 0);  // 끝난 게임의 진동을 멈춘다
+  buzzed_ = false;
   end_frame();
   want_lock_ = false;
   keyboard_ = 1;

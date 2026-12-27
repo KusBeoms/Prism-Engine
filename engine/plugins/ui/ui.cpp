@@ -223,6 +223,28 @@ void template_files(Screen& s) {
       "  if (typeof values.score === 'number') score.textContent = String(values.score);\n});\n";
 }
 
+// 휴대폰·태블릿의 조작 화면: 왼쪽 스틱, 오른쪽 둘러보기와 단추. 스크립트가 없고 속성만 있다 (engine/apps/app/touch.js가 읽는다)
+void touch_files(Screen& s) {
+  s.files[s.entry] =
+      "<!doctype html>\n<html lang=\"ko\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>" + s.name +
+      "</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n"
+      "  <!-- 터치 기기에서만 보인다. 이름은 입력 표의 동작이다. 스틱은 왼쪽·오른쪽·위·아래 순서 -->\n"
+      "  <main data-touch>\n    <div class=\"look\" data-look=\"1.5\"></div>\n"
+      "    <div class=\"stick\" data-stick=\"left right forward back\"><i></i></div>\n    <div class=\"buttons\">\n"
+      "      <button data-action=\"use\">쓰기</button>\n      <button data-action=\"run\">뛰기</button>\n"
+      "      <button data-action=\"jump\">점프</button>\n    </div>\n  </main>\n</body>\n</html>\n";
+  s.files["style.css"] =
+      "html, body { margin: 0; background: transparent; }\n.look { position: fixed; inset: 0 0 0 45%; }\n"
+      ".stick { position: fixed; left: max(24px, env(safe-area-inset-left)); bottom: max(24px, env(safe-area-inset-bottom)); width: 132px; height: 132px;\n"
+      "  border-radius: 50%; background: rgba(0, 0, 0, 0.3); border: 2px solid rgba(255, 255, 255, 0.5); box-sizing: border-box; }\n"
+      "/* --x --y는 스틱을 민 만큼 (-1~1) */\n"
+      ".stick i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px; border-radius: 50%; background: rgba(255, 255, 255, 0.8);\n"
+      "  transform: translate(calc(var(--x, 0) * 36px), calc(var(--y, 0) * 36px)); }\n"
+      ".buttons { position: fixed; right: max(24px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); display: flex; gap: 12px; }\n"
+      ".buttons button { width: 68px; height: 68px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.5); background: rgba(0, 0, 0, 0.4); color: #fff;\n"
+      "  font: 600 15px system-ui, sans-serif; }\n.buttons button.held { background: rgba(255, 255, 255, 0.45); }\n";
+}
+
 int32_t screen_list(void* user, const char*, PrismCommandCtx* ctx) {
   auto* u = static_cast<Ui*>(user);
   ok(u, ctx, u->list());
@@ -240,7 +262,8 @@ int32_t screen_add(void* user, const char* args, PrismCommandCtx* ctx) {
   Screen s{name, entry, a["visible"].is_bool() ? a["visible"].as_bool() : true, {}};
   if (!a["template"].is_bool() || a["template"].as_bool()) {
     if (ext_of(entry) != "html") return fail(u, ctx, "처음 파일을 만들려면 진입 파일이 .html이어야 함 (template:false면 상관없음)");
-    template_files(s);
+    if (a.str("kind") == "touch") touch_files(s);
+    else template_files(s);
   }
   u->screens.push_back(s);
   std::string why;
@@ -622,7 +645,7 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
   const std::string s_list = obj("2D 화면 목록", R"J("x-readonly":true,"x-panel":"2D 화면",)J", "", R);
   const std::string s_add = obj("2D 화면 만들기", R"J("x-panel":"2D 화면 만들기",)J" + undo,
                                 std::string(kName) +
-                                    R"J(,"entry":{"type":"string","title":"진입 파일","maxLength":200,"default":"index.html","description":"화면 폴더 안 상대 경로"},"visible":{"type":"boolean","title":"바로 보이기","default":true},"template":{"type":"boolean","title":"처음 파일 만들기","default":true,"description":"진입 HTML·style.css·app.ts(와 바꾼 app.js)"})J",
+                                    R"J(,"entry":{"type":"string","title":"진입 파일","maxLength":200,"default":"index.html","description":"화면 폴더 안 상대 경로"},"visible":{"type":"boolean","title":"바로 보이기","default":true},"template":{"type":"boolean","title":"처음 파일 만들기","default":true,"description":"진입 HTML·style.css·app.ts(와 바꾼 app.js)"},"kind":{"type":"string","title":"처음 파일의 종류","enum":["basic","touch"],"default":"basic","description":"touch: 휴대폰·태블릿의 스틱과 단추 (data-stick·data-action·data-look)"})J",
                                 R"J("required":["name"],)J" + R);
   const std::string s_remove = obj("2D 화면 빼기", R"J("x-panel":"2D 화면 빼기",)J" + undo, kName, R"J("required":["name"],)J" + R);
   const std::string s_show = obj("2D 화면 보이기·숨기기", R"J("x-panel":"2D 화면 보이기",)J" + undo,
@@ -667,7 +690,7 @@ int32_t reg(const PrismHostApiV1* host, void** out) {
                                  R"J("x-result":{"type":"object","properties":{"key":{"type":"string","title":"키"},"value":{"title":"값"},"values":{"type":"object","title":"값 전부"}}})J");
   const PrismCommandDesc cmds[] = {
       {"ui.screen.list", "게임의 2D 화면(HTML·CSS·TS 페이지) 목록: 이름, 진입 파일, 보이는지", s_list.c_str(), screen_list, u},
-      {"ui.screen.add", "2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
+      {"ui.screen.add", "2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. kind가 touch면 터치 스틱·단추 화면이다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다",
        s_add.c_str(), screen_add, u},
       {"ui.screen.remove", "2D 화면을 목록에서 뺀다 (폴더의 파일은 지우지 않는다)", s_remove.c_str(), screen_remove, u},
       {"ui.screen.show", "2D 화면을 보이거나 숨긴다", s_show.c_str(), screen_show, u},

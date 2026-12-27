@@ -15,4 +15,6 @@
 11. 게임 저장: `game_save_list`, `game_save_get {slot: "main"}`, `game_save_put {slot, data}`. `put`은 플레이 중에는 거절되고 되돌리기에 들어가지 않는다
 
 에디터가 켜져 있으면 `.ts`를 저절로 JS로 바꾼다. 에디터 없이 도는 `prism_mcp`에는 변환기가 없어서 타입 표기가 없는 글만 바로 돈다.
+디버거: `script_debug_break {path, line}`을 걸고 `play_start {mode: "game"}`. 멈추면 `play_state`의 paused가 켜지고 `script_debug_state`에 줄, 부른 차례, 변수가 나온다. `script_debug_step {kind: "over"}`로 옮기고 `continue`로 이어 간다. 걸린 프레임은 이미 끝까지 돌았고, 적어 둔 줄을 되짚는 것이다.
+
 받은 파일의 스크립트를 켜는 `script.allow`는 사람 전용이라 도구로 나오지 않는다. 파일을 지우는 도구는 없다(`script_remove`는 프로젝트에서 뺄 뿐이다).

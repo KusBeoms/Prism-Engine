@@ -15,6 +15,7 @@
 
 #include "city_renderer.hpp"
 #include "texture_cache.hpp"
+#include "prism/editor/soft.hpp"
 #include "prism/editor/anim.hpp"
 #include "prism/editor/decal.hpp"
 #include "prism/editor/editor.hpp"
@@ -92,6 +93,9 @@ public:
   // GPU에 올린 메시 모양 수와 그 바이트 (정점·인덱스·데칼 조각, 424)
   size_t mesh_count() const;
   uint64_t mesh_bytes() const;
+
+  // 플레이 중인 천·밧줄의 모습 (Editor::soft_poses). 비면 처음 모습으로 그린다
+  const std::map<editor::NodeId, editor::SoftPose>* soft_poses = nullptr;
 
 private:
   struct Range {
@@ -185,6 +189,23 @@ private:
   // 뼈대 메시: 정점은 기본자세로 한 번만 올리고, 계산 셰이더(skin.wgsl)가 뼈 행렬로 구운 정점을 노드마다의 버퍼에 쓴다.
   // 그 셰이더를 못 만들면(고친 셰이더 등) CPU에서 구워 버퍼를 다시 만든다.
   const Shape* skin_shape(gpu::Device& device, const editor::Scene& scene, editor::NodeId id);
+  // 천·밧줄: 노드마다 정점 버퍼 하나를 두고 모습이 바뀐 때만 자리와 법선을 다시 올린다
+  struct SoftSlot {
+    std::string name;            // 모양 (크기·칸 수)
+    Shape shape;
+    std::vector<float> rows;     // 올린 정점의 사본
+    std::vector<uint32_t> from;  // 올린 정점 → 모습의 정점
+    uint64_t serial = 0;         // 0이면 처음 모습
+    std::shared_ptr<gfx::RtMesh> rt[2];
+    int rt_now = -1;
+    uint64_t rt_serial = 0;
+    const gfx::RtMesh* rt_rest = nullptr;
+  };
+  std::map<editor::NodeId, SoftSlot> softs_;
+  const Shape* soft_shape(gpu::Device& device, const editor::Node& node, const std::string& name);
+  const editor::SoftPose* soft_pose(const editor::Node& node) const;
+  // 노드의 모양을 놓는 자리. 움직이는 천·밧줄은 점들이 이미 월드 자리라 옮기기만 한다
+  xf::Affine place(const editor::Scene& scene, const editor::Node& node) const;
   struct SkinMesh {  // 메시 에셋마다 하나
     Shape rest;
     gpu::BufferHandle bones;

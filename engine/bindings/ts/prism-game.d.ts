@@ -64,6 +64,10 @@ declare global {
     release(): void;
     /** 길을 찾아 걷는 캐릭터로 만든다. 적지 않은 값은 agent 컴포넌트에서 온다 */
     agent(options?: AgentOptions & CharacterShape): Agent;
+    /** 천(cloth 컴포넌트). 아니면 null */
+    readonly cloth: Cloth | null;
+    /** 밧줄(rope 컴포넌트). 아니면 null */
+    readonly rope: Rope | null;
     /** 탈것(vehicle 컴포넌트가 있는 움직이는 몸체). 아니면 null */
     readonly vehicle: Vehicle | null;
     /** 이 노드의 관절. 없으면 null */
@@ -257,6 +261,8 @@ declare global {
     released(action: string): boolean;
     /** 이 자리에 패드가 꽂혀 있다 */
     readonly connected: boolean;
+    /** 이 플레이어의 패드만 떤다 */
+    rumble(strong?: number, seconds?: number, weak?: number): void;
   }
 
   /** 이름은 입력 표의 동작 (forward, back, left, right, jump, run, use, fire, look-* 와 새로 넣은 것) */
@@ -272,6 +278,8 @@ declare global {
     readonly pads: number[];
     /** 패드가 꽂히거나 빠졌다 */
     onPad(fn: (player: number, connected: boolean) => void): void;
+    /** 패드를 떤다 (모두). 세기 0~1, 초(5초까지), 여린 모터의 세기. 휴대폰에서는 기기가 떨고, 못 하는 기기에서는 아무 일도 없다 */
+    rumble(strong?: number, seconds?: number, weak?: number): void;
     /** 키보드·마우스를 쓰는 플레이어. 0이면 아무도 아님 (input.value 같은 합친 값에는 늘 들어간다) */
     keyboard(player: 0 | 1 | 2 | 3 | 4): void;
     /** 동작의 지금 키 이름 */
@@ -287,7 +295,7 @@ declare global {
 
   interface LookOptions {sensitivity?: number; padSpeed?: number; minPitch?: number; maxPitch?: number; height?: number; /** 이 플레이어의 스틱만 */ player?: 1 | 2 | 3 | 4; /** false면 마우스로는 안 돈다 */ mouse?: boolean}
   interface WallOptions {/** 벽에 막히면 당긴다 (기본 true) */ wall?: boolean; wallRadius?: number; /** 벽으로 볼 충돌 층 */ layers?: string | string[]}
-  const camera: {
+  interface Camera {
     get position(): Vec3; set position(v: VecLike);
     /** 0은 -z를 본다. 왼쪽으로 돌면 + (도) */
     yaw: number;
@@ -313,7 +321,37 @@ declare global {
     blend(seconds?: number, ease?: Ease): void;
     /** 흔들림: 세기(m), 시간(초), 빠르기 */
     shake(amount?: number, seconds?: number, speed?: number): void;
+  }
+  const camera: Camera & {
+    /** 화면을 1~4개로 나눈다. 둘은 양옆(rows면 위아래), 셋은 위 하나와 아래 둘, 넷은 바둑판. rects로 자리를 직접 정한다: [x, y, 너비, 높이] (전체가 1, 왼쪽 위가 0) */
+    split(count: 1 | 2 | 3 | 4, options?: {rows?: boolean; rects?: [number, number, number, number][]}): void;
+    /** 1~4번 화면의 카메라. 1번은 camera와 같다 */
+    view(view: number): Camera;
+    readonly views: number;
   };
+
+  interface Rope {
+    readonly node: GameNode;
+    /** 점 수 (마디 수 + 1). 점 0이 첫 끝이다 */
+    readonly count: number;
+    point(index: number): Vec3;
+    velocity(index: number): Vec3;
+    /** 마지막 점의 자리 */
+    readonly end: Vec3;
+    /** 점을 맨다. 노드에 매면 따라간다(offset은 노드 안 자리, 없으면 지금 떨어진 만큼). 자리를 주면 그 자리에, 비우면 지금 자리에 */
+    pin(index: number, to?: GameNode | VecLike, offset?: VecLike): void;
+    /** 푼다. 비우면 모두 */
+    free(index?: number): void;
+    /** 모든 점의 빠르기를 바꾼다 (m/s) */
+    push(velocity: VecLike): void;
+  }
+  interface Cloth extends Rope {
+    /** 한 줄과 한 칸의 점 수 (칸 수 + 1) */
+    readonly columns: number;
+    readonly rows: number;
+    /** 가로·세로(왼쪽 위가 0,0)의 점 번호 */
+    at(column: number, row: number): number;
+  }
 
   interface Vehicle {
     readonly node: GameNode;

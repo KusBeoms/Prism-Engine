@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 361개.
+// 엔진 API 3, 명령 365개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -3415,7 +3415,7 @@ export interface PrismCommands {
   /**
    * 게임 입력 넣기
    *
-   * 게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+   * 게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["action", "jump", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]
    *
    * MCP 도구 `input_send` · 묶음 play
    */
@@ -3429,6 +3429,8 @@ export interface PrismCommands {
       active?: boolean;
       /** 마우스 가두기 */
       mouse_lock?: boolean;
+      /** 패드 진동 [패드, 센 쪽, 여린 쪽, 초] */
+      rumble?: number[][];
       [key: string]: unknown;
     };
     argsRequired: true;
@@ -7887,7 +7889,7 @@ export interface PrismCommands {
       /** 만든 뒤 고르기 — 기본 true */
       select?: boolean;
       /** 종류 — 기본 "box" */
-      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water" | "fire";
+      shape?: "empty" | "box" | "sphere" | "plane" | "cylinder" | "cone" | "stairs" | "ramp" | "block" | "light" | "camera" | "sound" | "curve" | "decal" | "post_volume" | "probe_volume" | "weather_zone" | "particle_emitter" | "water" | "fire" | "cloth" | "rope";
     };
     result: unknown;
     argsRequired: false;
@@ -8285,6 +8287,276 @@ export interface PrismCommands {
     result: {
       /** 막힘 */
       blocked?: boolean;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 중단점
+   *
+   * 중단점을 건다(on이 false면 뺀다). 게임이 그 줄에 오면 그 프레임이 끝날 때 멈추고, 그 줄부터 지나간 줄과 변수를 script.debug.state로 본다. 문장이 없는 줄이면 그 아래 첫 문장에 걸린다. 중단점 없이 시작한 게임에는 다시 시작해야 걸린다(armed가 false). 프로젝트에는 저장하지 않는다
+   *
+   * MCP 도구 `script_debug_break` · 묶음 script
+   */
+  "script.debug.break": {
+    args: {
+      /** 줄 — 1~1000000 */
+      line: number;
+      /** 걸기 — 기본 true */
+      on?: boolean;
+      /** 파일 */
+      path: string;
+    };
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
+      [key: string]: unknown;
+    };
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 중단점 모두 빼기
+   *
+   * 중단점을 모두 뺀다
+   *
+   * MCP 도구 `script_debug_clear` · 묶음 script
+   */
+  "script.debug.clear": {
+    args: Record<string, never>;
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 디버거 상태
+   *
+   * 디버거의 모습: 중단점과 멈춘 자리(파일, 줄, 부른 차례, 변수). step/steps는 적어 둔 줄 가운데 몇 번째인지. 값은 그 줄을 돌리기 바로 전의 것이다
+   *
+   * MCP 도구 `script_debug_state` · 묶음 script · 읽기만
+   */
+  "script.debug.state": {
+    args: Record<string, never>;
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 한 줄씩
+   *
+   * 멈춘 자리에서 옮긴다. over 다음 줄, into 부르는 함수 안으로, out 함수 밖으로, back 앞 줄로, continue 다음 중단점까지. 적어 둔 프레임이 끝나면 게임을 다음 문장이 나올 때까지(2초까지) 넘기고, continue는 게임을 다시 돌린다. 이미 지나간 프레임을 되짚는 것이라 변수는 바꿀 수 없다
+   *
+   * MCP 도구 `script_debug_step` · 묶음 script
+   */
+  "script.debug.step": {
+    args: {
+      /** 옮기기 — 기본 "over" */
+      kind?: "over" | "into" | "out" | "back" | "continue";
+    };
+    result: {
+      /** 중단점이 듣는 게임 */
+      armed?: boolean;
+      /** 중단점 */
+      breakpoints?: {
+        /** 실제로 걸리는 줄 (아직 모르면 0) */
+        at?: number;
+        /** 줄 */
+        line?: number;
+        /** 파일 */
+        path?: string;
+        [key: string]: unknown;
+      }[];
+      /** 도는 중 */
+      running?: boolean;
+      /** 멈춘 자리 */
+      stopped?: {
+        /** 너무 많아 끝까지 적지 못함 */
+        cut?: boolean;
+        /** 파일 */
+        file?: string;
+        /** 중단점 */
+        hit?: boolean;
+        /** 줄 */
+        line?: number;
+        /** 부른 차례 */
+        stack?: {
+          /** 파일 */
+          file?: string;
+          /** 줄 */
+          line?: number;
+          /** 함수 */
+          name?: string;
+          [key: string]: unknown;
+        }[];
+        /** 몇 번째 줄 */
+        step?: number;
+        /** 적어 둔 줄 수 */
+        steps?: number;
+        /** 변수 */
+        vars?: Array<{
+          /** 종류 */
+          kind?: "this" | "arg" | "local" | "outer";
+          /** 이름 */
+          name?: string;
+          /** 값 */
+          value?: string;
+          [key: string]: unknown;
+        }>;
+        [key: string]: unknown;
+      } | null;
       [key: string]: unknown;
     };
     argsRequired: false;
@@ -10281,7 +10553,7 @@ export interface PrismCommands {
   /**
    * 2D 화면 만들기
    *
-   * 2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+   * 2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. kind가 touch면 터치 스틱·단추 화면이다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
    *
    * MCP 도구 `ui_screen_add` · 묶음 ui
    */
@@ -10289,6 +10561,8 @@ export interface PrismCommands {
     args: {
       /** 진입 파일 — 기본 "index.html" */
       entry?: string;
+      /** 처음 파일의 종류 — 기본 "basic" */
+      kind?: "basic" | "touch";
       /** 이름 */
       name: string;
       /** 처음 파일 만들기 — 기본 true */
