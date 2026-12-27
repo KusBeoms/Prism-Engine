@@ -6,6 +6,7 @@
 // 바로 위에만 둔다. 마우스는 입력 모양(input shape)을 UI 영역으로 줄여, 그 밖의 누름이 아래 게임 창으로 지나가게 한다.
 // Wayland는 앱이 창 자리를 정할 수 없어 이 방식이 안 된다. 플레이어는 리눅스에서 X11(XWayland)을 먼저 쓴다.
 // 합성기가 없으면(가벼운 창 관리자, Xvfb) 투명해지지 않으므로 띄우지 않고 이유를 돌려준다.
+// 그림이 없는 페이지(온라인 연결)는 화면 밖 창(GtkOffscreenWindow)에 두므로 합성기도 창 자리도 필요 없다.
 #include <gdk/gdkx.h>
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
@@ -24,7 +25,7 @@ namespace {
 
 class LinuxOverlay final : public WebviewOverlay {
 public:
-  LinuxOverlay(SDL_Window* game, UiBridge& bridge) : game_(game), bridge_(bridge) {}
+  LinuxOverlay(SDL_Window* game, UiBridge& bridge, bool unseen) : game_(game), bridge_(bridge), unseen_(unseen) {}
   ~LinuxOverlay() override {
     if (manager_) g_signal_handlers_disconnect_by_data(manager_, this);
     if (window_) gtk_widget_destroy(window_);
@@ -33,22 +34,24 @@ public:
 
   bool start(const std::string& root, std::string* why) {
     const auto xid = Window(SDL_GetNumberProperty(SDL_GetWindowProperties(game_), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0));
-    if (!xid) return *why = "2D 화면은 X11(또는 XWayland)에서만 겹칠 수 있음", false;
+    if (!xid && !unseen_) return *why = "2D 화면은 X11(또는 XWayland)에서만 겹칠 수 있음", false;
     gdk_set_allowed_backends("x11");
     if (!gtk_init_check(nullptr, nullptr)) return *why = "GTK를 시작하지 못함", false;
     GdkScreen* screen = gdk_screen_get_default();
     GdkVisual* rgba = screen ? gdk_screen_get_rgba_visual(screen) : nullptr;
-    if (!rgba || !gdk_screen_is_composited(screen)) return *why = "창을 투명하게 섞는 합성기가 없음", false;
+    if (!unseen_ && (!rgba || !gdk_screen_is_composited(screen))) return *why = "창을 투명하게 섞는 합성기가 없음", false;
 
-    window_ = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_widget_set_visual(window_, rgba);
-    gtk_widget_set_app_paintable(window_, TRUE);
-    GtkWindow* w = GTK_WINDOW(window_);
-    gtk_window_set_decorated(w, FALSE);
-    gtk_window_set_skip_taskbar_hint(w, TRUE);
-    gtk_window_set_skip_pager_hint(w, TRUE);
-    gtk_window_set_type_hint(w, GDK_WINDOW_TYPE_HINT_UTILITY);
-    gtk_window_set_focus_on_map(w, FALSE);
+    window_ = unseen_ ? gtk_offscreen_window_new() : gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    if (!unseen_) {
+      gtk_widget_set_visual(window_, rgba);
+      gtk_widget_set_app_paintable(window_, TRUE);
+      GtkWindow* w = GTK_WINDOW(window_);
+      gtk_window_set_decorated(w, FALSE);
+      gtk_window_set_skip_taskbar_hint(w, TRUE);
+      gtk_window_set_skip_pager_hint(w, TRUE);
+      gtk_window_set_type_hint(w, GDK_WINDOW_TYPE_HINT_UTILITY);
+      gtk_window_set_focus_on_map(w, FALSE);
+    }
 
     manager_ = webkit_user_content_manager_new();
     g_signal_connect(manager_, "script-message-received::prism", G_CALLBACK(on_message), this);
@@ -65,7 +68,7 @@ public:
     gtk_container_add(GTK_CONTAINER(window_), GTK_WIDGET(view_));
     gtk_widget_show(GTK_WIDGET(view_));
     gtk_widget_realize(window_);
-    XSetTransientForHint(gdk_x11_get_default_xdisplay(), gdk_x11_window_get_xid(gtk_widget_get_window(window_)), xid);
+    if (!unseen_) XSetTransientForHint(gdk_x11_get_default_xdisplay(), gdk_x11_window_get_xid(gtk_widget_get_window(window_)), xid);
     root_ = root;
     return true;
   }
@@ -82,6 +85,11 @@ public:
   void set_visible(bool visible) override { visible_ = visible; }
 
   void tick() override {
+    if (unseen_) {  // 따라다닐 창도 마우스도 없다
+      if (visible_ != bool(gtk_widget_get_visible(window_))) (visible_ ? gtk_widget_show : gtk_widget_hide)(window_);
+      while (gtk_events_pending()) gtk_main_iteration();
+      return;
+    }
     const bool show = visible_ && !(SDL_GetWindowFlags(game_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
     if (show != bool(gtk_widget_get_visible(window_))) (show ? gtk_widget_show : gtk_widget_hide)(window_);
     int x = 0, y = 0, w = 0, h = 0;
@@ -117,6 +125,7 @@ private:
 
   SDL_Window* game_;
   UiBridge& bridge_;
+  bool unseen_;
   std::string root_;
   GtkWidget* window_ = nullptr;
   WebKitWebView* view_ = nullptr;
@@ -131,7 +140,7 @@ private:
 
 // 플레이어가 dlsym으로 찾는 함수. 같은 빌드에서 나온 둘이라 C++ 객체를 그대로 주고받는다
 extern "C" __attribute__((visibility("default"))) prism::app::WebviewOverlay* prism_webview_create(
-    void* sdl_window, const std::string* root, prism::app::UiBridge* bridge, std::string* why) {
-  auto o = std::make_unique<prism::app::LinuxOverlay>(static_cast<SDL_Window*>(sdl_window), *bridge);
+    void* sdl_window, const std::string* root, prism::app::UiBridge* bridge, std::string* why, bool unseen) {
+  auto o = std::make_unique<prism::app::LinuxOverlay>(static_cast<SDL_Window*>(sdl_window), *bridge, unseen);
   return o->start(*root, why) ? o.release() : nullptr;
 }

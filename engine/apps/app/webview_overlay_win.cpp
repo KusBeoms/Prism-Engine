@@ -306,7 +306,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR
 
 }  // namespace
 
-std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* sdl_window, const std::string& root_dir, UiBridge& bridge, std::string* why) {
+std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* sdl_window, const std::string& root_dir, UiBridge& bridge, std::string* why, bool) {
   std::string reason;
   const HWND hwnd = HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(static_cast<SDL_Window*>(sdl_window)), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
   auto overlay = std::make_unique<WinOverlay>(bridge, root_dir);

@@ -7,8 +7,8 @@
 
 namespace prism::app {
 
-std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* window, const std::string& root, UiBridge& bridge, std::string* why) {
-  using Create = WebviewOverlay* (*)(void*, const std::string*, UiBridge*, std::string*);
+std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* window, const std::string& root, UiBridge& bridge, std::string* why, bool unseen) {
+  using Create = WebviewOverlay* (*)(void*, const std::string*, UiBridge*, std::string*, bool);
   static std::string load_error;
   static const Create make = [] {
     const char* base = SDL_GetBasePath();
@@ -21,7 +21,7 @@ std::unique_ptr<WebviewOverlay> WebviewOverlay::create(void* window, const std::
     return reinterpret_cast<Create>(dlsym(lib, "prism_webview_create"));
   }();
   std::string reason = load_error;
-  WebviewOverlay* o = make ? make(window, &root, &bridge, &reason) : nullptr;
+  WebviewOverlay* o = make ? make(window, &root, &bridge, &reason, unseen) : nullptr;
   if (!o && why) *why = reason;
   return std::unique_ptr<WebviewOverlay>(o);
 }
