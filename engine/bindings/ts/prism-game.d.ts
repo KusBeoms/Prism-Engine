@@ -257,6 +257,8 @@ declare global {
     released(action: string): boolean;
     /** 이 자리에 패드가 꽂혀 있다 */
     readonly connected: boolean;
+    /** 이 플레이어의 패드만 떤다 */
+    rumble(strong?: number, seconds?: number, weak?: number): void;
   }
 
   /** 이름은 입력 표의 동작 (forward, back, left, right, jump, run, use, fire, look-* 와 새로 넣은 것) */
@@ -272,6 +274,8 @@ declare global {
     readonly pads: number[];
     /** 패드가 꽂히거나 빠졌다 */
     onPad(fn: (player: number, connected: boolean) => void): void;
+    /** 패드를 떤다 (모두). 세기 0~1, 초(5초까지), 여린 모터의 세기. 휴대폰에서는 기기가 떨고, 못 하는 기기에서는 아무 일도 없다 */
+    rumble(strong?: number, seconds?: number, weak?: number): void;
     /** 키보드·마우스를 쓰는 플레이어. 0이면 아무도 아님 (input.value 같은 합친 값에는 늘 들어간다) */
     keyboard(player: 0 | 1 | 2 | 3 | 4): void;
     /** 동작의 지금 키 이름 */

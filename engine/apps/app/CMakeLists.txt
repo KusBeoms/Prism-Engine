@@ -1,6 +1,11 @@
 # 게임 플레이어 (prism_app): 에디터에서 내보낸 게임을 켠다. C++ 엔진이 3D를 그리고, 그 위에 투명한 운영체제 웹뷰가 2D 화면을 겹친다.
 # UiBridge(페이지 ↔ 엔진 메시지 규칙)와 게임 폴더 찾기는 운영체제와 상관없어 늘 빌드하고 시험한다.
+# touch.js를 C++ 글로 넣는다 (브라우저 판은 editor-app이 같은 파일을 넣는다)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS touch.js)
+file(READ touch.js touch)
+file(CONFIGURE OUTPUT touch.inc CONTENT "R\"JS(${touch})JS\"\n" @ONLY)
 add_library(prism_app_bridge STATIC ui_bridge.cpp game_files.cpp)
+target_include_directories(prism_app_bridge PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(prism_app_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(prism_app_bridge PRIVATE prism_city prism_warnings)
 

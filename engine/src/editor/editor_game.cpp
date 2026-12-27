@@ -923,6 +923,7 @@ struct GameHost {
     data(h).text = list.stringify();
     return data(h).text.c_str();
   }
+  static void input_rumble(void* h, int32_t player, double strong, double weak, double seconds) { ed(h).game_input_.rumble(player, strong, weak, seconds); }
   static const char* input_last(void* h) { return ed(h).game_input_.last_pressed().c_str(); }
   static const char* save_read(void* h, const char* slot) { return ed(h).game_saves_.read(slot, &data(h).text) ? data(h).text.c_str() : nullptr; }
   static int32_t save_write(void* h, const char* slot, const char* text) {
@@ -1382,7 +1383,7 @@ struct GameHost {
          agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state,
          vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state,
          anim_param, anim_param_set, anim_param_get, anim_graph_state, anim_graph_go, anim_part, anim_ik,
-         morph_node, morph_name, morph};
+         morph_node, morph_name, morph, input_rumble};
     return &t;
   }
 };
@@ -1445,13 +1446,13 @@ void Editor::Impl::register_game_commands() {
   def("input.send",
       "게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. "
       "events의 항목: [\"key\", \"KeyW\", 1] (뗄 때 0. 이름은 KeyboardEvent.code), [\"button\", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), "
-      "[\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"release\"] (모두 떼기). "
+      "[\"move\", dx, dy] (픽셀), [\"wheel\", dy], [\"pad\", 번호, 0~1, 패드], [\"axis\", 번호, -1~1, 패드], [\"plug\", 패드, 1] (뽑힐 때 0), [\"action\", \"jump\", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), [\"release\"] (모두 떼기). "
       "패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). "
-      "눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지",
+      "눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]",
       R"J({"type":"object","title":"게임 입력 넣기","x-history":false,"x-group":"play","x-ui":"none","x-ui-why":"사람은 게임 화면에서 키와 마우스로 넣는다",
           "additionalProperties":false,"required":["events"],
           "properties":{"events":{"type":"array","maxItems":1000,"items":{"type":"array","minItems":1,"maxItems":4},"title":"입력 사건"}},
-          "x-result":{"type":"object","properties":{"active":{"type":"boolean","title":"게임이 도는가"},"mouse_lock":{"type":"boolean","title":"마우스 가두기"}}}})J",
+          "x-result":{"type":"object","properties":{"active":{"type":"boolean","title":"게임이 도는가"},"mouse_lock":{"type":"boolean","title":"마우스 가두기"},"rumble":{"type":"array","title":"패드 진동 [패드, 센 쪽, 여린 쪽, 초]","items":{"type":"array","items":{"type":"number"}}}}}})J",
       [&E](const Json& a) -> Out {
         const bool on = E.play_info_.active && E.play_info_.mode == "game";
         GameInput& in = E.game_input_;
@@ -1466,12 +1467,22 @@ void Editor::Impl::register_game_commands() {
             else if (kind == "pad") in.pad_button(int(num(1)), num(2), int(num(3)));
             else if (kind == "axis") in.pad_axis(int(num(1)), num(2), int(num(3)));
             else if (kind == "plug") in.pad_connected(int(num(1)), num(2) != 0);
+            else if (kind == "action" && e.size() > 1 && e[1].is_str()) in.touch(e[1].as_str(), num(2), e.size() > 3 ? int(num(3)) : 1);
             else if (kind == "release") in.release_all();
             else return err("모르는 입력: " + e.stringify());
           }
         Json r = Json::object();
         r.set("active", on);
         r.set("mouse_lock", on && in.want_mouse_lock());
+        if (const auto list = in.take_rumble(); !list.empty()) {
+          Json rows = Json::array();
+          for (const GameInput::Rumble& b : list) {
+            Json row = Json::array();
+            for (double v : {double(b.pad), b.strong, b.weak, b.seconds}) row.push(v);
+            rows.push(std::move(row));
+          }
+          r.set("rumble", std::move(rows));
+        }
         return ok(std::move(r));
       });
 

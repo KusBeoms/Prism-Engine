@@ -586,6 +586,7 @@
       pressed: (name) => { n.inputOf(i, actionId(name)); return b[1] === 1; },
       released: (name) => { n.inputOf(i, actionId(name)); return b[2] === 1; },
       get connected() { return (n.pads() >> (i - 1) & 1) === 1; },
+      rumble: (strong = 1, seconds = 0.2, weak = strong) => { n.rumble(i, num(strong, 1), num(weak, 1), num(seconds, 0.2)); },
     });
   };
   let padSeen = 0;
@@ -643,6 +644,8 @@
     get pads() { const bits = n.pads(); return [1, 2, 3, 4].filter((i) => bits >> (i - 1) & 1); },
     onPad(fn) { padHandlers.push({owner: cur, fn}); },
     keyboard: (i) => { n.keyboard(i); },
+    // 패드를 떤다: 세기 0~1, 초, 여린 모터의 세기
+    rumble: (strong = 1, seconds = 0.2, weak = strong) => { n.rumble(0, num(strong, 1), num(weak, 1), num(seconds, 0.2)); },
     keys: keysOf,
     bind,
     capture: () => new Promise((done) => captures.push({owner: cur, done})),

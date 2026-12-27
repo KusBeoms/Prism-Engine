@@ -380,6 +380,11 @@ struct Runner::Impl {
     const char* t = has_frame(h) ? h->input_keys(h->host, int32_t(number(c, v[0]))) : nullptr;
     return t ? JS_NewString(c, t) : JS_NULL;
   }
+  FN(f_rumble) {
+    HOST;
+    if (h->struct_size >= offsetof(PrismGameHostV1, input_rumble) + sizeof(h->input_rumble)) h->input_rumble(h->host, int32_t(number(c, v[0])), number(c, v[1]), number(c, v[2]), number(c, v[3]));
+    return JS_UNDEFINED;
+  }
   FN(f_last_key) {
     HOST;
     return JS_NewString(c, has_frame(h) ? h->input_last(h->host) : "");
@@ -855,7 +860,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"agent", Impl::f_agent, 2}, {"agentGo", Impl::f_agent_go, 4}, {"agentStop", Impl::f_agent_stop, 1}, {"agentState", Impl::f_agent_state, 1},
                       {"agentPath", Impl::f_agent_path, 1}, {"navAsk", Impl::f_nav_ask, 2}, {"navAnswer", Impl::f_nav_answer, 1}, {"navPoint", Impl::f_nav_point, 2},
                       {"inputOf", Impl::f_input_of, 2}, {"pads", Impl::f_pads, 0}, {"keyboard", Impl::f_keyboard, 1}, {"bind", Impl::f_bind, 2},
-                      {"keys", Impl::f_keys, 1}, {"lastKey", Impl::f_last_key, 0}, {"tagged", Impl::f_tagged, 1}, {"tag", Impl::f_tag, 3},
+                      {"keys", Impl::f_keys, 1}, {"lastKey", Impl::f_last_key, 0}, {"rumble", Impl::f_rumble, 4}, {"tagged", Impl::f_tagged, 1}, {"tag", Impl::f_tag, 3},
                       {"enable", Impl::f_enable, 2}, {"saveRead", Impl::f_save_read, 1}, {"saveWrite", Impl::f_save_write, 2}, {"saveSlots", Impl::f_save_slots, 0},
                       {"jobs", Impl::f_jobs, 0}, {"load", Impl::f_load, 1}};
   JSContext* c = d.ctx;

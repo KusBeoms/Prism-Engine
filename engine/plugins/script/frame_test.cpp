@@ -52,6 +52,60 @@ void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
+TEST_CASE("입력: 화면의 스틱과 단추는 같은 동작 이름으로 들어온다") {
+  Fixture f;
+  f.file("t.ts", R"TS(export default class extends Script {
+  update() {
+    ui.set('v', input.value('forward').toFixed(2) + ' ' + input.player(1).down('jump') + ' ' + input.player(2).down('jump') + ' ' + input.down('jump'));
+    if (input.pressed('jump')) ui.set('hit', (this.n = (this.n ?? 0) + 1));
+  }
+})TS");
+  f.make(R"({"components":{"script":{"file":"t.ts"}}})");
+  f.play();
+  f.frames(1);
+  auto send = [&](const char* events) { f.run("input.send", (std::string("{\"events\":[") + events + "]}").c_str()); f.frames(1); };
+  send(R"(["action","forward",0.6],["action","jump",1,2])");  // 두 손가락, 두 플레이어
+  CHECK_EQ(f.text("v"), std::string("0.60 false true true"));
+  send(R"(["key","KeyW",1])");  // 키와 함께면 큰 쪽
+  CHECK_EQ(f.text("v"), std::string("1.00 false true true"));
+  send(R"(["key","KeyW",0],["action","jump",0,2])");
+  CHECK_EQ(f.text("v"), std::string("0.60 false false false"));
+  send(R"(["action","jump",1,9],["action","none",1],["action","forward",7])");  // 없는 자리와 이름은 버리고 세기는 1까지
+  CHECK_EQ(f.text("v"), std::string("1.00 false false false"));
+  send(R"(["release"])");
+  CHECK_EQ(f.text("v"), std::string("0.00 false false false"));
+  CHECK_EQ(f.state("hit").as_num(), 1.0);
+}
+
+TEST_CASE("입력: 패드 진동은 창이 꺼내 가고 재생이 끝나면 멈춘다") {
+  Fixture f;
+  f.file("r.ts", R"TS(export default class extends Script {
+  update() {
+    if (input.pressed('jump')) input.player(2).rumble(2, 0.5, 0.25);
+    if (input.pressed('use')) input.rumble();
+  }
+})TS");
+  f.make(R"({"components":{"script":{"file":"r.ts"}}})");
+  f.play();
+  f.frames(1);
+  auto& in = f.ed.game_input();
+  in.take_rumble();
+  in.pad_connected(1, true);
+  f.run("input.send", R"({"events":[["action","jump",1]]})");
+  f.frames(2);  // 한 번 부르면 한 번만 나온다
+  auto r = in.take_rumble();
+  CHECK_EQ(r.size(), size_t(1));
+  if (r.size() == 1) CHECK(r[0].pad == 1 && r[0].strong == 1 && r[0].weak == 0.25 && r[0].seconds == 0.5);
+  f.run("input.send", R"({"events":[["action","use",1]]})");
+  f.frames(1);
+  const std::string out = f.run("input.send", R"({"events":[]})").stringify();
+  CHECK(out.find(R"("rumble":[[0,1,1,0.2],[1,1,1,0.2]])") != std::string::npos);  // 모두
+  CHECK(in.take_rumble().empty());
+  f.run("play.stop", "{}");
+  r = in.take_rumble();
+  CHECK(!r.empty() && r[0].seconds == 0);
+}
+
 TEST_CASE("입력: 패드 넷은 플레이어 넷의 것이고 키보드는 한 사람의 것이다") {
   Fixture f;
   f.file("p.ts", R"TS(export default class extends Script {

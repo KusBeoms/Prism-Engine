@@ -13,6 +13,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "prism/city/json.hpp"
@@ -33,7 +34,17 @@ public:
   void pad_connected(int pad, bool on);
   void pad_button(int button, double value, int pad = 0);  // 표준 배치 번호, 0~1
   void pad_axis(int axis, double value, int pad = 0);      // 0 왼쪽 가로, 1 왼쪽 세로(아래 +), 2 오른쪽 가로, 3 오른쪽 세로. -1~1
+  // 화면의 스틱과 단추 (engine/apps/app/touch.js): 키를 거치지 않고 동작에 바로 넣는다. player 1~4
+  void touch(std::string_view action, double value, int player = 1);
   void release_all();                                // 창이 포커스를 잃었을 때
+
+  // ---- 패드 진동: 게임이 정하고 창이 꺼내 간다. 세기 0~1, 0초면 멈춘다
+  struct Rumble {
+    int pad = 0;
+    double strong = 0, weak = 0, seconds = 0;
+  };
+  void rumble(int player, double strong, double weak, double seconds);  // player 0이면 꽂힌 패드 모두
+  std::vector<Rumble> take_rumble() { return std::exchange(rumbles_, {}); }
 
   // 게임이 마우스를 화면에 가두고 싶어 하는가. 창은 프레임마다 보고 포인터를 잠그거나 푼다
   bool want_mouse_lock() const { return want_lock_; }
@@ -71,6 +82,7 @@ private:
   struct Bound {
     std::string name;
     std::vector<std::string> keys;
+    std::array<double, kPads + 1> touch{};  // 화면 조작. 0은 쓰지 않는다
     std::array<Action, kPads + 1> now;  // 0은 모두, 1~4는 플레이어
   };
   using Down = std::map<std::string, double, std::less<>>;  // 키 이름 → 값
@@ -84,6 +96,8 @@ private:
   uint32_t pads_ = 0;
   int keyboard_ = 1;
   std::string last_;
+  std::vector<Rumble> rumbles_;
+  bool buzzed_ = false;
   double dx_ = 0, dy_ = 0, wheel_ = 0;
   bool want_lock_ = false;
 };

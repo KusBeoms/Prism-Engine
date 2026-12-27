@@ -3058,7 +3058,7 @@ MCP 도구 `physics_raycast` · 읽기만
 
 MCP 도구 `input_send` · 기록 안 남김
 
-게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지
+게임에 키·마우스·패드 입력을 넣는다 (play.start mode game에서). 창은 프레임마다 한 번 묶어 부르고, AI도 이것으로 게임을 해 볼 수 있다. events의 항목: ["key", "KeyW", 1] (뗄 때 0. 이름은 KeyboardEvent.code), ["button", 0, 1] (0 왼쪽·1 가운데·2 오른쪽), ["move", dx, dy] (픽셀), ["wheel", dy], ["pad", 번호, 0~1, 패드], ["axis", 번호, -1~1, 패드], ["plug", 패드, 1] (뽑힐 때 0), ["action", "jump", 0~1, 플레이어] (화면의 스틱과 단추. 플레이어는 1~4, 없으면 1), ["release"] (모두 떼기). 패드는 0~3이고 플레이어 1~4의 것이다 (없으면 0). 눌린 키는 뗄 때까지 눌려 있다. 결과의 mouse_lock은 게임이 마우스를 가두고 싶어 하는지, rumble은 떨 패드 [패드, 센 쪽, 여린 쪽, 초]
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -3068,6 +3068,7 @@ MCP 도구 `input_send` · 기록 안 남김
 |---|---|---|
 | `active` | boolean | 게임이 도는가 |
 | `mouse_lock` | boolean | 마우스 가두기 |
+| `rumble` | number[][] | 패드 진동 [패드, 센 쪽, 여린 쪽, 초] |
 
 ### `play.changes` — 플레이에서 바뀐 것
 
@@ -4896,11 +4897,12 @@ MCP 도구 `ui_root_set` · 사람만 (MCP 불가) · 기록 안 남김
 
 MCP 도구 `ui_screen_add`
 
-2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
+2D 화면을 만든다. template(기본 참)이면 진입 HTML·style.css·app.ts(와 바꾼 app.js)를 만든다. kind가 touch면 터치 스틱·단추 화면이다. 진입 파일은 화면 폴더 안 상대 경로(기본 index.html). 앱은 보이는 화면을 웹뷰에 띄운다
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
 | `entry` | string |  | 진입 파일, 기본 "index.html" |
+| `kind` | `"basic"` \\| `"touch"` |  | 처음 파일의 종류, 기본 "basic" |
 | `name` | string | 예 | 이름 |
 | `template` | boolean |  | 처음 파일 만들기, 기본 true |
 | `visible` | boolean |  | 바로 보이기, 기본 true |

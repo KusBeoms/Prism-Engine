@@ -51,6 +51,11 @@ std::string UiBridge::on_message(std::string_view text) {
   else if (type == "unsubscribe") topics_.erase(m.str("topic"));
   else if (type == "key") {
     if (on_key && m.str("code").size() <= 32) on_key(m.str("code"), m.flag("down", false));
+  } else if (type == "touch" && m["event"].is_arr() && m["event"].size() >= 3 && m["event"][0].is_str()) {
+    const Json& e = m["event"];
+    auto num = [&](size_t i, double other) { return e.size() > i && e[i].is_num() ? e[i].as_num() : other; };
+    if (e[0].as_str() == "action" && e[1].is_str() && on_action) on_action(e[1].as_str(), num(2, 0), int(num(3, 1)));
+    if (e[0].as_str() == "move" && on_look) on_look(num(1, 0), num(2, 0));
   } else if (type == "hit") {
     rects_.clear();
     if (m["rects"].is_arr())
@@ -114,7 +119,7 @@ bool UiBridge::hit(double x, double y) const {
 const char* UiBridge::bootstrap_js() {
   // 운영체제 웹뷰마다 메시지 보내는 길이 다르다: 맥 WKWebView는 webkit.messageHandlers.prism,
   // 윈도 WebView2는 chrome.webview.postMessage, 리눅스 WebKitGTK도 webkit.messageHandlers.
-  return R"JS((() => {
+  static const std::string js = std::string(R"JS((() => {
   if (window.prism) return;
   const post = (m) => {
     const s = JSON.stringify(m);
@@ -158,7 +163,7 @@ const char* UiBridge::bootstrap_js() {
   const report = () => {
     timer = 0;
     const rects = [];
-    for (const el of document.querySelectorAll('[data-prism-ui], button, input, select, textarea, a[href]')) {
+    for (const el of document.querySelectorAll('[data-prism-ui], [data-stick], [data-action], [data-look], button, input, select, textarea, a[href]')) {
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden') rects.push([r.x, r.y, r.width, r.height]);
     }
@@ -170,7 +175,12 @@ const char* UiBridge::bootstrap_js() {
     addEventListener('resize', schedule);
     report();
   });
+  // 화면의 스틱과 단추
+  )JS") +
+#include "touch.inc"
+                                + R"JS(((event) => post({type: 'touch', event}));
 })();)JS";
+  return js.c_str();
 }
 
 }  // namespace prism::app

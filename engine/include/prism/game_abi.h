@@ -241,6 +241,8 @@ typedef struct PrismGameHostV1 {
   uint64_t (*morph_node)(void* host, uint64_t id);
   const char* (*morph_name)(void* host, uint64_t node, int32_t morph); /* 없으면 NULL */
   int32_t (*morph)(void* host, uint64_t node, int32_t morph, double* value, int32_t set);
+  /* 패드 진동. player 1~4, 0은 모두. 세기 0~1, 0초면 멈춘다. 못 하는 기기에서는 아무 일도 없다 */
+  void (*input_rumble)(void* host, int32_t player, double strong, double weak, double seconds);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

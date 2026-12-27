@@ -5,6 +5,7 @@
 //   {"type":"subscribe","topic":"frame"} / {"type":"unsubscribe","topic":"frame"}
 //   {"type":"hit","rects":[[x,y,w,h],...]}   마우스를 받을 UI 영역(CSS 픽셀). 그 밖은 3D 화면이 받는다
 //   {"type":"key","code":"KeyW","down":true}   글자 칸에 있지 않을 때 누른 키. 단추를 누른 뒤에도 게임이 키를 받는다
+//   {"type":"touch","event":["action","jump",1,1]} / ["move",dx,dy]   화면의 스틱·단추(touch.js)
 // 엔진 → 페이지: window.__prism.receive({...}) 로 부른다
 //   {"type":"result","id":1,"ok":true,"result":...} / {"type":"result","id":1,"ok":false,"error":"..."}
 //   {"type":"topic","topic":"frame","data":{...}}
@@ -52,6 +53,9 @@ public:
   bool interactive = true;
   /** 페이지가 넘긴 키 (웹 KeyboardEvent.code 이름) */
   std::function<void(const std::string& code, bool down)> on_key;
+  /** 화면의 스틱·단추(touch.js)가 정한 동작 세기 0~1, 끌어서 둘러보기(CSS 픽셀) */
+  std::function<void(const std::string& action, double value, int player)> on_action;
+  std::function<void(double dx, double dy)> on_look;
   bool subscribed(const std::string& topic) const { return topics_.count(topic) > 0; }
   /** 지금까지 받은 메시지 수와 그중 명령 호출 수 (검사용) */
   size_t messages() const { return messages_; }
