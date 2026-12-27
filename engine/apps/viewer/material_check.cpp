@@ -1002,6 +1002,57 @@ int main(int argc, char** argv) {
           if (!(noon[2] > noon[0] + 10)) fail("물리 하늘 한낮이 파랗지 않음");
           if (!(dusk[0] / std::max(1.0, dusk[2]) > noon[0] / std::max(1.0, noon[2]) + 0.15)) fail("노을에 하늘이 붉어지지 않음");
           if (!(night_l < noon_l * 0.4)) fail("물리 하늘 밤이 어둡지 않음");
+          // 해·달 원반: 천체를 겨누면 가운데에 둘레 하늘보다 밝은 원반이 있고, 크기를 네 배로 하면 넓이가 열여섯 배쯤 된다
+          {
+            const ui::ViewCamera aimed_from = vp.camera();
+            vp.camera().target = {0, 500, 0};
+            vp.camera().yaw = 0;  // 방위 180도를 본다
+            vp.camera().pitch = -30;
+            ed.run("render.settings", editor::Json::parse(R"({"lens_flare":0,"bloom":0,"stars":true})"), "editor", &err);
+            const auto disc = [&](const char* mode, bool moon, double size) {
+              editor::Json a = editor::Json::object();
+              a.set("sky_mode", std::string(mode));
+              a.set("sun_elevation", moon ? -30.0 : 30.0);
+              a.set("sun_azimuth", moon ? 0.0 : 180.0);
+              a.set(moon ? "moon_size" : "sun_size", size);
+              ed.run("render.settings", a, "editor", &err);
+              int n = 0;
+              if (!frames(6)) return n;
+              const std::string name = std::string(moon ? "moon_" : "sun_") + mode;
+              read(name.c_str(), argc > 1 ? std::string(argv[1]) + "." + name + ".png" : "");
+              const auto vr = view.ui().view();
+              device->read_texture(targets.color, [&](bool ok, std::span<const uint8_t> rgba) {
+                if (!ok) return;
+                const auto sum = [&](float x, float y) {
+                  const size_t i = (size_t(y) * kW + size_t(x)) * 4;
+                  return int(rgba[i]) + rgba[i + 1] + rgba[i + 2];
+                };
+                // 해 둘레는 하늘도 밝아서 하얗게 찬 화소만, 달은 옆 하늘보다 밝은 화소를 센다
+                const int floor = moon ? sum(vr.x + vr.w * 0.5f - vr.h * 0.2f, vr.y + vr.h * 0.5f) + 45 : 700;
+                for (float y = vr.y + vr.h * 0.3f; y < vr.y + vr.h * 0.7f; ++y)
+                  for (float x = vr.x + vr.w * 0.5f - vr.h * 0.2f; x < vr.x + vr.w * 0.5f + vr.h * 0.2f; ++x)
+                    if (sum(x, y) > floor) ++n;
+              });
+              return n;
+            };
+            for (const char* mode : {"simple", "physical"})
+              for (const bool moon : {false, true}) {
+                const int small = disc(mode, moon, 2), big = disc(mode, moon, 8);
+                std::printf("%s 원반 (%s): 크기 2에서 %d화소, 8에서 %d화소\n", moon ? "달" : "해", mode, small, big);
+                if (small < 20) fail("원반이 보이지 않음");
+                if (big < small * 8 || big > small * 32) fail("원반이 크기 설정만큼 커지지 않음");
+              }
+            const gfx::RenderSettings base;
+            editor::Json back = editor::Json::object();
+            back.set("sky_mode", std::string("physical"));
+            back.set("sun_size", base.sun_size);
+            back.set("moon_size", base.moon_size);
+            back.set("lens_flare", base.lens_flare);
+            back.set("bloom", base.bloom);
+            back.set("sun_azimuth", base.sun_azimuth);
+            ed.run("render.settings", back, "editor", &err);
+            vp.camera() = aimed_from;
+          }
           // 구름: 한낮 하늘을 다 덮으면 위쪽 하늘이 하얘진다 (파랑이 줄고 빨강이 는다)
           at_sun(53, "sky_noon");
           auto top_rgb = [&] {

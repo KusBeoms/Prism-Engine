@@ -19,7 +19,7 @@ struct NightSkyFrame {
   std::array<double, 3> sun_dir{0, 1, 0};     // 진짜 해 쪽 (지평선 아래여도)
   std::array<double, 3> moon_dir{0, 1, 0};
   double moon_phase = 0.5;                    // 0 삭 .. 0.5 보름
-  std::array<double, 3> moon_color{0, 0, 0};  // 원반 휘도 (보름 기준)
+  std::array<double, 3> moon_color{0, 0, 0};  // 원반 휘도 (보름, 대기 밖)
   std::array<double, 3> rainbow_light{0, 0, 0};
   double clear_sky = 1;                       // 구름이 가리지 않은 몫
   double time = 0;                            // 초 (반짝임·오로라)
@@ -44,6 +44,7 @@ private:
   gpu::PipelineHandle star_pipeline_;
   gpu::BufferHandle uniforms_;  // 칸 둘: 밤하늘, 별
   gpu::BufferHandle star_vertices_, planet_vertices_;
+  gpu::TextureHandle moon_;  // 달 앞면 (moon_near.png)
 };
 
 }  // namespace prism::scene

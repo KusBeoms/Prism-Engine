@@ -1,7 +1,9 @@
 // 하늘 배경 (C2 + C4a 218): 환경광(IBL)을 구운 것과 같은 하늘을 HDR 장면 타깃에 그린다. 그래서 반사에 비친 하늘과 보이는 하늘이 같다.
-//   mode 0 간단: 해석적 하늘(engine/src/gfx/sky.cpp의 sky_radiance). 해 원반은 그리지 않는다(직사광이 맡는다).
-//   mode 1 물리: 하늘 보기 LUT(engine/src/gfx/atmosphere.cpp) × 해 조도. 지평선 아래는 땅 휘도. 해(달) 원반을 그린다.
+//   mode 0 간단: 해석적 하늘(engine/src/gfx/sky.cpp의 sky_radiance).
+//   mode 1 물리: 하늘 보기 LUT(engine/src/gfx/atmosphere.cpp) × 해 조도. 지평선 아래는 땅 휘도.
 //   mode 2 그림: 등장방형 HDR 그림 × 세기 (+y 둘레로 돌린다)
+//   해 원반(간단·물리): 가장자리가 어둡고 붉다(주연 감광). 낮게 뜨면 아래쪽이 더 붉고, 대기 굴절로 위아래가 눌린다.
+//     밤하늘을 끈 물리 하늘에서는 밤에 달빛 원반도 여기서 그린다
 //   구름(켜면): 높이 cloud.y의 평면에 값 잡음 fbm을 깔고 덮인 정도로 자른다. 바람에 따라 흐른다. 해빛·하늘빛을 받는다.
 // 그리기: 정점 버퍼 없이 정점 3개(화면을 덮는 삼각형). 깊이를 쓰지 않는다. 장면 패스보다 먼저 그린다.
 // 입력: group(0) binding(0) 유니폼(256바이트), binding(1) 하늘 보기 LUT(64×64), binding(2) 쌍선형, binding(3) 하늘 그림.
@@ -12,11 +14,11 @@ struct Sky {
   sun_dir: vec4<f32>,          // xyz 해(밤에는 달) 쪽, w 하늘 세기(환경광 세기와 같다)
   zenith: vec4<f32>,           // 간단: rgb, w 달무리 지수 / 물리: rgb 해 조도(E)
   horizon: vec4<f32>,          // 간단: rgb, w 지평선 날카로움
-  ground: vec4<f32>,           // 간단: rgb / 물리: rgb 땅 휘도
-  halo: vec4<f32>,             // 간단: rgb
+  ground: vec4<f32>,           // 간단: rgb / 물리: rgb 땅 휘도, w 원반 안에서 고도에 따라 붉어지는 정도
+  halo: vec4<f32>,             // 간단: rgb, w 원반 고도(rad)
   rect: vec4<f32>,             // 그리는 자리(픽셀): x, y, 너비, 높이
-  mode: vec4<f32>,             // x 하늘 방식(0 간단, 1 물리, 2 그림), y 그림 돌림(바퀴), z 그림 세기
-  disc: vec4<f32>,             // rgb 해 원반 휘도, w 원반 반지름 코사인 (0이면 없음)
+  mode: vec4<f32>,             // x 하늘 방식(0 간단, 1 물리, 2 그림), y 그림 돌림(바퀴), z 그림 세기, w 원반 반지름(rad, 0이면 없음)
+  disc: vec4<f32>,             // rgb 해 원반 가운데 휘도, w 원반 방위(rad)
   cloud: vec4<f32>,            // x 덮인 정도 0..1, y 높이(m), z 짙기 0..1, w 1/덩어리 크기(1/m)
   cloud2: vec4<f32>,           // xy 구름 판 옮김(m, 눈 자리 + 바람), z 눈 높이(m), w 켜짐(1)
   cloud_sun: vec4<f32>,        // rgb 구름에 닿는 해(달)빛
@@ -135,7 +137,29 @@ fn clouds(d: vec3<f32>) -> vec4<f32> {
   return vec4<f32>(mix(avg_col, col, near), a);
 }
 
-fn sky_color(d: vec3<f32>) -> vec3<f32> {
+// 해 원반. px는 화소 하나의 각(rad)
+fn disc(d: vec3<f32>, px: f32) -> vec3<f32> {
+  let el = s.halo.w;
+  let az = s.disc.w;
+  let c = vec3<f32>(sin(az) * cos(el), sin(el), cos(az) * cos(el));
+  if (dot(d, c) <= 0.0) { return vec3<f32>(0.0); }
+  let o = d - c;  // 코사인은 f32로 이렇게 작은 각을 못 가른다
+  let side = dot(o, vec3<f32>(-cos(az), 0.0, sin(az)));
+  let up = dot(o, vec3<f32>(-sin(az) * sin(el), cos(el), -cos(az) * sin(el)));
+  // 대기 굴절은 낮을수록 세서 지평선의 원반이 위아래로 0.83배로 눌린다
+  let squash = mix(0.83, 1.0, smoothstep(0.0, 0.14, el));
+  let r = length(vec2<f32>(side, up / squash)) / s.mode.w;
+  let w = clamp(px / s.mode.w, 0.01, 1.0);
+  let cover = (1.0 - smoothstep(1.0 - w, 1.0 + w, r)) * smoothstep(-px, px, d.y);
+  if (cover <= 0.0) { return vec3<f32>(0.0); }
+  // 주연 감광 (Hestroffer·Magnan 1998): 가장자리로 갈수록 어둡고 붉다
+  let mu = sqrt(max(1.0 - r * r, 0.0004));
+  let limb = pow(vec3<f32>(mu), vec3<f32>(0.4, 0.5, 0.65));
+  let redden = exp(vec3<f32>(0.18, 0.41, 1.0) * s.ground.w * up);
+  return s.disc.rgb * limb * redden * cover;
+}
+
+fn sky_color(d: vec3<f32>, px: f32) -> vec3<f32> {
   var c: vec3<f32>;
   let m = i32(s.mode.x + 0.5);
   if (m == 1) {
@@ -145,10 +169,7 @@ fn sky_color(d: vec3<f32>) -> vec3<f32> {
   } else {
     c = analytic(d);
   }
-  if (s.disc.w > 0.0) {
-    let sd = dot(d, s.sun_dir.xyz);
-    c += s.disc.rgb * smoothstep(s.disc.w, mix(s.disc.w, 1.0, 0.25), sd) * step(-0.02, d.y);
-  }
+  if (s.mode.w > 0.0) { c += disc(d, px); }
   let cl = clouds(d);
   return mix(c, cl.rgb, cl.a);
 }
@@ -164,5 +185,6 @@ fn view_dir(ndc: vec2<f32>) -> vec3<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let uv = (in.position.xy - s.rect.xy) / s.rect.zw;
   let d = view_dir(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
-  return vec4<f32>(sky_color(d) * s.sun_dir.w, 60000.0);
+  let px = max(length(fwidth(d)) * 0.7, 1e-6);
+  return vec4<f32>(sky_color(d, px) * s.sun_dir.w, 60000.0);
 }

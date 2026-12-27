@@ -136,6 +136,9 @@ struct RenderSettings {
   double snow_cover = 0;              // 눈 덮임 0..1 (위를 보는 면부터 하얗게, 날씨가 더 크면 날씨 값)
   double snow_depth = 0.12;           // 눈 덮임 1일 때 쌓인 깊이 (m, 0이면 깊이와 자국을 끈다)
   bool vegetation_wind = true;        // 메시의 wind_sway만큼 바람에 흔들린다
+  // 해·달 원반: 진짜 지름(약 0.53도)의 몇 배로 그리나. 화면은 눈보다 넓게 보아 진짜 크기(1)로는 점처럼 작다
+  double sun_size = 4;                // 0.5..10
+  double moon_size = 5;               // 0.5..10
   // 밤하늘·무지개·오로라 (자연현상 8단계)
   bool planets = true;                // 맨눈 행성 여섯 (시간대가 켜져 있을 때)
   bool stars = true;                  // 별·은하수·달 위상을 그린다

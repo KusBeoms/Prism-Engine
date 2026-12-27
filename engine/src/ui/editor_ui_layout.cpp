@@ -387,6 +387,7 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"FXAA 계단 줄이기", "FXAA anti-aliasing"}, {"TAA 시간 계단 줄이기 (원근만)", "TAA (perspective only)"},
       {"TAA 이전 프레임 비율", "TAA history weight"}, {"후처리 보기 (최종, HDR, 블룸만, 휘도)", "Post view (final, HDR, bloom, luminance)"},
       {"해 높이(도, 0 아래는 밤: 달이 뜬다)", "Sun elevation (deg, below 0 is night: the moon rises)"}, {"해 방위(도)", "Sun azimuth (deg)"}, {"해 세기", "Sun intensity"},
+      {"해 크기 (1이 진짜 크기)", "Sun size (1 is true size)"}, {"달 크기 (1이 진짜 크기)", "Moon size (1 is true size)"},
       {"하늘 환경광 세기", "Sky light intensity"},
       {"GPU 패스 시간", "GPU pass times"}, {"이 장치는 GPU 시간을 재지 못함", "This device can't measure GPU time"},
       {"플러그인별 시간", "Time per plugin"}, {"명령", "Commands"}, {"메시지", "Messages"},

@@ -122,6 +122,8 @@ Json settings_json(const gfx::RenderSettings& s) {
   j.set("snow_depth", s.snow_depth);
   j.set("vegetation_wind", s.vegetation_wind);
   j.set("night_key", s.night_key);
+  j.set("sun_size", s.sun_size);
+  j.set("moon_size", s.moon_size);
   j.set("stars", s.stars);
   j.set("planets", s.planets);
   j.set("star_brightness", s.star_brightness);
@@ -258,6 +260,8 @@ void apply_json(gfx::RenderSettings& s, const Json& j) {
   s.snow_depth = std::clamp(j.num("snow_depth", s.snow_depth), 0.0, 1.0);
   s.vegetation_wind = j.flag("vegetation_wind", s.vegetation_wind);
   s.night_key = std::clamp(j.num("night_key", s.night_key), 0.05, 1.0);
+  s.sun_size = std::clamp(j.num("sun_size", s.sun_size), 0.5, 10.0);
+  s.moon_size = std::clamp(j.num("moon_size", s.moon_size), 0.5, 10.0);
   s.stars = j.flag("stars", s.stars);
   s.planets = j.flag("planets", s.planets);
   s.star_brightness = std::clamp(j.num("star_brightness", s.star_brightness), 0.0, 4.0);
@@ -417,6 +421,8 @@ constexpr const char* kSettingsProps = R"J(
   "snow_depth":{"type":"number","minimum":0,"maximum":1,"title":"눈 깊이 (덮임 1일 때, m)","x-unit":"length"},
   "vegetation_wind":{"type":"boolean","title":"바람에 흔들림 (메시의 wind_sway)"},
   "night_key":{"type":"number","minimum":0.05,"maximum":1,"title":"밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다)"},
+  "sun_size":{"type":"number","minimum":0.5,"maximum":10,"title":"해 크기 (1이 진짜 크기)"},
+  "moon_size":{"type":"number","minimum":0.5,"maximum":10,"title":"달 크기 (1이 진짜 크기)"},
   "stars":{"type":"boolean","title":"밤하늘 (별·은하수·달 위상)"},
   "planets":{"type":"boolean","title":"행성 (시간대를 켰을 때)"},
   "star_brightness":{"type":"number","minimum":0,"maximum":4,"title":"별 밝기 배율"},

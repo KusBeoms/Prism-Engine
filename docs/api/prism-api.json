@@ -14453,6 +14453,12 @@
                   "title": "그리기 방식 (래스터, 레이트레이싱, 경로 추적)",
                   "type": "string"
                 },
+                "moon_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "달 크기 (1이 진짜 크기)",
+                  "type": "number"
+                },
                 "night_key": {
                   "maximum": 1,
                   "minimum": 0.05,
@@ -14756,6 +14762,12 @@
                 "sun_shadows": {
                   "title": "해 그림자",
                   "type": "boolean"
+                },
+                "sun_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "해 크기 (1이 진짜 크기)",
+                  "type": "number"
                 },
                 "surface_wetness": {
                   "maximum": 1,
@@ -15467,6 +15479,12 @@
                   "title": "그리기 방식 (래스터, 레이트레이싱, 경로 추적)",
                   "type": "string"
                 },
+                "moon_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "달 크기 (1이 진짜 크기)",
+                  "type": "number"
+                },
                 "night_key": {
                   "maximum": 1,
                   "minimum": 0.05,
@@ -15770,6 +15788,12 @@
                 "sun_shadows": {
                   "title": "해 그림자",
                   "type": "boolean"
+                },
+                "sun_size": {
+                  "maximum": 10,
+                  "minimum": 0.5,
+                  "title": "해 크기 (1이 진짜 크기)",
+                  "type": "number"
                 },
                 "surface_wetness": {
                   "maximum": 1,
@@ -16489,6 +16513,12 @@
             "title": "그리기 방식 (래스터, 레이트레이싱, 경로 추적)",
             "type": "string"
           },
+          "moon_size": {
+            "maximum": 10,
+            "minimum": 0.5,
+            "title": "달 크기 (1이 진짜 크기)",
+            "type": "number"
+          },
           "night_key": {
             "maximum": 1,
             "minimum": 0.05,
@@ -16796,6 +16826,12 @@
           "sun_shadows": {
             "title": "해 그림자",
             "type": "boolean"
+          },
+          "sun_size": {
+            "maximum": 10,
+            "minimum": 0.5,
+            "title": "해 크기 (1이 진짜 크기)",
+            "type": "number"
           },
           "surface_wetness": {
             "maximum": 1,

@@ -62,8 +62,8 @@ struct FogUniforms {
 };
 static_assert(sizeof(FogUniforms) == 240 && sizeof(FogUniforms) <= gpu::kUniformAlign);
 
-constexpr double kSunDiscCos = 0.99995487;  // cos(0.0095): 해 원반 반지름
-constexpr double kSunDiscGain = 30;         // 해 원반 휘도 = 직사광 × 이것
+constexpr double kSunRadius = 0.00465;  // 해 원반 반지름 0.2665도 (rad)
+constexpr double kSunDiscGain = 30;     // 해 원반 휘도 = 대기를 지난 해빛 × 이것
 // shaders/shadow.wgsl의 Uniforms와 같은 배치
 struct ShadowUniforms {
   Mat4 clip;
@@ -620,12 +620,29 @@ std::vector<uint8_t> FrameRenderer::sky_uniform_bytes(const gfx::RenderSettings&
     su.sun_dir = v4(atmo_.sun, s.env_intensity);
     su.zenith = v4(atmo_.E, 0);
     su.ground = v4(ground_, 0);
-    // 프로브 굽기는 해 원반을 빼고 하늘만 본다 (해는 직사광으로 따로 들어온다)
-    // 밤하늘이 켜져 있으면 달 원반은 밤하늘 패스가 위상과 함께 그린다
-    if (sun_disc && !(light_is_moon_ && s.stars))
-      su.disc = v4({direct_[0] * kSunDiscGain, direct_[1] * kSunDiscGain, direct_[2] * kSunDiscGain}, kSunDiscCos);
   } else if (sky_mode_ == 2) {
     su.sun_dir = v4(light_dir_, s.env_intensity);
+  }
+  // 해 원반: 진짜 해 자리에 (직사광이 달로 넘어간 뒤에도 다 질 때까지). 그림 하늘에는 그림 속 해가 있다.
+  // 프로브 굽기는 해 원반을 빼고 하늘만 본다 (해는 직사광으로 따로 들어온다)
+  if (sun_disc && sky_mode_ != 2) {
+    const double radius = kSunRadius * s.sun_size, el = s.sun_elevation * gfx::kPiD / 180;
+    if (el > -radius) {
+      const gfx::SkyDisc disc = gfx::sky_disc(el, radius, {s.atmo_rayleigh, s.atmo_mie, 0.2});
+      // 지는 해는 맨눈으로 볼 만큼 어둡다: 휘도를 낮춰 원반의 붉은빛과 어두운 가장자리가 하얗게 날아가지 않게
+      const double high = std::clamp(s.sun_elevation / 12, 0.0, 1.0);
+      const double k = s.sun_intensity * kSunDiscGain * (0.12 + 0.88 * high * high);
+      su.disc = v4({disc.transmittance[0] * k, disc.transmittance[1] * k, disc.transmittance[2] * k},
+                   std::remainder(s.sun_azimuth, 360.0) * gfx::kPiD / 180);
+      su.ground.w = float(disc.slope);
+      su.halo.w = float(el);
+      su.mode.w = float(radius);
+    } else if (sky_mode_ == 1 && light_is_moon_ && !s.stars) {  // 밤하늘이 켜져 있으면 달은 그 패스가 위상과 함께 그린다
+      su.disc = v4({direct_[0] * kSunDiscGain, direct_[1] * kSunDiscGain, direct_[2] * kSunDiscGain},
+                   std::atan2(light_dir_[0], light_dir_[2]));
+      su.halo.w = float(std::asin(std::clamp(light_dir_[1], -1.0, 1.0)));
+      su.mode.w = float(kSunRadius * s.moon_size);
+    }
   }
   if (s.clouds) {
     const double period = 256 * std::max(100.0, s.cloud_scale * 1000);
@@ -1550,7 +1567,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       for (int r = 0; r < 4; ++r)
         clip[r] = view_proj.at(r, 0) * dx + view_proj.at(r, 1) * dy + view_proj.at(r, 2) * dz;
       const double sun_lum = 0.2126 * direct_[0] + 0.7152 * direct_[1] + 0.0722 * direct_[2];
-      if (lens && clip[3] > 1e-4 && sun_lum > 1e-6 && s.lens_flare > 0) {
+      if (lens && !light_is_moon_ && clip[3] > 1e-4 && sun_lum > 1e-6 && s.lens_flare > 0) {
         const float sx = clip[0] / clip[3], sy = clip[1] / clip[3];
         pu.inv_view_proj.m[0] = sx * 0.5f + 0.5f;
         pu.inv_view_proj.m[1] = 0.5f - sy * 0.5f;
@@ -1633,7 +1650,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     nf.moon_dir = s.moon_real ? gfx::sun_direction(s.moon_elevation, s.moon_azimuth)
                               : gfx::sun_direction(-s.sun_elevation, s.sun_azimuth + 180);
     nf.moon_phase = s.moon_real ? s.moon_phase : 0.5;
-    const double mk = 0.6 * s.sun_intensity;  // 보름달 원반 휘도 (달빛 = 해 직사광의 2% × 해 원반 배율)
+    // 보름달의 가장 밝은 땅 휘도 (평균은 이것의 0.36배). 밤에는 눈이 어둠에 맞춰지는 만큼 낮춰
+    // 바다와 분화구가 하얗게 날아가지 않게 한다 (낮달은 하늘빛에 묻히지 않을 만큼)
+    const double dusk = std::clamp(-s.sun_elevation / 12, 0.0, 1.0);
+    const double mk = (0.12 - 0.085 * dusk) * s.sun_intensity;
     nf.moon_color = {mk * 1.0, mk * 0.97, mk * 0.9};
     const double rk = 0.035 * cloud_dim_;
     nf.rainbow_light = {direct_[0] * rk, direct_[1] * rk, direct_[2] * rk};

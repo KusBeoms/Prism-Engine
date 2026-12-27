@@ -6516,6 +6516,8 @@ export interface PrismCommands {
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
         mode?: "raster" | "raytracing" | "path_tracing";
+        /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+        moon_size?: number;
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
         /** 입자가 건물·지형에 부딪히기 */
@@ -6622,6 +6624,8 @@ export interface PrismCommands {
         sun_intensity?: number;
         /** 해 그림자 */
         sun_shadows?: boolean;
+        /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+        sun_size?: number;
         /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
         surface_wetness?: number;
         /** TAA 시간 계단 줄이기 (원근만) */
@@ -6904,6 +6908,8 @@ export interface PrismCommands {
         milky_way?: number;
         /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
         mode?: "raster" | "raytracing" | "path_tracing";
+        /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+        moon_size?: number;
         /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
         night_key?: number;
         /** 입자가 건물·지형에 부딪히기 */
@@ -7010,6 +7016,8 @@ export interface PrismCommands {
         sun_intensity?: number;
         /** 해 그림자 */
         sun_shadows?: boolean;
+        /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+        sun_size?: number;
         /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
         surface_wetness?: number;
         /** TAA 시간 계단 줄이기 (원근만) */
@@ -7289,6 +7297,8 @@ export interface PrismCommands {
       milky_way?: number;
       /** 그리기 방식 (래스터, 레이트레이싱, 경로 추적) */
       mode?: "raster" | "raytracing" | "path_tracing";
+      /** 달 크기 (1이 진짜 크기) — 0.5~10 */
+      moon_size?: number;
       /** 밤 노출 (어두울 때 맞출 회색 배율, 1이면 낮과 같다) — 0.05~1 */
       night_key?: number;
       /** 입자가 건물·지형에 부딪히기 */
@@ -7397,6 +7407,8 @@ export interface PrismCommands {
       sun_intensity?: number;
       /** 해 그림자 */
       sun_shadows?: boolean;
+      /** 해 크기 (1이 진짜 크기) — 0.5~10 */
+      sun_size?: number;
       /** 젖음 (면이 어둡고 매끈해진다, 날씨가 더 크면 날씨 값) — 0~1 */
       surface_wetness?: number;
       /** TAA 시간 계단 줄이기 (원근만) */

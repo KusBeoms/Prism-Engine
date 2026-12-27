@@ -321,8 +321,9 @@ fn lens_flare(uv: vec2<f32>, sun: vec2<f32>, aspect: f32) -> vec3<f32> {
     let ring = smoothstep(rs[i], rs[i] * 0.7, d) * (0.6 + 0.4 * smoothstep(rs[i] * 0.4, rs[i], d));
     f = f + cs[i] * ring * 0.06;
   }
+  // 빛무리는 옅게: 세면 해 원반의 가장자리가 묻혀 뿌연 덩어리로 보인다
   let ds = length((uv - sun) * vec2<f32>(aspect, 1.0));
-  f = f + vec3<f32>(1.0, 0.85, 0.7) * (0.25 * exp(-ds * 9.0) + 0.04 * exp(-ds * 2.5));
+  f = f + vec3<f32>(1.0, 0.85, 0.7) * (0.12 * exp(-ds * 16.0) + 0.03 * exp(-ds * 3.0));
   return f;
 }
 
@@ -363,7 +364,9 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     if (lens1.w > 0.001) {
       // 노출 뒤 흰색을 넘는 번진 빛만 (낮 하늘·땅 같은 보통 밝기에는 안 뜬다)
       let over = max(lum(bl) * exp2(ev) - 3.0, 0.0);
-      c = c + bl * lens_dirt_mask(uv) * lens1.w * min(over, 4.0) * 0.25;
+      // 색만 받고 밝기는 노출 뒤 1로 누른다: 해처럼 아주 밝은 빛 둘레의 먼지가 해보다 도드라지지 않게
+      let tint = bl / max(lum(bl) * exp2(ev), 1.0);
+      c = c + tint * lens_dirt_mask(vec2<f32>(uv.x * aspect, uv.y)) * lens1.w * min(over, 4.0) * 0.06;
     }
     // 해 플레어: 해 자리 둘레 아홉 곳에서 아주 밝은지(가려지지 않았는지) 보고 그만큼 세게
     if (lens0.w > 0.001 && lens0.z > 0.5) {

@@ -9,6 +9,7 @@ struct Stars {
   rot1: vec4<f32>,
   rot2: vec4<f32>,
   look: vec4<f32>,         // x 밝기 배율, y 한계 등급, z 시각(초), w 화소 하나의 각(rad)
+  moon: vec4<f32>,         // xyz 달 쪽, w 원반 반지름(rad): 뒤에 있는 별을 가린다
 }
 
 @group(0) @binding(0) var<uniform> u: Stars;
@@ -51,7 +52,8 @@ fn vs_main(@builtin(vertex_index) vi: u32, @location(0) dir: vec3<f32>, @locatio
   }
   let flux = pow(10.0, -0.4 * mag) * smoothstep(u.look.y, u.look.y - 0.6, mag);
   out.color = star_color(bv) * flux * twinkle * (0.25 + 0.75 * air) * smoothstep(-0.01, 0.03, d.y) * u.look.x;
-  if (flux <= 0.0 || d.y < -0.01) { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+  let behind = distance(d, u.moon.xyz) < u.moon.w;
+  if (flux <= 0.0 || d.y < -0.01 || behind) { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
   return out;
 }
 
