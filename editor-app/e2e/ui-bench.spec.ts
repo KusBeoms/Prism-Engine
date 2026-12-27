@@ -11,8 +11,11 @@ test('2D 화면 작업대와 MCP 미리보기 그림', async () => {
   await page.locator('.pr-workspaces button', {hasText: '2D 화면'}).click();
   const bench = page.locator('.pr-ui-bench');
   await expect(bench).toBeVisible();
-  await bench.locator('button', {hasText: '새 화면'}).click();
-  await expect(bench.locator('.pr-ui-row[data-screen="hud"]')).toBeVisible();
+  // 누른 자리에서 바로 목록에 나온다: 그리기가 느려도 다음 프레임을 기다리지 않는다
+  expect(await bench.locator('button', {hasText: '새 화면'}).evaluate((b: HTMLElement) => {
+    b.click();
+    return !!b.closest('.pr-ui-bench')!.querySelector('.pr-ui-row[data-screen="hud"]');
+  })).toBe(true);
   for (const f of ['index.html', 'style.css', 'app.ts', 'app.js']) await expect(bench.locator(`.pr-ui-row[data-file="${f}"]`)).toBeVisible();
 
   // 미리보기: 처음 파일의 점수 줄이 보이고, 게임 상태 값이 들어간다
