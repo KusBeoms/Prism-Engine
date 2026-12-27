@@ -11789,6 +11789,305 @@
       "tool": "nav_sim_stop"
     },
     {
+      "description": "방과 연결의 모습: 상태, 방 번호, 사람들, 주고받은 양",
+      "group": "net",
+      "history": true,
+      "human_only": false,
+      "name": "net.info",
+      "plugin": "prism.net",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "연결 상태",
+        "type": "object",
+        "x-group": "net",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "error": {
+              "title": "끊긴 까닭",
+              "type": "string"
+            },
+            "me": {
+              "title": "내 번호 (방장 0)",
+              "type": "integer"
+            },
+            "peers": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "다른 사람",
+              "type": "array"
+            },
+            "phase": {
+              "enum": [
+                "off",
+                "opening",
+                "host",
+                "guest"
+              ],
+              "title": "상태",
+              "type": "string"
+            },
+            "received": {
+              "title": "받은 글",
+              "type": "integer"
+            },
+            "received_bytes": {
+              "title": "받은 바이트",
+              "type": "integer"
+            },
+            "room": {
+              "title": "방 번호",
+              "type": "string"
+            },
+            "sent": {
+              "title": "보낸 글",
+              "type": "integer"
+            },
+            "sent_bytes": {
+              "title": "보낸 바이트",
+              "type": "integer"
+            },
+            "sim": {
+              "properties": {
+                "jitter": {
+                  "maximum": 2000,
+                  "minimum": 0,
+                  "title": "들쭉날쭉 (ms)",
+                  "type": "number"
+                },
+                "latency": {
+                  "maximum": 2000,
+                  "minimum": 0,
+                  "title": "늦음 (ms)",
+                  "type": "number"
+                },
+                "loss": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "title": "잃음 (%)",
+                  "type": "number"
+                }
+              },
+              "title": "흉내",
+              "type": "object"
+            },
+            "url": {
+              "default": "",
+              "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+              "maxLength": 300,
+              "title": "서버 주소",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "연결 상태",
+      "tool": "net_info"
+    },
+    {
+      "description": "앱의 페이지가 연 웹소켓과 글을 바꾼다",
+      "group": "net",
+      "history": false,
+      "human_only": true,
+      "name": "net.pump",
+      "plugin": "prism.net",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "in": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "maxItems": 10000,
+            "title": "들어온 일",
+            "type": "array"
+          }
+        },
+        "title": "글 바꾸기",
+        "type": "object",
+        "x-group": "net",
+        "x-history": false,
+        "x-human-only": true,
+        "x-result": {
+          "properties": {
+            "close": {
+              "title": "닫기",
+              "type": "boolean"
+            },
+            "hello": {
+              "title": "첫 글",
+              "type": "string"
+            },
+            "on": {
+              "title": "연결을 쓰는 중",
+              "type": "boolean"
+            },
+            "open": {
+              "title": "열 주소",
+              "type": "string"
+            },
+            "send": {
+              "items": {
+                "type": "string"
+              },
+              "title": "보낼 글",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "x-ui": "none",
+        "x-ui-why": "앱의 페이지가 프레임마다 부른다"
+      },
+      "title": "글 바꾸기",
+      "tool": "net_pump"
+    },
+    {
+      "description": "이 프로젝트의 게임 서버(중계) 주소",
+      "group": "net",
+      "history": true,
+      "human_only": false,
+      "name": "net.server.get",
+      "plugin": "prism.net",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "게임 서버",
+        "type": "object",
+        "x-group": "net",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "url": {
+              "default": "",
+              "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+              "maxLength": 300,
+              "title": "서버 주소",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "게임 서버",
+      "tool": "net_server_get"
+    },
+    {
+      "description": "게임 서버(중계) 주소를 정한다. 게임은 이 서버에만 연결한다. 사람만 할 수 있다",
+      "group": "net",
+      "history": true,
+      "human_only": true,
+      "name": "net.server.set",
+      "plugin": "prism.net",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "default": "",
+            "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+            "maxLength": 300,
+            "title": "서버 주소",
+            "type": "string"
+          }
+        },
+        "title": "게임 서버 정하기",
+        "type": "object",
+        "x-group": "net",
+        "x-human-only": true,
+        "x-panel": "온라인",
+        "x-result": {
+          "properties": {
+            "url": {
+              "default": "",
+              "description": "wss://이름[:포트][/길]. 이 컴퓨터나 집 안이면 ws://도 된다. 비면 온라인을 쓰지 않는다",
+              "maxLength": 300,
+              "title": "서버 주소",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "x-undo": {
+          "read": "net.server.get",
+          "write": "net.server.set"
+        }
+      },
+      "title": "게임 서버 정하기",
+      "tool": "net_server_set"
+    },
+    {
+      "description": "느린 연결을 흉내 낸다: 이 컴퓨터에 들어오는 글을 늦춘다. 잃은 글은 웹소켓처럼 다시 와서 뒤의 글까지 늦어진다. 저장하지 않는다",
+      "group": "net",
+      "history": false,
+      "human_only": false,
+      "name": "net.sim.set",
+      "plugin": "prism.net",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "jitter": {
+            "maximum": 2000,
+            "minimum": 0,
+            "title": "들쭉날쭉 (ms)",
+            "type": "number"
+          },
+          "latency": {
+            "maximum": 2000,
+            "minimum": 0,
+            "title": "늦음 (ms)",
+            "type": "number"
+          },
+          "loss": {
+            "maximum": 50,
+            "minimum": 0,
+            "title": "잃음 (%)",
+            "type": "number"
+          }
+        },
+        "title": "느린 연결 흉내",
+        "type": "object",
+        "x-group": "net",
+        "x-history": false,
+        "x-panel": "온라인",
+        "x-result": {
+          "properties": {
+            "jitter": {
+              "maximum": 2000,
+              "minimum": 0,
+              "title": "들쭉날쭉 (ms)",
+              "type": "number"
+            },
+            "latency": {
+              "maximum": 2000,
+              "minimum": 0,
+              "title": "늦음 (ms)",
+              "type": "number"
+            },
+            "loss": {
+              "maximum": 50,
+              "minimum": 0,
+              "title": "잃음 (%)",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "느린 연결 흉내",
+      "tool": "net_sim_set"
+    },
+    {
       "description": "노드를 숨기거나 다시 보인다 (H). hidden이 없으면 첫 노드의 반대로. 숨긴 노드는 고르기에서도 빠진다",
       "group": "outliner",
       "history": true,

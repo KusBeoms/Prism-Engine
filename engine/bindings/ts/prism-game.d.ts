@@ -541,6 +541,64 @@ declare global {
     readonly eases: readonly string[];
   };
 
+  /** 여럿이 함께 보는 노드 */
+  interface NetNode<T extends object = Record<string, any>> {
+    readonly node: GameNode;
+    /** 주인의 번호. 씬에 있던 노드는 null */
+    readonly player: number | null;
+    /** 내 것인가 */
+    readonly mine: boolean;
+    /** 방장이 고치면 모두에게 간다 (JSON으로 쓸 수 있는 값). 손님은 읽기만 한다 */
+    readonly values: T;
+    /** 손님: 이어서 보여 주는 빠르기 (m/s, 부모 기준). 걷기 동작을 고를 때 쓴다 */
+    readonly velocity: Vec3;
+  }
+  interface NetControl<I, S extends object> {
+    /** 고정 단계(1/60초)마다 이 컴퓨터의 입력. 늘 같은 모양이어야 한다 (수, 참거짓, 짧은 글) */
+    input(): I;
+    /** 한 걸음. 입력과 state만 보고 움직인다: 방장도 같은 걸음을 밟고, 어긋나면 지난 입력을 다시 밟는다. 손님이 보낸 입력이니 크기를 믿지 않는다 */
+    step(input: I, dt: number, state: S): void;
+    /** 자리와 돌림 말고 걸음에 필요한 값 (남은 시간, 기운) */
+    state?: S;
+  }
+  /** 온라인. 방장의 컴퓨터가 게임을 정하고 손님은 따라간다. 서버는 에디터의 온라인 창에서 정한다 */
+  const net: {
+    readonly state: 'off' | 'opening' | 'host' | 'guest';
+    readonly online: boolean;
+    /** 게임을 정하는 쪽인가. 혼자 할 때도 true */
+    readonly isHost: boolean;
+    /** 내 번호. 방장과 혼자 할 때는 0 */
+    readonly me: number;
+    /** 나를 포함한 모두의 번호 */
+    readonly players: number[];
+    readonly room: string;
+    /** 손님: 남의 노드를 늦춰 보여 주는 시간 (초). 연결이 들쭉날쭉하면 늘어난다 */
+    readonly delay: number;
+    /** step이 지난 입력을 다시 밟는 중인가. 이때는 소리나 불꽃을 내지 않는다 */
+    readonly replaying: boolean;
+    /** 방을 만들고 방 번호를 준다 */
+    host(options?: {/** 나를 포함해 2~64명 (기본 8) */ players?: number}): Promise<string>;
+    join(room: string): Promise<void>;
+    leave(): void;
+    onJoin(fn: (player: number) => void): void;
+    onLeave(fn: (player: number) => void): void;
+    /** 방이 끝났다 (내가 나감, 방장이 나감, 끊김) */
+    onEnd(fn: (reason: string) => void): void;
+    /** 글 보내기: 방장은 모두에게(또는 to에게), 손님은 방장에게 */
+    send(name: string, data?: unknown, options?: {to?: number}): void;
+    /** from이 손님이면 믿을 수 없는 값이다 */
+    on(name: string, fn: (data: any, from: number) => void): void;
+    /** 씬에 있던 노드를 나눈다. 모든 컴퓨터가 start에서 부른다 */
+    sync<T extends object = Record<string, any>>(node: GameNode, values?: T): NetNode<T>;
+    /** 방장만: 씬에 있던 노드를 본떠 모두에게 만든다. 없애면 모두에게서 없어진다 */
+    spawn<T extends object = Record<string, any>>(template: GameNode, options?: {at?: VecLike; rotation?: VecLike; player?: number; values?: T}): NetNode<T>;
+    of(node: GameNode): NetNode | null;
+    /** 입력으로 움직이는 노드. 주인의 화면에서는 바로 움직인다. 모든 컴퓨터가 부른다 */
+    control<I, S extends object = Record<string, never>>(node: GameNode, control: NetControl<I, S>): void;
+    /** 방장과 어긋나 되돌린 수 (디버그) */
+    corrections(node: GameNode): number;
+  };
+
   const game: {
     /** 시작한 뒤의 시간 */
     readonly time: number;
