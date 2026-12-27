@@ -170,7 +170,7 @@ TEST_CASE("온라인: 혼자와 방, 글과 값") {
   event(b, "join", "\"k7qm2p \"");
   hub.frames(10);
   event(c, "join", "\"K7QM2P\"");
-  hub.frames(30);
+  hub.frames(90);  // 떨어져 바닥에 설 때까지
   CHECK_EQ(b.state("joined").stringify(), std::string("[0,1]"));
   CHECK_EQ(c.state("me").stringify(), std::string(R"(["guest",2,3])"));
   // 셋 모두에 캐릭터 셋이 있고 자리가 같다 (손님이 혼자 할 때 만든 것은 없어졌다)
