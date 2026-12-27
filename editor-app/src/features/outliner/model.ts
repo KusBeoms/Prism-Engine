@@ -22,6 +22,15 @@ export interface Row {
   kind: string;
 }
 
+/** 도시 줄의 번호. 도시는 노드가 아니라 통째로 고르고 지우는 한 덩어리다 (엔진 노드 번호는 1부터) */
+export const CITY_ROW = -1;
+
+/** 노드 줄 앞에 도시 줄을 둔다. 찾는 중이면 이름이 맞을 때만 */
+export function withCity(rows: Row[], city: boolean, query = ''): Row[] {
+  if (!city || (query && !'도시'.includes(query))) return rows;
+  return [{id: CITY_ROW, name: '도시', depth: 0, parent: 0, hasChildren: false, expanded: false, hidden: false, locked: false, kind: 'city'}, ...rows];
+}
+
 /** 노드 종류 표시: 컴포넌트로 고른다(아이콘 대신 한 글자) */
 export function kindOf(components: string[]): string {
   if (components.includes('light')) return 'light';
@@ -81,7 +90,7 @@ export function rangeIds(rows: Row[], anchor: number, id: number): number[] {
   const a = rows.findIndex((r) => r.id === anchor), b = rows.findIndex((r) => r.id === id);
   if (a < 0 || b < 0) return [id];
   const [lo, hi] = a < b ? [a, b] : [b, a];
-  return rows.slice(lo, hi + 1).map((r) => r.id);
+  return rows.slice(lo, hi + 1).map((r) => r.id).filter((x) => x !== CITY_ROW);
 }
 
 /** 보이는 줄 범위(앞뒤로 overscan줄 더) */

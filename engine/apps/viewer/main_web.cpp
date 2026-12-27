@@ -523,6 +523,7 @@ int main(int argc, char** argv) {
           return;
         }
         a.state.view = a.view.get();
+        if (a.check) a.editor.call("city.new", R"({"from":"sample"})");  // 검사는 도시가 그려지는지 본다
         a.view->ui().host_mode = a.host;
         a.view->ui().game_mode = a.view->viewport().game_mode = a.game;
         a.view->ui().debug_only = !a.host && !a.check && !a.edit_panels;

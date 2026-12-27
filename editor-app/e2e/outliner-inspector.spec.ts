@@ -122,3 +122,25 @@ test('노드 10만 개: 보이는 줄만 그리고 스크롤 한 번 그리기�
   expect(p95).toBeLessThan(16);
   await app.close();
 });
+
+test('빈 씬으로 열리고, 도시를 아웃라이너에서 통째로 골라 지운다', async () => {
+  const {app, page} = await launch(newUserData());
+  const own = async () => ((await call(page, 'city.info')) as {own: boolean}).own;
+  expect(await own()).toBe(false);
+  await expect(row(page, '도시')).toHaveCount(0);
+  await shot(page, 'editor-empty-scene.png');
+  await call(page, 'city.new', {from: 'sample'});
+  await expect(row(page, '도시')).toBeVisible();
+  await shot(page, 'editor-city-row.png');
+  await row(page, '도시').locator('.pr-name').click();
+  await expect(row(page, '도시')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('button', {hasText: '도시 지우기'}).first()).toBeVisible();
+  await shot(page, 'editor-city-selected.png');
+  await outliner(page).focus();
+  await page.keyboard.press('Delete');
+  await expect(row(page, '도시')).toHaveCount(0);
+  expect(await own()).toBe(false);
+  await call(page, 'edit.undo');
+  await expect(row(page, '도시')).toBeVisible();
+  await app.close();
+});

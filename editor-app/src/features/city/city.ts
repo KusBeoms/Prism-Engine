@@ -44,7 +44,18 @@ export function cityPanel(ctx: PanelContext): CustomPanel {
     rows({command: 'city.building.style', key: 'style', read: (s) => s.building?.style, extra: (s) => ({id: s.view.building})}),
     h('div', {class: 'pr-fx-actions'}, removeHouse));
 
+  // 도시 통째로: 없으면 새로 놓고, 있으면 지운다
+  const whole = h('div', {class: 'pr-fx-target'});
+  const action = (name: string, command: string, args: unknown = {}) => {
+    const b = h('button', {}, name);
+    b.addEventListener('click', () => {call(command, args); refresh();});
+    return b;
+  };
+  const removeCity = action('도시 지우기', 'city.remove');
+
   const el = h('div', {class: 'pr-env pr-city'},
+    section('도시', true, whole, h('div', {class: 'pr-fx-actions'},
+      action('빈 땅으로', 'city.new', {from: 'empty'}), action('예시 도시로', 'city.new', {from: 'sample'}), removeCity)),
     section('도시 도구', true, tools),
     section('고른 도로', true, roadHint, roadBody),
     section('고른 건물', true, houseHint, houseBody),
@@ -62,6 +73,9 @@ export function cityPanel(ctx: PanelContext): CustomPanel {
     const ask = <T>(name: string, args: unknown) => {const a = ctx.engine()?.tryCall(name, args); return a?.ok ? a.result as T : null;};
     const road = view.road ? ask<Road>('city.road.info', {road: view.road}) : null;
     const building = view.building ? ask<Building>('city.building.info', {id: view.building}) : null;
+    const info = ask<{own: boolean; roads: number; buildings: number}>('city.info', {});
+    whole.textContent = info?.own ? `도로 ${info.roads} · 건물 ${info.buildings}` : '이 씬에는 도시가 없다. 도로나 지형을 그으면 빈 땅에서 시작한다';
+    removeCity.disabled = !info?.own;
     for (const b of tools.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tool === view.tool));
     roadHint.hidden = !!road;
     roadBody.hidden = !road;

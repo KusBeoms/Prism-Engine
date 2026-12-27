@@ -36,7 +36,7 @@ cmake --build build/web   # 다른 글꼴은 -DPRISM_WEB_FONT=<.ttf 경로>
 python3 -m http.server 8080 --directory build/web/engine/apps/viewer
 ```
 
-크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 같은 도시와 성능·알림 디버그 화면을 그린다.
+크롬에서 `http://localhost:8080`을 연다(WebGPU는 크롬 113 이상에서 기본으로 켜져 있다). 같은 C++ 코드가 캔버스에 씬과 성능·알림 디버그 화면을 그린다(처음에는 빈 씬이고, `?check`를 붙이면 예시 도시를 놓고 검사한다).
 주소 끝에 `?edit-panels`를 붙이면 예전 ImGui 편집 패널이 뜬다(한글 입력기 조합은 안 된다).
 
 에디터 브라우저 판(편집은 여기서):

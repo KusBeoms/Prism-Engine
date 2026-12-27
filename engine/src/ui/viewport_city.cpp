@@ -273,6 +273,48 @@ std::optional<DVec3> Viewport::city_ground(ImVec2 m) const {
   return ray.at(t);
 }
 
+xf::Box Viewport::city_bounds() const {
+  xf::Box box;
+  const city::CityModel& model = ed_.city_model();
+  if (!model.ok()) return box;
+  const auto& m = model.mesh();
+  for (const double x : {m.min_x, (m.min_x + m.max_x) / 2, m.max_x})
+    for (const double z : {m.min_z, (m.min_z + m.max_z) / 2, m.max_z}) box.add({x, model.ground(x, z).value_or(0.0), z});
+  for (const city::BuildingBox& b : model.building_boxes()) {
+    box.add({b.cx, b.y0, b.cz});
+    box.add({b.cx, b.y1, b.cz});
+  }
+  return box;
+}
+
+bool Viewport::city_hit(ImVec2 m) const {
+  if (!city_visible() || !view_.contains(m.x, m.y)) return false;
+  const city::CityModel& model = ed_.city_model();
+  if (!model.ok()) return false;
+  if (const auto g = city_ground(m); g && model.ground(g->x, g->z)) return true;
+  // 건물 윗부분 뒤로 하늘이나 땅 밖이 보이는 자리
+  const xf::Ray ray = camera_.ray(m.x, m.y, view_);
+  for (const city::BuildingBox& b : model.building_boxes()) {
+    const double r = b.rot_deg * std::numbers::pi / 180, c = std::cos(r), s = std::sin(r);
+    const double ox = ray.origin.x - b.cx, oz = ray.origin.z - b.cz;
+    const double o[3] = {ox * c - oz * s, ray.origin.y - b.y0, ox * s + oz * c};
+    const double d[3] = {ray.dir.x * c - ray.dir.z * s, ray.dir.y, ray.dir.x * s + ray.dir.z * c};
+    const double lo[3] = {-b.hw, 0, -b.hd}, hi[3] = {b.hw, b.y1 - b.y0, b.hd};
+    double t0 = 0, t1 = 1e30;
+    for (int i = 0; i < 3; ++i) {
+      if (std::abs(d[i]) < 1e-12) {
+        if (o[i] < lo[i] || o[i] > hi[i]) t1 = -1;
+        continue;
+      }
+      const double a = (lo[i] - o[i]) / d[i], e = (hi[i] - o[i]) / d[i];
+      t0 = std::max(t0, std::min(a, e));
+      t1 = std::min(t1, std::max(a, e));
+    }
+    if (t0 <= t1) return true;
+  }
+  return false;
+}
+
 std::optional<DVec3> Viewport::city_snap_at(DVec3 p, std::string_view mode, double radius) const {
   const city::SnapHit h = ed_.city_model().snap(p.x, p.z, mode, radius);
   if (!h.ok) return std::nullopt;

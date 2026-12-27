@@ -448,12 +448,21 @@ Scene* Editor::scene(std::string_view name) {
 
 void Editor::set_selection(std::vector<NodeId> ids) {
   selection_.clear();
+  city_selected_ = false;
   for (NodeId id : ids)
     if (scene().has(id) && std::find(selection_.begin(), selection_.end(), id) == selection_.end())
       selection_.push_back(id);
 }
 
+bool Editor::city_selected() { return city_selected_ && scene().city().is_obj(); }
+
+void Editor::select_city(bool on) {
+  if (on) selection_.clear();
+  city_selected_ = on && scene().city().is_obj();
+}
+
 void Editor::prune_selection() {
+  if (city_selected_ && !scene().city().is_obj()) city_selected_ = false;
   std::erase_if(selection_, [this](NodeId id) { return !scene().has(id); });
 }
 

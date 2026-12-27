@@ -24,6 +24,8 @@ export interface ChangeStamp {
   active: string;
   scenes: number;
   selection: number[];
+  /** 도시를 통째로 고름 */
+  city?: boolean;
   history: {position: number; size: number};
   log: number;
   dirty: boolean;
@@ -51,7 +53,7 @@ export function changedTopics(prev: ChangeStamp | null, next: ChangeStamp): (key
   if (!prev) return ['nodes', 'selection', 'history', 'log', 'document', 'assets'];
   const out: (keyof EditorTopics)[] = [];
   if (prev.revision !== next.revision || prev.active !== next.active || prev.scenes !== next.scenes) out.push('nodes');
-  if (prev.selection.length !== next.selection.length || prev.selection.some((v, i) => v !== next.selection[i]))
+  if (prev.selection.length !== next.selection.length || prev.selection.some((v, i) => v !== next.selection[i]) || !!prev.city !== !!next.city)
     out.push('selection');
   if (prev.history.position !== next.history.position || prev.history.size !== next.history.size) out.push('history');
   if (prev.log !== next.log) out.push('log');

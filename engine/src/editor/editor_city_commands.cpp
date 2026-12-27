@@ -1,8 +1,10 @@
 // 도시 편집 명령 (C1-9). 씬마다 도시 원본(city.json 꼴) 하나를 두고, 명령이 그 원본을 고친다.
 // 실행 취소는 x-undo의 city.get/city.put으로 원본을 통째로 앞뒤 바꾼다.
-// 씬에 도시가 없으면 화면에 보이는 예시 도시에서 시작한다 (보이는 것을 고친다).
+// 씬에 도시가 없으면 아무것도 보이지 않고, 도로·지형을 처음 만들면 평평한 빈 땅에서 시작한다.
 //
 // city.new           예시 도시 또는 빈 땅으로 새로
+// city.remove        도시를 통째로 지운다 (땅까지)
+// city.select        도시를 통째로 고른다
 // city.info          요약: 도로·구역·건물·소품·교차로 수, 칸(셀) 몇 개가 바뀌었나, 생성 시간
 // city.road.add      점을 찍어 도로 (단면에 따라 차선·인도가 저절로)            [254]
 // city.road.point    도로 점 옮기기·끼우기·빼기
@@ -184,6 +186,8 @@ const Json& Editor::city_sample() {
   return j;
 }
 
+Json Editor::city_blank(double size) { return empty_city(size / 2); }
+
 city::CityModel& Editor::city_model(std::string_view scene_name) {
   const std::string name = scene_name.empty() ? active_ : std::string(scene_name);
   auto& slot = impl_->city_models[name];
@@ -192,7 +196,7 @@ city::CityModel& Editor::city_model(std::string_view scene_name) {
   const bool has = sc && sc->city().is_obj();
   const uint64_t key = has ? sc->city_revision() + 1 : 0;
   if (!slot.seen || slot.key != key) {
-    slot.model->update(has ? sc->city() : city_sample());
+    slot.model->update(has ? sc->city() : Json(nullptr));
     slot.key = key;
     slot.seen = true;
   }
@@ -202,10 +206,10 @@ city::CityModel& Editor::city_model(std::string_view scene_name) {
 void Editor::Impl::register_city_commands() {
   Editor& E = ed;
 
-  // 지금 씬의 도시 원본 (없으면 예시 도시)
+  // 지금 씬의 도시 원본 (없으면 빈 땅)
   auto current = [&E]() -> Json {
     const Json& c = E.scene().city();
-    return c.is_obj() ? c : Editor::city_sample();
+    return c.is_obj() ? c : Editor::city_blank();
   };
   // 고친 원본을 검증하고 씬에 쓴다. 고치기 전에 맞던 원본을 깨뜨리면 쓰지 않는다.
   auto commit = [&E, current](Json next, const std::string& label, Json result = Json::object()) -> Out {
@@ -249,7 +253,33 @@ void Editor::Impl::register_city_commands() {
   def("city.new", "도시를 새로 시작한다: 예시 도시(sample) 또는 평평한 빈 땅(empty)", new_schema.c_str(),
       [commit](const Json& a) {
         if (a.str("from", "empty") == "sample") return commit(Editor::city_sample(), "도시: 예시 도시로");
-        return commit(empty_city(a.num("size", 400) / 2), "도시: 빈 땅");
+        return commit(Editor::city_blank(a.num("size", 400)), "도시: 빈 땅");
+      });
+
+  def("city.remove", "씬의 도시를 통째로 지운다: 땅·도로·구역·건물·소품 모두 (되돌리기 가능). 노드는 그대로 남는다",
+      R"J({"type":"object","title":"도시 지우기","x-context":["city"],"x-group":"city","x-undo":{"read":"city.get","write":"city.put"},"additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) {
+        if (!E.scene().city().is_obj()) return err("이 씬에는 도시가 없음");
+        const double buildings = E.city_model().ok() ? double(E.city_model().result()->place.buildings) : 0;
+        const double roads = double(E.scene().city()["roads"].size());
+        E.scene().raw_set_city(Json());
+        E.select_city(false);
+        E.set_label("도시 지우기");
+        Json r = Json::object();
+        r.set("roads", roads);
+        r.set("buildings", buildings);
+        return ok(std::move(r));
+      });
+  def("city.select", "도시를 통째로 고르거나(on이 참) 푼다. 고르면 노드 고르기는 풀리고, 인자 없는 scene.delete(Delete 키)가 도시를 지운다",
+      R"J({"type":"object","title":"도시 고르기","x-history":false,"x-group":"city","additionalProperties":false,
+          "properties":{"on":{"type":"boolean","default":true,"title":"고르기"}}})J",
+      [&E](const Json& a) {
+        const bool on = a.flag("on", true);
+        if (on && !E.scene().city().is_obj()) return err("이 씬에는 도시가 없음");
+        E.select_city(on);
+        Json r = Json::object();
+        r.set("city", E.city_selected());
+        return ok(std::move(r));
       });
 
   def("city.info", "도시 요약: 도로·구역·건물·소품·교차로 수, 마지막에 바뀐 칸 수, 생성 시간(ms)",
@@ -257,9 +287,9 @@ void Editor::Impl::register_city_commands() {
       [&E](const Json&) {
         const auto& m = E.city_model();
         Json r = Json::object();
-        r.set("own", E.scene().city().is_obj());  // 거짓이면 예시 도시를 보여 주는 중
-        r.set("ok", m.ok());
-        if (!m.ok()) r.set("error", m.error());
+        r.set("own", E.scene().city().is_obj());  // 거짓이면 이 씬에 도시가 없다
+        r.set("ok", m.ok() || m.empty());
+        if (!m.error().empty()) r.set("error", m.error());
         const Json& s = m.source_json();
         r.set("roads", double(s["roads"].size()));
         r.set("zones", double(s["zones"].size()));
@@ -848,7 +878,9 @@ void Editor::Impl::register_city_commands() {
         const auto& m = E.city_model();
         Json items = Json::array();
         int kept = 0, lost = 0;
-        for (const auto& e : m.source_json()["exceptions"].arr()) {
+        static const Json kNone = Json::array();
+        const Json& made = m.source_json()["exceptions"];
+        for (const auto& e : (made.is_arr() ? made : kNone).arr()) {
           Json j = Json::object();
           const std::string kind = e.str("kind");
           j.set("id", e.str("id"));

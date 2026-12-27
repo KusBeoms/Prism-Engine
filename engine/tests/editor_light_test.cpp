@@ -164,6 +164,7 @@ TEST_CASE("light.aim: 점이나 방향을 비추게 돌리고, 돌린 부모 아
 
 TEST_CASE("도시 가로등: 등마다 아래로 비추는 스포트, render.settings로 한꺼번에 켜고 밝기·색온도") {
   Fx f;
+  f.run("city.new", R"({"from":"sample"})");
   CHECK(!f.run("city.props.along", R"({"kind":"lamp","roadClass":"local","spacing":20})").is_null());
   const auto lamps = prism::editor::street_lamps(f.ed.city_model());
   CHECK(lamps.size() > 3);

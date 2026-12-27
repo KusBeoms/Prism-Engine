@@ -217,6 +217,16 @@ export function inspectorPanel(ctx: PanelContext): PanelView {
     ids = info.ids ?? [];
     if (!info.count) {
       signature = '';
+      const sel = engine.tryCall('selection.get');
+      if (sel.ok && (sel.result as {city?: boolean}).city) {
+        const c = engine.tryCall('city.info');
+        const n = (c.ok ? c.result : {}) as Record<string, number>;
+        const remove = h('button', {}, '도시 지우기');
+        remove.addEventListener('click', () => call('city.remove', {}));
+        body.replaceChildren(h('div', {class: 'pr-fx-target'}, `도시 · 도로 ${n.roads ?? 0} · 건물 ${n.buildings ?? 0} · 소품 ${n.props ?? 0}`),
+          h('div', {class: 'pr-fx-actions'}, remove));
+        return;
+      }
       body.replaceChildren(h('div', {class: 'pr-empty'}, '고른 노드가 없습니다'));
       return;
     }
