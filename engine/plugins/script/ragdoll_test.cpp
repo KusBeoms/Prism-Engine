@@ -152,7 +152,12 @@ TEST_CASE("래그돌: 치우면 풀리고, 월드를 다시 만들어도 이어�
 TEST_CASE("래그돌: 스무 명이 한꺼번에 쓰러지는 CPU 시간") {
   Fixture f;
   f.file("m.ts", "export default class extends Script { async start() { await wait(0.5); const d = this.node.ragdoll({velocity: [2, 1, 0]}); await wait(0.5); ui.set('mid', d.velocity.length()); } }");
-  for (int i = 0; i < 20; ++i) person(f, {i % 5 * 1.5, 0, i / 5 * 1.5}, "m.ts");
+#if defined(__SANITIZE_ADDRESS__)
+  constexpr int kPeople = 4;  // 메모리 검사 빌드는 백 배쯤 느려 스무 명이면 스크립트 시간 한도에 걸린다
+#else
+  constexpr int kPeople = 20;
+#endif
+  for (int i = 0; i < kPeople; ++i) person(f, {i % 5 * 1.5, 0, i / 5 * 1.5}, "m.ts");
   f.play();
   f.frames(28);
   double worst = 0, sum = 0;
@@ -162,6 +167,6 @@ TEST_CASE("래그돌: 스무 명이 한꺼번에 쓰러지는 CPU 시간") {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     worst = std::max(worst, ms), sum += ms;
   }
-  std::printf("  래그돌 20명 × 몸체 11개: 플레이 전체 평균 %.2f ms/프레임, 쓰러지는 프레임 %.2f ms, 0.5초 뒤 %.1f m/s\n", sum / 120, worst, f.state("mid").as_num());
+  std::printf("  래그돌 %d명 × 몸체 11개: 플레이 전체 평균 %.2f ms/프레임, 쓰러지는 프레임 %.2f ms, 0.5초 뒤 %.1f m/s\n", kPeople, sum / 120, worst, f.state("mid").as_num());
   CHECK_EQ(f.errors(), std::string());
 }
