@@ -229,7 +229,7 @@ describe('누가 저장해도 운영체제 파일에 쓴다 (Documents.syncSaved
     expect(docs.mcpGuard('file.save', {})).toBeNull();
     expect(docs.mcpGuard('file.save', {path: '/home/me/other.pscene'})).toContain('파일 메뉴');
     expect(docs.mcpGuard('file.open', {path: '/home/me/city.pscene'})).toContain('파일 메뉴');
-    expect(docs.mcpGuard('file.import', {path: '/home/me/a.glb'})).toContain('파일 메뉴');
+    expect(docs.mcpGuard('file.export', {path: '/home/me/a.glb'})).toContain('파일 메뉴');
   });
 });
 

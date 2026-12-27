@@ -1,6 +1,7 @@
 // Electron main: 창, 운영체제 메뉴, 파일 읽기·쓰기, 배치 저장, 페이지·엔진 파일 내주기(prism://app/).
 // 페이지는 contextIsolation·sandbox를 켜고 nodeIntegration을 끈 채로 띄운다. 파일은 사용자가 대화 상자에서 고른
 // (또는 운영체제에서 두 번 누른) 프로젝트 파일 .prism, 씬 파일과 그 옆 <이름>.assets/ 폴더만 다룬다.
+// 예외는 읽기 하나: AI가 MCP로 경로를 준 모델 파일과 그 파일이 가리키는 것(model-files.ts).
 import {app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, type MenuItemConstructorOptions} from 'electron';
 import {constants, promises as fsp, existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync} from 'node:fs';
 import * as path from 'node:path';
@@ -18,6 +19,7 @@ import {registerExport} from './export.js';
 import {FreezeLog, SLOW_MS} from './freeze-log.js';
 import {findTarget, RELEASES_PAGE, Updater} from './updater.js';
 import {AiTools} from './ai-tools.js';
+import {readModel} from './model-files.js';
 import {loadPty, projectFolder, Terminals} from './terminal.js';
 
 const appRoot = path.resolve(__dirname, '..', '..');          // editor-app/
@@ -232,6 +234,15 @@ function registerIpc(win: BrowserWindow) {
     const files = await Promise.all(r.filePaths.map(async (p) => ({rel: path.basename(p), bytes: new Uint8Array(await fsp.readFile(p))})));
     const main = files.find((f) => /\.(gltf|glb|fbx|obj|usd|usda|usdc|usdz|dae|3ds|stl|ply)$/i.test(f.rel));
     return main ? {path: path.resolve(r.filePaths[files.indexOf(main)]), name: main.rel, files} : null;
+  });
+  // AI(MCP)가 경로로 부른 모델 가져오기: 모델과 거기 적힌 .bin·.mtl·그림만 읽는다. 에디터 페이지에서 온 것만 받는다(미리보기 iframe은 안 됨)
+  ipcMain.handle('file:read-model', async (e, p: unknown) => {
+    try {
+      if (e.senderFrame !== win.webContents.mainFrame) throw new Error('에디터 페이지에서만 쓸 수 있음');
+      return await readModel(String(p), !!engine.host?.alive);
+    } catch (err) {
+      return {error: (err as Error).message};
+    }
   });
   // 모델 내보내기 자리: 고른 파일 하나에만 쓸 수 있게 chosen에 넣는다(file:write는 그 이름 하나만 쓴다)
   ipcMain.handle('file:pick-export', async (_e, suggested: string) => {

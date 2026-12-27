@@ -34,7 +34,8 @@ claude mcp add --scope user prism -- node "/Applications/Prism Engine.app/Conten
 - **화면 보기:** `view_screenshot` 한 번이면 그림이 써질 때까지 기다려 MCP 그림(image)으로 돌려준다(스키마의 `x-follow`가 `view_screenshot_get`을 대신 불러 준다). 남겨 둔 그림을 다시 받을 때는 `view_screenshot_get`을 쓴다.
 - **거리 재기:** `measure_distance`(점 또는 노드 사이). 3D 뷰의 M 도구와 같은 값이다.
 - **읽기 전용 모드:** 상태를 바꾸지 않는 명령(길 찾기 상태·경로, 카메라 옮기기, 거리 재기)은 "읽기만"에서도 돈다.
-- **Electron 에디터의 파일:** 디스크 파일은 사람이 파일 메뉴로 고른다. AI는 사람이 연 씬을 `file_save`(경로 없이)로 저장하고, 에디터가 그 파일에 바로 쓴다. 경로를 주는 file 도구는 이 앱에서 막힌다.
+- **Electron 에디터의 파일:** 디스크 파일은 사람이 파일 메뉴로 고른다. AI는 사람이 연 씬을 `file_save`(경로 없이)로 저장하고, 에디터가 그 파일에 바로 쓴다. 경로를 주는 다른 file 도구(열기·다른 이름으로 저장·내보내기)는 이 앱에서 막힌다.
+- **모델 가져오기:** `file_import`에 이 컴퓨터의 절대 경로(`~/`도 된다)를 주면 사람이 고르지 않아도 들어온다. 폴더 제한은 없다. 모델에 적힌 `.bin`·`.mtl`·그림도 함께 찾고, 못 찾은 그림은 결과의 `report.missing_textures`에 이름이 나온다. "읽기만"과 사람 확인(`approval`)은 그대로 걸리고 `edit_undo`로 되돌린다. 웹 엔진은 한 번에 모양 128 MB, 그림 512 MB까지다(네이티브 엔진은 한도가 없다). 브라우저 판은 디스크를 못 읽어 막힌다.
 - **앱으로 내보내기:** `game_settings_set`으로 이름·첫 씬을 정하고 `game_export`로 부탁한다. 에디터에 창이 열리고, 폴더를 고르고 시작하는 것은 사람이다. 결과는 `game_export_status`로 본다.
 - **창 없는 `prism_mcp --render`:** 창 없이 화면 밖에 3D 뷰를 그려, 카메라(`view_camera_*`, `viewer_camera_*`)와 `view_screenshot`이 에디터 없이도 돈다. `--render` 없이 켜면 3D 뷰 명령(`view_*`, `perf_flythrough_*`)이 없다.
 - **AI가 한 일 보기:** Electron 에디터의 `기록` 탭에서 AI(MCP)가 한 일은 보라색 줄로 보이고, 줄에 마우스를 올리면 누가 했는지 나온다.

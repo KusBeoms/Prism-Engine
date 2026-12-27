@@ -40,6 +40,7 @@ export const HELP_SECTIONS: [string, string[]][] = [
     '도움말 > AI 도구 연결(MCP)에서 쓰는 도구의 추가를 누른다(Claude Code·Codex·Claude 데스크톱·Cursor·VS Code·Gemini 등). 목록에 없으면 위 명령이나 그 창의 설정 글을 넣는다. Node.js가 필요하다.',
     '넣은 뒤 그 도구를 새로 켜면 툴바가 "AI 연결됨"으로 바뀐다. 앱을 다른 폴더로 옮기면 다시 넣는다. 에디터에는 한 번에 AI CLI 하나만 이어진다.',
     '브라우저 판은 주소 끝에 ?mcpToken=<토큰>&mcpPort=7357을 붙인다. 툴바의 "읽기만"을 누르면 AI가 바꾸는 도구가 막힌다.',
+    '모델은 AI에게 파일 경로만 알려 주면 AI가 바로 가져온다(file_import). 함께 쓰는 그림도 따라오고 Ctrl+Z로 되돌린다. Electron 판에서만 된다.',
   ]],
 ];
 
