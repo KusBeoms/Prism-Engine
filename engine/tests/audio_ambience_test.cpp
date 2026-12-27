@@ -36,6 +36,9 @@ struct Fx {
   // 전체 에너지와 높은 소리 몫 (이웃 표본 차이의 에너지 / 전체)
   struct E {
     double all = 0, high = 0;
+    double sum2 = 0, sum4 = 0, count = 0;  // 왼쪽 귀
+    // 첨도: 고른 잡음이면 3, 방울이 따로 튀어 들릴수록 크다
+    double kurtosis() const { return sum4 * count / (sum2 * sum2); }
     bool finite = true;
   };
   E render(double seconds, int rate = 48000) {
@@ -49,6 +52,7 @@ struct Fx {
         const float x = buf[2 * i];
         if (!std::isfinite(x) || !std::isfinite(buf[2 * i + 1])) e.finite = false;
         e.all += double(x) * x + double(buf[2 * i + 1]) * buf[2 * i + 1];
+        e.sum2 += double(x) * x, e.sum4 += double(x) * x * x * x, e.count += 1;
         e.high += double(x - prev) * (x - prev);
         prev = x;
       }
@@ -86,6 +90,33 @@ TEST_CASE("audio ambience: 기본은 조용하고, 비는 열린 하늘에서 �
   CHECK(under.high / under.all < open.high / open.all * 0.5);  // 그리고 둔하다
   std::fprintf(stderr, "  비 에너지: 열린 하늘 %.2f (높은 몫 %.3f), 지붕 밑 %.3f (높은 몫 %.4f)\n", open.all, open.high / open.all, under.all,
                under.high / under.all);
+}
+
+TEST_CASE("audio ambience: 약한 비는 방울이 따로 들리고, 소리 크기 설정은 비의 결을 바꾸지 않는다") {
+  Fx f;
+  f.run("audio.ambience.set", R"({"rain":0.2,"wet":0.2})");
+  f.render(1.0);
+  const Fx::E light = f.render(4.0);
+  CHECK(light.finite);
+  CHECK(light.kurtosis() > 6.0);  // 고른 잡음(3)이 아니다
+
+  Fx h;
+  h.run("audio.ambience.set", R"({"rain":1,"wet":1})");
+  h.render(1.0);
+  const Fx::E heavy = h.render(4.0);
+  CHECK(heavy.kurtosis() < light.kurtosis());  // 세차면 방울이 뭉쳐 쏴아가 된다
+  CHECK(heavy.all > light.all * 3);
+  CHECK(light.all > heavy.all * 0.03);  // 약한 비도 묻히지 않는다
+
+  // 크기를 1/4로 줄이면 에너지만 1/16이 된다 (방울 수와 결은 그대로)
+  Fx q;
+  q.run("audio.ambience.set", R"({"rain":0.2,"wet":0.2,"gain":0.25})");
+  q.render(1.0);
+  const Fx::E quiet = q.render(4.0);
+  CHECK(std::abs(quiet.all / light.all * 16.0 - 1.0) < 0.1);
+  CHECK(quiet.kurtosis() > 6.0);
+  std::fprintf(stderr, "  비 첨도: 약한 비 %.1f, 세찬 비 %.1f, 작게 튼 약한 비 %.1f / 에너지 %.2f, %.2f, %.4f\n", light.kurtosis(), heavy.kurtosis(),
+               quiet.kurtosis(), light.all, heavy.all, quiet.all);
 }
 
 TEST_CASE("audio ambience: 바람은 셀수록 크고, 천둥은 낮은 우르릉이다") {
