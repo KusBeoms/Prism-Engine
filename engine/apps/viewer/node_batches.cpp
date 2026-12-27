@@ -178,7 +178,7 @@ void NodeRenderer::build_batches(gpu::Device& device, const editor::Scene& scene
     loose_.insert(id);
     const Json& c = node.components;
     const Json& m = c["mesh"];
-    if (!m.is_obj() || c["skin"].is_obj() || c["lod"].is_obj() || m.num("wind_sway", 0) > 0 || editor::mirror_settings(m).mirror) continue;
+    if (!m.is_obj() || c["skin"].is_obj() || c["morph"].is_obj() || c["lod"].is_obj() || editor::soft_shape(node) || m.num("wind_sway", 0) > 0 || editor::mirror_settings(m).mirror) continue;
     if (options.batch_ok && !options.batch_ok(id)) continue;
     Entry e;
     e.src = &editor::primitive(shape);

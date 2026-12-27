@@ -21,7 +21,7 @@ describe('기능 모으기', () => {
       ['편집', [], [], []],
       ['도시', ['f-city', 'f-world'], ['v-cells'], []],
       ['조명', ['f-light', 'f-env', 'f-material'], [], []],
-      ['애니메이션', ['f-socket'], ['v-timeline', 'f-anim', 'f-audio', 'f-fx', 'f-water', 'f-fire'], []],
+      ['애니메이션', ['f-socket'], ['v-timeline', 'v-anim-graph', 'v-face', 'f-anim', 'f-audio', 'f-fx', 'f-water', 'f-fire'], []],
       ['성능', ['v-perf', 'f-perf', 'f-mcp'], [], []],
       ['게임', [], [], ['script-bench']],
       ['2D 화면', ['f-ui'], [], ['ui-bench']],

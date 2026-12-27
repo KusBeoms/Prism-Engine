@@ -111,10 +111,16 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
   static const std::string lanes = std::string("count:i=차로 수,automatic:i=저절로 만든 것,off:i=끈 것,added:i=손으로 더한 것,edges:[") + kLaneEdge + "]=차로";
   static const std::map<std::string, const char*, std::less<>> m = {
       {"anim.info",
-       "id:i=애니메이터 노드,clips:[index:i=차례,name:s,length:n=길이(초),channels:i=채널 수,keys:i=키 수,key_times:N=키 시각(초),events:[time:n=시각(초),name:s]=사건]=클립,"
+       "id:i=애니메이터 노드,clips:[index:i=차례,name:s,length:n=길이(초),channels:i=채널 수,keys:i=키 수,key_times:N=키 시각(초),events:[time:n=시각(초),name:s]=사건,root:b=루트 모션]=클립,"
        "tracks:[mode:s=섞는 방식,items:[clip:i=클립,name:s,start:n=시작(초),end:n=끝(초)]=놓인 클립]=트랙,time:n=지금 시각(초),view:s=보기,active:i=고른 클립,length:n=길이(초),"
        "range:N=재생 구간(초),loop:b=되풀이,auto_key:b=저절로 키 찍기,ik:b=IK,autoplay:s=게임이 시작될 때 재생할 클립,joints:i=관절 수,key_target:{clip:i=클립,time:n}=키가 들어갈 곳,"
        "pose:[path:s=관절,position:N,rotation:N,scale:N,used:b=기본자세와 다름]=지금 포즈,path:s=관절,keys:[prop:s=속성,t:n=시각(초),v:N=값,interp:s=보간]=키"},
+      {"anim.graph.set", "id:i=애니메이터 노드"},
+      {"anim.graph.info",
+       "id:i=애니메이터 노드,clips:S=고를 수 있는 클립,joints:S=클립이 움직이는 관절,graph:*=상태 기계 원본 (없으면 null),error:s=쓸 수 없는 까닭,"
+       "now:S=층마다 지금 상태 (게임 중),live:*=값의 지금 값 (게임 중)"},
+      {"morph.info", "id:i=메시 노드,morphs:[name:s,value:n=무게,vertices:i=움직이는 정점]=표정,animator:i=키가 들어갈 애니메이터 (없으면 0)"},
+      {"morph.key", "clip:i=클립,time:n=시각(초),keys:i=찍은 표정"},
       {"asset.list",
        "root:s=에셋 폴더,items:[id:s=에셋 id,kind:s,name:s,folder:s,path:s=파일,color:N,roughness:n=거칠기,metallic:n=금속도,version:i=형식 버전,nodes:i=노드 수,"
        "triangles:i,vertices:i,materials:i=재질 슬롯 수,size:N,source:s=원본 파일,base_map:s=바탕색 그림]=에셋,folders:S"},
@@ -174,6 +180,7 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"measure.distance", "distance:n,horizontal:n=수평 거리(m),delta:N=축마다 차이(m),from:N=시작점,to:N=끝점"},
       {"mesh.edit.elements", "vertices:*=점,edges:*=선,faces:*=면,truncated:b=다 싣지 못함"},
       {"mesh.info", "vertices:i,triangles:i,materials:S=재질 슬롯 이름,slots:i=재질 슬롯 수,loose_parts:i=떨어진 덩어리,asset:s=메시 에셋,merged_parts:i=합친 조각"},
+      {"nav.agents", "agents:[id:n=노드,state:s=상태,feet:*=자리,goal:*=목표,target?:n=따라가는 노드,speed:n=빠르기(m/s),path:*=남은 길]=에이전트"},
       {"nav.area", "area:s=칸 종류,y:n=땅 높이(m)"},
       {"nav.info",
        "node:i=설정 노드,settings:{use_city:b=도시 도로 쓰기,cell:n=칸 크기(m),agent_radius:n=사람 반지름(m),agent_height:n=사람 키(m),max_slope:n=오를 수 있는 기울기(도),"
@@ -205,7 +212,8 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
       {"physics.info",
        "playing:b=플레이 중,static:i=멈춘 몸체,dynamic:i=움직이는 몸체,kinematic:i=스스로 가는 몸체,awake:i=깨어 있음,sleeping:i=잠듦,contacts:i=닿은 곳,show_colliders:b=충돌체 보이기,"
        "bodies:[id:i,name:s,kind:s,shape:s=실제 모양,asked_shape:s=고른 모양,fitted:b=메시에 맞춤,center:N=가운데,half:N=반 크기(m),radius:n,points:i=껍질 점 수,faces:i=껍질 면 수,"
-       "triangles:i,bounds_lo:N=감싼 상자 아래,bounds_hi:N=감싼 상자 위,mass:n,friction:n=마찰,bounce:n=튀기,velocity:N,sleeping:b=잠듦]=몸체"},
+       "triangles:i,bounds_lo:N=감싼 상자 아래,bounds_hi:N=감싼 상자 위,mass:n,friction:n=마찰,bounce:n=튀기,velocity:N,sleeping:b=잠듦]=몸체,"
+       "joints:[id:i,name:s,type:s=종류,a:i=매인 몸체,b:i=상대 몸체(0이면 월드),ok:b=이어짐,value:n=지금 값(도나 m),force:n=붙드는 힘(N),broken:b=끊어짐]=관절"},
       {"play.changes",
        "count:i=바뀐 수,changes:[id:i,name:s,kind:s,fields:S=바뀐 것,by_play:b=시뮬레이션이 옮김,by_edit:b=플레이 중 고침]=바뀐 노드"},
       {"play.state",

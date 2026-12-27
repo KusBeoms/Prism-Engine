@@ -80,6 +80,10 @@ async function readPlayer(dir: string, target: Target): Promise<Player> {
 }
 
 const xml = (s: string) => s.replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]!);
+/** 집 안의 서버(ws://)에 닿으려면 맥에 알려야 한다. wss://는 필요 없다 */
+const LOCAL_SERVER = `  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSLocalNetworkUsageDescription</key><string>같은 네트워크의 게임 서버에 연결합니다</string>
+`;
 export function infoPlist(s: GameSettings): string {
   const text: Record<string, string> = {
     CFBundleDevelopmentRegion: 'ko', CFBundleDisplayName: s.name, CFBundleExecutable: 'game', CFBundleIconFile: 'icon',
@@ -94,7 +98,7 @@ export function infoPlist(s: GameSettings): string {
 ${Object.entries(text).map(([k, v]) => `  <key>${k}</key><string>${xml(v)}</string>`).join('\n')}
   <key>NSHighResolutionCapable</key><true/>
   <key>LSSupportsGameMode</key><true/>
-</dict>
+${s.server?.startsWith('ws://') ? LOCAL_SERVER : ''}</dict>
 </plist>
 `;
 }
@@ -250,7 +254,7 @@ async function makeWeb(dir: string, o: ExportOptions, info: ProjectInfo, icon: I
   await fsp.mkdir(path.join(dir, 'game'));
   await fsp.mkdir(path.join(dir, 'licenses'));
   const page = await fsp.readFile(path.join(kit.page, 'index.html'), 'utf8');
-  await fsp.writeFile(path.join(dir, 'index.html'), page.replaceAll('{{이름}}', () => xml(s.name)));
+  await fsp.writeFile(path.join(dir, 'index.html'), page.replaceAll('{{이름}}', () => xml(s.name)).replace('{{서버}}', () => (s.server ? ` ${s.server}` : '')));
   for (const f of ['player.js', 'player.css', 'ui-preview.html']) await fsp.copyFile(path.join(kit.page, f), path.join(dir, f));
   for (const f of await fsp.readdir(kit.engine)) if (/^prism_viewer\.(js|wasm|data)$/.test(f)) await fsp.copyFile(path.join(kit.engine, f), path.join(dir, 'engine', f));
   for (const f of await fsp.readdir(kit.licenses)) if (f.endsWith('.txt')) await fsp.copyFile(path.join(kit.licenses, f), path.join(dir, 'licenses', f));

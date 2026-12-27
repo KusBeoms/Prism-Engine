@@ -212,7 +212,7 @@ EM_BOOL frame(double, void*) {
   ++a.state.frames;
   a.kernel.frame();
   flush_downloads();
-  if (a.storage && now - a.synced_ms > 10000.0) {  // 설정·자동 저장을 10초마다 IndexedDB에 남긴다
+  if (a.storage && (now - a.synced_ms > 10000.0 || (now - a.synced_ms > 500.0 && a.editor.take_storage_dirty()))) {  // 설정·자동 저장은 10초마다, 게임 저장은 바로 IndexedDB에 남긴다
     a.synced_ms = now;
     sync_storage();
   }

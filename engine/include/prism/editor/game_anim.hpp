@@ -34,8 +34,16 @@ struct AnimSet {
     std::vector<Track> tracks;
     std::vector<uint8_t> used;  // 관절마다: 이 클립이 움직이는가
     std::vector<anim::ClipEvent> events;
+    int root = -1;              // 루트 모션이면 이동량을 내는 관절의 위치 트랙 번호 (tracks)
+    anim::JointPose from;       // 그 관절의 처음 자세
   };
-  std::vector<std::string> paths;  // 관절 번호 → 뿌리에서 내려가는 경로
+  // 루트 모션 관절의 부모 좌표 → 애니메이터 노드 좌표 (기본자세. 관절이 애니메이터 자신이면 단위 행렬)
+  xf::M3 root_to, root_from;
+  int root_joint = -1;
+  // 관절 번호 → 뿌리에서 내려가는 경로. 표정(모프) 채널도 관절 하나로 친다: 경로 뒤에 '\x01'과 표정 이름, 값은 자세의 p.x.
+  // 그래서 층과 전환, 관절 아래만 고르기가 표정에도 그대로 먹는다
+  std::vector<std::string> paths;
+  bool is_morph(size_t j) const { return paths[j].find('\x01') != std::string::npos; }
   std::vector<anim::JointPose> rest;
   std::vector<Clip> clips;
   int find(const std::string& name) const;  // 없으면 -1
@@ -79,6 +87,8 @@ class GameAnimator {
 
   // dt초 앞으로. 사건을 events 뒤에 붙인다
   void advance(double dt, std::vector<AnimEvent>* events);
+  // 지난번에 부른 뒤 클립이 옮긴 양 (루트 모션, 층 0). 애니메이터 노드 좌표, 그 관절이 애니메이터 자신이면 부모 좌표
+  DVec3 take_root();
   // 지금 포즈. touched[j]가 참인 관절만 뜻이 있다
   void evaluate(std::vector<anim::JointPose>* pose, std::vector<uint8_t>* touched) const;
   // 경로 관절의 번호 (없으면 -1). 이름만 줘도 된다(처음 맞는 것)
@@ -102,23 +112,62 @@ class GameAnimator {
   };
   void pick(const Voice& v, int* a, int* b, double* u) const;
   double length(const Voice& v) const;
+  DVec3 root_at(int clip, double phase) const;
   void sample(const Voice& v, std::vector<anim::JointPose>* out, std::vector<uint8_t>* used) const;
 
   std::shared_ptr<const AnimSet> set_;
   std::array<Layer, kLayers> layers_;
+  DVec3 root_{0, 0, 0};
   mutable bool dirty_ = false;  // 마지막 evaluate 뒤에 바뀌었다
   mutable std::vector<anim::JointPose> a_, b_, mix_;
   mutable std::vector<uint8_t> ua_, umix_;
+};
+
+class GraphRun;  // anim_graph.hpp
+
+// 실행 중 IK (A7): 클립이 낸 포즈 위에 끝을 맞춘다
+struct IkGoal {
+  enum class Kind { Reach, Look, Foot, Hips };
+  Kind kind = Kind::Reach;
+  NodeId end = 0;             // 손, 머리, 발, 골반
+  bool on = true;
+  NodeId node = 0;            // 따라갈 노드 (없으면 at)
+  DVec3 at{0, 0, 0};          // 월드
+  DVec3 forward{0, 0, -1};    // Look: 몸 노드에서 앞이 어느 쪽인가
+  double weight = 1, fade = 0.2, limit = 70;  // 세기, 스며드는 시간, 고개를 돌리는 가장 큰 각 (도)
+  bool align = true;          // Foot: 발바닥을 땅의 기울기에 맞춘다
+  double lift = 0.4;          // Foot: 발이 오르내리는 가장 큰 높이 (m)
+  // 도는 중
+  double w = 0;               // 지금 세기
+  double height = 0;          // Foot: 지금 올린 높이, Hips: 지금 내린 높이
+  DVec3 dir{0, 0, 0};         // Look: 지금 보는 쪽, Foot: 지금 발바닥의 위쪽 (월드)
 };
 
 // 플레이 중 애니메이터 노드 하나
 struct GameAnim {
   NodeId root = 0;
   GameAnimator player;
-  std::vector<NodeId> nodes;   // 관절 번호 → 노드 (못 찾으면 0)
+  std::vector<NodeId> nodes;   // 관절 번호 → 노드 (못 찾으면 0. 표정 채널도 0)
+  struct Face {
+    NodeId id = 0;
+    int joint = 0, morph = 0;  // 관절 번호, 메시 에셋의 표정 번호
+  };
+  std::vector<Face> faces = {};  // 노드 차례로 모은 표정 채널
   std::vector<uint8_t> was;    // 지난 프레임에 움직인 관절 (이제 안 쓰면 기본자세로 돌린다)
   std::vector<anim::JointPose> pose = {};
   std::vector<uint8_t> touched = {};
+  std::unique_ptr<GraphRun> graph;  // animgraph 컴포넌트가 있으면
+  std::vector<IkGoal> ik = {};
+  struct IkBase {
+    NodeId id = 0;
+    int joint = -1;  // 클립이 움직이는 관절이면 그 번호
+    xf::Trs trs;     // IK가 손대기 전의 변형
+  };
+  std::vector<IkBase> ik_base = {};
+  DVec3 travel{0, 0, 0};                 // 캐릭터가 아닌 애니메이터가 스스로 옮긴 양 (뿌리 관절이 자신일 때)
+
+  GameAnim(NodeId id, std::shared_ptr<const AnimSet> set);
+  ~GameAnim();
 };
 
 }  // namespace prism::editor

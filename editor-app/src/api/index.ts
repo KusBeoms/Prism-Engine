@@ -11,6 +11,7 @@ export {fit, fmtBytes, fmtNum, token, viewFrame} from './graph.js';
 export {codeBox, type CodeBox} from '../code/box.js';
 export {tsToJs} from '../code/ts.js';
 export {icon} from './icons.js';
+export {TOUCH} from '../app/touch.js';
 export {buildForm} from '../../../editor/forms.js';
 export type {ObjectSchema} from '../../../kernel/schema.js';
 export type {Engine} from '../app/engine.js';

@@ -2,17 +2,40 @@
 //   node e2e/exported.mjs web <내보낸 폴더> <사진.png>     정적 서버로 띄워 크롬에서 시작 단추까지 누른다
 //   node e2e/exported.mjs app <실행 파일> <사진.png> [--ui] [--frames=120]  그 프레임만큼씩 두 번 돌리고 보고서를 본다. --ui는 2D 화면이 말을 걸어야 통과
 // 웹: PRISM_WEBGPU_SWIFTSHADER=1이면 소프트웨어 WebGPU로 돈다.
-import {spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import * as path from 'node:path';
+import {startRelay} from '../../net/relay.mjs';
 
 const [kind, where, shot, ...flags] = process.argv.slice(2);
 if (!['web', 'app'].includes(kind) || !where || !shot) throw new Error('쓰는 법: node e2e/exported.mjs web|app <자리> <사진.png>');
 const fail = (why) => {
   console.error(`실패: ${why}`);
   process.exit(1);
+};
+
+// 온라인: 시험 게임은 켜지면 방을 만든다(tools/sample-game). 손님으로 들어가 말을 걸고, 답과 나눈 노드가 오는지 본다
+const relay = await startRelay({port: 17777});
+const seen = {pong: false, node: false};
+let guest = null;
+const looking = setInterval(() => {
+  const code = [...relay.rooms.keys()][0];
+  if (guest || !code) return;
+  guest = new WebSocket('ws://localhost:17777');
+  guest.onopen = () => guest.send(JSON.stringify({join: code}));
+  guest.onmessage = ({data}) => {
+    if (data.startsWith('{"room"')) guest.send('0 ["e","ping","안녕"]');
+    if (data.includes('pong') && data.includes('안녕')) seen.pong = true;
+    if (data.includes('"hello":"prism"')) seen.node = true;
+  };
+  guest.onclose = () => {guest = null;};
+  guest.onerror = () => {};
+}, 50);
+const online = () => {
+  if (!seen.pong || !seen.node) fail(`온라인: 게임이 연 방에서 ${JSON.stringify(seen)}`);
+  return '온라인 됨';
 };
 
 if (kind === 'app') {
@@ -25,16 +48,23 @@ if (kind === 'app') {
   // 두 번 켠다: 첫 번이 남긴 것 때문에 두 번째에 경고가 나오면 안 된다
   let j;
   const frames = flags.find((f) => f.startsWith('--frames='))?.slice(9) ?? '120';
-  for (const run of [1, 2]) {
+  const run = (file, args, opts) => new Promise((ok, no) => {
+    const p = spawn(file, args, opts);
+    p.on('error', no);
+    p.on('exit', (status, signal) => ok({status, signal}));
+  });
+  for (const turn of [1, 2]) {
     rmSync(report, {force: true});
-    const r = spawnSync(path.resolve(where), ['--frames', frames, '--png', path.resolve(shot), '--report', report, ...(flags.includes('--ui') ? ['--expect-ui'] : [])],
+    seen.pong = seen.node = false;
+    const r = await run(path.resolve(where), ['--frames', frames, '--png', path.resolve(shot), '--report', report, ...(flags.includes('--ui') ? ['--expect-ui'] : [])],
       {stdio: 'inherit', timeout: 600_000, env: {...process.env, PRISM_GAME_HOME: home}});
-    if (r.status !== 0 || !existsSync(report)) fail(`${run}번째: 끝난 코드 ${r.status ?? r.signal}`);
+    if (r.status !== 0 || !existsSync(report)) fail(`${turn}번째: 끝난 코드 ${r.status ?? r.signal}`);
     j = JSON.parse(readFileSync(report, 'utf8'));
-    if (j.problems.length || !j.play.active) fail(`${run}번째: ${JSON.stringify(j.problems)}`);
-    if (existsSync(path.join(home, 'recovery'))) fail(`${run}번째: 게임이 에디터 복구 파일을 남김`);
+    if (j.problems.length || !j.play.active) fail(`${turn}번째: ${JSON.stringify(j.problems)}`);
+    if (existsSync(path.join(home, 'recovery'))) fail(`${turn}번째: 게임이 에디터 복구 파일을 남김`);
+    online();
   }
-  console.log(`통과: ${j.name}, ${j.backend} ${j.adapter}, 하드웨어 광선 ${j.render.rt.hardware ? '켜짐' : '없음'}, 프레임 ${j.frame_ms.median.toFixed(1)}ms, 2D 화면 ${j.page_messages ? '됨' : '안 됨'}`);
+  console.log(`통과: ${j.name}, ${j.backend} ${j.adapter}, 하드웨어 광선 ${j.render.rt.hardware ? '켜짐' : '없음'}, 프레임 ${j.frame_ms.median.toFixed(1)}ms, 2D 화면 ${j.page_messages ? '됨' : '안 됨'}, ${online()}`);
 } else {
   const {chromium} = await import('@playwright/test');
   const types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png'};
@@ -71,7 +101,7 @@ if (kind === 'app') {
     });
     console.log(JSON.stringify(s));
     if (!s.play.active || s.errors.length || errors.length) fail([...s.errors, ...errors].join('\n') || '플레이가 돌지 않음');
-    console.log(`통과: ${s.title} (${s.mode})`);
+    console.log(`통과: ${s.title} (${s.mode}), ${online()}`);
   } catch (e) {
     await page.screenshot({path: shot}).catch(() => {});
     fail([e.message, ...errors].join('\n'));
@@ -80,3 +110,4 @@ if (kind === 'app') {
     server.close();
   }
 }
+process.exit(0);  // 중계 서버와 손님을 끝낸다

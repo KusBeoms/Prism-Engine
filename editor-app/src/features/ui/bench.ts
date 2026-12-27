@@ -1,9 +1,9 @@
 // 2D 화면 작업대 (8단계): 왼쪽 화면·파일·요소 나무, 가운데 게임 화면 위 미리보기, 오른쪽 스타일, 아래 코드.
 // 모든 고침은 ui.* 명령으로 한다(되돌리기·MCP와 같은 기록). 글을 고치면 조금 뒤 ui.file.set으로 넣고 미리보기를 다시 그린다.
-import {codeBox, h, subscribe, type PanelContext, type PanelView} from '@prism/editor';
+import {codeBox, h, subscribe, type PanelContext, type PanelView, TOUCH} from '@prism/editor';
 import {composeDocument, getDeclarations, selectorsFor, setDeclaration, STYLE_FIELDS} from './compose.js';
 import {PreviewFrame, type PickedElement, type TreeNode} from './frame.js';
-import {RUNTIME} from './runtime.js';
+import {runtimeWith} from './runtime.js';
 import {grabGame, readScreens, type UiScreen} from './service.js';
 
 const SIZES: [string, number, number][] = [['1280×720', 1280, 720], ['1920×1080', 1920, 1080], ['390×844 (폰)', 390, 844]];
@@ -42,9 +42,10 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
   const fileList = h('div', {class: 'pr-ui-list', role: 'listbox', ariaLabel: '파일'});
   const treeEl = h('div', {class: 'pr-ui-tree', role: 'tree', ariaLabel: '요소'});
   const newBtn = h('button', {class: 'pr-btn', textContent: '새 화면', title: 'ui.screen.add (처음 파일 만들기)'});
+  const touchBtn = h('button', {class: 'pr-btn', textContent: '터치 조작', title: '휴대폰·태블릿의 스틱과 단추가 든 화면을 만든다. 터치 기기에서만 보인다'});
   const newFileBtn = h('button', {class: 'pr-btn', textContent: '새 파일', title: 'ui.file.set'});
   const left = h('div', {class: 'pr-ui-left'},
-    h('div', {class: 'pr-ui-head'}, h('span', {textContent: '화면'}), newBtn), screenList,
+    h('div', {class: 'pr-ui-head'}, h('span', {textContent: '화면'}), newBtn, touchBtn), screenList,
     h('div', {class: 'pr-ui-head'}, h('span', {textContent: '파일'}), newFileBtn), fileList,
     h('div', {class: 'pr-ui-head'}, h('span', {textContent: '요소'})), treeEl);
 
@@ -123,7 +124,7 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
     const blocked = engine()?.scriptsBlocked ?? false;
     loadedBlocked = blocked;
     trustBar.hidden = !blocked;
-    const {html, problems} = composeDocument(s.files, s.entry, RUNTIME, !blocked);
+    const {html, problems} = composeDocument(s.files, s.entry, runtimeWith(TOUCH), !blocked);
     loadedHash = JSON.stringify(s.files);
     setStatus(problems.length ? problems.join(' · ') : `${s.name}: 미리보기 새로 그림`, problems.length > 0);
     const st = engine()?.tryCall('ui.state.get');
@@ -287,6 +288,9 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
     let name = 'hud';
     for (let i = 2; taken.has(name); ++i) name = `screen-${i}`;
     if (call('ui.screen.add', {name})) openScreen(name);
+  };
+  touchBtn.onclick = () => {
+    if (screens.some((s) => s.name === 'touch') || call('ui.screen.add', {name: 'touch', kind: 'touch'})) openScreen('touch');
   };
   newFileBtn.onclick = () => {
     if (!screen) return;

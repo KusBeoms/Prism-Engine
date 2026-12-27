@@ -153,6 +153,11 @@ void EditorView::begin_frame(float width, float height, float pixel_ratio, float
   viewport_->update(ui_->view(), ui_->view_hovered(), width, height);
 }
 
+namespace {
+// 프레임 그리개의 셰이더인가 (나머지는 노드·도시의 것)
+bool frame_shader(const std::string& name) { return name != "material" && name != "skin" && name != "mesh" && name != "pbr"; }
+}  // namespace
+
 void EditorView::apply_shaders() {
   editor::ShaderLive& live = editor_->shaders();
   for (auto& [name, seen] : shader_revs_) {
@@ -170,6 +175,8 @@ void EditorView::apply_shaders() {
            preview_nodes_.set_shader(*device_, name, *blob, &error);
     } else {
       ok = frame_.set_shader(*device_, name, *blob, &error) && shot_frame_.set_shader(*device_, name, *blob, &error);
+      for (auto& f : split_)
+        if (f) ok = ok && f->set_shader(*device_, name, *blob, &error);
     }
     // 장치가 받지 않았다: 앞의 좋은 판으로 (revision이 올라 다음 프레임에 다시 맞춘다)
     if (!ok) live.fail(name, "파이프라인을 만들지 못함: " + error);
@@ -751,9 +758,27 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   return in;
 }
 
+scene::FrameRenderer* EditorView::split_frame(int i) {
+  std::unique_ptr<scene::FrameRenderer>& f = split_[size_t(i - 1)];
+  if (f) return f.get();
+  f = std::make_unique<scene::FrameRenderer>();
+  std::string error;
+  bool ok = f->init(*device_, &error);
+  for (const auto& [name, rev] : shader_revs_)  // 고쳐 놓은 셰이더도 같게
+    if (const gpu::ShaderBlob* blob = rev && frame_shader(name) ? editor_->shaders().get(name) : nullptr; ok && blob) f->set_shader(*device_, name, *blob, &error);
+  if (!ok) {
+    editor_->notify("error", "나눈 화면을 준비하지 못함: " + error, "play");
+    f->shutdown(*device_);
+    f.reset();
+    return nullptr;
+  }
+  return f.get();
+}
+
 void EditorView::draw_scene(scene::RenderTargets& targets) {
   apply_shaders();
   sync_city();
+  nodes_.soft_poses = &editor_->soft_poses();
   if (poll_textures_) {
     poll_textures_ = false;
     nodes_.textures().poll(*device_, 0, 0);
@@ -765,16 +790,36 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
     for (const gpu::PassTiming& t : device_->take_timings()) passes.push_back({t.label, t.ms});
     if (!passes.empty() || !device_->gpu_timers()) editor_->record_gpu(passes, device_->gpu_timers());
   }
-  const ui::ViewRect v = viewport_->view();
   const float k = float(targets.width) / std::max(1.0f, width_);
-  gpu::Rect clip;
-  clip.x = std::max(0, int(v.x * k));
-  clip.y = std::max(0, int(v.y * k));
-  clip.width = std::max(1u, std::min(uint32_t(std::max(1.0f, v.w * k)), targets.width - uint32_t(std::min(clip.x, int(targets.width) - 1))));
-  clip.height = std::max(1u, std::min(uint32_t(std::max(1.0f, v.h * k)), targets.height - uint32_t(std::min(clip.y, int(targets.height) - 1))));
+  auto clip_of = [&](const ui::ViewRect& v) {
+    gpu::Rect clip;
+    clip.x = std::max(0, int(v.x * k));
+    clip.y = std::max(0, int(v.y * k));
+    clip.width = std::max(1u, std::min(uint32_t(std::max(1.0f, v.w * k)), targets.width - uint32_t(std::min(clip.x, int(targets.width) - 1))));
+    clip.height = std::max(1u, std::min(uint32_t(std::max(1.0f, v.h * k)), targets.height - uint32_t(std::min(clip.y, int(targets.height) - 1))));
+    return clip;
+  };
+  const int views = viewport_->split_views();
+  const gpu::Rect clip = clip_of(viewport_->view());
   device_->reset_stats();
   last_nodes_ = 0;
-  frame_.render(*device_, *city_, frame_input(viewport_->render_camera(), targets.color, targets.width, targets.height, clip, dt_));
+  if (views < 2) {
+    for (auto& f : split_)
+      if (f) f->shutdown(*device_), f.reset();
+    frame_.render(*device_, *city_, frame_input(viewport_->render_camera(), targets.color, targets.width, targets.height, clip, dt_));
+  } else {
+    // 화면마다 제 카메라로 컬링하고 그린다. 노출·TAA 기록도 따로 가진다
+    uint64_t nodes = 0;
+    for (int i = 0; i < views; ++i) {
+      scene::FrameRenderer* f = i ? split_frame(i) : &frame_;
+      if (!f) continue;
+      scene::FrameInput in = frame_input(viewport_->split_camera(i), targets.color, targets.width, targets.height, clip_of(viewport_->split_rect(i)), dt_);
+      in.clear_output = i == 0;
+      f->render(*device_, *city_, in);
+      nodes += std::exchange(last_nodes_, 0);
+    }
+    last_nodes_ = nodes;
+  }
   // 한꺼번에 내기(particles.burst)는 본 3D 뷰가 한 번 썼다
   for (auto& [id, rt] : editor_->particle_runtime) rt.burst = 0;
   for (editor::FxExplosion& x : editor_->fx.explosions) {
@@ -996,6 +1041,8 @@ void EditorView::shutdown() {
     preview_nodes_.shutdown(*device_);
     frame_.shutdown(*device_);
     shot_frame_.shutdown(*device_);
+    for (auto& f : split_)
+      if (f) f->shutdown(*device_), f.reset();
     preview_frame_.shutdown(*device_);
     if (preview_.color.id) device_->destroy_texture(preview_.color);
     if (preview_.depth.id) device_->destroy_texture(preview_.depth);

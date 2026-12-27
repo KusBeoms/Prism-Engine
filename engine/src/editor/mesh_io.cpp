@@ -670,18 +670,35 @@ struct Gltf {
     const int type = int(acc.num("componentType", 5126));
     const size_t n = size_t(acc.num("count", 0));
     const bool normalized = acc.flag("normalized", false);
-    size_t csize = type == 5126 || type == 5125 ? 4 : type == 5123 || type == 5122 ? 2 : 1;
     *count = n;
     out->assign(n * size_t(want_comps), 0.0f);
-    if (!acc.has("bufferView")) return true;  // 모두 0 (sparse는 아직)
-    const size_t bvi = size_t(acc.num("bufferView", 0));
+    if (acc.has("bufferView") && !read(size_t(acc.num("bufferView", 0)), size_t(acc.num("byteOffset", 0)), type, comps, normalized, n, want_comps, out->data())) return false;
+    // sparse: 몇 자리만 다른 값 (표정에 많이 쓴다)
+    if (const Json& sp = acc["sparse"]; sp.is_obj()) {
+      const size_t k = size_t(sp.num("count", 0));
+      if (k > n) return fail("sparse가 accessor보다 김");
+      std::vector<float> at(k), v(k * size_t(want_comps));
+      const Json &si = sp["indices"], &sv = sp["values"];
+      if (!read(size_t(si.num("bufferView", -1)), size_t(si.num("byteOffset", 0)), int(si.num("componentType", 5125)), 1, false, k, 1, at.data()) ||
+          !read(size_t(sv.num("bufferView", -1)), size_t(sv.num("byteOffset", 0)), type, comps, normalized, k, want_comps, v.data()))
+        return false;
+      for (size_t i = 0; i < k; ++i) {
+        const size_t to = size_t(at[i]);
+        if (to >= n) return fail("sparse 자리가 범위 밖");
+        std::copy_n(&v[i * size_t(want_comps)], want_comps, &(*out)[to * size_t(want_comps)]);
+      }
+    }
+    return true;
+  }
+  bool read(size_t bvi, size_t offset, int type, int comps, bool normalized, size_t n, int want_comps, float* out) {
+    const size_t csize = type == 5126 || type == 5125 ? 4 : type == 5123 || type == 5122 ? 2 : 1;
     if (!doc["bufferViews"].is_arr() || bvi >= doc["bufferViews"].size()) return fail("bufferView 없음");
     const Json& bv = doc["bufferViews"][bvi];
     const size_t buf = size_t(bv.num("buffer", 0));
     if (buf >= buffers.size()) return fail("buffer 없음");
     const std::string& data = buffers[buf];
     const size_t stride = bv.has("byteStride") ? size_t(bv.num("byteStride", 0)) : csize * size_t(comps);
-    const size_t base = size_t(bv.num("byteOffset", 0)) + size_t(acc.num("byteOffset", 0));
+    const size_t base = size_t(bv.num("byteOffset", 0)) + offset;
     if (n > 0 && base + stride * (n - 1) + csize * size_t(comps) > data.size()) return fail("accessor가 buffer 밖");
     for (size_t i = 0; i < n; ++i)
       for (int c = 0; c < std::min(comps, want_comps); ++c) {
@@ -696,7 +713,7 @@ struct Gltf {
           case 5120: { int8_t u = int8_t(*p); v = normalized ? std::max(float(u) / 127.0f, -1.0f) : float(u); break; }
           default: return fail("모르는 componentType");
         }
-        (*out)[i * size_t(want_comps) + size_t(c)] = v;
+        out[i * size_t(want_comps) + size_t(c)] = v;
       }
     return true;
   }
@@ -1032,6 +1049,32 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
             m.weights.push_back(wv);
           }
         }
+        // 표정(모프): 프리미티브마다 같은 차례로 있다. 움직이는 정점만 남긴다
+        if (const Json& ts = pr["targets"]; ts.is_arr())
+          for (size_t t = 0; t < ts.size(); ++t) {
+            if (m.morphs.size() <= t) {
+              const Json& names = mj["extras"]["targetNames"];
+              std::string label = names.is_arr() && t < names.size() && names[t].is_str() ? names[t].as_str() : "";
+              if (label.empty() || m.morph(label) >= 0) label = "표정 " + std::to_string(t + 1);
+              m.morphs.push_back({std::move(label), {}, {}});
+            }
+            std::vector<float> dp, dn;
+            if (ts[t].has("POSITION") && (!g.accessor(size_t(ts[t].num("POSITION", 0)), 3, &dp, &tmp) || tmp != np)) return fail("glTF 표정: " + g.error);
+            if (ts[t].has("NORMAL") && (!g.accessor(size_t(ts[t].num("NORMAL", 0)), 3, &dn, &tmp) || tmp != np)) return fail("glTF 표정 법선: " + g.error);
+            MeshData::Morph& mo = m.morphs[t];
+            for (size_t i = 0; i < np; ++i) {
+              std::array<float, 6> q{};
+              bool any = false;
+              for (size_t k = 0; k < 3; ++k) {
+                if (!dp.empty()) q[k] = dp[i * 3 + k];
+                if (!dn.empty()) q[k + 3] = dn[i * 3 + k];
+                any = any || std::abs(q[k]) > 1e-9f || std::abs(q[k + 3]) > 1e-6f;
+              }
+              if (!any) continue;
+              mo.verts.push_back(base + uint32_t(i));
+              mo.delta.push_back(q);
+            }
+          }
         const int mat = pr.has("material") ? int(pr.num("material", 0)) : -1;
         auto [it, fresh] = mat_slot.emplace(mat, uint32_t(m.materials.size()));
         if (fresh) {
@@ -1093,6 +1136,12 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
     if (nj.has("mesh")) {
       const size_t m = size_t(nj.num("mesh", 0));
       if (m < mesh_map.size()) n.mesh = mesh_map[m];
+      if (n.mesh >= 0) {
+        n.morph.assign(out->meshes[size_t(n.mesh)].data.morphs.size(), 0.0f);
+        const Json& w = nj["weights"].is_arr() ? nj["weights"] : g.doc["meshes"][m]["weights"];
+        for (size_t i = 0; w.is_arr() && i < n.morph.size() && i < w.size(); ++i)
+          if (w[i].is_num()) n.morph[i] = float(w[i].as_num());
+      }
     }
     if (nj.has("skin") && n.mesh >= 0) n.skin = int(nj.num("skin", 0));  // glTF 번호, 아래에서 바꾼다
     const int me = int(out->nodes.size());
@@ -1147,26 +1196,55 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
       n.skin = size_t(n.skin) < skin_map.size() ? skin_map[size_t(n.skin)] : -1;
       if (n.skin >= 0 && n.mesh >= 0 && !out->meshes[size_t(n.mesh)].data.skinned()) n.skin = -1;
     }
-  // 동작: 위치·회전·크기 채널 (무게(morph) 채널은 건너뜀)
+  // 동작: 위치·회전·크기 채널과 표정(무게) 채널
   if (g.doc["animations"].is_arr())
     for (size_t ai = 0; ai < g.doc["animations"].size(); ++ai) {
       const Json& aj = g.doc["animations"][ai];
       ImportedClip clip;
       clip.name = aj.str("name", "동작 " + std::to_string(ai + 1));
       const Json& samplers = aj["samplers"];
-      bool approx = false, morph = false;
+      bool approx = false;
       for (const Json& ch : aj["channels"].is_arr() ? aj["channels"].arr() : Json::Array{}) {
         const Json& tg = ch["target"];
         const std::string path = tg.str("path");
-        if (path == "weights") {
-          morph = true;
-          continue;
-        }
         const size_t gn = size_t(tg.num("node", -1));
         const size_t sm = size_t(ch.num("sampler", -1));
         if (gn >= node_map.size() || node_map[gn] < 0 || !samplers.is_arr() || sm >= samplers.size()) continue;
         ImportedChannel c;
         c.node = node_map[gn];
+        if (path == "weights") {  // 무게 여럿이 한 줄이다: 표정마다 한 채널로 나눈다
+          const ImportedNode& in = out->nodes[size_t(c.node)];
+          const size_t count = in.morph.size();
+          if (!count) continue;
+          const Json& sp = samplers[sm];
+          const std::string interp = sp.str("interpolation", "LINEAR");
+          std::vector<float> at, val;
+          size_t nin = 0, nval = 0;
+          if (!g.accessor(size_t(sp.num("input", 0)), 1, &at, &nin) || !g.accessor(size_t(sp.num("output", 0)), 1, &val, &nval)) return fail("glTF 표정 동작: " + g.error);
+          const size_t per = interp == "CUBICSPLINE" ? 3 : 1;
+          if (nval < nin * per * count) continue;
+          if (interp != "LINEAR") approx = true;
+          for (size_t t = 0; t < count; ++t) {
+            ImportedChannel f;
+            f.node = c.node;
+            f.prop = "morph";
+            f.morph = out->meshes[size_t(in.mesh)].data.morphs[t].name;
+            bool moves = false;
+            for (size_t i = 0; i < nin; ++i) {
+              const double v = val[(i * per + (per == 3 ? 1 : 0)) * count + t];
+              moves = moves || std::abs(v - double(in.morph[t])) > 1e-6;
+              if (interp == "STEP" && i > 0) {
+                f.times.push_back(std::max(double(at[i]) - 1e-3, f.times.back()));
+                f.values.push_back(f.values.back());
+              }
+              f.times.push_back(at[i]);
+              f.values.push_back({v, 0, 0, 0});
+              clip.length = std::max(clip.length, double(at[i]));
+            }
+            if (moves) clip.channels.push_back(std::move(f));
+          }
+          continue;
+        }
         c.prop = path == "translation" ? "position" : path == "rotation" ? "rotation" : path == "scale" ? "scale" : "";
         if (c.prop.empty()) continue;
         const Json& sp = samplers[sm];
@@ -1194,7 +1272,6 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
         if (!c.times.empty()) clip.channels.push_back(std::move(c));
       }
       if (approx) out->report.warnings.push_back(clip.name + ": STEP·CUBICSPLINE 보간을 직선 키로 가깝게 바꿈");
-      if (morph) out->report.warnings.push_back(clip.name + ": 모양 바꾸기(morph) 채널은 건너뜀");
       if (!clip.channels.empty()) {
         if (clip.length <= 0) clip.length = 1;
         out->clips.push_back(std::move(clip));
