@@ -18,6 +18,7 @@ import {dirname} from 'node:path';
 const VERSION = '0.1.0';
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const CALL_TIMEOUT_MS = 30000;
+const SLOW_TOOLS = {file_import: 300000};  // 큰 모델은 30초를 넘긴다. 답이 없다고 하면 AI가 또 불러 같은 모델이 둘 생긴다
 const MAX_FRAME = 32 * 1024 * 1024;
 
 /** 토큰 파일을 읽고, 없거나 비었으면 새로 만들어 쓴다(나만 읽게 0600). */
@@ -150,8 +151,8 @@ http.on('upgrade', (req, socket) => {
 
 function callBrowser(tool, args) {
   return new Promise(resolve => {
-    const id = nextId++;
-    const timer = setTimeout(() => {pending.delete(id); resolve({ok: false, error: `${CALL_TIMEOUT_MS / 1000}초 안에 답이 없다`});}, CALL_TIMEOUT_MS);
+    const id = nextId++, wait = SLOW_TOOLS[tool] ?? CALL_TIMEOUT_MS;
+    const timer = setTimeout(() => {pending.delete(id); resolve({ok: false, error: `${wait / 1000}초 안에 답이 없다`});}, wait);
     pending.set(id, {resolve, timer});
     browser.send(JSON.stringify({type: 'call', id, tool, args}));
   });

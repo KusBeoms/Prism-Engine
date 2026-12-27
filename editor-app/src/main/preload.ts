@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('prismHost', {
   pickOpen: () => ipcRenderer.invoke('file:pick-open'),
   pickSave: (suggested: string) => ipcRenderer.invoke('file:pick-save', suggested),
   pickImport: () => ipcRenderer.invoke('file:pick-import'),
+  readModel: (path: string) => ipcRenderer.invoke('file:read-model', path),
   pickExport: (suggested: string) => ipcRenderer.invoke('file:pick-export', suggested),
   writeFiles: (target: string, files: {rel: string; bytes?: Uint8Array; from?: string}[]) => ipcRenderer.invoke('file:write', target, files),
   takeOpened: () => ipcRenderer.invoke('file:take-opened'),

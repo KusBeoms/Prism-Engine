@@ -28,6 +28,8 @@ export function toolsOf(engine: Pick<Engine, 'list'>, readOnly: boolean): Bridge
 export interface CallHooks {
   /** 부르기 전에 막을 까닭(없으면 null). 예: 디스크 경로를 엔진 FS 경로로 착각한 file.* */
   guard?(command: string, args: unknown): string | null;
+  /** guard를 지난 부르기의 인자를 엔진이 쓸 꼴로 바꾼다. 던지면 그 까닭으로 실패한다. 예: file.import의 디스크 경로 */
+  prepare?(command: string, args: unknown): Promise<unknown>;
   /** 성공한 부르기 뒤에 할 일. 실패 까닭을 돌려주면 답이 실패가 된다. 예: file.save 뒤 디스크에 쓰기 */
   after?(command: string): Promise<string | null>;
 }
@@ -44,12 +46,19 @@ export function handleCall(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: bo
   return r.ok ? {type: 'result', id: m.id, ok: true, result: r.result} : {type: 'result', id: m.id, ok: false, error: r.error};
 }
 
-/** handleCall에 after까지: 성공한 부르기 뒤 앱 쪽 일을 마친 다음 답한다 */
+/** handleCall에 prepare와 after까지: 부르기 전에 인자를 맞추고, 성공한 부르기 뒤 앱 쪽 일을 마친 다음 답한다 */
 export async function handleCallAsync(engine: Pick<Engine, 'list' | 'callAs'>, readOnly: boolean, msg: Msg, hooks: CallHooks = {},
   nextFrame: () => Promise<void> = () => new Promise((r) => setTimeout(r, 16))): Promise<Msg | null> {
+  const command = toolsOf(engine, readOnly).find((t) => t.name === (msg as {tool?: string}).tool)?.command;
+  if (hooks.prepare && msg.type === 'call' && command && !hooks.guard?.(command, msg.args ?? {})) {
+    try {
+      msg = {...msg, args: await hooks.prepare(command, msg.args ?? {})};
+    } catch (e) {
+      return {type: 'result', id: msg.id, ok: false, error: `${command}: ${(e as Error).message}`};
+    }
+  }
   let out = handleCall(engine, readOnly, msg, hooks);
   if (!out || !(out as {ok?: boolean}).ok) return out;
-  const command = toolsOf(engine, readOnly).find((t) => t.name === (msg as {tool?: string}).tool)?.command;
   if (!command) return out;
   const id = (out as {id: number}).id;
   // x-follow: 프레임이 지나야 끝나는 명령(화면 저장)은 뒤따르는 명령이 until을 참으로 줄 때까지 기다려 그 결과로 답한다

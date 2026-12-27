@@ -135,6 +135,8 @@ export interface PrismHost {
   pickSave(suggested: string): Promise<string | null>;
   /** 가져올 모델 파일들(glTF와 그 .bin·그림처럼 함께 쓰는 파일을 같이 고른다). 고르지 않으면 null */
   pickImport(): Promise<FileSet | null>;
+  /** 디스크 경로의 모델과 그 파일이 가리키는 .bin·.mtl·그림 (AI가 부르는 file.import). 못 읽으면 까닭 */
+  readModel?(path: string): Promise<FileSet | {error: string}>;
   /** 내보낼 모델 파일 자리(.glb·.gltf·.fbx·.obj·.usda·.stl·.ply·.dae·.3ds). 브라우저는 내려받을 파일 이름 */
   pickExport(suggested: string): Promise<string | null>;
   writeFiles(target: string, files: SavedFile[]): Promise<void>;
@@ -191,6 +193,8 @@ export interface Platform {
   pickSave(suggested: string): Promise<string | null>;
   /** 가져올 모델 파일들. name은 가져올 주 파일(glTF·FBX 등), files는 같은 폴더에 둘 것 모두 */
   pickImport(): Promise<FileSet | null>;
+  /** 디스크 경로의 모델과 딸린 파일 (Electron만). 네이티브 엔진이면 placed가 그 경로다. 못 읽으면 까닭을 던진다 */
+  readModel?(path: string): Promise<FileSet>;
   /** 내보낼 모델 파일 자리(.glb·.gltf·.fbx·.obj·.usda·.stl·.ply·.dae·.3ds). 브라우저는 내려받을 파일 이름 */
   pickExport(suggested: string): Promise<string | null>;
   writeFiles(target: string, files: SavedFile[]): Promise<void>;
@@ -246,6 +250,11 @@ export function electronPlatform(host: PrismHost): Platform {
     pickOpen: () => host.pickOpen(),
     pickSave: (s) => host.pickSave(s),
     pickImport: () => host.pickImport(),
+    readModel: host.readModel && (async (p) => {
+      const r = await host.readModel!(p);
+      if ('error' in r) throw new Error(r.error);
+      return r;
+    }),
     pickExport: (s) => host.pickExport(s),
     writeFiles: (t, f) => host.writeFiles(t, f),
     opened: host.takeOpened && host.onOpened ? {take: () => host.takeOpened!(), onNew: (fn) => host.onOpened!(fn)} : undefined,

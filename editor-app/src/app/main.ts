@@ -311,6 +311,7 @@ async function boot() {
       mcp = connectMcp(engine, {...platform.mcp, reachable: () => platform.mcpReachable(), onStatus: (s) => {mcpStatus = s; syncMcp();},
         hooks: {
           guard: (command, args) => docs!.mcpGuard(command, args),
+          prepare: (command, args) => docs!.mcpArgs(command, args),
           after: (command) => (command === 'file.save' ? docs!.syncSaved() : Promise.resolve(null)),
         }});
     syncMcp();
