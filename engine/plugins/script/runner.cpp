@@ -265,6 +265,24 @@ struct Runner::Impl {
     d->b[5] = k.fov;
     return JS_UNDEFINED;
   }
+  static bool has_views(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, camera_view) + sizeof(h->camera_view); }
+  FN(f_camera_views) {
+    HOST;
+    return JS_NewInt32(c, has_views(h) ? h->camera_views(h->host, int32_t(number(c, v[0])), JS_ToBool(c, v[1])) : 1);
+  }
+  // (화면, 자리인가). b: 카메라 여섯 값, 자리면 x, y, 너비, 높이
+  FN(f_camera_view) {
+    HOST;
+    if (!has_views(h)) return JS_FALSE;
+    const int32_t view = int32_t(number(c, v[0]));
+    if (JS_ToBool(c, v[1])) return JS_NewBool(c, h->camera_view(h->host, view, nullptr, d->b));
+    PrismGameCamera k;
+    std::memcpy(k.position, d->b, sizeof k.position);
+    k.yaw = d->b[3];
+    k.pitch = d->b[4];
+    k.fov = d->b[5];
+    return JS_NewBool(c, h->camera_view(h->host, view, &k, nullptr));
+  }
   FN(f_action) {
     HOST;
     return JS_NewInt32(c, h->input_action(h->host, text(c, v[0]).c_str()));
@@ -846,7 +864,7 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"character", Impl::f_character, 5}, {"characterState", Impl::f_character_state, 1},
                       {"characterMove", Impl::f_character_move, 3}, {"characterJump", Impl::f_character_jump, 2},
                       {"characterTeleport", Impl::f_character_teleport, 1}, {"raycast", Impl::f_raycast, 2},
-                      {"cameraSet", Impl::f_camera_set, 0}, {"cameraGet", Impl::f_camera_get, 0}, {"action", Impl::f_action, 1},
+                      {"cameraSet", Impl::f_camera_set, 0}, {"cameraGet", Impl::f_camera_get, 0}, {"cameraViews", Impl::f_camera_views, 2}, {"cameraView", Impl::f_camera_view, 2}, {"action", Impl::f_action, 1},
                       {"input", Impl::f_input, 1}, {"mouse", Impl::f_mouse, 0}, {"mouseLock", Impl::f_mouse_lock, 1},
                       {"command", Impl::f_command, 2}, {"restart", Impl::f_restart, 1}, {"log", Impl::f_log, 3}, {"error", Impl::f_error, 2},
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},

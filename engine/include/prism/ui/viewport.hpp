@@ -67,6 +67,10 @@ public:
   // 그리기: 3D 뷰에 맞춘 카메라, 보기 방식(0 빛, 1 빛 없이, 2 선, 3 법선), 도시를 그릴지, 노드를 그릴지
   Camera render_camera() const { return camera_.camera(world_origin, view_, display_w_, display_h_); }
   int render_mode() const;
+  // 게임이 화면을 나눴을 때 (플레이 중이고 멈추지 않았을 때만 2~4). i번째 화면의 자리(논리 픽셀)와 카메라
+  int split_views() const;
+  ViewRect split_rect(int i) const;
+  Camera split_camera(int i) const;
   // LOD 보기 (427): 도시 칸·합친 메시·메시 노드를 LOD 단계 색으로
   bool lod_view() const;
   // 컬링 (429): 얼린 컬링 카메라. 있으면 컬링은 그 자리에서 한 것을 쓴다 (카메라를 옮겨 뺀 것을 본다)

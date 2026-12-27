@@ -243,6 +243,10 @@ typedef struct PrismGameHostV1 {
   int32_t (*morph)(void* host, uint64_t node, int32_t morph, double* value, int32_t set);
   /* 패드 진동. player 1~4, 0은 모두. 세기 0~1, 0초면 멈춘다. 못 하는 기기에서는 아무 일도 없다 */
   void (*input_rumble)(void* host, int32_t player, double strong, double weak, double seconds);
+  /* 화면 나누기. camera_views: 1~4개로 나누고 기본 자리를 잡는다(rows면 둘을 위아래로). 준 수를 돌려준다
+     camera_view: view 0~3의 카메라(0은 camera_set과 같다)와 자리(x, y, 너비, 높이. 뷰 전체가 1). NULL은 그대로 둔다. 없는 화면이면 0 */
+  int32_t (*camera_views)(void* host, int32_t count, int32_t rows);
+  int32_t (*camera_view)(void* host, int32_t view, const PrismGameCamera* c, const double rect[4]);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

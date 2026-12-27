@@ -231,6 +231,18 @@ onContact() { camera.shake(0.3, 0.4); }                                      // 
 
 벽에 막히면 당겨진다(`wall: false`로 끈다). 사람끼리 부딪혀 당겨지는 일을 막으려면 `layers`에 벽으로 볼 충돌 층을 적는다.
 
+### 화면 나누기
+
+```ts
+start() {
+  camera.split(2);                                    // 양옆. {rows: true}면 위아래, 셋은 위 하나와 아래 둘, 넷은 바둑판
+  camera.view(1).follow(this.red, {turn: true});
+  camera.view(2).follow(this.blue, {turn: true});     // 화면마다 따라가기·흔들림·넘어가기가 따로다
+}
+```
+
+자리는 `rects: [[x, y, 너비, 높이], …]`(전체가 1)로 직접 정한다. 뒤의 화면이 위에 그려져서 작은 뒷거울이나 지도도 된다. 화면마다 따로 컬링하고 그리므로 그만큼 무거워진다. 소리와 날씨는 첫 화면의 카메라를 따른다. `camera.split(1)`이면 다시 하나다.
+
 ## 세이브
 
 ```ts

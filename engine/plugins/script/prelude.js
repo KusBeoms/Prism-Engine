@@ -848,160 +848,185 @@
     if (dead) tweens = tweens.filter((t) => t.on);
   };
 
-  const cam = {x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60, ready: false};
-  const camLoad = () => {
-    if (cam.ready) return;
-    n.cameraGet();
-    [cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.fov] = b;
-    cam.ready = true;
-  };
-  // 바뀐 값은 프레임 끝(camOut)에 한 번 보낸다. 스크립트가 직접 두면 따라가기는 풀린다
-  let camDirty = false, camSent = false, rig = null, blend = null;
-  let shakes = [];
-  const camStore = () => { camDirty = true; rig = null; };
-  const seen = {x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60};  // 지난 프레임에 보인 것 (흔들림 빼고)
   const POSE = ['x', 'y', 'z', 'yaw', 'pitch', 'fov'];
   const decay = (dt, seconds) => (seconds > 0 ? 1 - Math.exp(-dt / seconds) : 1);
   const turnTo = (from, to) => ((to - from + 540) % 360 + 360) % 360 - 180;
-  const camOut = (dt) => {
-    if (rig) run(rig.owner, rig.step, dt);
-    if (!camDirty && !blend && !shakes.length) return;
-    camLoad();
-    camDirty = false;
-    for (const k of POSE) seen[k] = cam[k];
-    if (blend) {
-      blend.at += dt;
-      const k = blend.at >= blend.seconds ? 1 : blend.ease(blend.at / blend.seconds), f = blend.from;
-      for (const p of POSE) seen[p] = f[p] + (p === 'yaw' ? turnTo(f.yaw, cam.yaw) : cam[p] - f[p]) * k;
-      if (blend.at >= blend.seconds) blend = null;
-    }
-    camSent = true;
-    let mx = 0, my = 0;
-    for (const s of shakes) {
-      s.at += dt;
-      const left = Math.max(0, 1 - s.at / s.seconds), a = s.amount * left * left, t = s.at * s.speed;
-      mx += a * (Math.sin(t * 1.9 + s.phase) + Math.sin(t * 3.1 + s.phase * 2)) / 2;
-      my += a * (Math.sin(t * 2.3 + s.phase * 3) + Math.sin(t * 3.7 + s.phase)) / 2;
-    }
-    if (shakes.length) {
-      shakes = shakes.filter((s) => s.at < s.seconds);
-      camDirty = !shakes.length;  // 다음 프레임에 제자리로
-    }
-    const y = seen.yaw * RAD;
-    b[0] = seen.x + Math.cos(y) * mx; b[1] = seen.y + my; b[2] = seen.z - Math.sin(y) * mx;
-    b[3] = seen.yaw + mx * 3; b[4] = seen.pitch + my * 3; b[5] = seen.fov;
-    n.cameraSet();
+  // 카메라 하나. view 0이 화면 전체(나누면 첫 화면)이고 1~3은 나눈 화면
+  const makeCamera = (view) => {
+    const cam = {x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60, ready: false};
+    const camLoad = () => {
+      if (cam.ready) return;
+      n.cameraGet();
+      [cam.x, cam.y, cam.z, cam.yaw, cam.pitch, cam.fov] = b;
+      cam.ready = true;
+    };
+    // 바뀐 값은 프레임 끝(camOut)에 한 번 보낸다. 스크립트가 직접 두면 따라가기는 풀린다
+    let camDirty = false, camSent = false, rig = null, blend = null;
+    let shakes = [];
+    const camStore = () => { camDirty = true; rig = null; };
+    const seen = {x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60};  // 지난 프레임에 보인 것 (흔들림 빼고)
+    const camOut = (dt) => {
+      if (rig) run(rig.owner, rig.step, dt);
+      if (!camDirty && !blend && !shakes.length) return;
+      camLoad();
+      camDirty = false;
+      for (const k of POSE) seen[k] = cam[k];
+      if (blend) {
+        blend.at += dt;
+        const k = blend.at >= blend.seconds ? 1 : blend.ease(blend.at / blend.seconds), f = blend.from;
+        for (const p of POSE) seen[p] = f[p] + (p === 'yaw' ? turnTo(f.yaw, cam.yaw) : cam[p] - f[p]) * k;
+        if (blend.at >= blend.seconds) blend = null;
+      }
+      camSent = true;
+      let mx = 0, my = 0;
+      for (const s of shakes) {
+        s.at += dt;
+        const left = Math.max(0, 1 - s.at / s.seconds), a = s.amount * left * left, t = s.at * s.speed;
+        mx += a * (Math.sin(t * 1.9 + s.phase) + Math.sin(t * 3.1 + s.phase * 2)) / 2;
+        my += a * (Math.sin(t * 2.3 + s.phase * 3) + Math.sin(t * 3.7 + s.phase)) / 2;
+      }
+      if (shakes.length) {
+        shakes = shakes.filter((s) => s.at < s.seconds);
+        camDirty = !shakes.length;  // 다음 프레임에 제자리로
+      }
+      const y = seen.yaw * RAD;
+      b[0] = seen.x + Math.cos(y) * mx; b[1] = seen.y + my; b[2] = seen.z - Math.sin(y) * mx;
+      b[3] = seen.yaw + mx * 3; b[4] = seen.pitch + my * 3; b[5] = seen.fov;
+      if (view) n.cameraView(view, false); else n.cameraSet();
+    };
+    // from에서 dir로 want만큼: 벽에 막히면 그 앞까지. 막힐 때는 바로, 풀릴 때는 천천히 물러난다
+    const arm = {id: 0, length: 0, x: 0, y: 0, z: 0};
+    const reach = (from, dir, want, id, o) => {
+      if (o.wall === false) { arm.id = id; return arm.length = want; }
+      let d = want;
+      const hit = query(SPHERE, from, null, num(o.wallRadius, 0.2), dir.scale(want), {ignore: id, layers: o.layers}, false)[0];
+      if (hit) d = Math.max(0.3, hit.distance);
+      if (arm.id !== id) { arm.id = id; arm.length = d; }
+      return arm.length = d < arm.length ? d : arm.length + (d - arm.length) * decay(game.dt, 0.2);
+    };
+    const spot = (t) => (t instanceof Character ? t.feet : t.worldPosition.clone());
+    const alive = (t) => n.node(t.id) !== null;
+    const look = (dt, o) => {
+      const s = num(o.sensitivity, 0.12), pad = num(o.padSpeed, 160);
+      const p = num(o.player, 0);
+      n.mouse();
+      const mx = o.mouse === false ? 0 : b[0], my = o.mouse === false ? 0 : b[1];
+      cam.yaw -= mx * s + (soft('look-right', p) - soft('look-left', p)) * pad * dt;
+      cam.pitch -= my * s + (soft('look-down', p) - soft('look-up', p)) * pad * dt;
+      cam.pitch = Math.max(num(o.minPitch, -80), Math.min(num(o.maxPitch, 80), cam.pitch));
+      cam.yaw %= 360;
+    };
+    const api = {
+      get position() { camLoad(); return new Vec3(cam.x, cam.y, cam.z); },
+      set position(v) { camLoad(); const p = Vec3.from(v); cam.x = p.x; cam.y = p.y; cam.z = p.z; camStore(); },
+      get yaw() { camLoad(); return cam.yaw; },
+      set yaw(v) { camLoad(); cam.yaw = v; camStore(); },
+      get pitch() { camLoad(); return cam.pitch; },
+      set pitch(v) { camLoad(); cam.pitch = v; camStore(); },
+      get fov() { camLoad(); return cam.fov; },
+      set fov(v) { camLoad(); cam.fov = v; camDirty = true; },  // 따라가기는 그대로
+      get forward() {
+        camLoad();
+        const y = cam.yaw * RAD, p = cam.pitch * RAD;
+        return new Vec3(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
+      },
+      lookAt(v) {
+        camLoad();
+        const t = Vec3.from(v), dx = t.x - cam.x, dy = t.y - cam.y, dz = t.z - cam.z;
+        cam.yaw = Math.atan2(-dx, -dz) / RAD;
+        cam.pitch = Math.atan2(dy, Math.hypot(dx, dz)) / RAD;
+        camStore();
+      },
+      // 마우스·패드로 둘러보는 1인칭. 프레임마다 update에서 부른다
+      firstPerson(target, o = {}) {
+        camLoad();
+        look(game.dt, o);
+        const f = target instanceof Character ? target.feet : target.worldPosition.clone();
+        cam.x = f.x; cam.y = f.y + num(o.height, 1.6); cam.z = f.z;
+        camStore();
+      },
+      // 뒤에서 따라가는 3인칭. 벽에 닿으면 당겨진다
+      thirdPerson(target, o = {}) {
+        camLoad();
+        look(game.dt, {minPitch: -70, maxPitch: 40, ...o});
+        const f = spot(target), fresh = arm.id !== target.id || Math.hypot(f.x - arm.x, f.y - arm.y, f.z - arm.z) > 10;
+        const k = fresh ? 1 : decay(game.dt, num(o.smooth, 0));
+        arm.x += (f.x - arm.x) * k; arm.y += (f.y - arm.y) * k; arm.z += (f.z - arm.z) * k;
+        const from = new Vec3(arm.x, arm.y + num(o.height, 1.5), arm.z), back = this.forward.scale(-1);
+        const d = reach(from, back, num(o.distance, 4), target.id, o);
+        cam.x = from.x + back.x * d; cam.y = from.y + back.y * d; cam.z = from.z + back.z * d;
+        camStore();
+      },
+      // 한 번 부르면 프레임마다 알아서 따라간다. 여럿을 주면 모두 보이게 물러난다. null이면 그만둔다
+      follow(target, o = {}) {
+        rig = null;
+        if (!target) return;
+        camLoad();
+        const list = Array.isArray(target) ? [...target] : [target], offset = Vec3.from(o.offset ?? [0, 6, 9]);
+        const smooth = num(o.smooth, 0.15), height = num(o.height, 1), lead = num(o.lead, 0), zoom = num(o.zoom, 1.2);
+        let at = null, far = 1;
+        if (o.fov !== undefined) cam.fov = o.fov;
+        const step = (dt) => {
+          const on = list.filter(alive);
+          if (!on.length) { rig = null; return; }
+          const spots = on.map(spot), c = spots.reduce((x, p) => x.add(p)).scale(1 / spots.length);
+          if (lead) for (const t of on) { const v = t.velocity; c.x += v.x * lead / on.length; c.z += v.z * lead / on.length; }
+          const wide = Math.max(0, ...spots.map((p) => p.distance(c))) * 2, want = Math.max(1, wide * zoom / Math.max(0.1, offset.length()));
+          const k = !at || at.distance(c) > 30 ? 1 : decay(dt, smooth);
+          at = at ? at.lerp(c, k) : c;
+          far += (want - far) * k;
+          let dir = offset.scale(far);
+          if (o.turn && on.length === 1) {  // 바라보는 쪽 뒤에서
+            const f = (on[0] instanceof Character ? wrap(on[0].id) : on[0]).forward, a = Math.atan2(-f.x, -f.z);
+            rig.yaw = rig.yaw === undefined ? a / RAD : rig.yaw + turnTo(rig.yaw, a / RAD) * k;
+            const y = rig.yaw * RAD;
+            dir = new Vec3(dir.x * Math.cos(y) + dir.z * Math.sin(y), dir.y, -dir.x * Math.sin(y) + dir.z * Math.cos(y));
+          }
+          const look = new Vec3(at.x, at.y + height, at.z), l = dir.length(), u = dir.scale(1 / Math.max(1e-6, l));
+          const d = reach(look, u, l, on[0].id, o);
+          cam.x = look.x + u.x * d; cam.y = look.y + u.y * d; cam.z = look.z + u.z * d;
+          cam.yaw = Math.atan2(u.x, u.z) / RAD;
+          cam.pitch = -Math.asin(Math.max(-1, Math.min(1, u.y))) / RAD;
+          camDirty = true;
+        };
+        rig = {owner: cur, step};
+      },
+      // 지금 보이는 데서 이제부터 정하는 시점으로 부드럽게 넘어간다 (정하는 방법은 무엇이든)
+      blend(seconds = 1, ease = 'cubic') {
+        camLoad();
+        const from = {};
+        for (const k of POSE) from[k] = camSent ? seen[k] : cam[k];
+        blend = {from, seconds: Math.max(1e-3, num(seconds, 1)), ease: easing(ease), at: 0};
+      },
+      // 흔들림: 세기(m)와 시간. 점점 잦아든다
+      shake(amount = 0.2, seconds = 0.4, speed = 20) {
+        if (shakes.length >= 8) shakes.shift();
+        shakes.push({amount: num(amount, 0.2), seconds: Math.max(0.01, num(seconds, 0.4)), speed: num(speed, 20), at: 0, phase: shakes.length * 1.7 + time});
+      },
+    };
+
+    Object.freeze(api);
+    return {api, out: camOut};
   };
-  // from에서 dir로 want만큼: 벽에 막히면 그 앞까지. 막힐 때는 바로, 풀릴 때는 천천히 물러난다
-  const arm = {id: 0, length: 0, x: 0, y: 0, z: 0};
-  const reach = (from, dir, want, id, o) => {
-    if (o.wall === false) { arm.id = id; return arm.length = want; }
-    let d = want;
-    const hit = query(SPHERE, from, null, num(o.wallRadius, 0.2), dir.scale(want), {ignore: id, layers: o.layers}, false)[0];
-    if (hit) d = Math.max(0.3, hit.distance);
-    if (arm.id !== id) { arm.id = id; arm.length = d; }
-    return arm.length = d < arm.length ? d : arm.length + (d - arm.length) * decay(game.dt, 0.2);
-  };
-  const spot = (t) => (t instanceof Character ? t.feet : t.worldPosition.clone());
-  const alive = (t) => n.node(t.id) !== null;
-  const look = (dt, o) => {
-    const s = num(o.sensitivity, 0.12), pad = num(o.padSpeed, 160);
-    const p = num(o.player, 0);
-    n.mouse();
-    const mx = o.mouse === false ? 0 : b[0], my = o.mouse === false ? 0 : b[1];
-    cam.yaw -= mx * s + (soft('look-right', p) - soft('look-left', p)) * pad * dt;
-    cam.pitch -= my * s + (soft('look-down', p) - soft('look-up', p)) * pad * dt;
-    cam.pitch = Math.max(num(o.minPitch, -80), Math.min(num(o.maxPitch, 80), cam.pitch));
-    cam.yaw %= 360;
-  };
-  const camera = Object.freeze({
-    get position() { camLoad(); return new Vec3(cam.x, cam.y, cam.z); },
-    set position(v) { camLoad(); const p = Vec3.from(v); cam.x = p.x; cam.y = p.y; cam.z = p.z; camStore(); },
-    get yaw() { camLoad(); return cam.yaw; },
-    set yaw(v) { camLoad(); cam.yaw = v; camStore(); },
-    get pitch() { camLoad(); return cam.pitch; },
-    set pitch(v) { camLoad(); cam.pitch = v; camStore(); },
-    get fov() { camLoad(); return cam.fov; },
-    set fov(v) { camLoad(); cam.fov = v; camDirty = true; },  // 따라가기는 그대로
-    get forward() {
-      camLoad();
-      const y = cam.yaw * RAD, p = cam.pitch * RAD;
-      return new Vec3(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
+  const cams = [makeCamera(0)];
+  let views = 1;
+  const camOut = (dt) => { for (let i = 0; i < views; ++i) cams[i].out(dt); };
+  const camera = Object.freeze(Object.defineProperties({
+    get views() { return views; },
+    // 화면을 1~4개로 나눈다. rows면 둘을 위아래로, rects는 화면마다 [x, y, 너비, 높이] (전체가 1)
+    split(count = 1, o = {}) {
+      if (!(count >= 1 && count <= 4 && Number.isInteger(count))) throw new Error(`화면은 1~4개: ${count}`);
+      const now = n.cameraViews(count, !!o.rows);
+      for (let i = views; i < now; ++i) cams[i] = makeCamera(i);  // 첫 화면이 보던 데서 새로 시작한다
+      views = now;
+      (o.rects ?? []).slice(0, views).forEach((r, i) => { for (let k = 0; k < 4; ++k) b[k] = num(r[k], k < 2 ? 0 : 1); n.cameraView(i, true); });
     },
-    lookAt(v) {
-      camLoad();
-      const t = Vec3.from(v), dx = t.x - cam.x, dy = t.y - cam.y, dz = t.z - cam.z;
-      cam.yaw = Math.atan2(-dx, -dz) / RAD;
-      cam.pitch = Math.atan2(dy, Math.hypot(dx, dz)) / RAD;
-      camStore();
+    // 1~4번 화면의 카메라. 1번은 camera와 같다
+    view(i) {
+      if (!(i >= 1 && i <= views && Number.isInteger(i))) throw new Error(`없는 화면: ${i} (camera.split으로 먼저 나눈다)`);
+      return i === 1 ? camera : cams[i - 1].api;
     },
-    // 마우스·패드로 둘러보는 1인칭. 프레임마다 update에서 부른다
-    firstPerson(target, o = {}) {
-      camLoad();
-      look(game.dt, o);
-      const f = target instanceof Character ? target.feet : target.worldPosition.clone();
-      cam.x = f.x; cam.y = f.y + num(o.height, 1.6); cam.z = f.z;
-      camStore();
-    },
-    // 뒤에서 따라가는 3인칭. 벽에 닿으면 당겨진다
-    thirdPerson(target, o = {}) {
-      camLoad();
-      look(game.dt, {minPitch: -70, maxPitch: 40, ...o});
-      const f = spot(target), fresh = arm.id !== target.id || Math.hypot(f.x - arm.x, f.y - arm.y, f.z - arm.z) > 10;
-      const k = fresh ? 1 : decay(game.dt, num(o.smooth, 0));
-      arm.x += (f.x - arm.x) * k; arm.y += (f.y - arm.y) * k; arm.z += (f.z - arm.z) * k;
-      const from = new Vec3(arm.x, arm.y + num(o.height, 1.5), arm.z), back = this.forward.scale(-1);
-      const d = reach(from, back, num(o.distance, 4), target.id, o);
-      cam.x = from.x + back.x * d; cam.y = from.y + back.y * d; cam.z = from.z + back.z * d;
-      camStore();
-    },
-    // 한 번 부르면 프레임마다 알아서 따라간다. 여럿을 주면 모두 보이게 물러난다. null이면 그만둔다
-    follow(target, o = {}) {
-      rig = null;
-      if (!target) return;
-      camLoad();
-      const list = Array.isArray(target) ? [...target] : [target], offset = Vec3.from(o.offset ?? [0, 6, 9]);
-      const smooth = num(o.smooth, 0.15), height = num(o.height, 1), lead = num(o.lead, 0), zoom = num(o.zoom, 1.2);
-      let at = null, far = 1;
-      if (o.fov !== undefined) cam.fov = o.fov;
-      const step = (dt) => {
-        const on = list.filter(alive);
-        if (!on.length) { rig = null; return; }
-        const spots = on.map(spot), c = spots.reduce((x, p) => x.add(p)).scale(1 / spots.length);
-        if (lead) for (const t of on) { const v = t.velocity; c.x += v.x * lead / on.length; c.z += v.z * lead / on.length; }
-        const wide = Math.max(0, ...spots.map((p) => p.distance(c))) * 2, want = Math.max(1, wide * zoom / Math.max(0.1, offset.length()));
-        const k = !at || at.distance(c) > 30 ? 1 : decay(dt, smooth);
-        at = at ? at.lerp(c, k) : c;
-        far += (want - far) * k;
-        let dir = offset.scale(far);
-        if (o.turn && on.length === 1) {  // 바라보는 쪽 뒤에서
-          const f = (on[0] instanceof Character ? wrap(on[0].id) : on[0]).forward, a = Math.atan2(-f.x, -f.z);
-          rig.yaw = rig.yaw === undefined ? a / RAD : rig.yaw + turnTo(rig.yaw, a / RAD) * k;
-          const y = rig.yaw * RAD;
-          dir = new Vec3(dir.x * Math.cos(y) + dir.z * Math.sin(y), dir.y, -dir.x * Math.sin(y) + dir.z * Math.cos(y));
-        }
-        const look = new Vec3(at.x, at.y + height, at.z), l = dir.length(), u = dir.scale(1 / Math.max(1e-6, l));
-        const d = reach(look, u, l, on[0].id, o);
-        cam.x = look.x + u.x * d; cam.y = look.y + u.y * d; cam.z = look.z + u.z * d;
-        cam.yaw = Math.atan2(u.x, u.z) / RAD;
-        cam.pitch = -Math.asin(Math.max(-1, Math.min(1, u.y))) / RAD;
-        camDirty = true;
-      };
-      rig = {owner: cur, step};
-    },
-    // 지금 보이는 데서 이제부터 정하는 시점으로 부드럽게 넘어간다 (정하는 방법은 무엇이든)
-    blend(seconds = 1, ease = 'cubic') {
-      camLoad();
-      const from = {};
-      for (const k of POSE) from[k] = camSent ? seen[k] : cam[k];
-      blend = {from, seconds: Math.max(1e-3, num(seconds, 1)), ease: easing(ease), at: 0};
-    },
-    // 흔들림: 세기(m)와 시간. 점점 잦아든다
-    shake(amount = 0.2, seconds = 0.4, speed = 20) {
-      if (shakes.length >= 8) shakes.shift();
-      shakes.push({amount: num(amount, 0.2), seconds: Math.max(0.01, num(seconds, 0.4)), speed: num(speed, 20), at: 0, phase: shakes.length * 1.7 + time});
-    },
-  });
+  }, Object.getOwnPropertyDescriptors(cams[0].api)));
 
   // 모양 질의. o: {layers: ['적'], ignore: 노드, triggers: true}
   const layerBits = (names) => {

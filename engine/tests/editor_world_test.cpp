@@ -54,6 +54,25 @@ const Json* find_cell(const Json& r, const std::string& key) {
 
 }  // namespace
 
+TEST_CASE("world: 화면을 나누면 모든 카메라 둘레를 올린다") {
+  Fx f;
+  f.box(10, 10);
+  f.box(9000, 10);
+  auto update = [&](std::span<const prism::DVec3> more) {
+    for (int i = 0; i < 20; ++i) f.ed.world().update(f.ed.scene(), &f.ed.city_model(), {0, 2, 0}, f.ed.settings(), more);
+  };
+  const auto far = f.ed.world().cell_of_local(9000, 10);
+  update({});
+  CHECK(f.state(far.first, far.second) == "unloaded");
+  const prism::DVec3 other{9000, 2, 0};
+  update({&other, 1});
+  CHECK(f.state(far.first, far.second) == "loaded");
+  CHECK_EQ(f.cell(far.first, far.second)->lod, 0);
+  CHECK(f.state(0, 0) == "loaded");
+  update({});
+  CHECK(f.state(far.first, far.second) == "unloaded");
+}
+
 TEST_CASE("world: 셀 표와 사람이 내리고 올리기 (285·286)") {
   Fx f;
   const NodeId near = f.box(10, 10), far = f.box(600, 10), west = f.box(-300, 10);

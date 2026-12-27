@@ -291,7 +291,7 @@ declare global {
 
   interface LookOptions {sensitivity?: number; padSpeed?: number; minPitch?: number; maxPitch?: number; height?: number; /** 이 플레이어의 스틱만 */ player?: 1 | 2 | 3 | 4; /** false면 마우스로는 안 돈다 */ mouse?: boolean}
   interface WallOptions {/** 벽에 막히면 당긴다 (기본 true) */ wall?: boolean; wallRadius?: number; /** 벽으로 볼 충돌 층 */ layers?: string | string[]}
-  const camera: {
+  interface Camera {
     get position(): Vec3; set position(v: VecLike);
     /** 0은 -z를 본다. 왼쪽으로 돌면 + (도) */
     yaw: number;
@@ -317,6 +317,13 @@ declare global {
     blend(seconds?: number, ease?: Ease): void;
     /** 흔들림: 세기(m), 시간(초), 빠르기 */
     shake(amount?: number, seconds?: number, speed?: number): void;
+  }
+  const camera: Camera & {
+    /** 화면을 1~4개로 나눈다. 둘은 양옆(rows면 위아래), 셋은 위 하나와 아래 둘, 넷은 바둑판. rects로 자리를 직접 정한다: [x, y, 너비, 높이] (전체가 1, 왼쪽 위가 0) */
+    split(count: 1 | 2 | 3 | 4, options?: {rows?: boolean; rects?: [number, number, number, number][]}): void;
+    /** 1~4번 화면의 카메라. 1번은 camera와 같다 */
+    view(view: number): Camera;
+    readonly views: number;
   };
 
   interface Vehicle {

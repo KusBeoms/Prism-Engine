@@ -472,6 +472,13 @@ void still_world(Editor& E, NodeId ignore, phys::World* w, std::vector<NodeId>* 
   w->prepare();
 }
 
+std::array<PlayRect, kPlayViews> play_split(int views, bool rows) {
+  if (views == 2) return rows ? std::array<PlayRect, 4>{{{0, 0, 1, 0.5}, {0, 0.5, 1, 0.5}, {}, {}}} : std::array<PlayRect, 4>{{{0, 0, 0.5, 1}, {0.5, 0, 0.5, 1}, {}, {}}};
+  if (views == 3) return {{{0, 0, 1, 0.5}, {0, 0.5, 0.5, 0.5}, {0.5, 0.5, 0.5, 0.5}, {}}};
+  if (views == 4) return {{{0, 0, 0.5, 0.5}, {0.5, 0, 0.5, 0.5}, {0, 0.5, 0.5, 0.5}, {0.5, 0.5, 0.5, 0.5}}};
+  return {};
+}
+
 struct GameHost {
   static Editor& ed(void* h) { return *static_cast<Editor*>(h); }
   static Editor::PlayData& data(void* h) { return *ed(h).play_data_; }
@@ -883,6 +890,26 @@ struct GameHost {
     if (!finite(c->position) || !std::isfinite(c->yaw) || !std::isfinite(c->pitch) || !std::isfinite(c->fov)) return;
     data(h).camera_set = true;
     ed(h).play_info_.camera = {true, vec(c->position), std::fmod(c->yaw, 360.0), std::clamp(-c->pitch, -89.0, 89.0), std::clamp(c->fov, 5.0, 150.0)};
+  }
+  static int32_t camera_views(void* h, int32_t count, int32_t rows) {
+    PlayInfo& p = ed(h).play_info_;
+    count = std::clamp(count, 1, kPlayViews);
+    p.rects = play_split(count, rows != 0);
+    for (int i = p.views; i < count; ++i) p.more[size_t(i - 1)] = p.camera;  // 새 화면은 첫 화면이 보던 데서 시작한다
+    p.views = count;
+    return count;
+  }
+  static int32_t camera_view(void* h, int32_t view, const PrismGameCamera* c, const double* rect) {
+    PlayInfo& p = ed(h).play_info_;
+    if (view < 0 || view >= p.views) return 0;
+    if (c && view == 0) camera_set(h, c);
+    else if (c && finite(c->position) && std::isfinite(c->yaw) && std::isfinite(c->pitch) && std::isfinite(c->fov))
+      p.more[size_t(view - 1)] = {true, vec(c->position), std::fmod(c->yaw, 360.0), std::clamp(-c->pitch, -89.0, 89.0), std::clamp(c->fov, 5.0, 150.0)};
+    if (rect && finite(rect) && std::isfinite(rect[3])) {
+      const double x = std::clamp(rect[0], 0.0, 0.95), y = std::clamp(rect[1], 0.0, 0.95);
+      p.rects[size_t(view)] = {x, y, std::clamp(rect[2], 0.05, 1 - x), std::clamp(rect[3], 0.05, 1 - y)};
+    }
+    return 1;
   }
   static void camera_get(void* h, PrismGameCamera* c) {
     const PlayCamera& k = ed(h).play_info_.camera;
@@ -1383,7 +1410,7 @@ struct GameHost {
          agent_stop, agent_state, agent_path, nav_ask, nav_answer, nav_point, joint_make, joint_set, joint_state,
          vehicle_drive, vehicle_state, ragdoll_start, ragdoll_stop, ragdoll_state,
          anim_param, anim_param_set, anim_param_get, anim_graph_state, anim_graph_go, anim_part, anim_ik,
-         morph_node, morph_name, morph, input_rumble};
+         morph_node, morph_name, morph, input_rumble, camera_views, camera_view};
     return &t;
   }
 };

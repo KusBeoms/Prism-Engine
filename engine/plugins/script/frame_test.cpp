@@ -416,6 +416,55 @@ TEST_CASE("트윈: 자리·색·값, 되풀이, 바꿔 걸기, 없어진 노드"
   CHECK_EQ(f.errors(), std::string());
 }
 
+TEST_CASE("카메라: 화면을 나누면 화면마다 따로 움직인다") {
+  Fixture f;
+  f.file("s.ts", R"TS(export default class extends Script {
+  start() {
+    camera.position = [1, 2, 3];
+    camera.split(2);
+    camera.view(2).follow(this.node, {offset: [0, 0, 8], height: 0, wall: false, smooth: 0});
+    try { camera.view(3); } catch (e) { ui.set('why', String(e.message)); }
+  }
+  update() {
+    const m = ui.get('mode');
+    if (!m) return;
+    ui.set('mode', null);
+    if (m === 'shake') camera.view(2).shake(0.5, 0.3);
+    if (m === 'four') { camera.split(4); camera.view(4).position = [7, 7, 7]; camera.view(4).fov = 30; }
+    if (m === 'rects') camera.split(2, {rects: [[0, 0, 1, 1], [0.7, 0.05, 0.25, 0.25]]});
+    if (m === 'one') camera.split(1);
+  }
+})TS");
+  f.make(R"({"position":[50,205,0],"components":{"script":{"file":"s.ts"}}})");
+  auto mode = [&](const char* m) { f.run("ui.state.set", (std::string(R"({"key":"mode","value":")") + m + "\"}").c_str()); };
+  auto p = [&]() -> const prism::editor::PlayInfo& { return f.ed.play(); };
+  f.play();
+  f.frames(3);
+  CHECK_EQ(p().views, 2);
+  CHECK(near(p().camera.eye.x, 1, 1e-6) && near(p().more[0].eye.x, 50, 1e-6) && near(p().more[0].eye.z, 8, 1e-6));
+  CHECK(near(p().rects[0].w, 0.5, 1e-9) && near(p().rects[1].x, 0.5, 1e-9) && near(p().rects[1].h, 1, 1e-9));
+  CHECK(f.text("why").find("없는 화면") != std::string::npos);
+  mode("shake");
+  double far = 0;
+  for (int i = 0; i < 12; ++i) {
+    f.frames(1);
+    far = std::max(far, std::abs(p().more[0].eye.x - 50));
+    CHECK(near(p().camera.eye.x, 1, 1e-6));  // 다른 화면은 흔들리지 않는다
+  }
+  CHECK(far > 0.02);
+  mode("four");
+  f.frames(2);
+  CHECK(p().views == 4 && near(p().more[2].eye.x, 7, 1e-6) && near(p().more[2].fov, 30, 1e-6) && near(p().rects[3].y, 0.5, 1e-9));
+  CHECK(near(p().more[1].eye.x, 1, 1e-6));  // 아직 정하지 않은 화면은 첫 화면이 보던 데
+  mode("rects");
+  f.frames(2);
+  CHECK(p().views == 2 && near(p().rects[0].w, 1, 1e-9) && near(p().rects[1].x, 0.7, 1e-9));
+  mode("one");
+  f.frames(2);
+  CHECK_EQ(p().views, 1);
+  CHECK_EQ(f.errors(), std::string());
+}
+
 TEST_CASE("카메라: 따라가기, 벽에서 당기기, 넘어가기, 흔들림") {
   Fixture f;
   f.file("c.ts", R"TS(export default class extends Script {
