@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 355개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 361개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (17) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (26) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (15) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -95,7 +95,7 @@ MCP 도구 `anim_clip_remove`
 
 MCP 도구 `anim_clip_set`
 
-클립 이름·길이를 바꾼다
+클립 이름·길이를 바꾼다. root를 켜면 게임에서 그 클립의 가로 이동량으로 캐릭터를 옮긴다 (루트 모션: 벽에 막히고, 자세는 제자리에 남는다)
 
 | 인자 | 형식 | 꼭 | 설명 |
 |---|---|---|---|
@@ -103,6 +103,7 @@ MCP 도구 `anim_clip_set`
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `length` | number |  | 길이(초), ~3600 |
 | `name` | string |  | 이름 |
+| `root` | boolean |  | 루트 모션 (이동량으로 캐릭터 옮기기) |
 
 ### `anim.clip.unplace` — 타임라인에서 빼기
 
@@ -142,6 +143,55 @@ MCP 도구 `anim_export` · 기록 안 남김
 | `fps` | number |  | ease 굽기 초당 수, 1~240, 기본 30 |
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `path` | string | 예 | 파일 (.gltf .glb) |
+
+### `anim.graph.drive` — 상태 기계 값 넣어 보기
+
+MCP 도구 `anim_graph_drive` · 기록 안 남김
+
+게임이 도는 중에 상태 기계의 값 하나를 넣어 본다 (켜기와 방아쇠는 0이나 1). 스크립트 없이 전환을 시험할 때 쓴다. 게임을 멈추면 사라지고 되돌리기 기록에 남지 않는다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+| `name` | string | 예 | 값 이름 |
+| `value` | number | 예 | 값 |
+
+### `anim.graph.info` — 상태 기계 보기
+
+MCP 도구 `anim_graph_info` · 읽기만
+
+상태 기계를 읽는다: 원본(graph), 쓸 수 없으면 까닭(error), 고를 수 있는 클립. 게임이 도는 중이면 층마다 지금 상태(now)와 값(live)도 준다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `clips` | string[] | 고를 수 있는 클립 |
+| `error` | string | 쓸 수 없는 까닭 |
+| `graph` | any | 상태 기계 원본 (없으면 null) |
+| `id` | integer | 애니메이터 노드 |
+| `joints` | string[] | 클립이 움직이는 관절 |
+| `live` | any | 값의 지금 값 (게임 중) |
+| `now` | string[] | 층마다 지금 상태 (게임 중) |
+
+### `anim.graph.set` — 상태 기계 바꾸기
+
+MCP 도구 `anim_graph_set`
+
+애니메이터의 상태 기계를 통째로 바꾼다 (없으면 만든다). 먼저 anim.graph.info로 읽어 고친 것을 넣는다. 클립·값·상태 이름이 맞는지 검사하고, 틀리면 아무것도 바꾸지 않는다. graph 없이 copy에 다른 애니메이터 노드를 주면 그 상태 기계를 복사한다. 둘 다 없으면 지금 클립으로 처음 것을 만든다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `copy` | integer |  | 복사해 올 애니메이터 노드, 1~ |
+| `graph` | object |  | 상태 기계 |
+| `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
+| `remove` | boolean |  | 상태 기계를 뗀다, 기본 false |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `id` | integer | 애니메이터 노드 |
 
 ### `anim.info` — 애니메이터 상태
 
@@ -282,6 +332,52 @@ MCP 도구 `anim_time_set` · 기록 안 남김
 |---|---|---|---|
 | `id` | integer |  | 애니메이터 노드 (없으면 고른 노드의 애니메이터), 1~ |
 | `time` | number | 예 | 시각(초), 0~100000 |
+
+### `morph.info` — 표정 보기
+
+MCP 도구 `morph_info` · 읽기만
+
+메시에 든 표정의 이름과 지금 무게 (게임 중이면 게임이 정한 값)
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 표정이 있는 메시 노드나 그 위 (없으면 고른 노드), 1~ |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `animator` | integer | 키가 들어갈 애니메이터 (없으면 0) |
+| `id` | integer | 메시 노드 |
+| `morphs` | object[] | 표정 |
+
+### `morph.key` — 표정 키 찍기
+
+MCP 도구 `morph_key`
+
+지금 표정을 키로 찍는다. 키를 찍는 클립의 재생 헤드 자리에 들어간다. names가 없으면 지금 0이 아니거나 클립에 이미 있는 표정 모두
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 표정이 있는 메시 노드나 그 위 (없으면 고른 노드), 1~ |
+| `interp` | `"ease"` \\| `"linear"` |  | 이 키에서 다음 키까지, 기본 "ease" |
+| `names` | string[] |  | 표정 이름 |
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `clip` | integer | 클립 |
+| `keys` | integer | 찍은 표정 |
+| `time` | number | 시각(초) |
+
+### `morph.set` — 표정 정하기
+
+MCP 도구 `morph_set`
+
+표정의 무게를 정한다. 0이면 그대로, 1이면 다 바뀐 모양. weights로 여럿을 한 번에 바꾼다. reset을 켜면 적지 않은 것은 0이 된다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `id` | integer |  | 표정이 있는 메시 노드나 그 위 (없으면 고른 노드), 1~ |
+| `reset` | boolean |  | 나머지는 0으로, 기본 false |
+| `weights` | object | 예 | 이름마다 무게 |
 
 ## array
 

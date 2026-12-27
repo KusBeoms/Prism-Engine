@@ -141,6 +141,15 @@ typedef struct PrismGameRagdollState {
   int32_t sleeping;
 } PrismGameRagdollState;
 
+/* 실행 중 IK. end는 anim_part가 준 노드. node가 0이면 at(월드)을 본다. on이 0이면 fade초 동안 풀린다 */
+typedef enum PrismGameIkKind { PRISM_GAME_IK_REACH = 0, PRISM_GAME_IK_LOOK = 1, PRISM_GAME_IK_FOOT = 2, PRISM_GAME_IK_HIPS = 3 } PrismGameIkKind;
+typedef struct PrismGameIk {
+  int32_t kind, on, align; /* align은 발바닥을 땅의 기울기에 맞추기 */
+  uint64_t end, node;
+  double at[3], forward[3]; /* forward는 몸에서 앞이 어느 쪽인가 (LOOK). 모두 0이면 정해 둔 것 */
+  double weight, fade, limit, lift; /* limit은 고개를 돌리는 가장 큰 각 (도), lift는 발이 오르내리는 높이 (m). NaN이면 정해 둔 것 */
+} PrismGameIk;
+
 typedef void (*PrismGameScriptFn)(void* user, uint64_t node, const char* file, const char* values_json);
 
 typedef struct PrismGameHostV1 {
@@ -220,6 +229,18 @@ typedef struct PrismGameHostV1 {
   int32_t (*ragdoll_start)(void* host, uint64_t id, const char** error);
   int32_t (*ragdoll_stop)(void* host, uint64_t id, double fade);
   int32_t (*ragdoll_state)(void* host, uint64_t id, PrismGameRagdollState* out, uint64_t* nodes, uint32_t cap); /* 쓰러져 있지 않으면 -1 */
+  /* 상태 기계의 값. 번호, 없는 값 -1, 상태 기계가 없으면 -2 */
+  int32_t (*anim_param)(void* host, uint64_t id, const char* name);
+  int32_t (*anim_param_set)(void* host, uint64_t id, int32_t param, double value);
+  int32_t (*anim_param_get)(void* host, uint64_t id, int32_t param, double* value);
+  const char* (*anim_graph_state)(void* host, uint64_t id, int32_t layer); /* 지금 상태의 이름, 없으면 NULL */
+  int32_t (*anim_graph_go)(void* host, uint64_t id, int32_t layer, const char* state, double fade);
+  uint64_t (*anim_part)(void* host, uint64_t id, const char* name); /* 애니메이터 아래의 노드 (이름이나 경로). 없으면 0 */
+  int32_t (*anim_ik)(void* host, uint64_t id, const PrismGameIk* goal);
+  /* 표정(모프). id는 메시 노드나 그 위. morph_node는 표정이 있는 첫 노드 (없으면 0), 나머지는 그 노드로 부른다 */
+  uint64_t (*morph_node)(void* host, uint64_t id);
+  const char* (*morph_name)(void* host, uint64_t node, int32_t morph); /* 없으면 NULL */
+  int32_t (*morph)(void* host, uint64_t node, int32_t morph, double* value, int32_t set);
 } PrismGameHostV1;
 
 typedef struct PrismGameRunnerV1 {

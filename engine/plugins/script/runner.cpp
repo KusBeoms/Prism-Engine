@@ -490,6 +490,76 @@ struct Runner::Impl {
     d->b[3] = s.playing;
     return JS_NewInt32(c, s.clip);
   }
+  static bool has_graph(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, anim_ik) + sizeof(h->anim_ik); }
+  FN(f_anim_param) {
+    HOST;
+    return JS_NewInt32(c, has_graph(h) ? h->anim_param(h->host, id(c, v[0]), text(c, v[1]).c_str()) : -2);
+  }
+  FN(f_anim_param_set) {
+    HOST;
+    return JS_NewInt32(c, has_graph(h) ? h->anim_param_set(h->host, id(c, v[0]), int32_t(number(c, v[1])), number(c, v[2])) : 0);
+  }
+  FN(f_anim_param_get) {
+    HOST;
+    double x = 0;
+    if (has_graph(h)) h->anim_param_get(h->host, id(c, v[0]), int32_t(number(c, v[1])), &x);
+    return JS_NewFloat64(c, x);
+  }
+  FN(f_anim_current) {
+    HOST;
+    const char* s = has_graph(h) ? h->anim_graph_state(h->host, id(c, v[0]), int32_t(number(c, v[1]))) : nullptr;
+    return s ? JS_NewString(c, s) : JS_NULL;
+  }
+  FN(f_anim_go) {
+    HOST;
+    return JS_NewInt32(c, has_graph(h) ? h->anim_graph_go(h->host, id(c, v[0]), int32_t(number(c, v[1])), text(c, v[2]).c_str(), number(c, v[3])) : 0);
+  }
+  FN(f_anim_part) {
+    HOST;
+    return JS_NewFloat64(c, has_graph(h) ? double(h->anim_part(h->host, id(c, v[0]), text(c, v[1]).c_str())) : 0.0);
+  }
+  // b: 자리 셋, 앞 셋, 세기, 스며드는 시간, 각, 높이. 인자: 노드, 종류, 켜기, 끝, 목표 노드, 발바닥 맞추기
+  FN(f_anim_ik) {
+    HOST;
+    if (!has_graph(h)) return JS_NewInt32(c, 0);
+    PrismGameIk k{};
+    k.kind = int32_t(number(c, v[1]));
+    k.on = int32_t(number(c, v[2]));
+    k.end = id(c, v[3]);
+    k.node = id(c, v[4]);
+    k.align = int32_t(number(c, v[5]));
+    for (size_t i = 0; i < 3; ++i) {
+      k.at[i] = d->b[i];
+      k.forward[i] = d->b[3 + i];
+    }
+    k.weight = d->b[6];
+    k.fade = d->b[7];
+    k.limit = d->b[8];
+    k.lift = d->b[9];
+    return JS_NewInt32(c, h->anim_ik(h->host, id(c, v[0]), &k));
+  }
+  static bool has_morph(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, morph) + sizeof(h->morph); }
+  // 표정이 있는 노드와 표정 이름들: [노드, 이름, 이름, …]. 없으면 null
+  FN(f_morphs) {
+    HOST;
+    const uint64_t node = has_morph(h) ? h->morph_node(h->host, id(c, v[0])) : 0;
+    if (!node) return JS_NULL;
+    JSValue a = JS_NewArray(c);
+    JS_SetPropertyUint32(c, a, 0, JS_NewFloat64(c, double(node)));
+    for (int32_t i = 0;; ++i) {
+      const char* name = h->morph_name(h->host, node, i);
+      if (!name) break;
+      JS_SetPropertyUint32(c, a, uint32_t(i + 1), JS_NewString(c, name));
+    }
+    return a;
+  }
+  // 인자: 노드, 번호, 값, 쓰기
+  FN(f_morph) {
+    HOST;
+    double x = number(c, v[2]);
+    if (!has_morph(h) || !h->morph(h->host, id(c, v[0]), int32_t(number(c, v[1])), &x, int32_t(number(c, v[3])))) return JS_NewFloat64(c, 0);
+    return JS_NewFloat64(c, x);
+  }
   static bool has_query(const PrismGameHostV1* h) { return h->struct_size >= offsetof(PrismGameHostV1, query) + sizeof(h->query); }
   // b: 힘 셋, 점 셋. 인자: 노드, 종류, 점이 있는가
   // 붙였으면 true, 아니면 까닭
@@ -776,7 +846,9 @@ Runner::Runner(const PrismGameHostV1* host, Source source, const std::string& in
                       {"command", Impl::f_command, 2}, {"restart", Impl::f_restart, 1}, {"log", Impl::f_log, 3}, {"error", Impl::f_error, 2},
                       {"animClip", Impl::f_anim_clip, 2}, {"animClips", Impl::f_anim_clips, 1}, {"animJoint", Impl::f_anim_joint, 2},
                       {"animPlay", Impl::f_anim_play, 7}, {"animStop", Impl::f_anim_stop, 3}, {"animSet", Impl::f_anim_set, 4},
-                      {"animState", Impl::f_anim_state, 2}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
+                      {"animState", Impl::f_anim_state, 2}, {"animParam", Impl::f_anim_param, 2}, {"animParamSet", Impl::f_anim_param_set, 3},
+                      {"animParamGet", Impl::f_anim_param_get, 2}, {"animCurrent", Impl::f_anim_current, 2}, {"animGo", Impl::f_anim_go, 4},
+                      {"animPart", Impl::f_anim_part, 2}, {"animIk", Impl::f_anim_ik, 6}, {"morphs", Impl::f_morphs, 1}, {"morph", Impl::f_morph, 4}, {"push", Impl::f_push, 3}, {"layer", Impl::f_layer, 1}, {"query", Impl::f_query, 5},
                       {"joint", Impl::f_joint, 2}, {"jointSet", Impl::f_joint_set, 4}, {"jointState", Impl::f_joint_state, 1},
                       {"vehicleDrive", Impl::f_vehicle_drive, 1}, {"vehicleState", Impl::f_vehicle_state, 2},
                       {"ragdoll", Impl::f_ragdoll, 1}, {"ragdollStop", Impl::f_ragdoll_stop, 2}, {"ragdollState", Impl::f_ragdoll_state, 2},

@@ -302,7 +302,7 @@
       "tool": "anim_clip_remove"
     },
     {
-      "description": "클립 이름·길이를 바꾼다",
+      "description": "클립 이름·길이를 바꾼다. root를 켜면 게임에서 그 클립의 가로 이동량으로 캐릭터를 옮긴다 (루트 모션: 벽에 막히고, 자세는 제자리에 남는다)",
       "group": "anim",
       "history": true,
       "human_only": false,
@@ -333,6 +333,10 @@
             "minLength": 1,
             "title": "이름",
             "type": "string"
+          },
+          "root": {
+            "title": "루트 모션 (이동량으로 캐릭터 옮기기)",
+            "type": "boolean"
           }
         },
         "required": [
@@ -487,6 +491,391 @@
       "tool": "anim_export"
     },
     {
+      "description": "게임이 도는 중에 상태 기계의 값 하나를 넣어 본다 (켜기와 방아쇠는 0이나 1). 스크립트 없이 전환을 시험할 때 쓴다. 게임을 멈추면 사라지고 되돌리기 기록에 남지 않는다",
+      "group": "anim",
+      "history": false,
+      "human_only": false,
+      "name": "anim.graph.drive",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 40,
+            "title": "값 이름",
+            "type": "string"
+          },
+          "value": {
+            "title": "값",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "상태 기계 값 넣어 보기",
+        "type": "object",
+        "x-group": "anim",
+        "x-history": false,
+        "x-panel": "상태 기계"
+      },
+      "title": "상태 기계 값 넣어 보기",
+      "tool": "anim_graph_drive"
+    },
+    {
+      "description": "상태 기계를 읽는다: 원본(graph), 쓸 수 없으면 까닭(error), 고를 수 있는 클립. 게임이 도는 중이면 층마다 지금 상태(now)와 값(live)도 준다",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "anim.graph.info",
+      "plugin": "prism.anim",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          }
+        },
+        "title": "상태 기계 보기",
+        "type": "object",
+        "x-group": "anim",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "clips": {
+              "items": {
+                "type": "string"
+              },
+              "title": "고를 수 있는 클립",
+              "type": "array"
+            },
+            "error": {
+              "title": "쓸 수 없는 까닭",
+              "type": "string"
+            },
+            "graph": {
+              "title": "상태 기계 원본 (없으면 null)"
+            },
+            "id": {
+              "title": "애니메이터 노드",
+              "type": "integer"
+            },
+            "joints": {
+              "items": {
+                "type": "string"
+              },
+              "title": "클립이 움직이는 관절",
+              "type": "array"
+            },
+            "live": {
+              "title": "값의 지금 값 (게임 중)"
+            },
+            "now": {
+              "items": {
+                "type": "string"
+              },
+              "title": "층마다 지금 상태 (게임 중)",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "상태 기계 보기",
+      "tool": "anim_graph_info"
+    },
+    {
+      "description": "애니메이터의 상태 기계를 통째로 바꾼다 (없으면 만든다). 먼저 anim.graph.info로 읽어 고친 것을 넣는다. 클립·값·상태 이름이 맞는지 검사하고, 틀리면 아무것도 바꾸지 않는다. graph 없이 copy에 다른 애니메이터 노드를 주면 그 상태 기계를 복사한다. 둘 다 없으면 지금 클립으로 처음 것을 만든다",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "anim.graph.set",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "copy": {
+            "minimum": 1,
+            "title": "복사해 올 애니메이터 노드",
+            "type": "integer"
+          },
+          "graph": {
+            "additionalProperties": false,
+            "properties": {
+              "layers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "mask": {
+                      "maxLength": 200,
+                      "title": "이 관절 아래만 움직인다 (위층)",
+                      "type": "string"
+                    },
+                    "name": {
+                      "maxLength": 40,
+                      "title": "이름",
+                      "type": "string"
+                    },
+                    "start": {
+                      "maxLength": 40,
+                      "title": "시작 상태 (없으면 첫 상태)",
+                      "type": "string"
+                    },
+                    "states": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "blend": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "title": "값",
+                                  "type": "number"
+                                },
+                                "clip": {
+                                  "maxLength": 80,
+                                  "title": "클립",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "at",
+                                "clip"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "title": "값으로 섞을 클립 줄",
+                            "type": "array"
+                          },
+                          "by": {
+                            "maxLength": 40,
+                            "title": "줄의 자리를 정하는 값",
+                            "type": "string"
+                          },
+                          "clip": {
+                            "maxLength": 80,
+                            "title": "클립 (위층에서 비우면 아래층이 보인다)",
+                            "type": "string"
+                          },
+                          "loop": {
+                            "default": true,
+                            "title": "되풀이",
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "maxLength": 40,
+                            "minLength": 1,
+                            "title": "이름",
+                            "type": "string"
+                          },
+                          "speed": {
+                            "default": 1,
+                            "maximum": 100,
+                            "minimum": -100,
+                            "title": "빠르기",
+                            "type": "number"
+                          },
+                          "speed_by": {
+                            "maxLength": 40,
+                            "title": "빠르기에 곱할 값",
+                            "type": "string"
+                          },
+                          "x": {
+                            "title": "그림에서 가로 자리",
+                            "type": "number"
+                          },
+                          "y": {
+                            "title": "그림에서 세로 자리",
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "title": "상태",
+                      "type": "array"
+                    },
+                    "transitions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "exit": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "title": "클립의 이만큼이 지난 뒤에 (1이면 끝난 뒤)",
+                            "type": "number"
+                          },
+                          "fade": {
+                            "default": 0.2,
+                            "maximum": 10,
+                            "minimum": 0,
+                            "title": "스며드는 시간 (초)",
+                            "type": "number"
+                          },
+                          "from": {
+                            "default": "*",
+                            "maxLength": 40,
+                            "title": "떠나는 상태 (*이면 어디서나)",
+                            "type": "string"
+                          },
+                          "to": {
+                            "maxLength": 40,
+                            "title": "가는 상태",
+                            "type": "string"
+                          },
+                          "when": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "is": {
+                                  "default": true,
+                                  "title": "켜져 있는가 (켜기)",
+                                  "type": "boolean"
+                                },
+                                "op": {
+                                  "default": ">",
+                                  "enum": [
+                                    ">",
+                                    "<",
+                                    ">=",
+                                    "<=",
+                                    "==",
+                                    "!="
+                                  ],
+                                  "title": "견주기 (숫자)",
+                                  "type": "string"
+                                },
+                                "param": {
+                                  "maxLength": 40,
+                                  "title": "값",
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "default": 0,
+                                  "title": "견줄 수",
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "param"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 8,
+                            "title": "조건 (모두 맞아야 한다)",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "to"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 256,
+                      "title": "전환 (앞에 있는 것이 먼저)",
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "states"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "층 (0번이 온몸, 그 위는 덮는 동작)",
+                "type": "array"
+              },
+              "params": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "title": "이름",
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "number",
+                      "enum": [
+                        "number",
+                        "flag",
+                        "trigger"
+                      ],
+                      "title": "종류 (숫자, 켜기, 방아쇠)",
+                      "type": "string"
+                    },
+                    "value": {
+                      "title": "처음 값",
+                      "type": [
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 64,
+                "title": "값",
+                "type": "array"
+              }
+            },
+            "required": [
+              "layers"
+            ],
+            "title": "상태 기계",
+            "type": "object"
+          },
+          "id": {
+            "minimum": 1,
+            "title": "애니메이터 노드 (없으면 고른 노드의 애니메이터)",
+            "type": "integer"
+          },
+          "remove": {
+            "default": false,
+            "title": "상태 기계를 뗀다",
+            "type": "boolean"
+          }
+        },
+        "title": "상태 기계 바꾸기",
+        "type": "object",
+        "x-group": "anim",
+        "x-panel": "상태 기계",
+        "x-result": {
+          "properties": {
+            "id": {
+              "title": "애니메이터 노드",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "상태 기계 바꾸기",
+      "tool": "anim_graph_set"
+    },
+    {
       "description": "애니메이터 상태: 클립(이름·길이·채널·키 시각), 트랙, 지금 시각·보기·길이, 키가 들어갈 클립. pose를 켜면 지금 포즈(관절마다 값과 기본자세가 아닌지), path를 주면 그 관절의 키",
       "group": "anim",
       "history": true,
@@ -581,6 +970,10 @@
                   "name": {
                     "title": "이름",
                     "type": "string"
+                  },
+                  "root": {
+                    "title": "루트 모션",
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -10395,6 +10788,167 @@
       },
       "title": "합친 것 풀기",
       "tool": "mesh_unmerge"
+    },
+    {
+      "description": "메시에 든 표정의 이름과 지금 무게 (게임 중이면 게임이 정한 값)",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "morph.info",
+      "plugin": "prism.anim",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "표정이 있는 메시 노드나 그 위 (없으면 고른 노드)",
+            "type": "integer"
+          }
+        },
+        "title": "표정 보기",
+        "type": "object",
+        "x-group": "anim",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "animator": {
+              "title": "키가 들어갈 애니메이터 (없으면 0)",
+              "type": "integer"
+            },
+            "id": {
+              "title": "메시 노드",
+              "type": "integer"
+            },
+            "morphs": {
+              "items": {
+                "properties": {
+                  "name": {
+                    "title": "이름",
+                    "type": "string"
+                  },
+                  "value": {
+                    "title": "무게",
+                    "type": "number"
+                  },
+                  "vertices": {
+                    "title": "움직이는 정점",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "title": "표정",
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "표정 보기",
+      "tool": "morph_info"
+    },
+    {
+      "description": "지금 표정을 키로 찍는다. 키를 찍는 클립의 재생 헤드 자리에 들어간다. names가 없으면 지금 0이 아니거나 클립에 이미 있는 표정 모두",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "morph.key",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "표정이 있는 메시 노드나 그 위 (없으면 고른 노드)",
+            "type": "integer"
+          },
+          "interp": {
+            "default": "ease",
+            "enum": [
+              "ease",
+              "linear"
+            ],
+            "title": "이 키에서 다음 키까지",
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "표정 이름",
+            "type": "array"
+          }
+        },
+        "title": "표정 키 찍기",
+        "type": "object",
+        "x-group": "anim",
+        "x-panel": "표정",
+        "x-result": {
+          "properties": {
+            "clip": {
+              "title": "클립",
+              "type": "integer"
+            },
+            "keys": {
+              "title": "찍은 표정",
+              "type": "integer"
+            },
+            "time": {
+              "title": "시각(초)",
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "표정 키 찍기",
+      "tool": "morph_key"
+    },
+    {
+      "description": "표정의 무게를 정한다. 0이면 그대로, 1이면 다 바뀐 모양. weights로 여럿을 한 번에 바꾼다. reset을 켜면 적지 않은 것은 0이 된다",
+      "group": "anim",
+      "history": true,
+      "human_only": false,
+      "name": "morph.set",
+      "plugin": "prism.anim",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minimum": 1,
+            "title": "표정이 있는 메시 노드나 그 위 (없으면 고른 노드)",
+            "type": "integer"
+          },
+          "reset": {
+            "default": false,
+            "title": "나머지는 0으로",
+            "type": "boolean"
+          },
+          "weights": {
+            "additionalProperties": {
+              "maximum": 4,
+              "minimum": -4,
+              "type": "number"
+            },
+            "title": "이름마다 무게",
+            "type": "object"
+          }
+        },
+        "required": [
+          "weights"
+        ],
+        "title": "표정 정하기",
+        "type": "object",
+        "x-group": "anim",
+        "x-panel": "표정"
+      },
+      "title": "표정 정하기",
+      "tool": "morph_set"
     },
     {
       "description": "게임(플레이)에서 길을 따라 걷는 에이전트: 상태(idle·searching·moving·arrived·failed), 자리, 목표, 남은 길",

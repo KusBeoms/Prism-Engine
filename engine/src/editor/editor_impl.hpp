@@ -90,6 +90,8 @@ struct Editor::Impl {
   void register_terrain_commands();    // editor_terrain_commands.cpp: 지형 붓·길 깎기·높이 지도 (C3b)
   void register_paint_commands();      // editor_paint_commands.cpp: 칠해 놓기 (C3b 144)
   void register_world_commands();      // editor_world_commands.cpp: 월드 셀·원점·일하는 셀 (C3c)
+  void register_morph_commands();       // editor_morph.cpp: 표정
+  void register_anim_graph_commands();  // editor_anim_graph.cpp: 상태 기계와 실행 중 IK 설정
   void register_anim_commands();       // editor_anim.cpp: prism.anim 플러그인 — 키·클립·타임라인·포즈·IK·내보내기 (C5-1 327–329, 486–491)
   void register_nav_commands();        // editor_nav.cpp: prism.nav 플러그인 — 걸을 수 있는 곳·차로·군중 (C5-1 300–303)
   void register_audio_commands();      // editor_audio.cpp: prism.audio 플러그인 — 소리 놓기·재생·멈춤 (C5-1 343·344)
@@ -269,6 +271,7 @@ struct Editor::PlayData {
     double radius = 0.3, height = 1.8, step = 0.4, gravity = 1;
     double origin = 0;  // 노드 원점이 발에서 솟은 높이
     DVec3 feet{0, 0, 0}, vel{0, 0, 0}, wish{0, 0, 0};
+    DVec3 root{0, 0, 0};  // 클립이 옮기는 양 (루트 모션, 다음 단계에 쓴다)
     double jump = 0;  // 다음 단계에 뛸 빠르기 (0이면 안 뜀)
     bool ground = false;
     bool limp = false;          // 래그돌이 되어 쉬는 중
@@ -321,6 +324,11 @@ struct Editor::PlayData {
   std::set<NodeId> off;                    // 스크립트가 치워 둔 노드 (끝날 때 푼다)
   bool camera_set = false;                 // 스크립트가 카메라를 정했다
   NodeId camera_node = 0;                  // 아니면 씬의 첫 카메라
+  struct Face {
+    const MeshAsset* mesh = nullptr;
+    std::vector<float> amount, base;  // 지금 무게, 게임이 시작될 때의 무게
+  };
+  std::map<NodeId, Face> faces;  // 게임 중 표정을 고친 노드
   std::map<NodeId, std::unique_ptr<GameAnim>> anims;  // 재생한 애니메이터 (editor_game_anim.cpp)
   std::vector<std::pair<Json, std::shared_ptr<const AnimSet>>> anim_sets;  // 풀어 둔 클립 (같은 모델끼리 같이)
   std::vector<AnimEvent> anim_step;

@@ -131,8 +131,25 @@
     set(component, values) {
       for (const k of Object.keys(values)) call('scene.set', {ids: [this.id], component, key: k, value: values[k]});
     }
+    // 표정 (이 노드나 그 아래에서 표정이 있는 첫 메시)
+    get morphs() { return face(this.id)?.names.slice() ?? []; }
+    morph(name, v) {
+      const f = face(this.id), i = f ? f.names.indexOf(name) : -1;
+      if (i < 0) throw new Error(`없는 표정: ${name} (있는 것: ${f ? f.names.join(', ') : '없음'})`);
+      return n.morph(f.id, i, v === undefined ? 0 : num(v, 0), v === undefined ? 0 : 1);
+    }
     toString() { return `Node(${this.id})`; }
   }
+  const faces = new Map();
+  const face = (id) => {
+    let f = faces.get(id);
+    if (!f) {
+      const got = n.morphs(id);
+      if (!got) return null;
+      faces.set(id, f = {id: got[0], names: got.slice(1)});
+    }
+    return f;
+  };
   const lives = new Map();
   VECS.forEach((name, what) => Object.defineProperty(Node.prototype, name, {
     get() {
@@ -146,7 +163,7 @@
   // 게임 중 애니메이션
   const animators = new Map();
   class Animator {
-    constructor(id) { this.id = id; this.known = new Map(); Object.freeze(this); }
+    constructor(id) { this.id = id; this.known = new Map(); this.params = new Map(); this.parts = new Map(); Object.freeze(this); }
     clip(name) {
       let i = this.known.get(name);
       if (i === undefined) {
@@ -183,6 +200,56 @@
     state(layer = 0) {
       const i = n.animState(this.id, layer);
       return i < 0 ? null : {clip: this.clips[i], time: b[0], length: b[1], weight: b[2], playing: b[3] === 1};
+    }
+    // 상태 기계의 값
+    param(name) {
+      let i = this.params.get(name);
+      if (i === undefined) {
+        i = n.animParam(this.id, String(name));
+        if (i === -2) throw new Error('상태 기계가 없음 (애니메이터에 animgraph를 만든다)');
+        if (i < 0) throw new Error(`상태 기계에 없는 값: ${name}`);
+        this.params.set(name, i);
+      }
+      return i;
+    }
+    set(name, v = true) { n.animParamSet(this.id, this.param(name), v === true ? 1 : v === false ? 0 : num(v, 0)); }
+    get(name) { return n.animParamGet(this.id, this.param(name)); }
+    trigger(name) { this.set(name, true); }
+    current(layer = 0) { return n.animCurrent(this.id, layer); }
+    go(state, o = {}) {
+      if (!n.animGo(this.id, num(o.layer, 0), String(state), num(o.fade, 0.2))) throw new Error(`없는 상태: ${state}`);
+    }
+    // 실행 중 IK
+    part(name) {
+      let i = this.parts.get(name);
+      if (i === undefined) {
+        i = n.animPart(this.id, String(name));
+        if (!i) throw new Error(`없는 관절: ${name}`);
+        this.parts.set(name, i);
+      }
+      return i;
+    }
+    aim(kind, end, target, o) {
+      const on = target !== null && target !== undefined && target !== false;
+      const node = target instanceof Node || target instanceof Character ? target.id : 0;
+      b[0] = b[1] = b[2] = 0;
+      if (on && !node && target !== true) put(target);
+      const f = o.forward ?? [0, 0, 0];
+      b[3] = f[0]; b[4] = f[1]; b[5] = f[2];
+      b[6] = num(o.weight, 1); b[7] = num(o.fade, 0.2); b[8] = num(o.limit, NaN); b[9] = num(o.lift, NaN);
+      return n.animIk(this.id, kind, on ? 1 : 0, end, node, o.align === false ? 0 : 1) === 1;
+    }
+    // 손끝(어깨-팔꿈치-손의 손)을 목표로. null이면 놓는다
+    reach(joint, target, o = {}) { if (!this.aim(0, this.part(joint), target, o)) throw new Error(`뻗을 수 없음: ${joint}`); }
+    // 고개를 목표로. null이면 놓는다
+    look(target, o = {}) {
+      if (!this.aim(1, o.joint ? this.part(o.joint) : 0, target, o)) throw new Error('고개 관절을 모름 (look(목표, {joint: "Head"})이나 animik의 head)');
+    }
+    // 발을 땅에 맞춘다. [왼발, 오른발], 또는 정해 둔 발을 켜고 끄기
+    feet(joints, o = {}) {
+      if (joints && o.hips) this.aim(3, this.part(o.hips), true, o);
+      if (Array.isArray(joints)) for (const j of joints) this.aim(2, this.part(j), true, o);
+      else this.aim(2, 0, joints ? true : null, o);  // animik에 정해 둔 발을 켜고 끈다
     }
   }
 
@@ -1159,7 +1226,7 @@
     walk(id);
     for (const i of ids) for (const s of byNode.get(i) ?? []) drop(s);
     n.destroy(id);
-    for (const i of ids) { pooled.get(i)?.forget(i); pooled.delete(i); byNode.delete(i); nodes.delete(i); lives.delete(i); animators.delete(i); }
+    for (const i of ids) { pooled.get(i)?.forget(i); pooled.delete(i); byNode.delete(i); nodes.delete(i); lives.delete(i); animators.delete(i); faces.delete(i); }
   };
 
   const timer = (seconds, fn, every) => {

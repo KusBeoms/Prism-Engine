@@ -19,6 +19,7 @@
 #include "prism/editor/decal.hpp"
 #include "prism/editor/editor.hpp"
 #include "prism/editor/geometry.hpp"
+#include "prism/editor/mesh.hpp"
 #include "prism/gpu/device.hpp"
 
 namespace prism::viewer {
@@ -111,7 +112,7 @@ private:
   const Shape* shape(gpu::Device& device, const std::string& name);
   // corners(꼭짓점마다 메시 정점 번호)를 주면 같은 정점을 하나로 합치고, 합친 정점마다의 메시 정점 번호를 kept에 담는다
   Shape build_shape(gpu::Device& device, const editor::Primitive& p, uint32_t usage = 0, const std::vector<uint32_t>* corners = nullptr,
-                    std::vector<uint32_t>* kept = nullptr);
+                    std::vector<uint32_t>* kept = nullptr, std::vector<float>* copy = nullptr);
   // ---- 자동 묶기 (node_batches.cpp)
   static constexpr int kBatchLods = 3;
   static constexpr double kBatchCells[kBatchLods] = {0.1, 0.4, 1.6};  // LOD 단계의 칸 (m)
@@ -187,6 +188,10 @@ private:
   struct SkinMesh {  // 메시 에셋마다 하나
     Shape rest;
     gpu::BufferHandle bones;
+    // 표정(모프)이 있는 메시: 올린 정점 그대로의 사본과, 메시 정점마다 올린 정점 번호
+    std::vector<float> base;
+    std::vector<std::vector<uint32_t>> users;
+    const editor::MeshAsset* asset = nullptr;
     std::vector<xf::Box> reach;  // 뼈마다 그 뼈를 따르는 정점의 상자 (기본자세). 마지막은 무게 없는 정점
   };
   struct SkinSlot {
@@ -194,6 +199,9 @@ private:
     const SkinMesh* mesh = nullptr;  // 있으면 GPU가 굽는다
     editor::anim::SkinRig rig;
     std::vector<xf::Affine> mats, last;
+    // 표정: 무게가 있는 노드만 제 기본자세 버퍼를 하나 갖고, 바뀐 때 움직이는 정점만 다시 올린다
+    gpu::BufferHandle face;
+    std::vector<float> morph, morph_last;
     uint64_t revision = ~0ull;
     uintptr_t scene = 0;
     editor::Primitive pose;  // 굽은 삼각형 (그리기와 광선이 같이 쓴다)
@@ -204,6 +212,7 @@ private:
     int rt_now = -1;
     uint64_t rt_revision = ~0ull;
     const gfx::RtMesh* rt_rest = nullptr;
+    std::vector<float> rt_morph, rt_morph_last;
     std::vector<xf::Affine> rt_mats, rt_last;  // 광선 메시에 든 자세 (다른 노드만 고쳤으면 다시 맞추지 않는다)
   };
   // 지금 자세의 삼각형 (씬이 바뀔 때만 다시 굽는다). 뼈대가 없으면 nullptr
@@ -212,6 +221,7 @@ private:
   const SkinMesh* skin_mesh(gpu::Device& device, const std::string& asset);
   // 자세가 바뀐 뼈대 메시를 모아 한 번에 굽는다 (이미 그려 본 노드들). 씬이 그대로면 아무것도 안 한다
   void update_skins(gpu::Device& device, const editor::Scene& scene);
+  void write_face(gpu::Device& device, SkinSlot& s);
   void run_skins(gpu::Device& device, std::span<SkinSlot* const> slots);
   std::map<std::string, SkinMesh> skin_meshes_;
   gpu::PipelineHandle skin_pipeline_;

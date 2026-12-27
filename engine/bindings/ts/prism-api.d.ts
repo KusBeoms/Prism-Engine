@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 355개.
+// 엔진 API 3, 명령 361개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -139,7 +139,7 @@ export interface PrismCommands {
   /**
    * 클립 고치기
    *
-   * 클립 이름·길이를 바꾼다
+   * 클립 이름·길이를 바꾼다. root를 켜면 게임에서 그 클립의 가로 이동량으로 캐릭터를 옮긴다 (루트 모션: 벽에 막히고, 자세는 제자리에 남는다)
    *
    * MCP 도구 `anim_clip_set` · 묶음 anim
    */
@@ -153,6 +153,8 @@ export interface PrismCommands {
       length?: number;
       /** 이름 */
       name?: string;
+      /** 루트 모션 (이동량으로 캐릭터 옮기기) */
+      root?: boolean;
     };
     result: unknown;
     argsRequired: true;
@@ -225,6 +227,151 @@ export interface PrismCommands {
     readonly: false;
   };
   /**
+   * 상태 기계 값 넣어 보기
+   *
+   * 게임이 도는 중에 상태 기계의 값 하나를 넣어 본다 (켜기와 방아쇠는 0이나 1). 스크립트 없이 전환을 시험할 때 쓴다. 게임을 멈추면 사라지고 되돌리기 기록에 남지 않는다
+   *
+   * MCP 도구 `anim_graph_drive` · 묶음 anim
+   */
+  "anim.graph.drive": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 값 이름 */
+      name: string;
+      /** 값 */
+      value: number;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
+  };
+  /**
+   * 상태 기계 보기
+   *
+   * 상태 기계를 읽는다: 원본(graph), 쓸 수 없으면 까닭(error), 고를 수 있는 클립. 게임이 도는 중이면 층마다 지금 상태(now)와 값(live)도 준다
+   *
+   * MCP 도구 `anim_graph_info` · 묶음 anim · 읽기만
+   */
+  "anim.graph.info": {
+    args: {
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+    };
+    result: {
+      /** 고를 수 있는 클립 */
+      clips?: string[];
+      /** 쓸 수 없는 까닭 */
+      error?: string;
+      /** 상태 기계 원본 (없으면 null) */
+      graph?: unknown;
+      /** 애니메이터 노드 */
+      id?: number;
+      /** 클립이 움직이는 관절 */
+      joints?: string[];
+      /** 값의 지금 값 (게임 중) */
+      live?: unknown;
+      /** 층마다 지금 상태 (게임 중) */
+      now?: string[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 상태 기계 바꾸기
+   *
+   * 애니메이터의 상태 기계를 통째로 바꾼다 (없으면 만든다). 먼저 anim.graph.info로 읽어 고친 것을 넣는다. 클립·값·상태 이름이 맞는지 검사하고, 틀리면 아무것도 바꾸지 않는다. graph 없이 copy에 다른 애니메이터 노드를 주면 그 상태 기계를 복사한다. 둘 다 없으면 지금 클립으로 처음 것을 만든다
+   *
+   * MCP 도구 `anim_graph_set` · 묶음 anim
+   */
+  "anim.graph.set": {
+    args: {
+      /** 복사해 올 애니메이터 노드 — 1~ */
+      copy?: number;
+      /** 상태 기계 */
+      graph?: {
+        /** 층 (0번이 온몸, 그 위는 덮는 동작) */
+        layers: Array<{
+          /** 이 관절 아래만 움직인다 (위층) */
+          mask?: string;
+          /** 이름 */
+          name?: string;
+          /** 시작 상태 (없으면 첫 상태) */
+          start?: string;
+          /** 상태 */
+          states: {
+            /** 값으로 섞을 클립 줄 */
+            blend?: {
+              /** 값 */
+              at: number;
+              /** 클립 */
+              clip: string;
+            }[];
+            /** 줄의 자리를 정하는 값 */
+            by?: string;
+            /** 클립 (위층에서 비우면 아래층이 보인다) */
+            clip?: string;
+            /** 되풀이 — 기본 true */
+            loop?: boolean;
+            /** 이름 */
+            name: string;
+            /** 빠르기 — -100~100, 기본 1 */
+            speed?: number;
+            /** 빠르기에 곱할 값 */
+            speed_by?: string;
+            /** 그림에서 가로 자리 */
+            x?: number;
+            /** 그림에서 세로 자리 */
+            y?: number;
+          }[];
+          /** 전환 (앞에 있는 것이 먼저) */
+          transitions?: Array<{
+            /** 클립의 이만큼이 지난 뒤에 (1이면 끝난 뒤) — 0~1 */
+            exit?: number;
+            /** 스며드는 시간 (초) — 0~10, 기본 0.2 */
+            fade?: number;
+            /** 떠나는 상태 (*이면 어디서나) — 기본 "*" */
+            from?: string;
+            /** 가는 상태 */
+            to: string;
+            /** 조건 (모두 맞아야 한다) */
+            when?: Array<{
+              /** 켜져 있는가 (켜기) — 기본 true */
+              is?: boolean;
+              /** 견주기 (숫자) — 기본 ">" */
+              op?: ">" | "<" | ">=" | "<=" | "==" | "!=";
+              /** 값 */
+              param: string;
+              /** 견줄 수 — 기본 0 */
+              value?: number;
+            }>;
+          }>;
+        }>;
+        /** 값 */
+        params?: Array<{
+          /** 이름 */
+          name: string;
+          /** 종류 (숫자, 켜기, 방아쇠) — 기본 "number" */
+          type?: "number" | "flag" | "trigger";
+          /** 처음 값 */
+          value?: number | boolean;
+        }>;
+      };
+      /** 애니메이터 노드 (없으면 고른 노드의 애니메이터) — 1~ */
+      id?: number;
+      /** 상태 기계를 뗀다 — 기본 false */
+      remove?: boolean;
+    };
+    result: {
+      /** 애니메이터 노드 */
+      id?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
    * 애니메이터 상태
    *
    * 애니메이터 상태: 클립(이름·길이·채널·키 시각), 트랙, 지금 시각·보기·길이, 키가 들어갈 클립. pose를 켜면 지금 포즈(관절마다 값과 기본자세가 아닌지), path를 주면 그 관절의 키
@@ -271,6 +418,8 @@ export interface PrismCommands {
         length?: number;
         /** 이름 */
         name?: string;
+        /** 루트 모션 */
+        root?: boolean;
         [key: string]: unknown;
       }[];
       /** 애니메이터 노드 */
@@ -4612,6 +4761,86 @@ export interface PrismCommands {
     };
     result: unknown;
     argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 표정 보기
+   *
+   * 메시에 든 표정의 이름과 지금 무게 (게임 중이면 게임이 정한 값)
+   *
+   * MCP 도구 `morph_info` · 묶음 anim · 읽기만
+   */
+  "morph.info": {
+    args: {
+      /** 표정이 있는 메시 노드나 그 위 (없으면 고른 노드) — 1~ */
+      id?: number;
+    };
+    result: {
+      /** 키가 들어갈 애니메이터 (없으면 0) */
+      animator?: number;
+      /** 메시 노드 */
+      id?: number;
+      /** 표정 */
+      morphs?: {
+        /** 이름 */
+        name?: string;
+        /** 무게 */
+        value?: number;
+        /** 움직이는 정점 */
+        vertices?: number;
+        [key: string]: unknown;
+      }[];
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
+   * 표정 키 찍기
+   *
+   * 지금 표정을 키로 찍는다. 키를 찍는 클립의 재생 헤드 자리에 들어간다. names가 없으면 지금 0이 아니거나 클립에 이미 있는 표정 모두
+   *
+   * MCP 도구 `morph_key` · 묶음 anim
+   */
+  "morph.key": {
+    args: {
+      /** 표정이 있는 메시 노드나 그 위 (없으면 고른 노드) — 1~ */
+      id?: number;
+      /** 이 키에서 다음 키까지 — 기본 "ease" */
+      interp?: "ease" | "linear";
+      /** 표정 이름 */
+      names?: string[];
+    };
+    result: {
+      /** 클립 */
+      clip?: number;
+      /** 찍은 표정 */
+      keys?: number;
+      /** 시각(초) */
+      time?: number;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: false;
+  };
+  /**
+   * 표정 정하기
+   *
+   * 표정의 무게를 정한다. 0이면 그대로, 1이면 다 바뀐 모양. weights로 여럿을 한 번에 바꾼다. reset을 켜면 적지 않은 것은 0이 된다
+   *
+   * MCP 도구 `morph_set` · 묶음 anim
+   */
+  "morph.set": {
+    args: {
+      /** 표정이 있는 메시 노드나 그 위 (없으면 고른 노드) — 1~ */
+      id?: number;
+      /** 나머지는 0으로 — 기본 false */
+      reset?: boolean;
+      /** 이름마다 무게 */
+      weights: Record<string, number>;
+    };
+    result: unknown;
+    argsRequired: true;
     readonly: false;
   };
   /**

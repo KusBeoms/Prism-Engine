@@ -119,7 +119,7 @@ add_library(prism_editor STATIC
   src/editor/editor_world_commands.cpp
   src/editor/game_input.cpp
   src/editor/game_save.cpp
-  src/editor/editor_game.cpp src/editor/editor_game_anim.cpp src/editor/game_anim.cpp
+  src/editor/editor_game.cpp src/editor/editor_game_anim.cpp src/editor/editor_game_ik.cpp src/editor/editor_anim_graph.cpp src/editor/editor_morph.cpp src/editor/game_anim.cpp src/editor/anim_graph.cpp
   src/editor/editor_play.cpp
   src/editor/world.cpp
   src/editor/simplify.cpp

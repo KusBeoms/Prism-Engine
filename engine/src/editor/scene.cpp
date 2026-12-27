@@ -169,6 +169,16 @@ bool Scene::set_pose(NodeId id, const std::array<double, 9>& trs) {
   return true;
 }
 
+bool Scene::set_morph(NodeId id, const std::vector<float>& amount) {
+  Node* n = get_mut(id);
+  if (!n) return false;
+  if (n->morph == amount) return true;
+  n->morph = amount;
+  ++revision_;
+  note_change(id);
+  return true;
+}
+
 bool Scene::clear_pose(NodeId id) {
   Node* n = get_mut(id);
   if (!n || !n->posed) return false;

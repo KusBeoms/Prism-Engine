@@ -113,6 +113,7 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
     order.push_back(id);
     for (auto c = n->children.rbegin(); c != n->children.rend(); ++c) stack.push_back(*c);
   }
+  std::map<std::string, std::vector<std::string>> faces;  // 노드 경로 → 표정 이름 (메시에 적은 차례)
   std::vector<std::pair<size_t, const Node*>> skinned_nodes;  // glTF 노드 → 뼈대를 나중에
   for (NodeId id : order) {
     const Node& n = *sc.get(id);
@@ -162,6 +163,26 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
         for (auto& v : m.weights) wts.insert(wts.end(), v.begin(), v.end());
         aw = long(w.accessor(wts.data(), wts.size() * 4, 34962, 5126, m.weights.size(), "VEC4"));
       }
+      // 표정: 모든 정점의 차이를 적는다 (같은 것을 프리미티브마다 같이 쓴다)
+      Json targets = Json::array(), target_names = Json::array(), amounts = Json::array();
+      std::vector<float> now;
+      anim::morph_amounts(n, m, &now);
+      for (size_t mi = 0; mi < m.morphs.size(); ++mi) {
+        const MeshData::Morph& mo = m.morphs[mi];
+        std::vector<float> dp(m.positions.size() * 3), dn(m.positions.size() * 3);
+        for (size_t k = 0; k < mo.verts.size(); ++k)
+          for (size_t c = 0; c < 3; ++c) {
+            dp[mo.verts[k] * 3 + c] = mo.delta[k][c];
+            dn[mo.verts[k] * 3 + c] = mo.delta[k][c + 3];
+          }
+        Json tj = Json::object();
+        tj.set("POSITION", double(w.accessor(dp.data(), dp.size() * 4, 34962, 5126, m.positions.size(), "VEC3")));
+        w.bounds(dp, 3);
+        tj.set("NORMAL", double(w.accessor(dn.data(), dn.size() * 4, 34962, 5126, m.positions.size(), "VEC3")));
+        targets.push(std::move(tj));
+        target_names.push(mo.name);
+        amounts.push(mi < now.size() ? double(now[mi]) : 0.0);
+      }
       Json prims = Json::array();
       for (const auto& s : m.subs) {
         if (!s.count) continue;
@@ -191,12 +212,20 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
         pr.set("attributes", std::move(at));
         pr.set("indices", double(ai));
         pr.set("material", double(it->second));
+        if (targets.size()) pr.set("targets", targets);
         prims.push(std::move(pr));
       }
       if (prims.size()) {
         Json mj = Json::object();
         mj.set("name", n.name);
         mj.set("primitives", std::move(prims));
+        if (targets.size()) {
+          Json extras = Json::object();
+          for (const Json& name : target_names.arr()) faces[anim::path_of(sc, root, id)].push_back(name.as_str());
+          extras.set("targetNames", std::move(target_names));
+          mj.set("extras", std::move(extras));
+          mj.set("weights", std::move(amounts));
+        }
         nj.set("mesh", double(meshes.size()));
         meshes.push(std::move(mj));
         if (skinned) skinned_nodes.push_back({nodes.size(), &n});
@@ -270,7 +299,7 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
     };
     for (const anim::Channel& ch : clip.channels) {
       auto node = by_path.find(ch.path);
-      if (node == by_path.end() || ch.keys.empty()) continue;
+      if (node == by_path.end() || ch.keys.empty() || ch.prop == anim::Prop::Morph) continue;
       const bool all_linear = std::all_of(ch.keys.begin(), ch.keys.end() - 1, [](const anim::Key& k) { return k.linear; });
       std::vector<float> in, out;
       const bool rot = ch.prop == anim::Prop::Rotation;
@@ -303,6 +332,34 @@ bool export_anim_gltf(const Scene& sc, NodeId root, const anim::Animator& an, co
       Json target = Json::object(), cj = Json::object();
       target.set("node", double(node->second));
       target.set("path", ch.prop == anim::Prop::Position ? "translation" : rot ? "rotation" : "scale");
+      cj.set("sampler", double(samplers.size()));
+      cj.set("target", std::move(target));
+      samplers.push(std::move(smp));
+      channels.push(std::move(cj));
+      st->channels++;
+    }
+    // 표정: 한 노드의 채널을 모아 무게 줄 하나로 굽는다
+    for (const auto& [where, names] : faces) {
+      std::vector<const anim::Channel*> list(names.size());
+      bool any = false;
+      for (const anim::Channel& ch : clip.channels)
+        if (ch.prop == anim::Prop::Morph && ch.path == where && !ch.keys.empty())
+          for (size_t i = 0; i < names.size(); ++i)
+            if (names[i] == ch.morph) list[i] = &ch, any = true;
+      if (!any) continue;
+      baked();
+      std::vector<float> in, out;
+      for (double t : times) {
+        in.push_back(float(t));
+        for (const anim::Channel* ch : list) out.push_back(ch ? float(anim::sample_value(*ch, t)) : 0.0f);
+      }
+      Json smp = Json::object(), target = Json::object(), cj = Json::object();
+      smp.set("input", double(w.accessor(in.data(), in.size() * 4, 0, 5126, in.size(), "SCALAR")));
+      w.bounds(in, 1);
+      smp.set("output", double(w.accessor(out.data(), out.size() * 4, 0, 5126, out.size(), "SCALAR")));
+      smp.set("interpolation", "LINEAR");
+      target.set("node", double(by_path[where]));
+      target.set("path", "weights");
       cj.set("sampler", double(samplers.size()));
       cj.set("target", std::move(target));
       samplers.push(std::move(smp));

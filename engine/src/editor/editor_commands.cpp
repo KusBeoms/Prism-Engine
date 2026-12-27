@@ -1629,6 +1629,8 @@ void Editor::Impl::register_commands() {
   register_game_commands();
   register_physics_commands();
   register_anim_commands();
+  register_anim_graph_commands();
+  register_morph_commands();
   register_audio_commands();
   register_socket_commands();
   register_nav_commands();

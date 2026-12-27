@@ -177,7 +177,10 @@ void Editor::Impl::register_asset_commands() {
         // 메시 에셋
         std::vector<std::string> ids;
         std::set<std::string> fixed(res.report.flipped.begin(), res.report.flipped.end());
+        std::vector<std::vector<std::string>> face_names;  // 메시마다 표정 이름 (메시는 창고로 옮긴다)
         for (MeshAsset& m : res.meshes) {
+          face_names.emplace_back();
+          for (const MeshData::Morph& mo : m.data.morphs) face_names.back().push_back(mo.name);
           m.source = fs::path(path).filename().string();
           if (a.flag("flip_flipped", false) && fixed.count(m.name)) m.data.flip();
           ids.push_back(add_asset(std::move(m)));
@@ -288,6 +291,12 @@ void Editor::Impl::register_asset_commands() {
               if (any) m.set("materials", std::move(slots));
             }
             comps.set("mesh", std::move(m));
+            if (!in.morph.empty()) {
+              Json w = Json::object(), face = Json::object();
+              for (size_t k = 0; k < in.morph.size(); ++k) w.set(face_names[size_t(in.mesh)][k], double(in.morph[k]));
+              face.set("weights", std::move(w));
+              comps.set("morph", std::move(face));
+            }
           }
           const NodeId p = in.parent >= 0 && size_t(in.parent) < i ? made[size_t(in.parent)] : under;
           made[i] = sc.create(in.name.empty() ? stem : in.name, p, std::move(comps));
@@ -328,6 +337,7 @@ void Editor::Impl::register_asset_commands() {
               anim::Channel ch;
               ch.path = anim::path_of(sc, top, made[size_t(ich.node)]);
               ch.prop = *prop;
+              ch.morph = ich.morph;
               for (size_t k = 0; k < ich.times.size(); ++k) {
                 const auto& v = ich.values[k];
                 anim::Key key;
