@@ -356,8 +356,7 @@ void visit_changed(const Scene& scene, std::vector<NodeId>& changed, const Place
     int depth = 0;
     const Node* n = scene.get(id);
     if (!n) continue;
-    for (; n->parent && depth < 10000; ++depth)
-      if (!(n = scene.get(n->parent))) break;
+    for (; n && n->parent && depth < 10000; ++depth) n = scene.get(n->parent);
     order.push_back({depth, id});
   }
   std::sort(order.begin(), order.end());
