@@ -67,6 +67,8 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
   let selected = '';
   let items: AssetItem[] = [];
   let late: ReturnType<typeof setTimeout> | null = null;
+  let shown = true, stale = false, dragging = false;
+  let drawn = '';  // 지금 그려 둔 목록
   const thumbs = new Thumbs((ids) => ctx.engine()?.tryCall('asset.preview', {ids}), grid);
   const call = (name: string, args: unknown) => {
     const r = ctx.engine()?.tryCall(name, args);
@@ -77,8 +79,13 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
   const load = () => {
     if (late) clearTimeout(late);
     late = null;
+    dragging = stale = false;
     const r = call('asset.list', {kind: kind.value, query: search.value, ...(folder ? {folder} : {})});
-    if (!r?.ok) {grid.replaceChildren(h('div', {class: 'pr-empty'}, '에셋을 읽지 못함')); return;}
+    if (!r?.ok) {drawn = ''; grid.replaceChildren(h('div', {class: 'pr-empty'}, '에셋을 읽지 못함')); return;}
+    // 목록이 그대로면 줄과 타일을 갈아 끼우지 않는다: 누르고 있거나 막 끌기 시작한 타일이 사라지지 않게
+    const now = JSON.stringify([folder, selected, r.result]);
+    if (now === drawn) return;
+    drawn = now;
     let folders: string[];
     ({items, folders} = r.result as AssetList);
     tree.replaceChildren(...folderRows(folders).map(([path, depth, name]) => {
@@ -113,6 +120,7 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
         t.setAttribute('aria-selected', String((t as HTMLElement).dataset.id === selected)));});
       tile.addEventListener('dblclick', () => {if (it.kind !== 'material') call('asset.place', {id: it.id});});
       tile.addEventListener('dragstart', (e) => {
+        dragging = true;
         e.dataTransfer?.setData(ASSET_MIME, it.id);
         e.dataTransfer?.setData('application/x-prism-asset-kind', it.kind);
       });
@@ -151,16 +159,20 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
   kind.addEventListener('change', load);
   size.addEventListener('input', () => grid.style.setProperty('--pr-tile', `${size.value}px`));
   // 엔진이 에셋이 달라졌다고 할 때만 다시 읽는다(노드 편집마다 읽으면 에셋이 많은 작업에서 편집이 끊긴다).
-  // 재질 값을 끄는 동안처럼 잇달아 오면 멈춘 뒤 한 번, 창이 가려져 있으면 다시 보일 때 읽는다
-  let shown = true, stale = false;
+  // 재질 값을 끄는 동안처럼 잇달아 오면 멈춘 뒤 한 번, 창이 가려져 있거나 타일을 끄는 동안이면 끝난 뒤에 읽는다
   const refresh = () => {
-    if (!shown) {stale = true; return;}
     if (late) clearTimeout(late);
-    late = setTimeout(load, RELOAD_MS);
+    late = null;
+    if (!shown || dragging) {stale = true; return;}
+    late = setTimeout(() => {if (dragging) stale = true; else load();}, RELOAD_MS);
   };
+  grid.addEventListener('dragend', () => {
+    dragging = false;
+    if (stale && shown) load();
+  });
   const eye = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((list) => {
     shown = list.at(-1)!.isIntersecting;
-    if (shown && stale) {stale = false; load();}
+    if (shown && stale && !dragging) load();
   });
   eye?.observe(root);
   const offs = [subscribe(ctx, ['assets'], refresh), subscribe(ctx, ['engine'], load)];

@@ -26,10 +26,11 @@ describe('에셋 창', () => {
   const open = () => {
     const calls: [string, unknown][] = [];
     let last = stamp();
+    const items = [{id: 'a'.repeat(32), kind: 'mesh', name: '바퀴', folder: '차', path: ''}];
     const topics = new Topics<EditorTopics>();
     const ctx = {topics, engine: () => ({tryCall: (name: string, args: unknown) => {
       calls.push([name, args]);
-      return {ok: true, result: {root: '', folders: ['', '차'], items: [{id: 'a'.repeat(32), kind: 'mesh', name: '바퀴', folder: '차', path: ''}]}};
+      return {ok: true, result: {root: '', folders: ['', '차'], items}};
     }})} as unknown as EditorApp;
     const view = assetsPanel(ctx);
     const change = (o: Partial<ChangeStamp>) => {
@@ -37,7 +38,7 @@ describe('에셋 창', () => {
       for (const t of changedTopics(last, next)) topics.emit(t, next as never);
       last = next;
     };
-    return {calls, view, change, lists: () => calls.filter(([n]) => n === 'asset.list')};
+    return {calls, items, view, change, lists: () => calls.filter(([n]) => n === 'asset.list')};
   };
 
   it('열 때 한 번에 읽는다: 폴더 나무와 타일이 같은 결과에서 나온다', () => {
@@ -75,6 +76,35 @@ describe('에셋 창', () => {
     eye(false);
     eye(true);
     expect(p.lists()).toHaveLength(2);
+    p.view.dispose?.();
+  });
+  it('다시 읽어도 목록이 그대로면 타일을 갈아 끼우지 않는다', () => {
+    const p = open();
+    const tile = p.view.element.querySelector('.pr-asset-tile');
+    p.change({assets: 2});
+    vi.advanceTimersByTime(1000);
+    expect(p.lists()).toHaveLength(2);
+    expect(p.view.element.querySelector('.pr-asset-tile')).toBe(tile);
+    p.items.push({...p.items[0], id: 'b'.repeat(32), name: '문'});
+    p.change({assets: 3});
+    vi.advanceTimersByTime(1000);
+    expect(p.view.element.querySelectorAll('.pr-asset-tile')).toHaveLength(2);
+    p.view.dispose?.();
+  });
+  it('타일을 끄는 동안에는 놓을 자리와 타일을 바꾸지 않고, 놓은 뒤에 읽는다', () => {
+    const p = open();
+    const tile = p.view.element.querySelector('.pr-asset-tile')!;
+    p.items.push({...p.items[0], id: 'b'.repeat(32), name: '문'});
+    p.change({assets: 2});  // 끌기 전에 달라져 곧 읽을 참이었다
+    tile.dispatchEvent(new Event('dragstart', {bubbles: true}));
+    vi.advanceTimersByTime(1000);
+    p.change({assets: 3});
+    vi.advanceTimersByTime(1000);
+    expect(p.lists()).toHaveLength(1);
+    expect(p.view.element.querySelector('.pr-asset-tile')).toBe(tile);
+    tile.dispatchEvent(new Event('dragend', {bubbles: true}));
+    expect(p.lists()).toHaveLength(2);
+    expect(p.view.element.querySelectorAll('.pr-asset-tile')).toHaveLength(2);
     p.view.dispose?.();
   });
 });
