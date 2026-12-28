@@ -3,7 +3,7 @@
 //   node host_check.mjs <prism_editor_host> --pipes           같은 검사를 에디터처럼 관 셋으로. 그 뒤 강제로 끝내고 적어 둔 작업을 되살린다
 //   node host_check.mjs <prism_editor_host> --frame <파일>     그림 한 장 (그래픽 장치가 없으면 2로 끝 = 건너뜀)
 import {execFileSync, spawn} from 'node:child_process';
-import {createReadStream, createWriteStream, existsSync, mkdtempSync, openSync, readFileSync, rmSync} from 'node:fs';
+import {createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -105,6 +105,20 @@ try {
       await must('scene.create', {shape: 'box', name: '그리기 전 상자'});
       for (let i = 0; !readFileSync(journal, 'utf8').includes('그리기 전 상자'); ++i) {
         if (i > 40) fail('그림이 끝나기 전에는 고친 것을 적어 두지 않음');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      // 한 번 못 적어도(윈도우에서 백신이 파일을 쥐고 있을 때처럼) 더 고치거나 그리지 않아도 다시 적는다. 그 자리를 폴더로 막아 흉내 낸다
+      rmSync(journal);
+      mkdirSync(join(journal, 'x'), {recursive: true});
+      await must('scene.create', {shape: 'box', name: '막힌 동안 상자'});
+      for (let i = 0; !(existsSync(`${journal}.tmp`) && readFileSync(`${journal}.tmp`, 'utf8').includes('막힌 동안 상자')); ++i) {
+        if (i > 60) fail('막힌 동안 적어 보지 않음');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      rmSync(journal, {recursive: true});
+      for (let i = 0; !(existsSync(journal) && readFileSync(journal, 'utf8').includes('막힌 동안 상자')); ++i) {
+        if (i > 60) fail('한 번 못 적은 뒤 다시 적지 않음');
         await new Promise((r) => setTimeout(r, 50));
       }
       const gone = new Promise((r) => child.once('exit', r));
