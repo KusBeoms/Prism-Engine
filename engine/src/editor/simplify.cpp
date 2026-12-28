@@ -219,7 +219,8 @@ const Primitive& lod_primitive(std::string_view shape, double ratio) {
   return cache.emplace(key, std::move(out)).first->second;
 }
 
-Primitive cluster_primitive(const Primitive& src, double cell) {
+Primitive cluster_primitive(const Primitive& src, double cell, std::vector<uint32_t>* from) {
+  if (from) from->clear();
   const size_t n = src.positions.size();
   // 같은 쪽(여섯 방향)을 보는 정점끼리만 모은다: 판은 제 평면에 남아서, 벽에 붙은 얇은 조각이 벽 뒤로 들어가지 않는다
   const auto facing = [&](size_t i) {
@@ -238,6 +239,7 @@ Primitive cluster_primitive(const Primitive& src, double cell) {
     Primitive::Slot ns{uint32_t(out.positions.size()), 0, sl.material};
     for (size_t i = sl.first; i + 2 < size_t(sl.first) + sl.count && i + 2 < n; i += 3) {
       if (c.id[i] == c.id[i + 1] || c.id[i + 1] == c.id[i + 2] || c.id[i] == c.id[i + 2]) continue;
+      if (from) from->push_back(uint32_t(i / 3));
       for (size_t k = i; k < i + 3; ++k) {
         out.positions.push_back(c.center[c.id[k]]);
         out.normals.push_back(k < src.normals.size() ? src.normals[k] : DVec3{0, 1, 0});

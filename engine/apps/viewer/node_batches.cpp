@@ -124,6 +124,7 @@ void NodeRenderer::clear_batches(gpu::Device& device) {
   parents_.clear();
   batch_materials_.clear();
   batch_waiting_ = batched_nodes_ = 0;
+  ++batch_builds_;
 }
 
 Primitive NodeRenderer::batch_primitive(const Batch& b) const {
@@ -451,10 +452,14 @@ const NodeRenderer::Shape* NodeRenderer::batch_shape(gpu::Device& device, Batch&
       --batch_budget_;
       const Primitive whole = g ? Primitive{} : batch_primitive(b);
       const Primitive& src = g ? *g->src : whole;
-      const Primitive p = editor::cluster_primitive(src, kBatchCells[i] / (g ? g->scale : 1.0));
+      std::vector<uint32_t> from;  // 합친 묶음: 선택 테두리가 줄인 삼각형의 노드를 찾는다
+      const Primitive p = editor::cluster_primitive(src, kBatchCells[i] / (g ? g->scale : 1.0), g ? nullptr : &from);
       // 거의 그대로거나 넓이가 줄면 앞 단계를 쓴다 (좌석처럼 작은 것이 통째로 없어지지 않게)
       const bool use = p.positions.size() >= 12 && p.positions.size() * 10 < size_t(best->count) * 7 && keeps_area(src, p);
-      if (use) m.lod[i] = build_shape(device, p);
+      if (use) {
+        m.lod[i] = build_shape(device, p);
+        m.from[i] = std::move(from);
+      }
       m.state[i] = use && m.lod[i].vertices.id ? 1 : 2;
     }
     if (m.state[i] == 1) {

@@ -51,6 +51,7 @@ public:
   NodeRenderer& nodes() { return nodes_; }
   gpu::TextureHandle preview_texture() const { return preview_.color; }
   const scene::FrameInfo& frame_info() const { return frame_.info(); }
+  const scene::FrameRenderer& frame() const { return frame_; }
   ui::Viewport& viewport() { return *viewport_; }
   bool wants_text() const;
   const std::string& font() const { return font_; }
@@ -74,6 +75,10 @@ private:
   uint64_t water_revision_ = 0;
   // 불·폭발·자국 (자연현상 9단계): 폭발·타는 칸의 입자 방출기와 빛, 자국, 뜨거운 공, 화면 흔들림
   void add_fx(scene::FrameInput& in);
+  // 본 화면의 선택 테두리: 노드 options는 extra가 그린 것과 같다. ratio는 논리 픽셀 하나의 화소 수
+  void add_outline(scene::FrameInput& in, float ratio);
+  NodeDrawOptions node_options(scene::DrawTarget target) const;
+  std::vector<ui::Viewport::Outlined> outlined_;
   scene::FrameInput frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width, uint32_t height,
                                 gpu::Rect view, float dt);
   void sync_city();

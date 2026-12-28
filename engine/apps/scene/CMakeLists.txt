@@ -14,7 +14,7 @@ add_custom_command(OUTPUT ${PRISM_MOON_HPP}
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/moon_near.png ${CMAKE_CURRENT_SOURCE_DIR}/embed_bytes.cmake
   COMMENT "달 그림을 헤더로")
 
-add_library(prism_scene_check STATIC scene.cpp city_view.cpp city_renderer.cpp frame.cpp furnace.cpp particles.cpp water.cpp night_sky.cpp fx.cpp clouds.cpp precip.cpp lightning.cpp rt_accel.cpp ${PRISM_CITY_SAMPLE_HPP} ${PRISM_MOON_HPP})
+add_library(prism_scene_check STATIC scene.cpp city_view.cpp city_renderer.cpp frame.cpp furnace.cpp particles.cpp water.cpp night_sky.cpp fx.cpp clouds.cpp precip.cpp lightning.cpp rt_accel.cpp outline.cpp ${PRISM_CITY_SAMPLE_HPP} ${PRISM_MOON_HPP})
 target_include_directories(prism_scene_check PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(prism_scene_check PUBLIC prism_gpu prism_shaders prism_app_common prism_kit prism_gfx PRIVATE prism_city prism_image prism_warnings)
 
