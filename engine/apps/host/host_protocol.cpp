@@ -85,8 +85,12 @@ std::string Host::handle(const std::string& line, Frame* frame) {
     const float w = float(f.num("width", 1280)), h = float(f.num("height", 720));
     if (!(w >= 1 && h >= 1 && w <= 16384 && h <= 16384)) return fail(id, "크기가 맞지 않음");
     std::string why;
-    if (!renderer_->begin(w, h, float(f.num("ratio", 1)), float(f.num("dt", 1.0 / 60.0)), &why)) return fail(id, why);
+    width_ = w;
+    height_ = h;
+    ratio_ = float(f.num("ratio", 1));
+    if (!renderer_->begin(w, h, ratio_, float(f.num("dt", 1.0 / 60.0)), &why)) return fail(id, why);
     drawing_ = true;
+    repeating_ = false;
     frame_id_ = id;
     if (!frame) return finish_frame();
     frame->pending = true;
@@ -100,10 +104,24 @@ std::string Host::handle(const std::string& line, Frame* frame) {
   return fail(id, "모르는 요청");
 }
 
+bool Host::repeat_frame() {
+  if (!renderer_ || drawing_ || width_ <= 0) return false;
+  std::string why;
+  if (!renderer_->begin(width_, height_, ratio_, 0, &why)) return false;
+  drawing_ = repeating_ = true;
+  return true;
+}
+
 std::string Host::finish_frame() {
   drawing_ = false;
   uint32_t pw = 0, ph = 0;
   std::string why;
+  if (repeating_) {
+    repeating_ = false;
+    renderer_->finish([](uint32_t, uint32_t, std::span<const uint8_t>) { return true; }, &why);
+    if (engine_.tick) engine_.tick();
+    return {};
+  }
   const auto sink = [&](uint32_t w, uint32_t h, std::span<const uint8_t> rgba) {
     pw = w;
     ph = h;

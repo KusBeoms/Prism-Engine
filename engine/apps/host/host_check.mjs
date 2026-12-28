@@ -169,6 +169,37 @@ try {
       if (await team() !== 'Player,Ball') fail(`멈춘 뒤 노드 나무: ${await team()}`);
     }
     console.log('플레이 켜고 멈추기 세 번');
+    // 최대 FPS 재기: 에디터는 그림을 드문드문 청하고, 엔진은 그 사이를 스스로 채운다. 게임 시계는 진짜 시간대로 간다
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const drive = async (seconds) => {
+      const t0 = performance.now();
+      let asked = 0;
+      while (performance.now() - t0 < seconds * 1000) {
+        const f = (await ask({frame: {width: 32, height: 18, ratio: 1, dt: 0.25}})).reply;  // dt는 일부러 틀리게: 제한을 푼 동안은 쓰지 않는다
+        if (!f.ok) fail(`제한을 푼 채 그리기: ${f.error}`);
+        ++asked;
+        await wait(150);
+      }
+      return asked / ((performance.now() - t0) / 1000);
+    };
+    await must('perf.uncap', {on: true});
+    await drive(0.5);
+    await must('play.start', {mode: 'game'});
+    const from = performance.now(), before = (await must('play.state')).frames;
+    const asked = await drive(3), rate = await must('perf.rate');
+    const steps = (await must('play.state')).frames - before, real = (performance.now() - from) / 1000 * 60;
+    if (!rate.uncapped || !(rate.fps > 0)) fail(`제한을 풀고 잰 값이 없음: ${JSON.stringify(rate)}`);
+    // 소프트웨어로 그리면 청한 만큼도 못 그릴 수 있다. 한 프레임이 청하는 사이보다 짧을 때만 더 그렸는지 본다
+    if (rate.frame_ms < 60 && rate.fps < asked * 1.5) fail(`청한 것(초당 ${asked.toFixed(1)})보다 더 그리지 않음: ${rate.fps}`);
+    if (rate.frame_ms < 200 && Math.abs(steps - real) > real * 0.25) fail(`게임 시계가 어긋남: ${steps}걸음, 진짜 시간으로는 ${real.toFixed(0)}걸음`);
+    await must('play.stop');
+    // 에디터가 더 청하지 않으면 쉰다
+    await wait(1200);
+    const idle = (await must('viewer.stats')).frames;
+    await wait(400);
+    if ((await must('viewer.stats')).frames !== idle) fail('3D 뷰를 보지 않는데 계속 그림');
+    await must('perf.uncap', {on: false});
+    console.log(`제한을 풀고 초당 ${rate.fps}프레임 (청한 것 ${asked.toFixed(1)}), 게임 ${steps}걸음 / 진짜 ${real.toFixed(0)}걸음`);
     if (!windows) {
       // 에디터처럼 그림을 소켓(fd 3)으로: 읽지 않고 두어도 명령에 답하고(서로 물리지 않음), 픽셀이 차례대로 다 온다
       const box = mkdtempSync(join(tmpdir(), 'prism-host-fd-'));

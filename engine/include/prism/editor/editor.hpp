@@ -378,6 +378,18 @@ public:
   static constexpr size_t kFrameHistory = 240;
   void record_frame(double ms);
   const std::deque<double>& frames() const { return frames_; }
+  // 프레임 하나를 준비하는 데 쓴 CPU 시간 (명령 적기까지, GPU 기다림 빼고)
+  void record_cpu(double ms);
+  // 지난 0.5초의 평균. 막 켰거나 제한을 바꾼 직후에는 모두 0 (아직 못 잼)
+  struct FrameRate {
+    double fps = 0, frame_ms = 0, cpu_ms = 0;
+  };
+  const FrameRate& frame_rate() const { return rate_; }
+  // 최대 FPS 재기 (perf.uncap): 켜 둔 동안 앱은 화면 주사율을 기다리지 않고 이어 그린다. 이번 실행에만 남는다.
+  // 앱이 그렇게 그릴 수 있을 때만 can_uncap을 켠다. 아니면 켜기를 거절한다.
+  bool can_uncap = false;
+  bool uncapped() const { return uncapped_; }
+  bool set_uncapped(bool on);
   // 프레임 예산(ms, 설정 frame_budget_ms)
   double frame_budget_ms() const;
 
@@ -635,6 +647,8 @@ private:
   std::set<World::Key> budget_cells_;  // 넘었다고 알린 셀
   bool budget_textures_ = false, budget_geometry_ = false;
   std::deque<double> frames_;
+  FrameRate rate_, rate_sum_;  // rate_sum_: 모으는 중 (fps는 프레임 수, 시간은 합)
+  bool uncapped_ = false;
   std::vector<GpuPass> gpu_passes_;
   bool gpu_timing_ = false;
   std::unique_ptr<ShaderLive> shaders_;

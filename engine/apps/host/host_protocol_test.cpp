@@ -128,6 +128,30 @@ TEST_CASE("host: GPU가 그리는 동안에도 명령에 답한다") {
   CHECK(!Host::is_frame(R"({"id":12,"call":"a.b","args":{"frame":{"width":4}}})"));
 }
 
+TEST_CASE("host: 스스로 그린 프레임은 같은 크기로 그리고 답과 그림을 내지 않는다") {
+  std::vector<std::string> calls;
+  int ticks = 0, sent = 0;
+  FakeRenderer r;
+  Host h(fake_engine(&calls, &ticks), &r, "");
+  h.send_frames_to([&](auto, auto) { return ++sent > 0; });
+  CHECK(!h.repeat_frame());  // 크기를 아직 모른다
+  h.handle(R"({"id":1,"frame":{"width":4,"height":2,"ratio":2}})");
+  CHECK_EQ(sent, 1);
+  r.last_w = 0;
+  CHECK(h.repeat_frame() && h.drawing());
+  CHECK_EQ(r.last_w, 4.0f);
+  CHECK_EQ(r.last_ratio, 2.0f);
+  CHECK(!h.repeat_frame());  // 그리는 중
+  CHECK(h.finish_frame().empty());
+  CHECK_EQ(sent, 1);
+  CHECK_EQ(ticks, 2);
+  // 다음에 청한 그림은 차례가 이어진다 (두 파일을 번갈아 쓰는 것이 어긋나지 않게)
+  CHECK_EQ(Json::parse(h.handle(R"({"id":2,"frame":{"width":4,"height":2}})"))["reply"]["seq"].as_num(), 2.0);
+  Host none(fake_engine(&calls, &ticks), nullptr, "");
+  none.handle(R"({"id":3,"frame":{"width":4,"height":2}})");
+  CHECK(!none.repeat_frame());
+}
+
 TEST_CASE("host: 답은 한 줄이다 (스키마 글에 줄바꿈이 있어도)") {
   std::vector<std::string> calls;
   int ticks = 0;

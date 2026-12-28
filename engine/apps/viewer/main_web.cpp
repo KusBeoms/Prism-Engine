@@ -32,6 +32,7 @@ namespace {
 
 constexpr const char* kCanvas = "#canvas";
 constexpr int kCheckFrames = 30;
+constexpr int kMaxInFlight = 3;  // 제한을 풀었을 때 GPU에 겹쳐 맡기는 프레임. 이만큼 밀리면 하나 끝날 때까지 기다린다
 
 struct App {
   prism::Kernel kernel;
@@ -51,6 +52,8 @@ struct App {
   bool edit_panels = false;  // --edit-panels: 예전 ImGui 편집 화면 (기본은 디버그 화면만, 편집은 editor-app 브라우저 판)
   bool checking = false;  // 픽셀 읽기를 기다리는 중
   bool stopped = false;
+  bool pump_posted = false;  // 다음 프레임(이어 그리기)을 이미 불러 두었다
+  int in_flight = 0;         // 이어 그리기로 냈고 GPU가 아직 못 끝낸 프레임
   bool storage = false;   // /prism(IndexedDB)을 다 읽었다
   double synced_ms = 0;   // 마지막으로 IndexedDB에 쓴 때
   std::string result;     // 비어 있으면 검사가 아직 안 끝남
@@ -170,15 +173,28 @@ EM_JS(void, sync_storage, (), {
 
 void flush_downloads();
 
-EM_BOOL frame(double, void*) {
+// 다음 프레임을 requestAnimationFrame 말고 바로 부른다. setTimeout은 겹치면 4 ms씩 늦춰져 쓰지 않는다
+EM_JS(void, post_pump, (), {
+  if (!Module.prismPump) {
+    const c = new MessageChannel();
+    c.port1.onmessage = () => Module['_prism_pump']();
+    Module.prismPump = c.port2;
+  }
+  Module.prismPump.postMessage(0);
+});
+EM_JS(int, page_hidden, (), { return document.hidden ? 1 : 0; });
+
+enum class Drawn { Yes, Hidden, Stopped };
+
+// 한 프레임을 그려 캔버스에 낸다
+Drawn draw_frame() {
   App& a = *g_app;
-  if (a.stopped) return EM_FALSE;
   // 캔버스의 CSS 크기 × 기기 픽셀 비율만큼 그린다(레티나에서도 또렷하게).
   double css_w = 0, css_h = 0;
   emscripten_get_element_css_size(kCanvas, &css_w, &css_h);
   const double dpr = emscripten_get_device_pixel_ratio();
   const int w = int(std::lround(css_w * dpr)), h = int(std::lround(css_h * dpr));
-  if (w <= 0 || h <= 0) return EM_TRUE;  // 숨어 있다
+  if (w <= 0 || h <= 0) return Drawn::Hidden;
   int cur_w = 0, cur_h = 0;
   emscripten_get_canvas_element_size(kCanvas, &cur_w, &cur_h);
   if (cur_w != w || cur_h != h) emscripten_set_canvas_element_size(kCanvas, w, h);
@@ -186,7 +202,7 @@ EM_BOOL frame(double, void*) {
   if (!a.targets.ensure(*a.device, uint32_t(w), uint32_t(h))) {
     a.stopped = true;
     if (a.check) finish("타깃을 만들지 못함: " + a.device->last_error(), 0);
-    return EM_FALSE;
+    return Drawn::Stopped;
   }
   const double now = emscripten_get_now();
   const float dt = a.last_ms > 0 ? float((now - a.last_ms) / 1000.0) : 1.0f / 60.0f;
@@ -199,14 +215,15 @@ EM_BOOL frame(double, void*) {
     std::fprintf(stderr, "UI 그리기 실패: %s\n", a.view->error().c_str());
     a.stopped = true;
     if (a.check) finish("UI 그리기 실패: " + a.view->error(), 0);
-    return EM_FALSE;
+    return Drawn::Stopped;
   }
   if (!a.device->present(a.targets.color, a.targets.width, a.targets.height)) {
     std::fprintf(stderr, "캔버스에 보이기 실패: %s\n", a.device->last_error().c_str());
     a.stopped = true;
     if (a.check) finish("캔버스에 보이기 실패: " + a.device->last_error(), 0);
-    return EM_FALSE;
+    return Drawn::Stopped;
   }
+  a.editor.record_cpu(emscripten_get_now() - now);
   a.state.width = a.targets.width;
   a.state.height = a.targets.height;
   ++a.state.frames;
@@ -220,7 +237,29 @@ EM_BOOL frame(double, void*) {
     if (a.state.frames < uint64_t(kCheckFrames)) a.state.orbit.orbit(3.0, 0.0);
     else check_last_frame();
   }
-  return EM_TRUE;
+  return Drawn::Yes;
+}
+
+// 이어 그리기 (perf.uncap). 화면에는 주사율마다 마지막 그림만 보이지만, 낸 프레임은 GPU가 모두 그린다.
+// GPU가 kMaxInFlight개 밀리면 하나 끝날 때까지 내지 않으므로, 프레임 사이 시간이 곧 엔진이 끝까지 그린 빠르기다.
+bool free_running() {
+  const App& a = *g_app;
+  return !a.stopped && a.editor.uncapped() && !page_hidden();
+}
+void pump_next() {
+  App& a = *g_app;
+  if (a.pump_posted || a.in_flight >= kMaxInFlight || !free_running()) return;
+  a.pump_posted = true;
+  post_pump();
+}
+
+EM_BOOL frame(double, void*) {
+  if (g_app->stopped) return EM_FALSE;
+  if (free_running()) {
+    pump_next();
+    return EM_TRUE;
+  }
+  return draw_frame() == Drawn::Stopped ? EM_FALSE : EM_TRUE;
 }
 
 // MEMFS의 파일을 브라우저 내려받기로 넘긴다 (화면 저장 PNG, 내보낸 모델)
@@ -479,6 +518,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_changes() {
   return stamp.next(g_app->editor).c_str();
 }
 
+// 이어 그리기의 한 프레임 (post_pump가 부른다). 3D 뷰가 숨었으면 잇지 않는다: 다음 requestAnimationFrame이 다시 시작한다
+extern "C" EMSCRIPTEN_KEEPALIVE void prism_pump() {
+  App& a = *g_app;
+  a.pump_posted = false;
+  if (!free_running() || draw_frame() != Drawn::Yes) return;
+  ++a.in_flight;
+  a.device->when_done([](void*) {
+    --g_app->in_flight;
+    pump_next();
+  }, nullptr);
+  pump_next();
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE const char* prism_check_result() { return g_app ? g_app->result.c_str() : ""; }
 
 int main(int argc, char** argv) {
@@ -524,6 +576,7 @@ int main(int argc, char** argv) {
         }
         a.state.view = a.view.get();
         if (a.check) a.editor.call("city.new", R"({"from":"sample"})");  // 검사는 도시가 그려지는지 본다
+        a.editor.can_uncap = !a.check;
         a.view->ui().host_mode = a.host;
         a.view->ui().game_mode = a.view->viewport().game_mode = a.game;
         a.view->ui().debug_only = !a.host && !a.check && !a.edit_panels;

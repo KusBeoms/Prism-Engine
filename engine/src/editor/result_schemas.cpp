@@ -204,6 +204,8 @@ const std::map<std::string, const char*, std::less<>>& shapes() {
        "cells:[cell:N,state:s,triangles:i,mb:n,city_mb:n=도시(MB),nodes_mb:n=노드(MB),nodes:i=노드 수,over_budget:b=예산 넘음],cells_total:i=모든 셀,cells_over:i=예산 넘은 셀,cells_mb:n=셀 메모리(MB)"},
       {"perf.plugins",
        "plugins:[plugin:s,cpu_ms:n=CPU(ms),command_ms:n=명령(ms),calls:i=명령 부른 횟수,message_ms:n=메시지(ms),messages:i=받은 메시지,gpu_ms:n=GPU(ms)],gpu_supported:b=GPU 시간을 잴 수 있음"},
+      {"perf.rate",
+       "fps:n=초당 프레임,frame_ms:n=프레임 시간(ms),cpu_ms:n=CPU(ms),gpu_ms:n=GPU(ms),gpu_supported:b=GPU 시간을 잴 수 있음,uncapped:b=제한을 풀었음,can_uncap:b=제한을 풀 수 있음"},
       {"perf.slow", "threshold_ms:n=느리다고 보는 시간(ms),commands:[name:s=명령,ms:n=걸린 시간(ms),ago_s:n=몇 초 전]=느린 명령(새것부터)"},
       {"perf.stats",
        "frame_ms:n=프레임 시간(ms),fps:n=초당 프레임,draw_calls:i=그리기 호출,vertices:i,triangles:i,nodes:i=모든 노드,visible_nodes:i=보이는 노드,"

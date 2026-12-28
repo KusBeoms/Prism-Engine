@@ -2,11 +2,11 @@
 
 > 만든 파일: `node tools/gen-api.mjs`가 엔진 명령 정의에서 만든다. 손으로 고치지 않는다. 쓰는 법은 [README](README.md).
 
-엔진 API 3 · 명령 372개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
+엔진 API 3 · 명령 374개. 게임 코드, 에디터, MCP가 같은 명령을 부른다. MCP 도구 이름은 명령 이름의 `.`을 `_`로 바꾼 것이다.
 
 ## 묶음
 
-[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (28) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [net](#net) (5) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (7) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
+[align](#align) (2) · [anim](#anim) (23) · [array](#array) (3) · [asset](#asset) (12) · [audio](#audio) (17) · [city](#city) (28) · [component](#component) (4) · [cursor](#cursor) (2) · [curve](#curve) (2) · [edit](#edit) (7) · [environment](#environment) (2) · [file](#file) (11) · [fire](#fire) (2) · [fx](#fx) (5) · [game](#game) (9) · [help](#help) (2) · [inspector](#inspector) (2) · [kernel](#kernel) (2) · [layer](#layer) (7) · [layout](#layout) (1) · [light](#light) (3) · [material](#material) (10) · [mcp](#mcp) (6) · [mesh](#mesh) (10) · [nav](#nav) (15) · [net](#net) (5) · [outliner](#outliner) (6) · [particles](#particles) (5) · [physics](#physics) (11) · [play](#play) (7) · [plugin](#plugin) (4) · [render](#render) (9) · [scene](#scene) (19) · [script](#script) (19) · [selection](#selection) (6) · [settings](#settings) (2) · [shader](#shader) (6) · [sockets](#sockets) (5) · [terrain](#terrain) (9) · [texlib](#texlib) (5) · [time](#time) (2) · [transform](#transform) (5) · [ui](#ui) (27) · [view](#view) (9) · [viewer](#viewer) (4) · [water](#water) (6) · [weather](#weather) (5) · [wind](#wind) (3) · [world](#world) (8)
 
 ## align
 
@@ -5261,6 +5261,24 @@ MCP 도구 `perf_plugins` · 읽기만
 | `gpu_supported` | boolean | GPU 시간을 잴 수 있음 |
 | `plugins` | object[] | 플러그인 |
 
+### `perf.rate` — 초당 프레임
+
+MCP 도구 `perf_rate` · 읽기만
+
+지난 0.5초의 초당 프레임(엔진이 끝까지 그린 것만)과 프레임·CPU·GPU 시간. uncapped가 거짓이면 화면 주사율에 묶인 값이라 최대가 아니다. fps가 0이면 아직 재는 중
+
+인자 없음.
+
+| 결과 | 형식 | 설명 |
+|---|---|---|
+| `can_uncap` | boolean | 제한을 풀 수 있음 |
+| `cpu_ms` | number | CPU(ms) |
+| `fps` | number | 초당 프레임 |
+| `frame_ms` | number | 프레임 시간(ms) |
+| `gpu_ms` | number | GPU(ms) |
+| `gpu_supported` | boolean | GPU 시간을 잴 수 있음 |
+| `uncapped` | boolean | 제한을 풀었음 |
+
 ### `perf.slow` — 느린 명령
 
 MCP 도구 `perf_slow` · 읽기만
@@ -5295,6 +5313,16 @@ MCP 도구 `perf_stats` · 읽기만
 | `vertices` | integer | 정점 |
 | `view` | number[] | 3D 뷰 크기(픽셀) |
 | `visible_nodes` | integer | 보이는 노드 |
+
+### `perf.uncap` — 프레임 제한 풀기
+
+MCP 도구 `perf_uncap` · 기록 안 남김
+
+최대 FPS 재기: 켜면 화면 주사율을 기다리지 않고 쉬지 않고 그린다. 게임 빠르기는 그대로다. 전기와 열이 늘어 이번 실행에만 켜지고 저장하지 않는다. 잰 값은 perf.rate. 제한을 풀 수 없는 실행(창 없는 MCP, prism_viewer 창)에서는 켜지지 않고 까닭을 알린다
+
+| 인자 | 형식 | 꼭 | 설명 |
+|---|---|---|---|
+| `on` | boolean | 예 | 제한 풀기 |
 
 ## viewer
 

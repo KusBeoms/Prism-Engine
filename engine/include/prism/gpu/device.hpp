@@ -367,6 +367,10 @@ public:
   virtual bool read_ready() { return true; }
   virtual void finish_read(ReadCallback done) { read_texture(std::exchange(pending_read_, {}), std::move(done)); }
 
+  // 여태 낸 일을 GPU가 끝내면 done(user)을 부른다. 기다리지 않는 백엔드(WebGPU)는 나중에 부르고,
+  // 이 함수를 따로 만들지 않은 네이티브는 바로 부른다 (끝난 것은 start_read·read_ready로 안다).
+  virtual void when_done(void (*done)(void* user), void* user) { done(user); }
+
   // 색 텍스처를 창(캔버스)에 보여 준다. width·height는 창의 픽셀 크기이고, 바뀌면 스왑체인을 다시 만든다.
   // 텍스처 크기가 창과 다르면 늘이거나 줄여 채운다. 표면이 없거나 실패하면 false.
   virtual bool present(TextureHandle color, uint32_t width, uint32_t height) = 0;

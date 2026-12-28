@@ -1,5 +1,7 @@
 // 성능과 셰이더 명령 (C1-8):
 // perf.frames  최근 프레임 시간(ms)과 예산 선, 평균·최대·95%·예산 넘은 프레임
+// perf.rate    지난 0.5초의 초당 프레임과 CPU·GPU 시간, 프레임 제한을 풀었는지
+// perf.uncap   프레임 제한을 풀고 최대로 그리기 (최대 FPS 재기)
 // perf.stats   화면 통계: 그리기 호출, 정점·삼각형, 보이는 노드, 뷰 크기
 // perf.memory 재질 그림·메시·도시·합친 메시의 GPU 메모리와 예산, 메시 에셋(CPU), 셀마다 폴리곤·메모리 (424)
 // perf.slow    오래 걸린 명령의 이름과 시간 (화면이 멈춘 까닭 찾기)
@@ -127,6 +129,36 @@ void Editor::Impl::register_perf_commands() {
         r.set("p95_ms", round2(p95));
         r.set("over", double(over));
         r.set("fps", avg > 0 ? std::round(1000.0 / avg) : 0.0);
+        return ok(std::move(r));
+      });
+
+  def("perf.rate",
+      "지난 0.5초의 초당 프레임(엔진이 끝까지 그린 것만)과 프레임·CPU·GPU 시간. uncapped가 거짓이면 화면 주사율에 묶인 값이라 최대가 아니다. fps가 0이면 아직 재는 중",
+      R"J({"type":"object","title":"초당 프레임","x-readonly":true,"x-group":"view","additionalProperties":false,"properties":{}})J",
+      [&E](const Json&) -> Out {
+        const Editor::FrameRate& f = E.frame_rate();
+        double gpu = 0;
+        for (const auto& p : E.gpu_passes()) gpu += p.ms;
+        Json r = Json::object();
+        r.set("fps", std::round(f.fps * 10.0) / 10.0);
+        r.set("frame_ms", round2(f.frame_ms));
+        r.set("cpu_ms", round2(f.cpu_ms));
+        r.set("gpu_ms", round2(gpu));
+        r.set("gpu_supported", E.gpu_timing());
+        r.set("uncapped", E.uncapped());
+        r.set("can_uncap", E.can_uncap);
+        return ok(std::move(r));
+      });
+
+  def("perf.uncap",
+      "최대 FPS 재기: 켜면 화면 주사율을 기다리지 않고 쉬지 않고 그린다. 게임 빠르기는 그대로다. 전기와 열이 늘어 이번 실행에만 켜지고 저장하지 않는다. "
+      "잰 값은 perf.rate. 제한을 풀 수 없는 실행(창 없는 MCP, prism_viewer 창)에서는 켜지지 않고 까닭을 알린다",
+      R"J({"type":"object","title":"프레임 제한 풀기","x-history":false,"x-group":"view","additionalProperties":false,"required":["on"],
+          "properties":{"on":{"type":"boolean","title":"제한 풀기"}}})J",
+      [&E](const Json& a) -> Out {
+        if (!E.set_uncapped(a.flag("on", false))) return err("이 실행은 화면 주사율에 맞춰 그려 프레임 제한을 풀 수 없음");
+        Json r = Json::object();
+        r.set("uncapped", E.uncapped());
         return ok(std::move(r));
       });
 

@@ -92,6 +92,41 @@ TEST_CASE("프레임 시간: 최근 240개만 남기고, 평균·최대·예산�
   CHECK(r.num("budget_ms", -1) == 50);
 }
 
+TEST_CASE("초당 프레임: 0.5초마다 평균을 내고, 제한을 풀거나 되돌리면 새로 잰다") {
+  Fx f("perf_rate");
+  CHECK(f.run("perf.rate").num("fps", -1) == 0);  // 아직 못 쟀다
+  // 제한을 못 푸는 앱에서는 켜지지 않는다. 끄기는 늘 된다
+  f.run("perf.uncap", R"({"on": true})");
+  CHECK(!f.last_error.empty());
+  CHECK(!f.run("perf.rate").flag("uncapped", true));
+  f.run("perf.uncap", R"({"on": false})");
+  CHECK(f.last_error.empty());
+  f.ed.can_uncap = true;
+  auto draw = [&](int n, double ms, double cpu) {
+    for (int i = 0; i < n; ++i) {
+      f.ed.record_cpu(cpu);
+      f.ed.record_frame(ms);
+    }
+  };
+  draw(49, 10.0, 3.0);
+  CHECK(f.run("perf.rate").num("fps", -1) == 0);
+  draw(1, 10.0, 3.0);
+  Json r = f.run("perf.rate");
+  CHECK(r.num("fps", -1) == 100);
+  CHECK(r.num("frame_ms", -1) == 10);
+  CHECK(r.num("cpu_ms", -1) == 3);
+  draw(20, 10.0, 3.0);
+  f.run("perf.uncap", R"({"on": true})");
+  CHECK(f.last_error.empty());
+  r = f.run("perf.rate");
+  CHECK(r.flag("uncapped", false) && r.num("fps", -1) == 0);  // 앞의 빠르기와 섞이지 않는다
+  draw(250, 2.0, 1.0);
+  CHECK(f.run("perf.rate").num("fps", -1) == 500);
+  // 기록에도 저장할 설정에도 남지 않는다
+  CHECK(f.ed.history().empty());
+  CHECK(!f.ed.dirty());
+}
+
 TEST_CASE("화면 통계: 앱이 채운 그리기 호출·정점·보이는 노드·뷰 크기를 돌려준다") {
   Fx f("perf_stats");
   f.run("scene.create", R"({"shape":"box"})");

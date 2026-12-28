@@ -628,6 +628,23 @@ void Editor::record_frame(double ms) {
   view_.frame_ms = ms;
   frames_.push_back(ms);
   while (frames_.size() > kFrameHistory) frames_.pop_front();
+  ++rate_sum_.fps;
+  rate_sum_.frame_ms += ms;
+  if (rate_sum_.frame_ms < 500.0) return;
+  const double n = rate_sum_.fps;
+  rate_ = {1000.0 * n / rate_sum_.frame_ms, rate_sum_.frame_ms / n, rate_sum_.cpu_ms / n};
+  rate_sum_ = {};
+}
+
+void Editor::record_cpu(double ms) {
+  if (ms >= 0 && ms <= 1e6) rate_sum_.cpu_ms += ms;
+}
+
+bool Editor::set_uncapped(bool on) {
+  if (on && !can_uncap) return false;
+  if (on != uncapped_) rate_ = rate_sum_ = {};  // 앞의 빠르기와 섞이지 않게 새로 잰다
+  uncapped_ = on;
+  return true;
 }
 
 double Editor::frame_budget_ms() const { return settings_.num("frame_budget_ms", 1000.0 / 60.0); }

@@ -13244,6 +13244,58 @@
       "tool": "perf_plugins"
     },
     {
+      "description": "지난 0.5초의 초당 프레임(엔진이 끝까지 그린 것만)과 프레임·CPU·GPU 시간. uncapped가 거짓이면 화면 주사율에 묶인 값이라 최대가 아니다. fps가 0이면 아직 재는 중",
+      "group": "view",
+      "history": true,
+      "human_only": false,
+      "name": "perf.rate",
+      "plugin": "prism.editor",
+      "readonly": true,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "초당 프레임",
+        "type": "object",
+        "x-group": "view",
+        "x-readonly": true,
+        "x-result": {
+          "properties": {
+            "can_uncap": {
+              "title": "제한을 풀 수 있음",
+              "type": "boolean"
+            },
+            "cpu_ms": {
+              "title": "CPU(ms)",
+              "type": "number"
+            },
+            "fps": {
+              "title": "초당 프레임",
+              "type": "number"
+            },
+            "frame_ms": {
+              "title": "프레임 시간(ms)",
+              "type": "number"
+            },
+            "gpu_ms": {
+              "title": "GPU(ms)",
+              "type": "number"
+            },
+            "gpu_supported": {
+              "title": "GPU 시간을 잴 수 있음",
+              "type": "boolean"
+            },
+            "uncapped": {
+              "title": "제한을 풀었음",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "초당 프레임",
+      "tool": "perf_rate"
+    },
+    {
       "description": "화면을 오래(500 ms 이상) 막은 명령: 이름, 걸린 시간(ms), 몇 초 전. 최근 64개까지, 새것부터",
       "group": "view",
       "history": true,
@@ -13406,6 +13458,33 @@
       },
       "title": "화면 통계",
       "tool": "perf_stats"
+    },
+    {
+      "description": "최대 FPS 재기: 켜면 화면 주사율을 기다리지 않고 쉬지 않고 그린다. 게임 빠르기는 그대로다. 전기와 열이 늘어 이번 실행에만 켜지고 저장하지 않는다. 잰 값은 perf.rate. 제한을 풀 수 없는 실행(창 없는 MCP, prism_viewer 창)에서는 켜지지 않고 까닭을 알린다",
+      "group": "view",
+      "history": false,
+      "human_only": false,
+      "name": "perf.uncap",
+      "plugin": "prism.editor",
+      "readonly": false,
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "title": "제한 풀기",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "프레임 제한 풀기",
+        "type": "object",
+        "x-group": "view",
+        "x-history": false
+      },
+      "title": "프레임 제한 풀기",
+      "tool": "perf_uncap"
     },
     {
       "description": "고른 노드의 충돌체를 메시에 맞춘다 (316): box는 감싸는 상자, sphere는 감싸는 구, convex는 메시 점의 볼록 껍질, mesh는 삼각형 그대로(움직이지 않는 몸체만, 움직이면 볼록). collider 컴포넌트를 새로 채운다 (가운데·크기는 노드 안 좌표)",
