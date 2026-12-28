@@ -275,6 +275,35 @@ void Scene::raw_erase(NodeId id) {
   nodes_.erase(id);
 }
 
+int Scene::relink() {
+  int fixed = 0;
+  std::set<NodeId> listed;
+  const auto clean = [&](std::vector<NodeId>& list, NodeId parent) {
+    const size_t n = std::erase_if(list, [&](NodeId id) {
+      const Node* c = get(id);
+      return !c || c->parent != parent || !listed.insert(id).second;
+    });
+    fixed += int(n);
+    return n != 0;
+  };
+  clean(roots_, 0);
+  for (auto& [id, n] : nodes_)
+    if (clean(n.children, id)) note_change(id);
+  for (auto& [id, n] : nodes_) {
+    if (listed.count(id)) continue;
+    if (n.parent && !nodes_.count(n.parent)) n.parent = 0;
+    siblings(n.parent).push_back(id);
+    if (n.parent) note_change(n.parent);
+    note_change(id);
+    ++fixed;
+  }
+  if (fixed) {
+    ++revision_;
+    ++label_revision_;
+  }
+  return fixed;
+}
+
 Json Scene::to_json() const {
   Json j = Json::object();
   j.set("name", name_);

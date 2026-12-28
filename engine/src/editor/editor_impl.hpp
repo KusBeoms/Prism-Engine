@@ -305,6 +305,7 @@ struct Editor::PlayData {
   const PrismGameRunnerV1* runner = nullptr;
   bool runner_tried = false;
   bool restart = false;
+  bool stopping = false;                   // play_stop이 플레이 중 기록을 되돌리는 중
   std::string restart_scene;
   std::string text;                        // 실행기에 넘긴 글
   std::vector<PrismGameContact> game_contacts;

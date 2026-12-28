@@ -170,7 +170,9 @@ Json prefab_file(const Prefab& p) {
 }
 
 // 씬 나무가 맞는가: id가 겹치지 않고, 모든 노드가 뿌리에서 꼭 한 번 닿는다 (돌고 도는 나무는 끝없이 돈다)
-bool check_scene(const Json& s, std::string* error) {
+// links: 틀린 것이 부모와 자식 사이의 끊긴 연결뿐이다 (Scene::relink로 고칠 수 있다)
+bool check_scene(const Json& s, std::string* error, bool* links) {
+  *links = false;
   auto id_of = [](const Json& j) -> NodeId {
     return j.is_num() && j.as_num() >= 1 && j.as_num() < 4294967295.0 && j.as_num() == double(uint64_t(j.as_num())) ? NodeId(j.as_num()) : 0;
   };
@@ -196,12 +198,25 @@ bool check_scene(const Json& s, std::string* error) {
     const Todo t = todo.back();
     todo.pop_back();
     const auto it = nodes.find(t.id);
+    if (it == nodes.end() && t.parent) *links = true;
     if (it == nodes.end() || !seen.insert(t.id).second || t.depth > 1000) return bad("노드 나무가 맞지 않음");
     if (NodeId(it->second->num("parent", 0)) != t.parent) return bad("노드의 부모가 맞지 않음");
     if ((*it->second)["children"].is_arr())
       for (const Json& c : (*it->second)["children"].arr()) todo.push_back({id_of(c), t.id, t.depth + 1});
   }
-  return seen.size() == nodes.size() ? true : bad("이어지지 않은 노드가 있음");
+  if (seen.size() == nodes.size()) return true;
+  *links = true;
+  return bad("이어지지 않은 노드가 있음");
+}
+
+// 열어도 되는 씬인가. 끊긴 연결은 replace_scene이 고치므로, 고친 뒤에 맞는지를 본다
+bool can_open(const Json& s, std::string* error) {
+  bool links = false;
+  if (check_scene(s, error, &links)) return true;
+  if (!links) return false;
+  Scene fixed = Scene::from_json(s);
+  fixed.relink();
+  return check_scene(fixed.to_json(), error, &links);
 }
 
 Json strings(const std::set<std::string>& v) {
@@ -779,7 +794,7 @@ std::string Editor::Impl::open_project(const std::string& path, Json* result) {
     Json j, scene;
     int from = 0;
     if (!read_json(*e, &j)) return error;
-    if (!file::scene_from_file(j, &scene, &from, &error) || !check_scene(scene, &error)) return "씬이 깨짐 (" + file + "): " + error;
+    if (!file::scene_from_file(j, &scene, &from, &error) || !can_open(scene, &error)) return "씬이 깨짐 (" + file + "): " + error;
     std::string name = s.str("name", scene.str("name"));
     if (name.empty() || name.size() > 400) name = "씬";
     scenes.push_back({name, std::move(scene)});

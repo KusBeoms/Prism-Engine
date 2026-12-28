@@ -91,6 +91,10 @@ public:
     ++revision_;
   }
 
+  // 부모의 자식 목록과 자식의 parent를 다시 맞춘다: 목록에서 없는 노드를 빼고, 목록에 없는 노드는 끝에 넣고,
+  // 부모가 없어진 노드는 맨 위로 옮긴다. 고친 곳의 수를 돌려준다. 순서와 값은 그대로다
+  int relink();
+
   // 레이어 표: [{"name","visible","locked","color"}]. 노드는 state 컴포넌트의 layer 이름으로 들어간다.
   // 바꾸는 것은 layer.* 명령(실행 취소는 x-undo의 layer.get/layer.put)이 한다.
   const Json& layers() const { return layers_; }
