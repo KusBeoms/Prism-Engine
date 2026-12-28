@@ -42,6 +42,14 @@ button.primary:hover:not(:disabled) { background: var(--pr-accent-hover); }
 .pr-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pr-fg-3); flex: none; }
 .pr-pill[data-status="open"] .pr-dot { background: var(--pr-ok); box-shadow: 0 0 0 3px rgba(76, 195, 138, .18); }
 .pr-pill[data-status="connecting"] .pr-dot, .pr-pill[data-status="closed"] .pr-dot { background: var(--pr-warn); }
+/* 최대 FPS 단추: 숫자가 바뀌어도 옆 단추가 밀리지 않게 폭을 잡아 둔다 */
+.pr-fps { gap: var(--pr-sp-3); background: transparent; color: var(--pr-fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+.pr-fps b { font-weight: inherit; }
+.pr-fps span:empty { display: none; }
+.pr-fps:hover:not(:disabled) { color: var(--pr-fg); }
+.pr-fps[aria-pressed="true"] { min-width: 132px; background: var(--pr-accent-soft); color: var(--pr-accent-hover); }
+.pr-fps[aria-pressed="true"] b { flex: 1; text-align: right; font-weight: var(--pr-fw-strong); }
+.pr-fps[aria-pressed="true"].capped { color: var(--pr-warn); }
 kbd { font: var(--pr-fs-xs) var(--pr-font); color: var(--pr-fg-3); }
 
 /* ---------------- 위 띠 한 줄 ---------------- */

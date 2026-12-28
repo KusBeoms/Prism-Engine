@@ -31,6 +31,7 @@ const P: Record<string, string> = {
   chevron: '<path d="M4.5 6.5L8 10l3.5-3.5"/>',
   frame: '<path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5"/><rect x="5.5" y="5.5" width="5" height="5" rx="1"/>',
   camera: '<rect x="1.5" y="4.5" width="13" height="9" rx="1.5"/><circle cx="8" cy="9" r="2.5"/><path d="M5.5 4.5l1-2h3l1 2"/>',
+  gauge: '<path d="M2.6 12.5a6.3 6.3 0 1 1 10.8 0"/><path d="M8 9.5l3-3.6"/><circle cx="8" cy="9.5" r="1" fill="currentColor"/>',
   pin: '<path d="M8 14.5s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0c0 3.3 4.5 7.5 4.5 7.5z"/><circle cx="8" cy="7" r="1.5"/>',
 };
 

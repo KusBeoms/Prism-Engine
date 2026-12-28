@@ -402,7 +402,7 @@ const std::unordered_map<std::string_view, const char*>& english() {
       {"컬링 (시험/시야 밖/가려짐)", "Culling (tested/frustum/occluded)"}, {"가리개", "occluders"}, {"꺼짐", "off"},
       {"책갈피 순서", "Bookmarks in order"}, {"한 바퀴", "Orbit once"}, {"초", "s"}, {"시작", "Start"}, {"멈춤", "Stop"},
       {"프레임", "frames"}, {"메모리", "memory"},
-      {"3D 뷰에 통계 겹쳐 보이기", "Show stats over the 3D view"}, {"그리기 호출", "Draw calls"}, {"정점", "Vertices"},
+      {"3D 뷰에 통계 겹쳐 보이기", "Show stats over the 3D view"}, {"프레임 제한 풀기 (최대 FPS)", "Uncap the frame rate (max FPS)"}, {"그리기 호출", "Draw calls"}, {"정점", "Vertices"},
       {"노드 (그림/모두)", "Nodes (drawn/all)"}, {"3D 뷰 크기", "3D view size"}, {"셰이딩한 광원 (칠함/켜짐)", "Shaded lights (drawn/on)"}, {"광원 그림자 (광원/그린 수)", "Light shadows (lights/draws)"}, {"그림자 (단계/그린 수)", "Shadows (cascades/draws)"}, {"없음", "none"}, {"그리기", "draws"},
       {"등록된 셰이더가 없음", "No shaders registered"}, {"컴파일", "Compiler"}, {"WGSL 그대로 (웹)", "WGSL as is (web)"},
       {"오류", "error"}, {"고친 판", "edited"}, {"검사 중", "checking"}, {"빌드 판", "built-in"}, {"줄", " line"},

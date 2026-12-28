@@ -350,6 +350,15 @@ public:
     return true;
   }
 
+  void when_done(void (*done)(void*), void* user) override {
+    WGPUQueueWorkDoneCallbackInfo info = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    info.mode = WGPUCallbackMode_AllowSpontaneous;
+    info.userdata1 = reinterpret_cast<void*>(done);
+    info.userdata2 = user;
+    info.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* u1, void* u2) { reinterpret_cast<void (*)(void*)>(u1)(u2); };
+    wgpuQueueOnSubmittedWorkDone(queue_, info);
+  }
+
   void set_canvas(std::string selector) { canvas_selector_ = std::move(selector); }
 
   BufferHandle create_buffer(const BufferDesc& desc, std::span<const uint8_t> initial) override {

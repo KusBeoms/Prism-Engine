@@ -128,6 +128,16 @@ void EditorUi::draw_perf() {
     a.set("stats_overlay", overlay);
     run("settings.set", a);
   }
+  if (ed_.can_uncap) {
+    bool uncapped = ed_.uncapped();
+    if (ImGui::Checkbox(tr("프레임 제한 풀기 (최대 FPS)"), &uncapped)) {
+      Json a = Json::object();
+      a.set("on", uncapped);
+      run("perf.uncap", a);
+    }
+    ImGui::SameLine();
+    ImGui::TextColored(kDim, "%.0f fps", ed_.frame_rate().fps);
+  }
 
   // 화면 통계
   const Json st = ed_.status();

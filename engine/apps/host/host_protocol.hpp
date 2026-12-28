@@ -67,7 +67,11 @@ public:
   std::string handle(const std::string& line, Frame* frame = nullptr);
   bool drawing() const { return drawing_; }
   bool frame_ready() { return renderer_->ready(); }
+  // 그린 프레임의 답. 스스로 그린 것(repeat_frame)이면 빈 글이다
   std::string finish_frame();
+  // 지난 요청과 같은 크기로 한 프레임을 스스로 그린다 (최대 FPS 재기: 에디터가 청하는 것은 화면 주기마다뿐이다).
+  // 다 그려도 그림은 넘기지 않는다. 그린 적이 없거나 지금 그리는 중이거나 못 그리면 거짓
+  bool repeat_frame();
   // 그림을 파일 대신 이리로 넘긴다 (finish_frame 안에서 부른다)
   using FrameSink = std::function<bool(std::span<const uint8_t> head, std::span<const uint8_t> rgba)>;
   void send_frames_to(FrameSink sink) { frame_sink_ = std::move(sink); }
@@ -88,7 +92,8 @@ private:
   FrameSink frame_sink_;
   uint32_t seq_ = 0;
   Json frame_id_;
-  bool done_ = false, carried_ = false, drawing_ = false;
+  float width_ = 0, height_ = 0, ratio_ = 1;  // 지난 요청의 크기
+  bool done_ = false, carried_ = false, drawing_ = false, repeating_ = false;
 };
 
 }  // namespace prism::host

@@ -91,9 +91,14 @@ struct ViewRenderer final : prism::host::Renderer {
   prism::viewer::ViewerState state;
   prism::viewer::EditorView view;
   prism::scene::RenderTargets targets;
+  prism::editor::Editor* editor = nullptr;
+  using Clock = std::chrono::steady_clock;
+  Clock::time_point began{}, ended{};  // 지난 프레임을 시작한 때와 다 그린 때
+  bool free_run = false;               // 지난 프레임을 제한 없이 그렸다
   std::vector<Json> pending;  // 다음 프레임에 넣을 입력 (ImGui 컨텍스트는 begin_frame이 고른다)
 
   bool init(prism::Kernel& kernel, prism::editor::Editor& ed, std::string* error) {
+    editor = &ed;
     device = prism::gpu::create_native_device({}, error);
     if (!device) return false;
     state.backend = device->info().backend == prism::gpu::Backend::Metal ? "metal" : "vulkan";
@@ -107,6 +112,7 @@ struct ViewRenderer final : prism::host::Renderer {
     viewing = true;
     view.ui().host_mode = true;              // 창 틀은 Electron(HTML)이 그린다
     view.viewport().html_chrome = true;      // 3D 뷰 도구 줄·플레이 막대도 HTML
+    ed.can_uncap = true;                     // 창에 바로 그리지 않아 화면 주사율을 기다릴 일이 없다
     return true;
   }
 
@@ -154,6 +160,16 @@ struct ViewRenderer final : prism::host::Renderer {
     }
     // 입력은 begin_frame 앞에: begin_frame이 우리 ImGui 컨텍스트를 고르므로, 처음 한 번은 그 뒤에 쌓여도 다음 프레임에 들어간다
     if (ImGui::GetCurrentContext()) apply_input();
+    const auto start = Clock::now();
+    const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+    if (began != Clock::time_point{}) {
+      const double gap = ms(start - began);
+      if (start - ended < std::chrono::milliseconds(500)) editor->record_frame(gap);  // 3D 뷰가 숨어 쉰 시간은 프레임 시간이 아니다
+      // 제한을 풀면 에디터가 청하지 않은 프레임이 사이에 끼므로, 흐른 시간은 에디터의 dt 대신 여기서 잰다 (끈 바로 뒤의 프레임까지)
+      if (free_run || editor->uncapped()) dt = float(std::min(0.25, gap / 1000.0));
+    }
+    free_run = editor->uncapped();
+    began = start;
     view.begin_frame(width, height, ratio, dt);
     view.draw_scene(targets);
     if (!view.render(targets.color)) {
@@ -163,7 +179,9 @@ struct ViewRenderer final : prism::host::Renderer {
     state.width = w;
     state.height = h;
     ++state.frames;
-    if (device->start_read(targets.color)) return true;
+    const bool sent = device->start_read(targets.color);
+    editor->record_cpu(ms(Clock::now() - start));
+    if (sent) return true;
     *why = "그림을 읽지 못함: " + device->last_error();
     return false;
   }
@@ -175,6 +193,7 @@ struct ViewRenderer final : prism::host::Renderer {
       read = good && rgba.size() >= size_t(w) * h * 4;
       if (read) ok = sink(w, h, rgba.first(size_t(w) * h * 4));
     });
+    ended = Clock::now();
     if (!read) {
       *why = "그림을 읽지 못함: " + device->last_error();
       return false;
@@ -458,8 +477,9 @@ public:
   Inbox& operator=(const Inbox&) = delete;
 
   enum class Got { Line, Nothing, Closed };
-  // 다음 요청. 명령이 그림보다 먼저다. drawing이면 그림 요청은 두고, 올 것이 없으면 잠깐만 기다린다. nap이면 0.2초까지만 기다린다
-  Got next(std::string& line, bool drawing, bool nap) {
+  // 다음 요청. 명령이 그림보다 먼저다. drawing이면 그림 요청은 두고, 올 것이 없으면 잠깐만 기다린다.
+  // peek이면 와 있는 것만 보고, nap이면 0.2초까지만 기다린다
+  Got next(std::string& line, bool drawing, bool peek, bool nap) {
     std::unique_lock lock(mutex_);
     const auto pick = [&] {
       auto it = std::find_if(lines_.begin(), lines_.end(), [](const std::string& l) { return !prism::host::Host::is_frame(l); });
@@ -467,8 +487,8 @@ public:
     };
     const auto any = [&] { return pick() != lines_.end() || closed_; };
     if (drawing) changed_.wait_for(lock, std::chrono::microseconds(300), any);
-    else if (nap) changed_.wait_for(lock, std::chrono::milliseconds(200), any);
-    else changed_.wait(lock, any);
+    else if (!peek && nap) changed_.wait_for(lock, std::chrono::milliseconds(200), any);
+    else if (!peek) changed_.wait(lock, any);
     const auto it = pick();
     if (it == lines_.end()) return closed_ && !drawing ? Got::Closed : Got::Nothing;
     line = std::move(*it);
@@ -590,15 +610,29 @@ int main(int argc, char** argv) {
   {
     Inbox inbox(in);
     std::string line;
+    // 최대 FPS 재기 (perf.uncap): 에디터가 청한 그림 사이를 스스로 그린 프레임으로 채운다.
+    // 에디터가 0.5초 동안 청하지 않으면 (3D 뷰를 닫았거나 창을 내렸다) 쉰다
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point asked{};
     for (bool ok = true; ok && !host.done();) {
       if (host.drawing() && host.frame_ready()) {
-        ok = send_done(host.finish_frame());
+        const std::string reply = host.finish_frame();
+        if (!reply.empty()) {
+          ok = send_done(reply);
+          asked = Clock::now();
+        }
         watchdog.disarm();
         journal.tick(editor);
         continue;
       }
-      const Inbox::Got got = inbox.next(line, host.drawing(), journal.waiting());
+      const bool free_run = !host.drawing() && editor.uncapped() && Clock::now() - asked < std::chrono::milliseconds(500);
+      const Inbox::Got got = inbox.next(line, host.drawing(), free_run, journal.waiting());
       if (got == Inbox::Got::Closed) break;
+      if (got == Inbox::Got::Nothing && free_run) {
+        watchdog.arm(180);
+        if (!host.repeat_frame()) asked = {};  // 못 그리면 에디터가 다시 청할 때까지 쉰다
+        continue;
+      }
       if (got == Inbox::Got::Nothing && !host.drawing()) journal.tick(editor);
       if (got == Inbox::Got::Nothing || line.empty()) continue;
       // 명령은 오래 걸려도 된다(큰 모델 가져오기). 그림만 시간을 본다
@@ -613,7 +647,8 @@ int main(int argc, char** argv) {
       else watchdog.disarm();
       if (ok && !host.done()) inbox.settled(line);
     }
-    if (host.drawing()) send_done(host.finish_frame());  // 기다리는 쪽이 있으면 받는다
+    if (host.drawing())
+      if (std::string reply = host.finish_frame(); !reply.empty()) send_done(std::move(reply));  // 기다리는 쪽이 있으면 받는다
     if (!host.done()) watchdog.arm(30);  // 통로가 닫혔다: 읽는 쪽도 곧 끝난다
   }
   watchdog.arm(30);

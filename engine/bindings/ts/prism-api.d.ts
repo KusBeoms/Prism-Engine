@@ -1,6 +1,6 @@
 // 만든 파일: tools/gen-api.mjs가 엔진 명령 정의(prism_api_dump)에서 만든다. 손으로 고치지 않는다.
 // 명령 이름 → 인자·결과 타입. 게임 코드와 에디터 코드 편집기가 자동완성에 쓴다 (클라이언트는 prism.ts).
-// 엔진 API 3, 명령 372개.
+// 엔진 API 3, 명령 374개.
 
 /* eslint-disable */
 export interface PrismCommands {
@@ -5989,6 +5989,35 @@ export interface PrismCommands {
     readonly: true;
   };
   /**
+   * 초당 프레임
+   *
+   * 지난 0.5초의 초당 프레임(엔진이 끝까지 그린 것만)과 프레임·CPU·GPU 시간. uncapped가 거짓이면 화면 주사율에 묶인 값이라 최대가 아니다. fps가 0이면 아직 재는 중
+   *
+   * MCP 도구 `perf_rate` · 묶음 view · 읽기만
+   */
+  "perf.rate": {
+    args: Record<string, never>;
+    result: {
+      /** 제한을 풀 수 있음 */
+      can_uncap?: boolean;
+      /** CPU(ms) */
+      cpu_ms?: number;
+      /** 초당 프레임 */
+      fps?: number;
+      /** 프레임 시간(ms) */
+      frame_ms?: number;
+      /** GPU(ms) */
+      gpu_ms?: number;
+      /** GPU 시간을 잴 수 있음 */
+      gpu_supported?: boolean;
+      /** 제한을 풀었음 */
+      uncapped?: boolean;
+      [key: string]: unknown;
+    };
+    argsRequired: false;
+    readonly: true;
+  };
+  /**
    * 느린 명령
    *
    * 화면을 오래(500 ms 이상) 막은 명령: 이름, 걸린 시간(ms), 몇 초 전. 최근 64개까지, 새것부터
@@ -6075,6 +6104,22 @@ export interface PrismCommands {
     };
     argsRequired: false;
     readonly: true;
+  };
+  /**
+   * 프레임 제한 풀기
+   *
+   * 최대 FPS 재기: 켜면 화면 주사율을 기다리지 않고 쉬지 않고 그린다. 게임 빠르기는 그대로다. 전기와 열이 늘어 이번 실행에만 켜지고 저장하지 않는다. 잰 값은 perf.rate. 제한을 풀 수 없는 실행(창 없는 MCP, prism_viewer 창)에서는 켜지지 않고 까닭을 알린다
+   *
+   * MCP 도구 `perf_uncap` · 묶음 view
+   */
+  "perf.uncap": {
+    args: {
+      /** 제한 풀기 */
+      on: boolean;
+    };
+    result: unknown;
+    argsRequired: true;
+    readonly: false;
   };
   /**
    * 충돌체 맞추기
