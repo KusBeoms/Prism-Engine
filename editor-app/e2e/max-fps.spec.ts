@@ -27,6 +27,7 @@ async function check(page: Page, name: string) {
   const button = page.locator('.pr-fps');
   await expect(button).toHaveText('최대 FPS');
   await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await page.waitForTimeout(2000);  // 뜨는 동안의 느린 프레임이 지나가게
   await expect.poll(async () => (await rate(page)).fps, {timeout: 60_000}).toBeGreaterThan(0);
   const before = await rate(page);
   expect(before).toMatchObject({uncapped: false, can_uncap: true});
