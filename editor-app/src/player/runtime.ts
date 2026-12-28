@@ -124,6 +124,7 @@ export function startGame(opts: GameOptions): GameHandle {
   }, {signal});
   canvas.addEventListener('keyup', (e) => {queue.push(['key', e.code, 0]);}, {signal});
   canvas.addEventListener('blur', () => {queue.push(['release']);}, {signal});
+  canvas.addEventListener('focus', () => {queue.push(['release']);}, {signal});  // 2D 화면에서 누른 채 넘어온 키를 뗀다
   canvas.addEventListener('pointerdown', (e) => {
     canvas.focus();
     if (wantLock && !locked() && e.pointerType !== 'touch') return lock();  // 손가락은 가둘 수 없다
@@ -167,6 +168,8 @@ export function startGame(opts: GameOptions): GameHandle {
       };
       f.onError = (message) => opts.onError({message: `2D 화면 ${s.name}: ${message}`});
       f.onInput = (e) => {
+        // 2D 화면을 떠났다는 말은 늦게 닿는다. 그 사이 캔버스에서 누른 키까지 떼지 않게, 넘어올 때 캔버스가 뗀다
+        if (e[0] === 'release' && document.activeElement === canvas) return;
         if (e[0] === 'key' && e[1] === 'Escape' && e[2]) escape();
         if (e[0] === 'button' && e[2] && wantLock && !locked()) return lock();
         queue.push(e);
