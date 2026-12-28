@@ -215,14 +215,16 @@ public:
                                                                 : std::max<Clock::duration>(std::chrono::seconds(5), cost_ * 30);
     if (idle < std::chrono::milliseconds(700) ? since < busy_gap : since < std::max<Clock::duration>(std::chrono::seconds(1), cost_ * 10)) return;
     std::string error;
-    if (!ed.write_work(path_, &error) && !told_) {
-      told_ = true;  // 디스크가 가득 찬 동안 프레임마다 알리지 않는다
-      std::fprintf(stderr, "[host] 작업을 적어 두지 못함: %s\n", error.c_str());
-    }
-    written_ = seen_;
+    // 못 적으면 (윈도우에서 다른 프로그램이 파일을 쥐고 있거나 디스크가 찼다) 적은 것으로 치지 않고 다음 차례에 다시 한다
+    const bool ok = ed.write_work(path_, &error);
+    if (ok) written_ = seen_;
+    else if (!told_) std::fprintf(stderr, "[host] 작업을 적어 두지 못함: %s\n", error.c_str());
+    told_ = !ok;  // 못 적는 동안 거듭 알리지 않는다
     last_ = Clock::now();
     cost_ = last_ - now;
   }
+  // 아직 적지 못한 것이 있다: 요청이 없어도 tick을 불러야 한다
+  bool waiting() const { return seen_ != written_; }
 
 private:
   using Clock = std::chrono::steady_clock;
@@ -456,8 +458,8 @@ public:
   Inbox& operator=(const Inbox&) = delete;
 
   enum class Got { Line, Nothing, Closed };
-  // 다음 요청. 명령이 그림보다 먼저다. drawing이면 그림 요청은 두고, 올 것이 없으면 잠깐만 기다린다
-  Got next(std::string& line, bool drawing) {
+  // 다음 요청. 명령이 그림보다 먼저다. drawing이면 그림 요청은 두고, 올 것이 없으면 잠깐만 기다린다. nap이면 0.2초까지만 기다린다
+  Got next(std::string& line, bool drawing, bool nap) {
     std::unique_lock lock(mutex_);
     const auto pick = [&] {
       auto it = std::find_if(lines_.begin(), lines_.end(), [](const std::string& l) { return !prism::host::Host::is_frame(l); });
@@ -465,6 +467,7 @@ public:
     };
     const auto any = [&] { return pick() != lines_.end() || closed_; };
     if (drawing) changed_.wait_for(lock, std::chrono::microseconds(300), any);
+    else if (nap) changed_.wait_for(lock, std::chrono::milliseconds(200), any);
     else changed_.wait(lock, any);
     const auto it = pick();
     if (it == lines_.end()) return closed_ && !drawing ? Got::Closed : Got::Nothing;
@@ -594,8 +597,9 @@ int main(int argc, char** argv) {
         journal.tick(editor);
         continue;
       }
-      const Inbox::Got got = inbox.next(line, host.drawing());
+      const Inbox::Got got = inbox.next(line, host.drawing(), journal.waiting());
       if (got == Inbox::Got::Closed) break;
+      if (got == Inbox::Got::Nothing && !host.drawing()) journal.tick(editor);
       if (got == Inbox::Got::Nothing || line.empty()) continue;
       // 명령은 오래 걸려도 된다(큰 모델 가져오기). 그림만 시간을 본다
       if (prism::host::Host::is_frame(line)) watchdog.arm(180);

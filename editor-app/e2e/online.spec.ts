@@ -64,6 +64,11 @@ test('온라인 공놀이: 둘이 한 방에서 서로 움직이는 것을 본�
     await expect(hudB.locator('#note')).toContainText('방이 끝남', {timeout: LONG});
     expect(await call(a, 'net.info')).toMatchObject({phase: 'off'});
     await expect.poll(async () => (await runners(b)).length, {timeout: LONG}).toBeLessThan(2);
+  } catch (e) {
+    // 가끔만 떨어지는 검사다: 어느 쪽이 멈췄는지 남긴다
+    for (const p of [a, b]) for (const name of ['play.state', 'script.status', 'net.info', 'ui.state.get'])
+      console.log(p === a ? '방장' : '손님', name, JSON.stringify(await call(p, name).catch(String)));
+    throw e;
   } finally {
     await Promise.all(all.map((x) => x.app.close()));
     server.close();
