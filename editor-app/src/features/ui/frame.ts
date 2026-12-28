@@ -24,6 +24,11 @@ export class PreviewFrame {
   private loads = 0;
   private loaded: (() => void) | null = null;
   private html: string | null = null;  // 실은 문서
+  // 문서가 뜨는 중(opening)이거나 내용을 받아 쓰는 중(writing)이면 주소를 다시 바꾸지 않는다. 내용을 쓰는 document.open()이
+  // 막 시작한 다음 이동을 취소해서, 두 문서가 다 사라지고 빈 채로 남기 때문이다
+  private phase: 'idle' | 'opening' | 'writing' = 'idle';
+  private again = false;  // 그 사이에 새 문서를 받았다
+  private stuck: ReturnType<typeof setTimeout> | undefined;
   private values: Record<string, unknown> = {};
   private mode: Msg | null = null;  // 고르기인지 게임에 겹친 화면인지. 늦게 뜬 문서에도 닿게 기억한다
   private readonly listener = (e: MessageEvent) => {
@@ -33,9 +38,13 @@ export class PreviewFrame {
       case 'ready':
         // 곧 사라질 앞 문서의 늦은 말이면 넘긴다: 거기에 주면 남는 문서가 빈 채로 있다.
         // 같은 문서가 다시 뜨면(창을 옮겨 iframe이 새로 읽힘) 또 준다
-        if (this.html !== null && m.page === this.page()) this.send({prism: 'load', html: this.html});
+        if (this.html === null || m.page !== this.page()) break;
+        this.again = false;  // 가장 나중에 받은 문서를 준다
+        this.enter('writing');
+        this.send({prism: 'load', html: this.html});
         break;
       case 'loaded':
+        if (this.settle()) break;  // 새 문서를 열었다. 다 그려졌다는 말은 그 문서가 한다
         if (this.mode) this.send(this.mode);
         this.send({prism: 'state', values: this.values});
         this.loaded?.();
@@ -74,6 +83,7 @@ export class PreviewFrame {
   }
 
   dispose(): void {
+    clearTimeout(this.stuck);
     window.removeEventListener('message', this.listener);
     this.iframe.remove();
   }
@@ -85,9 +95,40 @@ export class PreviewFrame {
       this.loaded = resolve;
       setTimeout(resolve, timeoutMs);
     });
-    ++this.loads;
-    this.iframe.src = this.src + this.page();  // # 만 바꾸면 같은 문서 안 이동이라 다시 읽지 않는다
+    if (this.phase === 'idle') this.open();
+    else this.again = true;
     return done;
+  }
+
+  /** 문서를 뺀다 */
+  clear(): void {
+    this.html = null;
+    if (this.phase === 'idle') this.open();
+    else this.again = true;
+  }
+
+  private open(): void {
+    this.again = false;
+    if (this.html === null) {
+      this.iframe.removeAttribute('src');
+      return;
+    }
+    ++this.loads;
+    this.enter('opening');
+    this.iframe.src = this.src + this.page();  // # 만 바꾸면 같은 문서 안 이동이라 다시 읽지 않는다
+  }
+  private enter(phase: 'opening' | 'writing'): void {
+    this.phase = phase;
+    clearTimeout(this.stuck);
+    this.stuck = setTimeout(() => this.settle(), 3000);  // 문서가 끝내 말이 없어도 다음 문서는 열린다
+  }
+  /** 하던 것이 끝났다. 그 사이에 받은 문서가 있으면 열고 참 */
+  private settle(): boolean {
+    clearTimeout(this.stuck);
+    this.phase = 'idle';
+    if (!this.again) return false;
+    this.open();
+    return true;
   }
 
   private page(): string {return `?v=${this.loads}`;}
