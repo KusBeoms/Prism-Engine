@@ -64,7 +64,10 @@ public:
   // color(HDR)·depth에 그린다. view_proj는 카메라 상대, ambient는 하늘빛 평균 휘도
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, const Camera& cam,
             const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient,
-            gpu::TextureHandle cloud_map, const float (&cloud0)[4], const float (&cloud1)[4]);  // 구름 그림자 (FrameLightBlock)
+            gpu::TextureHandle cloud_map, const float (&cloud0)[4], const float (&cloud1)[4],  // 구름 그림자 (FrameLightBlock)
+            double nearest = 0, double farthest = 1e300);  // 방출기 자리가 눈에서 [nearest, farthest)인 것만 (반투명과 차례를 맞출 때)
+  // 눈에서 [nearest, farthest)에 그릴 방출기가 있는가
+  bool any_between(const DVec3& eye, double nearest, double farthest) const;
   // 연기 그림자 (패스 prism.fx/smoke_shadow): 앞 프레임에 움직인 연기를 해 쪽으로 눌러 그린 지도. 구름 지도(없으면 빈 것)를 r에 옮긴다.
   // k는 해 xz / 해 y, strength 0..1. 그릴 연기가 없으면 빈 것을 준다. off·extent는 지도 자리
   gpu::TextureHandle render_smoke_shadow(gpu::Device& device, const DVec3& eye, const std::array<double, 2>& k, double strength,

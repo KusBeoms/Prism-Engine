@@ -2,10 +2,12 @@
 #include "prism/editor/mesh_io.hpp"
 
 #include "mesh_io_internal.hpp"
+#include "prism/editor/material.hpp"
 #include "prism/image/image.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -93,6 +95,89 @@ std::string safe_name(std::string s) {
   return s.empty() ? std::string("mesh") : s;
 }
 
+
+// ---- 비침과 glTF 재질
+void set_opacity(MeshMaterial& m, double opacity, bool alpha_in_map) {
+  if (!(opacity > 0) || opacity > 1) opacity = 1;
+  m.opacity = float(opacity);
+  if (opacity < 0.999 || alpha_in_map) m.blend = true;
+}
+
+long GltfMaterials::image(const std::string& path, const std::function<size_t(const void*, size_t)>& view) {
+  if (auto it = image_index.find(path); it != image_index.end()) return long(it->second);
+  std::string bytes, mime;
+  const std::string ext = lower(fs::path(path).extension().string());
+  if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") {
+    if (!read_file(path, &bytes)) return -1;
+    mime = ext == ".png" ? "image/png" : "image/jpeg";
+  } else {  // glTF가 못 담는 형식은 PNG로 바꾼다
+    image::Image img;
+    std::string why;
+    if (!image::load(path, &img, &why)) return -1;
+    if (img.hdr()) image::to_rgba8(img);
+    if (img.block != image::Block::None && !image::decompress_blocks(img, &why)) return -1;
+    if (img.rgba8.size() < size_t(img.width) * img.height * 4) return -1;
+    const std::vector<uint8_t> png = image::encode_png(img.rgba8, img.width, img.height);
+    bytes.assign(png.begin(), png.end());
+    mime = "image/png";
+  }
+  if (bytes.empty()) return -1;
+  Json im = Json::object(), tex = Json::object();
+  im.set("bufferView", double(view(bytes.data(), bytes.size())));
+  im.set("mimeType", mime);
+  im.set("name", fs::path(path).stem().string());
+  tex.set("source", double(images.size()));
+  images.push(std::move(im));
+  textures.push(std::move(tex));
+  image_index[path] = textures.size() - 1;
+  return long(textures.size() - 1);
+}
+
+size_t GltfMaterials::add(const MeshMaterial& m, const std::function<size_t(const void*, size_t)>& view) {
+  char values[200];
+  std::snprintf(values, sizeof values, "|%.6f,%.6f,%.6f|%d,%.4f,%.4f|%.5g,%.5g|", double(m.color[0]), double(m.color[1]), double(m.color[2]),
+                int(m.blend), double(m.opacity), double(m.alpha_cutoff), double(m.uv_scale[0]), double(m.uv_scale[1]));
+  const auto [it, fresh] = index.emplace(m.name + values + m.texture, materials.size());
+  if (!fresh) return it->second;
+  Json mj = Json::object(), pbr = Json::object();
+  const double c4[4] = {m.color[0], m.color[1], m.color[2], m.blend ? double(m.opacity) : 1.0};
+  pbr.set("baseColorFactor", Json::numbers(std::begin(c4), std::end(c4)));
+  pbr.set("metallicFactor", 0.0);
+  pbr.set("roughnessFactor", 0.8);
+  std::error_code ec;
+  if (const long tex = m.texture.empty() || !fs::exists(m.texture, ec) ? -1 : image(m.texture, view); tex >= 0) {
+    Json t = Json::object();
+    t.set("index", double(tex));
+    if (m.uv_scale[0] != 1 || m.uv_scale[1] != 1) {
+      const double sc[2] = {m.uv_scale[0], m.uv_scale[1]};
+      Json tt = Json::object(), ext = Json::object();
+      tt.set("scale", Json::numbers(std::begin(sc), std::end(sc)));
+      ext.set("KHR_texture_transform", std::move(tt));
+      t.set("extensions", std::move(ext));
+      if (!extensions.size()) extensions.push("KHR_texture_transform");
+    }
+    pbr.set("baseColorTexture", std::move(t));
+  }
+  mj.set("name", m.name);
+  mj.set("pbrMetallicRoughness", std::move(pbr));
+  if (m.blend) {
+    mj.set("alphaMode", "BLEND");
+    mj.set("doubleSided", true);  // 엔진은 늘 두 면을 그린다
+  } else if (m.alpha_cutoff > 0) {
+    mj.set("alphaMode", "MASK");
+    mj.set("alphaCutoff", double(m.alpha_cutoff));
+    mj.set("doubleSided", true);
+  }
+  materials.push(std::move(mj));
+  return it->second;
+}
+
+void GltfMaterials::write(Json& doc) {
+  if (materials.size()) doc.set("materials", std::move(materials));
+  if (textures.size()) doc.set("textures", std::move(textures));
+  if (images.size()) doc.set("images", std::move(images));
+  if (extensions.size()) doc.set("extensionsUsed", std::move(extensions));
+}
 
 // ---- PolyBuilder
 size_t PolyBuilder::KeyHash::operator()(const std::array<uint32_t, 11>& k) const {
@@ -291,6 +376,8 @@ std::string unit_name(double mpu) {
 struct ObjMaterial {
   V3 color{0.8f, 0.8f, 0.8f};
   std::string texture;
+  std::string alpha_map;
+  float opacity = 1.0f;
 };
 
 void read_mtl(std::string_view text, std::map<std::string, ObjMaterial>& mats, std::vector<std::string>& textures) {
@@ -306,6 +393,12 @@ void read_mtl(std::string_view text, std::map<std::string, ObjMaterial>& mats, s
     } else if (w[0] == "map_Kd" && w.size() >= 2 && !cur.empty()) {
       mats[cur].texture = std::string(w.back());
       textures.push_back(mats[cur].texture);
+    } else if (w[0] == "map_d" && w.size() >= 2 && !cur.empty()) {
+      mats[cur].alpha_map = std::string(w.back());
+    } else if (w[0] == "d" && w.size() >= 2 && !cur.empty()) {  // "d -halo 0.5"도 있다
+      mats[cur].opacity = float(std::clamp(num(w.back(), 1), 0.0, 1.0));
+    } else if (w[0] == "Tr" && w.size() >= 2 && !cur.empty()) {
+      mats[cur].opacity = float(std::clamp(1 - num(w[1], 0), 0.0, 1.0));
     }
   });
 }
@@ -337,6 +430,9 @@ bool read_obj(std::string_view text, const std::string& base_dir, const std::str
       if (auto mt = mats.find(name); mt != mats.end()) {
         m.color = mt->second.color;
         m.texture = mt->second.texture;
+        mio::set_opacity(m, mt->second.opacity, !mt->second.alpha_map.empty() && mt->second.alpha_map == mt->second.texture);
+        if (!mt->second.alpha_map.empty() && mt->second.alpha_map != mt->second.texture)
+          out->report.warnings.push_back(m.name + ": 따로 둔 알파 그림은 못 읽음 (바탕색 그림의 알파에 넣어야 비침): " + mt->second.alpha_map);
       }
       o.mesh.materials.push_back(m);
     }
@@ -954,8 +1050,9 @@ bool read_gltf(std::string_view bytes, bool glb, const std::string& base_dir, co
       const std::string mode = mj.str("alphaMode", "OPAQUE");
       if (mode == "MASK") im.alpha_cutoff = float(std::clamp(mj.num("alphaCutoff", 0.5), 0.001, 1.0));
       if (mode == "BLEND") {
-        im.alpha_cutoff = 0.5f;
-        out->report.warnings.push_back(im.name + ": 반투명은 아직 못 그려 오려 내기(알파 0.5)로 바꿈");
+        im.blend = true;
+        const Json& factor = pbr["baseColorFactor"];
+        if (factor.is_arr() && factor.size() >= 4 && factor[3].is_num()) im.opacity = float(std::clamp(factor[3].as_num(), 0.0, 1.0));
       }
       const Json& ext = mj["extensions"];
       if (ext["KHR_materials_transmission"].is_obj())
@@ -1392,21 +1489,24 @@ bool import_model_bytes(std::string_view bytes, std::string_view format_in, cons
       for (auto& m : out->meshes) m.data.transform(conv);
     }
   }
-  // 재질 슬롯 표: glTF가 아니면 바탕색 그림이 있는 재질만 재질 에셋 후보로 (같은 이름·그림은 하나)
+  // 재질 슬롯 표: glTF가 아니면 바탕색 그림이 있거나 비치는 재질만 재질 에셋 후보로 (같은 이름·그림은 하나)
   if (out->mesh_materials.size() != out->meshes.size()) {
     out->mesh_materials.assign(out->meshes.size(), {});
     std::map<std::pair<std::string, std::string>, int> seen;
     for (size_t i = 0; i < out->meshes.size(); ++i)
       for (const MeshMaterial& mm : out->meshes[i].data.materials) {
         int k = -1;
-        if (!mm.texture.empty()) {
-          const std::string path = gltf_image_path(mm.texture, base_dir);
+        if (!mm.texture.empty() || mm.blend) {
+          const std::string path = mm.texture.empty() ? std::string{} : gltf_image_path(mm.texture, base_dir);
           auto [it, fresh] = seen.emplace(std::make_pair(mm.name, path), int(out->materials.size()));
           if (fresh) {
             ImportedMaterial im;
             im.name = mm.name;
             im.base_color = mm.color;
             im.base_map = path;
+            im.blend = mm.blend;
+            im.opacity = mm.opacity;
+            im.alpha_cutoff = mm.alpha_cutoff;
             out->materials.push_back(std::move(im));
           }
           k = it->second;
@@ -1578,8 +1678,8 @@ bool write_ply(const fs::path& path, const std::vector<Flat>& items, ExportStats
 bool write_gltf(const fs::path& path, const std::vector<Flat>& items, bool glb, ExportStats* st, std::string* error) {
   std::string bin;
   Json accessors = Json::array(), views = Json::array(), meshes = Json::array(), nodes = Json::array(),
-       materials = Json::array(), scene_nodes = Json::array();
-  std::map<std::string, size_t> mat_index;
+       scene_nodes = Json::array();
+  mio::GltfMaterials mats;
   auto view = [&](const void* data, size_t bytes, int target) {
     while (bin.size() % 4) bin.push_back('\0');
     Json v = Json::object();
@@ -1619,20 +1719,7 @@ bool write_gltf(const fs::path& path, const std::vector<Flat>& items, bool glb, 
       acol = long(accessor(view(f.mesh.colors.data(), f.mesh.colors.size() * 12, 34962), 5126, f.mesh.colors.size(), "VEC3"));
     for (const auto& s : f.mesh.subs) {
       if (!s.count) continue;
-      const MeshMaterial& m = f.mesh.materials[s.material];
-      const std::string key = m.name + "|" + std::to_string(m.color[0]) + std::to_string(m.color[1]) + std::to_string(m.color[2]);
-      auto [it, fresh] = mat_index.emplace(key, materials.size());
-      if (fresh) {
-        Json mj = Json::object(), pbr = Json::object(), col = Json::array();
-        for (float c : m.color) col.push(double(c));
-        col.push(1.0);
-        pbr.set("baseColorFactor", col);
-        pbr.set("metallicFactor", 0.0);
-        pbr.set("roughnessFactor", 0.8);
-        mj.set("name", m.name);
-        mj.set("pbrMetallicRoughness", pbr);
-        materials.push(mj);
-      }
+      const size_t mat = mats.add(f.mesh.materials[s.material], [&](const void* data, size_t bytes) { return view(data, bytes, 0); });
       const size_t ai = accessor(view(f.mesh.indices.data() + s.first, size_t(s.count) * 4, 34963), 5125, s.count, "SCALAR");
       Json pr = Json::object(), at = Json::object();
       at.set("POSITION", double(ap));
@@ -1641,7 +1728,7 @@ bool write_gltf(const fs::path& path, const std::vector<Flat>& items, bool glb, 
       if (acol >= 0) at.set("COLOR_0", double(acol));
       pr.set("attributes", at);
       pr.set("indices", double(ai));
-      pr.set("material", double(it->second));
+      pr.set("material", double(mat));
       prims.push(pr);
     }
     Json mj = Json::object();
@@ -1666,7 +1753,7 @@ bool write_gltf(const fs::path& path, const std::vector<Flat>& items, bool glb, 
   doc.set("scenes", scenes);
   doc.set("nodes", nodes);
   doc.set("meshes", meshes);
-  doc.set("materials", materials);
+  mats.write(doc);
   doc.set("accessors", accessors);
   doc.set("bufferViews", views);
   buffer.set("byteLength", double(bin.size()));
@@ -1691,6 +1778,22 @@ bool write_gltf(const fs::path& path, const std::vector<Flat>& items, bool glb, 
 }
 
 }  // namespace
+
+void apply_slot_materials(const Json& mesh_component, MeshData* mesh) {
+  for (size_t i = 0; i < mesh->materials.size(); ++i) {
+    const std::string id = slot_material(mesh_component, uint32_t(i));
+    const Material* m = id.empty() ? nullptr : material_store().resolve(id);
+    if (!m) continue;
+    MeshMaterial& out = mesh->materials[i];
+    out.name = m->name;
+    out.color = m->base_color;
+    out.texture = material_store().resolve_map(*m, m->base_map);
+    out.blend = m->blended();
+    out.opacity = m->opacity;
+    out.alpha_cutoff = m->cutout() ? m->alpha_cutoff : 0.0f;
+    out.uv_scale = m->uv_scale;
+  }
+}
 
 bool export_model(const std::string& path, const std::vector<ExportItem>& items, const ExportOptions& options,
                   ExportStats* stats, std::string* error) {

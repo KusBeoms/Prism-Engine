@@ -14,6 +14,7 @@
 #include "prism/editor/mirrors.hpp"
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/simplify.hpp"
+#include "prism/gfx/blend_order.hpp"
 #include "prism/image/image.hpp"
 #include "prism/shaders/prism_shaders.hpp"
 
@@ -36,10 +37,14 @@ static_assert(sizeof(NodeVertex) == 44);
 // PBR 노드 유니폼: 메시 유니폼 뒤에 그림 칸
 struct NodeUniforms {
   scene::MeshUniforms mesh;
-  Vec4 maps{0, 0, 1, 0};  // x 바탕색 그림, y 법선 그림, z 법선 세기, w 오려 내기 문턱
-  Vec4 uv{1, 1, 0, 0};    // xy 되풀이, z 가림(AO) 그림 세기
+  Vec4 maps{0, 0, 1, 0};  // x 바탕색 그림, y 법선 그림, z 법선 세기, w 오려 내기 문턱 (반투명은 자르는 수면 높이, 카메라 상대)
+  Vec4 uv{1, 1, 0, 0};    // xy 되풀이, z 가림(AO) 그림 세기, w 반투명·유리의 비트 (kFogSelf …)
 };
 static_assert(sizeof(NodeUniforms) == gpu::kUniformAlign);
+// uv.w의 비트 (material.wgsl의 blend_bits)
+constexpr float kFogSelf = 1;     // 안개 패스 뒤에 그린다: 안개를 스스로 섞는다
+constexpr float kAboveWater = 2;  // 수면(maps.w) 위만
+constexpr float kBelowWater = 4;  // 수면 아래만
 
 // over: 이미 그린 깊이 위에 겹쳐 그리는 진입점. main: 겹치지 않고 그리는 진입점 (기본 fs_main)
 gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader, scene::DrawTarget target,
@@ -48,7 +53,7 @@ gpu::PipelineHandle node_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
   gpu::PipelineDesc pd = scene::mesh_pipeline_desc(shader ? shader : pbr ? &shaders::material : nullptr, target);
   if (main) pd.fragment_entry = main;
   if (over) {
-    // 데칼(fs_decal)은 표면 바로 위에 띄운 조각을, 유리(fs_tint·fs_glass·fs_refract)는 그 면을 섞는다. 깊이는 보기만 하고 쓰지 않으며, 대상 알파(거리)는 그대로 둔다.
+    // 데칼(fs_decal)은 표면 바로 위에 띄운 조각을, 반투명(fs_blend)과 유리(fs_tint·fs_glass·fs_refract)는 그 면을 섞는다. 깊이는 보기만 하고 쓰지 않으며, 대상 알파(거리)는 그대로 둔다.
     pd.fragment_entry = over;
     pd.depth_write = false;
     pd.depth_compare = gpu::CompareOp::GreaterEqual;
@@ -243,6 +248,8 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
     if (const gpu::PipelineHandle g = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_tint"); g.id) tint_pbr_ = g;
     if (refract_pbr_.id)
       if (const gpu::PipelineHandle g = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_refract"); g.id) refract_pbr_ = g;
+    if (blend_pbr_.id)
+      if (const gpu::PipelineHandle b = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_blend"); b.id) blend_pbr_ = b;
     make_snow(device, &shader);
     return true;
   }
@@ -270,6 +277,7 @@ void NodeRenderer::make_snow(gpu::Device& device, const gpu::ShaderBlob* shader)
   snow_.inst = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, nullptr, true, "fs_snow"), inst_pbr_);
   snow_.inst_visible = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_snow", true), inst_visible_pbr_);
   if (snow_.refract.id) snow_.refract = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_refract_snow"), refract_pbr_);
+  if (snow_.blend.id) snow_.blend = pick(node_pipeline(device, shader, scene::DrawTarget::HdrPbr, "fs_blend_snow"), blend_pbr_);
 }
 
 void NodeRenderer::shutdown(gpu::Device& device) {
@@ -300,12 +308,14 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   skin_pipeline_ = {};
   clear_decals(device);
   clear_batches(device);
+  drop_blend_slots(device, true);
+  blend_rest_.clear();
   if (uniforms_.id) device.destroy_buffer(uniforms_);
   uniforms_ = {};
   capacity_ = 0;
   textures_.clear(device);
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
-  decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = tint_pbr_ = refract_pbr_ = depth_pbr_ = visible_pbr_ = {};
+  decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = tint_pbr_ = refract_pbr_ = blend_pbr_ = depth_pbr_ = visible_pbr_ = {};
   inst_pbr_ = inst_depth_pbr_ = inst_visible_pbr_ = {};
   snow_ = {};
 }
@@ -578,6 +588,7 @@ void NodeRenderer::run_skins(gpu::Device& device, std::span<SkinSlot* const> slo
     s->mats.resize(std::max(s->mats.size(), bones));  // 정점이 가리키는 뼈가 노드에 없으면 그대로 둔다
     if (same_mats(s->mats, s->last)) continue;
     s->last = s->mats;
+    ++s->bakes;
     // 컬링이 쓸 감싸는 구: 뼈마다의 상자를 옮겨 합친다
     xf::Box box = s->mesh->reach.back();
     for (size_t j = 0; j < bones; ++j)
@@ -683,6 +694,7 @@ NodeRenderer::Shape NodeRenderer::build_shape(gpu::Device& device, const editor:
                                       gpu::as_bytes(std::span<const NodeVertex>(v)));
     for (const editor::Primitive::Slot& sl : p.slots) s.ranges.push_back({sl.first, sl.count, sl.material});
     if (s.ranges.empty()) s.ranges.push_back({0, s.count, 0});
+    if (!idx.empty()) s.corners = std::make_shared<const std::vector<uint32_t>>(idx);
     if (s.ranges.size() > 1 || !idx.empty()) {
       if (idx.empty()) {
         idx.resize(v.size());
@@ -731,7 +743,7 @@ uint64_t NodeRenderer::mesh_bytes() const {
 void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                                   const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out) {
   auto set_cutout = [&](const editor::Material* m, scene::ShadowCaster& sc) {
-    if (!m || m->alpha_cutoff <= 0 || m->base_map.empty()) return;
+    if (!m || !m->cutout() || m->base_map.empty()) return;
     sc.cutout = textures_.get(device, editor::material_store().resolve_map(*m, m->base_map), TextureUse::Color);
     sc.cutoff = sc.cutout.id ? m->alpha_cutoff : 0.0f;
     sc.uv_scale[0] = m->uv_scale[0];
@@ -778,7 +790,8 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     if (options.visible && !options.visible(id)) continue;
     std::string name = editor::node_shape(node);
     if (name.empty()) continue;
-    // 슬롯 재질: 맑은 유리는 그림자를 드리우지 않고, 색유리는 빛에 색을 입히고, 오려 낸 재질은 그림의 빈 곳으로 빛이 지나간다
+    // 슬롯 재질: 맑은 유리는 그림자를 드리우지 않고, 색유리는 빛에 색을 입히고, 오려 낸 재질은 그림의 빈 곳으로 빛이 지나간다.
+    // 반투명은 덮은 몫만큼 빛을 줄이고(색유리와 같은 칸), 다 덮은 곳은 불투명한 것처럼 가린다
     const Json* slots = mesh["materials"].is_arr() && mesh["materials"].size() && !editor::mirror_settings(mesh).mirror
                             ? &mesh["materials"]
                             : nullptr;
@@ -787,7 +800,8 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
       return editor::material_store().resolve((*slots)[slot].as_str());
     };
     auto glass = [](const editor::Material* m) { return m && m->transmission > 0.5f; };
-    auto cutout = [](const editor::Material* m) { return m && m->alpha_cutoff > 0 && !m->base_map.empty(); };
+    auto cutout = [](const editor::Material* m) { return m && m->cutout() && !m->base_map.empty(); };
+    auto blended = [](const editor::Material* m) { return m && m->blended(); };
     // 색이 있는 유리는 그림자 자리에 그 색 빛을 남긴다. 맑은 유리는 그리지 않는다
     auto tinted = [&](const editor::Material* m) {
       return glass(m) && (!m->base_map.empty() || std::min({m->base_color[0], m->base_color[1], m->base_color[2]}) * m->transmission < 0.97f);
@@ -800,11 +814,28 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
       sc.uv_scale[1] = m->uv_scale[1];
       sc.glass = {m->base_color[0] * m->transmission, m->base_color[1] * m->transmission, m->base_color[2] * m->transmission, 1};
     };
+    // 반투명한 범위: 비치는 칸 하나와, 거의 다 덮은 곳(0.95 넘게)의 그림자 하나
+    auto put_blended = [&](const editor::Material* m, scene::ShadowCaster sc) {
+      constexpr float kSolid = 0.95f;
+      if (m->opacity < 0.02f) return;
+      set_glass(m, sc);
+      const bool map = !m->base_map.empty() && sc.cutout.id != textures_.white(device).id;
+      if (m->opacity < kSolid || map) {
+        sc.opacity = m->opacity;
+        out.push_back(sc);
+      }
+      if (m->opacity < kSolid) return;
+      sc.glass = {0, 0, 0, 0};
+      sc.opacity = 0;
+      if (map) sc.cutoff = std::min(0.999f, kSolid / m->opacity);
+      else sc.cutout = {};
+      out.push_back(sc);
+    };
     bool all_glass = slots != nullptr, split = false;
     for (size_t i = 0; slots && i < slots->size(); ++i) {
       const editor::Material* m = material_of(i);
       all_glass = all_glass && glass(m) && !tinted(m);
-      split = split || glass(m) || cutout(m);
+      split = split || glass(m) || cutout(m) || blended(m);
     }
     if (all_glass) continue;
     const xf::Affine w = place(scene, node);
@@ -840,7 +871,12 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     sc.radius = float(s->radius * scale * std::sqrt(3.0));
     if (!split || !s->indices.id) {
       sc.indices = s->indices;
-      if (const editor::Material* m = split && !s->ranges.empty() ? material_of(s->ranges[0].slot) : nullptr; tinted(m))
+      const editor::Material* m = split && !s->ranges.empty() ? material_of(s->ranges[0].slot) : nullptr;
+      if (blended(m)) {
+        put_blended(m, sc);
+        continue;
+      }
+      if (tinted(m))
         set_glass(m, sc);
       else
         set_cutout(m, sc);
@@ -861,6 +897,14 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
           set_glass(m, pane);
           out.push_back(pane);
         }
+        continue;
+      }
+      if (blended(m)) {
+        open = false;
+        scene::ShadowCaster part = sc;
+        part.first = r.first;
+        part.count = r.count;
+        put_blended(m, part);
         continue;
       }
       if (open && !cutout(m) && out.back().first + out.back().count == r.first) {
@@ -999,6 +1043,7 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         for (size_t k = 0; k < 3; ++k) c[k] *= base[k];
         const SlotMaps maps = slot < slot_maps.size() ? slot_maps[slot] : SlotMaps{};
         std::array<float, 2> uvs[3];
+        float cover = m ? m->opacity : 1.0f;  // 반투명의 불투명도 (칸이 모자라면 삼각형 가운데 그림 알파까지)
         if (maps.base || maps.orm) {
           // 그리개와 같은 UV: 메시에 있으면 그것, 없으면 상자 투영
           for (size_t k = 0; k < 3; ++k) {
@@ -1020,7 +1065,7 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
             const std::array<float, 3> avg = rt_atlas_.average(tile);
             for (size_t k = 0; k < 3; ++k) c[k] *= avg[k];
             t.tile = tile;
-            t.alpha_cutoff = uint8_t(std::lround(std::clamp(m->alpha_cutoff, 0.0f, 1.0f) * 255.0f));
+            if (m->cutout()) t.alpha_cutoff = uint8_t(std::lround(std::clamp(m->alpha_cutoff, 0.0f, 1.0f) * 255.0f));
           } else {
             float u = (uvs[0][0] + uvs[1][0] + uvs[2][0]) / 3;
             float v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3;
@@ -1028,9 +1073,14 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
             v -= std::floor(v);
             const uint32_t x = std::min(th.w - 1, uint32_t(u * float(th.w))), y = std::min(th.h - 1, uint32_t(v * float(th.h)));
             for (size_t k = 0; k < 3; ++k) c[k] *= th.rgb[(size_t(y) * th.w + x) * 3 + k];
+            cover *= th.alpha[size_t(y) * th.w + x];
           }
         }
         t.albedo = gfx::rt_pack_color(c[0], c[1], c[2]);
+        if (m && m->blended()) {
+          t.blend = true;
+          t.alpha_cutoff = uint8_t(std::lround(std::clamp(cover, 0.0f, 1.0f) * 255.0f));
+        }
         // 거칠기·금속도 그림: 삼각형에는 평균을 곱한 값, 칸은 경로 추적·GI가 닿은 곳에서 읽는다 (가림 그림은 광선이 직접 구하므로 쓰지 않는다)
         const std::array<float, 3> orm = maps.orm ? maps.orm->average : std::array<float, 3>{1, 1, 1};
         t.material = m ? gfx::rt_pack_material(m->roughness * orm[1], m->metallic * orm[2]) : gfx::rt_pack_material(rough, metal);
@@ -1116,7 +1166,14 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     gpu::BufferHandle instance_data{};  // 있으면 인스턴스 묶음
     uint32_t instances = 1;
     gpu::TextureHandle orm{};  // 가림·거칠기·금속도를 묶은 그림
+    bool blend = false;        // 반투명 (섞기)
+    int part = -1;             // 반투명·유리면 parts의 번호
+    gpu::BufferHandle sorted{};  // 먼 삼각형부터 늘어놓은 인덱스 (반투명)
   };
+  // 반투명과 유리: 어디 있는 무엇인지 (차례를 정할 때 쓴다)
+  std::vector<BlendPart> parts;
+  size_t blends = 0;
+  blend_runs_.clear();
   std::vector<Item> items;
   size_t wants_refract = 0;
   glass_tail_ = 0;
@@ -1166,7 +1223,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
                         m->emissive[2] * m->emissive_strength, 0};
           it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
           it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
-          it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->alpha_cutoff};
+          it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->cutout() ? m->alpha_cutoff : 0.0f};
           it.orm = textures_.get(device, material_orm(mats, *m), TextureUse::Orm);
           it.u.uv = {m->uv_scale[0], m->uv_scale[1], m->ao_strength, 0};
         }
@@ -1311,6 +1368,16 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
         mu.material.x = mean[0];
         mu.material.y = mean[1];
       }
+      if (m->transmission > 0 || (m->blended() && options.mode < 2)) {
+        it.part = int(parts.size());
+        parts.push_back({np, s, name, w, skinned, it.first, it.count ? it.count : s->count});
+      }
+      if (m->blended() && options.mode < 2) {  // 선·법선 보기에서는 불투명한 것처럼 그린다
+        it.blend = true;
+        ++blends;
+        mu.params.z = m->opacity;
+        it.dist = float(xf::length(options.origin + w.t + w.l * s->center - camera.eye));
+      }
       if (m->transmission > 0) {
         const std::array<float, 2> mean = averaged();
         it.glass = true;
@@ -1340,7 +1407,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       if (pbr) {
         it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
         it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
-        it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->alpha_cutoff};
+        it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->cutout() ? m->alpha_cutoff : 0.0f};
         if (!it.refract) it.orm = textures_.get(device, orm, TextureUse::Orm);
         it.u.uv = {m->uv_scale[0], m->uv_scale[1], m->ao_strength, 0};
       }
@@ -1397,9 +1464,76 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       ++decal_draws_;
       decal_triangles_ += d.count / 3;
     }
-  // 유리: 불투명·데칼 뒤에 먼 것부터
-  if (const auto g = std::stable_partition(items.begin(), items.end(), [](const Item& i) { return !i.glass; }); g != items.end())
+  // 유리와 반투명: 불투명·데칼 뒤에 먼 것부터
+  const bool layered = options.late && pbr && blends > 0;
+  size_t first_late = items.size(), under_end = items.size();  // layered면 반투명·유리의 시작, 물 밑 것의 끝
+  if (const auto g = std::stable_partition(items.begin(), items.end(), [](const Item& i) { return !i.glass && !i.blend; }); g != items.end() && !layered) {
     std::stable_sort(g, items.end(), [](const Item& a, const Item& b) { return a.dist > b.dist; });
+  } else if (layered) {
+    ++blend_calls_;
+    first_late = size_t(g - items.begin());
+    const std::vector<Item> clear(g, items.end());
+    items.erase(g, items.end());
+    std::vector<gfx::BlendBox> boxes;
+    boxes.reserve(clear.size());
+    for (const Item& i : clear) {
+      const BlendPart& p = parts[size_t(i.part)];
+      DVec3 c, size;
+      blend_box(p, &c, &size);
+      const DVec3 at = options.origin + p.world.point(c) - camera.eye;
+      gfx::BlendBox b;
+      b.center = {at.x, at.y, at.z};
+      for (int k = 0; k < 3; ++k) {
+        const DVec3 h = p.world.vector(xf::axis(k) * (xf::get(size, k) * 0.5));
+        b.half[size_t(k)] = {h.x, h.y, h.z};
+      }
+      boxes.push_back(b);
+    }
+    std::vector<Item> late;
+    for (uint32_t k : gfx::blend_order(boxes)) {
+      Item it = clear[k];
+      const BlendPart& p = parts[size_t(it.part)];
+      const gfx::BlendBox& b = boxes[k];
+      it.dist = float(std::sqrt(b.center[0] * b.center[0] + b.center[1] * b.center[1] + b.center[2] * b.center[2]));
+      if (it.blend) it.sorted = blend_indices(device, p, xf::inverse(p.world).point(camera.eye - options.origin));
+      // 물: 상자가 수면 아래면 물보다 먼저, 위면 나중에. 걸쳤으면 수면에서 나눠 둘 다 (유리는 가운데로 정한다)
+      bool under = options.under_water, both = false;
+      if (!under && options.water_level) {
+        double rise = 0;
+        for (const auto& h : b.half) rise += std::abs(h[1]);
+        const DVec3 mid = camera.eye + DVec3{b.center[0], b.center[1], b.center[2]};
+        // 물결 때문에 자리마다 높이가 다르다: 가운데와 네 귀퉁이에서 가장 낮은 것 (더 높은 물마루는 깊이가 가린다)
+        std::optional<double> level;
+        for (int q = 0; q < 5; ++q) {
+          DVec3 at = mid;
+          if (q)
+            for (size_t i = 0; i < 3; ++i) {
+              const double s = i == 1 ? 0.0 : ((q - 1) >> (i ? 1 : 0)) & 1 ? 1.0 : -1.0;
+              at.x += b.half[i][0] * s;
+              at.z += b.half[i][2] * s;
+            }
+          if (const std::optional<double> y = options.water_level(at)) level = level ? std::min(*level, *y) : *y;
+        }
+        if (level) {
+          under = it.blend ? mid.y + rise <= *level : mid.y < *level;
+          both = it.blend && !under && mid.y - rise < *level;
+          if (both) it.u.maps.w = float(*level - camera.eye.y);
+        }
+      }
+      if (under || both) {
+        Item low = it;
+        if (both) low.u.uv.w = kBelowWater;
+        items.push_back(low);
+      }
+      if (!under) {
+        it.u.uv.w = kFogSelf + (both ? kAboveWater : 0.0f);
+        late.push_back(it);
+      }
+    }
+    under_end = items.size();
+    items.insert(items.end(), late.begin(), late.end());
+    drop_blend_slots(device, false);
+  }
   if (items.empty()) return draws;
   if (items.size() > capacity_) {
     if (uniforms_.id) device.destroy_buffer(uniforms_);
@@ -1417,6 +1551,14 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     snow_.refract = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_refract_snow");
     if (!snow_.refract.id) snow_.refract = refract_pbr_;
   }
+  if (pbr && blends && !blend_pbr_.id) {  // 반투명이 처음 나올 때 만든다
+    blend_pbr_ = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_blend");
+    if (!blend_pbr_.id) blend_pbr_ = decal_pbr_;
+  }
+  if (snow && blends && !snow_.blend.id) {
+    snow_.blend = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_blend_snow");
+    if (!snow_.blend.id) snow_.blend = blend_pbr_;
+  }
   const gpu::PipelineHandle refract = snow && snow_.refract.id ? snow_.refract : refract_pbr_;
   const gpu::PipelineHandle glass = snow ? snow_.glass : glass_pbr_;
   const gpu::PipelineHandle inst = snow ? snow_.inst : inst_pbr_;
@@ -1428,8 +1570,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     const Item& it = items[i];
     std::memcpy(staging_.data() + i * gpu::kUniformAlign, &it.u, pbr ? sizeof(NodeUniforms) : sizeof(scene::MeshUniforms));
     gpu::Draw d;
-    d.pipeline = !it.decal && !it.glass ? pipeline
-                 : pbr     ? (it.refract && refract.id ? refract : it.glass ? glass : snow ? snow_.decal : decal_pbr_)
+    d.pipeline = !it.decal && !it.glass && !it.blend ? pipeline
+                 : pbr     ? (it.blend ? (snow ? snow_.blend : blend_pbr_) : it.refract && refract.id ? refract : it.glass ? glass : snow ? snow_.decal : decal_pbr_)
                  : options.target == scene::DrawTarget::HdrClassic ? decal_classic_
                                                                    : decal_ldr_;
     if (pbr) {
@@ -1463,6 +1605,12 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.indices = it.shape->indices;
       d.count = it.shape->count;
     }
+    if (it.sorted.id) {
+      d.indices = it.sorted;
+      d.first_index = 0;
+      d.count = parts[size_t(it.part)].count;
+    }
+    if (i >= first_late) blend_runs_.push_back({uint32_t(draws.size()), 1, it.dist, it.refract && refract.id, i < under_end});
     d.uniforms = uniforms_;
     d.uniform_offset = uint32_t(i * gpu::kUniformAlign);
     d.clip = options.clip;
@@ -1471,6 +1619,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     if (d.pipeline.id == glass.id) {  // 얇은 유리: 뒤 그림에 색을 곱하고, 반사를 더한다
       draws.push_back(d);
       draws.back().pipeline = tint_pbr_;
+      if (i >= first_late) ++blend_runs_.back().count;
     }
     draws.push_back(d);
   }
@@ -1491,6 +1640,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       }
     depth_draws_ = first.size();
     draws.insert(draws.begin(), first.begin(), first.end());
+    for (scene::BlendRun& r : blend_runs_) r.first += uint32_t(depth_draws_);
   }
   device.write_buffer(uniforms_, 0, std::span<const uint8_t>(staging_));
   return draws;

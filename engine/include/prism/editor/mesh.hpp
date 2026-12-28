@@ -20,6 +20,11 @@ struct MeshMaterial {
   std::string name;
   std::array<float, 3> color{0.8f, 0.8f, 0.8f};  // 선형 RGB
   std::string texture;                           // 바탕색 그림 파일 (상대 경로, 없으면 빈 글)
+  // 비침: 파일을 가져오고 내보낼 때만 쓴다 (.pmesh에는 안 남는다. 그리기는 재질 에셋 값을 본다)
+  bool blend = false;
+  float opacity = 1.0f;
+  float alpha_cutoff = 0.0f;
+  std::array<float, 2> uv_scale{1, 1};
 };
 
 struct MeshData {

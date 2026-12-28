@@ -617,3 +617,153 @@ TEST_CASE("3DS: 65535 넘으면 나눠 쓰고, 재질 묶음·Z 위") {
     }
   CHECK(red == 10000 && green == 13000);
 }
+
+TEST_CASE("비침: OBJ·DAE·USDA·FBX·3DS의 불투명도를 반투명으로 읽는다") {
+  const fs::path dir = temp_dir("blend");
+  auto only = [](const ImportResult& r) {
+    CHECK(r.meshes.size() == 1 && r.meshes[0].data.materials.size() == 1);
+    return r.meshes.empty() || r.meshes[0].data.materials.empty() ? prism::editor::MeshMaterial{} : r.meshes[0].data.materials[0];
+  };
+  // OBJ: d가 불투명도, Tr은 1 - d. d 0은 안 보이게 만들려는 값이 아니라 흔한 빈 값이라 불투명으로 본다
+  for (const auto& [line, opacity] : {std::pair{"d 0.25", 0.25f}, {"Tr 0.25", 0.75f}, {"d 1", 1.0f}, {"d 0", 1.0f}}) {
+    spit(dir / "a.mtl", std::string("newmtl m\nKd 1 0 0\n") + line + "\n");
+    spit(dir / "a.obj", "mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl m\nf 1 2 3\n");
+    ImportResult r;
+    CHECK(import(dir / "a.obj", &r));
+    const auto m = only(r);
+    CHECK(near(m.opacity, opacity) && m.blend == (opacity < 1));
+  }
+  // DAE: opaque 방식마다 (A_ONE 알파, RGB_ZERO는 1 - 밝기)
+  const std::string dae = R"(<?xml version="1.0"?><COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+ <asset><unit meter="1"/><up_axis>Y_UP</up_axis></asset>
+ <library_effects><effect id="fx"><profile_COMMON><technique sid="c"><phong><diffuse><color>0 0 1 1</color></diffuse>
+  @</phong></technique></profile_COMMON></effect></library_effects>
+ <library_materials><material id="mat" name="m"><instance_effect url="#fx"/></material></library_materials>
+ <library_geometries><geometry id="g"><mesh><source id="p"><float_array id="pa" count="9">0 0 0 1 0 0 0 1 0</float_array>
+  <technique_common><accessor source="#pa" count="3" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+  <vertices id="v"><input semantic="POSITION" source="#p"/></vertices>
+  <triangles material="m0" count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries>
+ <library_visual_scenes><visual_scene id="s"><node id="n"><instance_geometry url="#g"><bind_material><technique_common>
+  <instance_material symbol="m0" target="#mat"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+ <scene><instance_visual_scene url="#s"/></scene></COLLADA>)";
+  auto with = [](std::string text, const std::string& put) { return text.replace(text.find('@'), 1, put); };
+  for (const auto& [text, opacity] :
+       {std::pair{"<transparent opaque=\"A_ONE\"><color>1 1 1 0.4</color></transparent><transparency><float>0.5</float></transparency>", 0.2f},
+        {"<transparent opaque=\"RGB_ZERO\"><color>0.3 0.3 0.3 1</color></transparent><transparency><float>1</float></transparency>", 0.7f},
+        {"<transparent><color>1 1 1 1</color></transparent><transparency><float>1</float></transparency>", 1.0f},
+        {"", 1.0f}}) {
+    spit(dir / "a.dae", with(dae, text));
+    ImportResult r;
+    CHECK(import(dir / "a.dae", &r));
+    const auto m = only(r);
+    CHECK(near(m.opacity, opacity, 1e-3) && m.blend == (opacity < 1));
+  }
+  const std::string usd = R"(#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+def Mesh "T" (prepend apiSchemas = ["MaterialBindingAPI"])
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    rel material:binding = </M>
+}
+def Material "M"
+{
+    token outputs:surface.connect = </M/S.outputs:surface>
+    def Shader "S"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor = (1, 1, 0)
+        float inputs:opacity = 0.35
+        token outputs:surface
+    }
+}
+)";
+  spit(dir / "a.usda", usd);
+  ImportResult r;
+  CHECK(import(dir / "a.usda", &r));
+  CHECK(near(only(r).opacity, 0.35, 1e-3) && only(r).blend);
+
+  const std::string fbx = R"(; FBX 7.3.0 project file
+FBXHeaderExtension:  {
+	FBXVersion: 7300
+}
+GlobalSettings:  {
+	Properties70:  {
+		P: "UnitScaleFactor", "double", "Number", "",100
+	}
+}
+Objects:  {
+	Geometry: 100, "Geometry::", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,1,0,0,0,1,0
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+		LayerElementMaterial: 0 {
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: *1 {
+				a: 0
+			}
+		}
+	}
+	Model: 201, "Model::T", "Mesh" {
+	}
+	Material: 300, "Material::m", "" {
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A",0,1,0
+			@
+		}
+	}
+}
+Connections:  {
+	C: "OO",201,0
+	C: "OO",100,201
+	C: "OO",300,201
+}
+)";
+  for (const auto& [text, opacity] : {std::pair{"P: \"TransparencyFactor\", \"Number\", \"\", \"A\",0.4", 0.6f},
+                                      {"P: \"Opacity\", \"double\", \"Number\", \"\",0.3", 0.3f},
+                                      {"P: \"TransparencyFactor\", \"Number\", \"\", \"A\",1\n\t\t\tP: \"TransparentColor\", \"Color\", \"\", \"A\",0,0,0", 1.0f}}) {
+    spit(dir / "a.fbx", with(fbx, text));
+    ImportResult f;
+    CHECK(import(dir / "a.fbx", &f));
+    const auto m = only(f);
+    CHECK(near(m.opacity, opacity, 1e-3) && m.blend == (opacity < 1));
+  }
+  // 3DS: 내보낸 파일의 재질 덩어리에 비침(0xA050, 0x0030 30%)을 끼워 넣는다
+  MeshData box = MeshData::from_primitive("box", {1, 0, 0});
+  box.materials[0].name = "m";
+  ExportItem it;
+  it.name = "b";
+  it.mesh = box;
+  std::string error;
+  CHECK(prism::editor::export_model((dir / "a.3ds").string(), {it}, {}, nullptr, &error));
+  std::string bytes = slurp(dir / "a.3ds");
+  const size_t mat = bytes.find(std::string("\xFF\xAF", 2));
+  CHECK(mat != std::string::npos);
+  if (mat == std::string::npos) return;
+  const std::string glass{"\x50\xA0\x0E\x00\x00\x00\x30\x00\x08\x00\x00\x00\x1E\x00", 14};
+  bytes.insert(mat + 6, glass);
+  auto grow = [&](size_t chunk) {  // 덩어리 길이 (번호 다음 4바이트)
+    uint32_t n = 0;
+    std::memcpy(&n, &bytes[chunk + 2], 4);
+    n += uint32_t(glass.size());
+    std::memcpy(&bytes[chunk + 2], &n, 4);
+  };
+  grow(mat);  // 재질 (0xAFFF)
+  grow(0);    // 파일 전체 (0x4D4D)
+  const size_t edit = bytes.find(std::string("\x3D\x3D", 2));
+  CHECK(edit != std::string::npos && edit < mat);
+  grow(edit);
+  spit(dir / "a.3ds", bytes);
+  ImportResult d;
+  CHECK(import(dir / "a.3ds", &d));
+  CHECK(!d.meshes.empty() && !d.meshes[0].data.materials.empty());
+  if (!d.meshes.empty() && !d.meshes[0].data.materials.empty()) CHECK(near(d.meshes[0].data.materials[0].opacity, 0.7, 1e-3) && d.meshes[0].data.materials[0].blend);
+}

@@ -216,9 +216,19 @@ void ParticleRenderer::simulate(gpu::Device& device, const ParticleFrameInput& i
   device.compute(ds, "prism.fx/particles");
 }
 
+bool ParticleRenderer::any_between(const DVec3& eye, double nearest, double farthest) const {
+  return std::any_of(drawn_.begin(), drawn_.end(), [&](uint64_t id) {
+    const auto it = pools_.find(id);
+    if (it == pools_.end()) return false;
+    const auto& a = it->second.anchor;
+    const double d = std::sqrt((a[0] - eye.x) * (a[0] - eye.x) + (a[1] - eye.y) * (a[1] - eye.y) + (a[2] - eye.z) * (a[2] - eye.z));
+    return d >= nearest && d < farthest;
+  });
+}
+
 void ParticleRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, const Camera& cam,
                             const Mat4& view_proj, const Vec4& sun_dir, const Vec4& sun_color, const Vec3& ambient,
-                            gpu::TextureHandle cloud_map, const float (&cloud0)[4], const float (&cloud1)[4]) {
+                            gpu::TextureHandle cloud_map, const float (&cloud0)[4], const float (&cloud1)[4], double nearest, double farthest) {
   if (drawn_.empty() || !draw_alpha_.id || uniform_slots_ < drawn_.size() * 3) return;
   // 카메라 오른쪽·위 (월드)
   const Vec3 f = normalize(to_float(cam.target - cam.eye));
@@ -238,6 +248,7 @@ void ParticleRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::
   std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return dist(a) > dist(b); });
   for (size_t k = 0; k < order.size(); ++k) {
     const size_t i = order[k];
+    const double away = std::sqrt(dist(i));
     const Pool& p = pools_.at(drawn_[i]);
     const gfx::ParticleParams& pp = p.params;
     DrawBlock b{};
@@ -263,8 +274,9 @@ void ParticleRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::
     d.texture = cloud_map.id ? cloud_map : tex_dummy_;
     d.frame_uniforms = frame_dummy_;
     for (auto& s : d.storage) s = p.buffer;
-    draws.push_back(d);
+    if (away >= nearest && away < farthest) draws.push_back(d);
   }
+  if (draws.empty()) return;
   device.write_buffer(uniforms_, uint64_t(base) * gpu::kUniformAlign, staging);
   gpu::PassDesc pass;
   pass.color = color;

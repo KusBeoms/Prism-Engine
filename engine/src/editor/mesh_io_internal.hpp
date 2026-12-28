@@ -4,6 +4,8 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -65,6 +67,22 @@ struct FlatMesh {
   MeshData mesh;
 };
 std::string safe_name(std::string s);
+
+// 파일이 적은 불투명도를 재질에 옮긴다. alpha_in_map이면 바탕색 그림의 알파로 비치는 재질이다.
+// 0(다 투명)은 잘못 적은 파일이 많아(3ds Max의 Tr·FBX) 불투명으로 본다
+void set_opacity(MeshMaterial& m, double opacity, bool alpha_in_map);
+
+// glTF 재질 목록 (모델 내보내기와 동작 내보내기가 같이 쓴다): 같은 재질은 하나로. 바탕색 그림은 파일 안에 넣는다
+struct GltfMaterials {
+  Json materials = Json::array(), images = Json::array(), textures = Json::array(), extensions = Json::array();
+  std::map<std::string, size_t> index, image_index;
+  // view: 바이트를 bin에 넣고 bufferView 번호를 돌려준다
+  size_t add(const MeshMaterial& m, const std::function<size_t(const void* data, size_t bytes)>& view);
+  void write(Json& doc);  // 문서에 넣는다 (있는 것만)
+
+private:
+  long image(const std::string& path, const std::function<size_t(const void*, size_t)>& view);
+};
 
 // ---- 형식별
 bool read_fbx(std::string_view bytes, const std::string& base_dir, const std::string& name, ImportResult* out,

@@ -36,6 +36,7 @@ add_library(prism_gfx STATIC
   src/gfx/render_settings.cpp
   src/gfx/culling.cpp
   src/gfx/probes.cpp
+  src/gfx/blend_order.cpp
   src/gfx/raytrace.cpp
   src/gfx/environment.cpp
   src/gfx/stars.cpp

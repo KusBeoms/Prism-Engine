@@ -34,7 +34,7 @@ tools/showcase/fetch_assets.sh ~/prism-showcase
 
 - 재질: diffuse·coateddiffuse·conductor·measured·diffusetransmission·mix를 금속·거칠기 재질로 어림한다 (pbrt 거칠기 r → glTF r^¼).
 - 유리(dielectric): `--glass real`(기본)은 빛 투과 재질로 바꾼다. 닫힌 메시는 속이 찬 유리(굴절), 판 한 장은 얇은 유리가 된다. `--glass hide`는 빼고, `--glass dark`는 어두운 반사면으로 둔다.
-- 알파 그림은 `alphaMode` MASK가 되고, 엔진에서는 재질의 `오려 내기`가 된다.
+- 알파 그림은 `alphaMode` MASK가 되고, 엔진에서는 재질의 `비침`이 `오려 내기`가 된다.
 - 면광(AreaLightSource)은 재질의 빛과 `<이름>.lights.json`의 면광 목록이 된다. 카메라(LookAt·화각)도 거기 적는다.
 - 하늘 EXR(pbrt-v4의 같은 넓이 팔면체)은 돌림을 구워 엔진이 읽는 등장방형 `.hdr`로 바꾸고, 해 방향을 적는다.
 

@@ -10,7 +10,7 @@
 //       binding(17) 두 몫: 거칠기·AO·금속도 그림(R 가림, G 거칠기, B 금속도, 선형. 없으면 흰 1×1)이고, fs_refract에서만 유리 뒤 장면이다
 //         (텍스처 열두 장을 넘기지 않으려고 같이 쓴다. 굴절하는 유리의 거칠기·금속도는 CPU가 그림 평균을 곱해 준다).
 // 탄젠트는 정점에 없다: 화면 미분(dpdx·dpdy)으로 위치와 UV에서 그 자리 틀을 세운다(cotangent frame).
-// 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m). fs_decal은 알파에 덮는 정도를 낸다. 유리(fs_tint·fs_glass·fs_refract)는 대상의 알파를 건드리지 않는다.
+// 출력: location 0 색(선형 HDR), 알파는 카메라까지 거리(m). fs_decal과 fs_blend(반투명)는 알파에 덮는 정도를 낸다. 유리(fs_tint·fs_glass·fs_refract)는 대상의 알파를 건드리지 않는다.
 
 struct Uniforms {
   view_proj: mat4x4<f32>,
@@ -21,8 +21,8 @@ struct Uniforms {
   sun_color: vec4<f32>,  // rgb: 해 복사 휘도(세기를 곱한 값), w: 환경광 세기
   material: vec4<f32>,   // x: 거칠기, y: 금속도, z: 비금속 반사율(0.5 → f0 0.04), w: 평면 반사 거울 번호 + 1 (0 아님)
   emissive: vec4<f32>,   // rgb: 스스로 내는 빛(선형), w: 바람에 흔들림 세기 (자연현상 6단계, 0 끔)
-  maps: vec4<f32>,       // x: 바탕색 그림 쓰기(0/1), y: 법선 그림 쓰기(0/1), z: 법선 세기, w: 오려 내기 문턱(0 끔)
-  uv: vec4<f32>,         // xy: 되풀이 배수, z: 가림(AO) 그림 세기
+  maps: vec4<f32>,       // x: 바탕색 그림 쓰기(0/1), y: 법선 그림 쓰기(0/1), z: 법선 세기, w: 오려 내기 문턱(0 끔). 반투명은 자르는 수면 높이(카메라 상대)
+  uv: vec4<f32>,         // xy: 되풀이 배수, z: 가림(AO) 그림 세기, w: 비트 (1 안개를 스스로 섞는다, 2 수면 위만, 4 수면 아래만 — 반투명·유리)
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -214,6 +214,7 @@ fn sh_irradiance(n: vec3<f32>) -> vec3<f32> {
 
 // 유리(fs_glass)가 빛을 보내는 몫: 그만큼 확산이 준다
 var<private> glass_pass: f32 = 0.0;
+var<private> blend_lit: bool = false;  // fs_blend가 켠다: 픽셀 GI에 없는 면이라 둘레 빛을 제 광선으로 구한다
 var<private> shade_n: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);  // shade가 쓴 법선 (법선 그림·젖음까지). fs_refract가 읽는다
 
 // 바탕색·법선 그림을 입힌 면
@@ -377,6 +378,12 @@ struct Frame {
   rain1: vec4<f32>,  // xy 칸 맞춤 밀기(m), z 깊이 0의 높이(카메라 상대)
   local_tiles: array<vec4<f32>, 48>,  // 점·스포트·면광 그림자 칸 (광원 8개 × 면 6개): xy 자리(px), z 크기(px, 0 없음), w 반각의 cot
   snow2: vec4<f32>,  // 눈 위 자국 (비 가림 지도의 b): xy 자국 지도 밀기(m), z 1/그 지도 한 변(0이면 끔), w 눈 깊이(m)
+  // 안개 (fog.wgsl과 같은 값): 안개 패스 뒤에 그리는 반투명·유리가 제 거리만큼 스스로 섞는다 (uv.w의 1)
+  fog_sun: vec4<f32>,      // rgb 해 직사광, w 가장 짙은 가림
+  fog_ambient: vec4<f32>,  // rgb 하늘빛 평균 휘도, w 거리 안개 시작(m)
+  fog_albedo: vec4<f32>,   // rgb 안개 색, w 안개 켜짐(1)
+  fog_dens: vec4<f32>,     // x 거리 소광, y 높이 소광(1/m), z 눈 높이 - 기준 높이(m), w H(m)
+  fog_aerial: vec4<f32>,   // rgb 공기 소광(1/m), w HG g
 }
 // ── 젖음 (자연현상 5단계): 젖은 면은 어둡고 매끈해지고, 평평한 위 면에는 웅덩이가 고여 거울처럼 비춘다 ──
 struct WetSurface {
@@ -1014,6 +1021,63 @@ fn fs_decal(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
   return decal_over(c, base_tex);
 }
 
+// ── 반투명 (섞기): 덮는 몫 = 바탕색 그림 알파 × 불투명도(params.z). 섞기 Over, 깊이는 보기만 한다. 먼 것부터 그리는 차례는 CPU가 정한다 ──
+struct FogPart {
+  keep: vec3<f32>,  // 눈까지 오는 몫
+  add: vec3<f32>,   // 그 사이 안개·공기가 더하는 빛
+}
+
+// 눈에서 p까지의 안개와 공기 원근. fog.wgsl의 닫힌 식과 같다 (볼륨 안개의 덩어리와 빛줄기는 뺀다. 공기 빛은 하늘 환경 그림에서 읽는다)
+fn fog_part(p: vec3<f32>) -> FogPart {
+  var f = FogPart(vec3<f32>(1.0), vec3<f32>(0.0));
+  let dist = length(p);
+  let d = p / max(dist, 1e-4);
+  let air = exp(-frame.fog_aerial.rgb * dist);
+  f.keep = air;
+  f.add = env_radiance(normalize(vec3<f32>(d.x, max(d.y, 0.0) + 1e-3, d.z)), 0.0) * u.sun_color.w * (vec3<f32>(1.0) - air);
+  if (frame.fog_albedo.w > 0.5) {
+    let H = max(frame.fog_dens.w, 0.1);
+    let k = d.y * dist / H;
+    var run = dist;
+    if (abs(k) > 1e-3) { run = H * (1.0 - exp(min(-k, 40.0))) / d.y; }
+    let tau = frame.fog_dens.x * max(0.0, dist - frame.fog_ambient.w) + frame.fog_dens.y * exp(min(-frame.fog_dens.z / H, 20.0)) * run;
+    let amount = min(1.0 - exp(-max(tau, 0.0)), frame.fog_sun.w);
+    let g = frame.fog_aerial.w;
+    let q = 1.0 + g * g - 2.0 * g * dot(d, normalize(u.sun_dir.xyz));
+    let light = frame.fog_albedo.rgb * (frame.fog_sun.rgb * (1.0 - g * g) / (4.0 * PI * q * sqrt(q)) + frame.fog_ambient.rgb);
+    f.keep = f.keep * (1.0 - amount);
+    f.add = f.add * (1.0 - amount) + light * amount;
+  }
+  return f;
+}
+
+fn blend_bits() -> u32 { return u32(u.uv.w + 0.5); }
+
+// 물에 걸친 것은 수면 아래(물보다 먼저)와 위(물 다음)로 나눠 두 번 그린다
+fn blend_cut(p: vec3<f32>) -> bool {
+  let bits = blend_bits();
+  return ((bits & 2u) != 0u && p.y < u.maps.w) || ((bits & 4u) != 0u && p.y >= u.maps.w);
+}
+
+fn blend_over(in: VsOut, c: vec4<f32>, a: f32) -> vec4<f32> {
+  if ((blend_bits() & 1u) == 0u) { return vec4<f32>(c.rgb, a); }
+  let f = fog_part(in.rel);
+  return vec4<f32>(c.rgb * f.keep + f.add, a);
+}
+
+@fragment
+fn fs_blend(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  rt_ready = rt_touch();
+  blend_lit = true;
+  let base_tex = textureSample(base_map, lin, in.uv);
+  let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
+  let a = select(1.0, base_tex.a, u.maps.x > 0.5) * clamp(u.params.z, 0.0, 1.0);
+  if (a < 0.004 || blend_cut(in.rel) || clipped(in.rel)) { discard; }
+  let c = shade(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  return blend_over(in, c, a);
+}
+
 // ── 유리. 얇고 매끈한 유리는 두 번 그린다: fs_tint가 뒤 그림에 유리 색을 곱하고(Multiply), fs_glass가 반사를 더한다(Add).
 // 속이 찬 유리와 뿌연 유리는 fs_refract가 뒤 그림 복사본을 꺾거나 흐려 읽어 통째로 덮는다. params.z 투과, params.w 두께(m, 0 얇음) ──
 @group(0) @binding(17) var aux_map: texture_2d<f32>;  // fs_refract: 유리 뒤 장면 (알파 = 거리), 나머지: 거칠기·AO·금속도 그림
@@ -1060,7 +1124,13 @@ fn glass_over(in: VsOut, c: vec4<f32>, base_tex: vec4<f32>) -> vec4<f32> {
   if (u32(u.params.x + 0.5) != 0u) {  // 빛 없이·선·법선 보기
     return vec4<f32>(c.rgb * (1.0 - glass_of(in, base_tex, true).keep), 0.0);
   }
-  return vec4<f32>(c.rgb, 0.0);
+  return vec4<f32>(glass_fog(in, c.rgb), 0.0);
+}
+
+// 안개 뒤에 그리는 유리: 겉면의 빛만 줄인다 (뒤 그림에는 안개가 이미 섞여 있다)
+fn glass_fog(in: VsOut, c: vec3<f32>) -> vec3<f32> {
+  if ((blend_bits() & 1u) == 0u) { return c; }
+  return c * fog_part(in.rel).keep;
 }
 
 // 화면 자리의 뒤 장면 (밖이면 가장자리)
@@ -1241,12 +1311,12 @@ fn fs_refract(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec
   // 닫힌 덩어리의 뒷면과 자르기 상자 밖은 버린다. 버릴 화소의 광선은 쏘지 않는다
   let gone = (u.params.w > 0.0 && dot(in.normal, in.rel) > 0.0) || clipped(in.rel);
   var out = vec4<f32>(0.0);
-  if (!gone) { out = refract_color(in, base_tex, c, bend_n, bend_p); }
+  if (!gone) { out = refract_color(in, base_tex, vec4<f32>(glass_fog(in, c.rgb), c.a), bend_n, bend_p); }
   if (gone) { discard; }
   return out;
 }
 
-// 눈 깊이가 있는 프레임에 fs_main·fs_decal·fs_glass·fs_refract 대신 쓴다 (snow_relief를 더한다)
+// 눈 깊이가 있는 프레임에 fs_main·fs_decal·fs_blend·fs_glass·fs_refract 대신 쓴다 (snow_relief를 더한다)
 @fragment
 fn fs_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let base_tex = textureSample(base_map, lin, in.uv);
@@ -1266,6 +1336,19 @@ fn fs_decal_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) 
   let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   if (clipped(in.rel)) { discard; }
   return decal_over(c, base_tex);
+}
+
+@fragment
+fn fs_blend_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  rt_ready = rt_touch();
+  blend_lit = true;
+  let base_tex = textureSample(base_map, lin, in.uv);
+  let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
+  let a = select(1.0, base_tex.a, u.maps.x > 0.5) * clamp(u.params.z, 0.0, 1.0);
+  if (a < 0.004 || blend_cut(in.rel) || clipped(in.rel)) { discard; }
+  let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+  return blend_over(in, c, a);
 }
 
 @fragment
@@ -1290,7 +1373,7 @@ fn fs_refract_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0
   let c = shade_snow(in, front, base_surface(in, front, base_tex, nrm_tex, vec3<f32>(1.0), dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
   let gone = (u.params.w > 0.0 && dot(in.normal, in.rel) > 0.0) || clipped(in.rel);
   var out = vec4<f32>(0.0);
-  if (!gone) { out = refract_color(in, base_tex, c, bend_n, bend_p); }
+  if (!gone) { out = refract_color(in, base_tex, vec4<f32>(glass_fog(in, c.rgb), c.a), bend_n, bend_p); }
   if (gone) { discard; }
   return out;
 }
@@ -1352,6 +1435,20 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
       out.spec = mix(out.spec, spec_k * e / 3.14159265359, smoothstep(0.3, 0.8, roughness));
       gi_used = true;
     }
+  }
+  // 반투명한 면은 픽셀 GI 그림에 없다 (그 뒤의 불투명한 면이 담겨 있다): 이 자리에서 광선으로 조도를 구한다
+  if ((flags & 8u) != 0u && !gi_used && blend_lit) {
+    let rays = clamp(u32(frame.rt1.y + 0.5), 1u, 4u);
+    var e = vec3<f32>(0.0);
+    for (var i = 0u; i < rays; i = i + 1u) {
+      let uu = vec2<f32>(rt_noise(frag + vec2<f32>(3.0), seed + f32(i) * 2.9), rt_noise(frag.yx + vec2<f32>(23.0), seed + f32(i) * 1.3));
+      e += rt_irradiance(p, n, l, sun, env_k, uu);
+    }
+    out.irr = e / f32(rays);
+    let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let open_sky = max(dot(max(sh_irradiance(n), vec3<f32>(0.0)) * env_k, lw), 1e-4);
+    out.spec = out.spec * clamp(dot(out.irr, lw) / open_sky, 0.0, 1.0);
+    gi_used = true;
   }
   if ((flags & 4u) != 0u && !gi_used) {  // 픽셀 GI가 있으면 가림 광선은 쏘지 않는다 (하늘 가림을 이미 담았다)
     let rays = clamp(u32(frame.rt1.y + 0.5), 1u, 16u);
@@ -1463,8 +1560,19 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
 }
 
 @group(0) @binding(16) var rt_atlas: texture_2d<f32>;  // 광선 그림 아틀라스 (raytrace.wgsl과 같은 칸)
+// 닿은 곳의 바탕색 그림 알파 (광선 아틀라스)
+fn rt_tile_alpha(tx: vec4<f32>, tile: u32, b: vec2<f32>) -> f32 {
+  let w = vec3<f32>(1.0 - b.x - b.y, b.x, b.y);
+  let uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
+           unpack2x16float(bitcast<u32>(tx.z)) * w.z;
+  let cell = vec2<f32>(f32(tile % 32u), f32(tile / 32u));
+  let at = (cell + (vec2<f32>(0.5) + fract(uv) * 63.0) / 64.0) / 32.0;
+  return textureSampleLevel(rt_atlas, lin, at, 0.0).a;
+}
+
 // 오려 내기 재질(잎·풀): 삼각형 칸 말(4번째 vec4의 w) 위 8비트가 문턱(0 끔). 닿은 곳 아틀라스 알파가 문턱보다
-// 작으면 광선이 지나간다 (래스터의 discard와 같은 모양으로 G-버퍼·GI·경로 추적이 잎 사이를 본다)
+// 작으면 광선이 지나간다 (래스터의 discard와 같은 모양으로 G-버퍼·GI·경로 추적이 잎 사이를 본다).
+// 반투명 재질은 그 8비트가 불투명도다: 알파 × 불투명도만큼의 확률로 닿는다 (표본을 쌓으면 섞은 그림이 된다)
 fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   let tx = rt_tris[ti * 4u + 3u];
   let word = bitcast<u32>(tx.w);
@@ -1479,13 +1587,22 @@ fn rt_alpha_ok(ti: u32, b: vec2<f32>) -> bool {
   }
   let cut = (word >> 16u) & 0xffu;
   let tile = word & 0xffffu;
-  if (cut == 0u || tile == 0xffffu) { return true; }
-  let w = vec3<f32>(1.0 - b.x - b.y, b.x, b.y);
-  let uv = unpack2x16float(bitcast<u32>(tx.x)) * w.x + unpack2x16float(bitcast<u32>(tx.y)) * w.y +
-           unpack2x16float(bitcast<u32>(tx.z)) * w.z;
-  let cell = vec2<f32>(f32(tile % 32u), f32(tile / 32u));
-  let at = (cell + (vec2<f32>(0.5) + fract(uv) * 63.0) / 64.0) / 32.0;
-  return textureSampleLevel(rt_atlas, lin, at, 0.0).a >= f32(cut) / 255.0;
+  let blend = (word & RT_BLEND_BIT) != 0u;
+  var a = 1.0;
+  if (tile == 0xffffu) {
+    if (!blend) { return true; }
+  } else {
+    if (cut == 0u && !blend) { return true; }
+    a = rt_tile_alpha(tx, tile, b);
+  }
+  if (!blend) { return a >= f32(cut) / 255.0; }
+  a = a * f32(cut) / 255.0;
+  if (rt_tinting && a < 0.99) {  // 그림자 광선: 덮지 않은 몫만 남기고 지나간다
+    rt_tint = rt_tint * (1.0 - a);
+    return false;
+  }
+  if (rt_blend != 0u) { return a > select(0.5, 0.99, rt_blend == 1u); }
+  return rt_dither(ti, b) < a;
 }
 
 // ── rt begin: 레이트레이싱 (C6). pbr.wgsl·material.wgsl·raytrace.wgsl에 똑같이 들어 있다 (시험이 같은지 본다) ──
@@ -1502,6 +1619,9 @@ const RT_WATER_BIT: u32 = 0x1000000u;
 // 유리도 보통 광선은 지나간다 (창 안으로 해와 하늘빛이 든다). 경로 추적의 보는 광선만 켜고 쏜다
 var<private> rt_see_glass: bool = false;
 const RT_GLASS_BIT: u32 = 0x2000000u;
+// 반투명 재질(섞기)을 광선이 어떻게 보나: 0 덮는 몫만큼의 확률로 닿음, 1 다 덮은 곳만 닿음 (픽셀 GI), 2 반 넘게 덮은 곳만 닿음 (거르기 길잡이)
+var<private> rt_blend: u32 = 0u;
+const RT_BLEND_BIT: u32 = 0x4000000u;
 // 색유리: 그림자 광선이 지나온 유리의 색을 곱해 모은다 (rt_visible만 켠다, rt_alpha_ok가 곱한다)
 var<private> rt_tinting: bool = false;
 var<private> rt_tint: vec3<f32> = vec3<f32>(1.0);
@@ -1538,6 +1658,13 @@ fn rt_box(lo: vec4<f32>, hi: vec4<f32>, o: vec3<f32>, inv: vec3<f32>, tmax: f32)
   let t0 = max(max(max(mn.x, mn.y), mn.z), 0.0);
   let t1 = min(min(min(mx.x, mx.y), mx.z), tmax);
   return select(1e30, t0, t0 <= t1);
+}
+
+// 반투명 면에 닿을지 정하는 0..1 난수: 광선이 닿은 자리와 프레임마다 다르다 (씨앗을 넘겨받지 않아도 된다)
+fn rt_dither(ti: u32, b: vec2<f32>) -> f32 {
+  var h = (bitcast<u32>(b.x) * 747796405u) ^ (bitcast<u32>(b.y) * 2891336453u) ^ (ti * 277803737u + u32(frame.rt0.w) * 26699u);
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  return f32(((h >> 22u) ^ h) >> 8u) / 16777216.0;
 }
 
 // 가장 가까운 닿음 (any면 아무거나 하나 닿으면 바로 멈춘다: 그림자·가림)

@@ -7,7 +7,7 @@ namespace prism::scene {
 
 namespace {
 
-// 광선이 그대로 멈추는 삼각형뿐인가: 오려 내기 문턱(16~23비트), 물(24), 유리(25)가 하나도 없다
+// 광선이 그대로 멈추는 삼각형뿐인가: 오려 내기 문턱(16~23비트), 물(24), 유리(25), 반투명(26)이 하나도 없다
 bool is_opaque(const gfx::RtMesh& m) {
   for (size_t i = 15; i < m.tris.size(); i += gfx::kRtTriFloats)
     if (std::bit_cast<uint32_t>(m.tris[i]) >> 16) return false;

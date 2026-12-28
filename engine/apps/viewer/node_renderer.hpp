@@ -8,12 +8,15 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "city_renderer.hpp"
+#include "frame.hpp"
 #include "texture_cache.hpp"
 #include "prism/editor/soft.hpp"
 #include "prism/editor/anim.hpp"
@@ -47,6 +50,11 @@ struct NodeDrawOptions {
   bool batch = false;
   std::function<bool(editor::NodeId)> batch_ok;       // 묶어도 되는 노드인가 (숨기지 않음). 씬이 바뀔 때만 묻는다
   std::function<bool(editor::NodeId)> batch_visible;  // 이 노드가 든 월드 셀을 지금 그리는가. 묶음마다 프레임에 한 번 묻는다
+  // 본 화면: 반투명 재질이 보이면 반투명과 유리를 blend_runs로 나눠 준다 (안개까지 그린 뒤에 먼 것부터). 거짓이면 한 목록에 거리순으로
+  bool late = false;
+  // 월드 점을 덮는 물의 수면 높이 (월드 y, 없으면 nullopt)와 눈이 물속인가. 비면 물이 없다
+  std::function<std::optional<double>(const DVec3&)> water_level;
+  bool under_water = false;
   double pixel_height = 720;                          // 세로 화소 수 (묶음의 LOD는 한 화소보다 작게 어긋날 때만 줄인다)
 };
 
@@ -83,6 +91,8 @@ public:
   size_t depth_draws() const { return depth_draws_; }
   // 마지막 prepare 목록의 뒤쪽 몇 개가 장면을 복사한 다음 그려야 하는 유리인가
   size_t glass_tail() const { return glass_tail_; }
+  // 마지막 prepare 목록 뒤쪽의 반투명·유리 (late이고 반투명이 보일 때만). FrameInput::blend_runs로 넘긴다
+  std::span<const scene::BlendRun> blend_runs() const { return blend_runs_; }
   // 마지막 prepare에서 LOD 단계마다 그린 메시 노드 수 (0은 원래 메시)
   const std::array<size_t, 5>& lod_draws() const { return lod_draws_; }
   // 마지막 prepare의 컬링 수 (메시 노드)
@@ -112,6 +122,7 @@ private:
     DVec3 center;                // 감싸는 구 (모양 기준)
     double radius = 0;
     DVec3 size;                  // 감싸는 상자의 세 변 (모양 기준)
+    std::shared_ptr<const std::vector<uint32_t>> corners;  // 정점을 합친 모양의 인덱스 사본 (반투명 삼각형 차례를 다시 쓸 때)
   };
   const Shape* shape(gpu::Device& device, const std::string& name);
   // corners(꼭짓점마다 메시 정점 번호)를 주면 같은 정점을 하나로 합치고, 합친 정점마다의 메시 정점 번호를 kept에 담는다
@@ -172,6 +183,40 @@ private:
   const Shape* batch_shape(gpu::Device& device, Batch& b, const Camera& camera, const NodeDrawOptions& options, double pixels, int* level);
   // 그릴 노드들: 묶기를 쓰면 묶이지 않은 것만
   std::vector<const editor::Node*> draw_list(const editor::Scene& scene, bool batched) const;
+  // ---- 반투명 차례 (node_blend.cpp)
+  struct BlendPart {  // 노드의 재질 범위 하나
+    const editor::Node* node = nullptr;
+    const Shape* shape = nullptr;
+    std::string name;
+    xf::Affine world;
+    bool skinned = false;
+    uint32_t first = 0, count = 0;
+  };
+  struct BlendRest {  // 모양마다: 기본자세의 삼각형 가운데
+    std::vector<std::array<float, 3>> centers;
+    std::vector<uint16_t> bones;                       // 삼각형마다 가장 무거운 뼈
+    std::vector<std::pair<uint32_t, xf::Box>> boxes;   // 재질 범위의 시작 → 상자
+  };
+  struct BlendSlot {
+    gpu::BufferHandle indices;
+    uint32_t count = 0;
+    DVec3 eye;                 // 이 차례를 정한 눈 (모양 기준)
+    uint64_t pose = ~0ull;
+    uint32_t vertices = 0;
+    uint64_t seen = 0;
+  };
+  const BlendRest& blend_rest(const editor::Node& node, const std::string& name, bool skinned);
+  void blend_box(const BlendPart& part, DVec3* center, DVec3* size);
+  // 눈(모양 기준)에서 먼 삼각형부터 늘어놓은 인덱스. 못 만들면 빈 것 (원래 차례로 그린다)
+  gpu::BufferHandle blend_indices(gpu::Device& device, const BlendPart& part, const DVec3& eye);
+  void drop_blend_slots(gpu::Device& device, bool all);
+  std::map<std::string, BlendRest> blend_rest_;
+  std::map<std::pair<editor::NodeId, uint32_t>, BlendSlot> blend_slots_;
+  uint64_t blend_calls_ = 0;
+  std::vector<uint32_t> blend_order_, blend_index_;
+  std::vector<scene::BlendRun> blend_runs_;
+  gpu::PipelineHandle blend_pbr_;  // fs_blend. 반투명이 처음 나올 때 만든다
+
   std::vector<Batch> batches_;
   std::vector<BatchGroup> groups_;
   std::vector<BatchRef> batch_refs_;            // id 차례
@@ -220,6 +265,7 @@ private:
     const SkinMesh* mesh = nullptr;  // 있으면 GPU가 굽는다
     editor::anim::SkinRig rig;
     std::vector<xf::Affine> mats, last;
+    uint64_t bakes = 0;  // 구울 때마다 오른다
     // 표정: 무게가 있는 노드만 제 기본자세 버퍼를 하나 갖고, 바뀐 때 움직이는 정점만 다시 올린다
     gpu::BufferHandle face;
     std::vector<float> morph, morph_last;
@@ -273,6 +319,7 @@ private:
   struct SnowPipelines {
     gpu::PipelineHandle main, visible, decal, glass, inst, inst_visible;
     gpu::PipelineHandle refract;  // 굴절하는 유리가 처음 나올 때 만든다
+    gpu::PipelineHandle blend;    // 반투명이 처음 나올 때 만든다
   } snow_;
   void make_snow(gpu::Device& device, const gpu::ShaderBlob* shader);
   gpu::PipelineHandle decal_ldr_, decal_classic_, decal_pbr_, glass_pbr_, tint_pbr_, refract_pbr_;  // 데칼: 깊이 쓰기 없이 Over 섞기 (fs_decal)

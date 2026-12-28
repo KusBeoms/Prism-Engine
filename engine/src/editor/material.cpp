@@ -60,7 +60,9 @@ Json material_json(const Material& m) {
   j.set("ao_strength", double(m.ao_strength));
   j.set("uv_scale", vec_json(m.uv_scale.data(), 2));
   j.set("acoustic", acoustics::sanitize_overrides(m.acoustic));
+  j.set("alpha_mode", m.alpha_mode());
   j.set("alpha_cutoff", double(m.alpha_cutoff));
+  j.set("opacity", double(m.opacity));
   j.set("transmission", double(m.transmission));
   j.set("ior", double(m.ior));
   j.set("thin", m.thin);
@@ -88,6 +90,18 @@ void apply_material_json(Material& m, const Json& j, bool merge_acoustic) {
   if (j["acoustic"].is_obj())
     m.acoustic = merge_acoustic ? acoustics::merge_overrides(m.acoustic, j["acoustic"]) : acoustics::sanitize_overrides(j["acoustic"]);
   if (j["alpha_cutoff"].is_num()) m.alpha_cutoff = float(std::clamp(j["alpha_cutoff"].as_num(), 0.0, 1.0));
+  if (j["opacity"].is_num()) m.opacity = clamp01(j["opacity"].as_num());
+  if (const std::string mode = j.str("alpha_mode"); mode == "blend") {
+    m.blend = true;
+  } else if (mode == "cutout") {
+    m.blend = false;
+    if (m.alpha_cutoff <= 0) m.alpha_cutoff = 0.5f;
+  } else if (mode == "opaque") {
+    m.blend = false;
+    m.alpha_cutoff = 0;
+  } else if (j["opacity"].is_num() && m.opacity < 1 && m.alpha_cutoff <= 0) {
+    m.blend = true;  // 불투명한 재질의 불투명도만 낮추면 비치기를 바란 것이다
+  }
   if (j["transmission"].is_num()) m.transmission = clamp01(j["transmission"].as_num());
   if (j["ior"].is_num()) m.ior = float(std::clamp(j["ior"].as_num(), 1.0, 2.5));
   m.thin = j.flag("thin", m.thin);

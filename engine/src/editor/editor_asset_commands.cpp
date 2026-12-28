@@ -149,7 +149,7 @@ void Editor::Impl::register_asset_commands() {
         return ok(std::move(r));
       });
 
-  def("file.import", "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도·가림(AO) 그림, 빛, 오려 내기)",
+  def("file.import", "모델 파일(glTF·GLB·FBX·OBJ·USD/USDA/USDZ·STL·PLY·DAE·3DS)을 지금 씬에 가져온다. 단위·위쪽 축은 파일에서 읽거나 고르고, 빠진 그림·뒤집힌 법선·많은 삼각형을 알린다. 파일 재질은 재질 에셋으로 만들어 슬롯에 입힌다(glTF는 바탕색·법선 그림, 거칠기·금속도·가림(AO) 그림, 빛, 오려 내기, 반투명)",
       R"J({"type":"object","title":"파일에서 가져오기","x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{
             "path":{"type":"string","minLength":1,"title":"파일 경로","x-widget":"file"},
@@ -158,7 +158,7 @@ void Editor::Impl::register_asset_commands() {
             "scale":{"type":"number","exclusiveMinimum":0,"maximum":100000,"default":1,"title":"크기 배율"},
             "recompute_normals":{"type":"boolean","default":false,"title":"법선 다시 계산"},
             "flip_flipped":{"type":"boolean","default":false,"title":"뒤집힌 법선 바로잡기"},
-            "materials":{"type":"boolean","default":true,"title":"파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기)"},
+            "materials":{"type":"boolean","default":true,"title":"파일 재질을 재질 에셋(.pmat)으로 만들기 (그림·거칠기·금속도·빛·오려 내기·반투명)"},
             "position":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3,"title":"놓을 자리"},
             "parent":{"type":"integer","minimum":0,"title":"부모 id(0이면 맨 위)"},
             "select":{"type":"boolean","default":true,"title":"가져온 뒤 고르기"}}})J",
@@ -236,6 +236,8 @@ void Editor::Impl::register_asset_commands() {
             m.ao_strength = im.ao_strength;
             m.uv_scale = im.uv_scale;
             m.alpha_cutoff = im.alpha_cutoff;
+            m.blend = im.blend;
+            m.opacity = im.opacity;
             m.transmission = im.transmission;
             m.ior = im.ior;
             m.thin = im.thin;
@@ -394,7 +396,7 @@ void Editor::Impl::register_asset_commands() {
         return ok(std::move(r));
       });
 
-  def("file.export", "고른 노드(아래 포함)·셀·씬 전체를 모델 파일로 내보낸다. 형식은 확장자(.gltf .glb .fbx .obj .usd .usda .usdz .stl .ply .dae .3ds)로 정한다",
+  def("file.export", "고른 노드(아래 포함)·셀·씬 전체를 모델 파일로 내보낸다. 형식은 확장자(.gltf .glb .fbx .obj .usd .usda .usdz .stl .ply .dae .3ds)로 정한다. glTF·GLB에는 입힌 재질의 색·바탕색 그림·비침(오려 내기·반투명)도 싣는다",
       R"J({"type":"object","title":"내보내기","x-history":false,"x-group":"file","additionalProperties":false,"required":["path"],
           "properties":{
             "path":{"type":"string","minLength":1,"title":"파일 경로 (.gltf .glb .fbx .obj .usda .usdz .stl .ply .dae .3ds)","x-widget":"file","x-save":true},
@@ -423,6 +425,8 @@ void Editor::Impl::register_asset_commands() {
         const bool hidden_too = a.flag("include_hidden", false);
         std::vector<ExportItem> items;
         size_t skipped = 0;
+        const std::string ext = fs::path(a.str("path")).extension().string();
+        const bool gltf = ext == ".gltf" || ext == ".glb" || ext == ".GLTF" || ext == ".GLB";
         for (NodeId t : tops)
           for (NodeId id : sc.subtree(t)) {
             const Node* n = sc.get(id);
@@ -434,6 +438,7 @@ void Editor::Impl::register_asset_commands() {
               ++skipped;
               continue;
             }
+            if (gltf) apply_slot_materials(n->components["mesh"], &it.mesh);  // 다른 형식은 메시 자체 색만 싣는다
             it.world = node_world(sc, id);
             items.push_back(std::move(it));
           }

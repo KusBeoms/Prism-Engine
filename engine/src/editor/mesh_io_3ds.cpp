@@ -31,6 +31,9 @@ enum : uint16_t {
   kMaterial = 0xAFFF,
   kMatName = 0xA000,
   kMatDiffuse = 0xA020,
+  kMatTransparency = 0xA050,
+  kPercentI = 0x0030,
+  kPercentF = 0x0031,
   kTexMap = 0xA200,
   kMapFile = 0xA300,
   kColorF = 0x0010,
@@ -134,6 +137,13 @@ bool read_3ds(std::string_view bytes, const std::string& base_dir, const std::st
             m.name = r.cstr(o, me);
           } else if (mid == kMatDiffuse) {
             read_color(r, ma, me, &m.color);
+          } else if (mid == kMatTransparency) {
+            r.chunks(ma, me, [&](uint16_t pid, size_t pa, size_t) {
+              int16_t whole = 0;
+              float part = 0;
+              if (pid == kPercentI && r.get(pa, &whole)) set_opacity(m, 1 - whole / 100.0, false);
+              if (pid == kPercentF && r.get(pa, &part)) set_opacity(m, 1 - double(part) / 100.0, false);
+            });
           } else if (mid == kTexMap) {
             r.chunks(ma, me, [&](uint16_t tid, size_t ta, size_t te) {
               if (tid == kMapFile) {

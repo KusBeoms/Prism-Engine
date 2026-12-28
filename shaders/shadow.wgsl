@@ -3,6 +3,7 @@
 //       group(0) binding(0) 유니폼(동적 오프셋): clip = 단계 정사영(또는 광원 면 원근) × 카메라 상대 모델 행렬.
 //         params.x: 0이면 해(클립 깊이 그대로), 아니면 1/광원이 닿는 거리 (담는 깊이 = 1 - 면 축 거리 × params.x).
 //         cutout: xy 그림 되풀이, z 알파 문턱. vs_cutout·fs_cutout(잎·철망)만 쓴다: location 1 UV, binding(1) 바탕색 그림, (2) 샘플러.
+//           w 반투명 재질의 불투명도 (0이면 유리, fs_glass만 본다).
 //         tint: rgb 유리 색 × 투과. fs_glass(색유리)만 쓴다: 정점은 vs_cutout, 불투명한 것을 다 그린 뒤 b·a 칸에만 쓴다.
 // 깊이는 빛에 가까울수록 크다(reverse). 깊이 버퍼는 Greater로 가장 가까운 것만 남긴다.
 // 출력: r + g/1024 = 깊이 (반정밀 한 칸은 10비트라 둘로 나눠 20비트쯤 지킨다). pbr.wgsl의 shadow_depth와 짝.
@@ -78,9 +79,14 @@ fn fs_cutout(in: CutOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_glass(in: CutOut) -> @location(0) vec4<f32> {
-  let c = textureSample(base_map, lin, in.uv).rgb;
+  let t = textureSample(base_map, lin, in.uv);
+  let c = t.rgb;
   let tex = select(pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
-  let q = vec3<u32>(round(sqrt(clamp(u.tint.rgb * tex, vec3<f32>(0.0), vec3<f32>(1.0))) * vec3<f32>(15.0, 15.0, 7.0)));
+  // 반투명(섞기): 덮은 몫만큼 빛이 준다. 거의 안 덮은 곳은 뒤에 있는 것의 그림자를 덮어쓰지 않게 버린다
+  let cover = u.cutout.w * t.a;
+  if (u.cutout.w > 0.0 && cover < 0.02) { discard; }
+  let pass_rgb = select(u.tint.rgb * tex, vec3<f32>(1.0 - cover), u.cutout.w > 0.0);
+  let q = vec3<u32>(round(sqrt(clamp(pass_rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * vec3<f32>(15.0, 15.0, 7.0)));
   let depth = select(in.position.z, 1.0 - in.dist * u.params.x, u.params.x > 0.0);
   return vec4<f32>(0.0, 0.0, clamp(depth, 0.0, 1.0), f32(max(q.x * 128u + q.y * 8u + q.z, 1u)));
 }
