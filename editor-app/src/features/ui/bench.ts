@@ -118,7 +118,7 @@ export function uiBenchPanel(ctx: PanelContext): PanelView {
   const reload = () => {
     const s = cur();
     if (!s) {
-      frame.iframe.removeAttribute('src');
+      frame.clear();
       return;
     }
     const blocked = engine()?.scriptsBlocked ?? false;
