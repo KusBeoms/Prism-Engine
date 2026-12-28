@@ -77,7 +77,8 @@ std::optional<gfx::Light> node_light(const Scene& scene, NodeId id, DVec3 origin
 
 std::vector<gfx::Light> scene_lights(const Scene& scene, DVec3 origin, const std::function<bool(NodeId)>& visible) {
   std::vector<gfx::Light> out;
-  for (auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("light")) {
+    const Node& node = *scene.get(id);
     if (!node.components["light"].is_obj()) continue;
     if (visible && !visible(id)) continue;
     if (auto l = node_light(scene, id, origin)) out.push_back(*l);

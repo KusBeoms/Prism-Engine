@@ -104,7 +104,9 @@ void Viewport::joint_draw(ImDrawList* dl) {
     if (w) wheel(n.id);
   };
   if (all) {
-    for (const auto& [id, n] : sc.nodes()) one(n);
+    std::set<NodeId> ids = sc.with("joint");
+    ids.insert(sc.with("wheel").begin(), sc.with("wheel").end());
+    for (const NodeId id : ids) one(*sc.get(id));
   } else {
     std::vector<NodeId> ids;  // 고른 것과 그 아래 (몸체 아래 빈 노드에 단 관절, 차의 바퀴)
     for (NodeId id : sel)

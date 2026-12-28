@@ -184,7 +184,10 @@ public:
 
   // --- 기록 ---
   const std::vector<HistoryEntry>& history() const { return history_; }
-  // 되돌리기 기록에 남지 않는 에셋 바꾸기(재질 만들기, 새 폴더, 재질 내려받기)의 수. 에셋 창이 다시 읽을 때를 안다
+  // 에셋 목록(asset.list)이 달라졌을 수 있을 때마다 는다: 창고에 넣기·지우기·이름과 자리 바꾸기(되돌리기 포함)와 새 폴더.
+  // 노드를 옮기는 것처럼 에셋과 상관없는 편집에는 그대로다. 에셋 창이 다시 읽을 때를 안다
+  uint64_t asset_revision() const;
+  // 되돌리기 기록에 남지 않는 에셋 바꾸기(재질 만들기, 새 폴더, 재질 내려받기)의 수
   uint64_t asset_changes() const { return asset_changes_; }
   void touch_assets() { ++asset_changes_; }
   size_t history_pos() const { return pos_; }  // 이 앞까지가 적용된 기록
@@ -643,7 +646,8 @@ private:
   std::unique_ptr<audio::Space> space_ = std::make_unique<audio::Space>();
   uint64_t space_scene_rev_ = ~0ull, space_mat_rev_ = ~0ull, space_city_rev_ = ~0ull;
   std::string space_scene_, space_ground_;
-  double space_built_at_ = -1e9, space_probed_at_ = -1e9;
+  double space_built_at_ = -1e9, space_probed_at_ = -1e9, space_changed_at_ = -1e9;
+  uint64_t space_scene_seen_ = ~0ull;
   DVec3 space_probed_eye_{1e30, 1e30, 1e30};
   bool space_built_ = false;
   audio::WeatherSound weather_sound_;

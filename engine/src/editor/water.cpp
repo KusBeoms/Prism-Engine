@@ -73,7 +73,8 @@ std::shared_ptr<const gfx::WaterStrip> water_node_strip(const Node& node, const 
 std::vector<WaterBody> water_bodies(const Scene& scene) {
   std::vector<WaterBody> out;
   bool ocean = false;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("water")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["water"];
     if (!c.is_obj() || !c.flag("enabled", true)) continue;
     if (effective_flags(scene, id).hidden) continue;

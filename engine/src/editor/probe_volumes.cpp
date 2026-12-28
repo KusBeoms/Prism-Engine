@@ -23,7 +23,8 @@ const char* probe_volume_schema() {
 
 std::vector<ProbeVolume> probe_volumes(const Scene& scene) {
   std::vector<ProbeVolume> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("probe_volume")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["probe_volume"];
     if (!c.is_obj() || !c.flag("enabled", true)) continue;
     if (effective_flags(scene, id).hidden) continue;

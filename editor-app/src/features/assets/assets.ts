@@ -12,6 +12,7 @@ export interface AssetItem {id: string; kind: 'mesh' | 'prefab' | 'material'; na
   triangles?: number; nodes?: number; color?: number[]; base_map?: string; version?: number}
 interface AssetList {root: string; items: AssetItem[]; folders: string[]}
 
+const RELOAD_MS = 120;
 const KIND_TEXT: Record<string, string> = {mesh: '메시', prefab: '프리팹', material: '재질'};
 
 /** 폴더 목록 → 들여쓰기 나무 줄([경로, 깊이, 이름]) */
@@ -65,6 +66,7 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
   let folder = '';
   let selected = '';
   let items: AssetItem[] = [];
+  let late: ReturnType<typeof setTimeout> | null = null;
   const thumbs = new Thumbs((ids) => ctx.engine()?.tryCall('asset.preview', {ids}), grid);
   const call = (name: string, args: unknown) => {
     const r = ctx.engine()?.tryCall(name, args);
@@ -73,11 +75,12 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
   };
 
   const load = () => {
+    if (late) clearTimeout(late);
+    late = null;
     const r = call('asset.list', {kind: kind.value, query: search.value, ...(folder ? {folder} : {})});
-    const all = call('asset.list', {});
-    if (!r?.ok || !all?.ok) {grid.replaceChildren(h('div', {class: 'pr-empty'}, '에셋을 읽지 못함')); return;}
-    items = (r.result as AssetList).items;
-    const folders = (all.result as AssetList).folders;
+    if (!r?.ok) {grid.replaceChildren(h('div', {class: 'pr-empty'}, '에셋을 읽지 못함')); return;}
+    let folders: string[];
+    ({items, folders} = r.result as AssetList);
     tree.replaceChildren(...folderRows(folders).map(([path, depth, name]) => {
       const row = h('div', {class: 'pr-row', role: 'treeitem'}, `▤ ${name}`);
       row.style.paddingLeft = `calc(var(--pr-indent) * ${depth} + 4px)`;
@@ -147,7 +150,20 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
   search.addEventListener('input', () => {if (timer) clearTimeout(timer); timer = setTimeout(load, 150);});
   kind.addEventListener('change', load);
   size.addEventListener('input', () => grid.style.setProperty('--pr-tile', `${size.value}px`));
-  const off = subscribe(ctx, ['history', 'assets', 'engine'], load);
+  // 엔진이 에셋이 달라졌다고 할 때만 다시 읽는다(노드 편집마다 읽으면 에셋이 많은 작업에서 편집이 끊긴다).
+  // 재질 값을 끄는 동안처럼 잇달아 오면 멈춘 뒤 한 번, 창이 가려져 있으면 다시 보일 때 읽는다
+  let shown = true, stale = false;
+  const refresh = () => {
+    if (!shown) {stale = true; return;}
+    if (late) clearTimeout(late);
+    late = setTimeout(load, RELOAD_MS);
+  };
+  const eye = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((list) => {
+    shown = list.at(-1)!.isIntersecting;
+    if (shown && stale) {stale = false; load();}
+  });
+  eye?.observe(root);
+  const offs = [subscribe(ctx, ['assets'], refresh), subscribe(ctx, ['engine'], load)];
   load();
   // 다른 화면에서 온 에셋 하나를 보여 준다: 거르기를 풀고 그 타일로 간다
   const reveal = (id: string) => {
@@ -155,5 +171,5 @@ function myAssets(ctx: PanelContext): PanelView & {reveal(id: string): void} {
     load();
     grid.querySelector(`.pr-asset-tile[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block: 'nearest'});
   };
-  return {element: root, reveal, dispose: () => {off(); thumbs.dispose();}};
+  return {element: root, reveal, dispose: () => {offs.forEach((off) => off()); eye?.disconnect(); if (late) clearTimeout(late); thumbs.dispose();}};
 }

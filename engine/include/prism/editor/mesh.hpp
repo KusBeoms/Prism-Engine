@@ -131,16 +131,20 @@ public:
   const std::map<std::string, std::string, std::less<>>& files() const { return paths_; }
   // 이름을 바꾼다 (파일이 있으면 같은 폴더에 새 이름으로 다시 쓴다). id는 그대로라 링크가 남는다.
   bool rename(std::string_view id, const std::string& name, std::string* error);
-  // 넣거나 훑거나 이름을 바꿀 때마다 는다 (에셋 브라우저가 목록을 다시 읽을 때)
+  // 넣거나 이름을 바꾸거나, 훑어 보니 파일이 달라졌을 때 는다 (그리기가 모양을 다시 찾을 때)
   uint64_t revision() const { return revision_; }
+  // 창고의 목록이 달라질 때마다 는다 (넣기·지우기·이름과 자리 바꾸기). 있던 파일을 읽기만 한 것은 세지 않는다.
+  // 에셋 창이 이것을 보고 다시 읽는다
+  uint64_t changes() const { return changes_; }
 
 private:
   void scan(const std::string& dir);
+  const MeshAsset* add(MeshAsset asset);
   std::vector<std::shared_ptr<const MeshAsset>> assets_;  // 넣은 순서
   std::map<std::string, size_t, std::less<>> index_;      // id → assets_ 번호
   std::vector<std::string> folders_;
   std::map<std::string, std::string, std::less<>> paths_;  // id → 파일
-  uint64_t revision_ = 1;
+  uint64_t revision_ = 1, changes_ = 0;
   std::vector<std::shared_ptr<const MeshAsset>> retired_;  // 이름을 바꾸기 전 것
 };
 MeshStore& mesh_store();

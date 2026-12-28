@@ -169,9 +169,9 @@ Vec4 vec3_of(const Json& j, Vec4 fallback) {
 
 // 재질의 가림·거칠기·금속도 그림 열쇠 (없으면 빈 글)
 std::string material_orm(editor::MaterialStore& mats, const editor::Material& m) {
-  const std::string ao = m.ao_strength > 0 ? mats.resolve_map(m, m.ao_map) : std::string();
-  const std::string rough = m.roughness_map == m.ao_map && !ao.empty() ? ao : mats.resolve_map(m, m.roughness_map);
-  const std::string metal = m.metallic_map == m.roughness_map ? rough : mats.resolve_map(m, m.metallic_map);
+  const std::string ao = m.ao_strength > 0 ? mats.map_path(m, m.ao_map) : std::string();
+  const std::string rough = m.roughness_map == m.ao_map && !ao.empty() ? ao : mats.map_path(m, m.roughness_map);
+  const std::string metal = m.metallic_map == m.roughness_map ? rough : mats.map_path(m, m.metallic_map);
   return orm_files(ao, rough, metal);
 }
 
@@ -333,7 +333,8 @@ void NodeRenderer::rebuild_decals(gpu::Device& device, const editor::Scene& scen
   if (key[0] == decal_key_[0] && key[1] == decal_key_[1] && key[2] == decal_key_[2]) return;
   clear_decals(device);
   std::copy(std::begin(key), std::end(key), decal_key_);
-  for (auto& [id, node] : scene.nodes()) {
+  for (const editor::NodeId id : scene.with("decal")) {
+    const editor::Node& node = *scene.get(id);
     if (!node.components["decal"].is_obj()) continue;
     const std::vector<editor::DecalVertex> src = editor::decal_surface(scene, id, options.decal_world);
     Decal d;
@@ -745,7 +746,7 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
                                   const NodeDrawOptions& options, std::vector<scene::ShadowCaster>& out) {
   auto set_cutout = [&](const editor::Material* m, scene::ShadowCaster& sc) {
     if (!m || !m->cutout() || m->base_map.empty()) return;
-    sc.cutout = textures_.get(device, editor::material_store().resolve_map(*m, m->base_map), TextureUse::Color);
+    sc.cutout = textures_.get(device, editor::material_store().map_path(*m, m->base_map), TextureUse::Color);
     sc.cutoff = sc.cutout.id ? m->alpha_cutoff : 0.0f;
     sc.uv_scale[0] = m->uv_scale[0];
     sc.uv_scale[1] = m->uv_scale[1];
@@ -809,7 +810,7 @@ void NodeRenderer::shadow_casters(gpu::Device& device, const editor::Scene& scen
     };
     auto set_glass = [&](const editor::Material* m, scene::ShadowCaster& sc) {
       sc.cutout = m->base_map.empty() ? gpu::TextureHandle{}
-                                      : textures_.get(device, editor::material_store().resolve_map(*m, m->base_map), TextureUse::Color);
+                                      : textures_.get(device, editor::material_store().map_path(*m, m->base_map), TextureUse::Color);
       if (!sc.cutout.id) sc.cutout = textures_.white(device);
       sc.uv_scale[0] = m->uv_scale[0];
       sc.uv_scale[1] = m->uv_scale[1];
@@ -1016,7 +1017,7 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
         const editor::Material* m = slot_mats[k];
         if (!m) continue;
         SlotMaps& s = slot_maps[k];
-        if (const std::string map = mats.resolve_map(*m, m->base_map); !map.empty())
+        if (const std::string map = mats.map_path(*m, m->base_map); !map.empty())
           if (const RtThumb& th = rt_thumb(map); th.w) {
             s.base = &th;
             s.base_tile = rt_atlas_.add(map, th.w, th.h, th.rgb, th.alpha);
@@ -1247,8 +1248,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
           u.material = {m->roughness, m->metallic, 0.5f, 0};
           u.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
                         m->emissive[2] * m->emissive_strength, 0};
-          it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
-          it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
+          it.base = textures_.get(device, mats.map_path(*m, m->base_map), TextureUse::Color);
+          it.normal = textures_.get(device, mats.map_path(*m, m->normal_map), TextureUse::Normal);
           it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->cutout() ? m->alpha_cutoff : 0.0f};
           it.orm = textures_.get(device, material_orm(mats, *m), TextureUse::Orm);
           it.u.uv = {m->uv_scale[0], m->uv_scale[1], m->ao_strength, 0};
@@ -1418,8 +1419,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       mu.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
                      m->emissive[2] * m->emissive_strength, base.mesh.emissive.w};  // w: 바람에 흔들림은 노드 값
       if (pbr) {
-        it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
-        it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
+        it.base = textures_.get(device, mats.map_path(*m, m->base_map), TextureUse::Color);
+        it.normal = textures_.get(device, mats.map_path(*m, m->normal_map), TextureUse::Normal);
         it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, m->cutout() ? m->alpha_cutoff : 0.0f};
         if (!it.refract) it.orm = textures_.get(device, orm, TextureUse::Orm);
         it.u.uv = {m->uv_scale[0], m->uv_scale[1], m->ao_strength, 0};
@@ -1466,8 +1467,8 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
         u.emissive = {m->emissive[0] * m->emissive_strength, m->emissive[1] * m->emissive_strength,
                       m->emissive[2] * m->emissive_strength, 0};
         if (pbr) {
-          it.base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
-          it.normal = textures_.get(device, mats.resolve_map(*m, m->normal_map), TextureUse::Normal);
+          it.base = textures_.get(device, mats.map_path(*m, m->base_map), TextureUse::Color);
+          it.normal = textures_.get(device, mats.map_path(*m, m->normal_map), TextureUse::Normal);
           it.orm = textures_.get(device, material_orm(mats, *m), TextureUse::Orm);
           it.u.uv.z = m->ao_strength;
           it.u.maps = {it.base.id ? 1.0f : 0.0f, it.normal.id ? 1.0f : 0.0f, m->normal_strength, 0};

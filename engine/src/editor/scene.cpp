@@ -17,6 +17,28 @@ Node* Scene::get_mut(NodeId id) {
   return it == nodes_.end() ? nullptr : &it->second;
 }
 
+const std::set<NodeId>& Scene::with(std::string_view component) const {
+  static const std::set<NodeId> none;
+  auto it = with_.find(component);
+  return it == with_.end() ? none : it->second;
+}
+
+void Scene::index_add(const Node& n) {
+  for (const auto& [name, value] : n.components.obj()) {
+    auto it = with_.find(name);
+    if (it == with_.end()) it = with_.emplace(name, std::set<NodeId>{}).first;
+    it->second.insert(n.id);
+  }
+}
+
+void Scene::index_remove(NodeId id, std::string_view component) {
+  if (auto it = with_.find(component); it != with_.end()) it->second.erase(id);
+}
+
+void Scene::index_remove(const Node& n) {
+  for (const auto& [name, value] : n.components.obj()) index_remove(n.id, name);
+}
+
 std::vector<NodeId>& Scene::siblings(NodeId parent) {
   if (Node* p = get_mut(parent)) return p->children;
   return roots_;
@@ -94,6 +116,7 @@ NodeId Scene::create(std::string name, NodeId parent, Json components, int index
   n.name = std::move(name);
   n.parent = parent;
   n.components = std::move(components);
+  index_add(n);
   nodes_.emplace(id, std::move(n));
   auto& list = siblings(parent);
   if (index < 0 || size_t(index) > list.size()) list.push_back(id);
@@ -110,7 +133,10 @@ bool Scene::remove(NodeId id) {
   const auto all = subtree(id);
   for (NodeId x : all) touch(x);
   std::erase(siblings(parent), id);
-  for (NodeId x : all) nodes_.erase(x);
+  for (NodeId x : all) {
+    index_remove(*get(x));
+    nodes_.erase(x);
+  }
   return true;
 }
 
@@ -145,6 +171,11 @@ bool Scene::set_component(NodeId id, std::string_view component, Json value) {
   touch(id);
   if (component == "transform") n->posed = false;
   if (component == "tag") ++label_revision_;
+  if (!n->components.has(component)) {
+    auto it = with_.find(component);
+    if (it == with_.end()) it = with_.emplace(std::string(component), std::set<NodeId>{}).first;
+    it->second.insert(id);
+  }
   n->components.set(component, std::move(value));
   return true;
 }
@@ -155,6 +186,7 @@ bool Scene::remove_component(NodeId id, std::string_view component) {
   touch(id);
   if (component == "tag") ++label_revision_;
   n->components.erase(component);
+  index_remove(id, component);
   return true;
 }
 
@@ -265,6 +297,8 @@ void Scene::raw_put(const Json& j) {
   n.components = j["components"].is_obj() ? j["components"] : Json::object();
   next_id_ = std::max(next_id_, n.id + 1);
   note_change(n.id);
+  if (const Node* was = get(n.id)) index_remove(*was);
+  index_add(n);
   nodes_[n.id] = std::move(n);
 }
 
@@ -272,6 +306,7 @@ void Scene::raw_erase(NodeId id) {
   ++label_revision_;
   ++revision_;
   note_change(id);
+  if (const Node* was = get(id)) index_remove(*was);
   nodes_.erase(id);
 }
 
@@ -337,6 +372,24 @@ Scene Scene::from_json(const Json& j) {
   if (j["audio"].is_obj()) s.audio_ = j["audio"];
   if (j["physics"].is_obj()) s.physics_ = j["physics"];
   return s;
+}
+
+const std::set<NodeId>& NodeFilter::update(const Scene& scene) {
+  const bool known = scene.changes_since(seen_, &changed_) && &scene == scene_;
+  scene_ = &scene;
+  seen_ = scene.change_count();
+  if (!known) {
+    ids_.clear();
+    for (const auto& [id, n] : scene.nodes())
+      if (test_(n)) ids_.insert(ids_.end(), id);
+    return ids_;
+  }
+  for (NodeId id : changed_) {
+    const Node* n = scene.get(id);
+    if (n && test_(*n)) ids_.insert(id);
+    else ids_.erase(id);
+  }
+  return ids_;
 }
 
 }  // namespace prism::editor
