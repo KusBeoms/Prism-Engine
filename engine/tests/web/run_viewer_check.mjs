@@ -73,6 +73,30 @@ const differs = (a, b) => {
   return Math.round((n * 100) / (a.width * a.height));
 };
 
+// 선택 테두리(shaders/outline.wgsl)의 색인 화소로 선을 센다: 안 골랐을 때(off)에는 없던 것만.
+// 볼록한 상자의 둘레는 가로줄마다 많아야 두 번 지난다. 안쪽 모서리까지 그리면 세 번 이상 지난다.
+const outlineRows = (off, on) => {
+  const line = (img, i) => Math.abs(img.rgba[i] - 255) < 14 && Math.abs(img.rgba[i + 1] - 205) < 14 && Math.abs(img.rgba[i + 2] - 120) < 20;
+  let pixels = 0;
+  let rows = 0;
+  let outer = 0;
+  for (let y = 0; y < on.height; y++) {
+    let runs = 0;
+    let gap = 9;
+    for (let x = 0; x < on.width; x++) {
+      const i = (y * on.width + x) * 4;
+      if (line(on, i) && !line(off, i)) {
+        pixels++;
+        if (gap > 2) runs++;
+        gap = 0;
+      } else gap++;
+    }
+    if (runs) rows++;
+    if (runs === 1 || runs === 2) outer++;
+  }
+  return {pixels, rows, outer};
+};
+
 const bundle = await build({
   entryPoints: [join(here, 'viewer_bridge_entry.ts')],
   bundle: true, format: 'iife', globalName: 'PrismBridge', write: false, target: 'es2022', logLevel: 'error',
@@ -189,6 +213,22 @@ try {
     expect(back.undo.ok && Math.abs(back.cam.distance - mcp.original.distance) < 1e-3 &&
       Math.abs(back.cam.yaw - mcp.original.yaw) < 1e-3, '되돌리기로 카메라가 처음 자리로 돌아옴');
     expect(back.stats.backend === 'webgpu' && back.stats.frames > 30, `viewer.stats(${back.stats.frames}프레임, ${back.stats.adapter})`);
+
+    // 고른 부품의 테두리: 보이는 둘레에만 선이 있다
+    const picked = await page.evaluate(() => {
+      const {reg} = window.prismEditor;
+      const box = reg.execute('scene.create', {shape: 'box', name: '테두리', position: [0, 900, 0],
+        components: {mesh: {size: [20, 20, 20], color: [0.2, 0.3, 0.6]}}});
+      const cam = reg.execute('viewer.camera.set', {target: [0, 900, 0], yaw: 35, pitch: 25, distance: 60});
+      const off = reg.execute('selection.set', {ids: []});
+      return {ok: box.ok && cam.ok && off.ok, id: box.result?.id};
+    });
+    const off = await shot('outline-off');
+    await page.evaluate((id) => window.prismEditor.reg.execute('selection.set', {ids: [id]}), picked.id);
+    const line = outlineRows(off, await shot('outline-on'));
+    console.log('선택 테두리:', JSON.stringify(line));
+    expect(picked.ok && line.pixels > 200 && line.rows > 50 && line.outer >= line.rows * 0.95,
+      `고른 상자의 테두리가 바깥 둘레에만 있음(${line.pixels}화소, 가로줄 ${line.outer}/${line.rows})`);
     code = failures.length ? 1 : 0;
   }
 } finally {
