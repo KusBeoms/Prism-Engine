@@ -209,7 +209,7 @@ scene::OutlineDraws NodeRenderer::outline_draws(gpu::Device& device, const edito
       scene::OutlinePart p = part;
       gpu::TextureHandle base;
       if (const editor::Material* m = holes(r.slot)) {
-        base = textures_.get(device, mats.resolve_map(*m, m->base_map), TextureUse::Color);
+        base = textures_.get(device, mats.map_path(*m, m->base_map), TextureUse::Color);
         if (base.id) p.map = {m->uv_scale[0], m->uv_scale[1], m->cutout() ? m->alpha_cutoff : 0.02f, 0};
       }
       put(s, p, s.indices.id ? r.first : 0, s.indices.id ? r.count : 0).more[0] = base;

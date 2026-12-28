@@ -29,8 +29,10 @@ export interface ChangeStamp {
   history: {position: number; size: number};
   log: number;
   dirty: boolean;
-  /** 기록에 안 남는 에셋 바꾸기(재질 만들기 등)의 번호 */
+  /** 에셋 목록의 번호. 메시·프리팹·재질·폴더가 달라질 때만 오른다(되돌리기로 달라진 것도) */
   assets?: number;
+  /** 명령 목록의 번호. 플러그인이 붙거나 내려갈 때 오른다. 엔진이 이 번호로 명령 목록을 들고 있는다 */
+  commands?: number;
 }
 
 /** 창들이 구독하는 토픽들 */
@@ -40,7 +42,7 @@ export interface EditorTopics extends Record<string, unknown> {
   selection: ChangeStamp;
   history: ChangeStamp;
   log: ChangeStamp;
-  /** 되돌리기 기록에 안 남는 에셋 바꾸기(재질 만들기, 새 폴더). 기록에 남는 것은 history로 온다 */
+  /** 에셋 목록이 달라짐(만들기, 가져오기, 이름·폴더 바꾸기와 그 되돌리기). 노드 편집에는 오지 않는다 */
   assets: ChangeStamp;
   /** 저장 안 함 표시나 연 씬 이름이 바뀜 */
   document: ChangeStamp;

@@ -130,19 +130,36 @@ bool NightSkyRenderer::set_shader(gpu::Device& device, const std::string& name, 
   return true;
 }
 
+namespace {
+struct NightLook {
+  double moon_illum = 1, moon_el = 0, dark = 0, star_k = 0, moon_radius = 0;
+  bool moon_up = false, any_aurora = false;
+};
+NightLook night_look(const gfx::RenderSettings& s, const NightSkyFrame& f) {
+  NightLook l;
+  l.moon_illum = s.moon_real ? (1 - std::cos(s.moon_phase * 2 * 3.14159265358979)) / 2 : 1.0;
+  l.moon_el = std::asin(std::clamp(f.moon_dir[1], -1.0, 1.0)) * 180 / 3.14159265358979;
+  l.dark = smooth(-4, -14, s.sun_elevation);  // 해가 지고 하늘이 어두워진 만큼 별이 보인다
+  l.star_k = l.dark * s.star_brightness * f.clear_sky;
+  l.moon_radius = kMoonRadius * s.moon_size;
+  l.moon_up = l.moon_el * 3.14159265358979 / 180 > -l.moon_radius;
+  l.any_aurora = s.aurora > 0.001 && l.dark > 0;
+  return l;
+}
+}  // namespace
+
+bool NightSkyRenderer::shown(const gfx::RenderSettings& s, const NightSkyFrame& f) const {
+  if (!pipeline_.id || !s.stars) return false;
+  const NightLook l = night_look(s, f);
+  return l.star_k > 0 || l.moon_up || s.rainbow > 0.001 || l.any_aurora;
+}
+
 NightSkyStats NightSkyRenderer::draw(gpu::Device& device, gpu::TextureHandle color, const gfx::RenderSettings& s,
                                      const NightSkyFrame& f) {
   NightSkyStats st;
-  if (!pipeline_.id || !s.stars) return st;
-  const double moon_illum = s.moon_real ? (1 - std::cos(s.moon_phase * 2 * 3.14159265358979)) / 2 : 1.0;
-  const double moon_el = std::asin(std::clamp(f.moon_dir[1], -1.0, 1.0)) * 180 / 3.14159265358979;
-  const double dark = smooth(-4, -14, s.sun_elevation);  // 해가 지고 하늘이 어두워진 만큼 별이 보인다
+  if (!shown(s, f)) return st;
+  const auto [moon_illum, moon_el, dark, star_k, moon_radius, moon_up, any_aurora] = night_look(s, f);
   const double limit = gfx::star_limiting_magnitude(s.sun_elevation, s.light_pollution, moon_el, moon_illum);
-  const double star_k = dark * s.star_brightness * f.clear_sky;
-  const double moon_radius = kMoonRadius * s.moon_size;
-  const bool moon_up = moon_el * 3.14159265358979 / 180 > -moon_radius;
-  const bool any_aurora = s.aurora > 0.001 && dark > 0;
-  if (star_k <= 0 && !moon_up && s.rainbow <= 0.001 && !any_aurora) return st;
   NightBlock b{};
   b.inv_view_proj = f.inv_view_proj;
   b.rect = f.rect;

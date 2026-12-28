@@ -789,7 +789,7 @@ export interface PrismCommands {
   /**
    * 에셋 목록
    *
-   * 에셋 목록: 메시·프리팹·재질, 폴더. query는 이름에 든 글자, kind는 종류, folder는 그 폴더만(아래 폴더 포함)
+   * 에셋 목록: 메시·프리팹·재질, 폴더. query는 이름에 든 글자, kind는 종류, folder는 그 폴더만(아래 폴더 포함). folders에는 거르기와 상관없이 모든 폴더가 온다
    *
    * MCP 도구 `asset_list` · 묶음 asset · 읽기만
    */

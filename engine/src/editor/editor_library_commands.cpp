@@ -223,7 +223,7 @@ void Editor::Impl::register_library_commands() {
                          "prism.editor"});
 
   // ---------------- 목록 ----------------
-  def("asset.list", "에셋 목록: 메시·프리팹·재질, 폴더. query는 이름에 든 글자, kind는 종류, folder는 그 폴더만(아래 폴더 포함)",
+  def("asset.list", "에셋 목록: 메시·프리팹·재질, 폴더. query는 이름에 든 글자, kind는 종류, folder는 그 폴더만(아래 폴더 포함). folders에는 거르기와 상관없이 모든 폴더가 온다",
       R"J({"type":"object","title":"에셋 목록","x-readonly":true,"x-group":"asset","additionalProperties":false,
           "properties":{"kind":{"type":"string","enum":["all","mesh","prefab","material"],"default":"all","title":"종류"},
                         "query":{"type":"string","maxLength":200,"default":"","title":"찾기"},
@@ -322,6 +322,12 @@ void Editor::Impl::register_library_commands() {
             if (const Prefab* p = prefab_store().resolve(id)) add_prefab(*p, path);
           for (const std::string& id : prefab_store().ids())
             if (const Prefab* p = prefab_store().get(id)) add_prefab(*p, prefab_store().path_of(id));
+        }
+        // folders는 거르기와 상관없이 모두: 폴더 나무와 타일을 한 번에 읽는다
+        if (kind != "all") {
+          for (const auto& [id, path] : mesh_store().files()) folders.insert(folder_of(path, root));
+          for (const auto& [id, path] : material_store().files()) folders.insert(folder_of(path, root));
+          for (const auto& [id, path] : prefab_store().files()) folders.insert(folder_of(path, root));
         }
         std::error_code ec;
         if (!root.empty() && fs::is_directory(root, ec))

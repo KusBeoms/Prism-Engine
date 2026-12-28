@@ -130,7 +130,8 @@ void Viewport::sound_draw(ImDrawList* dl) {
     return false;
   };
   size_t drawn = 0;
-  for (const auto& [id, n] : sc.nodes()) {
+  for (const NodeId id : sc.with("sound")) {
+    const editor::Node& n = *sc.get(id);
     if (!n.components["sound"].is_obj() || !node_visible(id)) continue;
     const bool picked = std::find(sel.begin(), sel.end(), id) != sel.end();
     if (!picked && !all) continue;

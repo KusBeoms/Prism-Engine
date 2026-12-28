@@ -397,6 +397,31 @@ TEST_CASE("재질: 자료실과 씬 옆에 같은 재질이 있으면 나중에 
   CHECK(m && std::fabs(m->roughness - 0.8f) < 1e-6f);
 }
 
+TEST_CASE("재질: 그리기가 프레임마다 물어도 그림 파일은 가끔만 찾는다") {
+  Fx f("mat_map_path");
+  auto& store = prism::editor::material_store();
+  const std::string id = f.run("material.create", R"({"name":"나무"})")["id"].as_str();
+  prism::editor::Material m = *store.get(id);
+  const std::string a = (f.dir / "a.png").string(), b = (f.dir / "b.png").string();
+  std::ofstream(a) << "a";
+  const uint64_t before = store.map_lookups();
+  for (int i = 0; i < 200; ++i) {
+    CHECK(store.map_path(m, a) == store.resolve_map(m, a));
+    CHECK(store.map_path(m, b).empty());
+    CHECK(store.map_path(m, "").empty());
+  }
+  CHECK(store.map_lookups() - before < 40);  // 느린 컴퓨터에서 몇 번 더 봐도 프레임 수만큼은 아니다
+  // 창고가 바뀌면 바로 다시 찾는다 (그림을 바꿔 달거나 폴더를 다시 읽은 때)
+  std::ofstream(b) << "b";
+  m.base_map = b;
+  store.put(m);
+  CHECK(store.map_path(m, b) == b);
+  // 파일이 사라진 것은 잠시 뒤에 안다
+  fs::remove(a);
+  std::this_thread::sleep_for(std::chrono::milliseconds(520));
+  CHECK(store.map_path(m, a).empty());
+}
+
 TEST_CASE("재질·프리팹: 없는 id를 찾을 때마다 폴더를 다시 훑지 않는다") {
   Fx f("mat_missing");
   auto& store = prism::editor::material_store();

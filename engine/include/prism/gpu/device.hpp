@@ -290,6 +290,7 @@ struct PassDesc {
   float clear_depth = 0.0f;  // reverse-Z: 먼 곳
   bool load = false;         // 참이면 색을 지우지 않고 이전 내용 위에 그린다
   bool load_depth = false;   // 참이면 깊이도 지우지 않는다(앞 패스의 깊이 위에 이어 그린다)
+  bool keep_depth = true;    // 거짓이면 이 패스가 끝난 뒤 깊이를 아무도 읽지 않는다: 메모리에 적지 않고 버린다
   const char* label = nullptr;  // GPU 시간을 잴 때 패스 이름 (없으면 "pass")
 };
 

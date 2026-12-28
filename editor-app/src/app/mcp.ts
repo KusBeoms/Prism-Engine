@@ -11,9 +11,19 @@ type Msg =
 /** 명령 이름 → 도구 이름(점을 _로) */
 export const toolName = (command: string) => command.replace(/\./g, '_');
 
+// 명령 목록이 같은 배열이면(엔진이 들고 있는 것) 도구 목록도 다시 만들지 않는다
+const made = new WeakMap<object, Partial<Record<'read' | 'all', BridgeTool[]>>>();
+
 /** 엔진 명령 목록 → MCP 도구 목록. 사람만 부르는 명령은 빼고, 읽기 전용이면 읽는 명령만 */
 export function toolsOf(engine: Pick<Engine, 'list'>, readOnly: boolean): BridgeTool[] {
-  return engine.list()
+  const commands = engine.list();
+  let kept = made.get(commands);
+  if (!kept) made.set(commands, kept = {});
+  return kept[readOnly ? 'read' : 'all'] ??= toTools(commands, readOnly);
+}
+
+function toTools(commands: ReturnType<Engine['list']>, readOnly: boolean): BridgeTool[] {
+  return commands
     .filter((c) => !(c.schema as {'x-human-only'?: boolean})['x-human-only'])
     .filter((c) => !readOnly || !!c.schema['x-readonly'])
     .map((c) => {

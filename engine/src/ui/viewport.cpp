@@ -644,7 +644,7 @@ NodeId Viewport::selectable(NodeId leaf) const {
 
 NodeId Viewport::pick_at(float sx, float sy, Hit* out) const {
   const xf::Ray ray = camera_.ray(sx, sy, view_);
-  Hit h = editor::pick(ed_.scene(), ray, [this](const Node& n) { return accept(n); });
+  Hit h = pick_boxes_.pick(ed_.scene(), ray, [this](const Node& n) { return accept(n); });
   if (out) *out = h;
   return selectable(h.id);
 }
@@ -674,7 +674,7 @@ xf::Box Viewport::selection_bounds() const {
 
 Viewport::SurfacePoint Viewport::surface_at(float sx, float sy, const std::set<NodeId>& skip) const {
   const xf::Ray ray = camera_.ray(sx, sy, view_);
-  Hit h = editor::pick(ed_.scene(), ray, [&](const Node& n) { return !skip.count(n.id) && node_visible(n.id); });
+  Hit h = pick_boxes_.pick(ed_.scene(), ray, [&](const Node& n) { return !skip.count(n.id) && node_visible(n.id); });
   SurfacePoint sp;
   // 땅: y=0 평면 (ground_height가 있으면 그 높이로 한 번 고친다)
   double ground_t = -1;
@@ -1671,7 +1671,8 @@ void Viewport::handle_mouse(bool hovered) {
 void Viewport::look_through_camera_node() {
   camera_ = ViewCamera{};
   const editor::Scene& sc = ed_.scene();
-  for (const auto& [id, n] : sc.nodes()) {
+  for (const NodeId id : sc.with("camera")) {
+    const Node& n = *sc.get(id);
     if (!n.components["camera"].is_obj()) continue;
     const xf::Affine w = editor::node_world(sc, id);
     const DVec3 f = w.vector({0, 0, -1});
@@ -1897,7 +1898,8 @@ void Viewport::draw_overlays() {
   }
 
   // 곡선: 선과 조절점 (고른 곡선은 주황)
-  for (const auto& [id, n] : sc.nodes()) {
+  for (const NodeId id : sc.with("curve")) {
+    const Node& n = *sc.get(id);
     if (!n.components["curve"].is_obj() || !node_visible(id)) continue;
     const xf::Affine w = node_world(sc, id);
     const bool on = std::find(ed_.selection().begin(), ed_.selection().end(), id) != ed_.selection().end();

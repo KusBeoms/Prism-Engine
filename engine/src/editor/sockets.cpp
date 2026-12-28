@@ -213,8 +213,8 @@ int update_attached(Scene& sc, NodeId only) {
   if (only) {
     if (const Node* n = sc.get(only); n && n->components["attach"].is_obj()) ids.push_back(only);
   } else {
-    for (const auto& [id, n] : sc.nodes())
-      if (n.components["attach"].is_obj()) ids.push_back(id);
+    for (const NodeId id : sc.with("attach"))
+      if (sc.get(id)->components["attach"].is_obj()) ids.push_back(id);
   }
   if (ids.empty()) return 0;
   struct Target {

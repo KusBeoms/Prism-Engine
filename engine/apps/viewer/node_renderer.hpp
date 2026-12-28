@@ -362,6 +362,13 @@ private:
   gpu::PipelineHandle hdr_pbr_;      // RGBA16F, material (재질 그림·UV)
   size_t depth_draws_ = 0;
   size_t glass_tail_ = 0;
+  // 광선 코드를 뺀 판(material_raster): SceneLighting::rays가 거짓인 화면에 hdr_pbr_·inst_pbr_·refract_pbr_·blend_pbr_·glass_pbr_ 대신 쓴다. 그림은 같다.
+  // opaque는 오려 낼 것도 자를 것도 없는 면에 (fs_opaque: discard가 없다)
+  struct RasterPipelines {
+    gpu::PipelineHandle main, opaque, inst, inst_opaque, glass;
+    gpu::PipelineHandle refract, blend;  // 처음 나올 때 만든다
+  } raster_;
+  bool make_raster(gpu::Device& device, const gpu::ShaderBlob* shader);
   gpu::PipelineHandle depth_pbr_, visible_pbr_;  // 깊이만 먼저(fs_depth), 그 깊이와 같은 화소만 (둘 다 있어야 쓴다)
   // 눈 깊이가 있는 프레임(SceneLighting::snow_relief)에 hdr_pbr_·visible_pbr_·decal_pbr_·glass_pbr_·inst_* 대신 쓴다. 처음 쓸 때 만든다
   struct SnowPipelines {

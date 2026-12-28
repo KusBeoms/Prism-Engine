@@ -129,7 +129,15 @@ void Editor::audio_space_tick(bool force) {
   const bool changed = !space_built_ || space_scene_ != active_scene() || space_scene_rev_ != scene().revision() ||
                        space_mat_rev_ != material_store().revision() || space_city_rev_ != cm.revision() || space_ground_ != ground;
   bool rebuilt = false;
-  if (changed && (force || !space_built_ || now - space_built_at_ > 0.5)) {
+  // 온 씬의 상자를 다시 모으는 일이라 큰 씬에서는 수십 ms다. 편집 중에는 끄는 동안 미루고 손을 멈추면 한 번 한다
+  // (끝없이 고치고 있으면 5초마다)
+  if (space_scene_seen_ != scene().revision()) {
+    space_scene_seen_ = scene().revision();
+    space_changed_at_ = now;
+  }
+  const double since = now - space_built_at_;
+  const bool due = playing() ? since > 0.5 : (since > 0.5 && now - space_changed_at_ > 0.3) || since > 5;
+  if (changed && (force || !space_built_ || due)) {
     std::function<double(double, double)> g;
     if (ground_height) g = [this](double x, double z) { return ground_height ? ground_height(x, z, 1e9) : std::nan(""); };
     space_->rebuild(scene(), cm.ok() ? cm.building_boxes() : std::vector<city::BuildingBox>{}, std::move(g), ground);
@@ -602,8 +610,8 @@ void Editor::Impl::register_audio_commands() {
     std::vector<NodeId> out;
     const Scene& sc = E.scene();
     if (all) {
-      for (const auto& [id, n] : sc.nodes())
-        if (n.components["sound"].is_obj()) out.push_back(id);
+      for (const NodeId id : sc.with("sound"))
+        if (sc.get(id)->components["sound"].is_obj()) out.push_back(id);
       return out;
     }
     for (NodeId id : ids_or_selection(a, "ids"))

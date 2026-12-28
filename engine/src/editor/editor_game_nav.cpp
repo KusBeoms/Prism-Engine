@@ -30,9 +30,9 @@ GameNav* Editor::play_nav(DVec3 near) {
   play_flush_nodes();
   const Scene& sc = *scene(play_info_.scene);
   const Json* comp = nullptr;
-  for (const auto& [id, n] : sc.nodes())
-    if (n.components["navigation"].is_obj()) {
-      comp = &n.components["navigation"];
+  for (const NodeId id : sc.with("navigation"))
+    if (const Json& c = sc.get(id)->components["navigation"]; c.is_obj()) {
+      comp = &c;
       break;
     }
   g.settings = nav::settings_of(comp ? *comp : Json::object());

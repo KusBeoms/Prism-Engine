@@ -281,7 +281,8 @@ void Editor::play_join() {
     const auto it = pd.body_of.find(id);
     return it == pd.body_of.end() || it->second.first ? -1 : int(it->second.second);
   };
-  for (const auto& [id, n] : sc.nodes()) {
+  for (const NodeId id : sc.with("joint")) {
+    const Node& n = *sc.get(id);
     const Json& c = n.components["joint"];
     if (!c.is_obj() || !c.flag("enabled", true)) continue;
     const JointEnds e = joint_ends(sc, id);
