@@ -206,6 +206,10 @@ bool NodeRenderer::init(gpu::Device& device, std::string* error) {
     if (error) *error = "데칼·유리 파이프라인: " + device.last_error();
     return false;
   }
+  if (!make_raster(device, nullptr)) {
+    if (error) *error = "래스터 재질 파이프라인: " + device.last_error();
+    return false;
+  }
   skin_pipeline_ = skin_pipeline(device, nullptr);
   if (!skin_pipeline_.id) {
     if (error) *error = "뼈대 메시 파이프라인: " + device.last_error();
@@ -251,6 +255,7 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
     if (blend_pbr_.id)
       if (const gpu::PipelineHandle b = node_pipeline(device, &shader, scene::DrawTarget::HdrPbr, "fs_blend"); b.id) blend_pbr_ = b;
     make_snow(device, &shader);
+    make_raster(device, &shader);
     return true;
   }
   const gpu::PipelineHandle a = node_pipeline(device, &shader, scene::DrawTarget::Ldr);
@@ -265,6 +270,28 @@ bool NodeRenderer::set_shader(gpu::Device& device, const std::string& name, cons
   if (const gpu::PipelineHandle d = node_pipeline(device, &shader, scene::DrawTarget::HdrClassic, "fs_decal"); d.id)
     decal_classic_ = d;
   return true;
+}
+
+// shader가 없으면 광선 코드를 뺀 판으로, 있으면(다시 불러온 셰이더) 그 셰이더 그대로 만든다: 광선 비트가 0이라 그림은 같다.
+// 고친 셰이더에 fs_opaque가 없으면 fs_main으로 그린다
+bool NodeRenderer::make_raster(gpu::Device& device, const gpu::ShaderBlob* shader) {
+  const gpu::ShaderBlob* blob = shader ? shader : &shaders::material_raster;
+  const auto make = [&](const char* over, bool instanced = false, const char* main = nullptr) {
+    return node_pipeline(device, blob, scene::DrawTarget::HdrPbr, over, instanced, main);
+  };
+  raster_.main = shader ? hdr_pbr_ : make(nullptr);
+  raster_.inst = shader ? inst_pbr_ : make(nullptr, true);
+  raster_.opaque = make(nullptr, false, "fs_opaque");
+  raster_.inst_opaque = make(nullptr, true, "fs_opaque");
+  raster_.glass = shader ? glass_pbr_ : make("fs_glass");
+  const bool ok = raster_.main.id && raster_.inst.id && raster_.opaque.id && raster_.inst_opaque.id && raster_.glass.id;
+  if (!raster_.opaque.id) raster_.opaque = raster_.main;
+  if (!raster_.inst_opaque.id) raster_.inst_opaque = raster_.inst;
+  if (shader) {
+    raster_.refract = refract_pbr_;
+    raster_.blend = blend_pbr_;
+  }
+  return ok;
 }
 
 void NodeRenderer::make_snow(gpu::Device& device, const gpu::ShaderBlob* shader) {
@@ -317,6 +344,7 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   textures_.clear(device);
   pipeline_ = hdr_classic_ = hdr_pbr_ = {};  // 파이프라인은 장치가 끝날 때 함께 지운다
   decal_ldr_ = decal_classic_ = decal_pbr_ = glass_pbr_ = tint_pbr_ = refract_pbr_ = blend_pbr_ = depth_pbr_ = visible_pbr_ = {};
+  raster_ = {};
   inst_pbr_ = inst_depth_pbr_ = inst_visible_pbr_ = {};
   snow_ = {};
 }
@@ -1176,7 +1204,9 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   const bool pbr = options.target == scene::DrawTarget::HdrPbr;
   const bool snow = pbr && options.light.snow_relief;
   if (snow && !snow_.main.id) make_snow(device, nullptr);
-  const gpu::PipelineHandle pipeline = pbr                                                ? (snow ? snow_.main : hdr_pbr_)
+  // 광선을 쏘지 않는 화면은 광선 코드를 뺀 판으로 (그림은 같다)
+  const bool raster = pbr && !snow && !options.light.rays && !options.depth_first && raster_.main.id;
+  const gpu::PipelineHandle pipeline = pbr                                                ? (snow ? snow_.main : raster ? raster_.main : hdr_pbr_)
                                        : options.target == scene::DrawTarget::HdrClassic ? hdr_classic_
                                                                                          : pipeline_;
   depth_draws_ = 0;
@@ -1573,9 +1603,18 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     snow_.blend = node_pipeline(device, nullptr, scene::DrawTarget::HdrPbr, "fs_blend_snow");
     if (!snow_.blend.id) snow_.blend = blend_pbr_;
   }
-  const gpu::PipelineHandle refract = snow && snow_.refract.id ? snow_.refract : refract_pbr_;
-  const gpu::PipelineHandle glass = snow ? snow_.glass : glass_pbr_;
-  const gpu::PipelineHandle inst = snow ? snow_.inst : inst_pbr_;
+  if (raster && refract_pbr_.id && !raster_.refract.id) {
+    raster_.refract = node_pipeline(device, &shaders::material_raster, scene::DrawTarget::HdrPbr, "fs_refract");
+    if (!raster_.refract.id) raster_.refract = refract_pbr_;
+  }
+  if (raster && blends && !raster_.blend.id) {
+    raster_.blend = node_pipeline(device, &shaders::material_raster, scene::DrawTarget::HdrPbr, "fs_blend");
+    if (!raster_.blend.id) raster_.blend = blend_pbr_;
+  }
+  const gpu::PipelineHandle refract = snow && snow_.refract.id ? snow_.refract : raster && raster_.refract.id ? raster_.refract : refract_pbr_;
+  const gpu::PipelineHandle glass = snow ? snow_.glass : raster ? raster_.glass : glass_pbr_;
+  const gpu::PipelineHandle inst = snow ? snow_.inst : raster ? raster_.inst : inst_pbr_;
+  const gpu::PipelineHandle blend = snow ? snow_.blend : raster && raster_.blend.id ? raster_.blend : blend_pbr_;
   size_t first_refract = ~size_t{0};
   staging_.assign(items.size() * gpu::kUniformAlign, 0);
   const gpu::TextureHandle white = pbr ? textures_.white(device) : gpu::TextureHandle{};
@@ -1585,7 +1624,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     std::memcpy(staging_.data() + i * gpu::kUniformAlign, &it.u, pbr ? sizeof(NodeUniforms) : sizeof(scene::MeshUniforms));
     gpu::Draw d;
     d.pipeline = !it.decal && !it.glass && !it.blend ? pipeline
-                 : pbr     ? (it.blend ? (snow ? snow_.blend : blend_pbr_) : it.refract && refract.id ? refract : it.glass ? glass : snow ? snow_.decal : decal_pbr_)
+                 : pbr     ? (it.blend ? blend : it.refract && refract.id ? refract : it.glass ? glass : snow ? snow_.decal : decal_pbr_)
                  : options.target == scene::DrawTarget::HdrClassic ? decal_classic_
                                                                    : decal_ldr_;
     if (pbr) {
@@ -1607,6 +1646,12 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
       d.pipeline = inst;
       d.instance_data = it.instance_data;
       d.instances = it.instances;
+    }
+    // 오려 낼 것도 자를 것도 없으면 discard가 없는 판으로: 앞 것에 가려질 화소를 GPU가 셰이딩 전에 버린다
+    const bool cut = options.light.clip || (it.u.maps.w > 0 && it.u.maps.x > 0.5f);
+    if (raster && !cut) {
+      if (d.pipeline.id == pipeline.id) d.pipeline = raster_.opaque;
+      else if (d.pipeline.id == inst.id) d.pipeline = raster_.inst_opaque;
     }
     if (it.decal) {
       d.vertices = it.decal->vertices;

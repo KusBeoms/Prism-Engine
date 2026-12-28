@@ -45,6 +45,13 @@ gpu::PipelineHandle snow_pipeline(gpu::Device& device, const gpu::ShaderBlob* sh
   return device.create_pipeline(pd);
 }
 
+// 광선도 자르는 면도 없는 화면용 (fs_main과 같은 그림). shader가 없으면 광선 코드를 뺀 판으로 만든다
+gpu::PipelineHandle opaque_pipeline(gpu::Device& device, const gpu::ShaderBlob* shader) {
+  gpu::PipelineDesc pd = mesh_pipeline_desc(shader ? shader : &shaders::pbr_raster, DrawTarget::HdrPbr);
+  pd.fragment_entry = "fs_opaque";
+  return device.create_pipeline(pd);
+}
+
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
 
 // 레이트레이싱 BVH (C6): 정점 셋이 삼각형 하나, 바탕색은 세 정점색의 평균 (선형)
@@ -97,6 +104,7 @@ bool CityRenderer::set_shader(gpu::Device& device, const std::string& name, cons
       return false;
     }
     hdr_pbr_ = p;
+    opaque_pbr_ = opaque_pipeline(device, &shader);  // 고친 셰이더에 fs_opaque가 없으면 fs_main으로 그린다
     snow_pbr_ = snow_pipeline(device, &shader);
     if (!snow_pbr_.id) snow_pbr_ = p;  // 고친 셰이더에 fs_snow가 없으면 눈 깊이 없이 그린다
     return true;
@@ -148,6 +156,7 @@ bool CityRenderer::init(gpu::Device& device, std::string* error) {
   pipeline_ = device.create_pipeline(mesh_pipeline_desc());
   hdr_classic_ = device.create_pipeline(mesh_pipeline_desc(nullptr, DrawTarget::HdrClassic));
   hdr_pbr_ = device.create_pipeline(mesh_pipeline_desc(nullptr, DrawTarget::HdrPbr));
+  opaque_pbr_ = opaque_pipeline(device, nullptr);
   vertices_ = device.create_buffer({mesh_.triangles.size() * sizeof(CityVertex), gpu::BufferUsage::Vertex},
                                    gpu::as_bytes(std::span<const CityVertex>(mesh_.triangles)));
   uniforms_ = device.create_buffer({kSlots * gpu::kUniformAlign, gpu::BufferUsage::Uniform});
@@ -161,7 +170,7 @@ bool CityRenderer::init(gpu::Device& device, std::string* error) {
 
 void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width,
                         uint32_t height, const Camera& cam, const CityDrawOptions& options,
-                        std::span<const gpu::Draw> extra) {
+                        std::span<const gpu::Draw> extra, std::span<const gpu::Draw> before) {
   const float aspect = float(width) / float(std::max<uint32_t>(height, 1));
   MeshUniforms u{cam.view_proj(aspect), cam.model_relative(kCityBase), options.light.sun_dir, {1, 1, 1, 0.6f},
                  {float(options.mode), 0, 0, 0}};
@@ -195,7 +204,9 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
     snow_pbr_ = snow_pipeline(device, nullptr);
     if (!snow_pbr_.id) snow_pbr_ = hdr_pbr_;
   }
+  const bool plain = !options.light.rays && !options.light.clip && opaque_pbr_.id;
   const gpu::PipelineHandle pipeline = snow                                       ? snow_pbr_
+                                       : options.target == DrawTarget::HdrPbr && plain ? opaque_pbr_
                                        : options.target == DrawTarget::HdrPbr     ? hdr_pbr_
                                        : options.target == DrawTarget::HdrClassic ? hdr_classic_
                                                                                   : pipeline_;
@@ -215,7 +226,7 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
       options.light.bind(d);
     }
   };
-  std::vector<gpu::Draw> draws;
+  std::vector<gpu::Draw> draws(before.begin(), before.end());
   if (options.city && synced_) {
     for (auto& [key, c] : cells_) {
       if (!c.count) continue;
@@ -272,8 +283,10 @@ void CityRenderer::draw(gpu::Device& device, gpu::TextureHandle color, gpu::Text
   pass.color = color;
   pass.depth = depth;
   pass.load = options.load;
-  pass.label = "prism.city/cells";
-  for (int i = 0; i < 4; ++i) pass.clear[i] = kSkyClear[i];
+  pass.keep_depth = options.keep_depth;
+  pass.label = options.label;
+  for (int i = 0; i < 3; ++i) pass.clear[i] = kSkyClear[i];
+  pass.clear[3] = options.clear_alpha;
   device.render(pass, draws);
 }
 

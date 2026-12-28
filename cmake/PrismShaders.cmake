@@ -1,14 +1,29 @@
-# prism_add_shaders(<target> SHADERS name=path.wgsl ... [RAY_QUERY name ...])
+# prism_add_shaders(<target> SHADERS name=path.wgsl ... [RAY_QUERY name ...] [RASTER name ...])
 #   정적 라이브러리 <target>에 셰이더를 넣는다. 이름마다 prism::shaders::<name> (ShaderBlob)이 생긴다.
+#   RASTER에 적은 이름은 광선 코드를 뺀 판 prism::shaders::<name>_raster도 만든다 (cmake/RasterShader.cmake, 웹도).
 #   RAY_QUERY에 적은 이름은 하드웨어 광선 질의 판(spirv_rq)도 만든다 (cmake/RayQueryShader.cmake, 네이티브만).
 #   네이티브 빌드는 naga로 WGSL을 SPIR-V로 바꾸고 spirv-val로 검사한다. 웹 빌드는 WGSL만 넣는다.
 find_program(PRISM_NAGA naga HINTS $ENV{HOME}/.cargo/bin $ENV{USERPROFILE}/.cargo/bin)
 find_program(PRISM_SPIRV_VAL spirv-val)
 
 function(prism_add_shaders target)
-  cmake_parse_arguments(S "" "" "SHADERS;RAY_QUERY" ${ARGN})
+  cmake_parse_arguments(S "" "" "SHADERS;RAY_QUERY;RASTER" ${ARGN})
   set(sources "")
   set(header_decls "")
+  foreach(name IN LISTS S_RASTER)
+    foreach(pair IN LISTS S_SHADERS)
+      if(pair MATCHES "^${name}=(.*)$")
+        set(raster_src ${PROJECT_SOURCE_DIR}/${CMAKE_MATCH_1})
+      endif()
+    endforeach()
+    set(raster_out ${CMAKE_CURRENT_BINARY_DIR}/shaders/${name}_raster.wgsl)
+    add_custom_command(
+      OUTPUT ${raster_out}
+      COMMAND ${CMAKE_COMMAND} -DWGSL=${raster_src} -DOUT=${raster_out} -P ${PROJECT_SOURCE_DIR}/cmake/RasterShader.cmake
+      DEPENDS ${raster_src} ${PROJECT_SOURCE_DIR}/cmake/RasterShader.cmake
+      VERBATIM)
+    list(APPEND S_SHADERS ${name}_raster=${raster_out})
+  endforeach()
   foreach(pair IN LISTS S_SHADERS)
     string(REPLACE "=" ";" parts "${pair}")
     list(GET parts 0 name)

@@ -296,7 +296,7 @@ fn lit(in: VsOut, front: bool, orm: vec3<f32>, ws: WetSurface) -> vec4<f32> {
   if (dot(n, l) > 0.0) {
     let sun = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * u.sun_color.rgb;
     var sh = vec3<f32>(1.0);
-    if ((u32(frame.rt0.x + 0.5) & 1u) != 0u) {
+    if ((ray_bits() & 1u) != 0u) {
       let uu = vec2<f32>(rt_noise(in.position.xy, frame.rt0.w), rt_noise(in.position.yx, frame.rt0.w + 7.0));
       sh = rt_sun_visible(in.rel, n, l, frame.rt0.z, uu);
     } else if (frame.sky.w > 0.5) {
@@ -391,6 +391,13 @@ struct WetSurface {
   rough: f32,
   n: vec3<f32>,
   puddle: f32,
+}
+
+// 광선 코드를 넣은 판인가. 빌드가 이 한 줄을 false로 바꾼 래스터 판(<이름>_raster)도 만들어 레이트레이싱을 끈 화면에 쓴다 (cmake/RasterShader.cmake)
+const RAYS: bool = true;
+fn ray_bits() -> u32 {
+  if (!RAYS) { return 0u; }
+  return u32(frame.rt0.x + 0.5);
 }
 
 // 칸 번호를 256으로 접어 되풀이 (눈 자리를 그 길이로 접어도 이음매가 없다)
@@ -800,7 +807,7 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
     // 그림자. 광선을 쏘는 곳은 여기 하나다: 셰이더 컴파일러는 부르는 곳마다 rt_trace를 펼친다 (웹의 소프트웨어 장치에서 몇 배 느려진다)
     var sh = vec3<f32>(1.0);
     if (L.shape.w >= 0.0) {
-      let flags = u32(frame.rt0.x + 0.5);
+      let flags = ray_bits();
       if (kind == 2u) {
         if ((flags & 1u) == 0u) { sh = sun_shadow(p, n, -L.dir.xyz); }
       } else if ((flags & 16u) == 0u) {
@@ -1010,6 +1017,16 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   return c;
 }
 
+// 오려 낼 것도(maps.w) 자를 것도(frame.clip) 없는 불투명한 면. 그림은 fs_main과 같고 discard만 없다:
+// GPU가 가려질 화소를 셰이딩 전에 버릴 수 있다 (discard가 든 셰이더는 다 돌려 봐야 가리는지 안다)
+@fragment
+fn fs_opaque(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let base_tex = textureSample(base_map, lin, in.uv);
+  let nrm_tex = textureSample(normal_map, lin, in.uv);
+  let orm = textureSample(aux_map, lin, in.uv).rgb;
+  return shade(in, front, base_surface(in, front, base_tex, nrm_tex, orm, dpdx(in.rel), dpdy(in.rel), dpdx(in.uv), dpdy(in.uv)));
+}
+
 // 데칼(204): 같은 빛 식, 알파는 바탕색 그림의 알파 × 불투명도(params.z). 섞기 Over라 대상의 거리 칸은 그대로 남는다.
 @fragment
 fn fs_decal(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
@@ -1174,6 +1191,7 @@ fn glass_blur(uv: vec2<f32>, px: f32, near: f32, frag: vec2<f32>, fallback: vec3
 // (Mesa 63b89856에서 고쳐졌다). 그래서 &&가 아니라 &로 묶어 셋을 늘 읽는다
 var<private> rt_ready: bool = false;
 fn rt_touch() -> bool {
+  if (!RAYS) { return false; }
   return (bitcast<u32>(rt_top[0].x) != 0u) & (rt_nodes[0].x <= 1e30) & (rt_tris[0].x <= 1e30);
 }
 
@@ -1201,7 +1219,7 @@ fn refract_color(in: VsOut, base_tex: vec4<f32>, c: vec4<f32>, bend_n: f32, bend
     let k0 = 0.4 * u.material.z;  // 반사율 → 굴절률
     let ior = (1.0 + k0) / max(1.0 - k0, 0.05);
     let t = refract(d, n, 1.0 / ior);
-    if (frame.rt0.x > 0.5 && rt_ready) {
+    if (ray_bits() != 0u && rt_ready) {
       // 레이트레이싱: 유리 속을 진짜 광선으로 지나간다 (들어온 뒤 여섯 면까지). 닿은 곳이 화면에 있으면 화면 색을 쓴다
       let uu = vec2<f32>(rt_noise(in.position.xy, frame.rt0.w + 13.0), rt_noise(in.position.yx, frame.rt0.w + 19.0));
       dir = normalize(mix(t, rt_cosine(t, uu), rough * rough));
@@ -1389,7 +1407,7 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
   var out: RtAmbient;
   out.irr = irr_in;
   out.spec = spec_in;
-  let flags = u32(frame.rt0.x + 0.5);
+  let flags = ray_bits();
   let seed = frame.rt0.w;
   let o = p + n * rt_bias(p);
   // 픽셀 GI (C6b, 켬 비트 8): 화소마다 광선으로 구한 조도 (그림자 칸에 묶인 반 해상도 그림, a = 거리).
