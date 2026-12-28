@@ -14,7 +14,8 @@ void Editor::play_vehicles_bind() {
   const Scene& sc = *scene(play_info_.scene);
   std::map<NodeId, PlayData::Car> old = std::move(pd.cars);
   pd.cars.clear();
-  for (const auto& [id, n] : sc.nodes()) {
+  for (const NodeId id : sc.with("vehicle")) {
+    const Node& n = *sc.get(id);
     const Json& c = n.components["vehicle"];
     if (!c.is_obj() || !c.flag("enabled", true)) continue;
     const auto body = pd.body_of.find(id);

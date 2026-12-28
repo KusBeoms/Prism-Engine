@@ -23,12 +23,18 @@ DVec3 mirror_color(const MirrorSettings& m) {
   return {m.tint.x * m.reflectance, m.tint.y * m.reflectance, m.tint.z * m.reflectance};
 }
 
-std::vector<MirrorPlane> scene_mirrors(const Scene& scene, DVec3 origin, const std::function<bool(NodeId)>& visible) {
+bool is_mirror_plane(const Node& node) {
+  const Json& mesh = node.components["mesh"];
+  return mesh.is_obj() && mesh.flag("mirror", false) && node_shape(node) == "plane";
+}
+
+std::vector<MirrorPlane> scene_mirrors(const Scene& scene, DVec3 origin, const std::function<bool(NodeId)>& visible,
+                                       const std::set<NodeId>* among) {
   std::vector<MirrorPlane> out;
-  for (auto& [id, node] : scene.nodes()) {
-    const Json& mesh = node.components["mesh"];
-    if (!mesh.is_obj() || !mirror_settings(mesh).mirror) continue;
-    if (node_shape(node) != "plane") continue;
+  for (const NodeId id : among ? *among : scene.with("mesh")) {
+    const Node* found = scene.get(id);
+    if (!found || !is_mirror_plane(*found)) continue;
+    const Node& node = *found;
     if (visible && !visible(id)) continue;
     const xf::Affine w = node_world(scene, id) * shape_local(node);
     const DVec3 vx = w.vector({1, 0, 0}), vy = w.vector({0, 1, 0}), vz = w.vector({0, 0, 1});

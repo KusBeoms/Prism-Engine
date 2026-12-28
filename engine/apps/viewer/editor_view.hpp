@@ -17,6 +17,8 @@
 #include "frame.hpp"
 #include "node_renderer.hpp"
 #include "prism/editor/editor.hpp"
+#include "prism/editor/geometry.hpp"
+#include "prism/editor/mirrors.hpp"
 #include "prism/gpu/device.hpp"
 #include "prism/ui/editor_ui.hpp"
 #include "prism/ui/imgui_renderer.hpp"
@@ -85,6 +87,9 @@ private:
   void draw_material_preview();
   // 컬링 (429): 이번 프레임 컬링 카메라로 가리개(건물·큰 상자 노드)를 그린다. 꺼져 있으면 culler_가 쉰다.
   void build_culler(const Camera& camera, float aspect);
+  // 온 씬에서 드문 것을 프레임마다 찾지 않게 들고 있는 목록: 가리개가 될 상자, 판 거울
+  editor::NodeFilter box_nodes_{[](const editor::Node& n) { return editor::node_shape(n) == "box"; }};
+  editor::NodeFilter mirror_nodes_{editor::is_mirror_plane};
   // HDR 그림 하늘 (C4a 218): 설정의 파일을 읽어 둔다 (바뀔 때만). 못 읽으면 nullptr과 까닭.
   std::shared_ptr<const gfx::SkyImage> sky_image();
   std::string sky_image_path_;

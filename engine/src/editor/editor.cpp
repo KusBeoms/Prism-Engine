@@ -7,6 +7,9 @@
 #include <sstream>
 
 #include "editor_impl.hpp"
+#include "prism/editor/material.hpp"
+#include "prism/editor/mesh.hpp"
+#include "prism/editor/prefab.hpp"
 
 namespace prism::editor {
 
@@ -483,6 +486,10 @@ bool Editor::add_component_type(ComponentType type) {
   std::string key = type.name;
   component_types_.emplace(std::move(key), std::move(type));
   return true;
+}
+
+uint64_t Editor::asset_revision() const {
+  return asset_changes_ + mesh_store().changes() + prefab_store().changes() + material_store().changes();
 }
 
 uint64_t Editor::triangles_of(const Json& c) {

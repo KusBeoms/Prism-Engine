@@ -55,6 +55,15 @@ xf::Box node_local_bounds(const Node& node);
 // 월드 축 정렬 상자 (아래 노드는 넣지 않음)
 xf::Box node_world_bounds(const Scene& scene, NodeId id);
 
+// 씬을 위에서부터 들르며 월드 변형을 한 번씩만 셈한다. visit(노드, 월드 변형, 노드 자신이 바뀌었나).
+using PlaceVisit = std::function<bool(const Node&, const xf::Affine&, bool own)>;
+void visit_all(const Scene& scene, const PlaceVisit& visit);  // 모든 노드 (own은 늘 참, 돌려준 값은 보지 않는다)
+// 바뀐 노드만 들른다. visit이 참을 돌려주면(자리가 바뀜) 그 아래도 들른다. changed는 Scene::changes_since가 준 것이고
+// 차례를 맞추고 겹친 것을 뺀다. 지운 노드는 들르지 않는다
+void visit_changed(const Scene& scene, std::vector<NodeId>& changed, const PlaceVisit& visit);
+// 월드 변형의 지문. 같은 자리면 같다 (visit_all과 visit_changed가 준 변형끼리만 견준다)
+uint64_t place_hash(const xf::Affine& world);
+
 struct Hit {
   NodeId id = 0;
   double t = -1;   // 광선 위 거리
@@ -64,5 +73,26 @@ struct Hit {
 };
 // 광선에 처음 맞는 노드. 메시는 삼각형까지, 광원·카메라·빈 노드는 상자로 잰다. accept가 거짓이면 건너뛴다.
 Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const Node&)>& accept = {});
+
+// 고르기 상자: 노드마다 월드 상자를 들고 있다가 광선이 스치는 것만 pick에 넘긴다. 결과는 pick과 같다.
+// 마우스 아래 노드를 프레임마다 찾는 3D 뷰가 쓴다. 바뀐 노드의 상자만 다시 셈한다
+class PickBoxes {
+public:
+  Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const Node&)>& accept = {});
+  size_t updated() const { return updated_; }  // 지난 pick에서 상자를 다시 셈한 노드 수
+
+private:
+  struct Entry {
+    NodeId id = 0;
+    uint64_t place = 0;
+    xf::Box box;
+  };
+  void update(const Scene& scene);
+  std::vector<Entry> entries_;  // id 차례 (pick이 같은 거리에서 먼저 것을 고르는 차례)
+  std::vector<NodeId> changed_;
+  const Scene* scene_ = nullptr;
+  uint64_t seen_ = 0, meshes_ = ~0ull;
+  size_t updated_ = 0;
+};
 
 }  // namespace prism::editor

@@ -3,8 +3,10 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,6 +56,8 @@ public:
   const std::vector<NodeId>& roots() const { return roots_; }
   size_t size() const { return nodes_.size(); }
   const std::map<NodeId, Node>& nodes() const { return nodes_; }
+  // 이 컴포넌트를 가진 노드들 (id 차례). 광원·볼륨처럼 드문 것을 프레임마다 찾을 때 온 씬을 훑지 않으려고 둔다
+  const std::set<NodeId>& with(std::string_view component) const;
   // 노드와 그 아래 모두 (앞 순서)
   std::vector<NodeId> subtree(NodeId id) const;
   // 여러 노드 가운데 조상이 함께 들어 있는 것을 뺀다 (지우기·복사에서 겹치지 않게)
@@ -156,12 +160,20 @@ private:
   Node* get_mut(NodeId id);
   std::vector<NodeId>& siblings(NodeId parent);  // parent의 children 또는 roots
   void note_change(NodeId id) {
-    if (changed_.size() >= 65536) forget_changes();
+    if (changed_.size() >= kMaxChanges) {
+      // 오래된 절반만 버린다. 모두 버리면 프레임마다 읽는 쪽(묶음·셀)이 바뀐 것을 몰라 처음부터 다시 만든다
+      const size_t half = changed_.size() / 2;
+      change_base_ = changed_[half - 1].at;
+      changed_.erase(changed_.begin(), changed_.begin() + std::ptrdiff_t(half));
+    }
     ++change_count_;
     if (changed_.empty() || changed_.back().id != id) changed_.push_back({change_count_, id});
     else changed_.back().at = change_count_;  // 같은 노드를 잇달아 고침: 순번만 늘린다
   }
   void forget_changes();
+  void index_add(const Node& n);
+  void index_remove(const Node& n);
+  void index_remove(NodeId id, std::string_view component);
   void touch(NodeId id) {
     ++revision_;
     if (id) note_change(id);
@@ -178,6 +190,7 @@ private:
 
   std::string name_;
   std::map<NodeId, Node> nodes_;
+  std::map<std::string, std::set<NodeId>, std::less<>> with_;  // 컴포넌트 이름 → 노드 (with)
   std::vector<NodeId> roots_;
   NodeId next_id_ = 1;
   Json layers_ = Json::array();
@@ -193,8 +206,25 @@ private:
     uint64_t at;  // 이 노드를 마지막으로 고친 순번 (커지는 차례)
     NodeId id;
   };
+  static constexpr size_t kMaxChanges = 65536;
   std::vector<Change> changed_;
   uint64_t change_base_ = 0, change_count_ = 0;  // 씬마다 다른 곳에서 시작한다 (다른 씬의 수와 헷갈리지 않게)
+};
+
+// 조건에 맞는 노드 목록 (id 차례). 프레임마다 불러도 바뀐 노드만 다시 본다.
+// 조건은 노드 하나만 보고 정해야 한다 (조상이나 다른 노드가 바뀐 것은 알 수 없다). 컴포넌트 하나면 Scene::with를 쓴다
+class NodeFilter {
+public:
+  using Test = bool (*)(const Node&);
+  explicit NodeFilter(Test test) : test_(test) {}
+  const std::set<NodeId>& update(const Scene& scene);
+
+private:
+  Test test_;
+  const Scene* scene_ = nullptr;
+  uint64_t seen_ = 0;
+  std::set<NodeId> ids_;
+  std::vector<NodeId> changed_;
 };
 
 }  // namespace prism::editor

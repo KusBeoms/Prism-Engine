@@ -35,7 +35,8 @@ const char* tracks_schema() {
 
 std::vector<Tracker> trackers(const Scene& scene) {
   std::vector<Tracker> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("tracks")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["tracks"];
     if (!c.is_obj() || !c.flag("enabled", true) || effective_flags(scene, id).hidden) continue;
     Tracker t;
@@ -62,7 +63,8 @@ const char* wake_schema() {
 
 std::vector<WakeNode> wake_nodes(const Scene& scene) {
   std::vector<WakeNode> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("wake")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["wake"];
     if (!c.is_obj() || !c.flag("enabled", true) || effective_flags(scene, id).hidden) continue;
     out.push_back({id, std::clamp(c.num("strength", 1), 0.0, 4.0), std::clamp(c.num("foam", 1), 0.0, 1.0)});
@@ -107,7 +109,8 @@ const char* flammable_schema() {
 
 std::vector<Flammable> flammables(const Scene& scene) {
   std::vector<Flammable> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("flammable")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["flammable"];
     if (!c.is_obj() || !c.flag("enabled", true) || !node.components["mesh"].is_obj()) continue;
     if (effective_flags(scene, id).hidden) continue;
@@ -131,7 +134,8 @@ DVec3 fire_point_now(const FxRuntime::Surface& s, size_t i, DVec3* normal) {
 
 std::vector<FireArea> fire_areas(const Scene& scene) {
   std::vector<FireArea> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("fire")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["fire"];
     if (!c.is_obj()) continue;
     if (effective_flags(scene, id).hidden) continue;

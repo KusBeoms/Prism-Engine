@@ -37,7 +37,8 @@ const char* post_volume_schema() {
 
 std::vector<PostVolume> post_volumes(const Scene& scene) {
   std::vector<PostVolume> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("post_volume")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["post_volume"];
     if (!c.is_obj() || !c.flag("enabled", true)) continue;
     if (effective_flags(scene, id).hidden) continue;

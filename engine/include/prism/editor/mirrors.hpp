@@ -6,6 +6,7 @@
 #pragma once
 
 #include <functional>
+#include <set>
 #include <vector>
 
 #include "prism/editor/scene.hpp"
@@ -32,8 +33,10 @@ struct MirrorPlane {
   double radius = 0.5;     // 판을 감싸는 원 반지름 (m)
   DVec3 half_u, half_v;    // 판의 반 가로(노드 X)·반 세로(노드 Z) (m)
 };
-// 씬의 판 거울 (visible이 있으면 그것이 참인 노드만), 노드 id 차례
+bool is_mirror_plane(const Node& node);  // 판 거울인가 (NodeFilter 조건)
+// 씬의 판 거울 (visible이 있으면 그것이 참인 노드만), 노드 id 차례. among이 있으면 그 노드들만 본다
 std::vector<MirrorPlane> scene_mirrors(const Scene& scene, DVec3 origin = {},
-                                       const std::function<bool(NodeId)>& visible = {});
+                                       const std::function<bool(NodeId)>& visible = {},
+                                       const std::set<NodeId>* among = nullptr);
 
 }  // namespace prism::editor

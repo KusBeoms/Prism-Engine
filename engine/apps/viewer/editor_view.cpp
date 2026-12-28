@@ -337,8 +337,9 @@ void EditorView::build_culler(const Camera& camera, float aspect) {
   }
   // 상자 노드 (한 변이 1 m 넘는 것)
   const editor::Scene& scene = editor_->scene();
-  for (const auto& [id, node] : scene.nodes()) {
-    if (editor::node_shape(node) != "box" || !node_drawn(id) || see_through(node)) continue;
+  for (const editor::NodeId id : box_nodes_.update(scene)) {
+    const editor::Node& node = *scene.get(id);
+    if (!node_drawn(id) || see_through(node)) continue;
     const xf::Box lb = editor::node_local_bounds(node);
     if (lb.empty()) continue;
     const xf::Affine w = editor::node_world(scene, id);
@@ -778,7 +779,8 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   }
   // 반사 (자연현상 4R): 판 거울들. 반사 카메라로 그릴 때는 보기 컬링 없이 노드를 그린다
   for (const editor::MirrorPlane& m : editor::scene_mirrors(editor_->scene(), viewport_->world_origin,
-                                                            [this](editor::NodeId id) { return node_drawn(id); })) {
+                                                            [this](editor::NodeId id) { return node_drawn(id); },
+                                                            &mirror_nodes_.update(editor_->scene()))) {
     scene::PlanarMirror pm;
     pm.point = m.point;
     pm.normal = {float(m.normal.x), float(m.normal.y), float(m.normal.z)};

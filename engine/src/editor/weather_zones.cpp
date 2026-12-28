@@ -23,7 +23,8 @@ const char* weather_zone_schema() {
 
 std::vector<WeatherZone> weather_zones(const Scene& scene) {
   std::vector<WeatherZone> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("weather_zone")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["weather_zone"];
     if (!c.is_obj() || !c.flag("enabled", true)) continue;
     if (effective_flags(scene, id).hidden) continue;

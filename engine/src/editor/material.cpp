@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 #include "prism/editor/mesh.hpp"
 #include "prism/editor/state.hpp"
@@ -131,6 +132,7 @@ const Material* MaterialStore::put(Material m) {
   const std::string id = m.id;
   items_.insert_or_assign(id, std::move(m));
   ++revision_;
+  ++changes_;
   return &items_.at(id);
 }
 
@@ -139,6 +141,7 @@ bool MaterialStore::remove(std::string_view id) {
   if (it == items_.end()) return false;
   items_.erase(it);
   ++revision_;
+  ++changes_;
   return true;
 }
 
@@ -149,7 +152,7 @@ std::vector<std::string> MaterialStore::ids() const {
 }
 
 void MaterialStore::rescan() {
-  paths_.clear();
+  const auto before = std::exchange(paths_, {});
   scanned_ = mesh_store().folders();
   std::map<std::string, uint64_t> versions;
   for (const std::string& dir : scanned_) {
@@ -167,7 +170,9 @@ void MaterialStore::rescan() {
       paths_.insert_or_assign(m.id, it->path().string());
     }
   }
+  if (paths_ == before) return;
   ++revision_;
+  ++changes_;
 }
 
 const std::map<std::string, std::string, std::less<>>& MaterialStore::files() {
@@ -194,7 +199,10 @@ const Material* MaterialStore::resolve(std::string_view id) {
   std::string error;
   if (!read_pmat(path, &m, &error) || m.id != id) return nullptr;
   stamps_[m.id] = stamp_of(path);
-  return put(std::move(m));
+  const uint64_t was = changes_;
+  const Material* loaded = put(std::move(m));
+  changes_ = was;  // 있던 파일을 읽었을 뿐이다
+  return loaded;
 }
 
 bool MaterialStore::save(const Material& m, const std::string& dir, std::string* error, std::string* path) {
@@ -208,6 +216,7 @@ bool MaterialStore::save(const Material& m, const std::string& dir, std::string*
   paths_.insert_or_assign(m.id, target);
   stamps_[m.id] = stamp_of(target);
   ++revision_;
+  ++changes_;
   if (path) *path = target;
   return true;
 }
@@ -259,7 +268,7 @@ std::vector<std::string> MaterialStore::poll() {
     m = std::move(fresh);
     changed.push_back(id);
   }
-  if (!changed.empty()) ++revision_;
+  if (!changed.empty()) ++revision_, ++changes_;
   return changed;
 }
 
@@ -279,12 +288,32 @@ std::string MaterialStore::resolve_map(const Material& m, const std::string& map
   return fs::exists(p, ec) ? map : std::string{};
 }
 
+const std::string& MaterialStore::map_path(const Material& m, const std::string& map) {
+  static const std::string none;
+  if (map.empty()) return none;
+  if (found_changes_ != changes_) {
+    found_.clear();
+    found_changes_ = changes_;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  std::vector<FoundMap>& list = found_[m.id];
+  auto it = std::find_if(list.begin(), list.end(), [&](const FoundMap& f) { return f.map == map; });
+  if (it == list.end()) it = list.insert(list.end(), {map, {}, {}});
+  else if (now - it->at < std::chrono::milliseconds(500)) return it->path;
+  ++map_lookups_;
+  it->path = resolve_map(m, map);
+  it->at = now;
+  return it->path;
+}
+
 void MaterialStore::clear() {
   items_.clear();
+  found_.clear();
   paths_.clear();
   stamps_.clear();
   scanned_.clear();
   ++revision_;
+  ++changes_;
 }
 
 std::string pmat_file_name(const Material& m) {

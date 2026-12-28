@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -79,7 +80,14 @@ public:
   std::vector<std::string> poll();
   // 그림 파일의 실제 경로 (상대 경로면 재질 파일 폴더, 그다음 폴더들에서 찾는다). 없으면 빈 글.
   std::string resolve_map(const Material& material, const std::string& map);
+  // resolve_map과 같은 답을 외워 둔다. 그리기가 노드마다 프레임마다 부르는 곳에 쓴다: 파일이 있는지는 창고가 바뀌었을 때와
+  // 0.5초에 한 번만 본다 (디스크를 보는 일은 컴퓨터에 따라 한 번에 수십 µs다). 돌려준 글은 다음 부르기까지만 쓴다
+  const std::string& map_path(const Material& material, const std::string& map);
+  uint64_t map_lookups() const { return map_lookups_; }  // map_path가 디스크를 본 수 (테스트용)
   uint64_t revision() const { return revision_; }
+  // 창고의 목록이 달라질 때마다 는다 (넣기·지우기·이름과 자리 바꾸기). 있던 파일을 읽기만 한 것은 세지 않는다.
+  // 에셋 창이 이것을 보고 다시 읽는다
+  uint64_t changes() const { return changes_; }
   void clear();  // 테스트용
 
 private:
@@ -87,7 +95,13 @@ private:
   std::map<std::string, std::string, std::less<>> paths_;
   std::map<std::string, int64_t, std::less<>> stamps_;  // 읽은 파일의 바뀐 시각
   std::vector<std::string> scanned_;
-  uint64_t revision_ = 1;
+  uint64_t revision_ = 1, changes_ = 0;
+  struct FoundMap {
+    std::string map, path;
+    std::chrono::steady_clock::time_point at;
+  };
+  std::map<std::string, std::vector<FoundMap>, std::less<>> found_;  // 재질 id → 찾아 둔 그림들
+  uint64_t found_changes_ = 0, map_lookups_ = 0;
 };
 MaterialStore& material_store();
 

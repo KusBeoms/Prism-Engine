@@ -6,6 +6,7 @@
 #include <fstream>
 #include <numeric>
 #include <sstream>
+#include <utility>
 
 #include "prism/editor/geometry.hpp"
 
@@ -29,6 +30,7 @@ const Prefab* PrefabStore::put(Prefab p) {
   const std::string id = p.id;
   items_.insert_or_assign(id, std::move(p));
   ++revision_;
+  ++changes_;
   return &items_.at(id);
 }
 
@@ -37,6 +39,7 @@ bool PrefabStore::remove(std::string_view id) {
   if (it == items_.end()) return false;
   items_.erase(it);
   ++revision_;
+  ++changes_;
   return true;
 }
 
@@ -47,7 +50,7 @@ std::vector<std::string> PrefabStore::ids() const {
 }
 
 void PrefabStore::rescan() {
-  paths_.clear();
+  const auto before = std::exchange(paths_, {});
   scanned_ = mesh_store().folders();
   for (const std::string& dir : scanned_) {
     std::error_code ec;
@@ -59,7 +62,9 @@ void PrefabStore::rescan() {
       if (read_pprefab(it->path().string(), &p, &error) && !p.id.empty()) paths_.insert_or_assign(p.id, it->path().string());
     }
   }
+  if (paths_ == before) return;
   ++revision_;
+  ++changes_;
 }
 
 const std::map<std::string, std::string, std::less<>>& PrefabStore::files() {
@@ -84,7 +89,10 @@ const Prefab* PrefabStore::resolve(std::string_view id) {
   Prefab p;
   std::string error;
   if (!read_pprefab(path, &p, &error) || p.id != id) return nullptr;
-  return put(std::move(p));
+  const uint64_t was = changes_;
+  const Prefab* loaded = put(std::move(p));
+  changes_ = was;  // 있던 파일을 읽었을 뿐이다
+  return loaded;
 }
 
 bool PrefabStore::save(const Prefab& p, const std::string& dir, std::string* error, std::string* path) {
@@ -97,6 +105,7 @@ bool PrefabStore::save(const Prefab& p, const std::string& dir, std::string* err
   if (!write_pprefab(target, p, error)) return false;
   paths_.insert_or_assign(p.id, target);
   ++revision_;
+  ++changes_;
   if (path) *path = target;
   return true;
 }
@@ -106,6 +115,7 @@ void PrefabStore::clear() {
   paths_.clear();
   scanned_.clear();
   ++revision_;
+  ++changes_;
 }
 
 std::string pprefab_file_name(const Prefab& p) {

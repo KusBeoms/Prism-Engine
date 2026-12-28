@@ -13,6 +13,7 @@
 #include <random>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
 
 #include "prism/editor/geometry.hpp"
 
@@ -354,6 +355,13 @@ const MeshAsset* MeshStore::get(std::string_view id) const {
 }
 
 const MeshAsset* MeshStore::put(MeshAsset asset) {
+  const size_t before = assets_.size();
+  const MeshAsset* a = add(std::move(asset));
+  if (assets_.size() != before) ++changes_;
+  return a;
+}
+
+const MeshAsset* MeshStore::add(MeshAsset asset) {
   if (asset.id.empty()) asset.id = new_asset_id();
   if (const MeshAsset* old = get(asset.id)) return old;
   asset.data.normalize_subs();
@@ -387,13 +395,16 @@ void MeshStore::add_folder(const std::string& dir) {
   std::erase(folders_, dir);
   folders_.push_back(dir);
   ++revision_;
+  ++changes_;
   scan(dir);  // 나중 폴더가 같은 id를 덮어 먼저 쓰인다
 }
 
 void MeshStore::rescan() {
-  ++revision_;
-  paths_.clear();
+  const auto before = std::exchange(paths_, {});
   for (const std::string& d : folders_) scan(d);
+  if (paths_ == before) return;  // 그대로면 그리기와 에셋 창이 다시 읽을 것이 없다
+  ++revision_;
+  ++changes_;
 }
 
 std::string MeshStore::path_of(std::string_view id) {
@@ -415,7 +426,7 @@ const MeshAsset* MeshStore::resolve(std::string_view id) {
     const std::string p = path_of(id);
     if (p.empty() || !read_pmesh(p, &a, &error) || a.id != id) return nullptr;
   }
-  return put(std::move(a));
+  return add(std::move(a));  // 있던 파일을 읽었을 뿐이다
 }
 
 bool MeshStore::save(const MeshAsset& asset, const std::string& dir, std::string* error, std::string* path) {
@@ -436,6 +447,7 @@ bool MeshStore::save(const MeshAsset& asset, const std::string& dir, std::string
   if (std::find(folders_.begin(), folders_.end(), dir) == folders_.end()) folders_.push_back(dir);
   paths_.insert_or_assign(asset.id, file);
   ++revision_;
+  ++changes_;
   if (path) *path = file;
   return true;
 }
@@ -460,6 +472,7 @@ bool MeshStore::rename(std::string_view id, const std::string& name, std::string
   retired_.push_back(slot);  // 다른 곳이 들고 있는 포인터가 살아 있게
   slot = std::make_shared<const MeshAsset>(std::move(copy));
   ++revision_;
+  ++changes_;
   return true;
 }
 
