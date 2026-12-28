@@ -308,6 +308,7 @@ void NodeRenderer::shutdown(gpu::Device& device) {
   skin_pipeline_ = {};
   clear_decals(device);
   clear_batches(device);
+  clear_outline(device);
   drop_blend_slots(device, true);
   blend_rest_.clear();
   if (uniforms_.id) device.destroy_buffer(uniforms_);
@@ -1142,6 +1143,32 @@ void NodeRenderer::rt_instances(const editor::Scene& scene, const Camera& camera
   }
 }
 
+double NodeRenderer::max_scale(const xf::Affine& w) {
+  double scale = 0;
+  for (int k = 0; k < 3; ++k)
+    scale = std::max(scale, std::sqrt(w.l.m[0][k] * w.l.m[0][k] + w.l.m[1][k] * w.l.m[1][k] + w.l.m[2][k] * w.l.m[2][k]));
+  return scale;
+}
+
+bool NodeRenderer::drawn_shape(gpu::Device& device, const editor::Scene& scene, const editor::Node& node, const Camera& camera,
+                               const NodeDrawOptions& options, Drawn& out) {
+  out.name = editor::node_shape(node);
+  if (out.name.empty()) return false;
+  out.world = place(scene, node);
+  // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
+  out.level = 0;
+  const bool soft = editor::soft_shape(node);
+  if (node.components["lod"].is_obj() && node.components["mesh"].is_obj() && !soft) {
+    double ratio = 1.0;
+    out.level = editor::lod_level(node.components["lod"], xf::length(options.origin + out.world.t - camera.eye), &ratio);
+    if (out.level > 0) out.name = editor::lod_shape_name(out.name, ratio);
+  }
+  out.skinned = out.level == 0 && editor::anim::deforms(node);
+  out.shape = soft ? soft_shape(device, node, out.name) : out.skinned ? skin_shape(device, scene, node.id) : nullptr;
+  if (!out.shape) out.shape = shape(device, out.name);
+  return out.shape != nullptr;
+}
+
 std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::Scene& scene, const Camera& camera,
                                              float aspect, const NodeDrawOptions& options) {
   std::vector<gpu::Draw> draws;
@@ -1181,10 +1208,9 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
   culled_ = {};
   const Mat4 view_proj = camera.view_proj(aspect);
   editor::MaterialStore& mats = editor::material_store();
-  // 자동 묶기: PBR 빛 보기에서만 (선·법선·LOD 색·컬링 보기는 노드마다 그린다)
   batch_draws_ = 0;
-  const bool batched = pbr && options.mode == 0 && !options.lod_colors && !options.cull_show && inst_pbr_.id &&
-                       inst_depth_pbr_.id && inst_visible_pbr_.id && update_batches(device, scene, options);
+  sways_ = false;
+  const bool batched = can_batch(options) && update_batches(device, scene, options);
   if (batched) {
     batch_budget_ = 4;  // 프레임마다 새로 줄이는 모양 수
     for (Batch& b : batches_) {
@@ -1244,32 +1270,18 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
     const Node& node = *np;
     const editor::NodeId id = node.id;
     if (options.visible && !options.visible(id)) continue;
-    std::string name = editor::node_shape(node);
-    if (name.empty()) continue;
-    const xf::Affine w = place(scene, node);
-    // LOD 단계(428): 노드 자리와 카메라 거리로 고른다
-    int level = 0;
-    if (node.components["lod"].is_obj() && node.components["mesh"].is_obj() && !editor::soft_shape(node)) {
-      double ratio = 1.0;
-      level = editor::lod_level(node.components["lod"], xf::length(options.origin + w.t - camera.eye), &ratio);
-      if (level > 0) name = editor::lod_shape_name(name, ratio);
-    }
-    const bool skinned = level == 0 && editor::anim::deforms(node);
-    const Shape* s = editor::soft_shape(node) ? soft_shape(device, node, name) : skinned ? skin_shape(device, scene, id) : nullptr;
-    if (!s) s = shape(device, name);
-    if (!s) continue;
+    Drawn drawn;
+    if (!drawn_shape(device, scene, node, camera, options, drawn)) continue;
+    const Shape* const s = drawn.shape;
+    const xf::Affine& w = drawn.world;
+    const std::string& name = drawn.name;
+    const int level = drawn.level;
+    const bool skinned = drawn.skinned;
     // 컬링 (429): 메시 노드만 (광원·카메라 표시는 늘 그린다)
     Vec4 cull_tint{0, 0, 0, 0};
     if (options.cull && node.components["mesh"].is_obj()) {
-      const DVec3 c = s->center;
-      const DVec3 wc{w.t.x + w.l.m[0][0] * c.x + w.l.m[0][1] * c.y + w.l.m[0][2] * c.z,
-                     w.t.y + w.l.m[1][0] * c.x + w.l.m[1][1] * c.y + w.l.m[1][2] * c.z,
-                     w.t.z + w.l.m[2][0] * c.x + w.l.m[2][1] * c.y + w.l.m[2][2] * c.z};
-      double scale = 0;
-      for (int k = 0; k < 3; ++k)
-        scale = std::max(scale, std::sqrt(w.l.m[0][k] * w.l.m[0][k] + w.l.m[1][k] * w.l.m[1][k] + w.l.m[2][k] * w.l.m[2][k]));
       ++culled_.tested;
-      const gfx::Culler::Result r = options.cull->test(options.origin + wc, s->radius * scale);
+      const gfx::Culler::Result r = options.cull->test(options.origin + w.point(s->center), s->radius * max_scale(w));
       if (r != gfx::Culler::Result::Visible) {
         if (r == gfx::Culler::Result::Frustum) ++culled_.frustum;
         else ++culled_.occluded;
@@ -1302,6 +1314,7 @@ std::vector<gpu::Draw> NodeRenderer::prepare(gpu::Device& device, const editor::
                     float(m["metallic"].is_num() ? m["metallic"].as_num() : 0.0), 0.5f, 0};
       u.emissive = vec3_of(m["emissive"], {0, 0, 0, 0});
       u.emissive.w = float(std::clamp(m.num("wind_sway", 0.0), 0.0, 1.0));  // 바람에 흔들림 (6단계, emissive.w)
+      sways_ = sways_ || u.emissive.w > 0;
       if (const editor::MirrorSettings ms = editor::mirror_settings(m); ms.mirror) {
         // 거울: 매끈한 금속, 색 = 반사율 × 거울 색. 판 거울은 평면 반사 그림을 찾을 수 있게 노드 id + 1을 적는다
         mirror_node = true;

@@ -207,6 +207,7 @@ prism_add_shaders(prism_shaders SHADERS
   compute_check=shaders/compute_check.wgsl
   particles=shaders/particles.wgsl
   smoke_shadow=shaders/smoke_shadow.wgsl
+  outline=shaders/outline.wgsl
   snow_tracks=shaders/snow_tracks.wgsl
   clouds=shaders/clouds.wgsl
   clouds_noise=shaders/clouds_noise.wgsl

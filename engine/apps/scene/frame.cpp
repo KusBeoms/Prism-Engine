@@ -191,6 +191,7 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
   if (name == "night_sky" || name == "stars") return night_.set_shader(device, name, shader, error);
   if (name == "snow_tracks") return make_snow_pipeline(device, shader, error);
   if (name == "fx") return fx_.set_shader(device, shader, error);
+  if (name == "outline") return outline_.set_shader(device, shader, error);
   if (name == "raytrace") {
     // 레이트레이싱 패스 셋 (C6): 셋 다 만들어져야 바꾼다
     auto rt_pipe = [&](const char* fs) {
@@ -242,7 +243,7 @@ bool FrameRenderer::init(gpu::Device& device, std::string* error) {
   if (!set_shader(device, "sky", shaders::sky, error) || !set_shader(device, "fog", shaders::fog, error) ||
       !make_post_pipelines(device, shaders::post, error) || !particles_.init(device, error) ||
       !clouds_.init(device, error) || !precip_.init(device, error) || !lightning_.init(device, error) || !water_.init(device, error) ||
-      !night_.init(device, error) || !fx_.init(device, error) ||
+      !night_.init(device, error) || !fx_.init(device, error) || !outline_.init(device, error) ||
       !make_snow_pipeline(device, shaders::snow_tracks, error))
     return false;
   atmo_lut_ = device.create_texture({uint32_t(gfx::kSkyViewW), uint32_t(gfx::kSkyViewH), gpu::Format::RGBA16Float});
@@ -395,6 +396,7 @@ void FrameRenderer::shutdown(gpu::Device& device) {
   water_.shutdown(device);
   night_.shutdown(device);
   fx_.shutdown(device);
+  outline_.shutdown(device);
   release(device);
   release_probes(device);
   for (auto& e : expo_)
@@ -1914,6 +1916,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       device.render(pass, all.last(tail));
     }
   }
+  // 3⅑. 선택 테두리의 가면: 불투명한 것까지의 거리(알파)로 가린다. 물·반투명 뒤에 있는 것은 보이므로 그 앞에서 한다
+  outline_.mask(device, in.outline, in.camera, aspect, in.view.width, in.view.height, hdr_, pbr, w, h, block_.wind, block_.wet2);
   // 3⅙. 자국 (자연현상 9단계): 불투명한 것까지 그린 장면을 복사하고 자국 상자마다 장면 면에 무늬를 곱한다
   info_.fx_decals = 0;
   if (decals_on) {
@@ -2128,6 +2132,8 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     full(in.output, composite_, composite_slot, scene, bloom0, expo, "prism.post/composite", !in.clear_output, &in.view,
          clear, wet);
   }
+  // 9. 선택 테두리: 톤매핑·블룸을 받지 않게 다 그린 그림 위에
+  outline_.compose(device, in.outline, in.output, in.view);
 }
 
 // ── 프로브 GI 굽기 (C4 186) ──

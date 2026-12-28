@@ -70,14 +70,14 @@ bool EditorView::init(gpu::Device& device, editor::Editor& editor, ui::ViewCamer
   for (const gpu::ShaderBlob* b : {&shaders::mesh, &shaders::pbr, &shaders::material, &shaders::sky, &shaders::fog, &shaders::post,
                                     &shaders::raytrace, &shaders::particles, &shaders::smoke_shadow, &shaders::snow_tracks, &shaders::clouds,
                                     &shaders::clouds_noise, &shaders::precip, &shaders::lightning, &shaders::night_sky, &shaders::stars,
-                                    &shaders::water, &shaders::ocean_fft, &shaders::ripples, &shaders::fx})
+                                    &shaders::water, &shaders::ocean_fft, &shaders::ripples, &shaders::fx, &shaders::outline})
     editor.shaders().add(*b);
   editor.shaders().set_checker([this](const gpu::ShaderBlob& blob, editor::ShaderLive::Done done) {
     if (device_) device_->check_shader(blob, std::move(done));
     else done(true, {}, 0);
   });
   for (const char* n : {"mesh", "pbr", "material", "sky", "fog", "post", "raytrace", "particles", "smoke_shadow", "snow_tracks", "clouds", "clouds_noise", "precip", "lightning",
-                        "night_sky", "stars", "water", "ocean_fft", "ripples", "fx"}) shader_revs_[n] = editor.shaders().revision(n);
+                        "night_sky", "stars", "water", "ocean_fft", "ripples", "fx", "outline"}) shader_revs_[n] = editor.shaders().revision(n);
   ui_ = std::make_unique<ui::EditorUi>(editor);
   viewport_ = std::make_unique<ui::Viewport>(editor, camera);
   viewport_->world_origin = origin;
@@ -652,6 +652,50 @@ void EditorView::add_fx(scene::FrameInput& in) {
   }
 }
 
+NodeDrawOptions EditorView::node_options(scene::DrawTarget target) const {
+  NodeDrawOptions no;
+  no.origin = viewport_->world_origin;
+  if (culler_.active()) {
+    no.cull = &culler_;
+    no.cull_show = cull_show_;
+  }
+  no.mode = viewport_->render_mode();
+  no.visible = [this](editor::NodeId id) { return node_drawn(id); };
+  no.lod_colors = viewport_->lod_view();
+  no.target = target;
+  batch_options(no);
+  return no;
+}
+
+void EditorView::add_outline(scene::FrameInput& in, float ratio) {
+  if (!viewport_->overlays_on() || (editor_->selection().empty() && !viewport_->hovered())) return;
+  scene::OutlineInput& o = in.outline;
+  o.scale = ratio;
+  o.moving = editor_->playing() && !editor_->play().paused;
+  const std::array<ImU32, 3> colors = ui::Viewport::outline_colors();
+  for (size_t i = 0; i < 3; ++i) {
+    const ImVec4 c = ImGui::ColorConvertU32ToFloat4(colors[i]);
+    o.colors[i] = {c.x, c.y, c.z, c.w};
+  }
+  // 고른 것이 그대로여도 가리는 것·모양이 바뀌면 다시 그린다
+  uint64_t h = viewport_->outline_key();
+  const city::CityModel& m = editor_->city_model();
+  for (uint64_t v : {editor_->scene().revision(), uint64_t(reinterpret_cast<uintptr_t>(&editor_->scene())), m.revision(), m.live_revision(),
+                     editor_->world().revision(), editor_->world().hlod_revision(), editor::mesh_store().revision(),
+                     editor::material_store().revision(), uint64_t(viewport_->render_mode()), uint64_t(viewport_->lod_view()),
+                     uint64_t(in.quality.pbr), uint64_t(in.look.mode), uint64_t(culler_.active()), uint64_t(cull_show_)})
+    h = (h ^ v) * 1099511628211ull;
+  o.key = h;
+  o.parts = [this, h](const scene::OutlineView& view) {
+    const NodeDrawOptions no = node_options(view.pbr ? scene::DrawTarget::HdrPbr : scene::DrawTarget::HdrClassic);
+    return nodes_.outline_draws(*device_, editor_->scene(), view, h, [this](std::vector<OutlinePick>& picks) {
+      viewport_->outlined(outlined_);
+      picks.reserve(outlined_.size());
+      for (const ui::Viewport::Outlined& p : outlined_) picks.push_back({p.id, scene::OutlineKind(p.kind)});
+    }, no);
+  };
+}
+
 scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHandle output, uint32_t width,
                                           uint32_t height, gpu::Rect view, float dt) {
   scene::FrameInput in;
@@ -680,18 +724,8 @@ scene::FrameInput EditorView::frame_input(const Camera& camera, gpu::TextureHand
   build_culler(camera, height > 0 ? float(width) / float(height) : 1.0f);
   if (culler_.active()) in.city_cull = {&culler_, cull_show_};
   in.extra = [this](const Camera& c, float aspect, scene::DrawTarget target, const scene::SceneLighting& light) {
-    NodeDrawOptions no;
-    no.origin = viewport_->world_origin;
-    if (culler_.active()) {
-      no.cull = &culler_;
-      no.cull_show = cull_show_;
-    }
-    no.mode = viewport_->render_mode();
-    no.visible = [this](editor::NodeId id) { return node_drawn(id); };
-    no.lod_colors = viewport_->lod_view();
-    batch_options(no);
+    NodeDrawOptions no = node_options(target);
     no.depth_first = gfx::effective(editor_->render_settings(), editor_->render_quality()).mode == gfx::RenderMode::RayTraced;
-    no.target = target;
     no.light = light;
     const bool city = viewport_->city_visible();
     no.decal_world = editor::editor_decal_world(*editor_, city);
@@ -834,7 +868,9 @@ void EditorView::draw_scene(scene::RenderTargets& targets) {
   if (views < 2) {
     for (auto& f : split_)
       if (f) f->shutdown(*device_), f.reset();
-    frame_.render(*device_, *city_, frame_input(viewport_->render_camera(), targets.color, targets.width, targets.height, clip, dt_));
+    scene::FrameInput in = frame_input(viewport_->render_camera(), targets.color, targets.width, targets.height, clip, dt_);
+    add_outline(in, k);
+    frame_.render(*device_, *city_, in);
   } else {
     // 화면마다 제 카메라로 컬링하고 그린다. 노출·TAA 기록도 따로 가진다
     uint64_t nodes = 0;

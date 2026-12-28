@@ -3,6 +3,7 @@
 //   2. 도시 칸들 (HDR 타깃, 깊이 지움)                                                   prism.city/cells
 //   2½. 평면 반사 (켜면): 거울 하나를 반사 카메라로 하늘·도시·노드를 다시 그린다           prism.render/reflections
 //   3. 에디터 노드 (같은 색·깊이에 이어서)                                               prism.editor/nodes
+//   3⅑. 선택 테두리의 가면 (고른 것이 있으면): 고른 부품을 번호로                        prism.editor/outline
 //   3¼. 입자 (계산으로 움직이고 네모로 그린다)                                        prism.fx/particles
 //   3⅕. 화면 반사용으로 장면을 옮겨 둔다 (다음 프레임이 읽는다)                         prism.render/reflections
 //   3¼'. 비·진눈깨비·눈 (내리는 것 세기 > 0)                                          prism.render/precip
@@ -14,6 +15,7 @@
 //   6. 자동 노출 (log 휘도 64×64 → 1×1, 적응)                                           prism.post/exposure
 //   7. 합치기: 블룸 → 노출 → 톤매핑 → sRGB                                              prism.post/composite
 //   8. FXAA (켜면) → 화면 그림의 뷰 자리                                                 prism.post/fxaa
+//   9. 선택 테두리 (고른 것이 있으면): 다 그린 그림 위에 선만                             prism.editor/outline
 // 패스 이름의 '/' 앞이 그 일을 맡은 플러그인 이름이다(플러그인별 GPU 시간이 이것으로 묶는다).
 // classic 경로(품질 low)는 예전 화면과 같은 그림을 낸다: 톤매핑·sRGB 없이 선형 값을 그대로.
 #pragma once
@@ -35,6 +37,7 @@
 #include "rt_accel.hpp"
 #include "fx.hpp"
 #include "night_sky.hpp"
+#include "outline.hpp"
 #include "water.hpp"
 #include "prism/gfx/atmosphere.hpp"
 #include "prism/gfx/probes.hpp"
@@ -129,6 +132,8 @@ struct FrameInput {
   // 눈 위 자국 (에디터 좌표 + snow_origin = 월드). 없으면 비운다
   const std::deque<gfx::SnowTrack>* snow_tracks = nullptr;
   DVec3 snow_origin{};
+  // 선택 테두리 (에디터 본 화면만. 화면 저장·미리보기에는 넣지 않는다)
+  OutlineInput outline;
 };
 
 struct FrameInfo {
@@ -204,6 +209,7 @@ public:
 
   const FrameInfo& info() const { return info_; }
   ParticleRenderer& particles() { return particles_; }
+  const OutlineRenderer& outline() const { return outline_; }
   gpu::TextureHandle hdr() const { return hdr_; }  // 마지막 HDR 장면(TAA 전)
   gpu::TextureHandle env() const { return env_; }
   const FrameLightBlock& light_block() const { return block_; }
@@ -406,6 +412,7 @@ private:
   WaterRenderer water_;
   NightSkyRenderer night_;
   FxRenderer fx_;
+  OutlineRenderer outline_;
   bool light_is_moon_ = false;  // 직사광이 달빛인가 (밤하늘이 달 원반을 그리면 하늘 패스는 그리지 않는다)
   gpu::TextureHandle cloud_tex_;  // 구름을 합친 HDR 장면 (장면 크기)
   bool clouds_prev_ = false;      // 앞 프레임에 볼륨 구름을 그렸는가
