@@ -13,10 +13,12 @@
 #include <set>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "city_renderer.hpp"
 #include "frame.hpp"
+#include "outline.hpp"
 #include "texture_cache.hpp"
 #include "prism/editor/soft.hpp"
 #include "prism/editor/anim.hpp"
@@ -58,6 +60,12 @@ struct NodeDrawOptions {
   double pixel_height = 720;                          // 세로 화소 수 (묶음의 LOD는 한 화소보다 작게 어긋날 때만 줄인다)
 };
 
+// 선택 테두리를 두를 노드 하나 (id 차례로 겹치지 않게)
+struct OutlinePick {
+  editor::NodeId id = 0;
+  scene::OutlineKind kind = scene::OutlineKind::Picked;
+};
+
 // LOD 보기 색 (도시 칸과 노드가 같이 쓴다)
 Vec4 lod_color(int level);
 
@@ -80,6 +88,10 @@ public:
   // 뼈대 메시는 지금 자세로 본다 (나무는 묶음 자세로 한 번 짓고, 자세가 바뀌면 상자만 다시 맞춘다).
   void rt_instances(const editor::Scene& scene, const Camera& camera, const NodeDrawOptions& options,
                     std::vector<gfx::RtInstance>& out);
+  // 선택 테두리의 가면에 그릴 것 (node_outline.cpp). key가 그대로면 collect를 부르지 않고 앞의 목록을 쓴다.
+  // options는 방금 prepare에 준 것과 같아야 한다 (묶음·LOD·컬링이 화면과 같게)
+  scene::OutlineDraws outline_draws(gpu::Device& device, const editor::Scene& scene, const scene::OutlineView& view, uint64_t key,
+                                    const std::function<void(std::vector<OutlinePick>&)>& collect, const NodeDrawOptions& options);
   size_t rt_mesh_count() const { return rt_meshes_.size(); }
   const gfx::RtAtlas& rt_atlas() const { return rt_atlas_; }
   // 재질 그림 (바뀐 파일은 poll로 다시 올린다)
@@ -141,6 +153,7 @@ private:
   struct BatchMesh {  // 원래 모양과 줄인 것들. 줄인 것은 처음 쓸 때 만든다
     Shape lod[kBatchLods];
     int state[kBatchLods] = {};  // 0 아직, 1 있음, 2 앞 단계와 같음
+    std::vector<uint32_t> from[kBatchLods];  // 합친 묶음: 줄인 삼각형 → 원래 삼각형 (선택 테두리)
   };
   struct BatchPiece {
     editor::NodeId id = 0;
@@ -181,6 +194,41 @@ private:
   editor::Primitive batch_primitive(const Batch& b) const;
   // 카메라에서 어긋남이 pixels 화소보다 작은 가장 거친 모양과 그 단계 (0 원래)
   const Shape* batch_shape(gpu::Device& device, Batch& b, const Camera& camera, const NodeDrawOptions& options, double pixels, int* level);
+  // 묶어 그리는 때인가: PBR 빛 보기에서만 (선·법선·LOD 색·컬링 보기는 노드마다 그린다)
+  bool can_batch(const NodeDrawOptions& options) const {
+    return options.target == scene::DrawTarget::HdrPbr && options.mode == 0 && !options.lod_colors && !options.cull_show && inst_pbr_.id &&
+           inst_depth_pbr_.id && inst_visible_pbr_.id;
+  }
+  // 묶지 않은 노드를 지금 그리는 모양 (LOD 단계, 뼈대·천이면 굽은 모양)과 자리. 그릴 것이 없으면 거짓
+  struct Drawn {
+    const Shape* shape = nullptr;
+    std::string name;
+    xf::Affine world;
+    int level = 0;
+    bool skinned = false;
+  };
+  bool drawn_shape(gpu::Device& device, const editor::Scene& scene, const editor::Node& node, const Camera& camera,
+                   const NodeDrawOptions& options, Drawn& out);
+  static double max_scale(const xf::Affine& w);
+  // ---- 선택 테두리 (node_outline.cpp)
+  struct OutlineBatch {
+    uint32_t batch = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> pieces;  // 조각 번호, 부품 번호·갈래
+    xf::Box box;                                        // 고른 조각들을 감싼 것 (묶음 원점 기준)
+    std::array<uint32_t, kBatchLods + 1> base{~0u, ~0u, ~0u, ~0u};  // 단계마다 번호 목록의 시작 (~0 아직)
+  };
+  uint32_t outline_codes(const OutlineBatch& o, int level);
+  void clear_outline(gpu::Device& device);
+  std::vector<OutlinePick> outline_picks_;
+  std::vector<OutlineBatch> outline_batches_;
+  std::vector<std::pair<editor::NodeId, uint32_t>> outline_loose_;  // 묶이지 않은 것
+  std::vector<uint32_t> outline_codes_, outline_scratch_;
+  std::optional<std::array<uint64_t, 3>> outline_key_;
+  bool outline_dirty_ = false;
+  gpu::BufferHandle outline_ids_, outline_uniforms_;
+  size_t outline_ids_size_ = 0, outline_capacity_ = 0;
+  uint64_t batch_builds_ = 0;  // 묶음을 버리거나 새로 지을 때마다 오른다
+  bool sways_ = false;         // 마지막 prepare에서 바람에 흔들리는 노드를 그렸다
   // 그릴 노드들: 묶기를 쓰면 묶이지 않은 것만
   std::vector<const editor::Node*> draw_list(const editor::Scene& scene, bool batched) const;
   // ---- 반투명 차례 (node_blend.cpp)

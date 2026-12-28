@@ -1,8 +1,8 @@
 // 에디터 3D 뷰: 고르기(클릭·사각형·필터·그룹), 기즈모(이동·회전·크기), G/R/S 키 변형, 끌어 바닥·표면 위로 옮기기,
 // 붙이기(격자·점·표면), 거리 재기, 치수·셀 경계 표시, 카메라(궤도·날기·평면도·책갈피·이동), 보기 방식, 선택만 보기, 화면 저장.
 //
-// 마우스·키는 ImGuiIO에서 읽는다(네이티브 SDL3와 웹 캔버스가 같은 코드). 그림 위 표시(외곽선, 기즈모, 격자 글자)는
-// ImGui 뒷면 그리기 목록에 그려 패널 아래·3D 그림 위에 놓인다. 장면을 바꾸는 일은 모두 에디터 명령으로 한다
+// 마우스·키는 ImGuiIO에서 읽는다(네이티브 SDL3와 웹 캔버스가 같은 코드). 그림 위 표시(기즈모, 치수, 격자 글자)는
+// ImGui 뒷면 그리기 목록에 그려 패널 아래·3D 그림 위에 놓인다. 고른 것의 테두리는 그리개가 두른다 (outlined, scene::OutlineRenderer). 장면을 바꾸는 일은 모두 에디터 명령으로 한다
 // (transform.set, selection.set …). 그래서 끌기 한 번이 되돌리기 기록 하나가 되고, MCP와 같은 길을 지난다.
 #pragma once
 
@@ -84,6 +84,17 @@ public:
   NodeId entered_group() const { return entered_; }
   void enter_group(NodeId id) { entered_ = id; }
   NodeId hovered() const { return hovered_; }
+  // 선택 테두리 (그리개가 화면에 보이는 모양대로 두른다): 두를 노드와 갈래 (1 가리킴, 2 고름, 3 마지막에 고름).
+  // 고른 노드의 자식까지 저마다 하나씩, id 차례로. 테두리를 그리지 않을 때(게임 중 등)는 비어 있다.
+  struct Outlined {
+    NodeId id = 0;
+    int kind = 0;
+  };
+  bool overlays_on() const;
+  void outlined(std::vector<Outlined>& out) const;
+  // 고른 것·가리킨 것·숨김·고립이 바뀌면 바뀌는 값
+  uint64_t outline_key() const;
+  static std::array<ImU32, 3> outline_colors();
   ViewRect view() const { return view_; }
   ViewCamera& camera() { return camera_; }
 
@@ -389,6 +400,11 @@ private:
   ScrollClassifier scroll_kind_;
 
   NodeId hovered_ = 0;
+  // selection_bounds의 앞 값 (씬 주소·판, 메시 창고 판, 고른 것이 같을 때만 쓴다)
+  mutable std::array<uint64_t, 3> bounds_key_{~0ull, ~0ull, ~0ull};
+  mutable std::vector<NodeId> bounds_ids_;
+  mutable xf::Box bounds_;
+  NodeId hover_shown() const;  // 테두리를 둘러 보일 가리킨 노드 (고른 것이거나 끄는 중이면 0)
   uint32_t menu_seq_ = 0;  // 오른쪽 클릭 메뉴를 연 횟수
   Tool tool_ = Tool::Select;
   GizmoMode gizmo_mode_ = GizmoMode::Move;

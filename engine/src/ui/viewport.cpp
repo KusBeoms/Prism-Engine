@@ -657,13 +657,19 @@ std::set<NodeId> Viewport::selected_subtrees() const {
 }
 
 xf::Box Viewport::selection_bounds() const {
+  // 부품 수천 개를 고르면 노드마다 자리를 다시 셈하는 것이 프레임마다 수십 ms다: 선택과 씬이 그대로면 앞의 값을 쓴다
+  const editor::Scene& sc = ed_.scene();
+  const std::array<uint64_t, 3> key{uint64_t(reinterpret_cast<uintptr_t>(&sc)), sc.revision(), editor::mesh_store().revision()};
+  if (key == bounds_key_ && bounds_ids_ == ed_.selection()) return bounds_;
   xf::Box box;
   for (NodeId id : selected_subtrees())
     if (auto b = node_world_bounds(ed_.scene(), id); !b.empty()) {
       box.add(b.lo);
       box.add(b.hi);
     }
-  return box;
+  bounds_key_ = key;
+  bounds_ids_ = ed_.selection();
+  return bounds_ = box;
 }
 
 Viewport::SurfacePoint Viewport::surface_at(float sx, float sy, const std::set<NodeId>& skip) const {
@@ -1752,7 +1758,7 @@ void Viewport::update(ViewRect view, bool hovered, float display_w, float displa
   ed_.nav_tick(double(ImGui::GetIO().DeltaTime));  // 길 찾기 칸·군중 미리보기
   if (game_mode) return;
   if (!person_driving) handle_mouse(hovered);
-  if (!(ed_.play().mode == "game" && !ed_.play().paused)) draw_overlays();
+  if (overlays_on()) draw_overlays();
   draw_play_bar();
   draw_play_stop_window();
   if (html_chrome) draw_elem_window();
@@ -1786,6 +1792,42 @@ void Viewport::draw_cull_frustum(ImDrawList* dl) const {
     draw_line(dl, base, corner[i], col, 1.5f);
   }
   for (int i = 0; i < 4; ++i) draw_line(dl, corner[i], corner[(i + 1) % 4], col, 1.5f);
+}
+
+bool Viewport::overlays_on() const { return !game_mode && !(ed_.play().mode == "game" && !ed_.play().paused); }
+
+std::array<ImU32, 3> Viewport::outline_colors() { return {kHover, kSelected, kActive}; }
+
+NodeId Viewport::hover_shown() const {
+  if (!hovered_ || drag_ != Drag::None || modal_ != Modal::None) return 0;
+  const auto& sel = ed_.selection();
+  return std::find(sel.begin(), sel.end(), hovered_) == sel.end() ? hovered_ : 0;
+}
+
+void Viewport::outlined(std::vector<Outlined>& out) const {
+  out.clear();
+  if (!overlays_on()) return;
+  const editor::Scene& sc = ed_.scene();
+  const auto& sel = ed_.selection();
+  auto add = [&](NodeId root, int kind) {
+    for (NodeId id : sc.subtree(root)) out.push_back({id, kind});
+  };
+  if (const NodeId h = hover_shown()) add(h, 1);
+  for (NodeId id : sel) add(id, id == sel.back() ? 3 : 2);
+  // 부모와 자식을 같이 골라 겹치면 센 갈래 하나만 남긴다
+  std::sort(out.begin(), out.end(), [](const Outlined& a, const Outlined& b) { return a.id != b.id ? a.id < b.id : a.kind > b.kind; });
+  out.erase(std::unique(out.begin(), out.end(), [](const Outlined& a, const Outlined& b) { return a.id == b.id; }), out.end());
+}
+
+uint64_t Viewport::outline_key() const {
+  uint64_t h = 1469598103934665603ull;
+  auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  mix(overlays_on());
+  mix(hover_shown());
+  for (NodeId id : ed_.selection()) mix(id);
+  mix(~0ull);
+  for (NodeId id : isolated_) mix(id);
+  return h;
 }
 
 void Viewport::draw_overlays() {
@@ -1871,21 +1913,23 @@ void Viewport::draw_overlays() {
     }
   }
 
-  // 마우스 아래(파랑)와 고른 것(주황) 외곽선: 모양 상자의 모서리 12개
-  auto outline = [&](NodeId id, ImU32 color, float thick) {
+  // 마우스 아래(파랑)와 고른 것(주황)의 테두리는 그리개가 화면에 보이는 모양대로 두른다 (outlined, shaders/outline.wgsl).
+  // 그려지는 모양이 없는 노드(빈 노드, 데칼, 방출기…)만 여기서 상자로 자리를 보인다: 직접 고르거나 가리켰고 자식에도 모양이 없을 때
+  const auto& sel = ed_.selection();
+  std::function<bool(NodeId)> shaped = [&](NodeId id) {  // 이 노드나 아래에 그려지는 모양이 있나 (하나 찾으면 멈춘다)
     const Node* n = sc.get(id);
-    if (!n || !node_visible(id)) return;
+    return n && (!editor::node_shape(*n).empty() || std::any_of(n->children.begin(), n->children.end(), shaped));
+  };
+  auto marker = [&](NodeId id, ImU32 color, float thick) {
+    const Node* n = sc.get(id);
+    if (!n || !node_visible(id) || shaped(id)) return;
     const xf::Affine w = node_world(sc, id);
     const auto c = editor::node_local_bounds(*n).corners();
     static const int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
     for (auto& e : kEdges) draw_line(dl, w.point(c[size_t(e[0])]), w.point(c[size_t(e[1])]), color, thick);
   };
-  const auto& sel = ed_.selection();
-  std::set<NodeId> selset(sel.begin(), sel.end());
-  if (hovered_ && !selset.count(hovered_) && drag_ == Drag::None && modal_ == Modal::None)
-    for (NodeId x : sc.subtree(hovered_)) outline(x, kHover, 1.5f);
-  for (NodeId id : sel)
-    for (NodeId x : sc.subtree(id)) outline(x, id == sel.back() ? kActive : kSelected, id == sel.back() ? 2.5f : 2.0f);
+  if (const NodeId h = hover_shown()) marker(h, kHover, 1.5f);
+  for (NodeId id : sel) marker(id, id == sel.back() ? kActive : kSelected, id == sel.back() ? 2.5f : 2.0f);
 
   if (ed_.city_selected() && city_visible()) {
     if (const xf::Box b = city_bounds(); !b.empty()) {
