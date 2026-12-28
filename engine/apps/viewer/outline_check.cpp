@@ -298,7 +298,7 @@ int main(int argc, char** argv) {
           Json c = Json::parse(odd ? R"({"mesh":{"shape":"cylinder","size":[0.6,1.6,0.6]}})" : R"({"mesh":{"shape":"box","size":[1.4,0.4,1.4],"color":[0.5,0.55,0.6]}})");
           if (odd) {
             Json m = c["mesh"], col = Json::array();
-            for (double v : {0.3 + 0.05 * (parts % 9), 0.4, 0.5}) col.push(v);
+            for (double v : {0.3 + 0.05 * double(parts % 9), 0.4, 0.5}) col.push(v);
             m.set("color", col);
             c.set("mesh", m);
           }
