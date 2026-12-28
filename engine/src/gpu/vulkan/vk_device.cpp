@@ -889,7 +889,7 @@ public:
       depth_info.imageView = depth->view;
       depth_info.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
       depth_info.loadOp = pass.load_depth ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
-      depth_info.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+      depth_info.storeOp = pass.keep_depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
       depth_info.clearValue.depthStencil.depth = pass.clear_depth;
     }
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};

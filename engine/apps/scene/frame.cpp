@@ -235,7 +235,15 @@ bool FrameRenderer::set_shader(gpu::Device& device, const std::string& name, con
     if (error) *error = "하늘 파이프라인: " + device.last_error();
     return false;
   }
+  pd.depth_format = gpu::Format::Depth32Float;
+  pd.depth_compare = gpu::CompareOp::Always;
+  const gpu::PipelineHandle first = device.create_pipeline(pd);
+  if (!first.id) {
+    if (error) *error = "장면 패스의 하늘 파이프라인: " + device.last_error();
+    return false;
+  }
   sky_ = h;
+  sky_scene_ = first;
   return true;
 }
 
@@ -363,7 +371,7 @@ void FrameRenderer::release(gpu::Device& device) {
   drop(cloud_tex_);
   drop(prev_scene_);
   drop(glass_tex_);
-  prev_scene_valid_ = false;
+  prev_scene_valid_ = hdr_kept_ = false;
   drop(planar_tex_);
   drop(planar_depth_);
   planar_w_ = planar_h_ = 0;
@@ -903,6 +911,7 @@ bool FrameRenderer::render_top_map(gpu::Device& device, CityRenderer& city, cons
   pass.depth = map.depth;
   for (float& c : pass.clear) c = 0;  // 깊이 0 = 막는 것이 없음
   pass.clear_depth = 0;
+  pass.keep_depth = false;  // 높이는 색에 담았다
   pass.label = label;
   device.render(pass, draws);
   return true;
@@ -1157,6 +1166,7 @@ void FrameRenderer::render_shadows(gpu::Device& device, CityRenderer& city, cons
   pass.depth = shadow_depth_;
   for (float& c : pass.clear) c = 0;  // 깊이 0 = 아무것도 없음 (다 밝음)
   pass.clear_depth = 0;
+  pass.keep_depth = false;  // 그림자는 색(모멘트)만 읽는다
   pass.label = "prism.render/shadow";
   device.render(pass, draws);
 
@@ -1659,17 +1669,22 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     device.render(pass, std::span<const gpu::Draw>(&d, 1));
   };
 
-  // 1. 하늘 (classic은 예전 하늘색으로 지운다)
-  if (pbr) {
-    full(hdr_, sky_, sky_slot, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, {}, "prism.render/sky");
-  } else {
-    gpu::PassDesc pass;
-    pass.color = hdr_;
-    pass.label = "prism.render/sky";
-    for (int i = 0; i < 3; ++i) pass.clear[i] = kSkyClear[i];
-    pass.clear[3] = kSkyDistance;
-    device.render(pass, {});
-  }
+  hdr_kept_ = false;
+  light.rays = block_.rt0[0] > 0;
+  // 장면 패스에서 맨 먼저 그릴 하늘
+  auto sky_draw = [&](gpu::BufferHandle uniforms, uint32_t off) {
+    gpu::Draw d;
+    d.pipeline = sky_scene_;
+    d.count = 3;
+    d.uniforms = uniforms;
+    d.uniform_offset = off;
+    d.texture = atmo_lut_;
+    d.more[0] = sky_tex_.id ? sky_tex_ : no_shadow_;
+    return d;
+  };
+  // 1. 하늘: 보통은 장면 패스(3)가 도시·노드와 함께 그린다. 경로 추적과 밤하늘은 그 위에 더할 것이 있어 따로
+  bool sky_first = !path;
+  if (path && pbr) full(hdr_, sky_, sky_slot, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, {}, "prism.render/sky");
   // 1½. 밤하늘·무지개·오로라 (자연현상 8단계): 하늘 위에 더한다. 장면이 그 뒤에 덮는다
   info_.night = {};
   if (pbr && !path && in.mode == 0 && !in.camera.ortho) {
@@ -1691,7 +1706,11 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     nf.rainbow_light = {direct_[0] * rk, direct_[1] * rk, direct_[2] * rk};
     nf.clear_sky = s.clouds ? 1 - 0.95 * std::clamp(s.cloud_cover, 0.0, 1.0) * std::clamp(s.cloud_density, 0.0, 1.0) : 1.0;
     nf.time = precip_time_;
-    info_.night = night_.draw(device, hdr_, s, nf);
+    if (night_.shown(s, nf)) {
+      sky_first = false;
+      full(hdr_, sky_, sky_slot, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, {}, "prism.render/sky");
+      info_.night = night_.draw(device, hdr_, s, nf);
+    }
   }
   // 2. 도시 (경로 추적 레퍼런스면 도시·노드를 래스터 대신 광선으로)
   if (path) {
@@ -1816,27 +1835,20 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     pl.frame = planar_frame_;
     pl.shadow = shadow_active_ && shadow_atlas_.id ? shadow_atlas_ : no_shadow_;
     pl.prev_scene = pl.planar = no_shadow_;
-    full(planar_tex_, sky_, planar_sky_slot, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, {}, "prism.render/reflections");
+    pl.rays = false;
+    pl.clip = true;
     CityDrawOptions ro;
     ro.mode = 0;
     ro.city = in.city;
     ro.lod = in.city_lod;
     ro.target = DrawTarget::HdrPbr;
     ro.light = pl;
-    ro.load = true;
-    city.draw(device, planar_tex_, planar_depth_, planar_w_, planar_h_, rcam, ro);
-    if (in.reflect_extra) {
-      const std::vector<gpu::Draw> nodes = in.reflect_extra(rcam, aspect, DrawTarget::HdrPbr, pl);
-      if (!nodes.empty()) {
-        gpu::PassDesc pass;
-        pass.color = planar_tex_;
-        pass.depth = planar_depth_;
-        pass.load = true;
-        pass.load_depth = true;
-        pass.label = "prism.render/reflections";
-        device.render(pass, nodes);
-      }
-    }
+    ro.keep_depth = false;
+    ro.label = "prism.render/reflections";
+    std::vector<gpu::Draw> mirrored;
+    if (in.reflect_extra) mirrored = in.reflect_extra(rcam, aspect, DrawTarget::HdrPbr, pl);
+    const gpu::Draw sky = sky_draw(uniforms_, planar_sky_slot);
+    city.draw(device, planar_tex_, planar_depth_, planar_w_, planar_h_, rcam, ro, mirrored, std::span<const gpu::Draw>(&sky, 1));
     light.planar = planar_tex_;
   }
   CityDrawOptions co;
@@ -1846,8 +1858,9 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   co.cull = in.city_cull;
   co.target = pbr ? DrawTarget::HdrPbr : DrawTarget::HdrClassic;
   co.light = light;
-  co.load = true;
-  if (!path) city.draw(device, hdr_, depth_, w, h, cam, co);
+  co.load = !sky_first;
+  co.clear_alpha = kSkyDistance;
+  co.label = "prism.render/scene";
   // 3. 노드
   std::vector<gpu::Draw> nodes;
   std::vector<BlendRun> blend;     // 반투명이 있는 프레임: 반투명과 유리를 먼 것부터
@@ -1876,6 +1889,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
     }
   };
   info_.blend_draws = 0;
+  size_t glass = 0;  // 맨 뒤의 굴절하는 유리 수 (뒤 장면을 복사한 다음에 그린다)
   if (in.extra && !path) {
     light.behind = glass_tex_;
     nodes = in.extra(cam, aspect, co.target, light);
@@ -1895,17 +1909,15 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
         if (blend[i].under == blend[i - 1].under) blend[i].dist = std::min(blend[i].dist, blend[i - 1].dist);
       info_.blend_draws = int(blend.size());
     }
+    glass = tail;
+  }
+  // 하늘·도시·불투명한 노드를 한 패스로: 타일로 그리는 GPU가 장면을 메모리에 여러 번 내렸다 올리지 않는다
+  if (!path) {
     const std::span<const gpu::Draw> all(nodes);
-    if (const auto front = all.first(blend.empty() ? nodes.size() - tail : blend.front().first); !front.empty()) {
-      gpu::PassDesc pass;
-      pass.color = hdr_;
-      pass.depth = depth_;
-      pass.load = true;
-      pass.load_depth = true;
-      pass.label = "prism.editor/nodes";
-      device.render(pass, front);
-    }
-    if (tail) {
+    const gpu::Draw sky = sky_first && pbr ? sky_draw(uniforms_, sky_slot) : gpu::Draw{};
+    city.draw(device, hdr_, depth_, w, h, cam, co, all.first(blend.empty() ? nodes.size() - glass : blend.front().first),
+              std::span<const gpu::Draw>(&sky, sky_first && pbr ? 1 : 0));
+    if (glass) {
       full(glass_tex_, copy_, copy_slot, hdr_, {}, {}, "prism.render/glass");
       gpu::PassDesc pass;
       pass.color = hdr_;
@@ -1913,7 +1925,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
       pass.load = true;
       pass.load_depth = true;
       pass.label = "prism.render/glass";
-      device.render(pass, all.last(tail));
+      device.render(pass, all.last(glass));
     }
   }
   // 3⅑. 선택 테두리의 가면: 불투명한 것까지의 거리(알파)로 가린다. 물·반투명 뒤에 있는 것은 보이므로 그 앞에서 한다
@@ -1982,14 +1994,19 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   };
   if (!path && !particles_.empty()) draw_particles(hdr_, blend_far, 1e300);
   // 3⅕. 다음 프레임의 화면 반사가 읽을 장면 (구름·안개 앞, 알파 = 거리)
-  if (keep_scene || haze_on) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
+  // 이 뒤로 hdr_에 아무것도 더 그리지 않으면 복사하지 않고 끝에서 그림 둘을 맞바꾼다.
+  // 안개 패스는 새 그림에 그리므로 번개·반투명도 거기에 얹힌다
+  const bool drops_on = !path && pbr && (s.rain_streaks || s.rain_splashes) && s.rain > 0.001 && in.mode == 0 && !in.camera.ortho;
+  const bool bolts_on = !path && pbr && s.lightning_bolts && s.lightning > 0.001 && s.lightning_started >= 0 && in.mode == 0 && !in.camera.ortho;
+  const bool keep_by_swap = keep_scene && !haze_on && !drops_on && (fog || (!bolts_on && blend_under >= blend.size()));
+  if ((keep_scene || haze_on) && !keep_by_swap) full(prev_scene_, copy_, copy_slot, hdr_, {}, {}, "prism.render/reflections");
   prev_scene_valid_ = keep_scene;
   // 3¼". 열 아지랑이 (자연현상 9단계): 방금 복사한 장면을 뜨거운 공·먼 땅 위 공기만큼 비틀어 다시 쓴다
   info_.heat_haze = haze_on && fx_.draw_haze(device, hdr_, prev_scene_, w, h, in.camera, inv_view_proj, in.fx);
   // 3¼'. 비·진눈깨비·눈: 카메라 둘레 상자 안 방울. 하늘빛·해빛·번개를 받는다
   info_.precip_drops = info_.rain_splashes = 0;
   info_.lightning = pbr ? s.lightning : 0.0;
-  if (!path && pbr && (s.rain_streaks || s.rain_splashes) && s.rain > 0.001 && in.mode == 0 && !in.camera.ortho) {
+  if (drops_on) {
     PrecipFrame pf;
     pf.intensity = s.rain;
     pf.kind = gfx::PrecipKind(s.precip_kind);
@@ -2048,7 +2065,7 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   }
   // 3¾. 번개 줄기: 구름·안개 위에 더하고 장면 깊이로 가린다
   info_.bolt_segments = 0;
-  if (!path && pbr && s.lightning_bolts && s.lightning > 0.001 && s.lightning_started >= 0 && in.mode == 0 && !in.camera.ortho) {
+  if (bolts_on) {
     BoltFrame bf;
     bf.flash.intensity = s.lightning;
     bf.flash.azimuth = s.lightning_azimuth;
@@ -2134,6 +2151,10 @@ void FrameRenderer::render(gpu::Device& device, CityRenderer& city, const FrameI
   }
   // 9. 선택 테두리: 톤매핑·블룸을 받지 않게 다 그린 그림 위에
   outline_.compose(device, in.outline, in.output, in.view);
+  if (keep_by_swap) {  // 3⅕: 다음 프레임의 화면 반사가 이 장면을 읽는다
+    std::swap(hdr_, prev_scene_);
+    hdr_kept_ = true;
+  }
 }
 
 // ── 프로브 GI 굽기 (C4 186) ──
@@ -2323,34 +2344,31 @@ void FrameRenderer::update_probes(gpu::Device& device, CityRenderer& city, const
     pl.frame = probe_frame_;
     pl.probes = no_shadow_;
     pl.prev_scene = pl.planar = no_shadow_;
+    pl.rays = false;
     for (size_t f = 0; f < 6; ++f) {
       const Camera c = face_camera(eye, f);
       const uint32_t off = uint32_t((size_t(j) * 6 + f) * 2) * gpu::kUniformAlign;
-      pass1(probe_face_, sky_, off, atmo_lut_, sky_tex_.id ? sky_tex_ : no_shadow_, false, nullptr,
-            "prism.render/probes");
       CityDrawOptions co;
       co.mode = 0;
       co.city = in.city;
       co.lod = in.city_lod;
       co.target = DrawTarget::HdrPbr;
       co.light = pl;
-      co.load = true;
+      co.keep_depth = false;
+      co.label = "prism.render/probes";
       // 면마다 90도 밖의 칸은 뺀다 (절두체만, 가리개 없이)
       probe_cull_.begin(c, 1.0f, false, 8, 8);
       co.cull = {&probe_cull_};
-      city.draw(device, probe_face_, probe_face_depth_, F, F, c, co);
-      if (extra) {
-        const std::vector<gpu::Draw> nodes = extra(c, 1.0f, DrawTarget::HdrPbr, pl);
-        if (!nodes.empty()) {
-          gpu::PassDesc pass;
-          pass.color = probe_face_;
-          pass.depth = probe_face_depth_;
-          pass.load = true;
-          pass.load_depth = true;
-          pass.label = "prism.render/probes";
-          device.render(pass, nodes);
-        }
-      }
+      std::vector<gpu::Draw> nodes;
+      if (extra) nodes = extra(c, 1.0f, DrawTarget::HdrPbr, pl);
+      gpu::Draw sky;
+      sky.pipeline = sky_scene_;
+      sky.count = 3;
+      sky.uniforms = probe_uniforms_;
+      sky.uniform_offset = off;
+      sky.texture = atmo_lut_;
+      sky.more[0] = sky_tex_.id ? sky_tex_ : no_shadow_;
+      city.draw(device, probe_face_, probe_face_depth_, F, F, c, co, nodes, std::span<const gpu::Draw>(&sky, 1));
       const gpu::Rect clip{int32_t(f * F), int32_t(uint32_t(j) * F), F, F};
       pass1(probe_atlas_, copy_, off + gpu::kUniformAlign, probe_face_, {}, true, &clip, "prism.render/probes");
     }

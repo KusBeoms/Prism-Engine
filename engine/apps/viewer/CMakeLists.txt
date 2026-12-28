@@ -141,6 +141,21 @@ if(PRISM_BUILD_TESTS)
   endif()
 endif()
 
+# 패스 검사: 합친 장면 패스와 나눈 셰이더(래스터 판, fs_opaque)가 원래와 같은 그림을 내는지, 복사가 줄었는지.
+add_executable(prism_pass_check pass_check.cpp)
+target_link_libraries(prism_pass_check PRIVATE prism_viewer_core prism_image prism_warnings)
+prism_link_plugins(prism_pass_check)
+if(PRISM_BUILD_TESTS)
+  add_test(NAME gpu.passes.vulkan COMMAND prism_pass_check ${CMAKE_CURRENT_BINARY_DIR}/passes)
+  set_tests_properties(gpu.passes.vulkan PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+    ENVIRONMENT "PRISM_GPU=vulkan;ASAN_OPTIONS=detect_leaks=0")
+  if(APPLE)
+    add_test(NAME gpu.passes.metal COMMAND prism_pass_check ${CMAKE_CURRENT_BINARY_DIR}/passes_metal)
+    set_tests_properties(gpu.passes.metal PROPERTIES SKIP_RETURN_CODE 2 LABELS gpu
+      ENVIRONMENT "PRISM_GPU=metal;MTL_DEBUG_LAYER=1")
+  endif()
+endif()
+
 # 창 없이 명령 대본(씬 열기·가져오기·설정·카메라·화면 저장)을 돌리는 도구 (실사 장면 사진, docs/guide/showcase.md).
 add_executable(prism_render render_main.cpp)
 target_link_libraries(prism_render PRIVATE prism_viewer_core ${PRISM_ENGINE_PLUGINS} prism_warnings)

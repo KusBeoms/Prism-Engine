@@ -592,7 +592,7 @@ public:
       if (depth) {
         rp.depthAttachment.texture = depth->tex;
         rp.depthAttachment.loadAction = pass.load_depth ? MTLLoadActionLoad : MTLLoadActionClear;
-        rp.depthAttachment.storeAction = MTLStoreActionStore;
+        rp.depthAttachment.storeAction = pass.keep_depth ? MTLStoreActionStore : MTLStoreActionDontCare;
         rp.depthAttachment.clearDepth = pass.clear_depth;
       }
       const NSUInteger slot = labels_.size() * 2;

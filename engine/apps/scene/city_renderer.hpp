@@ -132,6 +132,8 @@ struct SceneLighting {
   gpu::TextureHandle rain;           // 비 가림 깊이 지도 (r+g/1024). 끄면 1×1 (frame.rain0.z = 0이라 읽지 않는다)
   gpu::TextureHandle atlas;          // 광선 그림 아틀라스 (gfx::RtAtlas): 광선이 잎 그림의 빈 곳을 지나간다. 끄면 1×1
   gpu::TextureHandle behind;         // 유리 뒤 장면 복사본 (굴절). 없으면 유리는 꺾지 않고 섞는다
+  bool rays = false;                 // 이 프레임에 광선을 쏜다 (frame.rt0.x > 0). 아니면 광선 코드를 뺀 셰이더(<이름>_raster)로 그린다
+  bool clip = false;                 // 자르는 면이 있다 (frame.clip, 평면 반사). 아니면 discard가 없는 fs_opaque로 그린다
   bool snow_relief = false;          // 이 프레임에 눈 깊이가 있다 (frame.snow2.w > 0): 눈용 파이프라인(fs_*snow)으로 그린다
   // PBR 그리기 하나에 프레임 블록과 BVH를 묶는다
   void bind(gpu::Draw& d) const {
@@ -182,6 +184,9 @@ struct CityDrawOptions {
   DrawTarget target = DrawTarget::Ldr;
   SceneLighting light;
   bool load = false;    // 참이면 색을 지우지 않는다 (하늘을 먼저 그린 HDR 장면)
+  float clear_alpha = 1;   // 지울 때 알파 (HDR 장면은 하늘까지의 거리)
+  bool keep_depth = true;  // 거짓이면 이 패스 뒤에 깊이를 읽지 않는다 (반사·프로브)
+  const char* label = "prism.city/cells";  // 하늘·노드와 한 패스로 그리면 그 이름으로 (정적 문자열)
   // 월드 셀 LOD (C3c-2, 289·427)
   struct Lod {
     bool colors = false;  // 참이면 칸을 LOD 색으로 빛 없이 (0 초록, 1 노랑, 2 주황)
@@ -217,9 +222,10 @@ public:
   // 도시를 짓고 GPU에 올린다. 실패하면 false와 이유.
   bool init(gpu::Device& device, std::string* error);
   // color(RGBA8)·depth(Depth32Float) 타깃에 그린다. 둘은 크기가 같아야 한다.
-  // extra: 같은 패스(같은 깊이)에 함께 그릴 것(에디터 노드). 유니폼은 그리는 쪽이 채운다.
+  // extra: 같은 패스(같은 깊이)에 이어 그릴 것(에디터 노드), before: 먼저 그릴 것(하늘). 유니폼은 그리는 쪽이 채운다.
   void draw(gpu::Device& device, gpu::TextureHandle color, gpu::TextureHandle depth, uint32_t width, uint32_t height,
-            const Camera& camera, const CityDrawOptions& options = {}, std::span<const gpu::Draw> extra = {});
+            const Camera& camera, const CityDrawOptions& options = {}, std::span<const gpu::Draw> extra = {},
+            std::span<const gpu::Draw> before = {});
   const CityMesh& mesh() const { return mesh_; }
   // 편집하는 도시로 바꾼다: 칸(셀)마다 해시를 비교해 바뀌었거나 새로 생긴 칸만 GPU에 다시 올리고, 사라진 칸은 지운다.
   // 한 번 부르면 그다음부터는 처음 지은 표본 메시 대신 칸들을 그린다. 다시 올린 칸 수를 돌려준다.
@@ -279,6 +285,7 @@ private:
   gpu::PipelineHandle pipeline_;      // RGBA8, mesh
   gpu::PipelineHandle hdr_classic_;   // RGBA16F, mesh
   gpu::PipelineHandle hdr_pbr_;       // RGBA16F, pbr
+  gpu::PipelineHandle opaque_pbr_;    // 같은 그림을 내는 래스터 판의 fs_opaque: 광선도 자르는 면도 없는 화면
   gpu::PipelineHandle snow_pbr_;      // 같은 것에 눈 깊이·자국 (fs_snow). 눈 깊이를 처음 쓸 때 만든다
   gpu::BufferHandle vertices_;
   gpu::BufferHandle uniforms_;
