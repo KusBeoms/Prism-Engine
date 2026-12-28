@@ -165,6 +165,13 @@ struct WetSurface {
   puddle: f32,
 }
 
+// 광선 코드를 넣은 판인가. 빌드가 이 한 줄을 false로 바꾼 래스터 판(<이름>_raster)도 만들어 레이트레이싱을 끈 화면에 쓴다 (cmake/RasterShader.cmake)
+const RAYS: bool = true;
+fn ray_bits() -> u32 {
+  if (!RAYS) { return 0u; }
+  return u32(frame.rt0.x + 0.5);
+}
+
 // 칸 번호를 256으로 접어 되풀이 (눈 자리를 그 길이로 접어도 이음매가 없다)
 fn wet_hash(c: vec2<f32>) -> f32 {
   let p = c - 256.0 * floor(c / 256.0);
@@ -572,7 +579,7 @@ fn local_lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, r: vec3<f32>, NoV: f32
     // 그림자. 광선을 쏘는 곳은 여기 하나다: 셰이더 컴파일러는 부르는 곳마다 rt_trace를 펼친다 (웹의 소프트웨어 장치에서 몇 배 느려진다)
     var sh = vec3<f32>(1.0);
     if (L.shape.w >= 0.0) {
-      let flags = u32(frame.rt0.x + 0.5);
+      let flags = ray_bits();
       if (kind == 2u) {
         if ((flags & 1u) == 0u) { sh = sun_shadow(p, n, -L.dir.xyz); }
       } else if ((flags & 16u) == 0u) {
@@ -765,6 +772,17 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let n = facing_normal(in, front);
   let mode = u32(u.params.x + 0.5);
   if (mode != 0u) { return plain_view(in, n, mode); }
+  let c = lit(in, front, covered(in, n).w);
+  if (clipped(in.rel)) { discard; }
+  return c;
+}
+
+// 자를 것이 없는 화면 (frame.clip이 0): fs_main과 같은 그림이고 discard만 없다. GPU가 가려질 화소를 셰이딩 전에 버릴 수 있다
+@fragment
+fn fs_opaque(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let n = facing_normal(in, front);
+  let mode = u32(u.params.x + 0.5);
+  if (mode != 0u) { return plain_view(in, n, mode); }
   return lit(in, front, covered(in, n).w);
 }
 
@@ -774,7 +792,9 @@ fn fs_snow(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let n = facing_normal(in, front);
   let mode = u32(u.params.x + 0.5);
   if (mode != 0u) { return plain_view(in, n, mode); }
-  return lit(in, front, snow_relief(in.rel, n, covered(in, n)));
+  let c = lit(in, front, snow_relief(in.rel, n, covered(in, n)));
+  if (clipped(in.rel)) { discard; }
+  return c;
 }
 
 fn facing_normal(in: VsOut, front: bool) -> vec3<f32> {
@@ -824,7 +844,7 @@ fn lit(in: VsOut, front: bool, ws: WetSurface) -> vec4<f32> {
   if (dot(n, l) > 0.0) {
     let sun = (spec_term(n, v, l, NoV, a, f0, comp) + diffuse_term(n, l, diffuse_color)) * u.sun_color.rgb;
     var sh = vec3<f32>(1.0);
-    if ((u32(frame.rt0.x + 0.5) & 1u) != 0u) {
+    if ((ray_bits() & 1u) != 0u) {
       let uu = vec2<f32>(rt_noise(in.position.xy, frame.rt0.w), rt_noise(in.position.yx, frame.rt0.w + 7.0));
       sh = rt_sun_visible(in.rel, n, l, frame.rt0.z, uu);
     } else if (frame.sky.w > 0.5) {
@@ -860,7 +880,6 @@ fn lit(in: VsOut, front: bool, ws: WetSurface) -> vec4<f32> {
   let rta = rt_ambient(in.rel, n, r, in.position.xy, roughness, spec_k, irr, spec_env, l, u.sun_color.rgb, env_k);
   color += rta.spec + diffuse_color * rta.irr / PI;
   color += u.emissive.rgb;
-  if (clipped(in.rel)) { discard; }
   return vec4<f32>(color, dist);
 }
 
@@ -875,7 +894,7 @@ fn rt_ambient(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, roughne
   var out: RtAmbient;
   out.irr = irr_in;
   out.spec = spec_in;
-  let flags = u32(frame.rt0.x + 0.5);
+  let flags = ray_bits();
   let seed = frame.rt0.w;
   let o = p + n * rt_bias(p);
   // 픽셀 GI (C6b, 켬 비트 8): 화소마다 광선으로 구한 조도 (그림자 칸에 묶인 반 해상도 그림, a = 거리).

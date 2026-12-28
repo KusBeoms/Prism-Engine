@@ -6,8 +6,10 @@
 #include "prism/editor/water.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <map>
+#include <unordered_set>
 
 namespace prism::editor {
 
@@ -324,6 +326,71 @@ xf::Affine node_world(const Scene& scene, NodeId id) {
   return w;
 }
 
+void visit_all(const Scene& scene, const PlaceVisit& visit) {
+  size_t seen = 0;
+  const std::function<void(NodeId, const xf::Affine&)> walk = [&](NodeId id, const xf::Affine& parent) {
+    const Node* n = scene.get(id);
+    if (!n) return;
+    const xf::Affine w = parent * node_trs(*n).affine();
+    ++seen;
+    visit(*n, w, true);
+    for (NodeId c : n->children) walk(c, w);
+  };
+  for (NodeId id : scene.roots()) walk(id, {});
+  if (seen == scene.size()) return;
+  // 망가진 파일: 부모 목록에 없는 노드도 빠뜨리지 않는다
+  std::unordered_set<NodeId> reached;
+  for (NodeId id : scene.roots())
+    for (NodeId s : scene.subtree(id)) reached.insert(s);
+  for (const auto& [id, n] : scene.nodes())
+    if (!reached.count(id)) visit(n, node_world(scene, id), true);
+}
+
+void visit_changed(const Scene& scene, std::vector<NodeId>& changed, const PlaceVisit& visit) {
+  std::sort(changed.begin(), changed.end());
+  changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+  // 위에 있는 것부터: 조상이 움직였으면 아래 노드는 그때 한 번만 들른다
+  std::vector<std::pair<int, NodeId>> order;
+  order.reserve(changed.size());
+  for (NodeId id : changed) {
+    int depth = 0;
+    const Node* n = scene.get(id);
+    if (!n) continue;
+    for (; n && n->parent && depth < 10000; ++depth) n = scene.get(n->parent);
+    order.push_back({depth, id});
+  }
+  std::sort(order.begin(), order.end());
+  std::unordered_set<NodeId> done;
+  const std::function<void(const Node&, const xf::Affine&)> walk = [&](const Node& n, const xf::Affine& parent) {
+    if (!done.insert(n.id).second) return;
+    const xf::Affine w = parent * node_trs(n).affine();
+    if (!visit(n, w, std::binary_search(changed.begin(), changed.end(), n.id))) return;
+    for (NodeId c : n.children)
+      if (const Node* child = scene.get(c)) walk(*child, w);
+  };
+  // 부모의 월드 변형도 위에서부터 곱한다 (visit_all과 끝자리까지 같게)
+  const std::function<xf::Affine(NodeId, int)> world = [&](NodeId id, int guard) -> xf::Affine {
+    const Node* n = id && guard < 10000 ? scene.get(id) : nullptr;
+    return n ? world(n->parent, guard + 1) * node_trs(*n).affine() : xf::Affine{};
+  };
+  for (const auto& [depth, id] : order)
+    if (!done.count(id)) {
+      const Node& n = *scene.get(id);
+      walk(n, world(n.parent, 0));
+    }
+}
+
+uint64_t place_hash(const xf::Affine& w) {
+  uint64_t h = 0;
+  const auto add = [&h](double v) { h ^= std::bit_cast<uint64_t>(v) + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+  for (const auto& row : w.l.m)
+    for (double v : row) add(v);
+  add(w.t.x);
+  add(w.t.y);
+  add(w.t.z);
+  return h;
+}
+
 std::string node_shape(const Node& node) {
   const Json& m = node.components["mesh"];
   if (m.is_obj()) {
@@ -423,64 +490,159 @@ xf::Box node_world_bounds(const Scene& scene, NodeId id) {
   return xf::transform_box(node_world(scene, id), node_local_bounds(*n));
 }
 
+namespace {
+
+// 노드 하나를 광선에 대 보고, 지금까지의 best보다 가까우면 바꾼다
+void pick_node(const Scene& scene, const xf::Ray& ray, const Node& node, Hit& best) {
+  const NodeId id = node.id;
+  const xf::Affine world = node_world(scene, id);
+  const Box local = node_local_bounds(node);
+  const double t_box = xf::ray_obb(ray, world, local);
+  if (t_box < 0 || (best.id && t_box > best.t)) return;
+  const std::string shape = node_shape(node);
+  if (shape.empty() && node.components["water"].is_obj() && node.components["curve"].is_obj()) {
+    // 곡선 강: 수면 띠에 맞으면 고른다
+    if (const auto s = water_node_strip(node, world)) {
+      const double r = s->width / 2;
+      for (size_t i = 1; i < s->rows.size(); ++i) {
+        const auto &p = s->rows[i - 1], &q = s->rows[i];
+        auto at = [r](const gfx::WaterStripRow& w, double side) {
+          return DVec3{w.p[0] + w.right[0] * r * side, w.p[1], w.p[2] + w.right[1] * r * side};
+        };
+        for (const auto& tri : {std::array<DVec3, 3>{at(p, -1), at(p, 1), at(q, -1)}, std::array<DVec3, 3>{at(p, 1), at(q, 1), at(q, -1)}}) {
+          const double t = xf::ray_triangle(ray, tri[0], tri[1], tri[2]);
+          if (t >= 0 && (!best.id || t < best.t)) best = {id, t, ray.at(t), {0, 1, 0}, 0};
+        }
+      }
+      return;
+    }
+  }
+  if (shape.empty() && node.components["curve"].is_obj()) {
+    // 곡선: 선분에서 0.3m 안을 지나면 고른다
+    const auto pts = curve_points(node);
+    for (size_t i = 1; i < pts.size(); ++i) {
+      const DVec3 a = world.point(pts[i - 1]), b = world.point(pts[i]);
+      const DVec3 u = b - a, w0 = ray.origin - a;
+      const double A = xf::dot(u, u), B = xf::dot(u, ray.dir), D = xf::dot(u, w0), E = xf::dot(ray.dir, w0);
+      const double den = A - B * B;
+      double s = den > 1e-12 ? std::clamp((D - B * E) / den, 0.0, 1.0) : 0.0;
+      if (A <= 1e-12) s = 0;
+      const DVec3 q = a + u * s;
+      const double t = xf::dot(q - ray.origin, ray.dir);
+      if (t < 0 || xf::length(ray.at(t) - q) > 0.3 || (best.id && t > best.t)) continue;
+      best = {id, t, ray.at(t), -ray.dir, 0};
+    }
+    return;
+  }
+  if (!node.components["mesh"].is_obj()) {
+    // 광원·카메라·빈 노드: 상자에 맞으면 고른다. 법선은 상자 면 대신 광선 반대쪽
+    best = {id, t_box, ray.at(t_box), -ray.dir, 0};
+    return;
+  }
+  const Primitive& p = primitive(shape);
+  const xf::Affine m = world * shape_local(node);
+  for (size_t i = 0; i + 2 < p.positions.size(); i += 3) {
+    const DVec3 a = m.point(p.positions[i]), b = m.point(p.positions[i + 1]), c = m.point(p.positions[i + 2]);
+    const double t = xf::ray_triangle(ray, a, b, c);
+    if (t < 0 || (best.id && t >= best.t)) continue;
+    DVec3 n = xf::normalize(xf::cross(b - a, c - a));
+    if (xf::dot(n, ray.dir) > 0) n = -n;
+    best = {id, t, ray.at(t), n, p.slot_of(i)};
+  }
+}
+
+}  // namespace
+
 Hit pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const Node&)>& accept) {
   Hit best;
-  for (const auto& [id, node] : scene.nodes()) {
-    if (accept && !accept(node)) continue;
-    const xf::Affine world = node_world(scene, id);
-    const Box local = node_local_bounds(node);
-    const double t_box = xf::ray_obb(ray, world, local);
-    if (t_box < 0 || (best.id && t_box > best.t)) continue;
-    const std::string shape = node_shape(node);
-    if (shape.empty() && node.components["water"].is_obj() && node.components["curve"].is_obj()) {
-      // 곡선 강: 수면 띠에 맞으면 고른다
-      if (const auto s = water_node_strip(node, world)) {
-        const double r = s->width / 2;
-        for (size_t i = 1; i < s->rows.size(); ++i) {
-          const auto &p = s->rows[i - 1], &q = s->rows[i];
-          auto at = [r](const gfx::WaterStripRow& w, double side) {
-            return DVec3{w.p[0] + w.right[0] * r * side, w.p[1], w.p[2] + w.right[1] * r * side};
-          };
-          for (const auto& tri : {std::array<DVec3, 3>{at(p, -1), at(p, 1), at(q, -1)}, std::array<DVec3, 3>{at(p, 1), at(q, 1), at(q, -1)}}) {
-            const double t = xf::ray_triangle(ray, tri[0], tri[1], tri[2]);
-            if (t >= 0 && (!best.id || t < best.t)) best = {id, t, ray.at(t), {0, 1, 0}, 0};
-          }
-        }
+  for (const auto& [id, node] : scene.nodes())
+    if (!accept || accept(node)) pick_node(scene, ray, node, best);
+  return best;
+}
+
+void PickBoxes::update(const Scene& scene) {
+  updated_ = 0;
+  const uint64_t meshes = mesh_store().revision();
+  const bool same = &scene == scene_ && meshes == meshes_;  // 메시를 불러오면 모양의 크기가 달라진다
+  const bool known = scene.changes_since(seen_, &changed_);
+  scene_ = &scene;
+  seen_ = scene.change_count();
+  meshes_ = meshes;
+  const auto fill = [&](Entry& e, const Node& n, const xf::Affine& w, uint64_t place) {
+    e.id = n.id;
+    e.place = place;
+    e.box = xf::transform_box(w, node_local_bounds(n));
+    if (std::abs(xf::det(w.l)) < 1e-30) {  // 납작하게 눌린 노드: 상자로 미리 거르지 않는다
+      e.box.lo = {-1e300, -1e300, -1e300};
+      e.box.hi = {1e300, 1e300, 1e300};
+    }
+    ++updated_;
+  };
+  const auto at = [&](NodeId id) {
+    return std::lower_bound(entries_.begin(), entries_.end(), id, [](const Entry& e, NodeId v) { return e.id < v; });
+  };
+  if (same && known) {
+    // 지운 노드는 한 번에 빼고, 새 노드는 끝에 모았다가 차례를 맞춘다
+    bool gone = false, added = false;
+    for (NodeId id : changed_)
+      if (!scene.has(id))
+        if (auto it = at(id); it != entries_.end() && it->id == id) gone = true;
+    if (gone) std::erase_if(entries_, [&](const Entry& e) { return !scene.has(e.id); });
+    std::vector<Entry> fresh;
+    visit_changed(scene, changed_, [&](const Node& n, const xf::Affine& w, bool own) {
+      const uint64_t place = place_hash(w);
+      auto it = at(n.id);
+      if (it == entries_.end() || it->id != n.id) {
+        added = true;
+        fill(fresh.emplace_back(), n, w, place);
+        return true;
+      }
+      const bool moved = it->place != place;
+      if (moved || own) fill(*it, n, w, place);
+      return moved;
+    });
+    if (added) {
+      std::sort(fresh.begin(), fresh.end(), [](const Entry& a, const Entry& b) { return a.id < b.id; });
+      const std::ptrdiff_t mid = std::ssize(entries_);
+      entries_.insert(entries_.end(), fresh.begin(), fresh.end());
+      std::inplace_merge(entries_.begin(), entries_.begin() + mid, entries_.end(),
+                         [](const Entry& a, const Entry& b) { return a.id < b.id; });
+    }
+    return;
+  }
+  entries_.clear();
+  entries_.reserve(scene.size());
+  visit_all(scene, [&](const Node& n, const xf::Affine& w, bool) {
+    fill(entries_.emplace_back(), n, w, place_hash(w));
+    return true;
+  });
+  std::sort(entries_.begin(), entries_.end(), [](const Entry& a, const Entry& b) { return a.id < b.id; });
+}
+
+Hit PickBoxes::pick(const Scene& scene, const xf::Ray& ray, const std::function<bool(const Node&)>& accept) {
+  update(scene);
+  Hit best;
+  const auto touches = [&ray](const xf::Box& b) {
+    double near = 0, far = 1e300;
+    for (int i = 0; i < 3; ++i) {
+      const double o = xf::get(ray.origin, i), d = xf::get(ray.dir, i);
+      // 상자를 아주 조금 부풀린다: 여기서 거르는 것은 확실히 빗나간 것뿐이고, 맞았는지는 pick_node가 정한다
+      const double lo = xf::get(b.lo, i), hi = xf::get(b.hi, i), pad = 1e-6 * (1 + std::max(std::abs(lo), std::abs(hi)));
+      if (std::abs(d) < 1e-300) {
+        if (o < lo - pad || o > hi + pad) return false;
         continue;
       }
+      const double a = (lo - pad - o) / d, c = (hi + pad - o) / d;
+      near = std::max(near, std::min(a, c));
+      far = std::min(far, std::max(a, c));
+      if (far < near) return false;
     }
-    if (shape.empty() && node.components["curve"].is_obj()) {
-      // 곡선: 선분에서 0.3m 안을 지나면 고른다
-      const auto pts = curve_points(node);
-      for (size_t i = 1; i < pts.size(); ++i) {
-        const DVec3 a = world.point(pts[i - 1]), b = world.point(pts[i]);
-        const DVec3 u = b - a, w0 = ray.origin - a;
-        const double A = xf::dot(u, u), B = xf::dot(u, ray.dir), D = xf::dot(u, w0), E = xf::dot(ray.dir, w0);
-        const double den = A - B * B;
-        double s = den > 1e-12 ? std::clamp((D - B * E) / den, 0.0, 1.0) : 0.0;
-        if (A <= 1e-12) s = 0;
-        const DVec3 q = a + u * s;
-        const double t = xf::dot(q - ray.origin, ray.dir);
-        if (t < 0 || xf::length(ray.at(t) - q) > 0.3 || (best.id && t > best.t)) continue;
-        best = {id, t, ray.at(t), -ray.dir, 0};
-      }
-      continue;
-    }
-    if (!node.components["mesh"].is_obj()) {
-      // 광원·카메라·빈 노드: 상자에 맞으면 고른다. 법선은 상자 면 대신 광선 반대쪽
-      best = {id, t_box, ray.at(t_box), -ray.dir, 0};
-      continue;
-    }
-    const Primitive& p = primitive(shape);
-    const xf::Affine m = world * shape_local(node);
-    for (size_t i = 0; i + 2 < p.positions.size(); i += 3) {
-      const DVec3 a = m.point(p.positions[i]), b = m.point(p.positions[i + 1]), c = m.point(p.positions[i + 2]);
-      const double t = xf::ray_triangle(ray, a, b, c);
-      if (t < 0 || (best.id && t >= best.t)) continue;
-      DVec3 n = xf::normalize(xf::cross(b - a, c - a));
-      if (xf::dot(n, ray.dir) > 0) n = -n;
-      best = {id, t, ray.at(t), n, p.slot_of(i)};
-    }
+    return true;
+  };
+  for (const Entry& e : entries_) {
+    if (!touches(e.box)) continue;
+    const Node* n = scene.get(e.id);
+    if (n && (!accept || accept(*n))) pick_node(scene, ray, *n, best);
   }
   return best;
 }

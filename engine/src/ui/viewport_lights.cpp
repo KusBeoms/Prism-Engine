@@ -204,7 +204,8 @@ void Viewport::light_draw(ImDrawList* dl) {
   const editor::Scene& sc = ed_.scene();
   const auto& sel = ed_.selection();
   const double L = gizmo_world_size();
-  for (const auto& [id, n] : sc.nodes()) {
+  for (const NodeId id : sc.with("light")) {
+    const editor::Node& n = *sc.get(id);
     if (!n.components["light"].is_obj() || !node_visible(id)) continue;
     const auto f = light_frame(id);
     if (!f) continue;

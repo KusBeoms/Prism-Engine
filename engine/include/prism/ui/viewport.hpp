@@ -400,6 +400,7 @@ private:
   ScrollClassifier scroll_kind_;
 
   NodeId hovered_ = 0;
+  mutable editor::PickBoxes pick_boxes_;  // 마우스 아래 노드를 찾을 때 (노드마다 월드 상자)
   // selection_bounds의 앞 값 (씬 주소·판, 메시 창고 판, 고른 것이 같을 때만 쓴다)
   mutable std::array<uint64_t, 3> bounds_key_{~0ull, ~0ull, ~0ull};
   mutable std::vector<NodeId> bounds_ids_;

@@ -1,11 +1,12 @@
 // 한 프레임 그리기 (C2 렌더 경로): 3D 뷰를 HDR 장면 타깃에 그리고 후처리해 화면 그림의 뷰 자리에 낸다.
-//   1. 하늘 (PBR 경로: 환경광과 같은 하늘(간단·물리·그림) + 구름 / classic: 예전 하늘색)  prism.render/sky
-//   2. 도시 칸들 (HDR 타깃, 깊이 지움)                                                   prism.city/cells
-//   2½. 평면 반사 (켜면): 거울 하나를 반사 카메라로 하늘·도시·노드를 다시 그린다           prism.render/reflections
-//   3. 에디터 노드 (같은 색·깊이에 이어서)                                               prism.editor/nodes
+//   1. 하늘 → 도시 칸들 → 불투명한 에디터 노드를 한 패스로 (HDR 타깃, 깊이 지움)        prism.render/scene
+//      하늘은 PBR 경로면 환경광과 같은 하늘(간단·물리·그림) + 구름, classic이면 예전 하늘색으로 지우기.
+//      밤하늘·무지개·오로라가 보이면 하늘과 그것만 따로 먼저 그린다                      prism.render/sky, night_sky
+//   2½. 평면 반사 (켜면): 거울 하나를 반사 카메라로 하늘·도시·노드를 먼저 그린다           prism.render/reflections
 //   3⅑. 선택 테두리의 가면 (고른 것이 있으면): 고른 부품을 번호로                        prism.editor/outline
 //   3¼. 입자 (계산으로 움직이고 네모로 그린다)                                        prism.fx/particles
-//   3⅕. 화면 반사용으로 장면을 옮겨 둔다 (다음 프레임이 읽는다)                         prism.render/reflections
+//   3⅕. 화면 반사용으로 장면을 남긴다 (다음 프레임이 읽는다): 뒤에 더 그릴 것이 없으면
+//       그림 둘을 맞바꾸고, 비·번개·반투명이 이 장면 위에 더 그리면 복사한다              prism.render/reflections
 //   3¼'. 비·진눈깨비·눈 (내리는 것 세기 > 0)                                          prism.render/precip
 //   3⅓. 볼륨 구름 (켜면, PBR·원근·빛 보기만): 반 해상도 진행 → 장면에 합치기         prism.render/clouds
 //   3½. 안개·공기 원근 (켜면, PBR·원근·빛 보기만)                                        prism.render/fog
@@ -210,7 +211,7 @@ public:
   const FrameInfo& info() const { return info_; }
   ParticleRenderer& particles() { return particles_; }
   const OutlineRenderer& outline() const { return outline_; }
-  gpu::TextureHandle hdr() const { return hdr_; }  // 마지막 HDR 장면(TAA 전)
+  gpu::TextureHandle hdr() const { return hdr_kept_ ? prev_scene_ : hdr_; }  // 마지막 HDR 장면(TAA 전)
   gpu::TextureHandle env() const { return env_; }
   const FrameLightBlock& light_block() const { return block_; }
   gpu::TextureHandle dfg() const { return dfg_; }
@@ -250,6 +251,7 @@ private:
   int pick_mirror(const FrameInput& in, const gfx::RenderSettings& s, Camera& reflected, Vec4& plane) const;
 
   // 파이프라인
+  gpu::PipelineHandle sky_scene_;  // 하늘: 장면 패스에서 맨 먼저 그린다 (깊이는 보지도 쓰지도 않는다)
   gpu::PipelineHandle sky_, fog_, taa_, down_karis_, down_, up_, lum_first_, lum_pass_, adapt_, composite_, fxaa_;
   // 타깃
   Target hdr_t_, ldr_, history_[2];
@@ -419,6 +421,7 @@ private:
   // 반사 (자연현상 4R)
   gpu::TextureHandle glass_tex_;     // 유리 뒤 장면 (굴절하는 유리가 보일 때 처음 만든다)
   gpu::TextureHandle prev_scene_;    // 앞 프레임 HDR 장면 (화면 반사, 장면 크기)
+  bool hdr_kept_ = false;  // 지난 프레임의 장면을 복사하지 않고 prev_scene_와 맞바꿨다
   bool prev_scene_valid_ = false;
   gpu::TextureHandle planar_tex_, planar_depth_;
   uint32_t planar_w_ = 0, planar_h_ = 0;

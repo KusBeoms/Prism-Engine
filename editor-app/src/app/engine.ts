@@ -57,8 +57,12 @@ export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => s
     }
     return r;
   };
+  // 명령 목록(설명과 입력 스키마, 수백 KB)은 엔진이 알려 주는 번호가 그대로인 동안 들고 있는다.
+  // 번호를 모르면(옛 엔진, 아직 한 번도 안 물음) 부를 때마다 묻는다
+  let commands: ReturnType<NativeCommandApi['list']> | null = null;
+  let known: number | undefined;
   const engine: Engine = {
-    list: () => api.list(),
+    list: () => (known === undefined ? api.list() : (commands ??= api.list())),
     call<T>(name: string, args?: unknown): T {
       const r = run(name, args, 'editor');
       if (!r.ok) throw new CommandError(name, r.error);
@@ -68,7 +72,10 @@ export function makeEngine(api: NativeCommandApi, fs: EngineFs, changes: () => s
     callAs: (name, args, origin) => run(name, args, origin),
     poll() {
       const s = changes();
-      return s ? (JSON.parse(s) as ChangeStamp) : null;
+      if (!s) return null;
+      const stamp = JSON.parse(s) as ChangeStamp;
+      if (stamp.commands !== known) {known = stamp.commands; commands = null;}
+      return stamp;
     },
     fs,
     fsRoot,

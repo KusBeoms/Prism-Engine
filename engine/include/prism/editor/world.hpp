@@ -16,6 +16,7 @@
 
 #include "prism/city/json.hpp"
 #include "prism/city/preview_mesh.hpp"
+#include "prism/editor/xform.hpp"
 #include "prism/math.hpp"
 #include "prism/world/origin.hpp"
 
@@ -26,6 +27,7 @@ class CityModel;
 namespace prism::editor {
 
 class Scene;
+struct Node;
 using NodeId = uint64_t;
 using Json = city::Json;
 
@@ -93,6 +95,7 @@ public:
   // 셀 표: 내용(도시·노드)이 있는 셀과 사람이 건드린 셀. 통계는 내용이 바뀔 때 다시 센다.
   const std::map<Key, WorldCell>& cells() const;
   void refresh(const Scene& scene, const city::CityModel* city) const;
+  size_t recounted() const { return recounted_; }  // 지난 refresh에서 다시 센 노드 수 (시험·계측)
 
   // 원점: 카메라가 든 셀 (update를 부른 적 없으면 0,0)
   Key origin() const { return origin_; }
@@ -119,7 +122,19 @@ public:
   uint64_t hlod_revision() const { return hlod_rev_; }
 
 private:
+  // 노드 하나가 제 셀에 보탠 것. 노드가 바뀌면 이만큼 빼고 새로 더한다
+  struct NodePart {
+    Key cell{0, 0};
+    uint64_t place = 0;  // 월드 변형의 지문
+    uint64_t mesh = 0;   // 메시 컴포넌트의 지문
+    uint64_t signature = 0, triangles = 0, bytes = 0;
+    bool is_mesh = false, counted = false;
+  };
   void count(const Scene& scene, const city::CityModel* city) const;
+  void recount(const Scene& scene, std::vector<NodeId>& changed) const;  // 바뀐 노드만
+  void measure(const Node& n, const xf::Affine& world, uint64_t place, bool own, NodePart& p) const;
+  void put_part(const NodePart& p, bool add) const;
+  void settle(const Key& k, WorldCell& c, const WorldCell* was) const;  // 다시 센 셀의 상태를 정한다
   WorldCell& cell(const Key& k) const;
 
   DVec3 offset_{0, 0, 0};
@@ -143,8 +158,11 @@ private:
   mutable uint64_t scene_rev_ = ~0ull;
   mutable const city::CityModel* city_ = nullptr;
   mutable uint64_t city_rev_ = ~0ull;
-  mutable std::unordered_map<NodeId, Key> node_cell_;
-  mutable std::unordered_map<NodeId, bool> node_mesh_;  // 메시 노드인가
+  mutable std::unordered_map<NodeId, NodePart> parts_;
+  mutable uint64_t scene_seen_ = 0;        // 여기까지 센 Scene::change_count
+  mutable std::vector<NodeId> changed_;
+  mutable size_t recounted_ = 0;
+  mutable bool prune_ = false;             // 사람이 건드렸던 빈 셀을 치울 차례
 };
 
 }  // namespace prism::editor

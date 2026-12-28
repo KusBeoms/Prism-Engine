@@ -74,8 +74,9 @@ Json stats_json(const nav::BuildStats& s) {
 }  // namespace
 
 NodeId Editor::nav_node() {
-  for (const auto& [id, n] : scene().nodes())
-    if (n.components[kComp].is_obj()) return id;
+  const Scene& sc = scene();
+  for (const NodeId id : sc.with(kComp))
+    if (sc.get(id)->components[kComp].is_obj()) return id;
   return 0;
 }
 

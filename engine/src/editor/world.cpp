@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 #include "prism/city/city_model.hpp"
 #include "prism/editor/editor.hpp"
@@ -25,12 +24,6 @@ uint64_t hash_str(const std::string& s) {
   uint64_t h = 1469598103934665603ull;
   for (unsigned char ch : s) h = (h ^ ch) * 1099511628211ull;
   return h;
-}
-
-uint64_t bits(double v) {
-  uint64_t b = 0;
-  std::memcpy(&b, &v, sizeof b);
-  return b;
 }
 
 double rect_distance(double x, double z, int64_t cx, int64_t cz) {
@@ -66,16 +59,111 @@ WorldCell& World::cell(const Key& k) const {
 void World::refresh(const Scene& scene, const city::CityModel* city) const {
   const uint64_t crev = city && city->ok() ? city->revision() : 0;
   if (&scene == scene_ && scene.revision() == scene_rev_ && city == city_ && crev == city_rev_) return;
+  const bool same = &scene == scene_ && city == city_ && crev == city_rev_;
+  const bool known = scene.changes_since(scene_seen_, &changed_);
   scene_ = &scene;
   scene_rev_ = scene.revision();
+  scene_seen_ = scene.change_count();
   city_ = city;
   city_rev_ = crev;
-  count(scene, city);
+  recounted_ = 0;
+  if (same && known) recount(scene, changed_);
+  else count(scene, city);
+}
+
+void World::measure(const Node& n, const xf::Affine& w, uint64_t place, bool own, NodePart& p) const {
+  p.cell = cell_of_local(w.t.x, w.t.z);
+  p.place = place;
+  if (own) {  // 부모만 움직였으면 노드가 가진 것은 그대로다
+    const Json& comps = n.components;
+    const Json& mesh = comps["mesh"];
+    p.is_mesh = mesh.is_obj();
+    p.counted = p.is_mesh || comps["light"].is_obj() || comps["decal"].is_obj();
+    p.mesh = p.is_mesh ? hash_str(mesh.canonical()) : 0;
+    p.triangles = p.counted ? Editor::triangles_of(comps) : 0;
+    p.bytes = uint64_t(double(p.triangles) * 3.0 * kNodeVertexBytes);
+  }
+  p.signature = p.is_mesh ? mix(mix(n.id, p.mesh), place) : 0;
+  ++recounted_;
+}
+
+void World::put_part(const NodePart& p, bool add) const {
+  if (!p.counted) return;
+  WorldCell& c = cell(p.cell);
+  // 지문은 더하기로 모은다: 노드를 센 차례와 상관없고, 하나만 뺐다가 다시 더할 수 있다
+  if (add) {
+    ++c.nodes;
+    c.signature += p.signature;
+    c.node_triangles += p.triangles;
+    c.node_bytes += p.bytes;
+  } else {
+    --c.nodes;
+    c.signature -= p.signature;
+    c.node_triangles -= p.triangles;
+    c.node_bytes -= p.bytes;
+  }
+}
+
+void World::settle(const Key& k, WorldCell& c, const WorldCell* was) const {
+  if (was) {
+    c.state = was->state;
+    c.lod = was->lod;
+    c.distance = was->distance;
+  }
+  c.user_unloaded = user_unloaded_.count(k) > 0;
+  c.focus = focus_.count(k) > 0;
+  if (!was) {
+    // 새로 내용이 생긴 셀(편집으로 만든 것)은 기다리지 않고 지난 규칙대로 바로 정한다
+    c.distance = rect_distance(camera_world_.x, camera_world_.z, k.first, k.second);
+    const bool want = !c.user_unloaded && (focus_.empty() ? (!active_ || !streaming_ || c.distance <= radius_) : c.focus);
+    c.state = want ? WorldCell::State::Loaded : WorldCell::State::Unloaded;
+  }
+  if (!active_) c.state = (!c.user_unloaded && (focus_.empty() || c.focus)) ? WorldCell::State::Loaded : WorldCell::State::Unloaded;
+}
+
+void World::recount(const Scene& scene, std::vector<NodeId>& changed) const {
+  std::set<Key> touched, fresh;  // 내용이 달라진 셀, 그 가운데 이번에 새로 생긴 셀
+  const auto put = [&](const NodePart& p, bool add) {
+    if (!p.counted) return;
+    if (!cells_.count(p.cell)) fresh.insert(p.cell);
+    touched.insert(p.cell);
+    put_part(p, add);
+  };
+  for (NodeId id : changed)
+    if (!scene.has(id))
+      if (auto it = parts_.find(id); it != parts_.end()) {
+        put(it->second, false);
+        parts_.erase(it);
+      }
+  visit_changed(scene, changed, [&](const Node& n, const xf::Affine& w, bool own) {
+    const auto [it, made] = parts_.try_emplace(n.id);
+    NodePart& p = it->second;
+    const uint64_t place = place_hash(w);
+    const bool moved = made || p.place != place;
+    if (!moved && !own) return false;
+    put(p, false);  // 새 노드는 counted가 거짓이라 뺄 것이 없다
+    measure(n, w, place, own || made, p);
+    put(p, true);
+    return moved;
+  });
+  for (const Key& k : fresh) settle(k, cell(k), nullptr);
+  // 빈 셀은 표에서 뺀다 (사람이 내렸거나 일하는 셀로 고른 것은 남긴다)
+  const auto empty = [&](const Key& k, const WorldCell& c) {
+    return c.nodes == 0 && c.city_triangles == 0 && !user_unloaded_.count(k) && !focus_.count(k);
+  };
+  if (prune_) {
+    std::erase_if(cells_, [&](const auto& e) { return empty(e.first, e.second); });
+    prune_ = false;
+    return;
+  }
+  for (const Key& k : touched)
+    if (auto it = cells_.find(k); it != cells_.end() && empty(k, it->second)) cells_.erase(it);
 }
 
 void World::count(const Scene& scene, const city::CityModel* city) const {
   std::map<Key, WorldCell> old;
   old.swap(cells_);
+  prune_ = false;
   if (city && city->ok()) {
     const double cs = city->cell_size();
     for (const auto& [key, pc] : city->cells()) {
@@ -86,51 +174,20 @@ void World::count(const Scene& scene, const city::CityModel* city) const {
       c.signature = mix(c.signature, mix(pc.hash, uint64_t(int64_t(key.first) * 73856093 ^ int64_t(key.second) * 19349663)));
     }
   }
-  node_cell_.clear();
-  node_mesh_.clear();
-  for (const auto& [id, n] : scene.nodes()) {
-    const xf::Affine w = node_world(scene, id);
-    const DVec3 t = w.t;
-    const Key k = cell_of_local(t.x, t.z);
-    node_cell_.emplace(id, k);
-    const Json& comps = n.components;
-    node_mesh_.emplace(id, comps["mesh"].is_obj());
-    if (!comps["mesh"].is_obj() && !comps["light"].is_obj() && !comps["decal"].is_obj()) continue;
-    WorldCell& c = cell(k);
-    if (comps["mesh"].is_obj()) {
-      uint64_t h = mix(id, hash_str(comps["mesh"].canonical()));
-      for (int r = 0; r < 3; ++r)
-        for (int q = 0; q < 3; ++q) h = mix(h, bits(w.l.m[r][q]));
-      h = mix(mix(mix(h, bits(t.x)), bits(t.y)), bits(t.z));
-      c.signature = mix(c.signature, h);
-    }
-    ++c.nodes;
-    const uint64_t tris = Editor::triangles_of(comps);
-    c.node_triangles += tris;
-    c.node_bytes += uint64_t(double(tris) * 3.0 * kNodeVertexBytes);
-  }
+  parts_.clear();
+  parts_.reserve(scene.size());
+  visit_all(scene, [&](const Node& n, const xf::Affine& w, bool) {
+    NodePart& p = parts_[n.id];
+    measure(n, w, place_hash(w), true, p);
+    put_part(p, true);
+    return true;
+  });
   for (const Key& k : user_unloaded_) cell(k);
   for (const Key& k : focus_) cell(k);
   // 앞 상태를 잇는다. 새 셀은 처음이면 올라와 있고, 스트리밍 중이면 기다린다.
   for (auto& [k, c] : cells_) {
     auto it = old.find(k);
-    if (it != old.end()) {
-      c.state = it->second.state;
-      c.lod = it->second.lod;
-      c.distance = it->second.distance;
-    }
-    c.user_unloaded = user_unloaded_.count(k) > 0;
-    c.focus = focus_.count(k) > 0;
-    if (it == old.end()) {
-      // 새로 내용이 생긴 셀(편집으로 만든 것)은 기다리지 않고 지난 규칙대로 바로 정한다
-      c.distance = rect_distance(camera_world_.x, camera_world_.z, k.first, k.second);
-      const bool want = !c.user_unloaded && (focus_.empty() ? (!active_ || !streaming_ || c.distance <= radius_) : c.focus);
-      c.state = want ? WorldCell::State::Loaded : WorldCell::State::Unloaded;
-    }
-  }
-  if (!active_) {
-    for (auto& [k, c] : cells_)
-      c.state = (!c.user_unloaded && (focus_.empty() || c.focus)) ? WorldCell::State::Loaded : WorldCell::State::Unloaded;
+    settle(k, c, it == old.end() ? nullptr : &it->second);
   }
 }
 
@@ -202,8 +259,8 @@ bool World::loaded(const Key& k) const {
 
 bool World::node_loaded(const Scene& scene, NodeId id) const {
   if (&scene != scene_ || scene.revision() != scene_rev_) refresh(scene, city_);
-  auto it = node_cell_.find(id);
-  return it == node_cell_.end() || loaded(it->second);
+  auto it = parts_.find(id);
+  return it == parts_.end() || loaded(it->second.cell);
 }
 
 bool World::city_cell_loaded(int ix, int iz, double cell_size) const {
@@ -223,10 +280,12 @@ int World::set_user_unloaded(const std::vector<Key>& keys, bool unloaded) {
     ++n;
   }
   if (n) ++revision_;
+  if (n && !unloaded) prune_ = true;
   return n;
 }
 
 void World::set_focus(const std::set<Key>& keys) {
+  prune_ = true;
   focus_ = keys;
   for (const Key& k : focus_) cell(k);
   for (auto& [k, c] : cells_) {
@@ -276,8 +335,8 @@ int World::build_hlod(const Scene& scene, const city::CityModel* city, const std
   }
   for (const auto& [id, n] : scene.nodes()) {
     if (!n.components["mesh"].is_obj()) continue;
-    auto kit = node_cell_.find(id);
-    if (kit != node_cell_.end() && want.count(kit->second)) sources[kit->second].nodes.push_back(id);
+    auto kit = parts_.find(id);
+    if (kit != parts_.end() && want.count(kit->second.cell)) sources[kit->second.cell].nodes.push_back(id);
   }
   std::vector<city::PreviewVertex> soup;  // 편집 좌표. 셀마다 다시 쓴다
   auto add_node = [&](NodeId id) {
@@ -355,10 +414,8 @@ int World::hlod_level(const Key& k) const {
 bool World::node_in_hlod(const Scene& scene, NodeId id) const {
   if (hlod_.empty()) return false;
   if (&scene != scene_ || scene.revision() != scene_rev_) refresh(scene, city_);
-  auto m = node_mesh_.find(id);
-  if (m == node_mesh_.end() || !m->second) return false;
-  auto it = node_cell_.find(id);
-  return it != node_cell_.end() && hlod_level(it->second) > 0;
+  auto it = parts_.find(id);
+  return it != parts_.end() && it->second.is_mesh && hlod_level(it->second.cell) > 0;
 }
 
 }  // namespace prism::editor

@@ -115,7 +115,8 @@ FurnaceTargets draw_furnace(gpu::Device& device, CityRenderer& none) {
       d.more[0] = light.dfg;
       d.more[1] = light.shadow;
       d.more[2] = light.probes;
-      d.more[3] = d.more[4] = d.more[5] = d.more[6] = light.probes;  // 화면·평면 반사, 구름 그림자, 비 가림은 이 검사에서 끔 (빈 칸만 채운다)
+      // 화면·평면 반사, 구름 그림자, 비 가림, 광선 그림 아틀라스는 이 검사에서 끔. 빈 칸이 하나라도 있으면 장치가 패스를 통째로 버린다
+      d.more[3] = d.more[4] = d.more[5] = d.more[6] = d.more[7] = light.probes;
       light.bind(d);
       draws.push_back(d);
     }

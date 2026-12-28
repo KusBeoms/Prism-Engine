@@ -695,7 +695,7 @@ public:
     if (depth) {
       depth_info.view = depth->view;
       depth_info.depthLoadOp = pass.load_depth ? WGPULoadOp_Load : WGPULoadOp_Clear;
-      depth_info.depthStoreOp = WGPUStoreOp_Store;
+      depth_info.depthStoreOp = pass.keep_depth ? WGPUStoreOp_Store : WGPUStoreOp_Discard;
       depth_info.depthClearValue = pass.clear_depth;
       rp.depthStencilAttachment = &depth_info;
     }

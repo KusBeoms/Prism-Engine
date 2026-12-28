@@ -131,7 +131,8 @@ Json particle_json(const gfx::ParticleParams& p, bool enabled, const std::string
 
 std::vector<ParticleEmitter> particle_emitters(const Scene& scene) {
   std::vector<ParticleEmitter> out;
-  for (const auto& [id, node] : scene.nodes()) {
+  for (const NodeId id : scene.with("particle_emitter")) {
+    const Node& node = *scene.get(id);
     const Json& c = node.components["particle_emitter"];
     if (!c.is_obj()) continue;
     if (effective_flags(scene, id).hidden) continue;

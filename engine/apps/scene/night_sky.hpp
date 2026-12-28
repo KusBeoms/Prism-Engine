@@ -37,6 +37,8 @@ public:
   bool init(gpu::Device& device, std::string* error);
   void shutdown(gpu::Device& device);
   bool set_shader(gpu::Device& device, const std::string& name, const gpu::ShaderBlob& shader, std::string* error);
+  // 이 프레임에 그릴 것이 있는가. 없으면 draw는 아무 패스도 열지 않는다
+  bool shown(const gfx::RenderSettings& s, const NightSkyFrame& f) const;
   NightSkyStats draw(gpu::Device& device, gpu::TextureHandle color, const gfx::RenderSettings& s, const NightSkyFrame& f);
 
 private:

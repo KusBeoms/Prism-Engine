@@ -39,13 +39,16 @@ public:
   bool save(const Prefab& prefab, const std::string& dir, std::string* error, std::string* path = nullptr);
   void rescan();
   uint64_t revision() const { return revision_; }
+  // 창고의 목록이 달라질 때마다 는다 (넣기·지우기·이름과 자리 바꾸기). 있던 파일을 읽기만 한 것은 세지 않는다.
+  // 에셋 창이 이것을 보고 다시 읽는다
+  uint64_t changes() const { return changes_; }
   void clear();  // 테스트용
 
 private:
   std::map<std::string, Prefab, std::less<>> items_;
   std::map<std::string, std::string, std::less<>> paths_;
   std::vector<std::string> scanned_;  // 마지막으로 훑은 폴더 목록
-  uint64_t revision_ = 1;
+  uint64_t revision_ = 1, changes_ = 0;
 };
 PrefabStore& prefab_store();
 
